@@ -1,24 +1,8 @@
-/* Zy-Mail Standalone Desktop — AI-Native Brand & Native Bridge Surface
- * Palette: Obsidian Midnight (#0B1020 / #1E1B4B) + Electric Cyan (#22D3EE) + Royal Violet (#6366F1).
+/* Zy-Mail Standalone Desktop — Token-Aligned Native Bridge Surface
+ * Uses shared design tokens from ./tokens.css (`--color-blue-*`, `--color-slate-*`,
+ * `--surface-*`, `--border-*`) with a mail-first hero mark and compact AI spark badge.
  * Strictly scoped to `.zm-desktop-*` so embedded and browser surfaces remain unaffected.
  */
-
-:root {
-  --zm-brand-obsidian: #0b1020;
-  --zm-brand-midnight: #1e1b4b;
-  --zm-brand-cyan: #0891b2;
-  --zm-brand-cyan-bright: #22d3ee;
-  --zm-brand-violet: #6366f1;
-  --zm-brand-indigo: #4338ca;
-  --zm-brand-gradient: linear-gradient(135deg, #0b1020 0%, #1e1b4b 58%, #312e81 100%);
-  --zm-brand-accent: linear-gradient(135deg, #22d3ee 0%, #6366f1 100%);
-  --zm-brand-glow: rgba(34, 211, 238, 0.24);
-  --zm-brand-ring: rgba(99, 102, 241, 0.22);
-  --zm-surface-bg:
-    radial-gradient(680px 440px at 14% 10%, rgba(99, 102, 241, 0.12), transparent 62%),
-    radial-gradient(560px 380px at 88% 88%, rgba(34, 211, 238, 0.12), transparent 60%),
-    #f5f7fb;
-}
 
 .zm-desktop-shell {
   display: flex;
@@ -28,8 +12,11 @@
   min-height: 100vh;
   padding: 40px 24px;
   gap: 24px;
-  background: var(--zm-surface-bg);
-  color: #0f172a;
+  background:
+    radial-gradient(680px 420px at 14% 10%, rgba(59, 130, 246, 0.08), transparent 62%),
+    radial-gradient(560px 360px at 88% 88%, rgba(37, 99, 235, 0.06), transparent 60%),
+    var(--gradient-workspace-app, #f8fafc);
+  color: var(--text-primary, var(--color-slate-900));
 }
 
 .zm-desktop-brand {
@@ -39,18 +26,17 @@
 }
 
 .zm-desktop-logo {
-  width: 50px;
-  height: 50px;
+  width: 52px;
+  height: 52px;
   border-radius: 14px;
-  background: var(--zm-brand-gradient);
+  background: linear-gradient(135deg, #ffffff 0%, var(--color-blue-50, #eff6ff) 100%);
+  border: 1.5px solid var(--color-blue-200, #bfdbfe);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(165, 180, 252, 0.28);
   box-shadow:
-    0 10px 24px -8px rgba(11, 16, 32, 0.5),
-    0 0 0 1px rgba(34, 211, 238, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 10px 22px -10px rgba(37, 99, 235, 0.24),
+    0 2px 6px -2px rgba(15, 23, 42, 0.06);
   flex-shrink: 0;
 }
 
@@ -70,25 +56,25 @@
   margin: 0;
   font-size: 22px;
   line-height: 1.15;
-  font-weight: 700;
-  letter-spacing: -0.028em;
-  color: #0b1020;
+  font-weight: var(--weight-bold, 700);
+  letter-spacing: var(--tracking-tighter, -0.025em);
+  color: var(--color-slate-900, #0f172a);
 }
 
 .zm-desktop-brand-badge {
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-size: var(--font-2xs, 10px);
+  font-weight: var(--weight-semibold, 600);
+  letter-spacing: 0.03em;
   padding: 2px 8px;
   border-radius: 999px;
-  color: #eef2ff;
-  background: linear-gradient(135deg, #1e1b4b 0%, #4338ca 55%, #0891b2 100%);
-  box-shadow: 0 2px 8px -2px rgba(67, 56, 202, 0.4);
+  color: var(--color-blue-700, #1d4ed8);
+  background: var(--color-blue-50, #eff6ff);
+  border: 1px solid var(--color-blue-200, #bfdbfe);
 }
 
 .zm-desktop-brand-subtitle {
   font-size: 12.5px;
-  color: #475569;
+  color: var(--text-secondary, var(--color-slate-600));
   letter-spacing: -0.005em;
 }
 
@@ -110,39 +96,34 @@
   gap: 14px;
   padding: 18px 20px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  box-shadow:
-    0 14px 32px -12px rgba(15, 23, 42, 0.12),
-    0 2px 6px -2px rgba(15, 23, 42, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+  background: var(--surface-default, #ffffff);
+  border: 1px solid var(--border-hairline, var(--color-slate-200));
+  box-shadow: var(--shadow-native-popover, 0 10px 30px -6px rgba(15, 23, 42, 0.1));
+  transition: border-color var(--native-transition-fast, 130ms ease), box-shadow var(--native-transition-fast, 130ms ease);
 }
 
 .zm-desktop-card--boot {
-  border-left: 3px solid var(--zm-brand-cyan);
+  border-left: 3px solid var(--color-blue-500, #3b82f6);
 }
 
 .zm-desktop-card--login {
-  border-left: 3px solid var(--zm-brand-violet);
+  border-left: 3px solid var(--color-blue-600, #2563eb);
 }
 
 .zm-desktop-card--migration {
-  border-left: 3px solid var(--zm-brand-indigo);
+  border-left: 3px solid var(--color-blue-700, #1d4ed8);
 }
 
 .zm-desktop-card--warn {
-  border-left: 3px solid #d97706;
-  background: rgba(255, 251, 235, 0.95);
-  border-color: rgba(217, 119, 6, 0.24);
+  border-left: 3px solid var(--color-amber-600, #d97706);
+  background: var(--color-amber-50, #fffbeb);
+  border-color: var(--color-amber-200, #fde68a);
 }
 
 .zm-desktop-card--error {
-  border-left: 3px solid #e11d48;
-  background: rgba(255, 241, 242, 0.95);
-  border-color: rgba(225, 29, 72, 0.22);
+  border-left: 3px solid var(--color-rose-600, #e11d48);
+  background: var(--color-rose-50, #fff1f2);
+  border-color: var(--color-rose-200, #fecdd3);
 }
 
 .zm-desktop-card-icon {
@@ -156,29 +137,22 @@
   margin-top: 1px;
 }
 
-.zm-desktop-card-icon--boot {
-  color: #0e7490;
-  background: rgba(34, 211, 238, 0.14);
-}
-
-.zm-desktop-card-icon--login {
-  color: #4f46e5;
-  background: rgba(99, 102, 241, 0.12);
-}
-
+.zm-desktop-card-icon--boot,
+.zm-desktop-card-icon--login,
 .zm-desktop-card-icon--migration {
-  color: #4338ca;
-  background: rgba(67, 56, 202, 0.11);
+  color: var(--color-blue-700, #1d4ed8);
+  background: var(--color-blue-50, #eff6ff);
+  border: 1px solid var(--color-blue-100, #dbeafe);
 }
 
 .zm-desktop-card-icon--warn {
-  color: #b45309;
-  background: rgba(217, 119, 6, 0.14);
+  color: var(--color-amber-700, #b45309);
+  background: var(--color-amber-100, #fef3c7);
 }
 
 .zm-desktop-card-icon--error {
-  color: #be123c;
-  background: rgba(225, 29, 72, 0.12);
+  color: var(--color-rose-700, #be123c);
+  background: var(--color-rose-100, #ffe4e6);
 }
 
 .zm-desktop-card-body {
@@ -188,17 +162,17 @@
 
 .zm-desktop-card-title {
   margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: var(--font-md, 14px);
+  font-weight: var(--weight-semibold, 600);
   letter-spacing: -0.012em;
-  color: #0b1020;
+  color: var(--color-slate-900, #0f172a);
 }
 
 .zm-desktop-card-text {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.55;
-  color: #475569;
+  color: var(--text-secondary, var(--color-slate-600));
 }
 
 .zm-desktop-progress {
@@ -207,7 +181,7 @@
   width: 100%;
   margin-top: 12px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.08);
+  background: var(--color-blue-100, #dbeafe);
   overflow: hidden;
 }
 
@@ -216,7 +190,7 @@
   inset: 0;
   width: 44%;
   border-radius: 999px;
-  background: var(--zm-brand-accent);
+  background: linear-gradient(90deg, var(--color-blue-500, #3b82f6) 0%, var(--color-blue-700, #1d4ed8) 100%);
   animation: zm-desktop-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -231,7 +205,7 @@
   gap: 10px;
   margin-top: 12px;
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--color-slate-500, #64748b);
   flex-wrap: wrap;
 }
 
@@ -242,8 +216,8 @@
 }
 
 .zm-desktop-step--active {
-  color: #0b1020;
-  font-weight: 600;
+  color: var(--color-slate-900, #0f172a);
+  font-weight: var(--weight-semibold, 600);
 }
 
 .zm-desktop-step-num {
@@ -254,18 +228,18 @@
   align-items: center;
   justify-content: center;
   font-size: 10.5px;
-  font-weight: 700;
-  background: rgba(15, 23, 42, 0.08);
-  color: #475569;
+  font-weight: var(--weight-bold, 700);
+  background: var(--color-slate-200, #e2e8f0);
+  color: var(--color-slate-600, #475569);
 }
 
 .zm-desktop-step--active .zm-desktop-step-num {
-  background: var(--zm-brand-violet);
+  background: var(--color-blue-600, #2563eb);
   color: #ffffff;
 }
 
 .zm-desktop-step--done .zm-desktop-step-num {
-  background: var(--zm-brand-cyan);
+  background: var(--color-emerald-600, #059669);
   color: #ffffff;
 }
 
@@ -282,17 +256,17 @@
   height: 36px;
   padding: 0 11px;
   border-radius: 9px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
-  background: #ffffff;
-  color: #0b1020;
+  border: 1px solid var(--native-control-border, var(--color-slate-300));
+  background: var(--surface-default, #ffffff);
+  color: var(--color-slate-900, #0f172a);
   font-size: 12.5px;
   outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--native-transition-fast, 120ms ease), box-shadow var(--native-transition-fast, 120ms ease);
 }
 
 .zm-desktop-input:focus {
-  border-color: var(--zm-brand-violet);
-  box-shadow: 0 0 0 3px var(--zm-brand-ring);
+  border-color: var(--color-blue-600, #2563eb);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
 
 .zm-desktop-actions {
@@ -307,18 +281,18 @@
   height: 34px;
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid rgba(165, 180, 252, 0.25);
-  background: linear-gradient(135deg, #1e1b4b 0%, #4f46e5 55%, #0891b2 100%);
+  border: 1px solid var(--color-blue-700, #1d4ed8);
+  background: linear-gradient(180deg, var(--color-blue-500, #3b82f6) 0%, var(--color-blue-600, #2563eb) 100%);
   color: #ffffff;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold, 600);
   cursor: pointer;
-  box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.42);
+  box-shadow: var(--shadow-filter-chip-active, 0 2px 6px rgba(29, 78, 216, 0.3));
   transition: transform 90ms ease, filter 120ms ease, opacity 120ms ease;
 }
 
 .zm-desktop-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  filter: brightness(1.05);
 }
 
 .zm-desktop-btn-primary:active:not(:disabled) {
@@ -335,18 +309,19 @@
   height: 34px;
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid rgba(15, 23, 42, 0.15);
-  background: #ffffff;
-  color: #1e293b;
+  border: 1px solid var(--native-control-border, var(--color-slate-300));
+  background: var(--surface-default, #ffffff);
+  color: var(--color-slate-800, #1e293b);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: var(--weight-medium, 500);
   cursor: pointer;
+  box-shadow: var(--shadow-native-control, 0 1px 1px rgba(15, 23, 42, 0.03));
   transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
 .zm-desktop-btn-secondary:hover:not(:disabled) {
-  background: #f8fafc;
-  border-color: rgba(15, 23, 42, 0.25);
+  background: var(--color-slate-50, #f8fafc);
+  border-color: var(--native-control-border-hover, var(--color-slate-400));
 }
 
 .zm-desktop-btn-secondary:disabled {
@@ -358,24 +333,24 @@
   margin: 10px 0 0;
   padding: 7px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.045);
+  background: var(--color-slate-100, #f1f5f9);
   font-size: 12px;
   line-height: 1.45;
-  color: #334155;
+  color: var(--color-slate-700, #334155);
   word-break: break-all;
 }
 
 .zm-desktop-details {
   margin-top: 10px;
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--color-slate-500, #64748b);
 }
 
 .zm-desktop-details pre {
   margin: 8px 0 0;
   padding: 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--color-slate-100, #f1f5f9);
   overflow-x: auto;
   font-size: 11px;
   line-height: 1.45;
@@ -383,6 +358,6 @@
 
 .zm-desktop-footer {
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--color-slate-500, #64748b);
   letter-spacing: 0.01em;
 }

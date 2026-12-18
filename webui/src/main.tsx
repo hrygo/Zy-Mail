@@ -19,22 +19,38 @@ import "./styles/desktop-bridge.css";
 function ZyMailBrandMark() {
   return (
     <span className="zm-desktop-logo" aria-hidden="true">
-      <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+      <svg width="42" height="42" viewBox="0 0 64 64" fill="none">
         <defs>
-          <linearGradient id="zm-prism" x1="4" y1="6" x2="28" y2="26" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#22D3EE" />
-            <stop offset="52%" stopColor="#818CF8" />
-            <stop offset="100%" stopColor="#F8FAFC" />
+          <linearGradient id="zm-env" x1="8" y1="16" x2="54" y2="52" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#3B82F6" />
+            <stop offset="55%" stopColor="#2563EB" />
+            <stop offset="100%" stopColor="#1D4ED8" />
+          </linearGradient>
+          <linearGradient id="zm-spark-ring" x1="41" y1="7" x2="59" y2="25" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#A855F7" />
+            <stop offset="50%" stopColor="#6366F1" />
+            <stop offset="100%" stopColor="#22D3EE" />
           </linearGradient>
         </defs>
-        <rect x="4" y="7" width="24" height="18" rx="3.4" fill="rgba(129,140,248,0.18)" stroke="rgba(165,180,252,0.45)" strokeWidth="0.8" />
+        <rect x="7" y="16" width="48" height="35" rx="8" fill="url(#zm-env)" />
         <path
-          d="M6.5 9.5H25.5L13.2 19.2L25.5 22.5H6.5L18.8 12.8L6.5 9.5Z"
-          fill="url(#zm-prism)"
+          d="M10.5 20.5L29.6 35.2C30.4 35.8 31.6 35.8 32.4 35.2L51.5 20.5"
+          stroke="#FFFFFF"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
         <path
-          d="M16 12.6L16.75 15.1L19.25 15.85L16.75 16.6L16 19.1L15.25 16.6L12.75 15.85L15.25 15.1L16 12.6Z"
-          fill="#FFFFFF"
+          d="M11.5 46.5L23.5 34.5M50.5 46.5L38.5 34.5"
+          stroke="#FFFFFF"
+          strokeOpacity="0.3"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+        <circle cx="50" cy="15.5" r="8.5" fill="#0F172A" stroke="url(#zm-spark-ring)" strokeWidth="1.9" />
+        <path
+          d="M50 10.6L51.2 14.3L54.9 15.5L51.2 16.7L50 20.4L48.8 16.7L45.1 15.5L48.8 14.3L50 10.6Z"
+          fill="#E0F2FE"
         />
       </svg>
     </span>
@@ -110,7 +126,7 @@ function DesktopBootstrapShell() {
             <h1 className="zm-desktop-brand-title">Zy-Mail</h1>
             <span className="zm-desktop-brand-badge">AI-Native</span>
           </div>
-          <span className="zm-desktop-brand-subtitle">本地优先 · 智能原生邮件工作台</span>
+          <span className="zm-desktop-brand-subtitle">本地优先 · 邮件工作台</span>
         </div>
       </div>
       <div className="zm-desktop-container">
