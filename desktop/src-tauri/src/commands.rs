@@ -36,6 +36,53 @@ struct AuthWindowStateEvent {
 fn emit_auth_state(app: &AppHandle, payload: AuthWindowStateEvent) {
     let _ = app.emit_to("main", AUTH_STATE_EVENT, payload);
 }
+
+fn append_auth_trace(msg: &str) {
+    use std::io::Write;
+    let log_dir = crate::ipc_server::resolve_desktop_local_dir().join("logs");
+    if fs::create_dir_all(&log_dir).is_err() {
+        return;
+    }
+    let path = log_dir.join("desktop-auth.log");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let safe = redact_sensitive_log_lines(msg);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "[{ts}] {safe}");
+    }
+}
+
+async fn read_auth_window_state_on_main_thread(
+    app: &AppHandle,
+    expected_url: &str,
+) -> Option<(String, Vec<CookieEntry>)> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app_clone = app.clone();
+    let expected = expected_url.to_string();
+    let scheduled = app.run_on_main_thread(move || {
+        let result = (|| {
+            let win = app_clone.get_webview_window(AUTH_WINDOW_LABEL)?;
+            let current_url = win.url().ok()?;
+            let fallback_host = current_url.host_str().unwrap_or("");
+            let raw_cookies = win
+                .cookies()
+                .ok()
+                .filter(|c| !c.is_empty())
+                .or_else(|| win.cookies_for_url(current_url.clone()).ok())
+                .unwrap_or_default();
+            let entries = convert_tauri_cookies(&raw_cookies, fallback_host);
+            let _ = &expected;
+            Some((current_url.to_string(), entries))
+        })();
+        let _ = tx.send(result);
+    });
+    if scheduled.is_err() {
+        return None;
+    }
+    rx.await.ok().flatten()
+}
 pub const DESKTOP_PREFERENCES_FILE: &str = "desktop-preferences.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,7 +379,7 @@ pub fn open_coremail_login_webview(
 
     #[allow(unused_mut)]
     let mut builder =
-        WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
+        WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed.clone()))
             .title("登录 Coremail 邮箱")
             .inner_size(980.0, 720.0)
             .resizable(true)
@@ -388,40 +435,60 @@ pub fn open_coremail_login_webview(
                 .filter(|s| !s.trim().is_empty())
         });
 
+    append_auth_trace(&format!(
+        "auth_open target={} has_email={}",
+        parsed.origin().ascii_serialization(),
+        known_email.is_some()
+    ));
+
     let watcher_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let deadline = std::time::Instant::now() + INTERACTIVE_TIMEOUT;
         let mut awaiting_email_emitted = false;
+        let mut last_trace_key = String::new();
         while std::time::Instant::now() < deadline {
-            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-            let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) else {
-                // Window closed manually or by manual harvest command.
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            if watcher_app.get_webview_window(AUTH_WINDOW_LABEL).is_none() {
+                append_auth_trace("auth_watcher_exit reason=window_gone");
                 return;
-            };
-            let Ok(current_url) = win.url() else {
-                continue;
-            };
-            if verify_terminal_origin(current_url.as_str(), &trimmed_url).is_err() {
-                continue;
             }
-            let raw_cookies = match win.cookies_for_url(current_url.clone()) {
-                Ok(c) => c,
-                Err(_) => continue,
+            let Some((current_url_str, entries)) =
+                read_auth_window_state_on_main_thread(&watcher_app, &trimmed_url).await
+            else {
+                continue;
             };
-            let fallback_host = current_url.host_str().unwrap_or("");
-            let entries = convert_tauri_cookies(&raw_cookies, fallback_host);
+            let origin_ok = verify_terminal_origin(&current_url_str, &trimmed_url).is_ok();
             let now_epoch_secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
+            let url_sid = extract_sid_from_url(&current_url_str);
+            let cookie_sid = extract_sid_from_cookies(&entries, &trimmed_url, now_epoch_secs);
+            let cookie_names: Vec<&str> = entries.iter().map(|c| c.name.as_str()).collect();
+            let trace_key = format!(
+                "origin_ok={} has_url_sid={} has_cookie_sid={} cookies={}",
+                origin_ok,
+                url_sid.is_some(),
+                cookie_sid.is_some(),
+                cookie_names.join(",")
+            );
+            if trace_key != last_trace_key {
+                let path_only = Url::parse(&current_url_str)
+                    .map(|u| format!("{}{}", u.origin().ascii_serialization(), u.path()))
+                    .unwrap_or_else(|_| "invalid".to_string());
+                append_auth_trace(&format!("auth_poll url={path_only} {trace_key}"));
+                last_trace_key = trace_key;
+            }
+
+            if !origin_ok {
+                continue;
+            }
             let Ok(cookie_string) =
                 filter_and_format_cookies_for_origin(&entries, &trimmed_url, now_epoch_secs)
             else {
                 continue;
             };
-            let Some(sid) = extract_sid_from_url(current_url.as_str())
-                .or_else(|| extract_sid_from_cookies(&entries, &trimmed_url, now_epoch_secs))
-            else {
+            let Some(sid) = url_sid.or(cookie_sid) else {
                 continue;
             };
 
@@ -437,11 +504,12 @@ pub fn open_coremail_login_webview(
             let Some(email) = resolved_email else {
                 if !awaiting_email_emitted {
                     awaiting_email_emitted = true;
+                    append_auth_trace("auth_state=awaiting_email");
                     emit_auth_state(
                         &watcher_app,
                         AuthWindowStateEvent {
                             state: "awaiting_email",
-                            final_url: Some(current_url.to_string()),
+                            final_url: Some(current_url_str),
                             message: Some("已检测到 Coremail 登录成功，请输入完整邮箱账号以完成启动。".to_string()),
                             snapshot: None,
                         },
@@ -450,11 +518,19 @@ pub fn open_coremail_login_webview(
                 continue;
             };
 
+            append_auth_trace("auth_state=detected closing_auth_window");
+            // Close the login window immediately once credentials are captured in memory
+            // so the user sees an instant transition even while the sidecar boots.
+            if let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) {
+                let _ = win.close();
+            }
+            watcher_app.state::<InteractiveAuthGate>().release_flag();
+
             emit_auth_state(
                 &watcher_app,
                 AuthWindowStateEvent {
                     state: "detected",
-                    final_url: Some(current_url.to_string()),
+                    final_url: Some(current_url_str.clone()),
                     message: Some("已自动检测到登录成功，正在保存会话并启动本地引擎…".to_string()),
                     snapshot: None,
                 },
@@ -464,11 +540,12 @@ pub fn open_coremail_login_webview(
             let assets = match resolve_bundled_sidecar_paths(resource_dir.as_deref()) {
                 Ok(a) => a,
                 Err(err) => {
+                    append_auth_trace(&format!("auth_sidecar_paths_error err={err}"));
                     emit_auth_state(
                         &watcher_app,
                         AuthWindowStateEvent {
                             state: "error",
-                            final_url: Some(current_url.to_string()),
+                            final_url: Some(current_url_str),
                             message: Some(err.to_string()),
                             snapshot: None,
                         },
@@ -481,7 +558,7 @@ pub fn open_coremail_login_webview(
                 sid,
                 cookie_string,
                 auth: None,
-                final_url: current_url.to_string(),
+                final_url: current_url_str.clone(),
                 extracted_account: Some(email.clone()),
             };
 
@@ -497,14 +574,13 @@ pub fn open_coremail_login_webview(
                 .await
             {
                 Ok(snapshot) => {
+                    append_auth_trace("auth_state=completed");
                     let _ = runtime_state.record_saved_profile(&email, Some(trimmed_url.clone()));
-                    let _ = win.close();
-                    watcher_app.state::<InteractiveAuthGate>().release_flag();
                     emit_auth_state(
                         &watcher_app,
                         AuthWindowStateEvent {
                             state: "completed",
-                            final_url: Some(current_url.to_string()),
+                            final_url: Some(current_url_str),
                             message: None,
                             snapshot: Some(snapshot.clone()),
                         },
@@ -520,11 +596,12 @@ pub fn open_coremail_login_webview(
                     }
                 }
                 Err(err) => {
+                    append_auth_trace(&format!("auth_complete_error err={err}"));
                     emit_auth_state(
                         &watcher_app,
                         AuthWindowStateEvent {
                             state: "error",
-                            final_url: Some(current_url.to_string()),
+                            final_url: Some(current_url_str),
                             message: Some(err.to_string()),
                             snapshot: None,
                         },
@@ -534,7 +611,7 @@ pub fn open_coremail_login_webview(
             return;
         }
 
-        // Timed out without completion: clean up window and release single-flight gate.
+        append_auth_trace("auth_state=timeout");
         if let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) {
             let _ = win.close();
         }

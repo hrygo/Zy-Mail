@@ -139,6 +139,14 @@ pub fn extract_sid_from_url(url_str: &str) -> Option<String> {
             return Some(v.into_owned());
         }
     }
+    if let Some(frag) = parsed.fragment() {
+        let query_part = frag.split_once('?').map(|(_, q)| q).unwrap_or(frag);
+        for (k, v) in url::form_urlencoded::parse(query_part.as_bytes()) {
+            if k == "sid" && !v.trim().is_empty() {
+                return Some(v.into_owned());
+            }
+        }
+    }
     None
 }
 
