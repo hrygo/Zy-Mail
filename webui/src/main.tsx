@@ -56,6 +56,7 @@ function DesktopBootstrapShell() {
     <main
       className="app-shell-root"
       data-testid="desktop-bootstrap-shell"
+      aria-live="polite"
       style={{
         display: "flex",
         flexDirection: "column",

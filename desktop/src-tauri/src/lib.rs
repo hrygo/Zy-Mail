@@ -12,7 +12,7 @@ use cli_migration::OsLegacyServiceController;
 use commands::{DesktopPreferencesState, AUTH_WINDOW_LABEL};
 use keychain::OsKeyringBackend;
 use std::path::PathBuf;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
@@ -26,20 +26,98 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn export_diagnostics_from_tray(app: &tauri::AppHandle) {
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let runtime = app_handle.state::<DesktopRuntimeManager>();
+        match commands::export_sanitized_diagnostics(runtime) {
+            Ok(path) => {
+                tracing::info!(path = %path, "Exported sanitized diagnostics from system tray");
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "Failed to export diagnostics from system tray");
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
+    let app_menu = SubmenuBuilder::new(app, "Zy-Mail")
+        .item(&PredefinedMenuItem::about(app, Some("关于 Zy-Mail"), None)?)
+        .separator()
+        .item(&PredefinedMenuItem::services(app, Some("服务"))?)
+        .separator()
+        .item(&PredefinedMenuItem::hide(app, Some("隐藏 Zy-Mail"))?)
+        .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
+        .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
+        .separator()
+        .item(&PredefinedMenuItem::quit(app, Some("退出 Zy-Mail"))?)
+        .build()?;
+
+    let edit_menu = SubmenuBuilder::new(app, "编辑")
+        .item(&PredefinedMenuItem::undo(app, Some("撤销"))?)
+        .item(&PredefinedMenuItem::redo(app, Some("重做"))?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, Some("剪切"))?)
+        .item(&PredefinedMenuItem::copy(app, Some("拷贝"))?)
+        .item(&PredefinedMenuItem::paste(app, Some("粘贴"))?)
+        .item(&PredefinedMenuItem::select_all(app, Some("全选"))?)
+        .build()?;
+
+    let window_show = MenuItemBuilder::with_id("menu_show", "显示 Zy-Mail").build(app)?;
+    let window_menu = SubmenuBuilder::new(app, "窗口")
+        .item(&window_show)
+        .separator()
+        .item(&PredefinedMenuItem::minimize(app, Some("最小化"))?)
+        .item(&PredefinedMenuItem::maximize(app, Some("缩放"))?)
+        .separator()
+        .item(&PredefinedMenuItem::close_window(app, Some("关闭窗口"))?)
+        .build()?;
+
+    let menu = MenuBuilder::new(app)
+        .item(&app_menu)
+        .item(&edit_menu)
+        .item(&window_menu)
+        .build()?;
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() == "menu_show" {
+            focus_main_window(app);
+        }
+    });
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn setup_app_menu(_app: &tauri::App) -> tauri::Result<()> {
+    Ok(())
+}
+
 fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
+    let version = app.package_info().version.to_string();
+    let version_item = MenuItemBuilder::with_id("tray_version", format!("Zy-Mail v{version}"))
+        .enabled(false)
+        .build(app)?;
     let show_item = MenuItemBuilder::with_id("tray_show", "显示 Zy-Mail").build(app)?;
+    let diag_item =
+        MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
     let quit_item = MenuItemBuilder::with_id("tray_quit", "退出 Zy-Mail").build(app)?;
     let menu = MenuBuilder::new(app)
+        .item(&version_item)
+        .separator()
         .item(&show_item)
+        .item(&diag_item)
         .separator()
         .item(&quit_item)
         .build()?;
 
     let mut builder = TrayIconBuilder::with_id("zymail-tray")
         .menu(&menu)
-        .tooltip("Zy-Mail")
+        .tooltip(format!("Zy-Mail v{version}"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => focus_main_window(app),
+            "tray_diagnostics" => export_diagnostics_from_tray(app),
             "tray_quit" => {
                 app.state::<DesktopRuntimeManager>().shutdown_sync();
                 app.exit(0);
@@ -99,6 +177,9 @@ pub fn run() {
             );
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title("Zy-Mail");
+            }
+            if let Err(err) = setup_app_menu(app) {
+                tracing::warn!(error = %err, "Failed to initialize native app menu");
             }
             if let Err(err) = setup_system_tray(app) {
                 tracing::warn!(error = %err, "Failed to initialize system tray icon");
@@ -190,8 +271,15 @@ pub fn run() {
         .expect("error while building Zy-Mail desktop shell");
 
     app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
-            app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
+        match event {
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => {
+                focus_main_window(app_handle);
+            }
+            RunEvent::Exit => {
+                app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
+            }
+            _ => {}
         }
     });
 }
