@@ -5,18 +5,20 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rename
 import { basename, dirname, join } from "node:path";
 import { createDatabase } from "../src/db/driver.js";
 import { createSchemaV2, verifySchemaV2 } from "../src/db/schema-v2.js";
+import { generateSupportedUpgradeSources } from "../src/db/migrations/supported-upgrade-sources.js";
 import { createCurrentSchemaV2 } from "./helpers/v2-current.js";
 import { createReadService } from "../src/knowledge/read.js";
 import { readContractCheck } from "../src/migration-v2/verify.js";
 import { planMigration } from "../src/migration-v2/plan.js";
-import { hashSourceValue } from "../src/upgrade/catalog.js";
+import { hashSourceValue, loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { makeUpgradePolicy } from "../src/upgrade/policy.js";
 import { detectUpgradeSource } from "../src/upgrade/source.js";
 import { targetSchemaIdentity } from "../src/upgrade/v2.js";
-import { historicalUpgradeRelease } from "./helpers/historical-upgrade-release.js";
+import { historicalUpgradeRelease, historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 import { withUpgradeSource } from "./helpers/upgrade-source-fixtures.js";
 
 const NOW = "2026-10-05T00:00:00.000Z";
+const historicalSkip = historicalUpgradeSkipReason();
 function addEntry(db, id, blocks, scope = "personal") {
   db.transaction(() => {
     db.prepare(`INSERT INTO knowledge_entries
@@ -116,9 +118,17 @@ test("malformed stored document JSON and unsupported scopes cannot masquerade as
 });
 
 const fileHash = (path) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
-async function withSnapshotInput(callback, { version: sourceVersion = "1.17.0", variant = null } = {}) {
-  const { catalog } = historicalUpgradeRelease();
-  return withUpgradeSource({ version: sourceVersion, variant, catalog }, async (ctx) => {
+async function withSnapshotInput(callback, { version: sourceVersion = null, variant = null } = {}) {
+  const currentCatalog = loadSourceCatalog();
+  const requested = sourceVersion ?? currentCatalog.releases.at(-1).version;
+  const isCurrent = currentCatalog.releases.some((row) => row.version === requested);
+  const catalog = isCurrent ? currentCatalog : historicalUpgradeRelease().catalog;
+  // Public snapshots can materialize only the current reviewed source. The
+  // historical 1.17/1.18 windows remain available through the full-history mirror.
+  const policy = isCurrent ? generateSupportedUpgradeSources({ catalog })
+    : makeUpgradePolicy({ targetVersion: "1.18.2", catalog,
+      targetSchema: targetSchemaIdentity(), migrationBundleHash: `sha256:${"b".repeat(64)}` });
+  return withUpgradeSource({ version: requested, variant, catalog }, async (ctx) => {
     if (variant === "migrated") {
       // The frozen converter returns a staged DB. This installer fixture must
       // activate those historical bytes at the canonical synthetic app path.
@@ -142,8 +152,6 @@ async function withSnapshotInput(callback, { version: sourceVersion = "1.17.0", 
       backup_root: join(jobRoot, "backups"), objects_root: join(jobRoot, "objects"),
     };
     writeFileSync(paths.config, '[credentials]\nmethod="env"\n');
-    const policy = makeUpgradePolicy({ targetVersion: "1.18.2", catalog,
-      targetSchema: targetSchemaIdentity(), migrationBundleHash: `sha256:${"b".repeat(64)}` });
     const build = { build_id: "synthetic-candidate", source_revision: "c".repeat(40),
       target_version: policy.target_version, package_sha256: `sha256:${"d".repeat(64)}`,
       policy_hash: policy.policy_hash, migration_bundle_hash: policy.migration_bundle_hash };
@@ -210,7 +218,7 @@ test("upgrade input is closed and binds every path, policy and target identity b
   });
 });
 
-test("early 1.17 snapshot uses its reviewed profile and preserves the original ledger and recovery assets", async () => {
+test("early 1.17 snapshot uses its reviewed profile and preserves the original ledger and recovery assets", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { captureUpgradeSnapshot } = await import("../src/upgrade/service.js");
     const strict = await planMigration({ source_database: args.paths.db, data_root: args.paths.home });
@@ -237,7 +245,7 @@ test("early 1.17 snapshot uses its reviewed profile and preserves the original l
     assert.equal(manifest.runtime_pointers.current.target, realpathSync(join(args.paths.app_root, "versions", "1.17.0")));
     assert.equal(existsSync(join(args.jobRoot, "normalized.db")), false);
     assert.equal(existsSync(join(args.jobRoot, "acceptance.json")), false);
-  });
+  }, { version: "1.17.0" });
 });
 
 test("capture rejects a source catalog that is not bound to the candidate package policy", async () => {
@@ -315,7 +323,7 @@ test("a resource changed between inventory passes produces no trusted snapshot",
   });
 });
 
-test("V2 snapshot retains new knowledge and unknown delivery from the active DB, ignoring old backups", async () => {
+test("V2 snapshot retains new knowledge and unknown delivery from the active DB, ignoring old backups", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { captureUpgradeSnapshot } = await import("../src/upgrade/service.js");
     const old = join(args.paths.home, "data", "migration-backups", "stale.db");
@@ -425,7 +433,7 @@ test("an existing empty fresh database is backed up for recovery instead of bein
   });
 });
 
-test("early legacy preparation converts only the verified backup and accepts the complete candidate", async () => {
+test("early legacy preparation converts only the verified backup and accepts the complete candidate", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade, verifyPreparedUpgrade } = await import("../src/upgrade/service.js");
     const original = fileHash(args.paths.db);
@@ -459,10 +467,10 @@ test("early legacy preparation converts only the verified backup and accepts the
     assert.equal(checked.external_writes, 0);
     assert.equal(existsSync(join(args.paths.home, "data", "thread-maintenance.lock")), false);
     assert.equal(existsSync(join(args.paths.home, "data", "migration-maintenance.lock")), false);
-  });
+  }, { version: "1.17.0" });
 });
 
-test("current V2 carries its pending increments into the candidate and preserves unknown delivery", async () => {
+test("current V2 carries its pending increments into the candidate and preserves unknown delivery", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { buildKnowledgeIndex } = await import("../src/migration-v2/index.js");
     const db = createDatabase(args.paths.db);
@@ -532,7 +540,7 @@ test("fresh preparation allows deployed policy files and rejects orphaned applic
   });
 });
 
-test("same-count candidate edits and escaped candidate paths cannot receive upgrade acceptance", async () => {
+test("same-count candidate edits and escaped candidate paths cannot receive upgrade acceptance", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade, verifyPreparedUpgrade } = await import("../src/upgrade/service.js");
     const prepared = await prepareUpgrade(args);
@@ -553,7 +561,7 @@ test("same-count candidate edits and escaped candidate paths cannot receive upgr
   }, { version: "1.18.0" });
 });
 
-test("legacy preparation refuses an attachment path outside the backup manifest without active fallback", async () => {
+test("legacy preparation refuses an attachment path outside the backup manifest without active fallback", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const outside = join(dirname(args.paths.home), "unrelated-fixture.txt");
@@ -564,10 +572,10 @@ test("legacy preparation refuses an attachment path outside the backup manifest 
     await assert.rejects(() => prepareUpgrade(args), { code: "UPGRADE_RESOURCE_UNAVAILABLE" });
     assert.equal(existsSync(join(args.jobRoot, "acceptance.json")), false);
     assert.equal(existsSync(join(args.paths.home, "data", "thread-maintenance.lock")), false);
-  });
+  }, { version: "1.17.0" });
 });
 
-test("retired knowledge FTS is removed only from the candidate, with all active facts retained", async () => {
+test("retired knowledge FTS is removed only from the candidate, with all active facts retained", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const db = createDatabase(args.paths.db);
@@ -593,7 +601,7 @@ test("retired knowledge FTS is removed only from the candidate, with all active 
   }, { version: "1.18.0" });
 });
 
-test("a fact table disguised as an FTS shadow must block retirement without modifying the source", async () => {
+test("a fact table disguised as an FTS shadow must block retirement without modifying the source", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const db = createDatabase(args.paths.db);
@@ -609,7 +617,7 @@ test("a fact table disguised as an FTS shadow must block retirement without modi
   }, { version: "1.18.0" });
 });
 
-test("a same-count active source edit during candidate conversion prevents acceptance", async () => {
+test("a same-count active source edit during candidate conversion prevents acceptance", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     await assert.rejects(() => prepareUpgrade({ ...args, onPhase({ phase }) {
@@ -622,7 +630,7 @@ test("a same-count active source edit during candidate conversion prevents accep
   }, { version: "1.18.0" });
 });
 
-test("candidate acceptance reaches second document pages and identifies invalid later blocks", async () => {
+test("candidate acceptance reaches second document pages and identifies invalid later blocks", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const db = createDatabase(args.paths.db);
@@ -640,7 +648,7 @@ test("candidate acceptance reaches second document pages and identifies invalid 
   }, { version: "1.18.0" });
 });
 
-test("legacy object bytes are resolved from the verified backup and materialized inside the job", async () => {
+test("legacy object bytes are resolved from the verified backup and materialized inside the job", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const object = await addObjectResource(args);
@@ -654,10 +662,10 @@ test("legacy object bytes are resolved from the verified backup and materialized
       assert.equal(candidate.prepare("SELECT object_hash FROM workspace_resources WHERE resource_id='rs_object_fixture'")
         .get().object_hash, object.hash);
     } finally { candidate.close(); }
-  });
+  }, { version: "1.17.0" });
 });
 
-test("a corrupted backed-up object blocks acceptance even if the active original is still available", async () => {
+test("a corrupted backed-up object blocks acceptance even if the active original is still available", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const object = await addObjectResource(args);
@@ -701,7 +709,7 @@ test("a pre-existing recovery directory symlink cannot redirect snapshot writes 
   });
 });
 
-test("an already-migrated 1.17 source upgrades from its active V2 facts through the forward route", async () => {
+test("an already-migrated 1.17 source upgrades from its active V2 facts through the forward route", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade } = await import("../src/upgrade/service.js");
     const db = createDatabase(args.paths.db);
@@ -721,7 +729,7 @@ test("an already-migrated 1.17 source upgrades from its active V2 facts through 
   }, { version: "1.17.0", variant: "migrated" });
 });
 
-test("ordinary fact tables containing FTS syntax in a default are never classified as virtual indexes", async () => {
+test("ordinary fact tables containing FTS syntax in a default are never classified as virtual indexes", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const db = createDatabase(args.paths.db);
     try {
@@ -737,7 +745,7 @@ test("ordinary fact tables containing FTS syntax in a default are never classifi
   }, { version: "1.18.0" });
 });
 
-test("reverification invalidates old acceptance even when source identification throws", async () => {
+test("reverification invalidates old acceptance even when source identification throws", { skip: historicalSkip }, async () => {
   await withSnapshotInput(async (args) => {
     const { prepareUpgrade, verifyPreparedUpgrade } = await import("../src/upgrade/service.js");
     const prepared = await prepareUpgrade(args);

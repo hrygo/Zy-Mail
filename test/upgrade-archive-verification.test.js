@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createDatabase } from "../src/db/driver.js";
+import { loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { prepareUpgrade, verifyPreparedUpgrade } from "../src/upgrade/service.js";
 import { withCandidateJob } from "./helpers/upgrade-command-fixture.js";
 
@@ -33,7 +34,8 @@ test("archive verification reads the sealed backup files when the source lacks n
     const acceptance = JSON.parse(readFileSync(join(jobRoot, "acceptance.json"), "utf8"));
     assert.equal(acceptance.acceptance_hash, undefined);
   }, {
-    sourceVersion: "1.17.14",
+    sourceVersion: loadSourceCatalog().releases.at(-1).version,
+    variant: "fresh",
     archiveOldData: true,
     prepareSource({ home }) {
       const database = join(home, "data", "mail.db");

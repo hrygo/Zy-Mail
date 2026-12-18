@@ -5,11 +5,15 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { createDatabase } from "../src/db/driver.js";
 import { clearJournalSidecars } from "../src/migration-v2/activate.js";
-import { hashSourceValue } from "../src/upgrade/catalog.js";
+import { hashSourceValue, loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { createUpgradeJournal, readUpgradeJournal } from "../src/upgrade/journal.js";
 import { commandFileHash as fileHash, withCandidateJob } from "./helpers/upgrade-command-fixture.js";
 
 const read = path => JSON.parse(readFileSync(path, "utf8"));
+// The public snapshot materializes the current reviewed in-window source.
+const currentSourceVersion = loadSourceCatalog().releases.at(-1).version;
+const currentSource = { sourceVersion: currentSourceVersion, variant: "fresh" };
+const withCurrentJob = (callback, options = {}) => withCandidateJob(callback, { ...currentSource, ...options });
 const journal = ctx => createUpgradeJournal({ input: ctx.input, policy: ctx.policy });
 function ready(result) {
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -48,7 +52,7 @@ function accepted(ctx) {
 }
 
 test("a candidate cannot switch the live DB without a persisted installation intent", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     ready(ctx.run("prepare"));
     const before = fileHash(ctx.paths.db);
     const result = ctx.run("db-switch");
@@ -59,13 +63,13 @@ test("a candidate cannot switch the live DB without a persisted installation int
 });
 
 test("db-switch replaces only the database while the old runtime and both write gates remain closed", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx);
     const before = fileHash(ctx.paths.db);
     const record = switched(ctx);
     assert.notEqual(fileHash(ctx.paths.db), before);
     assert.equal(fileHash(ctx.paths.db), fileHash(join(ctx.jobRoot, "candidate.db")));
-    assert.equal(read(join(ctx.appRoot, "current", "package.json")).version, "1.17.0");
+    assert.equal(read(join(ctx.appRoot, "current", "package.json")).version, currentSourceVersion);
     assert.equal(read(ctx.paths.activation_marker).status, "activated_readonly");
     assert.ok(existsSync(ctx.paths.maintenance_marker));
     const { verifyUpgradeDatabaseIdentity: verifyCandidateIdentity } = await import(
@@ -78,7 +82,7 @@ test("db-switch replaces only the database while the old runtime and both write 
 });
 
 test("acceptance checks the actual current runtime rather than trusting journal completion", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx); switched(ctx); runtimeSwitched(ctx, { actual: false });
     journal(ctx).begin("accepted");
     const result = ctx.run("accept");
@@ -89,7 +93,7 @@ test("acceptance checks the actual current runtime rather than trusting journal 
 });
 
 test("a verified target runtime can accept the active database but does not open writes", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx); switched(ctx); runtimeSwitched(ctx); accepted(ctx);
     assert.equal(read(ctx.paths.activation_marker).status, "accepted");
     assert.equal(read(join(ctx.jobRoot, "accepted.json")).acceptance_hash,
@@ -99,7 +103,7 @@ test("a verified target runtime can accept the active database but does not open
 });
 
 test("open-writes requires the separate durable write-intent record before changing either gate", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx); switched(ctx); runtimeSwitched(ctx); accepted(ctx);
     const blocked = ctx.run("open-writes");
     assert.equal(blocked.payload.code, "UPGRADE_RECOVERY_REQUIRED");
@@ -116,7 +120,7 @@ test("open-writes requires the separate durable write-intent record before chang
 });
 
 test("repeating open-writes preserves post-upgrade data when the active file hash changes", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx); switched(ctx); runtimeSwitched(ctx); accepted(ctx);
     const log = journal(ctx);
     log.begin("write_intent"); ready(ctx.run("open-writes")); log.complete("write_intent");
@@ -134,7 +138,7 @@ test("repeating open-writes preserves post-upgrade data when the active file has
 });
 
 test("a changed candidate cannot be activated using an earlier successful acceptance", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx);
     const before = fileHash(ctx.paths.db);
     writeFileSync(join(ctx.jobRoot, "candidate.db"), "private synthetic corrupt candidate");
@@ -148,7 +152,7 @@ test("a changed candidate cannot be activated using an earlier successful accept
 });
 
 test("an active SQLite writer prevents database replacement before the activation marker is written", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx);
     const before = fileHash(ctx.paths.db);
     const writer = createDatabase(ctx.paths.db);
@@ -165,7 +169,7 @@ test("an active SQLite writer prevents database replacement before the activatio
 });
 
 test("strict activation keeps committed WAL frames when an active reader prevents checkpointing", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     const writer = createDatabase(ctx.paths.db);
     let reader;
     try {
@@ -187,7 +191,7 @@ test("strict activation keeps committed WAL frames when an active reader prevent
 });
 
 test("a self-consistent journal with the wrong verified acceptance cannot authorize a database swap", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx);
     const before = fileHash(ctx.paths.db);
     journal(ctx).begin("db_switched");
@@ -205,7 +209,7 @@ test("a self-consistent journal with the wrong verified acceptance cannot author
 });
 
 test("a fresh installation runs all candidate phases without an old database or runtime", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     assert.equal(existsSync(ctx.paths.db), false);
     await prepare(ctx); switched(ctx); runtimeSwitched(ctx); accepted(ctx);
     const log = journal(ctx);
@@ -216,7 +220,7 @@ test("a fresh installation runs all candidate phases without an old database or 
 });
 
 test("a healthy V2 source is closed and accepted without replacing its database file", async () => {
-  await withCandidateJob(async ctx => {
+  await withCurrentJob(async ctx => {
     await prepare(ctx);
     assert.equal(read(join(ctx.jobRoot, "prepared.json")).needs_swap, false);
     const before = statSync(ctx.paths.db).ino;
@@ -226,7 +230,7 @@ test("a healthy V2 source is closed and accepted without replacing its database 
     const log = journal(ctx);
     log.begin("write_intent"); ready(ctx.run("open-writes"));
     assert.equal(statSync(ctx.paths.db).ino, before);
-  }, { sourceVersion: "1.18.0", variant: "fresh",
+  }, {
     prepareSource: async ({ dbPath, runtimeDir, candidateRuntimeDir }) => {
       // Seeded native fixtures have unbuilt derived terms and may retain the
       // optional retired FTS. Model a user who already maintained these using
@@ -245,7 +249,7 @@ test("a healthy V2 source is closed and accepted without replacing its database 
         // already carries the candidate epoch's increments, so activation must
         // leave the inode alone.
         const { runV2Migrations } = await import(pathToFileURL(join(candidateRuntimeDir, "src/upgrade/v2.js")).href);
-        runV2Migrations(db, { appVersion: "1.18.0" });
+        runV2Migrations(db, { appVersion: currentSourceVersion });
       } finally { db.close(); }
     },
   });

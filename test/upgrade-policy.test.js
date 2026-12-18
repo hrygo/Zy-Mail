@@ -5,7 +5,6 @@ import { hashSourceValue, loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { compareVersions, evaluateUpgradeSource, makeUpgradePolicy, parseStableVersion } from "../src/upgrade/policy.js";
 import { generateSupportedUpgradeSources, SUPPORTED_UPGRADE_SOURCES, supportedUpgradeSummary } from "../src/db/migrations/supported-upgrade-sources.js";
 import { targetSchemaIdentity } from "../src/upgrade/v2.js";
-import { historicalUpgradeRelease } from "./helpers/historical-upgrade-release.js";
 
 const cases = [
   ["1.17.0", "1.18.2", true], ["1.17.14", "1.18.2", true],
@@ -53,8 +52,10 @@ test("updating a wrapper never makes an old database a reinstall", () => {
 });
 
 test("policy identity covers the target, catalog and converter identity", () => {
-  const { catalog } = historicalUpgradeRelease();
-  const args = { targetVersion: "1.18.2", catalog, targetSchema: { epoch: 2, migration_head: "epoch-2-knowledge-v2" },
+  const catalog = loadSourceCatalog();
+  const currentVersion = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  const [major] = currentVersion.split(".").map(Number);
+  const args = { targetVersion: currentVersion, catalog, targetSchema: targetSchemaIdentity(),
     migrationBundleHash: `sha256:${"1".repeat(64)}` };
   const policy = makeUpgradePolicy(args);
   assert.equal(policy.schema_version, 2);
@@ -64,7 +65,7 @@ test("policy identity covers the target, catalog and converter identity", () => 
   const { policy_hash, ...body } = policy;
   assert.equal(policy_hash, hashSourceValue(body));
   assert.notEqual(makeUpgradePolicy({ ...args, migrationBundleHash: `sha256:${"2".repeat(64)}` }).policy_hash, policy_hash);
-  assert.equal(makeUpgradePolicy({ ...args, targetVersion: "1.19.0" }).minimum_source_version, "0.0.0");
+  assert.equal(makeUpgradePolicy({ ...args, targetVersion: `${major + 1}.0.0` }).minimum_source_version, "0.0.0");
 });
 
 test("the shipped boundary is generated executable policy; old artifacts keep their own import contract", () => {

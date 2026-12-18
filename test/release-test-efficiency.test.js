@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { runVerification } from "../scripts/verify.js";
+import { historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 
 test("release output preflight stops before running gates and preserves unknown entries", async () => {
   const distDir = mkdtempSync(join(tmpdir(), "zymail-dist-preflight-"));
@@ -227,7 +228,9 @@ test("a prepared runtime cannot import files through links outside its isolated 
   } finally { rmSync(output, { recursive: true, force: true }); }
 });
 
-test("historical runtime fixtures retain frozen migration inputs without copying developer archives", async () => {
+test("historical runtime fixtures retain frozen migration inputs without copying developer archives", {
+  skip: historicalUpgradeSkipReason(),
+}, async () => {
   const { existsSync } = await import("node:fs");
   const { historicalUpgradeRelease } = await import("./helpers/historical-upgrade-release.js");
   const { withUpgradeSource } = await import("./helpers/upgrade-source-fixtures.js");

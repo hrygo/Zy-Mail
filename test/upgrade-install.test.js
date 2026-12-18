@@ -5,21 +5,20 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { runInstall } from "../src/install/engine.js";
-import { candidateBuildSummary, historicalUpgradeRelease, withCandidateRelease } from "./helpers/historical-upgrade-release.js";
+import { candidateBuildSummary, withCandidateRelease } from "./helpers/historical-upgrade-release.js";
 import { withUpgradeSource } from "./helpers/upgrade-source-fixtures.js";
 
 const digest = path => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 const REVISION = "b".repeat(40);
-async function withInspection(callback, { historical = true, sourceVersion = "1.17.0" } = {}) {
-  return withCandidateRelease(candidate => inspectCandidate(candidate, sourceVersion, callback), { historical });
+async function withInspection(callback, { sourceVersion = null } = {}) {
+  return withCandidateRelease(candidate => inspectCandidate(candidate, sourceVersion, callback));
 }
 
 async function inspectCandidate(candidate, sourceVersion, callback) {
   const { inspectInstallUpgrade } = await import("../src/install/upgrade.js");
   const { version: target, catalog, policy } = candidate;
   const version = sourceVersion ?? catalog.releases[0].version;
-  const sourceCatalog = catalog.releases.some(row => row.version === version) ? catalog : historicalUpgradeRelease().catalog;
-  return withUpgradeSource({ version, catalog: sourceCatalog }, async ctx => {
+  return withUpgradeSource({ version, catalog }, async ctx => {
     const appRoot = join(dirname(ctx.runtimeDir), "inspection-app");
     const old = join(appRoot, "versions", ctx.sourceVersion);
     mkdirSync(dirname(old), { recursive: true });
@@ -38,14 +37,14 @@ async function inspectCandidate(candidate, sourceVersion, callback) {
   });
 }
 
-test("installation source inspection selects legacy from the actual database without modifying any asset", async () => {
-  await withInspection(async ({ options, inspect }) => {
+test("installation source inspection selects the reviewed route from the actual database without modifying any asset", async () => {
+  await withInspection(async ({ options, inspect, source }) => {
     const before = digest(options.paths.db);
     const current = readlinkSync(options.paths.currentLink);
     const result = await inspect(options);
     assert.equal(result.status, "ready");
-    assert.equal(result.source.route, "archive-and-install");
-    assert.equal(result.source.version, "1.17.0");
+    assert.equal(result.source.route, "v2-forward");
+    assert.equal(result.source.version, source.sourceVersion);
     assert.equal(result.build.package_sha256, digest(options.packagePath));
     assert.equal(result.build.source_revision, REVISION);
     assert.equal(digest(options.paths.db), before);
@@ -65,7 +64,7 @@ test("the shipped candidate accepts an in-window V2 source without modifying the
     assert.equal(result.source.version, source.sourceVersion);
     assert.equal(digest(options.paths.db), before);
     assert.equal(readlinkSync(options.paths.currentLink), current);
-  }, { historical: false, sourceVersion: null });
+  });
 });
 
 test("a newer source schema is rejected before policy, runtime, browser or Skill writes", async () => {
@@ -89,7 +88,7 @@ test("a newer source schema is rejected before policy, runtime, browser or Skill
     assert.deepEqual(events, ["source"]);
     assert.equal(digest(options.paths.db), before);
     assert.equal(readlinkSync(options.paths.currentLink), current);
-  }, { historical: false });
+  });
 });
 
 test("supported source preflight runs before policy and candidate runtime installation", async () => {
@@ -110,7 +109,7 @@ test("target build and policy mismatch cannot reach source database mutation", a
   await withInspection(async ({ options, inspect, policy }) => {
     const before = digest(options.paths.db);
     await assert.rejects(() => inspect({ ...options,
-      policy: { ...policy, target_version: "1.18.99" } }), { code: "UPGRADE_BUILD_CONFLICT" });
+      policy: { ...policy, target_version: "0.0.0" } }), { code: "UPGRADE_BUILD_CONFLICT" });
     assert.equal(digest(options.paths.db), before);
   });
 });

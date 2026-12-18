@@ -8,16 +8,25 @@ import { createDatabase } from "../src/db/driver.js";
 import { readSchemaState } from "../src/db/schema-v2.js";
 import { runMigrations } from "../src/db/migrations/runner.js";
 import { createSearchIndexSchema } from "../src/db/index.js";
+import { generateSupportedUpgradeSources } from "../src/db/migrations/supported-upgrade-sources.js";
+import { loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { makeUpgradePolicy } from "../src/upgrade/policy.js";
 import { detectUpgradeSource } from "../src/upgrade/source.js";
-import { historicalUpgradeRelease } from "./helpers/historical-upgrade-release.js";
+import { historicalUpgradeRelease, historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 import { withUpgradeSource } from "./helpers/upgrade-source-fixtures.js";
 
-const { catalog } = historicalUpgradeRelease();
-const target = catalog.profiles.find((row) => row.id === catalog.releases.find((row) => row.version === "1.18.1").profile_id);
-const policy = makeUpgradePolicy({ targetVersion: "1.18.2", catalog,
-  targetSchema: { epoch: 2, migration_head: target.migrations.at(-1).id, schema_hash: target.core_schema_hash },
-  migrationBundleHash: `sha256:${"a".repeat(64)}` });
+const skip = historicalUpgradeSkipReason();
+let historicalContext;
+function historical() {
+  if (historicalContext) return historicalContext;
+  const { catalog } = historicalUpgradeRelease();
+  const target = catalog.profiles.find((row) => row.id === catalog.releases.find((row) => row.version === "1.18.1").profile_id);
+  const policy = makeUpgradePolicy({ targetVersion: "1.18.2", catalog,
+    targetSchema: { epoch: 2, migration_head: target.migrations.at(-1).id, schema_hash: target.core_schema_hash },
+    migrationBundleHash: `sha256:${"a".repeat(64)}` });
+  historicalContext = { catalog, policy };
+  return historicalContext;
+}
 
 function directoryDigest(root) {
   const rows = [];
@@ -42,6 +51,7 @@ function edit(dbPath, sql) {
   try { db.exec(sql); } finally { db.close(); }
 }
 async function readonly(context, args, expected) {
+  const { policy, catalog } = historical();
   const sourceDirectories = [...new Set([context.home, dirname(context.dbPath)])];
   const before = sourceDirectories.map(directoryDigest);
   const result = await detectUpgradeSource({ dbPath: context.dbPath, policy, catalog, ...args });
@@ -51,7 +61,8 @@ async function readonly(context, args, expected) {
   return result;
 }
 
-test("known V1 sources are read-only and use their native database identity", async () => {
+test("known V1 sources are read-only and use their native database identity", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const result = await readonly(ctx, { runtimeDir: ctx.runtimeDir }, { version: "1.17.0", route: "legacy-to-v2" });
     assert.equal(result.epoch, 1);
@@ -60,7 +71,8 @@ test("known V1 sources are read-only and use their native database identity", as
   });
 });
 
-test("version distance does not require archive installation when the source is directly readable", async () => {
+test("version distance does not require archive installation when the source is directly readable", { skip }, async () => {
+  const { catalog, policy } = historical();
   const newerPolicy = makeUpgradePolicy({ targetVersion: "1.19.6", catalog,
     targetSchema: policy.target_schema, migrationBundleHash: policy.migration_bundle_hash });
   await withUpgradeSource({ catalog, version: "1.17.14" }, async (ctx) => {
@@ -75,7 +87,8 @@ test("version distance does not require archive installation when the source is 
   });
 });
 
-test("installed runtime identity is checked against the entry file and returns only identity fields", async () => {
+test("installed runtime identity is checked against the entry file and returns only identity fields", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.14" }, async (ctx) => {
     const markerPath = join(ctx.runtimeDir, ".runtime-identity.json");
     const identity = { schema_version: 1, version: "1.17.14", package_sha256: `sha256:${"a".repeat(64)}`,
@@ -91,12 +104,14 @@ test("installed runtime identity is checked against the entry file and returns o
   });
 });
 
-test("missing runtime is resolved from the actual historical ledger, never from the target", async () => {
+test("missing runtime is resolved from the actual historical ledger, never from the target", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.14" }, (ctx) =>
     readonly(ctx, {}, { version: "1.17.14", route: "legacy-to-v2" }));
 });
 
-test("new wrapper over V1 still resolves the database's source identity", async () => {
+test("new wrapper over V1 still resolves the database's source identity", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const runtimeDir = wrapper(ctx, "1.18.2");
     await readonly(ctx, { runtimeDir }, { version: "1.17.0", route: "legacy-to-v2" });
@@ -108,21 +123,24 @@ test("new wrapper over V1 still resolves the database's source identity", async 
   });
 });
 
-test("normal older app_version records do not conflict with a verified later runtime", async () => {
+test("normal older app_version records do not conflict with a verified later runtime", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.14" }, async (ctx) => {
     edit(ctx.dbPath, "UPDATE schema_migrations SET app_version='1.15.21'");
     await readonly(ctx, { runtimeDir: ctx.runtimeDir }, { version: "1.17.14", route: "legacy-to-v2" });
   });
 });
 
-test("reviewed published legacy checksums are accepted without changing the source ledger", async () => {
+test("reviewed published legacy checksums are accepted without changing the source ledger", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.14" }, async (ctx) => {
     edit(ctx.dbPath, "UPDATE schema_migrations SET checksum='sha256:a57fa24f0791dfa22150edeb0933a0b6bab74c85bdd40694501ccdb45dea0116' WHERE id='001-core-schema'");
     await readonly(ctx, { runtimeDir: ctx.runtimeDir }, { version: "1.17.14", route: "legacy-to-v2" });
   });
 });
 
-test("candidate-written app_version is excluded from historical source evidence", async () => {
+test("candidate-written app_version is excluded from historical source evidence", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.14" }, async (ctx) => {
     edit(ctx.dbPath, `UPDATE schema_migrations SET app_version='${policy.target_version}'`);
     await readonly(ctx, { runtimeDir: ctx.runtimeDir }, { version: "1.17.14", route: "legacy-to-v2" });
@@ -131,7 +149,8 @@ test("candidate-written app_version is excluded from historical source evidence"
   });
 });
 
-test("the current package can reinstall before its own release is added to the historical catalog", async () => {
+test("the current package can reinstall before its own release is added to the historical catalog", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.18.1" }, async (ctx) => {
     const runtimeDir = wrapper(ctx, policy.target_version);
     edit(ctx.dbPath, `UPDATE schema_migrations SET app_version='${policy.target_version}'`);
@@ -141,7 +160,8 @@ test("the current package can reinstall before its own release is added to the h
   });
 });
 
-test("the compiled V2 prefix can identify current-package repair beyond historical profiles", async () => {
+test("the compiled V2 prefix can identify current-package repair beyond historical profiles", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.18.1" }, async (ctx) => {
     const historical = structuredClone(catalog);
     for (const profile of historical.profiles.filter((row) => row.epoch === 2)) {
@@ -157,12 +177,14 @@ test("the compiled V2 prefix can identify current-package repair beyond historic
   });
 });
 
-test("already-migrated 1.17 data moves forward without importing a backup", async () => {
+test("already-migrated 1.17 data moves forward without importing a backup", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0", variant: "migrated" }, (ctx) =>
     readonly(ctx, { runtimeDir: ctx.runtimeDir }, { version: "1.17.0", route: "v2-forward" }));
 });
 
-test("same-version same-package only reinstalls when the actual database is current", async () => {
+test("same-version same-package only reinstalls when the actual database is current", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.18.1" }, async (ctx) => {
     const localPolicy = makeUpgradePolicy({ targetVersion: "1.18.1", catalog, targetSchema: policy.target_schema,
       migrationBundleHash: policy.migration_bundle_hash });
@@ -176,7 +198,8 @@ test("same-version same-package only reinstalls when the actual database is curr
   });
 });
 
-test("an npm install prefix resolves the product manifest beneath its wrapper", async () => {
+test("an npm install prefix resolves the product manifest beneath its wrapper", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     // A staged version directory is an npm install prefix: the top-level
     // package.json is the installer-generated wrapper without a version.
@@ -198,7 +221,8 @@ test("an npm install prefix resolves the product manifest beneath its wrapper", 
   });
 });
 
-test("unknown identity, checksum, structure, runtime mismatch and future epoch fail without writes", async () => {
+test("unknown identity, checksum, structure, runtime mismatch and future epoch fail without writes", { skip }, async () => {
+  const { catalog, policy } = historical();
   const cases = [
     ["UPDATE schema_migrations SET app_version='unknown'", {}, "UPGRADE_SOURCE_IDENTITY_REQUIRED"],
     ["UPDATE schema_migrations SET checksum='sha256:invalid' WHERE rowid=1", {}, "UPGRADE_SOURCE_CONFLICT"],
@@ -219,7 +243,8 @@ test("unknown identity, checksum, structure, runtime mismatch and future epoch f
   }
 });
 
-test("marker identity is cross-checked and a damaged marker cannot be ignored", async () => {
+test("marker identity is cross-checked and a damaged marker cannot be ignored", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const markerPath = join(ctx.home, "upgrade-marker.json");
     writeFileSync(markerPath, JSON.stringify({ runtime: { version: "1.18.1" } }));
@@ -231,7 +256,8 @@ test("marker identity is cross-checked and a damaged marker cannot be ignored", 
   });
 });
 
-test("a lawful optional mail index is separate from the reviewed business schema", async () => {
+test("a lawful optional mail index is separate from the reviewed business schema", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.18.1" }, async (ctx) => {
     const db = createDatabase(ctx.dbPath);
     try { createSearchIndexSchema(db); } finally { db.close(); }
@@ -239,7 +265,8 @@ test("a lawful optional mail index is separate from the reviewed business schema
   });
 });
 
-test("same-build V2 with retired knowledge indexes still needs candidate cleanup", async () => {
+test("same-build V2 with retired knowledge indexes still needs candidate cleanup", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.18.1" }, async (ctx) => {
     edit(ctx.dbPath, "CREATE VIRTUAL TABLE knowledge_fts USING fts5(body)");
     const localPolicy = makeUpgradePolicy({ targetVersion: "1.18.1", catalog,
@@ -250,7 +277,8 @@ test("same-build V2 with retired knowledge indexes still needs candidate cleanup
   });
 });
 
-test("arbitrary tables cannot masquerade as optional derived indexes", async () => {
+test("arbitrary tables cannot masquerade as optional derived indexes", { skip }, async () => {
+  const { catalog, policy } = historical();
   for (const name of ["knowledge_fts_custom", "evidence_fts", "emails_fts_data"]) {
     await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
       edit(ctx.dbPath, `CREATE TABLE ${name} (id INTEGER)`);
@@ -260,7 +288,8 @@ test("arbitrary tables cannot masquerade as optional derived indexes", async () 
   }
 });
 
-test("runtime package conflicts are rejected even when the database is absent", async () => {
+test("runtime package conflicts are rejected even when the database is absent", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.18.1" }, async (ctx) => {
     const localPolicy = makeUpgradePolicy({ targetVersion: "1.18.1", catalog, targetSchema: policy.target_schema,
       migrationBundleHash: policy.migration_bundle_hash });
@@ -270,7 +299,8 @@ test("runtime package conflicts are rejected even when the database is absent", 
   });
 });
 
-test("version distance is not rejected but a target older than the active runtime is", async () => {
+test("version distance is not rejected but a target older than the active runtime is", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     await readonly(ctx, { runtimeDir: ctx.runtimeDir, policy, catalog },
       { version: "1.17.0", route: "legacy-to-v2" });
@@ -281,7 +311,8 @@ test("version distance is not rejected but a target older than the active runtim
   });
 });
 
-test("an unfinished maintenance marker requires recovery before another upgrade", async () => {
+test("an unfinished maintenance marker requires recovery before another upgrade", { skip }, async () => {
+  const { catalog, policy } = historical();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const markerPath = join(ctx.home, "migration-marker.json");
     writeFileSync(markerPath, JSON.stringify({ status: "activating", database_path: ctx.dbPath }));
@@ -307,6 +338,8 @@ test("unknown nonempty databases and future epochs cannot be initialized by runt
 });
 
 test("only a missing or genuinely empty database is fresh; detection never creates a missing file", async () => {
+  const catalog = loadSourceCatalog();
+  const policy = generateSupportedUpgradeSources();
   const root = mkdtempSync(join(tmpdir(), "zymail-empty-source-"));
   try {
     const absent = join(root, "absent.db");

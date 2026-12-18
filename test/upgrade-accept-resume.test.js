@@ -5,10 +5,14 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { installAgentSkill } from "../src/install/skill.js";
 import { inspectInstallUpgrade } from "../src/install/upgrade.js";
+import { loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { commandFileHash } from "./helpers/upgrade-command-fixture.js";
 import { withInterrupted, preflightArgs } from "./helpers/upgrade-resume-fixture.js";
 
 const read = path => JSON.parse(readFileSync(path, "utf8"));
+// Acceptance and resume are route-independent; run them against the current
+// reviewed source this public snapshot can materialize.
+const currentSource = { sourceVersion: loadSourceCatalog().releases.at(-1).version, variant: "fresh" };
 async function withAcceptanceInterruption(cut, callback) {
   await withInterrupted(async ctx => {
     const home = join(ctx.paths.home, "agent-host-home");
@@ -78,7 +82,7 @@ console.log(JSON.stringify(result));
       installSkill: ({ upgrade }) => installAgentSkill({ ...skillOptions, upgrade }),
     } };
     await callback({ ...ctx, resumedArgs, skillOptions });
-  }, { deadParent: true });
+  }, { deadParent: true, ...currentSource });
 }
 
 for (const cut of ["runtime_complete", "accept_marker", "accept_receipt", "accepted_complete"]) {

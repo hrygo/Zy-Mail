@@ -11,14 +11,20 @@ import { createUpgradeJournal, readUpgradeJournal } from "../src/upgrade/journal
 import { takeUpgradeOwnership, upgradeProcessAlive } from "../src/upgrade/ownership.js";
 import { runInstallUpgrade } from "../src/install/upgrade-coordinator.js";
 import { commandFileHash, withCandidateJob } from "./helpers/upgrade-command-fixture.js";
+import { historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 import { withInterrupted, preflightArgs } from "./helpers/upgrade-resume-fixture.js";
 
 const read = path => JSON.parse(readFileSync(path, "utf8"));
 const seal = value => ({ ...value, record_hash: hashSourceValue(value) });
 const freshSourceVersion = loadSourceCatalog().releases[0].version;
+// Public snapshots carry only the current reviewed source. Route-independent
+// recovery cases use that in-window V2 source; the final loop keeps the frozen
+// historical 1.17/1.18 variants when the full-history mirror is present.
+const withCurrentInterrupted = (callback, options = {}) =>
+  withInterrupted(callback, { sourceVersion: freshSourceVersion, variant: "fresh", ...options });
 
 test("a retained DB switch intent resumes using the bound candidate and seals the actual installation", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const inode = statSync(ctx.paths.db).ino;
     const before = commandFileHash(ctx.paths.db);
     const result = await ctx.runInstallUpgrade(ctx.args);
@@ -35,7 +41,7 @@ test("a retained DB switch intent resumes using the bound candidate and seals th
 });
 
 test("revoked online recovery restores the sealed DB and original runtime before runtime cutover", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     assert.equal(ctx.input.from.route, "v2-forward");
     const original = readlinkSync(ctx.installPaths.currentLink);
     const snapshot = read(join(ctx.jobRoot, "snapshot.json"));
@@ -57,7 +63,7 @@ test("revoked online recovery restores the sealed DB and original runtime before
 
 test("a quiesced job left before DB cutover restores its original service without requiring online authorization", async () => {
   const originalService = { active: true, enabled: true, registered: true };
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     let currentService = { ...originalService, active: false };
     ctx.adapters.inspectService = () => currentService;
     ctx.adapters.startService = async ({ readonly, recovery }) => {
@@ -85,7 +91,7 @@ test("a quiesced job left before DB cutover restores its original service withou
 for (const conflict of [null, "inode", "content"]) {
   test(`a journal-only database switch ${conflict ? `retains the gate on conflicting ${conflict}` : "restores the unchanged source after authorization expires"}`, async () => {
     const originalService = { active: true, enabled: true, registered: true };
-    await withInterrupted(async ctx => {
+    await withCurrentInterrupted(async ctx => {
       ctx.log().begin("db_switched");
       const originalDb = commandFileHash(ctx.paths.db);
       const originalLink = readlinkSync(ctx.installPaths.currentLink);
@@ -133,7 +139,7 @@ for (const conflict of [null, "inode", "content"]) {
 
 for (const killAfterSwap of [false, true]) {
   test(`unavailable online authorization rolls back the closed DB switch using ${killAfterSwap ? "swap intent" : "sealed activation"}`, async () => {
-    await withInterrupted(async ctx => {
+    await withCurrentInterrupted(async ctx => {
       const original = readlinkSync(ctx.installPaths.currentLink);
       const snapshot = read(join(ctx.jobRoot, "snapshot.json"));
       const journal = readUpgradeJournal({ home: ctx.paths.home, jobRoot: ctx.jobRoot }).journal;
@@ -156,7 +162,7 @@ for (const killAfterSwap of [false, true]) {
 }
 
 test("authorization lost after runtime cutover preserves the recovery gate without opening writes", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     let checks = 0;
     ctx.adapters.authorizeRecovery = async () => {
       if (++checks > 1) throw Object.assign(new Error("unavailable"), { code: "UPDATE_REGISTRY_UNREACHABLE" });
@@ -175,7 +181,7 @@ test("authorization lost after runtime cutover preserves the recovery gate witho
 });
 
 test("SIGKILL after atomic DB replacement is recovered without losing or replacing the verified active file", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const inode = statSync(ctx.paths.db).ino;
     const hash = commandFileHash(ctx.paths.db);
     const result = await ctx.runInstallUpgrade(ctx.args);
@@ -191,7 +197,7 @@ test("SIGKILL after atomic DB replacement is recovered without losing or replaci
 });
 
 test("real preflight identifies the retained job and the engine resumes without restaging or changing policy", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const options = preflightArgs(ctx);
     const inspection = await inspectInstallUpgrade(options);
     assert.equal(inspection.recovery_job.job_id, basename(ctx.jobRoot));
@@ -214,7 +220,7 @@ test("real preflight identifies the retained job and the engine resumes without 
 
 for (const cut of ["current", "previous", "skill"]) {
   test(`real SIGKILL after ${cut} publication resumes the original runtime and Skill transaction`, async () => {
-    await withInterrupted(async ctx => {
+    await withCurrentInterrupted(async ctx => {
       const home = join(ctx.paths.home, "agent-host-home");
       const sourceDir = join(ctx.jobRoot, "synthetic-skill");
       mkdirSync(sourceDir);
@@ -272,7 +278,7 @@ console.log(JSON.stringify(result));
 }
 
 test("a different package cannot take over the retained job or its maintenance gate", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const options = preflightArgs(ctx);
     const before = commandFileHash(ctx.paths.db);
     const gate = readFileSync(ctx.paths.maintenance_marker, "utf8");
@@ -286,7 +292,7 @@ test("a different package cannot take over the retained job or its maintenance g
 });
 
 test("unknown maintenance lock ownership refuses resume and retains every active asset", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const lock = join(ctx.paths.home, "data", "migration-maintenance.lock");
     writeFileSync(lock, "999999999\n2026-10-05T00:00:00Z\n");
     const before = commandFileHash(ctx.paths.db);
@@ -302,7 +308,7 @@ test("unknown maintenance lock ownership refuses resume and retains every active
 });
 
 test("changed active facts before writes open cannot be overwritten by candidate recovery", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const db = createDatabase(ctx.paths.db);
     try { db.prepare("UPDATE emails SET subject=? WHERE id=1").run("synthetic unbound writer"); }
     finally { db.close(); }
@@ -318,7 +324,7 @@ test("changed active facts before writes open cannot be overwritten by candidate
 });
 
 test("a completed DB switch resumes with read-only verification and never replaces the active file", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const before = commandFileHash(ctx.paths.db);
     const inode = statSync(ctx.paths.db).ino;
     const result = await ctx.runInstallUpgrade(ctx.args);
@@ -330,7 +336,7 @@ test("a completed DB switch resumes with read-only verification and never replac
 });
 
 test("a new installer takes over a dead parent without rewriting its bound gate", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const gate = readFileSync(ctx.paths.maintenance_marker, "utf8");
     const before = commandFileHash(ctx.paths.db);
     const result = await ctx.runInstallUpgrade(ctx.args);
@@ -346,7 +352,7 @@ test("a new installer takes over a dead parent without rewriting its bound gate"
 
 for (const damaged of ["backup_database", "backup_resource", "recovery_config", "swap_intent"]) {
   test(`resume rejects a damaged ${damaged} before switching runtime or opening writes`, async () => {
-    await withInterrupted(async ctx => {
+    await withCurrentInterrupted(async ctx => {
       const snapshot = read(join(ctx.jobRoot, "snapshot.json"));
       let path;
       if (damaged === "backup_database") path = snapshot.backup.database_path;
@@ -371,7 +377,7 @@ for (const damaged of ["backup_database", "backup_resource", "recovery_config", 
 }
 
 test("a committed WAL cannot hide active changes from missing-receipt recovery", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const db = createDatabase(ctx.paths.db);
     try {
       db.exec("PRAGMA journal_mode=WAL");
@@ -396,11 +402,11 @@ test("recovery never takes a gate from a different live installer", async () => 
     assert.throws(() => takeUpgradeOwnership(ctx.input), error => error.code === "UPGRADE_LOCKED");
     assert.equal(readFileSync(ctx.paths.maintenance_marker, "utf8"), before);
     assert.equal(existsSync(join(ctx.jobRoot, "recovery-owner.json")), false);
-  });
+  }, { sourceVersion: freshSourceVersion, variant: "fresh" });
 });
 
 test("a foreign sealed recovery owner is preserved instead of replaced", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const gate = read(ctx.paths.maintenance_marker);
     const file = join(ctx.jobRoot, "recovery-owner.json");
     const foreign = seal({ schema_version: 1, job_id: "up_foreign", job_root: ctx.jobRoot,
@@ -418,7 +424,7 @@ test("a foreign sealed recovery owner is preserved instead of replaced", async (
 });
 
 test("fresh installation resumes its first DB replacement without inventing a source runtime", async () => {
-  await withInterrupted(async ctx => {
+  await withCurrentInterrupted(async ctx => {
     const inspection = await inspectInstallUpgrade(preflightArgs(ctx));
     assert.equal(inspection.source.route, "fresh");
     assert.equal(inspection.recovery_job.job_id, basename(ctx.jobRoot));
@@ -431,7 +437,9 @@ test("fresh installation resumes its first DB replacement without inventing a so
 });
 
 for (const [sourceVersion, variant] of [["1.17.12", "migrated"], ["1.18.0", "fresh"]]) {
-  test(`${sourceVersion} ${variant} resumes its verified V2 database without importing an old backup`, async () => {
+  test(`${sourceVersion} ${variant} resumes its verified V2 database without importing an old backup`, {
+    skip: historicalUpgradeSkipReason(),
+  }, async () => {
     await withInterrupted(async ctx => {
       assert.equal(ctx.input.from.route, "v2-forward");
       const before = commandFileHash(ctx.paths.db);

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7,6 +7,13 @@ import { createDatabase } from "../../src/db/driver.js";
 import { inspectSourceSchema, loadSourceCatalog, upgradeError } from "../../src/upgrade/catalog.js";
 
 const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+// Mirrors MIGRATION_RUNTIME_ROOTS plus the package metadata a fixture needs
+// when the source tarball has no Git metadata to archive from. Doc, test and
+// issue trees are deliberately absent, as they are for a historical archive.
+const CURRENT_RUNTIME_ROOTS = Object.freeze([
+  "bin", "contracts", "package-lock.json", "package.json", "schemas/knowledge-v2",
+  "scripts/pipeline", "src", "templates",
+]);
 
 export function isolatedUpgradeEnvironment(root) {
   const home = join(root, "host-home");
@@ -84,6 +91,46 @@ function archiveRuntime(revision, { repository, env, includeReferenceKit = false
   return checked("git", ["-c", "core.autocrlf=false", "-c", "core.eol=lf",
     "archive", "--format=tar", revision, "--", ...paths],
     { cwd: repository, env }).stdout;
+}
+
+/** Whether a frozen source commit is present in this checkout's Git object store. */
+export function frozenSourceRevisionAvailable(revision, { repository = REPOSITORY } = {}) {
+  if (!/^[a-f0-9]{40}$/.test(revision ?? "")) return false;
+  return spawnSync("git", ["cat-file", "-e", `${revision}^{commit}`], {
+    cwd: repository, stdio: "ignore",
+  }).status === 0;
+}
+
+/**
+ * Public snapshots carry only the current reviewed tree. Materialize that tree
+ * as an in-window source fixture and pin its package version to the catalog
+ * release. withUpgradeSource still compares the schema and migration checksums
+ * produced by this runtime against the reviewed catalog profile, so a source
+ * whose schema drifted fails loudly instead of passing as synthetic history.
+ */
+function materializeCurrentTree(release, { repository, root, env }) {
+  const runtimeDir = join(root, "runtime");
+  mkdirSync(runtimeDir, { recursive: true });
+  const git = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
+    cwd: repository, env, encoding: "utf8",
+  });
+  if (git.status === 0 && git.stdout.trim() === "true") {
+    const archive = archiveRuntime("HEAD", { repository, env });
+    checked("tar", ["-xf", "-", "-C", runtimeDir], { env, input: archive });
+  } else {
+    for (const relative of CURRENT_RUNTIME_ROOTS) {
+      const source = join(repository, relative);
+      if (!existsSync(source)) continue;
+      cpSync(source, join(runtimeDir, relative), { recursive: true });
+    }
+  }
+  const packagePath = join(runtimeDir, "package.json");
+  if (!existsSync(packagePath)) {
+    throw upgradeError("SOURCE_FIXTURE_MISSING", "Current runtime inputs are incomplete");
+  }
+  const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
+  writeFileSync(packagePath, `${JSON.stringify({ ...pkg, version: release.version }, null, 2)}\n`);
+  return runtimeDir;
 }
 
 const OFFLINE_PRELOAD = `
@@ -194,17 +241,28 @@ try {
 `;
 
 /** Extract a fixed release into an isolated runtime. */
-export async function withFrozenRuntime(release, callback, { repository = REPOSITORY } = {}) {
+export async function withFrozenRuntime(release, callback, {
+  repository = REPOSITORY, allowCurrentTree = false,
+} = {}) {
   if (!/^[a-f0-9]{40}$/.test(release?.revision)) {
     throw upgradeError("SOURCE_FIXTURE_MISSING", "A full fixed revision is required");
   }
   const root = mkdtempSync(join(tmpdir(), "zymail-upgrade-source-"));
   const env = isolatedUpgradeEnvironment(root);
-  const runtimeDir = join(root, "runtime");
-  mkdirSync(runtimeDir);
   try {
-    const archive = archiveRuntime(release.revision, { repository, env });
-    checked("tar", ["-xf", "-", "-C", runtimeDir], { env, input: archive });
+    const frozen = frozenSourceRevisionAvailable(release.revision, { repository });
+    let runtimeDir;
+    if (frozen) {
+      runtimeDir = join(root, "runtime");
+      mkdirSync(runtimeDir);
+      const archive = archiveRuntime(release.revision, { repository, env });
+      checked("tar", ["-xf", "-", "-C", runtimeDir], { env, input: archive });
+    } else if (allowCurrentTree) {
+      runtimeDir = materializeCurrentTree(release, { repository, root, env });
+    } else {
+      throw upgradeError("SOURCE_FIXTURE_MISSING",
+        `Frozen source revision ${release.revision} is not present in this checkout`);
+    }
     const actual = JSON.parse(readFileSync(join(runtimeDir, "package.json"), "utf8")).version;
     if (actual !== release.version) throw upgradeError("UPGRADE_SOURCE_CONFLICT", "Revision and release versions differ");
     return await callback({ root, env, runtimeDir });
@@ -319,6 +377,8 @@ export async function withUpgradeSource({ version, variant = null, catalog = loa
       !(variant === "migrated" && expected.epoch === 1 && release.migrated_fixture_revision))) {
     throw upgradeError("SOURCE_FIXTURE_MISSING", "Unknown release or unsupported source variant");
   }
+  const current = loadSourceCatalog().releases.some((row) => row.version === release.version &&
+    row.revision === release.revision && row.profile_id === release.profile_id);
   return withFrozenSource(release, (context) => {
     if (context.profile.core_schema_hash !== expected.core_schema_hash ||
         JSON.stringify(context.profile.migrations.map(({ id, checksum }) => ({ id, checksum }))) !==
@@ -334,5 +394,5 @@ export async function withUpgradeSource({ version, variant = null, catalog = loa
       }
     }
     return callback(actual);
-  });
+  }, { allowCurrentTree: current && !frozenSourceRevisionAvailable(release.revision) });
 }

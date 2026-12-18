@@ -4,12 +4,16 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { createDatabase } from "../src/db/driver.js";
+import { loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { inspectInstallUpgrade } from "../src/install/upgrade.js";
 import { readUpgradeJournal } from "../src/upgrade/journal.js";
 import { commandFileHash } from "./helpers/upgrade-command-fixture.js";
 import { withInterrupted, preflightArgs } from "./helpers/upgrade-resume-fixture.js";
 
 const read = path => JSON.parse(readFileSync(path, "utf8"));
+// Public snapshots ship the current reviewed source only. The write-intent tail
+// is route-independent, so it runs against that in-window V2 source.
+const currentSource = { sourceVersion: loadSourceCatalog().releases.at(-1).version, variant: "fresh" };
 
 function interruptHook(jobRoot, markerPath, openedPath, journalPath, cut) {
   const hook = join(jobRoot, `write-intent-tail-${cut}.mjs`);
@@ -100,7 +104,7 @@ for (const cut of ["write_intent_begin", "open_marker", "opened_receipt", "write
       assert.equal(read(ctx.paths.activation_marker).status, markerStatus);
       assert.equal(existsSync(ctx.paths.maintenance_marker), gateExisted);
       assert.equal(existsSync(join(ctx.jobRoot, "completion.json")), false);
-    }, { deadParent: true });
+    }, { deadParent: true, ...currentSource });
   });
 }
 
@@ -149,7 +153,7 @@ test("post-intent business rows survive tail recovery without redelivery", async
       assert.equal(check.prepare("SELECT COUNT(*) AS count FROM mail_delivery_attempts WHERE request_id=?")
         .get("req_tail_resume").count, 1, "tail recovery must not repeat an unknown delivery");
     } finally { check.close(); }
-  }, { deadParent: true, sourceVersion: "1.17.12" });
+  }, { deadParent: true, ...currentSource });
 });
 
 test("write-intent evidence conflicts stay preserved behind the gate", async () => {
@@ -175,7 +179,7 @@ test("write-intent evidence conflicts stay preserved behind the gate", async () 
     assert.equal(existsSync(ctx.paths.maintenance_marker), gateExisted);
     assert.equal(readFileSync(journalPath, "utf8"), corrupted);
     assert.equal(existsSync(join(ctx.jobRoot, "completion.json")), false);
-  }, { deadParent: true });
+  }, { deadParent: true, ...currentSource });
 });
 
 test("a partial journal write keeps prior intent recoverable and the torn file read-only", async () => {
@@ -199,7 +203,7 @@ test("a partial journal write keeps prior intent recoverable and the torn file r
     assert.equal(commandFileHash(ctx.paths.db), dbBefore);
     assert.equal(readFileSync(journalPath, "utf8"), torn, "inspection is read-only");
     assert.equal(existsSync(join(ctx.jobRoot, "completion.json")), false);
-  }, { deadParent: true });
+  }, { deadParent: true, ...currentSource });
 });
 
 test("a retained write-intent tail blocks competing jobs and read-only preflight", async () => {
@@ -218,7 +222,7 @@ test("a retained write-intent tail blocks competing jobs and read-only preflight
     await assert.rejects(() => inspectInstallUpgrade(preflightArgs(ctx)),
       error => /^UPGRADE_/.test(error.code));
     assert.equal(commandFileHash(ctx.paths.db), before);
-  }, { deadParent: true });
+  }, { deadParent: true, ...currentSource });
 });
 
 for (const cut of ["completed_begin"]) {
@@ -283,7 +287,7 @@ console.log(JSON.stringify(result));
       assert.equal(existsSync(ctx.paths.maintenance_marker), gateExisted);
       // A torn completion write must never read back as a completed job.
       assert.equal(loaded.journal.phase === "completed" && loaded.journal.intent === null, false);
-    }, { deadParent: true });
+    }, { deadParent: true, ...currentSource });
   });
 }
 
@@ -330,7 +334,7 @@ await runInstallUpgrade({...${JSON.stringify(args)},adapters:{
     assert.equal(result.rollback_allowed, false);
     assert.equal(commandFileHash(ctx.paths.db), before);
     assert.equal(existsSync(join(ctx.jobRoot, "completion.json")), false);
-  }, { deadParent: true });
+  }, { deadParent: true, ...currentSource });
 });
 
 test("disk-full on the durable write-intent write keeps prior intent recoverable and retryable", async () => {
@@ -378,7 +382,7 @@ console.log(JSON.stringify(result));
     assert.equal(commandFileHash(ctx.paths.db), before);
     assert.ok(existsSync(ctx.paths.maintenance_marker));
     assert.equal(existsSync(join(ctx.jobRoot, "completion.json")), false);
-  }, { deadParent: true });
+  }, { deadParent: true, ...currentSource });
 });
 
 test("a torn activation receipt after a completed switch refuses resume without touching data", async () => {
@@ -396,5 +400,5 @@ test("a torn activation receipt after a completed switch refuses resume without 
     assert.equal(commandFileHash(ctx.paths.db), before);
     assert.ok(existsSync(ctx.paths.maintenance_marker));
     assert.equal(existsSync(join(ctx.jobRoot, "completion.json")), false);
-  }, { deadParent: true, completeSwitch: true });
+  }, { deadParent: true, completeSwitch: true, ...currentSource });
 });

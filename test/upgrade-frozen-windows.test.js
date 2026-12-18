@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { historicalUpgradeRelease } from "./helpers/historical-upgrade-release.js";
+import { historicalUpgradeRelease, historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 import { withFrozenSource, withUpgradeSource } from "./helpers/upgrade-source-fixtures.js";
 
-const { catalog } = historicalUpgradeRelease();
+const skip = historicalUpgradeSkipReason();
 
-test("frozen historical runtime extracts without developer symlinks or newline conversion", async () => {
+test("frozen historical runtime extracts without developer symlinks or newline conversion", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const release = catalog.releases.find((item) => item.version === "1.18.15");
   assert.ok(release);
@@ -32,7 +33,8 @@ test("frozen historical runtime extracts without developer symlinks or newline c
   }
 });
 
-test("the earliest V1 source in the 1.18 window creates its historical database", async () => {
+test("the earliest V1 source in the 1.18 window creates its historical database", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0", variant: "legacy" }, ({ dbPath, profile }) => {
     assert.ok(existsSync(dbPath));
     assert.equal(profile.epoch, 1);

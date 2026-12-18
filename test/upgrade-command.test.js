@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { withCandidateJob as withCommandInput, commandFileHash as fileHash } from "./helpers/upgrade-command-fixture.js";
 
+// The public snapshot ships the current reviewable release only. Exercise the
+// candidate command against that in-window V2 source.
+const currentSource = { sourceVersion: loadSourceCatalog().releases.at(-1).version, variant: "fresh" };
+const withCurrentInput = (callback, options = {}) => withCommandInput(callback, { ...currentSource, ...options });
+
 test("candidate internal prepare and verify preserve the source and emit only a bounded receipt", async () => {
-  await withCommandInput(async ({ run, paths, jobRoot }) => {
+  await withCurrentInput(async ({ run, paths, jobRoot }) => {
     const before = fileHash(paths.db);
     const prepared = run("prepare");
     const diagnostic = existsSync(join(jobRoot, "verification.json")) ?
@@ -31,7 +37,7 @@ test("candidate internal prepare and verify preserve the source and emit only a 
 });
 
 test("candidate command rejects wrong build identity, unknown flags and unbound home before snapshot writes", async () => {
-  await withCommandInput(async ({ run, input, inputPath, jobRoot }) => {
+  await withCurrentInput(async ({ run, input, inputPath, jobRoot }) => {
     const bad = structuredClone(input);
     bad.to.build_id = `sha256:${"0".repeat(32)}`;
     writeFileSync(inputPath, JSON.stringify(bad));
@@ -51,7 +57,7 @@ test("candidate command rejects wrong build identity, unknown flags and unbound 
 });
 
 test("failed internal re-verification removes acceptance and returns no document or low-level messages", async () => {
-  await withCommandInput(async ({ run, jobRoot }) => {
+  await withCurrentInput(async ({ run, jobRoot }) => {
     const initial = run("prepare");
     assert.equal(initial.status, 0, initial.stdout + initial.stderr);
     const acceptance = JSON.parse(readFileSync(join(jobRoot, "acceptance.json")));

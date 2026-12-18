@@ -10,6 +10,7 @@ import { computeBuildIdentity } from "../src/release/build-identity.js";
 import { hashSourceValue, loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { createUpgradeJournal, readUpgradeJournal, UPGRADE_PHASES } from "../src/upgrade/journal.js";
 import { detectUpgradeSource } from "../src/upgrade/source.js";
+import { historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 import { withCandidateJob } from "./helpers/upgrade-command-fixture.js";
 import { withInterrupted } from "./helpers/upgrade-resume-fixture.js";
 
@@ -193,7 +194,9 @@ test("interruption and failed health preserve the candidate until the original j
   }, { deadParent: true, sourceVersion: latestSource, variant: "fresh" });
 });
 
-test("legacy migration releases its scratch databases and rows while keeping diagnostics", async () => {
+test("legacy migration releases its scratch databases and rows while keeping diagnostics", {
+  skip: historicalUpgradeSkipReason(),
+}, async () => {
   await withInstall(async ctx => {
     const args = await upgradeArgs(ctx, "up_legacy");
     const result = await ctx.runInstallUpgrade(args);

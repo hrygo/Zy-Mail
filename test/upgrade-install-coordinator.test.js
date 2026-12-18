@@ -23,7 +23,11 @@ import { hashSourceValue, loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { withCandidateJob, commandFileHash } from "./helpers/upgrade-command-fixture.js";
 
 const read = file => JSON.parse(readFileSync(file, "utf8"));
-async function withInstall(callback, options = {}) {
+// This public snapshot only ships the current reviewed release. Mechanical
+// coordinator cases run against that in-window source; the private full-history
+// mirror keeps the older 1.17/1.18 source windows covered.
+const currentSourceVersion = loadSourceCatalog().releases.at(-1).version;
+async function withInstall(callback, options = { sourceVersion: currentSourceVersion, variant: "fresh" }) {
   return withCandidateJob(async ctx => {
     rmSync(ctx.paths.maintenance_marker);
     rmSync(ctx.jobRoot, { recursive: true });
@@ -259,7 +263,7 @@ test("assisted handoff preserves committed WAL data while the old database stays
     assert.equal(result.status, "ready", JSON.stringify(result));
     assert.equal(result.route, "archive-and-install");
     assert.equal(result.migration_handoff.status, "pending");
-    assert.equal(result.migration_handoff.source_version, "1.17.14");
+    assert.equal(result.migration_handoff.source_version, currentSourceVersion);
     assert.ok(result.migration_handoff.prompt.includes(result.migration_handoff.handoff_path));
 
     const saved = createDatabase(result.migration_handoff.backup_path, { readonly: true });
@@ -273,7 +277,7 @@ test("assisted handoff preserves committed WAL data while the old database stays
       active.close();
     }
     assert.equal(realpathSync(ctx.installPaths.currentLink), oldRuntime);
-  }, { sourceVersion: "1.17.14", archiveOldData: true });
+  }, { sourceVersion: currentSourceVersion, variant: "fresh", archiveOldData: true });
 });
 
 test("assisted install retains the old runtime and database and publishes a verified handoff", async () => {
@@ -387,7 +391,7 @@ test("assisted install retains the old runtime and database and publishes a veri
     assert.equal((await command(["--pending"])).code, "UPDATE_MIGRATION_HANDOFF_UNVERIFIED");
     await assert.rejects(readMarketplaceOfflinePending(offline), { code: "UPDATE_MIGRATION_HANDOFF_UNVERIFIED" });
     assert.equal(realpathSync(ctx.installPaths.currentLink), oldRuntime);
-  }, { sourceVersion: "1.17.14", archiveOldData: true });
+  }, { sourceVersion: currentSourceVersion, variant: "fresh", archiveOldData: true });
 });
 
 test("archive install restores the verified old database and runtime if readonly health fails", async () => {
@@ -420,7 +424,7 @@ test("archive install restores the verified old database and runtime if readonly
     const restored = createDatabase(ctx.paths.db, { readonly: true });
     try { assert.equal(restored.prepare("SELECT count(*) AS count FROM emails").get().count, emails); }
     finally { restored.close(); }
-  }, { sourceVersion: "1.17.14", archiveOldData: true });
+  }, { sourceVersion: currentSourceVersion, variant: "fresh", archiveOldData: true });
 });
 
 test("upgrade call order keeps inspection, stop, backup, db-switch, runtime, read-only verify and open-writes in sequence", async () => {
@@ -501,7 +505,7 @@ test("a stopped command without confirmed inactive service cannot start a backup
     assert.equal(result.code, "UPGRADE_WRITER_ACTIVE");
     assert.equal(commandFileHash(ctx.paths.db), before);
     assert.equal(existsSync(join(ctx.installedJob, "snapshot.json")), false);
-    assert.equal(read(join(ctx.installPaths.currentLink, "package.json")).version, "1.17.0");
+    assert.equal(read(join(ctx.installPaths.currentLink, "package.json")).version, currentSourceVersion);
     assert.equal(ctx.events.includes("skill"), false);
   });
 });
@@ -591,7 +595,7 @@ test("normal service failure after write intent preserves active data and refuse
         .get("req_after_write_intent").count, 1, "recovery must not repeat an unknown delivery");
       assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
     } finally { db.close(); }
-  }, { sourceVersion: "1.17.12" });
+  });
 });
 
 test("fresh installs use the same coordinator without an old runtime or database", async () => {
@@ -734,7 +738,7 @@ function sourceService(ctx) {
   ctx.adapters.stopService = async () => { active = false; return state(); };
   ctx.adapters.startService = async ({ recovery }) => {
     assert.equal(recovery, true);
-    assert.equal(read(join(ctx.installPaths.currentLink, "package.json")).version, "1.17.0");
+    assert.equal(read(join(ctx.installPaths.currentLink, "package.json")).version, currentSourceVersion);
     assert.equal(existsSync(ctx.paths.maintenance_marker), false);
     active = true;
     return state();
@@ -844,7 +848,7 @@ test("source restart failure retains the gate and reports recovery required inst
       assert.equal(state().active, false);
       assert.ok(existsSync(ctx.paths.maintenance_marker));
       assert.equal(existsSync(join(ctx.installedJob, "aborted.json")), false);
-      assert.equal(read(join(ctx.installPaths.currentLink, "package.json")).version, "1.17.0");
+      assert.equal(read(join(ctx.installPaths.currentLink, "package.json")).version, currentSourceVersion);
     } finally { writer.exec("ROLLBACK"); writer.close(); }
   });
 });
@@ -913,8 +917,8 @@ test("a restored job permits a new read-only package preflight without replacing
     const result = await inspectInstallUpgrade({ paths: ctx.installPaths, version: ctx.build.target_version,
       releaseManifest, packagePath, policy: ctx.policy, catalog: ctx.catalog });
     assert.equal(result.status, "ready");
-    assert.equal(result.source.route, "archive-and-install");
-    assert.equal(result.capability, "assisted_migration");
+    assert.equal(result.source.route, "v2-forward");
+    assert.equal(result.capability, "direct");
     assert.equal(result.completed_job, null);
     assert.equal(commandFileHash(ctx.paths.db), before);
     assert.equal(existsSync(ctx.paths.maintenance_marker), false);

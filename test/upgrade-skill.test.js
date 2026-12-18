@@ -5,11 +5,15 @@ import { basename, join, resolve } from "node:path";
 import test from "node:test";
 import { finalizeAgentSkill, installAgentSkill, rollbackAgentSkill } from "../src/install/skill.js";
 import { activateVersion } from "../src/install/runtime.js";
+import { loadSourceCatalog } from "../src/upgrade/catalog.js";
 import { createUpgradeJournal } from "../src/upgrade/journal.js";
 import { withCandidateJob } from "./helpers/upgrade-command-fixture.js";
 import { withInterrupted } from "./helpers/upgrade-resume-fixture.js";
 
 const read = path => JSON.parse(readFileSync(path, "utf8"));
+// Skill publication and rollback are route-independent; use the current
+// reviewed in-window source that this public snapshot can materialize.
+const currentSource = { sourceVersion: loadSourceCatalog().releases.at(-1).version, variant: "fresh" };
 const SOURCE = "---\nname: zy-mail\nx-entry-profile: cli\n---\nSynthetic target Skill\n";
 const RETIRED_SOURCE = "---\nname: zy-mail\nx-entry-profile: mcp\n---\nSynthetic previous Skill\n";
 async function withSkillJob(callback) {
@@ -37,7 +41,7 @@ async function withSkillJob(callback) {
     const options = { sourceDir, home, validate: false, onlyHosts: hosts.map(host => host.id),
       upgrade: { input: ctx.input, policy: ctx.policy } };
     await callback({ ...ctx, options, hosts });
-  });
+  }, currentSource);
 }
 
 function killedInstall(ctx, target, { before = false } = {}) {
@@ -120,7 +124,7 @@ test("installation upgrade completes with an existing retired MCP Skill", async 
     assert.equal(read(ctx.paths.activation_marker).status, "writes_enabled");
     assert.equal(existsSync(ctx.paths.maintenance_marker), false);
     assert.equal(ctx.events.includes("normal"), true);
-  });
+  }, currentSource);
 });
 
 test("a target changed after a partial Skill publication is retained and named as a conflict", async () => {

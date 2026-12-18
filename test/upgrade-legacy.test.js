@@ -9,10 +9,10 @@ import { loadAuditedBaseline, planMigration } from "../src/migration-v2/plan.js"
 import { hashSourceValue } from "../src/upgrade/catalog.js";
 import { detectUpgradeSource } from "../src/upgrade/source.js";
 import { createBackupResourceResolver, normalizeLegacySnapshot } from "../src/upgrade/legacy.js";
-import { historicalUpgradeRelease } from "./helpers/historical-upgrade-release.js";
+import { historicalUpgradeRelease, historicalUpgradeSkipReason } from "./helpers/historical-upgrade-release.js";
 import { withUpgradeSource } from "./helpers/upgrade-source-fixtures.js";
 
-const { catalog, policy } = historicalUpgradeRelease();
+const skip = historicalUpgradeSkipReason();
 const digest = (p) => `sha256:${createHash("sha256").update(readFileSync(p)).digest("hex")}`;
 function rows(p, table) {
   const db = createDatabase(p, { readonly: true });
@@ -20,6 +20,7 @@ function rows(p, table) {
   finally { db.close(); }
 }
 async function snapshot(ctx) {
+  const { catalog, policy } = historicalUpgradeRelease();
   const source = await detectUpgradeSource({ dbPath: ctx.dbPath, runtimeDir: ctx.runtimeDir, policy, catalog });
   const snapshotPath = join(ctx.jobRoot, "normalized", "mail.db");
   mkdirSync(dirname(snapshotPath), { recursive: true });
@@ -38,7 +39,8 @@ test("runtime baseline has the same audited application contract without a docs 
 });
 
 for (const version of ["1.17.0", "1.17.14"]) {
-  test(`${version} is normalized only on its copy, preserving business data and source ledger`, async () => {
+  test(`${version} is normalized only on its copy, preserving business data and source ledger`, { skip }, async () => {
+    const { catalog } = historicalUpgradeRelease();
     await withUpgradeSource({ catalog, version }, async (ctx) => {
       const args = await snapshot(ctx);
       const sourceHash = digest(ctx.dbPath);
@@ -68,7 +70,8 @@ for (const version of ["1.17.0", "1.17.14"]) {
   });
 }
 
-test("active, outside, symlink and hardlink snapshot aliases fail before writes", async () => {
+test("active, outside, symlink and hardlink snapshot aliases fail before writes", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const args = await snapshot(ctx);
     const sourceHash = digest(ctx.dbPath);
@@ -85,7 +88,8 @@ test("active, outside, symlink and hardlink snapshot aliases fail before writes"
   });
 });
 
-test("unknown schema, checksum and missing tables are refused rather than repaired", async () => {
+test("unknown schema, checksum and missing tables are refused rather than repaired", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const args = await snapshot(ctx);
     for (const sql of [
@@ -103,7 +107,8 @@ test("unknown schema, checksum and missing tables are refused rather than repair
   });
 });
 
-test("normalized copy still undergoes the strict audited plan", async () => {
+test("normalized copy still undergoes the strict audited plan", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const args = await snapshot(ctx);
     await normalizeLegacySnapshot(args);
@@ -113,7 +118,8 @@ test("normalized copy still undergoes the strict audited plan", async () => {
   });
 });
 
-test("resource lookup uses verified manifest bytes and never falls back to a historical path", async () => {
+test("resource lookup uses verified manifest bytes and never falls back to a historical path", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const backupRoot = join(ctx.jobRoot, "backup");
     const file = join(backupRoot, "objects", "attachments", "邮件附件-1.txt");
@@ -139,7 +145,8 @@ test("resource lookup uses verified manifest bytes and never falls back to a his
   });
 });
 
-test("missing files and backup symlinks leaving the job cannot read another directory", async () => {
+test("missing files and backup symlinks leaving the job cannot read another directory", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const backupRoot = join(ctx.jobRoot, "backup");
     mkdirSync(backupRoot, { recursive: true });
@@ -156,7 +163,8 @@ test("missing files and backup symlinks leaving the job cannot read another dire
   });
 });
 
-test("resource hardlinks cannot alias an active file even when the bytes match", async () => {
+test("resource hardlinks cannot alias an active file even when the bytes match", { skip }, async () => {
+  const { catalog } = historicalUpgradeRelease();
   await withUpgradeSource({ catalog, version: "1.17.0" }, async (ctx) => {
     const backupRoot = join(ctx.jobRoot, "backup");
     mkdirSync(backupRoot, { recursive: true });
