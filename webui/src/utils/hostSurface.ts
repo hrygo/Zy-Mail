@@ -278,15 +278,67 @@ export async function exportDesktopDiagnostics(
   );
 }
 
+export interface AuthWindowStateEvent {
+  state: "opened" | "detected" | "awaiting_email" | "completed" | "closed" | "timeout" | "error";
+  finalUrl?: string | null;
+  message?: string | null;
+  snapshot?: DesktopRuntimeSnapshot | null;
+}
+
 export async function openCoremailLoginWebview(
   coremailUrl: string,
   surfaceOverride?: RuntimeSurfaceInfo | null,
+  accountEmail?: string | null,
 ): Promise<void | null> {
+  const args: Record<string, unknown> = { coremailUrl };
+  if (accountEmail && accountEmail.trim()) {
+    args.accountEmail = accountEmail.trim();
+  }
   return invokeDesktopCommand<void>(
     "open_coremail_login_webview",
-    { coremailUrl },
+    args,
     surfaceOverride,
   );
+}
+
+export function subscribeAuthWindowState(
+  handler: (event: AuthWindowStateEvent) => void,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): () => void {
+  if (surfaceOverride && surfaceOverride.surface !== "standalone-desktop") {
+    return () => {};
+  }
+  if (typeof window === "undefined") return () => {};
+  const listen = (window as unknown as {
+    __TAURI__?: {
+      event?: {
+        listen?: (
+          name: string,
+          cb: (e: { payload?: AuthWindowStateEvent }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }).__TAURI__?.event?.listen;
+  if (typeof listen !== "function") return () => {};
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen("zymail://auth-window-state", (e) => {
+    if (!disposed && e?.payload) {
+      handler(e.payload);
+    }
+  })
+    .then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    if (unlisten) unlisten();
+  };
 }
 
 export async function completeNativeLogin(
