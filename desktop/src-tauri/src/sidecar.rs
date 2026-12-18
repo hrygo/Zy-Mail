@@ -267,7 +267,7 @@ pub struct ManagedSidecar {
 }
 
 impl ManagedSidecar {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn from_test_child(child: Child) -> Self {
         Self { child }
     }
