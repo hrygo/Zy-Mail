@@ -349,13 +349,21 @@ export async function buildWebuiServer({
       if (effectiveLocalApiToken) {
         const providedLocalToken = request.headers["x-coremail-local-token"];
         if (!constantTimeEqualToken(providedLocalToken, effectiveLocalApiToken)) {
-          const requestId = newPublicId("req");
-          return reply.code(403).header("Cache-Control", "no-store").header("X-Request-Id", requestId).send({
-            code: "INVALID_LOCAL_TOKEN",
-            message: "Missing or invalid local API token",
-            request_id: requestId,
-            retryable: false,
-          });
+          // Allow the desktop WebView to load the HTML shell/assets, exchange the
+          // single-use bootstrap nonce for an HttpOnly SameSite=Strict cookie, and
+          // call /api/* with that authenticated local session cookie.
+          const isApiRoute = pathname === "/api" || pathname.startsWith("/api/");
+          const isLocalSessionBootstrap = pathname === "/api/local-session/bootstrap" && request.method === "POST";
+          const hasValidLocalSession = isApiRoute && sessionService.authenticate(request).ok;
+          if (isApiRoute && !isLocalSessionBootstrap && !hasValidLocalSession) {
+            const requestId = newPublicId("req");
+            return reply.code(403).header("Cache-Control", "no-store").header("X-Request-Id", requestId).send({
+              code: "INVALID_LOCAL_TOKEN",
+              message: "Missing or invalid local API token",
+              request_id: requestId,
+              retryable: false,
+            });
+          }
         }
       }
 
