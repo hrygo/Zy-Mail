@@ -267,6 +267,11 @@ pub struct ManagedSidecar {
 }
 
 impl ManagedSidecar {
+    #[cfg(test)]
+    pub(crate) fn from_test_child(child: Child) -> Self {
+        Self { child }
+    }
+
     pub async fn spawn(spec: &SidecarLaunchSpec) -> Result<Self, SidecarError> {
         let handshake_line = serialize_handshake_line(&spec.handshake)?;
         let args = build_sidecar_args(spec);

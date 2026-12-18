@@ -326,6 +326,23 @@ impl DesktopRuntimeManager {
         data_dir: &Path,
         keyring_backend: &(dyn KeyringBackend + Sync),
     ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
+        let result = self
+            .initialize_primary_or_attach_inner(data_dir, keyring_backend)
+            .await;
+        if let Err(err) = &result {
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.snapshot.phase = DesktopPhase::Error;
+                guard.snapshot.last_error = Some(err.to_string());
+            }
+        }
+        result
+    }
+
+    async fn initialize_primary_or_attach_inner(
+        &self,
+        data_dir: &Path,
+        keyring_backend: &(dyn KeyringBackend + Sync),
+    ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
         let _ = cleanup_stale_lock_if_unlocked(data_dir);
 
         if let Some(existing) = read_instance_lock(data_dir) {
@@ -490,12 +507,17 @@ impl DesktopRuntimeManager {
             ));
         }
 
-        let (spec, local_api_token, session_import_token, port) = {
+        let (spec, local_api_token, session_import_token, port, sidecar_running) = {
             let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
             let res = guard
                 .resources
-                .as_ref()
+                .as_mut()
                 .ok_or(BootstrapError::NotInitialized)?;
+            let sidecar_running = res
+                .sidecar
+                .as_mut()
+                .map(|sidecar| matches!(sidecar.try_wait_exit_code(), Ok(None)))
+                .unwrap_or(false);
             let handshake = RuntimeStdinHandshake {
                 shell_id: SHELL_ID_STANDALONE.to_string(),
                 canonical_account_email: normalized_email.clone(),
@@ -524,15 +546,55 @@ impl DesktopRuntimeManager {
             let local_api_token = res.local_api_token.clone();
             let session_import_token = res.session_import_token.clone();
             let port = res.port;
-            guard.snapshot.phase = DesktopPhase::StartingSidecar;
+            if !sidecar_running {
+                guard.snapshot.phase = DesktopPhase::StartingSidecar;
+            }
             guard.snapshot.canonical_account_email = Some(normalized_email);
-            (spec, local_api_token, session_import_token, port)
+            (
+                spec,
+                local_api_token,
+                session_import_token,
+                port,
+                sidecar_running,
+            )
         };
 
-        let sidecar = ManagedSidecar::spawn(&spec).await?;
-        wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await?;
+        // Re-login happens while the resident sidecar is already listening on
+        // its fixed loopback port. Import the fresh session into that process
+        // instead of spawning a second one that would collide on the port.
+        if sidecar_running {
+            if let Some(payload) = &session_import {
+                if let Err(err) = post_session_import(port, &session_import_token, payload).await {
+                    if let Ok(mut guard) = self.inner.lock() {
+                        guard.snapshot.last_error = Some(err.to_string());
+                    }
+                    return Err(BootstrapError::Sidecar(err));
+                }
+            }
+            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            guard.snapshot.phase = DesktopPhase::Ready;
+            guard.snapshot.last_error = None;
+            return Ok(guard.snapshot.clone());
+        }
+
+        let sidecar = match ManagedSidecar::spawn(&spec).await {
+            Ok(sidecar) => sidecar,
+            Err(err) => {
+                self.record_sidecar_start_failure(&err);
+                return Err(BootstrapError::Sidecar(err));
+            }
+        };
+        if let Err(err) =
+            wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await
+        {
+            self.record_sidecar_start_failure(&err);
+            return Err(BootstrapError::Sidecar(err));
+        }
         if let Some(payload) = &session_import {
-            post_session_import(port, &session_import_token, payload).await?;
+            if let Err(err) = post_session_import(port, &session_import_token, payload).await {
+                self.record_sidecar_start_failure(&err);
+                return Err(BootstrapError::Sidecar(err));
+            }
         }
 
         let inner_arc = std::sync::Arc::clone(&self.inner);
@@ -551,6 +613,13 @@ impl DesktopRuntimeManager {
         guard.snapshot.phase = DesktopPhase::Ready;
         guard.snapshot.last_error = None;
         Ok(guard.snapshot.clone())
+    }
+
+    fn record_sidecar_start_failure(&self, err: &SidecarError) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.snapshot.phase = DesktopPhase::NeedsLogin;
+            guard.snapshot.last_error = Some(err.to_string());
+        }
     }
 
     /// Persists non-secret account/URL metadata to `desktop-profile.json` for fast second-launch resume.
@@ -935,6 +1004,111 @@ mod tests {
             BootstrapError::Sidecar(SidecarError::EmptyCanonicalAccountEmail)
         ));
 
+        mgr.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn failed_sidecar_boot_returns_to_needs_login_with_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let _ = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+
+        let err = mgr
+            .complete_login_and_start_sidecar(
+                "Alice@Example.com".into(),
+                dir.path().join("missing-node-binary"),
+                dir.path().join("missing-entry.js"),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, BootstrapError::Sidecar(SidecarError::Io(_))));
+
+        let snap = mgr.snapshot().unwrap();
+        assert_eq!(snap.phase, DesktopPhase::NeedsLogin);
+        assert_eq!(
+            snap.canonical_account_email.as_deref(),
+            Some("alice@example.com")
+        );
+        assert!(snap.last_error.is_some());
+        mgr.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reuses_running_sidecar_when_relogin_imports_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let _ = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+
+        let child = tokio::process::Command::new("sleep")
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        {
+            let mut guard = mgr.inner.lock().unwrap();
+            guard
+                .resources
+                .as_mut()
+                .unwrap()
+                .sidecar = Some(ManagedSidecar::from_test_child(child));
+        }
+
+        // If the manager tried to spawn a new sidecar it would fail on the
+        // missing binary; reusing the live process returns Ready instead.
+        let snap = mgr
+            .complete_login_and_start_sidecar(
+                "Bob@Example.com".into(),
+                dir.path().join("missing-node-binary"),
+                dir.path().join("missing-entry.js"),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(snap.phase, DesktopPhase::Ready);
+        assert_eq!(
+            snap.canonical_account_email.as_deref(),
+            Some("bob@example.com")
+        );
+        assert!(snap.last_error.is_none());
+        mgr.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn bootstrap_failure_surfaces_error_phase() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("not-a-directory");
+        std::fs::write(&blocked, b"x").unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(blocked);
+
+        assert!(mgr.initialize_shell(&legacy_ctrl, &keyring).await.is_err());
+        let snap = mgr.snapshot().unwrap();
+        assert_eq!(snap.phase, DesktopPhase::Error);
+        assert!(snap.last_error.is_some());
         mgr.shutdown().await;
     }
 

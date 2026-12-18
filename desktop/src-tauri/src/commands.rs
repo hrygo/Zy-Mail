@@ -591,7 +591,11 @@ pub fn open_coremail_login_webview(
             // release the single-flight gate before the Sidecar boot so the
             // user sees an instant transition.
             append_auth_trace("auth_state=detected");
-            finished.store(true, Ordering::SeqCst);
+            // Claim completion exactly once: a manual harvest may already have
+            // taken over while the cookie read was in flight.
+            if finished.swap(true, Ordering::SeqCst) {
+                return;
+            }
             if let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) {
                 let _ = win.close();
             }
