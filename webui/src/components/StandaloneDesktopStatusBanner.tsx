@@ -169,28 +169,49 @@ export function StandaloneDesktopStatusBanner({
   };
 
   return (
-    <div data-testid="standalone-desktop-status-banner" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="zm-desktop-stack" data-testid="standalone-desktop-status-banner">
       {isBooting && (
-        <div className="onboarding-callout" data-testid="standalone-desktop-booting-banner">
-          <div>
-            <h4 className="onboarding-callout-title">正在启动 Zy-Mail 本地引擎…</h4>
-            <p className="onboarding-callout-text">
+        <div
+          className="onboarding-callout zm-desktop-card zm-desktop-card--boot"
+          data-testid="standalone-desktop-booting-banner"
+        >
+          <span className="zm-desktop-card-icon zm-desktop-card-icon--boot" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 3v3M12 18v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M3 12h3M18 12h3" />
+            </svg>
+          </span>
+          <div className="zm-desktop-card-body">
+            <h4 className="onboarding-callout-title zm-desktop-card-title">正在启动 Zy-Mail 本地引擎…</h4>
+            <p className="onboarding-callout-text zm-desktop-card-text">
               正在检查本地会话与数据目录，完成后将自动进入邮箱工作台。
             </p>
+            <div className="zm-desktop-progress" role="progressbar" aria-label="启动进度">
+              <div className="zm-desktop-progress-bar" />
+            </div>
           </div>
         </div>
       )}
+
       {hasError && (
-        <div className="onboarding-callout" data-testid="standalone-desktop-error-banner">
-          <div style={{ width: "100%" }}>
-            <h4 className="onboarding-callout-title">本地邮件引擎异常停止</h4>
-            <p className="onboarding-callout-text">
+        <div
+          className="onboarding-callout zm-desktop-card zm-desktop-card--error"
+          data-testid="standalone-desktop-error-banner"
+        >
+          <span className="zm-desktop-card-icon zm-desktop-card-icon--error" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v5M12 16h.01" />
+            </svg>
+          </span>
+          <div className="zm-desktop-card-body">
+            <h4 className="onboarding-callout-title zm-desktop-card-title">本地邮件引擎异常停止</h4>
+            <p className="onboarding-callout-text zm-desktop-card-text">
               {snapshot.lastError || "Sidecar 进程多次重启失败。您可以导出脱敏诊断日志以便排查。"}
             </p>
-            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+            <div className="zm-desktop-actions">
               <button
                 type="button"
-                className="onboarding-btn-primary"
+                className="onboarding-btn-primary zm-desktop-btn-primary"
                 data-testid="standalone-export-diagnostics-btn"
                 disabled={busy}
                 onClick={() => void handleExportDiagnostics()}
@@ -199,24 +220,33 @@ export function StandaloneDesktopStatusBanner({
               </button>
             </div>
             {feedback && (
-              <p className="onboarding-callout-text" data-testid="standalone-error-feedback" style={{ marginTop: 6 }}>
+              <p className="onboarding-callout-text zm-desktop-feedback" data-testid="standalone-error-feedback">
                 {feedback}
               </p>
             )}
           </div>
         </div>
       )}
+
       {needsMigration && snapshot.legacyService && (
-        <div className="onboarding-callout" data-testid="legacy-cli-migration-banner">
-          <div style={{ width: "100%" }}>
-            <h4 className="onboarding-callout-title">检测到旧版 Zy-Mail 1.29.0 后台服务</h4>
-            <p className="onboarding-callout-text">
+        <div
+          className="onboarding-callout zm-desktop-card zm-desktop-card--migration"
+          data-testid="legacy-cli-migration-banner"
+        >
+          <span className="zm-desktop-card-icon zm-desktop-card-icon--migration" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M7 7h10l-3-3M17 17H7l3 3" />
+            </svg>
+          </span>
+          <div className="zm-desktop-card-body">
+            <h4 className="onboarding-callout-title zm-desktop-card-title">检测到旧版 Zy-Mail 1.29.0 后台服务</h4>
+            <p className="onboarding-callout-text zm-desktop-card-text">
               发现旧版服务（{snapshot.legacyService.descriptor}）。确认后将停止旧服务并<strong>原地零拷贝复用</strong>现有本地邮件目录（不复制、不删除数据）。
             </p>
-            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+            <div className="zm-desktop-actions">
               <button
                 type="button"
-                className="onboarding-btn-primary"
+                className="onboarding-btn-primary zm-desktop-btn-primary"
                 data-testid="legacy-migration-confirm"
                 disabled={busy}
                 onClick={() => void handleMigrationDecision(true)}
@@ -225,7 +255,7 @@ export function StandaloneDesktopStatusBanner({
               </button>
               <button
                 type="button"
-                className="onboarding-btn-secondary"
+                className="onboarding-btn-secondary zm-desktop-btn-secondary"
                 data-testid="legacy-migration-cancel"
                 disabled={busy}
                 onClick={() => void handleMigrationDecision(false)}
@@ -234,7 +264,7 @@ export function StandaloneDesktopStatusBanner({
               </button>
             </div>
             {feedback && (
-              <p className="onboarding-callout-text" data-testid="legacy-migration-feedback" style={{ marginTop: 6 }}>
+              <p className="onboarding-callout-text zm-desktop-feedback" data-testid="legacy-migration-feedback">
                 {feedback}
               </p>
             )}
@@ -243,16 +273,36 @@ export function StandaloneDesktopStatusBanner({
       )}
 
       {needsLogin && (
-        <div className="onboarding-callout" data-testid="standalone-native-login-banner">
-          <div style={{ width: "100%" }}>
-            <h4 className="onboarding-callout-title">使用系统原生窗口登录 Coremail 邮箱</h4>
-            <p className="onboarding-callout-text">
+        <div
+          className="onboarding-callout zm-desktop-card zm-desktop-card--login"
+          data-testid="standalone-native-login-banner"
+        >
+          <span className="zm-desktop-card-icon zm-desktop-card-icon--login" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2.5" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+            </svg>
+          </span>
+          <div className="zm-desktop-card-body">
+            <h4 className="onboarding-callout-title zm-desktop-card-title">使用系统原生窗口登录 Coremail 邮箱</h4>
+            <p className="onboarding-callout-text zm-desktop-card-text">
               独立桌面版不依赖外部浏览器。打开原生登录窗口完成认证后，将直接从系统 WebView 凭证库读取会话并启动本地引擎。
             </p>
-            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <div className="zm-desktop-steps" aria-label="登录步骤">
+              <span className={`zm-desktop-step ${loginWindowOpened ? "zm-desktop-step--done" : "zm-desktop-step--active"}`}>
+                <span className="zm-desktop-step-num">{loginWindowOpened ? "✓" : "1"}</span>
+                打开原生窗口并登录
+              </span>
+              <span aria-hidden="true">→</span>
+              <span className={`zm-desktop-step ${loginWindowOpened ? "zm-desktop-step--active" : ""}`}>
+                <span className="zm-desktop-step-num">2</span>
+                返回确认并启动邮箱
+              </span>
+            </div>
+            <div className="zm-desktop-fields">
               <input
                 type="url"
-                className="onboarding-input"
+                className="onboarding-input zm-desktop-input"
                 data-testid="native-login-url-input"
                 placeholder="Coremail 登录地址（含协议头）"
                 value={coremailUrl}
@@ -261,7 +311,7 @@ export function StandaloneDesktopStatusBanner({
               />
               <input
                 type="email"
-                className="onboarding-input"
+                className="onboarding-input zm-desktop-input"
                 data-testid="native-login-email-input"
                 placeholder="完整邮箱账号（如 user@example.com）"
                 value={accountEmail}
@@ -269,10 +319,10 @@ export function StandaloneDesktopStatusBanner({
                 disabled={busy}
               />
             </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+            <div className="zm-desktop-actions">
               <button
                 type="button"
-                className="onboarding-btn-primary"
+                className="onboarding-btn-primary zm-desktop-btn-primary"
                 data-testid="native-login-open-btn"
                 disabled={busy}
                 onClick={() => void handleOpenNativeLogin()}
@@ -281,7 +331,7 @@ export function StandaloneDesktopStatusBanner({
               </button>
               <button
                 type="button"
-                className="onboarding-btn-secondary"
+                className="onboarding-btn-secondary zm-desktop-btn-secondary"
                 data-testid="native-login-harvest-btn"
                 disabled={busy || !loginWindowOpened}
                 onClick={() => void handleHarvestNativeLogin()}
@@ -290,7 +340,7 @@ export function StandaloneDesktopStatusBanner({
               </button>
             </div>
             {feedback && (
-              <p className="onboarding-callout-text" data-testid="native-login-feedback" style={{ marginTop: 6 }}>
+              <p className="onboarding-callout-text zm-desktop-feedback" data-testid="native-login-feedback">
                 {feedback}
               </p>
             )}
@@ -299,10 +349,19 @@ export function StandaloneDesktopStatusBanner({
       )}
 
       {showKeychainWarning && (
-        <div className="onboarding-callout" data-testid="keychain-degraded-banner">
-          <div style={{ width: "100%" }}>
-            <h4 className="onboarding-callout-title">系统钥匙串权限受限（仅内存会话模式）</h4>
-            <p className="onboarding-callout-text">
+        <div
+          className="onboarding-callout zm-desktop-card zm-desktop-card--warn"
+          data-testid="keychain-degraded-banner"
+        >
+          <span className="zm-desktop-card-icon zm-desktop-card-icon--warn" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3l9 16H3l9-16z" />
+              <path d="M12 9v4M12 16.5h.01" />
+            </svg>
+          </span>
+          <div className="zm-desktop-card-body">
+            <h4 className="onboarding-callout-title zm-desktop-card-title">系统钥匙串权限受限（仅内存会话模式）</h4>
+            <p className="onboarding-callout-text zm-desktop-card-text">
               当前系统钥匙串拒绝了加密密钥访问，登录会话仅保存在内存中，重启应用后需重新登录。请在系统钥匙串授权 Zy-Mail 访问权限。
             </p>
           </div>
