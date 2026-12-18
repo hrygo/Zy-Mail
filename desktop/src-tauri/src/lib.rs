@@ -26,19 +26,15 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn export_diagnostics_from_tray(app: &tauri::AppHandle) {
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let runtime = app_handle.state::<DesktopRuntimeManager>();
-        match commands::export_sanitized_diagnostics(runtime) {
-            Ok(path) => {
-                tracing::info!(path = %path, "Exported sanitized diagnostics from system tray");
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, "Failed to export diagnostics from system tray");
-            }
+fn export_diagnostics_from_tray() {
+    match commands::export_sanitized_diagnostics() {
+        Ok(path) => {
+            tracing::info!(path = %path, "Exported sanitized diagnostics from system tray");
         }
-    });
+        Err(err) => {
+            tracing::warn!(error = %err, "Failed to export diagnostics from system tray");
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -117,7 +113,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .tooltip(format!("Zy-Mail v{version}"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => focus_main_window(app),
-            "tray_diagnostics" => export_diagnostics_from_tray(app),
+            "tray_diagnostics" => export_diagnostics_from_tray(),
             "tray_quit" => {
                 app.state::<DesktopRuntimeManager>().shutdown_sync();
                 app.exit(0);

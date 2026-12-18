@@ -152,7 +152,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          npx @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg
+          npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg
       - name: Verify macOS bundle signature & notarization (when signed)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -239,7 +239,7 @@ jobs:
       - name: Build unsigned Windows NSIS currentUser installer (Decision D4)
         shell: pwsh
         run: |
-          npx @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json ${{ matrix.extra_config }} --bundles nsis
+          npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json ${{ matrix.extra_config }} --bundles nsis
       - name: Assert Evergreen NSIS <= 65 MiB & compute SHA-256
         shell: pwsh
         run: |

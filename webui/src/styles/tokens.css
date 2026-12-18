@@ -640,4 +640,19 @@
   --native-drawer-bg: var(--surface-default);
   --native-drawer-border: var(--border-hairline);
   --shadow-native-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.14), -2px 0 8px -2px rgba(15, 23, 42, 0.06);
+
+  /* ==========================================================================
+     Standalone Desktop Bridge (blue mail-first identity on native surfaces)
+     ========================================================================== */
+  --gradient-desktop-surface:
+    radial-gradient(680px 420px at 14% 10%, rgba(59, 130, 246, 0.08), transparent 62%),
+    radial-gradient(560px 360px at 88% 88%, rgba(37, 99, 235, 0.06), transparent 60%),
+    var(--gradient-workspace-app);
+  --gradient-desktop-logo: linear-gradient(135deg, var(--color-white) 0%, var(--color-blue-50) 100%);
+  --gradient-desktop-progress: linear-gradient(90deg, var(--color-blue-500) 0%, var(--color-blue-700) 100%);
+  --gradient-desktop-primary: linear-gradient(180deg, var(--color-blue-500) 0%, var(--color-blue-600) 100%);
+  --shadow-desktop-logo:
+    0 10px 22px -10px rgba(37, 99, 235, 0.24),
+    0 2px 6px -2px rgba(15, 23, 42, 0.06);
+  --shadow-desktop-input-focus: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
