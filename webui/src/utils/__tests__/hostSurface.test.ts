@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   completeNativeLogin,
   confirmLegacyCliTakeover,
+  enterDesktopWebui,
   exportDesktopDiagnostics,
   fallbackRuntimeSurface,
   fetchDesktopRuntimeStatus,
@@ -104,6 +105,28 @@ describe("hostSurface", () => {
     expect(invokeMock).toHaveBeenNthCalledWith(2, "confirm_legacy_cli_takeover", { confirm: true });
     expect(invokeMock).toHaveBeenNthCalledWith(3, "set_autostart_enabled", { enabled: true });
     expect(invokeMock).toHaveBeenNthCalledWith(4, "export_sanitized_diagnostics", undefined);
+  });
+
+  it("asks the native shell to enter the desktop WebUI bootstrap entry only on standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => cmd === "enter_desktop_webui");
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const embedSurface = normalizeRuntimeSurface({ surface: "embed-dsh", holder: "dsh-work" });
+    expect(await enterDesktopWebui(embedSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+    expect(await enterDesktopWebui(standaloneSurface)).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("enter_desktop_webui", undefined);
   });
 
   it("gates openCoremailLoginWebview and completeNativeLogin strictly to standalone-desktop", async () => {

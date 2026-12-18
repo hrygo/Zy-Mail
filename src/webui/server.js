@@ -4,6 +4,7 @@ import { createHindsightSyncWorker } from '../integrations/hindsight/sync-worker
 import { createLocalCliPrincipal } from '../knowledge/policy.js';
 import { createKnowledgeRuntime } from "../knowledge/runtime.js";
 import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { pipeline } from "node:stream";
 import { createGzip, gzipSync } from "node:zlib";
@@ -81,7 +82,38 @@ import { safeSpawnSync } from "../install/process.js";
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const MIN_GZIP_BYTES = 1024;
+const DESKTOP_BOOTSTRAP_PATH = "/__zymail/desktop-bootstrap";
+const DESKTOP_COOKIE_NAME = "zymail_desktop_token";
+const DESKTOP_COOKIE_CONTEXT = "zymail-desktop-local-api-v1";
 export const WEBUI_DIST = resolve(MODULE_DIR, "../../webui/dist");
+
+function desktopCookieValue(localApiToken) {
+  return createHmac("sha256", localApiToken).update(DESKTOP_COOKIE_CONTEXT).digest("base64url");
+}
+
+function readCookieValue(cookieHeader, name) {
+  for (const part of String(cookieHeader ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
+  }
+  return "";
+}
+
+// A sandboxed email body or attachment-preview iframe is an opaque origin in
+// Chromium, so it is treated as cross-site and does not attach SameSite=Strict
+// cookies. These read-only media routes still require the loopback Host check
+// above; every other API route keeps requiring the header token or the cookie.
+const LOOPBACK_MEDIA_PATTERNS = [
+  /^\/api\/proxy\/image$/,
+  /^\/api\/emails\/\d+\/attachments\/[^/]+\/image$/,
+  /^\/api\/emails\/\d+\/cid\/[^/]+\/image$/,
+  /^\/api\/attachments\/\d+\/content$/,
+];
+
+function isLoopbackMediaRequest(method, pathname) {
+  if (method !== "GET" && method !== "HEAD") return false;
+  return LOOPBACK_MEDIA_PATTERNS.some((pattern) => pattern.test(pathname));
+}
 
 const RUNNING_RUNTIME_IDENTITY = readVersionedReleaseRuntime(resolve(MODULE_DIR, "../.."))?.identity ?? null;
 
@@ -184,6 +216,7 @@ export async function buildWebuiServer({
   });
   const draftService = mailDraftService || createMailDraftService({ db: appDb });
   const effectiveLocalApiToken = localApiToken ?? getRuntimeHandshake()?.localApiToken ?? null;
+  const expectedDesktopCookie = effectiveLocalApiToken ? desktopCookieValue(effectiveLocalApiToken) : null;
   const sessionService = localSessionService || createLocalSessionService({
     allowedHosts: localSessionHosts,
     proxyToken,
@@ -329,6 +362,42 @@ export async function buildWebuiServer({
     }
   });
 
+  if (effectiveLocalApiToken) {
+    // The native Tauri shell cannot attach custom headers to the first WebView
+    // navigation. It hands the ephemeral local API token to this bootstrap entry
+    // point, which exchanges it for a host-only HttpOnly cookie and redirects
+    // to the WebUI without leaving the token in the address bar.
+    app.get(DESKTOP_BOOTSTRAP_PATH, async (request, reply) => {
+      const hostResult = sessionService.validateHost(request.headers.host);
+      if (!hostResult.ok) {
+        const requestId = newPublicId("req");
+        return reply.code(403).header("Cache-Control", "no-store").header("X-Request-Id", requestId).send({
+          code: "INVALID_HOST",
+          message: "Request host is not an actual local listener",
+          request_id: requestId,
+          retryable: false,
+        });
+      }
+      const providedToken = typeof request.query?.token === "string" ? request.query.token : "";
+      if (!constantTimeEqualToken(providedToken, effectiveLocalApiToken)) {
+        const requestId = newPublicId("req");
+        return reply.code(403).header("Cache-Control", "no-store").header("X-Request-Id", requestId).send({
+          code: "INVALID_LOCAL_TOKEN",
+          message: "Missing or invalid local API token",
+          request_id: requestId,
+          retryable: false,
+        });
+      }
+      return reply
+        .code(303)
+        .header("Location", "/")
+        .header("Cache-Control", "no-store")
+        .header("Referrer-Policy", "no-referrer")
+        .header("Set-Cookie", `${DESKTOP_COOKIE_NAME}=${expectedDesktopCookie}; HttpOnly; SameSite=Strict; Path=/`)
+        .send();
+    });
+  }
+
   if (strictHost || effectiveLocalApiToken) {
     app.addHook("onRequest", async (request, reply) => {
       const hostResult = sessionService.validateHost(request.headers.host);
@@ -347,8 +416,15 @@ export async function buildWebuiServer({
       if (isSessionImport) return;
 
       if (effectiveLocalApiToken) {
+        // The bootstrap route verifies its own query token and issues the cookie.
+        if (pathname === DESKTOP_BOOTSTRAP_PATH && (request.method === "GET" || request.method === "HEAD")) return;
+
         const providedLocalToken = request.headers["x-coremail-local-token"];
-        if (!constantTimeEqualToken(providedLocalToken, effectiveLocalApiToken)) {
+        const providedDesktopCookie = readCookieValue(request.headers.cookie, DESKTOP_COOKIE_NAME);
+        const tokenAccepted = constantTimeEqualToken(providedLocalToken, effectiveLocalApiToken)
+          || constantTimeEqualToken(providedDesktopCookie, expectedDesktopCookie)
+          || isLoopbackMediaRequest(request.method, pathname);
+        if (!tokenAccepted) {
           const requestId = newPublicId("req");
           return reply.code(403).header("Cache-Control", "no-store").header("X-Request-Id", requestId).send({
             code: "INVALID_LOCAL_TOKEN",

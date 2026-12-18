@@ -5,7 +5,7 @@ use crate::auth_webview::{
     verify_terminal_origin, AuthBrokerError, AuthMode, BrokerAuthRequest, BrokerAuthSuccess,
     CookieEntry, InteractiveAuthGate, DOM_PROBE_SCRIPT, INTERACTIVE_TIMEOUT,
 };
-use crate::bootstrap::{DesktopRuntimeManager, DesktopRuntimeSnapshot};
+use crate::bootstrap::{DesktopPhase, DesktopRuntimeManager, DesktopRuntimeSnapshot};
 use crate::cli_migration::{MigrationOutcome, OsLegacyServiceController, TakeoverDecision};
 use crate::ipc_server::AuthBrokerHandler;
 use crate::keychain::OsKeyringBackend;
@@ -96,6 +96,37 @@ pub fn get_desktop_runtime_status(
     runtime.snapshot().map_err(|e| e.to_string())
 }
 
+/// Navigates the main window to the sidecar's desktop bootstrap entry.
+/// The ephemeral local API token only rides in the native navigation URL; the
+/// sidecar exchanges it for an HttpOnly, SameSite=Strict cookie and redirects
+/// to `/`, so page JavaScript never receives the token.
+pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) -> bool {
+    let Some(main_win) = app.get_webview_window("main") else {
+        return false;
+    };
+    let url = match runtime.webui_bootstrap_url() {
+        Ok(Some(url)) => url,
+        _ => return false,
+    };
+    let Ok(parsed) = Url::parse(&url) else {
+        tracing::warn!("Desktop WebUI bootstrap URL could not be parsed");
+        return false;
+    };
+    if main_win.navigate(parsed).is_err() {
+        tracing::warn!("Failed to navigate main window to the desktop WebUI bootstrap entry");
+        return false;
+    }
+    true
+}
+
+#[tauri::command]
+pub fn enter_desktop_webui(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<bool, String> {
+    Ok(navigate_main_to_webui(&app, &runtime))
+}
+
 #[tauri::command]
 pub async fn confirm_legacy_cli_takeover(
     app: AppHandle,
@@ -119,7 +150,7 @@ pub async fn confirm_legacy_cli_takeover(
         .await
         .map_err(|e| e.to_string())?;
 
-    if snapshot.phase == crate::bootstrap::DesktopPhase::NeedsLogin {
+    if snapshot.phase == DesktopPhase::NeedsLogin {
         let resource_dir = app.path().resource_dir().ok();
         if let Ok(assets) = resolve_bundled_sidecar_paths(resource_dir.as_deref()) {
             if let Ok(Some(resumed)) = runtime
@@ -131,15 +162,14 @@ pub async fn confirm_legacy_cli_takeover(
                 .await
             {
                 snapshot = resumed;
-                if let (Some(origin), Some(main_win)) =
-                    (&snapshot.webui_origin, app.get_webview_window("main"))
-                {
-                    if let Ok(url) = Url::parse(origin) {
-                        let _ = main_win.navigate(url);
-                    }
-                }
             }
         }
+    }
+    if matches!(
+        snapshot.phase,
+        DesktopPhase::Ready | DesktopPhase::AttachedToExisting
+    ) {
+        navigate_main_to_webui(&app, &runtime);
     }
 
     Ok(LegacyTakeoverResponse {
@@ -216,7 +246,8 @@ pub fn set_notifications_enabled(
 }
 
 /// Redacts sensitive credential tokens (`sid=`, `cookieString`, `Coremail.sid`, `brokerToken`,
-/// `sessionImportToken`, `localApiToken`) before exporting diagnostic logs.
+/// `sessionImportToken`, `localApiToken`, `local_api_token`, `token=`) before exporting
+/// diagnostic logs.
 pub fn redact_sensitive_log_lines(raw: &str) -> String {
     let mut sanitized = Vec::new();
     for line in raw.lines() {
@@ -228,6 +259,8 @@ pub fn redact_sensitive_log_lines(raw: &str) -> String {
             "brokerToken",
             "sessionImportToken",
             "localApiToken",
+            "local_api_token",
+            "token=",
             "sessionKey",
         ] {
             if let Some(pos) = out.find(key) {
@@ -366,12 +399,10 @@ pub async fn complete_native_login(
     }
     auth_gate.release_flag();
 
-    if let (Some(origin), Some(main_win)) = (&snapshot.webui_origin, app.get_webview_window("main")) {
-        if let Ok(url) = Url::parse(origin) {
-            let _ = main_win.navigate(url);
-            let _ = main_win.show();
-            let _ = main_win.set_focus();
-        }
+    if let Some(main_win) = app.get_webview_window("main") {
+        navigate_main_to_webui(&app, &runtime);
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
     }
 
     Ok(snapshot)
@@ -471,12 +502,10 @@ pub async fn harvest_native_login_from_auth_window(
     let _ = auth_win.close();
     auth_gate.release_flag();
 
-    if let (Some(origin), Some(main_win)) = (&snapshot.webui_origin, app.get_webview_window("main")) {
-        if let Ok(url) = Url::parse(origin) {
-            let _ = main_win.navigate(url);
-            let _ = main_win.show();
-            let _ = main_win.set_focus();
-        }
+    if let Some(main_win) = app.get_webview_window("main") {
+        navigate_main_to_webui(&app, &runtime);
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
     }
 
     Ok(snapshot)
@@ -643,6 +672,16 @@ mod tests {
         assert!(!redacted.contains("Coremail.sid=abc"));
         assert!(redacted.contains("sid=[REDACTED]"));
         assert!(redacted.contains("normal info line"));
+    }
+
+    #[test]
+    fn redacts_desktop_bootstrap_token_query_from_diagnostic_logs() {
+        let sample = "GET /__zymail/desktop-bootstrap?token=SECRET_BOOTSTRAP\nlocal_api_token: LEAK";
+        let redacted = redact_sensitive_log_lines(sample);
+        assert!(!redacted.contains("SECRET_BOOTSTRAP"));
+        assert!(!redacted.contains("LEAK"));
+        assert!(redacted.contains("token=[REDACTED]"));
+        assert!(redacted.contains("local_api_token[REDACTED]"));
     }
 
     #[test]

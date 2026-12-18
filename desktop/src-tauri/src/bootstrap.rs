@@ -164,9 +164,18 @@ struct ActiveShellResources {
     sidecar: Option<ManagedSidecar>,
 }
 
+/// Loopback target discovered from an already-running desktop shell. The
+/// attached shell never owns the Sidecar, but it still needs the holder's
+/// ephemeral `local_api_token` to authorize its WebView navigation.
+struct AttachedWebuiTarget {
+    port: u16,
+    local_api_token: String,
+}
+
 struct RuntimeInner {
     snapshot: DesktopRuntimeSnapshot,
     resources: Option<ActiveShellResources>,
+    attached_webui: Option<AttachedWebuiTarget>,
     auth_handler: std::sync::Arc<dyn AuthBrokerHandler>,
 }
 
@@ -211,6 +220,7 @@ impl DesktopRuntimeManager {
                     last_error: None,
                 },
                 resources: None,
+                attached_webui: None,
                 auth_handler: std::sync::Arc::new(DefaultAuthBrokerHandler),
             })),
         }
@@ -231,6 +241,25 @@ impl DesktopRuntimeManager {
             .lock()
             .map(|g| g.snapshot.clone())
             .map_err(|_| BootstrapError::LockPoisoned)
+    }
+
+    /// Bootstrap entry point for the native WebView. The token is
+    /// only carried in the native navigation URL and is exchanged by the
+    /// sidecar for an HttpOnly host-only cookie; it never enters snapshots.
+    pub fn webui_bootstrap_url(&self) -> Result<Option<String>, BootstrapError> {
+        let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        let target = match (guard.resources.as_ref(), guard.attached_webui.as_ref()) {
+            (Some(res), _) => Some((res.port, res.local_api_token.as_str())),
+            (None, Some(attached)) => Some((attached.port, attached.local_api_token.as_str())),
+            (None, None) => None,
+        };
+        Ok(target.map(|(port, token)| {
+            format!(
+                "{}/__zymail/desktop-bootstrap?token={}",
+                format_loopback_origin(port),
+                token
+            )
+        }))
     }
 
     /// Runs the initial desktop shell bootstrap sequence:
@@ -307,6 +336,10 @@ impl DesktopRuntimeManager {
                     crate::ipc_server::probe_attach_info_uds(&sock, &existing.control_token).await
                 {
                     let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    guard.attached_webui = Some(AttachedWebuiTarget {
+                        port: info.port,
+                        local_api_token: info.local_api_token,
+                    });
                     guard.snapshot.phase = DesktopPhase::AttachedToExisting;
                     guard.snapshot.holder = Some(info.holder);
                     guard.snapshot.webui_port = Some(info.port);
@@ -324,6 +357,10 @@ impl DesktopRuntimeManager {
                 .await
                 {
                     let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    guard.attached_webui = Some(AttachedWebuiTarget {
+                        port: info.port,
+                        local_api_token: info.local_api_token,
+                    });
                     guard.snapshot.phase = DesktopPhase::AttachedToExisting;
                     guard.snapshot.holder = Some(info.holder);
                     guard.snapshot.webui_port = Some(info.port);
@@ -417,6 +454,7 @@ impl DesktopRuntimeManager {
         guard.snapshot.keychain_degraded = kek.degraded_permission_denied;
         guard.snapshot.keychain_rotated = kek.rotated_after_corruption;
         guard.snapshot.last_error = None;
+        guard.attached_webui = None;
         guard.resources = Some(ActiveShellResources {
             data_dir: data_dir.to_path_buf(),
             port,
@@ -587,6 +625,7 @@ impl DesktopRuntimeManager {
     pub async fn shutdown(&self) {
         let taken = {
             if let Ok(mut guard) = self.inner.lock() {
+                guard.attached_webui = None;
                 guard.resources.take()
             } else {
                 None
@@ -613,6 +652,7 @@ impl DesktopRuntimeManager {
     pub fn shutdown_sync(&self) {
         let taken = {
             if let Ok(mut guard) = self.inner.lock() {
+                guard.attached_webui = None;
                 guard.resources.take()
             } else {
                 None
@@ -820,6 +860,51 @@ mod tests {
         assert!(snap.keychain_degraded);
 
         mgr.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn exposes_desktop_bootstrap_url_without_leaking_token_into_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+
+        let snap = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        let token = {
+            let guard = mgr.inner.lock().unwrap();
+            guard
+                .resources
+                .as_ref()
+                .expect("active shell resources")
+                .local_api_token
+                .clone()
+        };
+        assert!(!token.is_empty());
+
+        let url = mgr
+            .webui_bootstrap_url()
+            .unwrap()
+            .expect("bootstrap url");
+        assert_eq!(
+            url,
+            format!(
+                "http://127.0.0.1:{}/__zymail/desktop-bootstrap?token={token}",
+                snap.webui_port.expect("webui port")
+            )
+        );
+
+        let serialized = serde_json::to_string(&snap).unwrap();
+        assert!(!serialized.contains(&token));
+        assert!(!serialized.contains("localApiToken"));
+        assert!(!serialized.contains("desktop-bootstrap"));
+
+        mgr.shutdown().await;
+        assert!(mgr.webui_bootstrap_url().unwrap().is_none());
     }
 
     #[tokio::test]

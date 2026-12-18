@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   confirmLegacyCliTakeover,
+  enterDesktopWebui,
   exportDesktopDiagnostics,
   fetchDesktopRuntimeStatus,
   harvestNativeLoginFromAuthWindow,
@@ -38,6 +39,7 @@ export function StandaloneDesktopStatusBanner({
     if (!isStandalone || !surfaceInfo) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let enteringWebui = false;
 
     const poll = () => {
       void fetchDesktopRuntimeStatus(surfaceInfo)
@@ -56,7 +58,23 @@ export function StandaloneDesktopStatusBanner({
             && typeof window !== "undefined"
             && window.location?.protocol === "tauri:"
           ) {
-            window.location.replace(res.webuiOrigin);
+            // The raw sidecar origin rejects requests without the ephemeral
+            // local API token. Ask the native shell to navigate through the
+            // bootstrap entry, which exchanges it for an HttpOnly cookie.
+            if (!enteringWebui) {
+              enteringWebui = true;
+              void enterDesktopWebui(surfaceInfo)
+                .then((entered) => {
+                  if (cancelled || entered) return;
+                  enteringWebui = false;
+                  timer = setTimeout(poll, 500);
+                })
+                .catch(() => {
+                  if (cancelled) return;
+                  enteringWebui = false;
+                  timer = setTimeout(poll, 500);
+                });
+            }
             return;
           }
           if (res.phase === "initializing" || res.phase === "starting_sidecar") {

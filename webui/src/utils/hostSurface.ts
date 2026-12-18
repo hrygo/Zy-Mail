@@ -233,6 +233,21 @@ export async function fetchDesktopRuntimeStatus(
   );
 }
 
+/**
+ * Ask the native shell to navigate the main WebView through the sidecar's
+ * bootstrap entry. The ephemeral local API token stays in Rust and is
+ * exchanged for an HttpOnly host-only cookie, so it never reaches page JS.
+ */
+export async function enterDesktopWebui(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<boolean | null> {
+  return invokeDesktopCommand<boolean>(
+    "enter_desktop_webui",
+    undefined,
+    surfaceOverride,
+  );
+}
+
 export async function confirmLegacyCliTakeover(
   confirm: boolean,
   surfaceOverride?: RuntimeSurfaceInfo | null,

@@ -334,6 +334,98 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
     }
   });
 
+  it("boots the standalone desktop WebView with a host-only local API cookie", async () => {
+    const localTok = rnd();
+    const { app, db } = await createTestServer({
+      localApiToken: localTok,
+      canonicalAccountEmail: "alice@example.com",
+    });
+    try {
+      const rejected = await app.inject({
+        method: "GET",
+        url: "/__zymail/desktop-bootstrap?token=wrong",
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(rejected.statusCode, 403);
+      assert.equal(rejected.json().code, "INVALID_LOCAL_TOKEN");
+
+      const bootstrap = await app.inject({
+        method: "GET",
+        url: `/__zymail/desktop-bootstrap?token=${localTok}`,
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(bootstrap.statusCode, 303);
+      assert.equal(bootstrap.headers.location, "/");
+      assert.equal(bootstrap.headers["cache-control"], "no-store");
+      assert.equal(bootstrap.headers["referrer-policy"], "no-referrer");
+      const setCookie = String(bootstrap.headers["set-cookie"]);
+      assert.match(setCookie, /^zymail_desktop_token=/);
+      assert.match(setCookie, /HttpOnly/);
+      assert.match(setCookie, /SameSite=Strict/);
+      assert.match(setCookie, /Path=\//);
+      const desktopCookie = setCookie.split(";", 1)[0];
+
+      const root = await app.inject({
+        method: "GET",
+        url: "/",
+        headers: { host: "127.0.0.1:12345", cookie: desktopCookie },
+      });
+      assert.equal(root.statusCode, 200);
+      const nonce = /<meta name="zymail-bootstrap-nonce" content="([^"]+)"/.exec(root.body)?.[1];
+      assert.ok(nonce);
+
+      const session = await app.inject({
+        method: "POST",
+        url: "/api/local-session/bootstrap",
+        headers: {
+          host: "127.0.0.1:12345",
+          origin: "http://127.0.0.1:12345",
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+          "x-zymail-ui": "1",
+          cookie: desktopCookie,
+        },
+        payload: { nonce },
+      });
+      assert.equal(session.statusCode, 200);
+      assert.match(String(session.headers["set-cookie"]), /zymail_local_session=/);
+
+      const health = await app.inject({
+        method: "GET",
+        url: "/api/health",
+        headers: { host: "127.0.0.1:12345", cookie: desktopCookie },
+      });
+      assert.equal(health.statusCode, 200);
+
+      // Chromium does not attach SameSite cookies to requests initiated from a
+      // sandboxed email body or attachment-preview iframe. These read-only media
+      // routes must stay loopback-readable without weakening other API routes.
+      const proxyImage = await app.inject({
+        method: "GET",
+        url: "/api/proxy/image",
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(proxyImage.statusCode, 400);
+      assert.equal(proxyImage.json().code, "MISSING_URL");
+
+      for (const url of [
+        "/api/emails/1/attachments/2/image",
+        "/api/emails/1/cid/2/image",
+        "/api/attachments/2/content",
+      ]) {
+        const response = await app.inject({
+          method: "GET",
+          url,
+          headers: { host: "127.0.0.1:12345" },
+        });
+        assert.notEqual(response.json()?.code, "INVALID_LOCAL_TOKEN", url);
+      }
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("validates proxyToken on bootstrap and scopes cookie Path=/api/dsh-mail/app", async () => {
     const localTok = rnd();
     const proxyTok = rnd();
