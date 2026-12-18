@@ -1,0 +1,245 @@
+name: Release candidate validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      policy_mode:
+        description: Policy bundled with the candidate (public repository builds sanitized candidates only)
+        required: true
+        type: choice
+        default: sanitized
+        options:
+          - sanitized
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_POLICY_MODE: ${{ inputs.policy_mode }}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build candidate and smoke-test Linux x64
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE_RUNNER: ubuntu-24.04
+      CANDIDATE_PLATFORM: linux
+      CANDIDATE_ARCH: x64
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      manifest-sha256: ${{ steps.artifacts.outputs.manifest-sha256 }}
+    steps:
+      - name: Checkout code
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x x64
+        id: node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          architecture: x64
+          cache: npm
+
+      - name: Check checkout and native architecture
+        id: environment
+        timeout-minutes: 1
+        run: node scripts/github-ci-receipt.mjs environment
+
+      - name: Install dependencies
+        id: dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build release candidate
+        id: build
+        timeout-minutes: 8
+        run: node scripts/github-enterprise-policy.mjs build
+
+      - name: Verify six release files and manifest
+        id: artifacts
+        timeout-minutes: 1
+        env:
+          CANDIDATE_POLICY_SHA256: ${{ steps.build.outputs.policy-package-sha256 }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          node scripts/github-ci-receipt.mjs artifacts build
+
+      - name: Upload the verified release files
+        id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        with:
+          name: release-candidate-${{ inputs.policy_mode }}-${{ github.run_attempt }}
+          path: ${{ steps.artifacts.outputs.files }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Install Chromium and Linux browser dependencies
+        id: browser
+        timeout-minutes: 5
+        run: node node_modules/playwright-core/cli.js install --with-deps chromium
+
+      - name: Exercise the Unix user bundle on Linux
+        id: smoke
+        timeout-minutes: 5
+        run: node scripts/verify-release.js > "$RUNNER_TEMP/zymail-candidate-smoke.json"
+
+      - name: Record candidate receipt and job summary
+        id: receipt
+        if: always() && steps.checkout.outcome == 'success' && steps.node.outcome == 'success'
+        timeout-minutes: 1
+        env:
+          CANDIDATE_STATUS: ${{ job.status }}
+          CANDIDATE_PHASE_ENVIRONMENT: ${{ steps.environment.outcome }}
+          CANDIDATE_PHASE_DEPENDENCIES: ${{ steps.dependencies.outcome }}
+          CANDIDATE_PHASE_BUILD: ${{ steps.build.outcome }}
+          CANDIDATE_PHASE_ARTIFACTS: ${{ steps.artifacts.outcome }}
+          CANDIDATE_PHASE_UPLOAD: ${{ steps.upload.outcome }}
+          CANDIDATE_PHASE_BROWSER: ${{ steps.browser.outcome }}
+          CANDIDATE_PHASE_SMOKE: ${{ steps.smoke.outcome }}
+        run: node scripts/github-ci-receipt.mjs record
+
+      - name: Upload Linux receipt
+        if: always() && steps.receipt.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
+        with:
+          name: release-candidate-receipt-linux-x64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/zymail-candidate-receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke:
+    name: Smoke-test ${{ matrix.runner }} ${{ matrix.arch }}
+    needs: build
+    # Each runner consumes the completed upload independently, even when the
+    # Linux smoke fails after uploading the verified group.
+    if: ${{ !cancelled() && needs.build.outputs.artifact-id != '' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win32
+            arch: x64
+            minutes: 12
+          - runner: windows-11-arm
+            platform: win32
+            arch: arm64
+            minutes: 12
+          - runner: macos-26
+            platform: darwin
+            arch: arm64
+            minutes: 15
+    env:
+      CANDIDATE_RUNNER: ${{ matrix.runner }}
+      CANDIDATE_PLATFORM: ${{ matrix.platform }}
+      CANDIDATE_ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Configure Windows Git line endings
+        if: matrix.platform == 'win32'
+        timeout-minutes: 1
+        run: git config --global core.autocrlf false
+
+      - name: Checkout code
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x ${{ matrix.arch }}
+        id: node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          architecture: ${{ matrix.arch }}
+          cache: npm
+
+      - name: Check checkout and native architecture
+        id: environment
+        timeout-minutes: 1
+        run: node scripts/github-ci-receipt.mjs environment
+
+      - name: Install dependencies
+        id: dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Download the verified release files from this run
+        id: download
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        timeout-minutes: 2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: dist
+          merge-multiple: true
+          digest-mismatch: error
+
+      - name: Verify downloaded files and shared manifest
+        id: artifacts
+        timeout-minutes: 1
+        env:
+          CANDIDATE_MANIFEST_SHA256: ${{ needs.build.outputs.manifest-sha256 }}
+        run: node scripts/github-ci-receipt.mjs artifacts download
+
+      - name: Install Chromium on macOS
+        id: browser
+        if: matrix.platform == 'darwin'
+        timeout-minutes: 5
+        run: node node_modules/playwright-core/cli.js install chromium
+
+      - name: Exercise the Unix user bundle on macOS
+        id: unix-smoke
+        if: matrix.platform == 'darwin'
+        timeout-minutes: 5
+        run: node scripts/verify-release.js > "$RUNNER_TEMP/zymail-candidate-smoke.json"
+
+      - name: Exercise the Windows user bundle and real browser launch
+        id: windows-smoke
+        if: matrix.platform == 'win32'
+        timeout-minutes: 7
+        shell: pwsh
+        env:
+          CANDIDATE_BUNDLE: ${{ steps.artifacts.outputs.bundle }}
+        run: |
+          foreach ($path in @('scripts/setup.ps1', 'scripts/verify-windows-release.ps1')) {
+            [scriptblock]::Create((Get-Content -LiteralPath $path -Raw)) | Out-Null
+          }
+          $bundle = Join-Path 'dist' $env:CANDIDATE_BUNDLE
+          .\scripts\verify-windows-release.ps1 -BundlePath $bundle -ChecksumPath dist\SHA256SUMS -ReceiptPath (Join-Path $env:RUNNER_TEMP 'zymail-candidate-smoke.json')
+
+      - name: Record candidate receipt and job summary
+        id: receipt
+        if: always() && steps.checkout.outcome == 'success' && steps.node.outcome == 'success'
+        timeout-minutes: 1
+        env:
+          CANDIDATE_STATUS: ${{ job.status }}
+          CANDIDATE_PHASE_ENVIRONMENT: ${{ steps.environment.outcome }}
+          CANDIDATE_PHASE_DEPENDENCIES: ${{ steps.dependencies.outcome }}
+          CANDIDATE_PHASE_DOWNLOAD: ${{ steps.download.outcome }}
+          CANDIDATE_PHASE_ARTIFACTS: ${{ steps.artifacts.outcome }}
+          CANDIDATE_PHASE_BROWSER: ${{ matrix.platform == 'darwin' && steps.browser.outcome || '' }}
+          CANDIDATE_PHASE_SMOKE: ${{ matrix.platform == 'win32' && steps.windows-smoke.outcome || steps.unix-smoke.outcome }}
+        run: node scripts/github-ci-receipt.mjs record
+
+      - name: Upload native receipt
+        if: always() && steps.receipt.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
+        with:
+          name: release-candidate-receipt-${{ matrix.runner }}-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/zymail-candidate-receipt.json
+          if-no-files-found: error
+          retention-days: 1

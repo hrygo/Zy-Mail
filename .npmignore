@@ -1,0 +1,10 @@
+.worktrees/
+node_modules/
+test/
+docs/specs/
+webui/src/
+webui/*.test.*
+webui/vite.config.ts
+webui/vitest.config.ts
+# Personal signatures are installed per user and must never enter the npm package.
+templates/email/signature.html

@@ -1,0 +1,3243 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Zy-Mail Controlled Local Knowledge Workspace API",
+    "version": "1.0"
+  },
+  "servers": [{ "url": "http://127.0.0.1" }],
+  "security": [{ "LocalSessionCookie": [] }],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "getLegacyHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Backward-compatible low-sensitivity health response",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } }
+          }
+        }
+      }
+    },
+    "/api/local-session/bootstrap": {
+      "post": {
+        "operationId": "bootstrapLocalSession",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LocalSessionBootstrap" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticated local session",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalSessionResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/daily-schedule/status": {
+      "get": {
+        "operationId": "getDailyScheduleStatus",
+        "description": "Read the current installation's locally recorded daily schedule verification.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Daily schedule registration and masked mailbox hint",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DailyScheduleStatus" } } }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/overview": {
+      "get": {
+        "operationId": "getWorkspaceOverview",
+        "responses": {
+          "200": { "$ref": "#/components/responses/WorkspaceOverview" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/situations": {
+      "get": {
+        "operationId": "listWorkspaceSituations",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SituationStatus" },
+          { "$ref": "#/components/parameters/SituationPriority" },
+          { "$ref": "#/components/parameters/SituationAfter" },
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/PageToken" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationCollection" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createWorkspaceSituation",
+        "security": [{ "LocalSessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationCreateRequest" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/SituationCreate" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/situations/{situation_id}": {
+      "get": {
+        "operationId": "getWorkspaceSituation",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SituationId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationDetail" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "updateWorkspaceSituation",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SituationId" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationUpdateRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationUpdate" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/situations/{situation_id}/history": {
+      "get": {
+        "operationId": "listWorkspaceSituationHistory",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SituationId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationHistoryCollection" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/situations/{situation_id}/emails": {
+      "post": {
+        "operationId": "attachWorkspaceSituationEmail",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SituationId" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationEmailLinkRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationLink" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/situations/{situation_id}/threads": {
+      "post": {
+        "operationId": "attachWorkspaceSituationThread",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SituationId" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationThreadLinkRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationLink" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/situations/{situation_id}/review": {
+      "post": {
+        "operationId": "reviewWorkspaceSituation",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SituationId" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationReviewRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SituationLink" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/review": {
+      "get": {
+        "operationId": "listWorkspaceReview",
+        "parameters": [
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/PageToken" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Collection" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/resources": {
+      "get": {
+        "operationId": "listWorkspaceResources",
+        "parameters": [
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/PageToken" },
+          { "$ref": "#/components/parameters/ResourceKind" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Collection" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/resources/{resource_id}": {
+      "get": {
+        "operationId": "getWorkspaceResource",
+        "parameters": [{ "$ref": "#/components/parameters/ResourceId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Resource" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/resources/{resource_id}/lifecycle": {
+      "patch": {
+        "operationId": "changeWorkspaceResourceLifecycle",
+        "parameters": [{ "$ref": "#/components/parameters/ResourceId" }],
+        "responses": { "200": { "$ref": "#/components/responses/Decision" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/workspace/sensitivity-decisions": {
+      "post": {
+        "operationId": "decideWorkspaceSensitivity",
+        "responses": { "200": { "$ref": "#/components/responses/Decision" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/workspace/exports": {
+      "get": {
+        "operationId": "listWorkspaceExports",
+        "parameters": [
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/PageToken" }
+        ],
+        "responses": { "200": { "$ref": "#/components/responses/Collection" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      },
+      "post": {
+        "operationId": "createWorkspaceExport",
+        "responses": { "202": { "$ref": "#/components/responses/Decision" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/workspace/exports/{export_id}": {
+      "get": {
+        "operationId": "getWorkspaceExport",
+        "responses": { "200": { "$ref": "#/components/responses/Decision" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/workspace/resources/{resource_id}/content": {
+      "get": {
+        "operationId": "streamWorkspaceResourceContent",
+        "parameters": [
+          { "$ref": "#/components/parameters/ResourceId" },
+          { "$ref": "#/components/parameters/Range" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/ResourceContent" },
+          "206": { "$ref": "#/components/responses/ResourceContent" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "416": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/evidence/{evidence_id}": {
+      "get": {
+        "operationId": "getWorkspaceEvidence",
+        "parameters": [{ "$ref": "#/components/parameters/EvidenceId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Evidence" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/candidates/{candidate_id}": {
+      "get": {
+        "operationId": "getWorkspaceCandidate",
+        "parameters": [{ "$ref": "#/components/parameters/CandidateId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Candidate" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/candidates/{candidate_id}/decision": {
+      "post": {
+        "operationId": "decideWorkspaceCandidate",
+        "parameters": [{ "$ref": "#/components/parameters/CandidateId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CandidateDecisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Decision" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/emails": {
+      "get": {
+        "operationId": "listMailSearchResults",
+        "description": "List local email rows for the global human mail search. This read-only loopback endpoint intentionally does not require the local-session cookie so sandboxed email HTML can continue to read local detail data; the server still validates the actual loopback host. Keyword matching uses the existing FTS5 plan and may degrade to bounded LIKE matching when the index is unavailable or the query is not indexable.",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/MailKeyword" },
+          { "$ref": "#/components/parameters/MailKeywordMode" },
+          { "$ref": "#/components/parameters/MailDirection" },
+          { "$ref": "#/components/parameters/MailLevel" },
+          { "$ref": "#/components/parameters/MailReadStatus" },
+          { "$ref": "#/components/parameters/MailTriageState" },
+          { "$ref": "#/components/parameters/MailIncludeSpam" },
+          { "$ref": "#/components/parameters/MailAttachment" },
+          { "$ref": "#/components/parameters/MailSince" },
+          { "$ref": "#/components/parameters/MailUntil" },
+          { "$ref": "#/components/parameters/MailSender" },
+          { "$ref": "#/components/parameters/MailRecipient" },
+          { "$ref": "#/components/parameters/MailCc" },
+          { "$ref": "#/components/parameters/MailPage" },
+          { "$ref": "#/components/parameters/MailLimit" },
+          { "$ref": "#/components/parameters/MailSort" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailSearch" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts": {
+      "get": {
+        "operationId": "listMailDrafts",
+        "description": "List local mail-draft summaries. The local session is required for every read.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MailDraftStatus" },
+          { "$ref": "#/components/parameters/MailDraftPageSize" },
+          { "$ref": "#/components/parameters/MailDraftAfter" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraftList" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createMailDraft",
+        "description": "Create a local mail draft. Mutations require application/json plus same-origin, Sec-Fetch-Site: same-origin, and X-ZyMail-UI: 1 headers; the server assigns actor local_user.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftCreateRequest" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/MailDraftMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts/{draft_id}": {
+      "get": {
+        "operationId": "getMailDraft",
+        "description": "Read one local mail draft and its current revision.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MailDraftId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraft" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts/revisions/{revision_id}": {
+      "get": {
+        "operationId": "getMailDraftRevision",
+        "description": "Read one exact local mail-draft revision.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MailDraftRevisionId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraftRevision" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts/{draft_id}/events": {
+      "get": {
+        "operationId": "listMailDraftEvents",
+        "description": "Read the local audit events for one mail draft.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MailDraftId" },
+          { "$ref": "#/components/parameters/MailDraftPageSize" },
+          { "$ref": "#/components/parameters/MailDraftEventAfter" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraftEventList" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts/{draft_id}/revisions": {
+      "post": {
+        "operationId": "appendMailDraftRevision",
+        "description": "Append a local mail-draft revision using expected_revision_id for compare-and-set concurrency. Mutations require application/json plus same-origin, Sec-Fetch-Site: same-origin, and X-ZyMail-UI: 1 headers; the server assigns actor local_user.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MailDraftId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftRevisionRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraftMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts/{draft_id}/preview": {
+      "post": {
+        "operationId": "previewMailDraft",
+        "description": "Create a one-time local approval token and a human-readable preview for the current revision. The token is returned once and does not authorize any automatic send or retry.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MailDraftId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftPreviewRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraftPreview" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/mail-drafts/{draft_id}/send": {
+      "post": {
+        "operationId": "sendMailDraft",
+        "description": "Confirm and attempt exactly one local mail-draft delivery with the one-time approval token. A server-accepted result that cannot be fully verified is sent_unverified; clients must not retry it automatically.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MailDraftId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftSendRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/MailDraftDelivery" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/contacts": {
+      "get": {
+        "operationId": "searchLocalContacts",
+        "description": "Search locally available contacts and historical participants for human recipient selection. The endpoint never returns remote credentials or physical storage paths.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ContactQuery" },
+          { "$ref": "#/components/parameters/ContactLimit" },
+          { "$ref": "#/components/parameters/ContactContext" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContactSearch" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions": {
+      "get": {
+        "operationId": "listHumanComposeSessions",
+        "description": "List independent human Compose sessions. These sessions never enter the Agent mail-draft approval lane.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeStatus" },
+          { "$ref": "#/components/parameters/HumanComposeLimit" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeList" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createHumanComposeSession",
+        "description": "Create a local human Compose session for direct writing, reply, or forward. The browser provides only the source email ID; Coremail reply targets are resolved and locked by the server.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeCreateRequest" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/HumanComposeMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}": {
+      "get": {
+        "operationId": "getHumanComposeSession",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/HumanComposeId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeSession" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "updateHumanComposeSession",
+        "description": "Update a human Compose session with expected_version compare-and-set concurrency.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeUpdateRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}/attachments": {
+      "post": {
+        "operationId": "uploadHumanComposeAttachment",
+        "description": "Stage one attachment in the local human Compose session. The response exposes metadata only; the storage path remains private.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/HumanComposeRequestId" },
+          { "$ref": "#/components/parameters/HumanComposeExpectedVersion" },
+          { "$ref": "#/components/parameters/HumanComposeFilename" },
+          { "$ref": "#/components/parameters/HumanComposeMediaType" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/HumanComposeMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}/attachments/{attachment_id}/remove": {
+      "post": {
+        "operationId": "removeHumanComposeAttachment",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/HumanComposeAttachmentId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeActionRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}/discard": {
+      "post": {
+        "operationId": "discardHumanComposeSession",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeActionRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}/send": {
+      "post": {
+        "operationId": "sendHumanComposeSession",
+        "description": "Directly send the saved human Compose content through the existing Coremail transport. Reply and forward intent uses the server-bound source target; the request itself never accepts a reply target, Agent approval token, or automatic retry instruction.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeSendRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeSend" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}/send/{send_id}": {
+      "get": {
+        "operationId": "getHumanComposeSendAttempt",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/HumanComposeSendId" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeSend" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/compose-sessions/{compose_id}/send/{send_id}/verify": {
+      "post": {
+        "operationId": "verifyHumanComposeSend",
+        "description": "Reverify a server-accepted human Compose delivery using read-only mailbox reads. Verification never sends again.",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/HumanComposeId" },
+          { "$ref": "#/components/parameters/HumanComposeSendId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeVerifyRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/HumanComposeSend" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/contexts": {
+      "get": {
+        "operationId": "listWorkspaceContexts",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ContextKind" },
+          { "$ref": "#/components/parameters/ContextStatus" },
+          { "$ref": "#/components/parameters/ContextQuery" },
+          { "$ref": "#/components/parameters/ContextPageSize" },
+          { "$ref": "#/components/parameters/ContextAfter" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContextCollection" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createWorkspaceContext",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextCreateRequest" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/ContextMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/contexts/{context_id}": {
+      "get": {
+        "operationId": "getWorkspaceContext",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ContextId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContextDetail" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "reviseWorkspaceContext",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ContextId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextRevisionRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContextMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/contexts/{context_id}/timeline": {
+      "get": {
+        "operationId": "listWorkspaceContextTimeline",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ContextId" },
+          { "$ref": "#/components/parameters/ContextPageSize" },
+          { "$ref": "#/components/parameters/ContextEventAfter" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContextTimeline" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/contexts/{context_id}/links": {
+      "post": {
+        "operationId": "linkWorkspaceContext",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ContextId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextLinkRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContextMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/contexts/{context_id}/unlink": {
+      "post": {
+        "operationId": "unlinkWorkspaceContext",
+        "security": [{ "LocalSessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/ContextId" },
+          { "$ref": "#/components/parameters/ZyMailUiHeader" },
+          { "$ref": "#/components/parameters/SecFetchSiteHeader" },
+          { "$ref": "#/components/parameters/OriginHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextLinkRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/ContextMutation" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/audit": {
+      "get": {
+        "operationId": "listWorkspaceAudit",
+        "parameters": [
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/PageToken" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Collection" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/search": {
+      "get": {
+        "operationId": "searchWorkspace",
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          { "$ref": "#/components/parameters/SearchQueryClass" },
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/PageToken" },
+          { "$ref": "#/components/parameters/SearchFilters" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Search" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/projections": {
+      "get": {
+        "operationId": "listWorkspaceProjections",
+        "parameters": [{ "$ref": "#/components/parameters/PageSize" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Collection" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/projections/{projection_id}/decision": {
+      "post": {
+        "operationId": "decideWorkspaceProjection",
+        "parameters": [{ "$ref": "#/components/parameters/ProjectionId" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectionDecisionRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/ProjectionDecision" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/workspace/candidates/{candidate_id}/shadow": {
+      "get": {
+        "operationId": "getCandidateShadow",
+        "parameters": [{ "$ref": "#/components/parameters/CandidateId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/AutoApplyShadow" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "evaluateCandidateShadow",
+        "parameters": [{ "$ref": "#/components/parameters/CandidateId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/AutoApplyShadow" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "LocalSessionCookie": { "type": "apiKey", "in": "cookie", "name": "zymail_local_session" }
+    },
+    "parameters": {
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "description": "Maximum number of items to return. Defaults to 50 and is capped at 200.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+      },
+      "PageToken": {
+        "name": "page_token",
+        "in": "query",
+        "description": "Opaque signed cursor returned by a previous collection response.",
+        "schema": { "type": "string", "minLength": 1 }
+      },
+      "ResourceKind": {
+        "name": "kind",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["email", "attachment", "legacy_file", "derived"] }
+      },
+      "Range": {
+        "name": "Range",
+        "in": "header",
+        "schema": { "type": "string", "pattern": "^bytes=\\d*-\\d*$" }
+      },
+      "ResourceId": {
+        "name": "resource_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^rs_[a-z2-7]{26}$" }
+      },
+      "EvidenceId": {
+        "name": "evidence_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^ev_[a-z2-7]{26}$" }
+      },
+      "CandidateId": {
+        "name": "candidate_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" }
+      },
+      "EntryId": {
+        "name": "entry_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" }
+      },
+      "RevisionId": {
+        "name": "revision_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" }
+      },
+      "SearchQuery": {
+        "name": "query",
+        "in": "query",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+      },
+      "SearchQueryClass": {
+        "name": "query_class",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["user_search", "agent_context", "maintenance"], "default": "user_search" }
+      },
+      "SearchFilters": {
+        "name": "filters",
+        "in": "query",
+        "description": "URL-encoded JSON object containing only structured filters; query text is never echoed or persisted.",
+        "schema": { "type": "string", "maxLength": 2048 }
+      },
+      "MailKeyword": {
+        "name": "keyword",
+        "in": "query",
+        "description": "Search sender, subject, body, attachment names, and attachment summaries. Empty values are treated as no keyword.",
+        "schema": { "type": "string", "maxLength": 200 }
+      },
+      "MailKeywordMode": {
+        "name": "keyword_mode",
+        "in": "query",
+        "description": "phrase preserves whitespace-insensitive contiguous matching; all_words requires every whitespace-separated term to match, potentially in different fields.",
+        "schema": { "type": "string", "enum": ["phrase", "all_words"], "default": "phrase" }
+      },
+      "MailDirection": {
+        "name": "direction",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["all", "inbound", "outbound"], "default": "all" }
+      },
+      "MailLevel": {
+        "name": "level",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["P0", "P1", "P2"] }
+      },
+      "MailReadStatus": {
+        "name": "read_status",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["read", "unread"] }
+      },
+      "MailTriageState": {
+        "name": "triage_state",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["open", "handled", "snoozed", "spam"] }
+      },
+      "MailIncludeSpam": {
+        "name": "include_spam",
+        "in": "query",
+        "description": "Include spam messages in otherwise unscoped results. This flag alone is not an effective query in the WebUI.",
+        "schema": { "type": "boolean" }
+      },
+      "MailAttachment": {
+        "name": "has_attachment",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["true", "false"] }
+      },
+      "MailSince": {
+        "name": "since",
+        "in": "query",
+        "schema": { "type": "string", "format": "date" }
+      },
+      "MailUntil": {
+        "name": "until",
+        "in": "query",
+        "schema": { "type": "string", "format": "date" }
+      },
+      "MailSender": {
+        "name": "sender",
+        "in": "query",
+        "schema": { "type": "string", "maxLength": 320 }
+      },
+      "MailRecipient": {
+        "name": "recipient",
+        "in": "query",
+        "description": "Case-insensitive substring filter over the complete To address list.",
+        "schema": { "type": "string", "maxLength": 320 }
+      },
+      "MailCc": {
+        "name": "cc",
+        "in": "query",
+        "description": "Case-insensitive substring filter over the complete Cc address list.",
+        "schema": { "type": "string", "maxLength": 320 }
+      },
+      "MailPage": {
+        "name": "page",
+        "in": "query",
+        "schema": { "type": "integer", "minimum": 1, "default": 1 }
+      },
+      "MailLimit": {
+        "name": "limit",
+        "in": "query",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 30 }
+      },
+      "MailSort": {
+        "name": "sort",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["relevance", "latest", "attention"], "default": "latest" }
+      },
+      "ProjectionId": {
+        "name": "projection_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^px_[a-z2-7]{26}$" }
+      },
+      "SituationId": {
+        "name": "situation_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" }
+      },
+      "SituationStatus": {
+        "name": "status",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["active", "waiting", "snoozed", "completed", "ignored"] }
+      },
+      "SituationPriority": {
+        "name": "priority",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["P0", "P1", "P2"] }
+      },
+      "SituationAfter": {
+        "name": "after",
+        "in": "query",
+        "description": "Optional first-page Situation ID offset. Repeat the same value with page_token.",
+        "schema": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" }
+      },
+      "MailDraftId": {
+        "name": "draft_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" }
+      },
+      "MailDraftRevisionId": {
+        "name": "revision_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" }
+      },
+      "MailDraftStatus": {
+        "name": "status",
+        "in": "query",
+        "description": "Optional local mail-draft status filter.",
+        "schema": {
+          "type": "string",
+          "enum": ["draft", "awaiting_confirmation", "sending", "sent", "sent_unverified", "failed", "cancelled"]
+        }
+      },
+      "MailDraftPageSize": {
+        "name": "page_size",
+        "in": "query",
+        "description": "Maximum number of local mail-draft items to return. Defaults to 50 and is capped at 201 by the route.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 201, "default": 50 }
+      },
+      "MailDraftAfter": {
+        "name": "after",
+        "in": "query",
+        "description": "Optional local mail-draft ID cursor returned by the previous page.",
+        "schema": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" }
+      },
+      "MailDraftEventAfter": {
+        "name": "after",
+        "in": "query",
+        "description": "Optional local mail-draft event ID cursor returned by the previous page.",
+        "schema": { "type": "string", "pattern": "^de_[a-z2-7]{26}$" }
+      },
+      "HumanComposeId": {
+        "name": "compose_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^hc_[a-z2-7]{26}$" }
+      },
+      "ContactQuery": {
+        "name": "query",
+        "in": "query",
+        "required": false,
+        "description": "Local contact name, address, department, or historical participant query.",
+        "schema": { "type": "string", "maxLength": 100, "default": "" }
+      },
+      "ContactLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Maximum number of local contact candidates. Defaults to 20 and is capped at 20.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 20, "default": 20 }
+      },
+      "ContactContext": {
+        "name": "context",
+        "in": "query",
+        "required": false,
+        "description": "Comma-separated already-selected recipient email addresses used for co-occurrence weighting (max 20).",
+        "schema": { "type": "string", "maxLength": 2000, "default": "" }
+      },
+      "HumanComposeAttachmentId": {
+        "name": "attachment_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^ha_[a-z2-7]{26}$" }
+      },
+      "HumanComposeSendId": {
+        "name": "send_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^hs_[a-z2-7]{26}$" }
+      },
+      "HumanComposeStatus": {
+        "name": "status",
+        "in": "query",
+        "description": "Optional human Compose status filter. Multiple values may be comma-separated.",
+        "schema": { "type": "string", "enum": ["editing", "sending", "sent_verified", "sent_unverified", "failed", "discarded"] }
+      },
+      "HumanComposeLimit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum number of human Compose sessions to return. Defaults to 50 and is capped at 100.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+      },
+      "HumanComposeRequestId": {
+        "name": "request_id",
+        "in": "query",
+        "required": true,
+        "schema": { "$ref": "#/components/schemas/RequestId" }
+      },
+      "HumanComposeExpectedVersion": {
+        "name": "expected_version",
+        "in": "query",
+        "required": true,
+        "schema": { "type": "integer", "minimum": 1 }
+      },
+      "HumanComposeFilename": {
+        "name": "filename",
+        "in": "query",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+      },
+      "HumanComposeMediaType": {
+        "name": "media_type",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "minLength": 1, "maxLength": 255 }
+      },
+      "ZyMailUiHeader": {
+        "name": "X-ZyMail-UI",
+        "in": "header",
+        "required": true,
+        "description": "Required marker for a WebUI-originated local mutation.",
+        "schema": { "const": "1" }
+      },
+      "SecFetchSiteHeader": {
+        "name": "Sec-Fetch-Site",
+        "in": "header",
+        "required": true,
+        "description": "The route requires the browser same-origin marker.",
+        "schema": { "const": "same-origin" }
+      },
+      "OriginHeader": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "description": "Required same-origin HTTP origin; the local route compares it with the actual request Host.",
+        "schema": { "type": "string", "format": "uri", "pattern": "^http://" }
+      },
+      "ContextId": {
+        "name": "context_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^ctx_[a-z2-7]{26}$" }
+      },
+      "ContextKind": {
+        "name": "kind",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["project", "topic"] }
+      },
+      "ContextStatus": {
+        "name": "status",
+        "in": "query",
+        "schema": { "type": "string", "enum": ["active", "archived"] }
+      },
+      "ContextQuery": {
+        "name": "query",
+        "in": "query",
+        "schema": { "type": "string", "maxLength": 200 }
+      },
+      "ContextPageSize": {
+        "name": "page_size",
+        "in": "query",
+        "description": "Maximum number of Context or timeline items to return. Defaults to 50 and is capped at 200.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+      },
+      "ContextAfter": {
+        "name": "after",
+        "in": "query",
+        "description": "Optional Context ID cursor returned by the previous page.",
+        "schema": { "type": "string", "pattern": "^ctx_[a-z2-7]{26}$" }
+      },
+      "ContextEventAfter": {
+        "name": "after",
+        "in": "query",
+        "description": "Optional Context event ID cursor returned by the previous page.",
+        "schema": { "type": "string", "pattern": "^ce_[a-z2-7]{26}$" }
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Flat public workspace error",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Collection": {
+        "description": "Workspace collection",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Collection" } } }
+      },
+      "WorkspaceOverview": {
+        "description": "Task-oriented knowledge workbench overview",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceOverview" } } }
+      },
+      "Resource": {
+        "description": "Public workspace resource metadata",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Resource" } } }
+      },
+      "ResourceContent": {
+        "description": "Streamed resource bytes",
+        "headers": {
+          "ETag": { "schema": { "type": "string" } },
+          "Accept-Ranges": { "schema": { "const": "bytes" } },
+          "Content-Length": { "schema": { "type": "integer", "minimum": 0 } },
+          "Content-Range": { "schema": { "type": "string" } },
+          "Content-Disposition": { "schema": { "type": "string" } },
+          "X-Request-Id": { "schema": { "$ref": "#/components/schemas/RequestId" } }
+        },
+        "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+      },
+      "Evidence": {
+        "description": "Public evidence reference",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Evidence" } } }
+      },
+      "Candidate": {
+        "description": "Candidate proposal and server evaluation",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Candidate" } } }
+      },
+      "KnowledgeEntry": {
+        "description": "Knowledge entry",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KnowledgeEntry" } } }
+      },
+      "DirectAnalysisMutation": {
+        "description": "Directly persisted analysis entry mutation result",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DirectAnalysisMutationResponse" } } }
+      },
+      "DirectAnalysisRevision": {
+        "description": "Direct analysis revision with stable source metadata",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DirectAnalysisRevisionResponse" } } }
+      },
+      "Decision": {
+        "description": "Manual candidate decision result",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DecisionResult" } } }
+      },
+      "Search": {
+        "description": "Explainable typed workspace search response",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SearchResponse" } } }
+      },
+      "ProjectionDecision": {
+        "description": "Projection reconciliation decision",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectionDecisionResult" } } }
+      },
+      "AutoApplyShadow": {
+        "description": "Server-side auto-apply Shadow result",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AutoApplyShadow" } } }
+      },
+      "SituationCollection": {
+        "description": "Paginated workspace Situations in stable situation_id ascending order",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationCollection" } } }
+      },
+      "SituationHistoryCollection": {
+        "description": "Complete status history for a Situation",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationHistoryCollection" } } }
+      },
+      "SituationDetail": {
+        "description": "Situation metadata, links, and complete status history",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationDetail" } } }
+      },
+      "SituationCreate": {
+        "description": "Created Situation and initial history",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationCreateResponse" } } }
+      },
+      "SituationUpdate": {
+        "description": "Updated Situation state and optional status history entry",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationUpdateResponse" } } }
+      },
+      "SituationLink": {
+        "description": "Situation after attaching an email or thread",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SituationLinkResponse" } } }
+      },
+      "MailDraftList": {
+        "description": "Paginated local mail-draft summaries",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftListResponse" } } }
+      },
+      "MailDraft": {
+        "description": "Local mail draft with its current revision",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraft" } } }
+      },
+      "MailDraftRevision": {
+        "description": "Exact local mail-draft revision",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftRevision" } } }
+      },
+      "MailDraftEventList": {
+        "description": "Paginated local mail-draft audit events",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftEventListResponse" } } }
+      },
+      "MailDraftMutation": {
+        "description": "Local mail draft after creation or revision append",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftMutationResponse" } } }
+      },
+      "MailDraftPreview": {
+        "description": "One-time local approval token and human-readable mail preview",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftPreviewResponse" } } }
+      },
+      "MailDraftDelivery": {
+        "description": "Safe local mail-draft delivery result. It exposes delivery state and bounded verification counts only; it never returns the approval token, message body, recipients, or filesystem/object-store paths.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailDraftDeliveryResponse" } } }
+      },
+      "HumanComposeList": {
+        "description": "Independent human Compose sessions ordered by most recently updated.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeSessionListResponse" } } }
+      },
+      "HumanComposeSession": {
+        "description": "A local human Compose session with safe attachment metadata and version state.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeSession" } } }
+      },
+      "HumanComposeMutation": {
+        "description": "Human Compose session after a versioned local mutation, including request and immutable event identifiers.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeMutationResponse" } } }
+      },
+      "HumanComposeSend": {
+        "description": "Direct human Compose delivery state. A server-accepted result that cannot yet be read back is sent_unverified and must be reverified rather than resent.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HumanComposeSendResponse" } } }
+      },
+      "ContactSearch": {
+        "description": "Local contact and historical participant candidates for human recipient selection.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContactSearchResponse" } } }
+      },
+      "MailSearch": {
+        "description": "Paginated local email rows for global mail search, including optional degraded-search metadata.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MailSearchResponse" } } }
+      },
+      "ContextCollection": {
+        "description": "Paginated public Context summaries in stable context_id ascending order.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextCollectionResponse" } } }
+      },
+      "ContextDetail": {
+        "description": "Public Context metadata, safe linked summaries, derived mail/thread identities, and append-only timeline.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextDetailResponse" } } }
+      },
+      "ContextTimeline": {
+        "description": "Paginated append-only Context timeline events.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextTimelineResponse" } } }
+      },
+      "ContextMutation": {
+        "description": "Context mutation result containing only the updated public summary, event, audit ID, and request ID.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ContextMutationResponse" } } }
+      }
+    },
+    "schemas": {
+      "PublicId": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,15}_[a-z2-7]{26}$" },
+      "RequestId": { "type": "string", "pattern": "^req_[a-z2-7]{26}$" },
+      "Hash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+      "Timestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+      "SituationInputTimestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$" },
+      "LocalSessionBootstrap": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nonce"],
+        "properties": { "nonce": { "type": "string", "minLength": 32, "maxLength": 256 } }
+      },
+      "LocalSessionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authenticated", "expires_at", "request_id"],
+        "properties": {
+          "authenticated": { "const": true },
+          "expires_at": { "$ref": "#/components/schemas/Timestamp" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "DailyScheduleStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "has_plan_hint", "expired", "provider", "verified_at", "mailbox_hint"],
+        "properties": {
+          "status": { "enum": ["disabled", "needs_action", "external_ready"] },
+          "has_plan_hint": { "type": "boolean", "description": "An enabled configuration has a saved daily plan identifier." },
+          "expired": { "type": "boolean", "description": "A complete verification receipt is older than 30 days." },
+          "provider": { "type": ["string", "null"], "maxLength": 80, "description": "Displayable host name." },
+          "verified_at": { "type": ["string", "null"], "format": "date-time", "description": "Recorded verification time, normalized to UTC." },
+          "mailbox_hint": { "type": "string", "description": "Masked mailbox address or an unconfigured label." }
+        }
+      },
+      "DegradedState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "reason"],
+        "properties": {
+          "code": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "source_high_water": { "type": "integer", "minimum": 0 },
+          "indexed_high_water": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["status", "service", "dataVersion", "sync"],
+        "properties": {
+          "status": { "const": "ok" },
+          "service": { "const": "zy-mail-webui" },
+          "dataVersion": { "type": "integer", "minimum": 0 },
+          "sync": { "type": ["object", "null"] }
+        }
+      },
+      "MailSearchMeta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "degraded"],
+        "properties": {
+          "mode": { "type": "string", "enum": ["fts", "like"] },
+          "degraded": { "type": "boolean" },
+          "keyword_mode": { "type": "string", "enum": ["phrase", "all_words"] }
+        }
+      },
+      "MailSearchRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "subject", "date", "has_attachment", "direction", "is_read", "snippet", "reply_status", "triage_state", "triage_version", "pending_action_count", "action_count"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "message_id": { "type": ["string", "null"] },
+          "api_mid": { "type": ["string", "null"] },
+          "subject": { "type": ["string", "null"] },
+          "from_addr": { "type": ["string", "null"] },
+          "from_name": { "type": ["string", "null"] },
+          "to_addr": { "type": ["string", "null"] },
+          "to_list": { "type": ["string", "array", "null"], "items": { "type": "string" } },
+          "cc_addr": { "type": ["string", "null"] },
+          "cc_list": { "type": ["string", "array", "null"], "items": { "type": "string" } },
+          "date": { "type": ["string", "null"] },
+          "thread_id": { "type": ["string", "null"] },
+          "has_attachment": { "type": ["integer", "boolean", "null"] },
+          "direction": { "type": ["string", "null"], "enum": ["inbound", "outbound", null] },
+          "is_read": { "type": "integer", "enum": [0, 1] },
+          "level": { "type": ["string", "null"], "enum": ["P0", "P1", "P2", null] },
+          "snippet": { "type": "string", "maxLength": 1000 },
+          "reply_status": { "type": "string", "enum": ["replied", "unreplied", "unknown", "not_applicable"] },
+          "triage_state": { "type": ["string", "null"], "enum": ["open", "handled", "snoozed", null] },
+          "triage_version": { "type": "integer", "minimum": 0 },
+          "pending_action_count": { "type": "integer", "minimum": 0 },
+          "action_count": { "type": "integer", "minimum": 0 },
+          "match_fields": { "type": "array", "items": { "type": "string", "enum": ["sender", "subject", "body", "attachment_name", "attachment_summary"] } },
+          "match_excerpt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "text", "highlight_start", "highlight_end"],
+            "properties": {
+              "field": { "type": "string", "enum": ["sender", "subject", "body", "attachment_name", "attachment_summary"] },
+              "text": { "type": "string", "maxLength": 180 },
+              "highlight_start": { "type": "integer", "minimum": 0 },
+              "highlight_end": { "type": "integer", "minimum": 1 },
+              "attachment_name": { "type": "string" }
+            }
+          }
+        }
+      },
+      "MailSearchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["count", "total", "page", "pageCount", "limit", "results"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "total": { "type": "integer", "minimum": 0 },
+          "page": { "type": "integer", "minimum": 1 },
+          "pageCount": { "type": "integer", "minimum": 1 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+          "results": { "type": "array", "items": { "$ref": "#/components/schemas/MailSearchRow" } },
+          "search": { "oneOf": [{ "$ref": "#/components/schemas/MailSearchMeta" }, { "type": "null" }] },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "retryable"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{1,63}$" },
+          "message": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "details": { "type": ["object", "array", "string", "number", "boolean", "null"] },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "retryable": { "type": "boolean" }
+        }
+      },
+      "Collection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_page_token", "snapshot_version", "degraded", "request_id"],
+        "properties": {
+          "data": { "type": "array", "items": {} },
+          "next_page_token": { "type": ["string", "null"] },
+          "snapshot_version": { "type": "integer", "minimum": 0 },
+          "degraded": { "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/DegradedState" }] },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "WorkspaceOverview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "counts", "attention", "capabilities", "degraded", "recent_activity", "snapshot_version", "request_id"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pending_review", "active_knowledge", "unavailable_resources", "pending_exports", "projection_conflicts"],
+            "properties": {
+              "resource_count": { "type": ["integer", "null"], "minimum": 0 },
+              "evidence_count": { "type": ["integer", "null"], "minimum": 0 },
+              "candidate_count": { "type": ["integer", "null"], "minimum": 0 },
+              "pending_review": { "type": ["integer", "null"], "minimum": 0 },
+              "active_knowledge": { "type": ["integer", "null"], "minimum": 0 },
+              "unavailable_resources": { "type": ["integer", "null"], "minimum": 0 },
+              "pending_exports": { "type": ["integer", "null"], "minimum": 0 },
+              "projection_conflicts": { "type": ["integer", "null"], "minimum": 0 }
+            }
+          },
+          "attention": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "id", "status", "created_at"],
+              "properties": {
+                "type": { "enum": ["candidate", "resource", "projection", "export"] },
+                "id": { "$ref": "#/components/schemas/PublicId" },
+                "status": { "type": "string", "minLength": 1, "maxLength": 64 },
+                "created_at": { "$ref": "#/components/schemas/Timestamp" }
+              }
+            }
+          },
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": { "enum": ["disabled", "shadow", "enabled", "contracted"] }
+          },
+          "degraded": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "reason", "source"],
+              "properties": {
+                "code": { "const": "OVERVIEW_SOURCE_UNAVAILABLE" },
+                "reason": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "source": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            }
+          },
+          "recent_activity": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["event_id", "event_type", "aggregate_type", "aggregate_id", "actor", "created_at"],
+              "properties": {
+                "event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" },
+                "event_type": { "type": "string" },
+                "aggregate_type": { "type": "string" },
+                "aggregate_id": { "$ref": "#/components/schemas/PublicId" },
+                "actor": { "type": "string" },
+                "created_at": { "$ref": "#/components/schemas/Timestamp" }
+              }
+            }
+          },
+          "snapshot_version": { "type": "integer", "minimum": 0 },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "Resource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "resource_id", "version", "kind", "storage_class", "media_type", "size", "availability", "lifecycle_state", "sensitivity", "object_hash", "pinned_at", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "resource_id": { "type": "string", "pattern": "^rs_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "type": "string", "enum": ["email", "attachment", "legacy_file", "derived"] },
+          "storage_class": { "type": "string", "enum": ["managed_object", "external_legacy", "database_native", "derived_cache"] },
+          "media_type": { "type": "string", "minLength": 1 },
+          "size": { "type": "integer", "minimum": 0 },
+          "availability": { "type": "string", "enum": ["available", "missing", "changed_external", "unverifiable"] },
+          "lifecycle_state": { "type": "string", "enum": ["active", "quarantined", "trashed", "purged"] },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "object_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "retention_policy": { "type": "string" },
+          "pinned_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "pin_reason": { "type": "string" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "Evidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "evidence_id", "source_id", "source_version_id", "resource_id", "locator_type", "locator_json", "source_hash", "sensitivity", "availability", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "evidence_id": { "type": "string", "pattern": "^ev_[a-z2-7]{26}$" },
+          "source_id": { "$ref": "#/components/schemas/PublicId" },
+          "source_version_id": { "$ref": "#/components/schemas/PublicId" },
+          "resource_id": { "type": "string", "pattern": "^rs_[a-z2-7]{26}$" },
+          "locator_type": { "type": "string" },
+          "locator_json": { "type": "object" },
+          "source_hash": { "$ref": "#/components/schemas/Hash" },
+          "display_excerpt": { "type": "string", "maxLength": 4000 },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "availability": { "type": "string", "enum": ["available", "missing", "changed_external", "unverifiable"] },
+          "derivation_json": { "type": "object" },
+          "created_by": { "type": "string" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "CandidateDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["decision", "expected_version", "request_id"],
+        "properties": {
+          "decision": { "type": "string", "enum": ["accept", "reject", "defer"] },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "Candidate": {
+        "type": "object",
+        "additionalProperties": false,
+          "required": ["schema_version", "candidate_id", "candidate_batch_id", "version", "operation", "status", "proposal", "evaluation", "evidence_ids", "reason_codes", "sensitivity", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "candidate_id": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" },
+          "candidate_batch_id": { "type": "string", "pattern": "^kb_[a-z2-7]{26}$" },
+          "fingerprint": { "$ref": "#/components/schemas/Hash" },
+          "version": { "type": "integer", "minimum": 1 },
+          "run_id": { "type": "string" },
+          "pipeline": { "type": "string" },
+          "operation": { "type": "string" },
+          "target_entry_id": { "oneOf": [{ "type": "string", "pattern": "^kn_[a-z2-7]{26}$" }, { "type": "null" }] },
+          "expected_revision": { "oneOf": [{ "type": "string", "pattern": "^kr_[a-z2-7]{26}$" }, { "type": "null" }] },
+          "proposal": { "type": "object" },
+          "evaluation": { "type": ["object", "null"] },
+          "evaluation_schema_version": { "type": ["integer", "null"], "minimum": 1 },
+          "policy_version": { "type": ["string", "null"] },
+          "extractor_id": { "type": ["string", "null"] },
+          "extractor_version": { "type": ["string", "null"] },
+          "fact_schema_version": { "type": ["integer", "null"], "minimum": 1 },
+          "renderer_id": { "type": ["string", "null"] },
+          "renderer_version": { "type": ["string", "null"] },
+          "retrieval_trace_id": { "type": ["string", "null"], "pattern": "^rt_[a-z2-7]{26}$" },
+          "evidence_ids": { "type": "array", "items": { "type": "string", "pattern": "^ev_[a-z2-7]{26}$" } },
+          "status": { "type": "string" },
+          "reason_codes": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" } },
+          "sensitivity": { "type": ["string", "null"], "enum": ["normal", "confidential", "restricted", null] },
+          "decided_by": { "type": ["string", "null"] },
+          "decided_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "decision_reason": { "type": ["string", "null"] },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "KnowledgeEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "entry_id", "version", "kind", "sensitivity", "status", "current_revision_id", "current_revision", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "type": "string" },
+          "identity_key": { "type": ["string", "null"] },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "status": { "type": "string", "enum": ["active", "archived", "quarantined"] },
+          "current_revision_id": { "type": ["string", "null"], "pattern": "^kr_[a-z2-7]{26}$" },
+          "current_revision": { "oneOf": [{ "$ref": "#/components/schemas/KnowledgeRevision" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "KnowledgeRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "revision_id", "entry_id", "revision_no", "content_hash", "title", "claim", "context", "implications", "facts", "created_by", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "title": { "type": "string" },
+          "claim": { "type": "string" },
+          "context": { "type": "string" },
+          "implications": { "type": "array" },
+          "facts": { "type": "object" },
+          "created_by": { "type": "string" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "DirectAnalysisSourceRef": {
+        "description": "Client source locator resolved by the local knowledge service. Set snapshot to true on an individual source_refs item to request that source content be fixed locally when the analysis is saved; the flag is not accepted at the request top level. expected_fingerprint is an Agent-supplied read-version check used only for optimistic concurrency/version validation before saving; it is not persisted and never appears in response source objects.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "api_mid"],
+            "properties": {
+              "type": { "const": "email" },
+              "api_mid": { "type": "string", "minLength": 1 },
+              "excerpt": { "type": "string", "minLength": 1 },
+              "snapshot": { "type": "boolean" },
+              "expected_fingerprint": {
+                "$ref": "#/components/schemas/Hash",
+                "description": "Agent read-version fingerprint used only for optimistic concurrency/version validation before saving; it is not persisted and never appears in response source objects."
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": ["snapshot"],
+                  "properties": { "snapshot": { "const": true } }
+                },
+                "then": { "required": ["expected_fingerprint"] }
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "api_mid", "remote_id"],
+            "properties": {
+              "type": { "const": "attachment" },
+              "api_mid": { "type": "string", "minLength": 1 },
+              "remote_id": { "type": "string", "minLength": 1 },
+              "excerpt": { "type": "string", "minLength": 1 },
+              "snapshot": { "type": "boolean" },
+              "expected_fingerprint": {
+                "$ref": "#/components/schemas/Hash",
+                "description": "Agent read-version fingerprint used only for optimistic concurrency/version validation before saving; it is not persisted and never appears in response source objects."
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": ["snapshot"],
+                  "properties": { "snapshot": { "const": true } }
+                },
+                "then": { "required": ["expected_fingerprint"] }
+              }
+            ]
+          }
+        ]
+      },
+      "DirectAnalysisParagraph": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "text", "source_indexes"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["quote", "observation", "inference", "recommendation", "unclassified"] },
+          "text": { "type": "string", "minLength": 1 },
+          "source_indexes": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        }
+      },
+      "DirectAnalysisParagraphInput": {
+        "description": "Paragraph supplied when creating or revising a direct analysis. source_indexes defaults to an empty array when omitted.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "text"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["quote", "observation", "inference", "recommendation", "unclassified"] },
+          "text": { "type": "string", "minLength": 1 },
+          "source_indexes": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        }
+      },
+      "DirectAnalysisSource": {
+        "description": "Stable source metadata only; this object is not full evidence or source content. A successfully fixed local snapshot is represented by source_state snapshot_fixed and a public source_version_id; reference_resolved sources omit that identifier. Neither form exposes content, local paths, or object-store keys.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_type", "stable_id", "fingerprint", "excerpt", "source_state"],
+        "properties": {
+          "source_type": { "type": "string", "enum": ["email", "attachment"] },
+          "stable_id": { "type": "string", "minLength": 1 },
+          "fingerprint": { "$ref": "#/components/schemas/Hash" },
+          "excerpt": { "type": ["string", "null"] },
+          "source_state": { "type": "string", "enum": ["reference_resolved", "snapshot_fixed"] },
+          "source_version_id": { "type": "string", "pattern": "^sv_[a-z2-7]{26}$" }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "source_state": { "const": "snapshot_fixed" } } },
+            "then": { "required": ["source_version_id"] },
+            "else": { "not": { "required": ["source_version_id"] } }
+          }
+        ]
+      },
+      "DirectAnalysisRevision": {
+        "description": "A directly persisted analysis revision with bounded paragraphs and stable source metadata.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "revision_id", "entry_id", "revision_no", "content_hash", "title", "claim", "context", "implications", "facts", "body_markdown", "paragraphs", "sources", "created_by", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "title": { "type": "string", "minLength": 1 },
+          "claim": { "type": "string", "minLength": 1 },
+          "context": { "type": "string" },
+          "implications": { "type": "array" },
+          "facts": { "type": "object" },
+          "body_markdown": { "type": "string", "minLength": 1 },
+          "paragraphs": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisParagraph" } },
+          "sources": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisSource" } },
+          "created_by": { "type": "string" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "DirectAnalysisEntry": {
+        "description": "An active direct analysis knowledge entry.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "entry_id", "version", "kind", "identity_key", "sensitivity", "status", "current_revision_id", "current_revision", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "const": "analysis" },
+          "identity_key": { "type": ["string", "null"] },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "status": { "type": "string", "enum": ["active", "archived", "quarantined"] },
+          "current_revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "current_revision": { "$ref": "#/components/schemas/DirectAnalysisRevision" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "DirectAnalysisCreateRequest": {
+        "description": "Create a direct analysis entry. The server assigns actor local_user; actor, kind, a top-level snapshot flag, and unknown fields are rejected. To request a local source snapshot, set snapshot: true on the relevant source_refs item.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "title", "body_markdown"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "title": { "type": "string", "minLength": 1 },
+          "body_markdown": { "type": "string", "minLength": 1 },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "paragraphs": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisParagraphInput" } },
+          "source_refs": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisSourceRef" } }
+        }
+      },
+      "DirectAnalysisRevisionRequest": {
+        "description": "Append a direct analysis revision using an exact expected revision ID. The server assigns actor local_user; expected_revision aliases, a top-level snapshot flag, and unknown fields are rejected. To request a local source snapshot, set snapshot: true on the relevant source_refs item.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_revision_id", "title", "body_markdown"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "title": { "type": "string", "minLength": 1 },
+          "body_markdown": { "type": "string", "minLength": 1 },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "paragraphs": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisParagraphInput" } },
+          "source_refs": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisSourceRef" } }
+        }
+      },
+      "DirectAnalysisMutationResponse": {
+        "description": "Direct analysis entry after create or revision append.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "entry_id", "version", "kind", "identity_key", "sensitivity", "status", "current_revision_id", "current_revision", "created_at", "updated_at", "request_id", "entry_version", "revision_id", "revision_no", "job_id", "job_status", "audit_event_id"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "const": "analysis" },
+          "identity_key": { "type": ["string", "null"] },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "status": { "type": "string", "enum": ["active", "archived", "quarantined"] },
+          "current_revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "current_revision": { "$ref": "#/components/schemas/DirectAnalysisRevision" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "entry_version": { "type": "integer", "minimum": 1 },
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "job_id": { "type": ["string", "null"], "pattern": "^job_[a-z2-7]{26}$" },
+          "job_status": { "type": ["string", "null"], "enum": ["pending", "leased", "retry_wait", "succeeded", "sent_unverified", "needs_action", "dead_letter", "cancelled", null] },
+          "audit_event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" }
+        }
+      },
+      "DirectAnalysisRevisionResponse": {
+        "description": "Exact direct analysis revision plus a public response request ID.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "revision_id", "entry_id", "revision_no", "content_hash", "title", "claim", "context", "implications", "facts", "body_markdown", "paragraphs", "sources", "created_by", "created_at", "request_id"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "title": { "type": "string", "minLength": 1 },
+          "claim": { "type": "string", "minLength": 1 },
+          "context": { "type": "string" },
+          "implications": { "type": "array" },
+          "facts": { "type": "object" },
+          "body_markdown": { "type": "string", "minLength": 1 },
+          "paragraphs": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisParagraph" } },
+          "sources": { "type": "array", "items": { "$ref": "#/components/schemas/DirectAnalysisSource" } },
+          "created_by": { "type": "string" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "DecisionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "candidate_id", "candidate_version", "status", "entry_id", "entry_version", "revision_id", "job_id", "job_status", "audit_event_id"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "candidate_id": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" },
+          "candidate_version": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "enum": ["accepted", "rejected", "deferred"] },
+          "entry_id": { "type": ["string", "null"], "pattern": "^kn_[a-z2-7]{26}$" },
+          "entry_version": { "type": ["integer", "null"], "minimum": 1 },
+          "revision_id": { "type": ["string", "null"], "pattern": "^kr_[a-z2-7]{26}$" },
+          "job_id": { "type": ["string", "null"], "pattern": "^job_[a-z2-7]{26}$" },
+          "job_status": { "type": ["string", "null"], "enum": ["pending", "leased", "retry_wait", "succeeded", "sent_unverified", "needs_action", "dead_letter", "cancelled", null] },
+          "audit_event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_page_token", "snapshot_version", "degraded", "degraded_reason", "fallback_type", "query_class", "semantic_reranked", "request_id"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/SearchResult" } },
+          "next_page_token": { "type": ["string", "null"] },
+          "snapshot_version": { "type": "integer", "minimum": 0 },
+          "degraded": { "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/DegradedState" }] },
+          "degraded_reason": { "type": ["string", "null"] },
+          "fallback_type": { "type": ["string", "null"] },
+          "query_class": { "enum": ["user_search", "agent_context", "maintenance"] },
+          "semantic_reranked": { "type": "boolean" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "SearchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "id", "status", "valid_until", "matched_fields", "supporting_evidence_count", "entities", "dates", "why_matched", "semantic_reranked", "sensitivity"],
+        "properties": {
+          "type": { "enum": ["knowledge", "evidence"] },
+          "id": { "$ref": "#/components/schemas/PublicId" },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "evidence_id": { "type": "string", "pattern": "^ev_[a-z2-7]{26}$" },
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "resource_id": { "type": "string", "pattern": "^rs_[a-z2-7]{26}$" },
+          "title": { "type": "string" },
+          "claim": { "type": "string" },
+          "status": { "type": "string" },
+          "valid_until": { "type": ["string", "null"] },
+          "matched_fields": { "type": "array", "items": { "type": "string" } },
+          "supporting_evidence_count": { "type": "integer", "minimum": 0 },
+          "entities": { "type": "array", "items": { "type": "string" } },
+          "dates": { "type": "array", "items": { "type": "string" } },
+          "why_matched": { "type": "string", "maxLength": 512 },
+          "semantic_reranked": { "type": "boolean" },
+          "sensitivity": { "enum": ["normal", "confidential", "restricted"] },
+          "metadata": { "type": "string" }
+        }
+      },
+      "ProjectionDecisionRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "expected_version", "request_id"],
+            "properties": {
+              "action": { "enum": ["adopt_external", "restore_projection", "keep_deleted", "disable_projection"] },
+              "expected_version": { "type": "integer", "minimum": 1 },
+              "request_id": { "$ref": "#/components/schemas/RequestId" },
+              "reason": { "type": ["string", "null"], "maxLength": 1000 }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["decision", "expected_version", "request_id"],
+            "properties": {
+              "decision": { "enum": ["accept_external", "restore_projected", "defer"] },
+              "expected_version": { "type": "integer", "minimum": 1 },
+              "request_id": { "$ref": "#/components/schemas/RequestId" },
+              "reason": { "type": ["string", "null"], "maxLength": 1000 }
+            }
+          }
+        ]
+      },
+      "ProjectionDecisionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "action", "projection"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "action": { "enum": ["adopt_external", "restore_projection", "keep_deleted", "disable_projection"] },
+          "decision": { "enum": ["accept_external", "restore_projected", "defer", "adopt_external", "restore_projection", "keep_deleted", "disable_projection"] },
+          "projection": { "$ref": "#/components/schemas/Projection" }
+        }
+      },
+      "Projection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "projection_id", "instance_id", "entry_id", "revision_id", "relative_path", "status", "version", "base_hash", "last_projected_hash", "semantic_hash", "sensitivity", "external_state", "conflict_count", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "projection_id": { "type": "string", "pattern": "^px_[a-z2-7]{26}$" },
+          "instance_id": { "type": "string" },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "relative_path": { "type": "string", "pattern": "^\\.zymail-knowledge/entries/kn_[a-z2-7]{26}\\.md$" },
+          "status": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "base_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "last_projected_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "semantic_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "sensitivity": { "enum": ["normal", "confidential", "restricted"] },
+          "external_state": { "type": "string" },
+          "conflict_count": { "type": "integer", "minimum": 0 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "AutoApplyShadow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "shadow_run_id", "candidate_id", "shadow_eligible", "would_apply", "reason_codes", "fact_path", "old_value_hash", "new_value_hash", "scope_hash", "registry_version", "extractor_id", "extractor_version", "renderer_id", "renderer_version", "retrieval_authoritative", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "shadow_run_id": { "type": "string", "pattern": "^sh_[a-z2-7]{26}$" },
+          "candidate_id": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" },
+          "shadow_eligible": { "type": "boolean" },
+          "would_apply": { "type": "boolean" },
+          "reason_codes": { "type": "array", "items": { "type": "string" } },
+          "fact_path": { "type": ["string", "null"] },
+          "old_value_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "new_value_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "scope_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "registry_version": { "type": "integer", "minimum": 1 },
+          "extractor_id": { "type": ["string", "null"] },
+          "extractor_version": { "type": ["string", "null"] },
+          "renderer_id": { "type": ["string", "null"] },
+          "renderer_version": { "type": ["string", "null"] },
+          "render_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "retrieval_authoritative": { "type": "boolean" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "MailDraftRecipientList": {
+        "type": "array",
+        "maxItems": 100,
+        "items": { "type": "string", "minLength": 1, "maxLength": 1024 }
+      },
+      "MailDraftRecipientInput": {
+        "description": "The service accepts either a comma-separated string or a dense recipient array.",
+        "oneOf": [
+          { "type": "string", "minLength": 1, "maxLength": 102400 },
+          { "$ref": "#/components/schemas/MailDraftRecipientList" }
+        ]
+      },
+      "MailDraftAttachmentResourceId": {
+        "type": "string",
+        "pattern": "^rs_[a-z2-7]{26}$"
+      },
+      "MailDraftAttachment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resource_id", "filename", "media_type", "size", "content_hash"],
+        "properties": {
+          "resource_id": { "$ref": "#/components/schemas/MailDraftAttachmentResourceId" },
+          "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "media_type": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "size": { "type": "integer", "minimum": 0 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" }
+        }
+      },
+      "MailDraftRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "revision_id", "draft_id", "revision_no", "content_hash", "to", "cc", "bcc", "subject", "html_body", "mode", "reply_to_api_mid", "reply_target_rfc_message_id", "attachments", "created_by", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "to": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "cc": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "bcc": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 998 },
+          "html_body": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "mode": { "type": "string", "enum": ["new", "reply", "threaded-forward"] },
+          "reply_to_api_mid": { "type": ["string", "null"], "maxLength": 998 },
+          "reply_target_rfc_message_id": { "type": ["string", "null"], "maxLength": 998 },
+          "attachments": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/MailDraftAttachment" } },
+          "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "MailDraftSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "draft_id", "version", "status", "current_revision_id", "subject", "to", "cc", "bcc", "mode", "reply_to_api_mid", "reply_target_rfc_message_id", "content_hash", "attachment_count", "approved_revision_id", "approved_content_hash", "approval_expires_at", "approval_confirmed_at", "sent_api_mid", "sent_rfc_message_id", "last_error_code", "last_error_at", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "enum": ["draft", "awaiting_confirmation", "sending", "sent", "sent_unverified", "failed", "cancelled"] },
+          "current_revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "subject": { "type": ["string", "null"], "maxLength": 998 },
+          "to": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "cc": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "bcc": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "mode": { "type": ["string", "null"], "enum": ["new", "reply", "threaded-forward", null] },
+          "reply_to_api_mid": { "type": ["string", "null"], "maxLength": 998 },
+          "reply_target_rfc_message_id": { "type": ["string", "null"], "maxLength": 998 },
+          "content_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "attachment_count": { "type": "integer", "minimum": 0 },
+          "approved_revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "approved_content_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "approval_expires_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "approval_confirmed_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512 },
+          "last_error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+          "last_error_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "MailDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "draft_id", "version", "status", "current_revision_id", "current_revision", "approved_revision_id", "approved_content_hash", "approval_expires_at", "approval_confirmed_at", "sent_api_mid", "sent_rfc_message_id", "last_error_code", "last_error_at", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "enum": ["draft", "awaiting_confirmation", "sending", "sent", "sent_unverified", "failed", "cancelled"] },
+          "current_revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "current_revision": { "oneOf": [{ "$ref": "#/components/schemas/MailDraftRevision" }, { "type": "null" }] },
+          "approved_revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "approved_content_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "approval_expires_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "approval_confirmed_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512 },
+          "last_error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+          "last_error_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "MailDraftListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_after"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/MailDraftSummary" } },
+          "next_after": { "type": ["string", "null"], "pattern": "^dr_[a-z2-7]{26}$" }
+        }
+      },
+      "MailDraftEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "event_id", "draft_id", "revision_id", "event_type", "payload_hash", "payload", "actor", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "event_id": { "type": "string", "pattern": "^de_[a-z2-7]{26}$" },
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "event_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "payload_hash": { "$ref": "#/components/schemas/Hash" },
+          "payload": { "type": "object", "additionalProperties": true },
+          "actor": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "MailDraftEventListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_after"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/MailDraftEvent" } },
+          "next_after": { "type": ["string", "null"], "pattern": "^de_[a-z2-7]{26}$" }
+        }
+      },
+      "MailDraftCreateRequest": {
+        "description": "Create request. actor is assigned by the local server and is not accepted from clients.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "to", "subject", "html_body"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "to": { "$ref": "#/components/schemas/MailDraftRecipientInput" },
+          "cc": { "$ref": "#/components/schemas/MailDraftRecipientInput" },
+          "bcc": { "$ref": "#/components/schemas/MailDraftRecipientInput" },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 998 },
+          "html_body": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "mode": { "type": "string", "enum": ["new", "reply", "threaded-forward"], "default": "new" },
+          "reply_to_api_mid": { "type": ["string", "null"], "maxLength": 998 },
+          "reply_target_rfc_message_id": { "type": ["string", "null"], "maxLength": 998 },
+          "attachments": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/MailDraftAttachmentResourceId" } }
+        }
+      },
+      "MailDraftRevisionRequest": {
+        "description": "Append request. expected_revision_id provides compare-and-set concurrency; actor is assigned by the local server.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_revision_id", "to", "subject", "html_body"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "to": { "$ref": "#/components/schemas/MailDraftRecipientInput" },
+          "cc": { "$ref": "#/components/schemas/MailDraftRecipientInput" },
+          "bcc": { "$ref": "#/components/schemas/MailDraftRecipientInput" },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 998 },
+          "html_body": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "mode": { "type": "string", "enum": ["new", "reply", "threaded-forward"], "default": "new" },
+          "reply_to_api_mid": { "type": ["string", "null"], "maxLength": 998 },
+          "reply_target_rfc_message_id": { "type": ["string", "null"], "maxLength": 998 },
+          "attachments": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/MailDraftAttachmentResourceId" } }
+        }
+      },
+      "MailDraftMutationResponse": {
+        "description": "Mail draft after create or revision append, including idempotency and audit identifiers.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "draft_id", "version", "status", "current_revision_id", "current_revision", "approved_revision_id", "approved_content_hash", "approval_expires_at", "approval_confirmed_at", "sent_api_mid", "sent_rfc_message_id", "last_error_code", "last_error_at", "created_at", "updated_at", "request_id", "revision_id", "revision_no", "event_id"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "enum": ["draft", "awaiting_confirmation", "sending", "sent", "sent_unverified", "failed", "cancelled"] },
+          "current_revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "current_revision": { "oneOf": [{ "$ref": "#/components/schemas/MailDraftRevision" }, { "type": "null" }] },
+          "approved_revision_id": { "type": ["string", "null"], "pattern": "^dv_[a-z2-7]{26}$" },
+          "approved_content_hash": { "oneOf": [{ "$ref": "#/components/schemas/Hash" }, { "type": "null" }] },
+          "approval_expires_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "approval_confirmed_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512 },
+          "last_error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+          "last_error_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "event_id": { "type": "string", "pattern": "^de_[a-z2-7]{26}$" }
+        }
+      },
+      "MailDraftPreviewRequest": {
+        "description": "Preview request. No recipient, body, attachment path, actor, or send field is accepted.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ttl_ms": { "type": "integer", "minimum": 1, "maximum": 86400000 }
+        }
+      },
+      "MailDraftPreviewAttachment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["filename", "size", "media_type"],
+        "properties": {
+          "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "size": { "type": "integer", "minimum": 0 },
+          "media_type": { "type": "string", "minLength": 1, "maxLength": 255 }
+        }
+      },
+      "MailDraftPreviewContent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to", "cc", "bcc", "subject", "html", "attachments", "mode"],
+        "properties": {
+          "to": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "cc": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "bcc": { "$ref": "#/components/schemas/MailDraftRecipientList" },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 998 },
+          "html": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "attachments": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/MailDraftPreviewAttachment" } },
+          "mode": { "type": "string", "enum": ["new", "reply", "threaded-forward"] },
+          "reply_to": { "type": "string", "maxLength": 998 }
+        }
+      },
+      "MailDraftPreviewResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draft_id", "status", "revision_id", "content_hash", "content_digest", "approval_token", "expires_at", "approval_expires_at", "force_required", "preview"],
+        "properties": {
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "status": { "const": "awaiting_confirmation" },
+          "revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "content_digest": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "approval_token": { "type": "string", "pattern": "^zat_v1_[A-Za-z0-9_-]{32,}$" },
+          "expires_at": { "$ref": "#/components/schemas/Timestamp" },
+          "approval_expires_at": { "$ref": "#/components/schemas/Timestamp" },
+          "force_required": { "type": "boolean" },
+          "preview": { "$ref": "#/components/schemas/MailDraftPreviewContent" }
+        }
+      },
+      "MailDraftSendRequest": {
+        "description": "Send confirmation request. The token is single-use and is never returned by the send endpoint.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["approval_token"],
+        "properties": {
+          "approval_token": { "type": "string", "pattern": "^zat_v1_[A-Za-z0-9_-]{32,}$" },
+          "force": { "type": "boolean", "default": false }
+        }
+      },
+      "MailDraftVerification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok", "attempts", "failures"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "attempts": { "type": "integer", "minimum": 0 },
+          "failures": { "type": "array", "maxItems": 12, "items": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,120}$" } }
+        }
+      },
+      "MailDraftAttachmentMaterialization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "total", "materialized", "pending_count", "error_count", "reasons"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "pending"] },
+          "total": { "type": "integer", "minimum": 0 },
+          "materialized": { "type": "integer", "minimum": 0 },
+          "pending_count": { "type": "integer", "minimum": 0 },
+          "error_count": { "type": "integer", "minimum": 0 },
+          "reasons": {
+            "description": "Stable, filename-free failure reason codes for an incomplete attachment materialization.",
+            "type": "array",
+            "maxItems": 12,
+            "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,40}$" }
+          }
+        }
+      },
+      "MailDraftDeliveryResponse": {
+        "description": "Safe delivery result. Sensitive approval token, request body, recipients, local paths, and object-store keys are intentionally excluded.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draft_id", "revision_id", "status", "server_accepted", "sent_api_mid", "sent_rfc_message_id", "last_error_code", "verification", "attachment_materialization"],
+        "properties": {
+          "draft_id": { "type": "string", "pattern": "^dr_[a-z2-7]{26}$" },
+          "revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "status": { "type": "string", "enum": ["sent", "sent_unverified", "failed"] },
+          "server_accepted": { "type": "boolean" },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512, "pattern": "^[A-Za-z0-9@._:+<>=-]{1,512}$" },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512, "pattern": "^[A-Za-z0-9@._:+<>=-]{1,512}$" },
+          "last_error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+          "verification": { "$ref": "#/components/schemas/MailDraftVerification" },
+          "attachment_materialization": { "$ref": "#/components/schemas/MailDraftAttachmentMaterialization" },
+          "reply_target": { "oneOf": [{ "$ref": "#/components/schemas/MailDraftReplyTarget" }, { "type": "null" }] }
+        }
+      },
+      "MailDraftReplyTarget": {
+        "description": "Answered inbound source and its still-open local work. A settled reply target never clears actions; the count names the exact leftover pending items.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email_id", "related_pending_count", "ambiguous"],
+        "properties": {
+          "email_id": { "type": "integer", "minimum": 1 },
+          "related_pending_count": { "type": "integer", "minimum": 0 },
+          "ambiguous": { "type": "boolean" }
+        }
+      },
+      "HumanComposeRecipientList": {
+        "type": "array",
+        "maxItems": 100,
+        "items": { "type": "string", "minLength": 1, "maxLength": 998 }
+      },
+      "HumanComposeSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subject", "from", "to", "cc", "date", "attachment_count"],
+        "properties": {
+          "subject": { "type": "string", "maxLength": 998 },
+          "from": { "$ref": "#/components/schemas/HumanComposeSender" },
+          "to": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "cc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "date": { "type": ["string", "null"], "maxLength": 255 },
+          "attachment_count": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "HumanComposeIntent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "reply_scope", "source"],
+        "properties": {
+          "mode": { "type": "string", "enum": ["new", "reply", "forward"] },
+          "reply_scope": { "type": "string", "enum": ["sender", "all"] },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/HumanComposeSource" }, { "type": "null" }] }
+        }
+      },
+      "ContactCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "email", "source"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 255 },
+          "email": { "type": "string", "maxLength": 998 },
+          "source": { "type": "string", "maxLength": 255 },
+          "duty": { "type": "string", "maxLength": 255 },
+          "dept": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "ContactSearchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "query", "candidates", "total", "request_id"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "query": { "type": "string", "maxLength": 100 },
+          "candidates": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/ContactCandidate" } },
+          "total": { "type": "integer", "minimum": 0 },
+          "self_dept": { "type": "string", "maxLength": 255 },
+          "frequent_emails": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/ContactCandidate/properties/email", "minLength": 3 }
+          },
+          "bound_emails": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/ContactCandidate/properties/email", "minLength": 3 }
+          },
+          "cooccurring_emails": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/ContactCandidate/properties/email", "minLength": 3 }
+          },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "HumanComposeSender": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "email"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 255 },
+          "email": { "type": "string", "maxLength": 998 }
+        }
+      },
+      "HumanComposeAttachment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["attachment_id", "filename", "media_type", "size", "content_hash", "status", "created_at"],
+        "properties": {
+          "attachment_id": { "type": "string", "pattern": "^ha_[a-z2-7]{26}$" },
+          "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "media_type": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "size": { "type": "integer", "minimum": 0, "maximum": 26214400 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "status": { "const": "staged" },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "HumanComposeSession": {
+        "description": "Independent human writing state. The attachment storage key/path and any Agent approval material are never part of this DTO.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version", "compose_id", "version", "status", "from", "to", "cc", "bcc", "subject", "html_body", "text_body",
+          "content_hash", "intent", "attachments", "active_send_id", "last_send_id", "sent_api_mid", "sent_rfc_message_id", "last_error_code",
+          "last_error_at", "created_at", "updated_at", "sent_at", "discarded_at"
+        ],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "compose_id": { "type": "string", "pattern": "^hc_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "enum": ["editing", "sending", "sent_verified", "sent_unverified", "failed", "discarded"] },
+          "from": { "$ref": "#/components/schemas/HumanComposeSender" },
+          "to": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "cc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "bcc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "subject": { "type": "string", "maxLength": 998 },
+          "html_body": { "type": "string", "maxLength": 1000000 },
+          "text_body": { "type": "string", "maxLength": 1000000 },
+          "content_hash": { "$ref": "#/components/schemas/Hash" },
+          "intent": { "$ref": "#/components/schemas/HumanComposeIntent" },
+          "attachments": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/HumanComposeAttachment" } },
+          "active_send_id": { "type": ["string", "null"], "pattern": "^hs_[a-z2-7]{26}$" },
+          "last_send_id": { "type": ["string", "null"], "pattern": "^hs_[a-z2-7]{26}$" },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512 },
+          "last_error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+          "last_error_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" },
+          "sent_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "discarded_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "event_id": { "type": "string", "pattern": "^he_[a-z2-7]{26}$" }
+        }
+      },
+      "HumanComposeSessionListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "items", "total", "next"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/HumanComposeSession" } },
+          "total": { "type": "integer", "minimum": 0 },
+          "next": { "type": "null" }
+        }
+      },
+      "HumanComposeMutationResponse": {
+        "description": "A HumanComposeSession with the request_id and immutable event_id generated for the mutation.",
+        "$ref": "#/components/schemas/HumanComposeSession"
+      },
+      "HumanComposeCreateRequest": {
+        "description": "Human Compose create request. Empty content is allowed while the user is still writing.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "to": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "cc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "bcc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "subject": { "type": "string", "maxLength": 998 },
+          "html_body": { "type": "string", "maxLength": 1000000 },
+          "mode": { "type": "string", "enum": ["new", "reply", "forward"], "default": "new" },
+          "reply_scope": { "type": "string", "enum": ["sender", "all"], "default": "sender" },
+          "source_email_id": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "HumanComposeUpdateRequest": {
+        "description": "Versioned Human Compose update. The server sanitizes html_body and derives text_body.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version", "html_body"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "to": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "cc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "bcc": { "$ref": "#/components/schemas/HumanComposeRecipientList" },
+          "subject": { "type": "string", "maxLength": 998 },
+          "html_body": { "type": "string", "maxLength": 1000000 }
+        }
+      },
+      "HumanComposeActionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "HumanComposeSendRequest": {
+        "description": "Direct send request. It intentionally contains no Agent approval token, reply target, or retry directive.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "force": { "type": "boolean", "default": false }
+        }
+      },
+      "HumanComposeVerifyRequest": {
+        "description": "Empty request body for read-only send re-verification.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "HumanComposeVerification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok", "attempts", "sent_mid", "sent_server_mid", "failures"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "attempts": { "type": "integer", "minimum": 0 },
+          "sent_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_server_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "failures": { "type": "array", "maxItems": 12, "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,120}$" } }
+        }
+      },
+      "HumanComposeAttachmentMaterialization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "total", "materialized", "pending", "errors"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "pending"] },
+          "total": { "type": "integer", "minimum": 0 },
+          "materialized": { "type": "integer", "minimum": 0 },
+          "pending": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["filename"], "properties": { "filename": { "type": "string" } } } },
+          "errors": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["reason"], "properties": { "reason": { "type": "string" } } } }
+        }
+      },
+      "HumanComposeSendAttempt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "send_id", "compose_id", "request_id", "state", "status", "server_accepted", "sent_api_mid", "sent_rfc_message_id", "verification", "result", "error_code", "started_at", "finished_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "send_id": { "type": "string", "pattern": "^hs_[a-z2-7]{26}$" },
+          "compose_id": { "type": "string", "pattern": "^hc_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "state": { "type": "string", "enum": ["sending", "completed"] },
+          "status": { "type": ["string", "null"], "enum": ["sent_verified", "sent_unverified", "failed_before_accept", "blocked", "send_in_progress", null] },
+          "server_accepted": { "type": "boolean" },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512 },
+          "verification": { "$ref": "#/components/schemas/HumanComposeVerification" },
+          "result": { "type": ["object", "null"], "additionalProperties": true },
+          "error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+          "started_at": { "$ref": "#/components/schemas/Timestamp" },
+          "finished_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] }
+        }
+      },
+      "HumanComposeSendResponse": {
+        "description": "Human Compose direct-send result; an accepted but unreadable delivery is sent_unverified and has a stable send_id for re-verification.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "compose_id", "send_id", "status", "server_accepted", "sent_api_mid", "sent_rfc_message_id", "session", "attempt"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "compose_id": { "type": "string", "pattern": "^hc_[a-z2-7]{26}$" },
+          "send_id": { "type": ["string", "null"], "pattern": "^hs_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "status": { "type": "string", "enum": ["sent_verified", "sent_unverified", "failed_before_accept", "blocked", "send_in_progress"] },
+          "server_accepted": { "type": "boolean" },
+          "sent_api_mid": { "type": ["string", "null"], "maxLength": 512 },
+          "sent_rfc_message_id": { "type": ["string", "null"], "maxLength": 512 },
+          "verification": { "$ref": "#/components/schemas/HumanComposeVerification" },
+          "attachment_materialization": { "oneOf": [{ "$ref": "#/components/schemas/HumanComposeAttachmentMaterialization" }, { "type": "null" }] },
+          "session": { "$ref": "#/components/schemas/HumanComposeSession" },
+          "attempt": { "oneOf": [{ "$ref": "#/components/schemas/HumanComposeSendAttempt" }, { "type": "null" }] }
+        }
+      },
+      "Situation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "situation_id", "version", "title", "description", "priority", "status", "deadline_at", "next_follow_up_at", "waiting_on", "reviewed_inbound_id", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "situation_id": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4000 },
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "status": { "type": "string", "enum": ["active", "waiting", "snoozed", "completed", "ignored"] },
+          "deadline_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "next_follow_up_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "waiting_on": { "type": ["string", "null"], "maxLength": 255 },
+          "reviewed_inbound_id": { "type": "integer", "minimum": 0 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "SituationHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "history_id", "situation_id", "version", "previous_status", "next_status", "actor", "reason", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "history_id": { "type": "string", "pattern": "^sih_[a-z2-7]{26}$" },
+          "situation_id": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "previous_status": { "type": ["string", "null"], "enum": ["active", "waiting", "snoozed", "completed", "ignored", null] },
+          "next_status": { "type": "string", "enum": ["active", "waiting", "snoozed", "completed", "ignored"] },
+          "actor": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "SituationLinks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email_ids", "thread_ids"],
+        "properties": {
+          "email_ids": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1 } },
+          "thread_ids": { "type": "array", "maxItems": 1000, "items": { "type": "string", "minLength": 1, "maxLength": 255 } }
+        }
+      },
+      "SituationCollection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_page_token", "snapshot_version", "degraded", "request_id"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Situation" } },
+          "next_page_token": { "type": ["string", "null"] },
+          "snapshot_version": { "type": "integer", "minimum": 0 },
+          "degraded": { "type": "null" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "SituationHistoryCollection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_page_token", "snapshot_version", "degraded", "request_id"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/SituationHistory" } },
+          "next_page_token": { "type": "null" },
+          "snapshot_version": { "type": "integer", "minimum": 0 },
+          "degraded": { "type": "null" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "SituationDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["situation", "links", "history", "request_id"],
+        "properties": {
+          "situation": { "$ref": "#/components/schemas/Situation" },
+          "links": { "$ref": "#/components/schemas/SituationLinks" },
+          "history": { "type": "array", "items": { "$ref": "#/components/schemas/SituationHistory" } },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "SituationCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "title"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4000 },
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "status": { "type": "string", "enum": ["active", "waiting", "snoozed", "completed", "ignored"] },
+          "deadline_at": { "oneOf": [{ "$ref": "#/components/schemas/SituationInputTimestamp" }, { "type": "null" }] },
+          "next_follow_up_at": { "oneOf": [{ "$ref": "#/components/schemas/SituationInputTimestamp" }, { "type": "null" }] },
+          "waiting_on": { "type": ["string", "null"], "maxLength": 255 },
+          "email_ids": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1 } },
+          "thread_ids": { "type": "array", "maxItems": 1000, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "SituationUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4000 },
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "status": { "type": "string", "enum": ["active", "waiting", "snoozed", "completed", "ignored"] },
+          "deadline_at": { "oneOf": [{ "$ref": "#/components/schemas/SituationInputTimestamp" }, { "type": "null" }] },
+          "next_follow_up_at": { "oneOf": [{ "$ref": "#/components/schemas/SituationInputTimestamp" }, { "type": "null" }] },
+          "waiting_on": { "type": ["string", "null"], "maxLength": 255 },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "SituationEmailLinkRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version", "email_id"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "email_id": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "SituationThreadLinkRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version", "thread_id"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "thread_id": { "type": "string", "minLength": 1, "maxLength": 255 }
+        }
+      },
+      "SituationReviewRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version", "observed_inbound_id"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "observed_inbound_id": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "SituationCreateResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["situation", "links", "initial_history", "audit_event_id", "request_id", "version"],
+        "properties": {
+          "situation": { "$ref": "#/components/schemas/Situation" },
+          "links": { "$ref": "#/components/schemas/SituationLinks" },
+          "initial_history": { "$ref": "#/components/schemas/SituationHistory" },
+          "audit_event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "SituationUpdateResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["situation", "links", "history", "audit_event_id", "request_id", "version"],
+        "properties": {
+          "situation": { "$ref": "#/components/schemas/Situation" },
+          "links": { "$ref": "#/components/schemas/SituationLinks" },
+          "history": { "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/SituationHistory" }] },
+          "audit_event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "SituationLinkResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["situation", "links", "history", "audit_event_id", "request_id", "version"],
+        "properties": {
+          "situation": { "$ref": "#/components/schemas/Situation" },
+          "links": { "$ref": "#/components/schemas/SituationLinks" },
+          "history": { "const": null },
+          "audit_event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "Context": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "context_id", "version", "kind", "title", "summary", "status", "situation_count", "knowledge_count", "created_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "context_id": { "type": "string", "pattern": "^ctx_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "type": "string", "enum": ["project", "topic"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "summary": { "type": "string", "maxLength": 20000 },
+          "status": { "type": "string", "enum": ["active", "archived"] },
+          "situation_count": { "type": "integer", "minimum": 0 },
+          "knowledge_count": { "type": "integer", "minimum": 0 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "ContextEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "event_id", "context_id", "version", "event_type", "actor", "reason", "created_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "event_id": { "type": "string", "pattern": "^ce_[a-z2-7]{26}$" },
+          "context_id": { "type": "string", "pattern": "^ctx_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "event_type": { "type": "string", "enum": ["created", "updated", "situation_linked", "situation_unlinked", "knowledge_linked", "knowledge_unlinked"] },
+          "actor": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "ContextSituationSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "situation_id", "version", "title", "priority", "status", "deadline_at", "next_follow_up_at", "updated_at"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "situation_id": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "status": { "type": "string", "enum": ["active", "waiting", "snoozed", "completed", "ignored"] },
+          "deadline_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "next_follow_up_at": { "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }] },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "ContextKnowledgeRevisionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision_id", "revision_no", "title", "created_at"],
+        "properties": {
+          "revision_id": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "created_at": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      },
+      "ContextKnowledgeSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "entry_id", "version", "kind", "sensitivity", "status", "updated_at", "current_revision"],
+        "properties": {
+          "schema_version": { "const": 1 },
+          "entry_id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "type": "string", "minLength": 1 },
+          "sensitivity": { "type": "string", "enum": ["normal", "confidential", "restricted"] },
+          "status": { "type": "string", "enum": ["active", "archived", "quarantined"] },
+          "updated_at": { "$ref": "#/components/schemas/Timestamp" },
+          "current_revision": { "oneOf": [{ "$ref": "#/components/schemas/ContextKnowledgeRevisionSummary" }, { "type": "null" }] }
+        }
+      },
+      "ContextDerivedEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email_ids", "thread_ids", "email_count", "thread_count"],
+        "properties": {
+          "email_ids": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1 } },
+          "thread_ids": { "type": "array", "maxItems": 1000, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
+          "email_count": { "type": "integer", "minimum": 0 },
+          "thread_count": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "ContextCollectionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_after", "request_id"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Context" } },
+          "next_after": { "type": ["string", "null"], "pattern": "^ctx_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "ContextDetailResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["context", "linked_situations", "linked_knowledge", "derived_mail_thread_evidence", "timeline", "request_id"],
+        "properties": {
+          "context": { "$ref": "#/components/schemas/Context" },
+          "linked_situations": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/components/schemas/ContextSituationSummary" } },
+          "linked_knowledge": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/components/schemas/ContextKnowledgeSummary" } },
+          "derived_mail_thread_evidence": { "$ref": "#/components/schemas/ContextDerivedEvidence" },
+          "timeline": { "type": "array", "maxItems": 200, "items": { "$ref": "#/components/schemas/ContextEvent" } },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "ContextTimelineResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "next_after", "request_id"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/ContextEvent" } },
+          "next_after": { "type": ["string", "null"], "pattern": "^ce_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "ContextCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "kind", "title"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "kind": { "type": "string", "enum": ["project", "topic"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "summary": { "type": "string", "maxLength": 20000 },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "ContextRevisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "summary": { "type": "string", "maxLength": 20000 },
+          "status": { "type": "string", "enum": ["active", "archived"] },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "ContextLinkTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "id"],
+        "properties": {
+          "type": { "type": "string", "enum": ["situation", "knowledge"] },
+          "id": { "type": "string", "pattern": "^(?:sit|kn)_[a-z2-7]{26}$" }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "id"],
+            "properties": {
+              "type": { "const": "situation" },
+              "id": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "id"],
+            "properties": {
+              "type": { "const": "knowledge" },
+              "id": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" }
+            }
+          }
+        ]
+      },
+      "ContextLinkRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request_id", "expected_version", "target"],
+        "properties": {
+          "request_id": { "$ref": "#/components/schemas/RequestId" },
+          "expected_version": { "type": "integer", "minimum": 1 },
+          "target": { "$ref": "#/components/schemas/ContextLinkTarget" },
+          "reason": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "ContextMutationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["context", "event", "audit_event_id", "request_id"],
+        "properties": {
+          "context": { "$ref": "#/components/schemas/Context" },
+          "event": { "$ref": "#/components/schemas/ContextEvent" },
+          "audit_event_id": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" },
+          "request_id": { "$ref": "#/components/schemas/RequestId" }
+        }
+      }
+    }
+  }
+}

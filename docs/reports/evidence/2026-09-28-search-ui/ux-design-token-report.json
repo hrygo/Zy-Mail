@@ -1,0 +1,42 @@
+{
+  "base": "http://127.0.0.1:12346",
+  "checks": {
+    "focusRings": {
+      "isActive": true,
+      "matchesFocusVisible": true,
+      "boxShadow": "rgb(37, 99, 235) 0px 0px 0px 2px"
+    },
+    "moreMenu": {
+      "minWidth": "160px",
+      "width": 160,
+      "triggerWidth": 44,
+      "itemFocused": true,
+      "itemHeight": 33,
+      "itemRadius": "6px",
+      "itemShadow": "rgb(37, 99, 235) 0px 0px 0px 2px",
+      "withinViewport": true,
+      "pageOverflowX": 0,
+      "hoverBackground": {
+        "background": "rgba(241, 245, 249, 0.996)",
+        "matchesHover": true
+      },
+      "escapeRestoresFocus": {
+        "closed": true,
+        "focusOnTrigger": true
+      }
+    },
+    "moreMenuNarrow": {
+      "width": 160,
+      "left": 93,
+      "right": 253,
+      "anchorLeft": 93,
+      "anchorRight": 137,
+      "viewLeft": 76,
+      "viewRight": 310,
+      "innerWidth": 320,
+      "withinViewport": true,
+      "pageOverflowX": 0
+    }
+  },
+  "consoleErrors": []
+}

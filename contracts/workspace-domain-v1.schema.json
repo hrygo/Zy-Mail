@@ -1,0 +1,419 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/workspace-domain-v1.schema.json",
+  "title": "Zy-Mail Controlled Local Knowledge Workspace Domain v1",
+  "oneOf": [
+    { "$ref": "#/$defs/source" },
+    { "$ref": "#/$defs/sourceVersion" },
+    { "$ref": "#/$defs/resource" },
+    { "$ref": "#/$defs/evidence" },
+    { "$ref": "#/$defs/candidate" },
+    { "$ref": "#/$defs/knowledgeEntry" },
+    { "$ref": "#/$defs/knowledgeRevision" },
+    { "$ref": "#/$defs/situation" },
+    { "$ref": "#/$defs/situationHistory" },
+    { "$ref": "#/$defs/situationLinks" },
+    { "$ref": "#/$defs/situationDetail" },
+    { "$ref": "#/$defs/situationCreateRequest" },
+    { "$ref": "#/$defs/situationUpdateRequest" },
+    { "$ref": "#/$defs/situationEmailLinkRequest" },
+    { "$ref": "#/$defs/situationThreadLinkRequest" },
+    { "$ref": "#/$defs/situationCreateResponse" },
+    { "$ref": "#/$defs/situationMutationResponse" },
+    { "$ref": "#/$defs/situationReviewRequest" }
+  ],
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "timestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+    "nullableTimestamp": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/timestamp" }
+      ]
+    },
+    "situationInputTimestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "situationNullableInputTimestamp": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/situationInputTimestamp" }
+      ]
+    },
+    "sourceId": { "type": "string", "pattern": "^src_[a-z2-7]{26}$" },
+    "sourceVersionId": { "type": "string", "pattern": "^sv_[a-z2-7]{26}$" },
+    "resourceId": { "type": "string", "pattern": "^rs_[a-z2-7]{26}$" },
+    "evidenceId": { "type": "string", "pattern": "^ev_[a-z2-7]{26}$" },
+    "candidateId": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" },
+    "candidateBatchId": { "type": "string", "pattern": "^kb_[a-z2-7]{26}$" },
+    "knowledgeId": { "type": "string", "pattern": "^kn_[a-z2-7]{26}$" },
+    "revisionId": { "type": "string", "pattern": "^kr_[a-z2-7]{26}$" },
+    "nullableSourceVersionId": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/sourceVersionId" }
+      ]
+    },
+    "nullableKnowledgeId": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/knowledgeId" }
+      ]
+    },
+    "nullableRevisionId": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/revisionId" }
+      ]
+    },
+    "nullableHash": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/hash" }
+      ]
+    },
+    "locator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locator_schema_version", "resource_id", "start", "end", "excerpt_hash"],
+      "properties": {
+        "locator_schema_version": { "const": 1 },
+        "resource_id": { "$ref": "#/$defs/resourceId" },
+        "coordinate_space": { "enum": ["utf8_byte", "unicode_code_point"] },
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "excerpt_hash": { "$ref": "#/$defs/hash" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "source_id", "source_kind", "version", "current_source_version_id", "lifecycle_state", "sensitivity", "created_at", "updated_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "source_id": { "$ref": "#/$defs/sourceId" },
+        "source_kind": { "enum": ["email", "attachment", "legacy_file", "derived"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "current_source_version_id": { "$ref": "#/$defs/nullableSourceVersionId" },
+        "lifecycle_state": { "enum": ["active", "quarantined", "trashed", "purged"] },
+        "sensitivity": { "enum": ["normal", "confidential", "restricted"] },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "sourceVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "source_version_id", "source_id", "version_no", "canonical_hash", "canonicalization_version", "content_resource_id", "verification_state", "availability", "captured_at", "created_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "source_version_id": { "$ref": "#/$defs/sourceVersionId" },
+        "source_id": { "$ref": "#/$defs/sourceId" },
+        "version_no": { "type": "integer", "minimum": 1 },
+        "canonical_hash": { "$ref": "#/$defs/hash" },
+        "canonicalization_version": { "type": "integer", "minimum": 1 },
+        "content_resource_id": { "$ref": "#/$defs/resourceId" },
+        "verification_state": { "enum": ["pending_fingerprint", "verified", "superseded"] },
+        "availability": { "enum": ["available", "missing", "changed_external", "unverifiable"] },
+        "captured_at": { "$ref": "#/$defs/timestamp" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parser_name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parser_version": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transform_config_hash": { "$ref": "#/$defs/hash" },
+        "derived_output_hash": { "$ref": "#/$defs/hash" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "resource_id", "version", "kind", "storage_class", "media_type", "size", "availability", "lifecycle_state", "sensitivity", "object_hash", "created_at", "updated_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "resource_id": { "$ref": "#/$defs/resourceId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["email", "attachment", "legacy_file", "derived"] },
+        "storage_class": { "enum": ["managed_object", "external_legacy", "database_native", "derived_cache"] },
+        "media_type": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^\\s/]+/[^\\s]+$" },
+        "size": { "type": "integer", "minimum": 0 },
+        "availability": { "enum": ["available", "missing", "changed_external", "unverifiable"] },
+        "lifecycle_state": { "enum": ["active", "quarantined", "trashed", "purged"] },
+        "sensitivity": { "enum": ["normal", "confidential", "restricted"] },
+        "object_hash": { "$ref": "#/$defs/nullableHash" },
+        "retention_policy": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pinned_at": { "$ref": "#/$defs/nullableTimestamp" },
+        "pin_reason": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "evidence_id", "source_id", "source_version_id", "resource_id", "locator_type", "locator_json", "source_hash", "sensitivity", "availability", "created_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "evidence_id": { "$ref": "#/$defs/evidenceId" },
+        "source_id": { "$ref": "#/$defs/sourceId" },
+        "source_version_id": { "$ref": "#/$defs/sourceVersionId" },
+        "resource_id": { "$ref": "#/$defs/resourceId" },
+        "locator_type": { "enum": ["message_header", "text_range", "file_byte_range", "attachment_page", "table_range"] },
+        "locator_json": { "$ref": "#/$defs/locator" },
+        "source_hash": { "$ref": "#/$defs/hash" },
+        "display_excerpt": { "type": "string", "maxLength": 4000 },
+        "sensitivity": { "enum": ["normal", "confidential", "restricted"] },
+        "availability": { "enum": ["available", "missing", "changed_external", "unverifiable"] },
+        "derivation_json": { "type": "object", "additionalProperties": false },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "candidate_id", "candidate_batch_id", "fingerprint", "version", "run_id", "pipeline", "operation", "target_entry_id", "expected_revision", "proposal_schema_version", "proposal", "evaluation_schema_version", "policy_version", "evaluation", "extractor_id", "extractor_version", "fact_schema_version", "renderer_id", "renderer_version", "retrieval_trace_id", "status", "reason_codes", "sensitivity", "evidence_ids", "decided_by", "decided_at", "decision_reason", "created_at", "updated_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "candidate_id": { "$ref": "#/$defs/candidateId" },
+        "candidate_batch_id": { "$ref": "#/$defs/candidateBatchId" },
+        "fingerprint": { "$ref": "#/$defs/hash" },
+        "version": { "type": "integer", "minimum": 1 },
+        "run_id": { "type": ["string", "null"], "maxLength": 128 },
+        "pipeline": { "enum": ["daily", "patrol", "manual", "import"] },
+        "operation": { "enum": ["add_fact", "update_fact", "create_entry", "append_revision", "merge_entry", "split_entry"] },
+        "target_entry_id": { "$ref": "#/$defs/nullableKnowledgeId" },
+        "expected_revision": { "$ref": "#/$defs/nullableRevisionId" },
+        "proposal_schema_version": { "type": "integer", "minimum": 1 },
+        "proposal": { "type": "object" },
+        "evaluation_schema_version": { "type": ["integer", "null"], "minimum": 1 },
+        "policy_version": { "type": ["string", "null"], "maxLength": 128 },
+        "evaluation": { "type": ["object", "null"] },
+        "extractor_id": { "type": ["string", "null"], "maxLength": 128 },
+        "extractor_version": { "type": ["string", "null"], "maxLength": 128 },
+        "fact_schema_version": { "type": ["integer", "null"], "minimum": 1 },
+        "renderer_id": { "type": ["string", "null"], "maxLength": 128 },
+        "renderer_version": { "type": ["string", "null"], "maxLength": 128 },
+        "retrieval_trace_id": { "type": ["string", "null"], "pattern": "^rt_[a-z2-7]{26}$" },
+        "status": { "enum": ["generated", "evaluating", "operational_only", "rejected", "pending_review", "accepted", "deferred", "auto_applied"] },
+        "reason_codes": { "type": "array", "maxItems": 50, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" } },
+        "sensitivity": { "type": ["string", "null"], "enum": ["normal", "confidential", "restricted", null] },
+        "evidence_ids": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/evidenceId" } },
+        "decided_by": { "type": ["string", "null"], "maxLength": 128 },
+        "decided_at": { "$ref": "#/$defs/nullableTimestamp" },
+        "decision_reason": { "type": ["string", "null"], "maxLength": 1000 },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "knowledgeEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "entry_id", "version", "kind", "identity_key", "sensitivity", "status", "current_revision_id", "current_revision", "created_at", "updated_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "entry_id": { "$ref": "#/$defs/knowledgeId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["fact", "decision", "constraint", "rule", "lesson", "relationship"] },
+        "identity_key": { "$ref": "#/$defs/nullableHash" },
+        "sensitivity": { "enum": ["normal", "confidential", "restricted"] },
+        "status": { "enum": ["active", "archived", "quarantined"] },
+        "current_revision_id": { "$ref": "#/$defs/nullableRevisionId" },
+        "current_revision": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/knowledgeRevision" }
+          ]
+        },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "knowledgeRevision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "revision_id", "entry_id", "revision_no", "content_hash", "title", "claim", "context", "implications", "facts", "created_by", "created_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "revision_id": { "$ref": "#/$defs/revisionId" },
+        "entry_id": { "$ref": "#/$defs/knowledgeId" },
+        "revision_no": { "type": "integer", "minimum": 1 },
+        "content_hash": { "$ref": "#/$defs/hash" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "claim": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "context": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "implications": { "type": "array", "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 2000 } },
+        "facts": { "type": "object" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "situationId": { "type": "string", "pattern": "^sit_[a-z2-7]{26}$" },
+    "situationHistoryId": { "type": "string", "pattern": "^sih_[a-z2-7]{26}$" },
+    "situationRequestId": { "type": "string", "pattern": "^req_[a-z2-7]{26}$" },
+    "situationAuditEventId": { "type": "string", "pattern": "^evt_[a-z2-7]{26}$" },
+    "situationStatus": { "enum": ["active", "waiting", "snoozed", "completed", "ignored"] },
+    "situationPriority": { "enum": ["P0", "P1", "P2"] },
+    "situation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "situation_id", "version", "title", "description", "priority", "status", "deadline_at", "next_follow_up_at", "waiting_on", "reviewed_inbound_id", "created_at", "updated_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "situation_id": { "$ref": "#/$defs/situationId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "priority": { "$ref": "#/$defs/situationPriority" },
+        "status": { "$ref": "#/$defs/situationStatus" },
+        "deadline_at": { "$ref": "#/$defs/nullableTimestamp" },
+        "next_follow_up_at": { "$ref": "#/$defs/nullableTimestamp" },
+        "waiting_on": { "type": ["string", "null"], "maxLength": 255 },
+        "reviewed_inbound_id": { "type": "integer", "minimum": 0 },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "situationHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "history_id", "situation_id", "version", "previous_status", "next_status", "actor", "reason", "created_at"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "history_id": { "$ref": "#/$defs/situationHistoryId" },
+        "situation_id": { "$ref": "#/$defs/situationId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "previous_status": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/situationStatus" }] },
+        "next_status": { "$ref": "#/$defs/situationStatus" },
+        "actor": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": ["string", "null"], "maxLength": 1000 },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "situationLinks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email_ids", "thread_ids"],
+      "properties": {
+        "email_ids": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1 } },
+        "thread_ids": { "type": "array", "maxItems": 1000, "items": { "type": "string", "minLength": 1, "maxLength": 255 } }
+      }
+    },
+    "situationDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["situation", "links", "history", "request_id"],
+      "properties": {
+        "situation": { "$ref": "#/$defs/situation" },
+        "links": { "$ref": "#/$defs/situationLinks" },
+        "history": { "type": "array", "items": { "$ref": "#/$defs/situationHistory" } },
+        "request_id": { "$ref": "#/$defs/situationRequestId" }
+      }
+    },
+    "situationCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "title"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "priority": { "$ref": "#/$defs/situationPriority" },
+        "status": { "$ref": "#/$defs/situationStatus" },
+        "deadline_at": { "$ref": "#/$defs/situationNullableInputTimestamp" },
+        "next_follow_up_at": { "$ref": "#/$defs/situationNullableInputTimestamp" },
+        "waiting_on": { "type": ["string", "null"], "maxLength": 255 },
+        "email_ids": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1 } },
+        "thread_ids": { "type": "array", "maxItems": 1000, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
+        "reason": { "type": ["string", "null"], "maxLength": 1000 }
+      }
+    },
+    "situationUpdateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "expected_version"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "expected_version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "priority": { "$ref": "#/$defs/situationPriority" },
+        "status": { "$ref": "#/$defs/situationStatus" },
+        "deadline_at": { "$ref": "#/$defs/situationNullableInputTimestamp" },
+        "next_follow_up_at": { "$ref": "#/$defs/situationNullableInputTimestamp" },
+        "waiting_on": { "type": ["string", "null"], "maxLength": 255 },
+        "reason": { "type": ["string", "null"], "maxLength": 1000 }
+      }
+    },
+    "situationEmailLinkRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "expected_version", "email_id"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "expected_version": { "type": "integer", "minimum": 1 },
+        "email_id": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "situationThreadLinkRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "expected_version", "thread_id"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "expected_version": { "type": "integer", "minimum": 1 },
+        "thread_id": { "type": "string", "minLength": 1, "maxLength": 255 }
+      }
+    },
+    "situationCreateResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["situation", "links", "initial_history", "audit_event_id", "request_id", "version"],
+      "properties": {
+        "situation": { "$ref": "#/$defs/situation" },
+        "links": { "$ref": "#/$defs/situationLinks" },
+        "initial_history": { "$ref": "#/$defs/situationHistory" },
+        "audit_event_id": { "$ref": "#/$defs/situationAuditEventId" },
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "situationMutationResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["situation", "links", "history", "audit_event_id", "request_id", "version"],
+      "properties": {
+        "situation": { "$ref": "#/$defs/situation" },
+        "links": { "$ref": "#/$defs/situationLinks" },
+        "history": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/situationHistory" }] },
+        "audit_event_id": { "$ref": "#/$defs/situationAuditEventId" },
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "situationUpdateResponse": { "$ref": "#/$defs/situationMutationResponse" },
+    "situationLinkResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["situation", "links", "history", "audit_event_id", "request_id", "version"],
+      "properties": {
+        "situation": { "$ref": "#/$defs/situation" },
+        "links": { "$ref": "#/$defs/situationLinks" },
+        "history": { "const": null },
+        "audit_event_id": { "$ref": "#/$defs/situationAuditEventId" },
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "situationReviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "expected_version", "observed_inbound_id"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/situationRequestId" },
+        "expected_version": { "type": "integer", "minimum": 1 },
+        "observed_inbound_id": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

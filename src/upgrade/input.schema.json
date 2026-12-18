@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["from", "to", "job_root", "paths", "policy_hash", "package_sha256", "target_schema"],
+  "properties": {
+    "from": { "$ref": "#/definitions/source" },
+    "to": { "$ref": "#/definitions/build" },
+    "job_root": { "type": "string", "minLength": 1 },
+    "paths": { "$ref": "#/definitions/paths" },
+    "policy_hash": { "$ref": "#/definitions/hash" },
+    "package_sha256": { "$ref": "#/definitions/hash" },
+    "target_schema": { "$ref": "#/definitions/target" }
+  },
+  "definitions": {
+    "hash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "path": { "type": "string", "minLength": 1 },
+    "nullable_path": { "anyOf": [{ "$ref": "#/definitions/path" }, { "type": "null" }] },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["build_id", "source_revision", "target_version", "package_sha256", "policy_hash", "migration_bundle_hash"],
+      "properties": {
+        "build_id": { "type": "string", "minLength": 1 },
+        "source_revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "target_version": { "$ref": "#/definitions/version" },
+        "package_sha256": { "$ref": "#/definitions/hash" },
+        "policy_hash": { "$ref": "#/definitions/hash" },
+        "migration_bundle_hash": { "$ref": "#/definitions/hash" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "migration_head", "schema_hash", "checksum", "schema_fingerprint"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 1 },
+        "migration_head": { "type": "string", "minLength": 1 },
+        "schema_hash": { "$ref": "#/definitions/hash" },
+        "checksum": { "$ref": "#/definitions/hash" },
+        "schema_fingerprint": { "$ref": "#/definitions/hash" }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["home", "db", "config", "activation_marker", "maintenance_marker", "runtime_dir", "app_root", "backup_root", "objects_root"],
+      "properties": {
+        "home": { "$ref": "#/definitions/path" },
+        "db": { "$ref": "#/definitions/path" },
+        "config": { "$ref": "#/definitions/path" },
+        "activation_marker": { "$ref": "#/definitions/path" },
+        "maintenance_marker": { "$ref": "#/definitions/path" },
+        "runtime_dir": { "$ref": "#/definitions/nullable_path" },
+        "app_root": { "$ref": "#/definitions/nullable_path" },
+        "backup_root": { "$ref": "#/definitions/path" },
+        "objects_root": { "$ref": "#/definitions/path" }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "package_json_sha256", "package_sha256", "identity_kind"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "version": { "$ref": "#/definitions/version" },
+        "package_json_sha256": { "$ref": "#/definitions/hash" },
+        "package_sha256": { "$ref": "#/definitions/hash" },
+        "entry_sha256": { "$ref": "#/definitions/hash" },
+        "identity_kind": { "enum": ["historical-package-json", "installed-package"] },
+        "build_id": { "type": "string" },
+        "source_revision": { "type": "string" },
+        "policy_hash": { "$ref": "#/definitions/hash" },
+        "migration_bundle_hash": { "$ref": "#/definitions/hash" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "epoch", "migration_head", "schema_hash", "runtime", "marker", "route", "evidence"],
+      "properties": {
+        "version": { "anyOf": [{ "$ref": "#/definitions/version" }, { "type": "null" }] },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "migration_head": { "type": ["string", "null"] },
+        "schema_hash": { "anyOf": [{ "$ref": "#/definitions/hash" }, { "type": "null" }] },
+        "runtime": { "anyOf": [{ "$ref": "#/definitions/runtime" }, { "type": "null" }] },
+        "marker": { "type": ["object", "null"] },
+        "route": { "enum": ["fresh", "legacy-to-v2", "v2-forward", "reinstall", "resume", "archive-and-install"] },
+        "evidence": { "type": "array", "items": { "type": "string" } },
+        "profile_id": { "type": "string", "minLength": 1 },
+        "migrations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "checksum", "app_version"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "checksum": { "$ref": "#/definitions/hash" },
+              "app_version": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

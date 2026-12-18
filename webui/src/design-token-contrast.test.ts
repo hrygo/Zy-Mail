@@ -1,0 +1,168 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const tokensCss = readFileSync(resolve(process.cwd(), "webui/src/styles/tokens.css"), "utf8");
+const rootBlock = tokensCss.match(/:root\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+if (!rootBlock.trim()) throw new Error("Missing :root block in styles/tokens.css");
+const tokenValues = new Map(
+  [...rootBlock.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]),
+);
+
+type RGB = [number, number, number];
+
+function parseHex(hex: string): RGB {
+  const normalized = hex.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex;
+  return [0, 2, 4].map((offset) => Number.parseInt(normalized.slice(offset, offset + 2), 16)) as RGB;
+}
+
+function resolveTokenColors(token: string, visiting = new Set<string>()): RGB[] {
+  const value = tokenValues.get(token);
+  expect(value, `missing design token ${token}`).toBeDefined();
+  if (visiting.has(token)) throw new Error(`cyclic token reference: ${token}`);
+  const nextVisiting = new Set(visiting).add(token);
+  const directColors = [...value!.matchAll(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi)].map((match) => parseHex(match[1]));
+  const references = [...value!.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)].map((match) => match[1]);
+  const referencedColors = references.flatMap((reference) => resolveTokenColors(reference, nextVisiting));
+  const colors = [...directColors, ...referencedColors];
+  if (colors.length === 0) throw new Error(`token has no resolvable color: ${token}`);
+  return [...new Map(colors.map((color) => [color.join(","), color])).values()];
+}
+
+function relativeLuminance([red, green, blue]: RGB): number {
+  const linear = [red, green, blue].map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrastRatio(first: RGB, second: RGB): number {
+  const values = [relativeLuminance(first), relativeLuminance(second)].sort((a, b) => b - a);
+  return (values[0] + 0.05) / (values[1] + 0.05);
+}
+
+function resolveRgbaToken(token: string): { color: RGB; alpha: number } {
+  const value = tokenValues.get(token);
+  expect(value, `missing design token ${token}`).toBeDefined();
+  const match = value!.match(/^rgba?\(([^)]+)\)$/i);
+  expect(match, `${token} must be an explicit rgb/rgba surface`).toBeTruthy();
+  const channels = match![1].split(",").map((channel) => Number(channel.trim()));
+  return {
+    color: channels.slice(0, 3) as RGB,
+    alpha: channels[3] ?? 1,
+  };
+}
+
+function compositeSurface(token: string, underlay: string): RGB {
+  const overlay = resolveRgbaToken(token);
+  const base = resolveTokenColors(underlay)[0];
+  return overlay.color.map((channel, index) => Math.round(channel * overlay.alpha + base[index] * (1 - overlay.alpha))) as RGB;
+}
+
+function expectContrastAtLeast(foreground: string, background: string, minimum: number) {
+  for (const foregroundColor of resolveTokenColors(foreground)) {
+    for (const backgroundColor of resolveTokenColors(background)) {
+      expect(
+        contrastRatio(foregroundColor, backgroundColor),
+        `${foreground} on ${background} must reach ${minimum}:1`,
+      ).toBeGreaterThanOrEqual(minimum);
+    }
+  }
+}
+
+describe("WCAG 2.2 AA semantic color contrast", () => {
+  it("keeps regular text and links at 4.5:1 across core surfaces", () => {
+    const textRoles = ["--text-primary", "--text-secondary", "--text-muted", "--link-color"];
+    const surfaces = ["--surface-app", "--surface-default", "--surface-subtle"];
+    for (const foreground of textRoles) {
+      for (const background of surfaces) expectContrastAtLeast(foreground, background, 4.5);
+    }
+  });
+
+  it("keeps necessary controls and focus indicators at 3:1 against surfaces", () => {
+    const surfaces = ["--surface-app", "--surface-default", "--surface-subtle"];
+    for (const background of surfaces) {
+      expectContrastAtLeast("--control-border", background, 3);
+      expectContrastAtLeast("--control-border-muted", background, 3);
+      expectContrastAtLeast("--control-border-hover", background, 3);
+      expectContrastAtLeast("--focus-color", background, 3);
+    }
+  });
+
+  it("keeps primary and destructive button labels at 4.5:1 in every state", () => {
+    const buttonPairs = [
+      ["--action-primary-fg", "--action-primary-bg"],
+      ["--action-primary-fg", "--action-primary-hover-bg"],
+      ["--action-primary-fg", "--action-primary-pressed-bg"],
+      ["--action-danger-fg", "--action-danger-bg"],
+      ["--action-danger-fg", "--action-danger-hover-bg"],
+      ["--action-danger-fg", "--action-danger-pressed-bg"],
+      ["--action-disabled-fg", "--action-disabled-bg"],
+    ];
+    for (const [foreground, background] of buttonPairs) expectContrastAtLeast(foreground, background, 4.5);
+  });
+
+  it("keeps agent and toast action labels at 4.5:1 against all action fills", () => {
+    const pairs = [
+      ["--action-agent-fg", "--gradient-agent-action"],
+      ["--action-agent-fg", "--action-agent-copied-bg"],
+      ["--color-white", "--toast-success-bg"],
+      ["--color-white", "--toast-danger-bg"],
+    ];
+    for (const [foreground, background] of pairs) expectContrastAtLeast(foreground, background, 4.5);
+  });
+
+  it("keeps status labels at 4.5:1 on their status surfaces", () => {
+    for (const status of ["info", "success", "warning", "danger"]) {
+      expectContrastAtLeast(`--status-${status}-fg`, `--status-${status}-bg`, 4.5);
+      expectContrastAtLeast(`--status-${status}-hover-fg`, `--status-${status}-hover-bg`, 4.5);
+    }
+    for (const status of ["attention", "neutral"]) {
+      expectContrastAtLeast(`--status-${status}-fg`, `--status-${status}-bg`, 4.5);
+      expectContrastAtLeast(`--status-${status}-fg`, "--surface-default", 4.5);
+    }
+  });
+
+  it("keeps contact-avatar initials at 4.5:1 on every palette surface", () => {
+    for (const palette of ["blue", "emerald", "amber", "violet", "rose", "sky", "purple", "indigo"]) {
+      expectContrastAtLeast(`--avatar-${palette}-fg`, `--avatar-${palette}-bg`, 4.5);
+      expectContrastAtLeast(`--avatar-${palette}-fg`, "--surface-default", 4.5);
+    }
+  });
+
+  it("keeps selected Today count text at 4.5:1 after alpha compositing", () => {
+    const foreground = resolveTokenColors("--color-white")[0];
+    for (const stateBackground of ["--color-blue-700", "--color-blue-800", "--color-blue-950"]) {
+      const background = compositeSurface("--surface-filter-chip-count-active", stateBackground);
+      expect(
+        contrastRatio(foreground, background),
+        `white selected-count text on ${stateBackground} with the translucent count surface`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps translucent app surfaces readable after compositing over light surfaces", () => {
+    const pairs = [
+      ["--text-primary", "--surface-sync-toast"],
+      ["--color-blue-800", "--surface-sync-toast-running"],
+      ["--color-emerald-800", "--surface-sync-toast-success"],
+      ["--status-danger-fg", "--surface-sync-toast-danger"],
+      ["--color-slate-900", "--surface-segmented-hover"],
+      ["--color-blue-800", "--surface-mail-draft-thread-anchor"],
+      ["--text-secondary", "--brand-banner-version-bg"],
+    ];
+    const underlays = ["--surface-app", "--surface-default", "--surface-subtle"];
+    for (const [foreground, translucentBackground] of pairs) {
+      for (const underlay of underlays) {
+        const backgroundColor = compositeSurface(translucentBackground, underlay);
+        for (const foregroundColor of resolveTokenColors(foreground)) {
+          expect(
+            contrastRatio(foregroundColor, backgroundColor),
+            `${foreground} on ${translucentBackground} composited over ${underlay}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+});

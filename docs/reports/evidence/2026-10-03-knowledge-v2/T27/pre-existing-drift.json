@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "task_id": "T27",
+  "recorded_at": "2026-10-04T10:43:11Z",
+  "note": "`npm run probes` is part of scripts/verify.js, so the probe suite was run as part of T27. Everything T27 itself touched is green; the one remaining failing probe fails identically at the T27 starting commit and its four goals drive CLI subcommands T14 removed, which T29 owns.",
+  "probe_suite": {
+    "passed": 18,
+    "failed": 1,
+    "failed_probes": [
+      "probe-goal-execution.mjs"
+    ]
+  },
+  "head_comparison": {
+    "head_commit": "b116663",
+    "method": "git worktree add --detach <tmp> b116663; symlinked node_modules; ran node scripts/probes/<name>.mjs with an isolated ZYMAIL_HOME on both checkouts",
+    "probe_goal_execution": {
+      "head": "24/28 goals",
+      "now": "24/28 goals",
+      "same_goals_failing": true
+    },
+    "probe_bench_seed": {
+      "head": "14/14",
+      "now": "14/14"
+    },
+    "probe_context_pack_decision": {
+      "head": "12/13",
+      "now": "13/13"
+    },
+    "probe_request_id_contract": {
+      "head": "5/6",
+      "now": "6/6"
+    }
+  },
+  "failing_goals": [
+    "discover-the-knowledge-write-contract",
+    "read-a-knowledge-entry",
+    "record-and-revise-a-knowledge-entry",
+    "resolve-a-role-by-name"
+  ],
+  "ownership": "T29 (三入口差分、Agent旅程和故障注入). These four goals in scripts/measure-agent-efficiency.js still ask the epoch-1 CLI for `knowledge list/show/create/revise/find`; T14 replaced them with `knowledge search/read/write/operation`.",
+  "fixed_by_t27": [
+    "probe-bench-seed: the paired-measurement fixture seeds its knowledge entry through the epoch-2 writer again (14/14); fixtureOmissionsFor() now reports the omission per root instead of unconditionally",
+    "probe-context-pack-decision: the composition check recognises the unprefixed epoch-2 knowledge tools (13/13)",
+    "probe-request-id-contract: the published request-id pattern is read from the V2 write schema instead of the removed `schema knowledge create` (6/6)",
+    "probe-slot-resolution + probe-context-pack-tool: both seed through the epoch-2 write service, and the MCP context pack now passes the server-built principal for its knowledge selector",
+    "the read-a-lot-of-mail goal: the fresh-install path seeds agent_query_generation so mail-search cursors are bound (24/28 goals, matching the starting commit)"
+  ]
+}

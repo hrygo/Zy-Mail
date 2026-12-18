@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-managed-profile-v1.schema.json",
+  "title": "Coremail signed enterprise profile v1",
+  "description": "Coremail verifies the Ed25519 signature against the separately configured enterprise key. Coremail probes the authorized login page anonymously with TLS verification. The probe, webmail, and API URLs must share the same origin and carry no user information, query, or fragment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payload", "signature"],
+  "properties": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "probe_url", "product_profile", "policy_sha256"],
+      "properties": {
+        "schema": { "const": "coremail-managed-profile-v1" },
+        "probe_url": { "$ref": "#/$defs/https_url" },
+        "expected_json": {
+          "description": "Legacy expectation for an existing profile signed for a JSON response.",
+          "deprecated": true,
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 8,
+          "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "product_profile": {
+          "$ref": "https://schemas.example.invalid/zymail/product-profile.schema.json",
+          "type": "object",
+          "properties": {
+            "webmail_url": { "$ref": "#/$defs/https_url" },
+            "coremail_api_base": { "$ref": "#/$defs/https_url" }
+          }
+        },
+        "policy_sha256": {
+          "description": "SHA-256 of the original recipient policy bytes.",
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "signature": {
+      "description": "Canonical standard Base64 encoding of the 64 Ed25519 signature bytes. The input is the UTF-8 prefix Coremail managed signed document followed by a newline and compact JSON for the payload with object keys recursively sorted.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$"
+    }
+  },
+  "$defs": {
+    "https_url": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2048,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#@\\s]+(?:/[^?#\\s]*)?$"
+    }
+  }
+}

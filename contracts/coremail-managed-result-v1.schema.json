@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-managed-result-v1.schema.json",
+  "title": "Coremail managed result data v1",
+  "description": "The data object in command-result-v1. Validate the full command response with $defs.envelope. Timestamps are Unix epoch milliseconds.",
+  "oneOf": [
+    { "$ref": "#/$defs/success" },
+    { "$ref": "#/$defs/failure" }
+  ],
+  "$defs": {
+    "protocol": { "const": "coremail-managed-v1" },
+    "action": { "enum": ["prepare", "probe", "activate", "deactivate", "status"] },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "timestamp": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "instance_id": { "type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" },
+    "phase": { "enum": ["starting", "running", "stopping", "unresponsive"] },
+    "pid": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "mailbox": { "enum": ["login_required", "authenticated"] },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "version", "target", "evidence", "runtime_sha256", "distribution_sha256",
+        "profile_sha256", "policy_sha256", "install_id"
+      ],
+      "properties": {
+        "schema": { "const": "coremail-managed-installation-v1" },
+        "version": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$"
+        },
+        "target": { "type": "string", "pattern": "^[a-z0-9]+-[a-z0-9]+$" },
+        "evidence": { "enum": ["synthetic", "release"] },
+        "runtime_sha256": { "$ref": "#/$defs/sha256" },
+        "distribution_sha256": { "$ref": "#/$defs/sha256" },
+        "profile_sha256": { "$ref": "#/$defs/sha256" },
+        "policy_sha256": { "$ref": "#/$defs/sha256" },
+        "install_id": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "phase", "pid", "port"],
+      "properties": {
+        "id": { "$ref": "#/$defs/instance_id" },
+        "phase": { "$ref": "#/$defs/phase" },
+        "pid": { "anyOf": [{ "$ref": "#/$defs/pid" }, { "type": "null" }] },
+        "port": { "anyOf": [{ "$ref": "#/$defs/port" }, { "type": "null" }] }
+      }
+    },
+    "running_instance": {
+      "$ref": "#/$defs/instance",
+      "type": "object",
+      "properties": {
+        "phase": { "const": "running" },
+        "pid": { "$ref": "#/$defs/pid" },
+        "port": { "$ref": "#/$defs/port" }
+      }
+    },
+    "last_exit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance_id", "stopped_at"],
+      "properties": {
+        "instance_id": { "$ref": "#/$defs/instance_id" },
+        "stopped_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "prepare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action", "installation", "state", "reused"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "const": "prepare" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "state": { "const": "prepared" },
+        "reused": { "type": "boolean" }
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action", "installation", "state", "proof", "expires_at"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "const": "probe" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "state": { "const": "reachable" },
+        "proof": { "$ref": "#/$defs/sha256" },
+        "expires_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "dsh_mail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin_id", "module_id", "version", "entry", "zyMailRoot", "nodePath", "client_sha256"],
+      "properties": {
+        "plugin_id": { "const": "dsh-mail" },
+        "module_id": { "const": "dsh-coremail" },
+        "version": { "type": "string", "pattern": "^(?:0|[1-9]\\d{0,8})\\.(?:0|[1-9]\\d{0,8})\\.(?:0|[1-9]\\d{0,8})$" },
+        "entry": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "zyMailRoot": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "nodePath": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "client_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "activate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action", "installation", "state", "instance", "health", "mailbox", "grant", "expires_at"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "const": "activate" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "state": { "const": "running" },
+        "instance": { "$ref": "#/$defs/running_instance" },
+        "health": { "const": "healthy" },
+        "mailbox": { "$ref": "#/$defs/mailbox" },
+        "grant": { "$ref": "#/$defs/sha256" },
+        "expires_at": { "$ref": "#/$defs/timestamp" },
+        "dsh_mail": { "$ref": "#/$defs/dsh_mail" }
+      }
+    },
+    "deactivate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action", "installation", "state", "revoked", "stopped", "last_exit"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "const": "deactivate" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "state": { "const": "released" },
+        "revoked": { "type": "boolean" },
+        "stopped": { "type": "boolean" },
+        "last_exit": { "anyOf": [{ "$ref": "#/$defs/last_exit" }, { "type": "null" }] }
+      },
+      "if": { "properties": { "stopped": { "const": true } } },
+      "then": { "properties": { "last_exit": { "$ref": "#/$defs/last_exit" } } },
+      "else": { "properties": { "last_exit": { "type": "null" } } }
+    },
+    "status_without_installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action", "state"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "const": "status" },
+        "state": { "enum": ["install_reference_required", "missing"] }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action", "installation", "state", "instance", "last_exit", "holders", "request", "health", "mailbox"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "const": "status" },
+        "installation": { "$ref": "#/$defs/installation" },
+        "state": { "anyOf": [{ "$ref": "#/$defs/phase" }, { "const": "stopped" }] },
+        "instance": { "anyOf": [{ "$ref": "#/$defs/instance" }, { "type": "null" }] },
+        "last_exit": { "anyOf": [{ "$ref": "#/$defs/last_exit" }, { "type": "null" }] },
+        "holders": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "request": { "enum": [null, "unknown", "pending", "held", "revoked"] },
+        "health": { "enum": ["healthy", "unreachable", "offline"] },
+        "mailbox": { "anyOf": [{ "$ref": "#/$defs/mailbox" }, { "type": "null" }] }
+      }
+    },
+    "success": {
+      "oneOf": [
+        { "$ref": "#/$defs/prepare" },
+        { "$ref": "#/$defs/probe" },
+        { "$ref": "#/$defs/activate" },
+        { "$ref": "#/$defs/deactivate" },
+        { "$ref": "#/$defs/status_without_installation" },
+        { "$ref": "#/$defs/status" }
+      ]
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "action"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "action": { "anyOf": [{ "$ref": "#/$defs/action" }, { "type": "null" }] }
+      }
+    },
+    "envelope": {
+      "$ref": "https://zy-mail.local/contracts/command-result-v1.schema.json",
+      "type": "object",
+      "properties": {
+        "command": { "enum": ["managed", "managed prepare", "managed probe", "managed activate", "managed deactivate", "managed status"] },
+        "data": { "type": "object" }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "status": { "const": "ready" },
+            "command": { "not": { "const": "managed" } },
+            "data": { "$ref": "#/$defs/success" }
+          }
+        },
+        {
+          "properties": {
+            "status": { "enum": ["blocked", "failed"] },
+            "data": { "$ref": "#/$defs/failure" }
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": { "properties": { "command": { "const": "managed" } } },
+          "then": { "properties": { "data": { "type": "object", "properties": { "action": { "type": "null" } } } } }
+        },
+        {
+          "if": { "properties": { "command": { "const": "managed prepare" } } },
+          "then": { "properties": { "data": { "type": "object", "properties": { "action": { "const": "prepare" } } } } }
+        },
+        {
+          "if": { "properties": { "command": { "const": "managed probe" } } },
+          "then": { "properties": { "data": { "type": "object", "properties": { "action": { "const": "probe" } } } } }
+        },
+        {
+          "if": { "properties": { "command": { "const": "managed activate" } } },
+          "then": { "properties": { "data": { "type": "object", "properties": { "action": { "const": "activate" } } } } }
+        },
+        {
+          "if": { "properties": { "command": { "const": "managed deactivate" } } },
+          "then": { "properties": { "data": { "type": "object", "properties": { "action": { "const": "deactivate" } } } } }
+        },
+        {
+          "if": { "properties": { "command": { "const": "managed status" } } },
+          "then": { "properties": { "data": { "type": "object", "properties": { "action": { "const": "status" } } } } }
+        }
+      ]
+    }
+  }
+}

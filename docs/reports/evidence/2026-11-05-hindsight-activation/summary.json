@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-11-05T13:16:32.805390+08:00",
+  "purpose": "local_hindsight_activation",
+  "source_branch": "codex/mail-value-finops",
+  "version": "1.18.7",
+  "source_revision": "b231e943e3915dd17cc283e0508efe7c6b191949",
+  "build_id": "sha256:e8095e3bf54a00beb99abba2b492ce6d",
+  "schema_target": {
+    "epoch": 2,
+    "migration_head": "v2-002-action-admission-identity",
+    "schema_hash": "sha256:8dabd696c424fba42ae31ebde65841f9c1f49e6f86bdc04c0a908207c5aa96b3",
+    "checksum": "sha256:cddea00a3a6066b6f61b82becc3389160af1260516b669c6227190fbc12db355",
+    "schema_fingerprint": "sha256:0c9f73715f59233b06cc125140bb8db277c59b572afa6bab61ce50ad8f735ed1"
+  },
+  "build_identity_verified": true,
+  "checksums_verified": true,
+  "installation": {
+    "status": "needs_user_action",
+    "phase": "enhancements",
+    "service": {
+      "registered": true,
+      "enabled": true,
+      "active": true,
+      "healthy": true
+    },
+    "migration": {
+      "status": "ready",
+      "job_id": "up_19fab9a5-150f-4711-b046-17e99cf070c0",
+      "from_version": "1.18.6",
+      "to_version": "1.18.7",
+      "route": "v2-forward",
+      "report_path": "~/.zymail/data/upgrade/jobs/up_19fab9a5-150f-4711-b046-17e99cf070c0/verification.json"
+    },
+    "completion": "needs_action",
+    "pending_enhancement": "automation",
+    "pending_code": "HANDOFF_AUTOMATION_TO_AGENT"
+  },
+  "hindsight": {
+    "endpoint": "http://127.0.0.1:18888",
+    "bank_id": "zymail-mail",
+    "mode": "auto",
+    "scope": "personal",
+    "allow_write": true,
+    "retain_mode": "knowledge",
+    "credentials": "existing_system_keychain_reference",
+    "capabilities": {
+      "configured": true,
+      "state": "ready",
+      "reasons": [],
+      "recall": true,
+      "async_retain": true,
+      "idempotent_operation": true,
+      "operation_read": true,
+      "document_delete": true,
+      "source_lineage": true
+    },
+    "recall_probe": {
+      "state": "complete",
+      "items": 0,
+      "warnings": [],
+      "usage": "unknown"
+    },
+    "worker": {
+      "state": "idle",
+      "running": true,
+      "in_flight": false,
+      "last_result": {
+        "state": "idle",
+        "verified": 0
+      }
+    },
+    "initial_checkpoint": {
+      "enable_seq": 20,
+      "after_seq": 20,
+      "lifecycle_after": "",
+      "config_fingerprint": "32d0d753a366dad4bb9bda3ab39dbb0fb866d46f2a03d7a994a3c17682048269"
+    },
+    "historical_backfill": false,
+    "evidence_memory": false,
+    "knowledge_writes_this_activation": 0,
+    "recall_limit_per_nonempty_daily": 1,
+    "recall_max_items": 3,
+    "recall_max_tokens": 1500,
+    "recall_timeout_ms": 3000,
+    "sync_max_documents_per_day": 10,
+    "max_document_characters": 8000,
+    "usage": "unknown"
+  },
+  "web_assets": [
+    {
+      "path": "/assets/index-D1-v4JlH.js",
+      "sha256": "01811d43a9e7ba495ff706064dd5dc31053db55f28c922118c8a9db50c906eb5",
+      "installed_match": true
+    },
+    {
+      "path": "/assets/index-BQROPYyn.css",
+      "sha256": "41186876aeceec73e19c4e9a35a9fc20e2c36724c0e7195ad48f9b6f58fb8e29",
+      "installed_match": true
+    }
+  ],
+  "config_other_sections_preserved": true,
+  "validation": {
+    "hindsight_and_version_tests": 27,
+    "installation_migration_and_identity_tests": 52,
+    "catalog_and_frozen_1_18_6_tests": 3,
+    "post_catalog_identity_subset_tests": 23,
+    "imports": "passed",
+    "typecheck": "passed",
+    "skill_profiles": "passed",
+    "skill_validation": "passed",
+    "command_reference": "passed",
+    "schema_boundary": "passed",
+    "webui_build": "passed",
+    "full_release_gate": "not_run",
+    "benchmarks": "not_run",
+    "real_knowledge_retain": "not_run",
+    "docs_structure": "passed"
+  },
+  "private_evidence_directory": "~/.local/state/zymail-hindsight-activation/20261105T130940+0800"
+}

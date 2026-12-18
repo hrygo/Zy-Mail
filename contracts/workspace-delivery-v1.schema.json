@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/workspace-delivery-v1.schema.json",
+  "title": "Zy-Mail Workspace Delivery v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "delivery_id", "run_id", "pipeline", "snapshot_hash", "analysis_hash", "status", "pipeline_status", "markdown", "action_items", "feishu", "direct_report"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "delivery_id": { "type": "string", "pattern": "^op_[a-z2-7]{26}$" },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "pipeline": { "enum": ["daily", "patrol", "manual"] },
+    "snapshot_hash": { "$ref": "#/$defs/hash" },
+    "analysis_hash": { "$ref": "#/$defs/hash" },
+    "status": { "enum": ["registered", "partial", "completed", "failed", "sent_unverified", "needs_action"] },
+    "pipeline_status": { "enum": ["registered", "completed", "failed", "sent_unverified", "needs_action"] },
+    "markdown": { "$ref": "#/$defs/receipt" },
+    "action_items": { "$ref": "#/$defs/receipt" },
+    "feishu": { "$ref": "#/$defs/receipt" },
+    "direct_report": { "$ref": "#/$defs/receipt" },
+    "created_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+    "updated_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+  },
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["pending", "confirmed", "skipped", "failed", "sent_unverified", "needs_action"] },
+        "receipt_hash": { "anyOf": [{ "$ref": "#/$defs/hash" }, { "type": "null" }] },
+        "reason_code": { "anyOf": [{ "type": "string", "maxLength": 120 }, { "type": "null" }] },
+        "created_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+        "updated_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+      }
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/search.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "scope_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "query": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 512
+    },
+    "purpose": {
+      "enum": [
+        "browse",
+        "recall",
+        "deduplicate"
+      ]
+    },
+    "status": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "active",
+          "draft",
+          "archived",
+          "merged",
+          "quarantined"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 5
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "analysis",
+          "fact",
+          "decision",
+          "constraint",
+          "rule",
+          "lesson",
+          "relationship",
+          "recipient_group"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 8
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "minItems": 0,
+      "maxItems": 20
+    },
+    "include_expired": {
+      "type": "boolean"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "cursor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4096
+    }
+  },
+  "required": [
+    "scope_id",
+    "purpose"
+  ]
+}

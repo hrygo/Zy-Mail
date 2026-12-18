@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "task_id": "T27",
+  "source": "docs/plans/2026-10-03-knowledge-v2/evidence/public-surface-inventory.json",
+  "recorded_at": "2026-10-04T10:34:26Z",
+  "note": "Per-route confirmation required by T27 step 1. `final` is what the running server registers today; `test/knowledge-v2/T27.test.js` cross-checks this file against the built WebUI server, so a route that drifts from the record fails the task.",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/workspace/situations",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/situations/:situation_id/history",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/situations/:situation_id",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/situations",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspace/situations/:situation_id",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/situations/:situation_id/emails",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/situations/:situation_id/threads",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/situations/:situation_id/review",
+      "inventory_disposition": "retain_rewire",
+      "final": "retained",
+      "evidence": "registered in src/webui/routes/workspace.js and reuses the shared situation/audit services"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/overview",
+      "inventory_disposition": "retain_rewire",
+      "final": "retired",
+      "evidence": "Replaced in function by GET /api/dashboard (mail/work overview) and READ /api/status; the old handler read workspace_meta/index_meta/candidate state that epoch 2 deletes, and no WebUI caller reached it at HEAD (git grep -- webui/src)."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/review",
+      "inventory_disposition": "retire",
+      "final": "retired",
+      "evidence": "inventory retire: draft knowledge plus explicit lifecycle actions; legacy decisions archived by the offline importer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/search",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/search",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/projections",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "service_replacement": "src/knowledge/projection.js",
+      "evidence": "function moved out of the workspace HTTP API into the epoch-2 service; no HTTP alias is kept"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/projections/:projection_id/decision",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "service_replacement": "src/knowledge/projection.js",
+      "evidence": "function moved out of the workspace HTTP API into the epoch-2 service; no HTTP alias is kept"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/candidates/:candidate_id/shadow",
+      "inventory_disposition": "retire",
+      "final": "retired",
+      "evidence": "inventory retire: draft knowledge plus explicit lifecycle actions; legacy decisions archived by the offline importer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/candidates/:candidate_id/shadow",
+      "inventory_disposition": "retire",
+      "final": "retired",
+      "evidence": "inventory retire: draft knowledge plus explicit lifecycle actions; legacy decisions archived by the offline importer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/resources",
+      "inventory_disposition": "retain_rewire",
+      "final": "retired",
+      "evidence": "The handler listed the epoch-1 workspace catalog (workspace_sources/workspace_resources of the old shape). Epoch 2 stores managed objects in workspace_resources with size_bytes/storage_class and exposes them through the knowledge and attachment surfaces; no WebUI caller existed at HEAD."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/resources/:resource_id",
+      "inventory_disposition": "retain_rewire",
+      "final": "retired",
+      "evidence": "Same epoch-1 catalog dependency as the collection route; resource identity is reachable through the knowledge read/attachment surfaces and /api/files for content roots."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspace/resources/:resource_id/lifecycle",
+      "inventory_disposition": "retain_rewire",
+      "final": "retired",
+      "evidence": "Wrote catalog lifecycle/version state that epoch 2 removed; no WebUI caller existed at HEAD."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/sensitivity-decisions",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "service_replacement": "src/knowledge/write.js (raise-only sensitivity patch)",
+      "evidence": "function moved out of the workspace HTTP API into the epoch-2 service; no HTTP alias is kept"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/exports",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "service_replacement": "src/knowledge/export.js",
+      "evidence": "function moved out of the workspace HTTP API into the epoch-2 service; no HTTP alias is kept"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/exports",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "service_replacement": "src/knowledge/export.js",
+      "evidence": "function moved out of the workspace HTTP API into the epoch-2 service; no HTTP alias is kept"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/exports/:export_id",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "service_replacement": "src/knowledge/export.js",
+      "evidence": "function moved out of the workspace HTTP API into the epoch-2 service; no HTTP alias is kept"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/resources/:resource_id/content",
+      "inventory_disposition": "retain_rewire",
+      "final": "retired",
+      "evidence": "Served bytes from the epoch-1 attachment content store; content browsing is /api/files plus the attachment routes."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/evidence/:evidence_id",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/read",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/candidates/:candidate_id",
+      "inventory_disposition": "retire",
+      "final": "retired",
+      "evidence": "inventory retire: draft knowledge plus explicit lifecycle actions; legacy decisions archived by the offline importer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/candidates/:candidate_id/decision",
+      "inventory_disposition": "retire",
+      "final": "retired",
+      "evidence": "inventory retire: draft knowledge plus explicit lifecycle actions; legacy decisions archived by the offline importer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/knowledge",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/search",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/knowledge/analysis",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/write",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/knowledge/:entry_id/analysis-revisions",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/write",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/knowledge/revisions/:revision_id",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/read",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/knowledge/:entry_id",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/read",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/knowledge/:entry_id/revisions",
+      "inventory_disposition": "replace",
+      "final": "replaced",
+      "http_replacement": "POST /api/knowledge/read",
+      "evidence": "replacement route registered by src/webui/routes/knowledge.js"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/audit",
+      "inventory_disposition": "retain_rewire",
+      "final": "retired",
+      "evidence": "Read workspace_events through the old workspace API contract; the audit service is retained and used by situation/context routes, but no WebUI caller reached the HTTP route at HEAD."
+    }
+  ]
+}

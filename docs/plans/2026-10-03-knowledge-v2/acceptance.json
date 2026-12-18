@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "implementation_acceptance_template",
+  "product_implementation_completed": false,
+  "ready_to_ship": false,
+  "production_migration_status": "not_performed_no_user_database_supplied",
+  "gates": [
+    {
+      "id": "G01",
+      "requirement": "基准及32任务全部实证完成",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G02",
+      "requirement": "七表/51表与lazy运行后计数",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G03",
+      "requirement": "80确定性场景全部通过",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G04",
+      "requirement": "三入口Schema与语义差分通过",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G05",
+      "requirement": "来源/引用/敏感/版本不变量通过",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G06",
+      "requirement": "44核心表及附件/草稿/投递不退化",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G07",
+      "requirement": "完整备份/转换/对账/崩溃恢复演练通过",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G08",
+      "requirement": "性能和检索质量达标",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G09",
+      "requirement": "旧表/路由/工具/运行时依赖清零或明确退役",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G10",
+      "requirement": "全量既有CI与正式制品验证通过",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    },
+    {
+      "id": "G11",
+      "requirement": "实际数据切换状态和回滚边界如实交接",
+      "required": true,
+      "status": "not_run",
+      "evidence": []
+    }
+  ],
+  "rule": "All mandatory tasks, scenarios and gates must have actual passing evidence for the final source/build. Reference-kit tests cannot satisfy product gates."
+}

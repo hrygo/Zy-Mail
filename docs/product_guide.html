@@ -1,0 +1,2117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZyMail · Email Agent 产品手册 — 企业级本地智能邮件工作台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='32' y2='32' gradientUnits='userSpaceOnUse'%3E%3Cstop stop-color='%232563eb'/%3E%3Cstop offset='0.5' stop-color='%233b82f6'/%3E%3Cstop offset='1' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M6 16C6 10.48 10.48 6 16 6' stroke='rgba(255,255,255,0.45)' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3Cpath d='M26 16C26 21.52 21.52 26 16 26' stroke='rgba(255,255,255,0.45)' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3Cpath d='M10 12H22C23.1 12 24 12.9 24 14V22C24 23.1 23.1 24 22 24H10C8.9 24 8 23.1 8 22V14C8 12.9 8.9 12 10 12Z' stroke='white' stroke-width='2' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M8 14L16 19.5L24 14' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='16' cy='19.5' r='2.2' fill='%2310b981'/%3E%3C/svg%3E">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+    /* ==========================================================================
+       ZyMail Flagship Brand & Editorial System (2026-11)
+       ========================================================================== */
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Micro Hei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+      --color-slate-50: #f8fafc;
+      --color-slate-100: #f1f5f9;
+      --color-slate-200: #e2e8f0;
+      --color-slate-300: #cbd5e1;
+      --color-slate-400: #94a3b8;
+      --color-slate-500: #64748b;
+      --color-slate-600: #475569;
+      --color-slate-700: #334155;
+      --color-slate-800: #1e293b;
+      --color-slate-900: #0f172a;
+      --color-slate-950: #020617;
+
+      --color-blue-50: #eff6ff;
+      --color-blue-100: #dbeafe;
+      --color-blue-200: #bfdbfe;
+      --color-blue-300: #93c5fd;
+      --color-blue-400: #60a5fa;
+      --color-blue-500: #3b82f6;
+      --color-blue-600: #2563eb;
+      --color-blue-700: #1d4ed8;
+      --color-blue-800: #1e40af;
+      --color-blue-900: #1e3a8a;
+
+      --color-emerald-50: #ecfdf5;
+      --color-emerald-100: #d1fae5;
+      --color-emerald-200: #a7f3d0;
+      --color-emerald-300: #6ee7b7;
+      --color-emerald-500: #10b981;
+      --color-emerald-600: #059669;
+      --color-emerald-700: #047857;
+      --color-emerald-800: #065f46;
+
+      --color-amber-50: #fffbeb;
+      --color-amber-100: #fef3c7;
+      --color-amber-200: #fde68a;
+      --color-amber-300: #fcd34d;
+      --color-amber-500: #f59e0b;
+      --color-amber-600: #d97706;
+      --color-amber-700: #b45309;
+      --color-amber-800: #92400e;
+
+      --color-rose-50: #fff1f2;
+      --color-rose-100: #ffe4e6;
+      --color-rose-200: #fecdd3;
+      --color-rose-300: #fda4af;
+      --color-rose-500: #f43f5e;
+      --color-rose-600: #e11d48;
+      --color-rose-700: #be123c;
+
+      --color-indigo-50: #eef2ff;
+      --color-indigo-100: #e0e7ff;
+      --color-indigo-200: #c7d2fe;
+      --color-indigo-500: #6366f1;
+      --color-indigo-600: #4f46e5;
+      --color-indigo-700: #4338ca;
+
+      --color-sky-400: #38bdf8;
+      --color-white: #ffffff;
+
+      --primary: var(--color-blue-600);
+      --primary-light: var(--color-blue-50);
+      --secondary: var(--color-indigo-600);
+      --secondary-light: var(--color-indigo-50);
+      --success: var(--color-emerald-700);
+      --success-light: var(--color-emerald-50);
+      --warning: var(--color-amber-700);
+      --warning-light: var(--color-amber-50);
+      --danger: var(--color-rose-600);
+      --danger-light: var(--color-rose-50);
+      --gray: var(--color-slate-600);
+      --border: var(--color-slate-200);
+
+      --status-info-bg: var(--color-blue-50);
+      --status-info-fg: var(--color-blue-700);
+      --status-info-border: var(--color-blue-200);
+      --status-danger-bg: var(--color-rose-50);
+      --status-danger-fg: var(--color-rose-700);
+      --status-danger-border: var(--color-rose-200);
+      --status-warning-bg: var(--color-amber-50);
+      --status-warning-fg: var(--color-amber-700);
+      --status-warning-border: var(--color-amber-200);
+      --status-neutral-bg: var(--color-slate-100);
+      --status-neutral-fg: var(--color-slate-600);
+      --status-neutral-border: var(--color-slate-200);
+
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --radius-full: 9999px;
+
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --gradient-brand-title: linear-gradient(125deg, var(--color-slate-900) 0%, var(--color-blue-900) 24%, var(--color-blue-600) 56%, var(--color-indigo-600) 82%, var(--color-slate-900) 100%);
+      --gradient-silver-ribbon: linear-gradient(135deg, #ffffff 0%, #f1f5f9 35%, #eff6ff 72%, #e0e7ff 100%);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    @page { size: 210mm 297mm; margin: 0; }
+
+    html, body {
+      font-family: var(--font-sans);
+      color: var(--color-slate-800);
+      background-color: var(--color-slate-100);
+      font-size: 12.5px;
+      line-height: 1.6;
+      letter-spacing: -0.011em;
+      -webkit-font-smoothing: antialiased;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .page {
+      width: 210mm;
+      height: 297mm;
+      max-height: 297mm;
+      background-color: var(--color-white);
+      padding: 13mm 18mm 14mm 18mm;
+      position: relative;
+      overflow: hidden;
+      margin: 12px auto;
+      box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08);
+      display: flex;
+      flex-direction: column;
+      page-break-after: always;
+      page-break-inside: avoid;
+    }
+
+    @media print {
+      body { background-color: var(--color-white); }
+      .page { margin: 0; border: none; box-shadow: none; }
+      .page-cover { background: var(--color-white) !important; }
+      .cover-glow-bg { display: none !important; }
+      .cover-main-title {
+        background: none !important;
+        -webkit-background-clip: unset !important;
+        background-clip: unset !important;
+        -webkit-text-fill-color: var(--color-slate-900) !important;
+        color: var(--color-slate-900) !important;
+      }
+      .cover-footer-line, .wp-pipe-line { background: var(--color-blue-600) !important; }
+    }
+
+    /* Running Header & Footer */
+    .page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--color-slate-200);
+      padding-bottom: 2.2mm;
+      margin-bottom: 3.4mm;
+      font-size: 8.2pt;
+      color: var(--color-slate-500);
+      flex-shrink: 0;
+    }
+
+    .page-header .project-title {
+      font-weight: 700;
+      color: var(--color-slate-800);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .header-brand-sub {
+      color: var(--color-blue-600);
+      font-weight: 700;
+    }
+
+    .page-header .doc-type {
+      font-size: 7.4pt;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: var(--color-blue-700);
+      background: var(--color-blue-50);
+      border: 1px solid var(--color-blue-200);
+      padding: 0.5mm 2.2mm;
+      border-radius: var(--radius-full);
+    }
+
+    .page-footer {
+      position: absolute;
+      bottom: 8mm;
+      left: 18mm;
+      right: 18mm;
+      border-top: 1px solid var(--color-slate-200);
+      padding-top: 2.2mm;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 8pt;
+      color: var(--color-slate-600);
+    }
+
+    .page-footer .page-number::after {
+      content: attr(data-page) " / 16";
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--color-slate-700);
+    }
+
+    .content-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding-bottom: 4.5mm;
+    }
+
+    /* Typography */
+    h1.section-title {
+      font-size: 15.2pt;
+      font-weight: 800;
+      color: var(--color-slate-900);
+      letter-spacing: -0.025em;
+      line-height: 1.28;
+      position: relative;
+      padding-left: 4mm;
+      margin-bottom: 3.2mm;
+      display: flex;
+      align-items: center;
+    }
+
+    h1.section-title::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 1.5px;
+      bottom: 1.5px;
+      width: 4px;
+      border-radius: var(--radius-full);
+      background: linear-gradient(180deg, var(--color-blue-600), var(--color-indigo-600));
+    }
+
+    h2.subsection-title {
+      font-size: 10.8pt;
+      font-weight: 700;
+      color: var(--color-slate-900);
+      letter-spacing: -0.015em;
+      margin-top: 4mm;
+      margin-bottom: 2.2mm;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    h2.subsection-title svg { color: var(--color-blue-600); flex-shrink: 0; }
+
+    p {
+      font-size: 9.4pt;
+      color: var(--color-slate-700);
+      line-height: 1.65;
+      margin-bottom: 2.6mm;
+    }
+
+    strong { font-weight: 600; color: var(--color-slate-900); }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 8pt;
+      background: var(--color-blue-50);
+      color: var(--color-blue-700);
+      border: 1px solid var(--color-blue-200);
+      padding: 0.2mm 1.2mm;
+      border-radius: var(--radius-xs);
+    }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 7.4pt;
+      font-weight: 700;
+      background: var(--color-slate-100);
+      color: var(--color-slate-800);
+      border: 1px solid var(--color-slate-300);
+      border-bottom-width: 2px;
+      padding: 0.25mm 1.5mm;
+      border-radius: 4px;
+    }
+
+    .ui-svg { display: inline-block; vertical-align: -0.15em; flex-shrink: 0; }
+
+    /* ==========================================================================
+       Cover (Silver-Cobalt Liquid Wave Signature)
+       ========================================================================== */
+    .page-cover {
+      justify-content: space-between;
+      padding: 15mm 18mm 13.5mm 18mm;
+      background: radial-gradient(circle at 86% 20%, rgba(219, 234, 254, 0.72) 0%, rgba(238, 242, 255, 0.45) 42%, rgba(255, 255, 255, 1) 82%);
+      position: relative;
+    }
+
+    .cover-glow-bg {
+      position: absolute;
+      top: -60px;
+      right: -60px;
+      width: 520px;
+      height: 520px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.11) 0%, rgba(99, 102, 241, 0.05) 48%, transparent 72%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .cover-wave-ribbon {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 36mm;
+      height: 46mm;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.7;
+    }
+
+    .cover-top-brand {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 1;
+      border-bottom: 1px solid var(--color-slate-200);
+      padding-bottom: 3.5mm;
+    }
+
+    .brand-logo-premium { display: flex; align-items: center; gap: 10px; }
+    .brand-wordmark { display: flex; flex-direction: column; }
+    .brand-wordmark-main { font-size: 15.5pt; font-weight: 900; color: var(--color-slate-900); letter-spacing: -0.03em; line-height: 1.05; }
+    .brand-wordmark-sub { font-size: 7.4pt; font-weight: 700; color: var(--color-blue-600); letter-spacing: 0.4px; }
+
+    .cover-doc-type {
+      font-size: 7.8pt;
+      font-weight: 700;
+      color: var(--color-blue-700);
+      background: var(--gradient-silver-ribbon);
+      padding: 1.3mm 3.4mm;
+      border-radius: var(--radius-full);
+      letter-spacing: 0.9px;
+      border: 1px solid var(--color-blue-200);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .cover-main-content {
+      display: flex;
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      flex: 1;
+      margin: 5mm 0;
+      z-index: 1;
+      gap: 6mm;
+    }
+
+    .cover-left-block {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      border-left: 4px solid var(--color-blue-600);
+      padding-left: 5.5mm;
+    }
+
+    .cover-meta-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      width: fit-content;
+      padding: 1.3mm 3.6mm;
+      background-color: var(--status-info-bg);
+      color: var(--status-info-fg);
+      border-radius: var(--radius-full);
+      font-size: 8.4pt;
+      font-weight: 700;
+      margin-bottom: 3.5mm;
+      border: 1px solid var(--status-info-border);
+      box-shadow: 0 1px 3px rgba(37, 99, 235, 0.08);
+    }
+
+    .cover-main-title {
+      font-size: 38pt;
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      margin-bottom: 1.8mm;
+      background: var(--gradient-brand-title);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .whitepaper-tag-line { display: flex; align-items: center; gap: 2.8mm; margin-bottom: 4mm; }
+    .wp-tag { font-size: 10pt; font-weight: 800; color: var(--color-slate-900); }
+    .wp-en { font-size: 7.8pt; font-weight: 700; color: var(--color-slate-600); letter-spacing: 1px; }
+    .wp-pipe-line { flex: 1; height: 1.5px; background: linear-gradient(90deg, var(--color-blue-500) 0%, rgba(226, 232, 240, 0.3) 100%); border-radius: var(--radius-full); }
+
+    .cover-main-subtitle {
+      font-size: 9.8pt;
+      color: var(--color-slate-600);
+      line-height: 1.72;
+      margin-bottom: 4.8mm;
+    }
+
+    .cover-feature-chips { display: flex; flex-wrap: nowrap; gap: 1.8mm; }
+    .cover-feature-chip {
+      background: var(--color-white);
+      border: 1px solid var(--color-slate-200);
+      padding: 1.2mm 2.6mm;
+      border-radius: var(--radius-full);
+      font-size: 7.6pt;
+      font-weight: 600;
+      color: var(--color-slate-800);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .cover-right-visual { flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+    .cover-footer-brand { width: 100%; z-index: 1; }
+    .cover-highlights-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.5mm; margin-bottom: 3.5mm; }
+    .cover-highlight-pill {
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      padding: 2.2mm 2.8mm;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 8pt;
+      font-weight: 600;
+      color: var(--color-slate-800);
+      box-shadow: var(--shadow-xs);
+    }
+    .cover-footer-line { width: 100%; height: 1.5px; background: linear-gradient(90deg, var(--color-blue-600) 0%, var(--color-indigo-600) 50%, var(--color-slate-200) 100%); margin-bottom: 2.5mm; }
+    .cover-footer-left { display: flex; justify-content: space-between; font-size: 8pt; color: var(--color-slate-600); }
+
+    /* ==========================================================================
+       TOC & Highlights Bar
+       ========================================================================== */
+    .homepage-highlights-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 2.5mm;
+      background: var(--gradient-silver-ribbon);
+      border: 1px solid var(--color-blue-200);
+      border-radius: var(--radius-md);
+      padding: 2.2mm 3.6mm;
+      margin-bottom: 2.8mm;
+    }
+    .highlights-engine { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .engine-label { font-size: 8pt; font-weight: 700; color: var(--color-slate-500); white-space: nowrap; }
+    .engine-val { font-size: 8.2pt; font-weight: 700; color: var(--color-blue-700); white-space: nowrap; }
+    .highlights-pills { display: flex; flex-wrap: nowrap; gap: 1.5mm; flex-shrink: 0; }
+    .highlight-badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--color-white);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-full);
+      padding: 0.7mm 2.2mm;
+      font-size: 7.3pt;
+      font-weight: 600;
+      color: var(--color-slate-700);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .hbp-dot { width: 5px; height: 5px; border-radius: var(--radius-full); }
+    .hbp-dot.blue { background: var(--color-blue-500); }
+    .hbp-dot.green { background: var(--color-emerald-500); }
+    .hbp-dot.purple { background: var(--color-indigo-500); }
+    .hbp-dot.amber { background: var(--color-amber-500); }
+
+    .toc-container { display: flex; flex-direction: column; gap: 2.2mm; margin-bottom: 3mm; }
+    .toc-item { display: flex; align-items: baseline; text-decoration: none; color: var(--color-slate-700); font-size: 9pt; }
+    .toc-title { font-weight: 600; }
+    .toc-dots { flex: 1; border-bottom: 1px dotted var(--color-slate-300); margin: 0 2.2mm; position: relative; top: -3px; }
+    .toc-page { font-family: var(--font-mono); font-size: 8.4pt; font-weight: 700; color: var(--color-blue-600); }
+
+    /* Shared Grids, Cards & Banners */
+    .two-col-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 2.4mm 0; }
+    .three-col-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.6mm; margin: 2.4mm 0; }
+    .four-col-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.2mm; margin: 2.4mm 0; }
+
+    .panel-card {
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      background: var(--color-white);
+      padding: 3.2mm 3.6mm;
+      box-shadow: var(--shadow-xs);
+    }
+    .panel-card.accent-top-blue { border-top: 3.5px solid var(--color-blue-600); }
+    .panel-card.accent-top-indigo { border-top: 3.5px solid var(--color-indigo-600); }
+    .panel-card.accent-top-green { border-top: 3.5px solid var(--color-emerald-600); }
+    .panel-card.accent-top-amber { border-top: 3.5px solid var(--color-amber-600); }
+
+    .panel-card-title {
+      font-size: 9.4pt;
+      font-weight: 700;
+      color: var(--color-slate-900);
+      margin-bottom: 1.2mm;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .panel-card-desc { font-size: 8.4pt; color: var(--color-slate-600); line-height: 1.56; }
+
+    .value-box {
+      background: var(--color-white);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      padding: 3.4mm 3.8mm;
+      display: flex;
+      align-items: flex-start;
+      gap: 3.2mm;
+      box-shadow: var(--shadow-xs);
+    }
+    .value-icon { width: 36px; height: 36px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .value-title { font-size: 9.6pt; font-weight: 700; color: var(--color-slate-900); margin-bottom: 0.7mm; }
+    .value-desc { font-size: 8.4pt; color: var(--color-slate-500); line-height: 1.52; }
+
+    .rule-banner {
+      border-left: 4px solid var(--color-rose-600);
+      background: var(--color-rose-50);
+      padding: 3.2mm 4mm;
+      border-radius: 0 var(--radius-md) var(--radius-md) 0;
+      margin: 2.6mm 0;
+    }
+    .rule-banner.green { border-left-color: var(--color-emerald-600); background: var(--color-emerald-50); }
+    .rule-banner.blue { border-left-color: var(--color-blue-600); background: var(--color-blue-50); }
+    .rule-banner.amber { border-left-color: var(--color-amber-600); background: var(--color-amber-50); }
+
+    .rule-banner-title {
+      font-size: 9.4pt;
+      font-weight: 700;
+      color: var(--color-rose-700);
+      margin-bottom: 1mm;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .rule-banner.green .rule-banner-title { color: var(--color-emerald-800); }
+    .rule-banner.blue .rule-banner-title { color: var(--color-blue-800); }
+    .rule-banner.amber .rule-banner-title { color: var(--color-amber-800); }
+    .rule-banner-body { font-size: 8.6pt; color: var(--color-slate-800); line-height: 1.58; }
+
+    .fact-list {
+      border: 1px solid var(--color-slate-200);
+      border-left: 3.5px solid var(--color-blue-600);
+      border-radius: 0 var(--radius-md) var(--radius-md) 0;
+      background: var(--color-slate-50);
+      padding: 3.2mm 4mm;
+      margin: 2.4mm 0;
+      box-shadow: var(--shadow-xs);
+    }
+    .fact-list.accent-green { border-left-color: var(--color-emerald-600); }
+    .fact-list.accent-amber { border-left-color: var(--color-amber-600); }
+    .fact-list.accent-violet { border-left-color: var(--color-indigo-600); }
+    .fact-list.accent-rose { border-left-color: var(--color-rose-600); }
+
+    .fact-title { font-size: 9.2pt; font-weight: 700; color: var(--color-slate-900); margin-bottom: 0.8mm; display: flex; align-items: center; gap: 5px; }
+    .fact-desc { font-size: 8.5pt; color: var(--color-slate-600); line-height: 1.58; }
+
+    /* Tables */
+    .data-table { width: 100%; border-collapse: collapse; margin: 2.4mm 0; font-size: 8.5pt; }
+    .data-table th {
+      background: var(--color-slate-100);
+      color: var(--color-slate-800);
+      font-weight: 700;
+      padding: 2.2mm 2.8mm;
+      text-align: left;
+      border-bottom: 1.5px solid var(--color-slate-300);
+    }
+    .data-table td {
+      padding: 2.1mm 2.8mm;
+      border-bottom: 1px solid var(--color-slate-200);
+      color: var(--color-slate-700);
+      vertical-align: top;
+      line-height: 1.52;
+    }
+    .data-table tr:nth-child(even) td { background: var(--color-slate-50); }
+
+    .badge { display: inline-block; font-size: 7.2pt; font-weight: 700; padding: 0.4mm 2mm; border-radius: var(--radius-full); }
+    .badge-p0 { background: var(--status-danger-bg); color: var(--status-danger-fg); border: 1px solid var(--status-danger-border); }
+    .badge-p1 { background: var(--status-warning-bg); color: var(--status-warning-fg); border: 1px solid var(--status-warning-border); }
+    .badge-p2 { background: var(--status-neutral-bg); color: var(--status-neutral-fg); border: 1px solid var(--status-neutral-border); }
+
+    /* Flow Strips */
+    .pipeline-diagram {
+      display: flex;
+      align-items: center;
+      gap: 2mm;
+      margin: 2.2mm 0;
+      background: var(--color-slate-50);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      padding: 2.6mm 3.4mm;
+    }
+    .diagram-step {
+      flex: 1;
+      text-align: center;
+      font-size: 8.2pt;
+      line-height: 1.44;
+      background: var(--color-white);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-sm);
+      padding: 2.2mm 2mm;
+      box-shadow: var(--shadow-xs);
+    }
+    .diagram-line { color: var(--color-blue-600); font-weight: 800; font-size: 11pt; }
+
+    /* ==========================================================================
+       DSH Mockup & WebUI Mockup
+       ========================================================================== */
+    .dsh-mock-shell {
+      border: 1px solid var(--color-slate-300);
+      border-radius: var(--radius-lg);
+      background: var(--color-slate-50);
+      padding: 2.8mm 3.4mm;
+      margin: 1.6mm 0 2.4mm 0;
+      box-shadow: var(--shadow-sm);
+    }
+    .dsh-mock-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--color-white);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      padding: 1.8mm 2.8mm;
+      margin-bottom: 2.2mm;
+    }
+    .dsh-capsule-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 1.1mm 2.8mm;
+      border-radius: var(--radius-full);
+      border: 1.5px solid var(--color-blue-600);
+      background: var(--color-blue-50);
+      font-size: 8pt;
+      font-weight: 700;
+      color: var(--color-slate-900);
+    }
+    .dsh-pill-fire { background: var(--color-rose-100); color: var(--color-rose-700); border-radius: var(--radius-full); padding: 0.2mm 1.7mm; font-size: 7pt; font-weight: 800; }
+    .dsh-pill-draft { background: var(--color-amber-100); color: var(--color-amber-800); border-radius: var(--radius-full); padding: 0.2mm 1.7mm; font-size: 7pt; font-weight: 800; }
+    .dsh-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .dsh-dot.green { background: var(--color-emerald-500); }
+    .dsh-dot.amber { background: var(--color-amber-500); }
+    .dsh-dot.rose { background: var(--color-rose-500); }
+
+    .dsh-popover-mock {
+      background: var(--color-white);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      padding: 2.2mm 2.8mm;
+      margin-bottom: 2.2mm;
+      box-shadow: var(--shadow-xs);
+    }
+    .dsh-pop-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 1.5mm;
+      border-bottom: 1px solid var(--color-slate-100);
+      margin-bottom: 1.6mm;
+      font-size: 7.6pt;
+    }
+    .dsh-pop-chips { display: flex; flex-wrap: wrap; gap: 1.4mm; margin-bottom: 1.6mm; }
+    .dsh-pop-chip { font-size: 6.9pt; font-weight: 600; padding: 0.45mm 1.8mm; border-radius: var(--radius-full); border: 1px solid var(--color-slate-200); color: var(--color-slate-600); background: var(--color-slate-50); }
+    .dsh-pop-chip.on { background: var(--color-blue-600); color: white; border-color: var(--color-blue-600); }
+    .dsh-focus-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--color-slate-50);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-sm);
+      padding: 1.3mm 2.2mm;
+      font-size: 7.4pt;
+    }
+    .dsh-btn-mini {
+      display: inline-block;
+      font-size: 6.8pt;
+      font-weight: 700;
+      padding: 0.4mm 1.6mm;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--color-blue-200);
+      background: var(--color-blue-50);
+      color: var(--color-blue-700);
+      margin-left: 3px;
+    }
+
+    /* WebUI Layout Wireframe */
+    .webui-frame {
+      border: 1px solid var(--color-slate-300);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: var(--color-white);
+      box-shadow: var(--shadow-sm);
+      margin: 2mm 0;
+    }
+    .webui-topbar {
+      background: var(--gradient-silver-ribbon);
+      border-bottom: 1px solid var(--color-slate-200);
+      padding: 1.6mm 3mm;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 7.4pt;
+    }
+    .webui-body {
+      display: grid;
+      grid-template-columns: 38mm 1fr;
+      background: var(--color-slate-50);
+    }
+    .webui-side {
+      background: var(--color-white);
+      border-right: 1px solid var(--color-slate-200);
+      padding: 2mm 2.2mm;
+      display: flex;
+      flex-direction: column;
+      gap: 1mm;
+      font-size: 7.1pt;
+    }
+    .webui-side-btn {
+      padding: 0.7mm 1.8mm;
+      border-radius: var(--radius-xs);
+      color: var(--color-slate-700);
+      display: flex;
+      justify-content: space-between;
+    }
+    .webui-side-btn.cta { background: var(--color-blue-600); color: white; font-weight: 700; justify-content: center; margin-bottom: 0.6mm; }
+    .webui-side-btn.active { background: var(--color-blue-50); color: var(--color-blue-700); font-weight: 700; }
+    .webui-main { padding: 2.2mm 2.8mm; }
+
+    /* Template Swatch Cards */
+    .swatch-card {
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--color-white);
+      box-shadow: var(--shadow-xs);
+    }
+    .swatch-top { height: 5px; }
+    .swatch-body { padding: 2.2mm 2.4mm; }
+    .swatch-name { font-size: 8.6pt; font-weight: 700; color: var(--color-slate-900); margin-bottom: 0.5mm; }
+    .swatch-desc { font-size: 7.4pt; color: var(--color-slate-600); line-height: 1.44; }
+
+    /* Stage & HITL */
+    .hitl-flow { display: flex; align-items: center; gap: 1.6mm; margin: 2.2mm 0 2.6mm 0; }
+    .hitl-step { flex: 1; background: var(--color-white); border: 1px solid var(--color-slate-200); border-radius: var(--radius-md); padding: 2.4mm 2mm; text-align: center; box-shadow: var(--shadow-xs); }
+    .hitl-step-num { width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--color-blue-600); color: white; font-size: 7.6pt; font-weight: 800; display: flex; align-items: center; justify-content: center; margin: 0 auto 1mm auto; }
+    .hitl-step-title { font-size: 8.6pt; font-weight: 700; color: var(--color-slate-900); margin-bottom: 0.4mm; }
+    .hitl-step-desc { font-size: 7.4pt; color: var(--color-slate-500); line-height: 1.38; }
+    .hitl-arrow { color: var(--color-slate-600); font-weight: 800; font-size: 10pt; }
+
+    .stage-strip { display: flex; align-items: stretch; margin: 2.4mm 0; }
+    .stage-step { flex: 1; border: 1px solid var(--color-slate-200); border-radius: var(--radius-md); padding: 2.4mm; background: var(--color-white); text-align: center; box-shadow: var(--shadow-xs); }
+    .stage-step.is-wait { border-color: var(--color-amber-300); background: var(--color-amber-50); }
+    .stage-step.is-done { border-color: var(--color-emerald-300); background: var(--color-emerald-50); }
+    .stage-step.is-unknown { border-color: var(--color-rose-300); background: var(--color-rose-50); }
+    .stage-idx { font-family: var(--font-mono); font-size: 6.8pt; font-weight: 700; color: var(--color-slate-600); letter-spacing: 0.5px; }
+    .stage-name { font-size: 8.8pt; font-weight: 700; color: var(--color-slate-900); margin: 0.6mm 0; }
+    .stage-desc { font-size: 7.5pt; color: var(--color-slate-600); line-height: 1.42; }
+    .stage-arrow { align-self: center; padding: 0 1.4mm; color: var(--color-slate-600); font-size: 10pt; font-weight: 800; }
+
+    /* Hotkeys */
+    .hotkeys-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.8mm; margin: 1.8mm 0; }
+    .hotkey-chip {
+      background: var(--color-slate-50);
+      border: 1px solid var(--color-slate-200);
+      border-radius: var(--radius-sm);
+      padding: 1.6mm 2.2mm;
+      font-size: 7.7pt;
+      color: var(--color-slate-700);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Terminal Box */
+    .prompt-box { background: var(--color-slate-900); border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-sm); margin: 2mm 0; }
+    .prompt-box-header { background: var(--color-slate-950); padding: 1.4mm 2.8mm; display: flex; align-items: center; gap: 2mm; }
+    .prompt-box-dots { display: flex; gap: 1.2mm; }
+    .prompt-box-dot { width: 7px; height: 7px; border-radius: var(--radius-full); }
+    .prompt-box-dot-r { background: #ff5f56; }
+    .prompt-box-dot-y { background: #ffbd2e; }
+    .prompt-box-dot-g { background: #27c93f; }
+    .prompt-box-label { font-family: var(--font-mono); font-size: 7.1pt; color: var(--color-slate-400); }
+    .prompt-box-body { padding: 2.2mm 3mm; }
+    .code-body { font-family: var(--font-mono); font-size: 7.4pt; line-height: 1.54; color: var(--color-slate-200); }
+    .code-comment { color: var(--color-slate-400); }
+    .code-keyword { color: var(--color-sky-400); font-weight: 700; }
+
+    /* Spoken Prompt Cards & FAQ */
+    .say-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2.6mm; margin: 2.2mm 0; }
+    .say-card { border: 1px solid var(--color-slate-200); border-radius: var(--radius-md); background: var(--color-white); padding: 2.8mm 3.2mm; box-shadow: var(--shadow-xs); }
+    .say-quote { font-size: 8.7pt; font-weight: 700; color: var(--color-blue-700); margin-bottom: 0.7mm; }
+    .say-effect { font-size: 8.1pt; color: var(--color-slate-600); line-height: 1.48; }
+
+    .faq-container { display: flex; flex-direction: column; gap: 2mm; }
+    .faq-item { border-bottom: 1px solid var(--color-slate-200); padding-bottom: 1.8mm; }
+    .faq-question { font-size: 8.9pt; font-weight: 700; color: var(--color-slate-900); display: flex; align-items: center; gap: 1.8mm; margin-bottom: 0.5mm; }
+    .faq-q-badge { width: 16px; height: 16px; border-radius: var(--radius-full); background: var(--color-blue-600); color: white; font-size: 7.2pt; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .faq-answer { font-size: 8.1pt; color: var(--color-slate-600); line-height: 1.48; padding-left: 5.4mm; }
+  </style>
+</head>
+<body>
+
+  <!-- ================= PAGE 1: COVER ================= -->
+  <div class="page page-cover">
+    <div class="cover-glow-bg"></div>
+
+    <!-- Subtle Liquid Silver-Cobalt Wave Signature Ribbon -->
+    <svg class="cover-wave-ribbon" viewBox="0 0 800 180" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="coverWave1" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#dbeafe" stop-opacity="0.15"/>
+          <stop offset="45%" stop-color="#93c5fd" stop-opacity="0.28"/>
+          <stop offset="80%" stop-color="#c7d2fe" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#eff6ff" stop-opacity="0.08"/>
+        </linearGradient>
+        <linearGradient id="coverWave2" x1="100%" y1="0%" x2="0%" y2="0%">
+          <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.2"/>
+          <stop offset="50%" stop-color="#cbd5e1" stop-opacity="0.25"/>
+          <stop offset="100%" stop-color="#eff6ff" stop-opacity="0.05"/>
+        </linearGradient>
+      </defs>
+      <path d="M0,105 C180,45 340,155 540,85 C660,42 740,95 800,72 L800,180 L0,180 Z" fill="url(#coverWave1)"/>
+      <path d="M0,130 C210,165 420,60 640,120 C720,142 770,105 800,98 L800,180 L0,180 Z" fill="url(#coverWave2)"/>
+    </svg>
+
+    <div class="cover-top-brand">
+      <div class="brand-logo-premium">
+        <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="logoGradNew" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#1d4ed8"/>
+              <stop offset="0.52" stop-color="#3b82f6"/>
+              <stop offset="1" stop-color="#4f46e5"/>
+            </linearGradient>
+          </defs>
+          <rect width="36" height="36" rx="10" fill="url(#logoGradNew)" />
+          <circle cx="18" cy="18" r="14" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
+          <path d="M7.5 18C7.5 12.2 12.2 7.5 18 7.5" stroke="rgba(255,255,255,0.45)" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M28.5 18C28.5 23.8 23.8 28.5 18 28.5" stroke="rgba(255,255,255,0.45)" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="10" y="12.5" width="16" height="11" rx="2" stroke="white" stroke-width="1.9" stroke-linejoin="round"/>
+          <path d="M10.5 14L18 19.5L25.5 14" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="18" cy="19.5" r="2.1" fill="#10b981"/>
+        </svg>
+        <div class="brand-wordmark">
+          <span class="brand-wordmark-main">ZyMail</span>
+          <span class="brand-wordmark-sub">本地邮件中心 · EMAIL AGENT</span>
+        </div>
+      </div>
+      <div class="cover-doc-type">PRODUCT GUIDE · 产品使用手册</div>
+    </div>
+
+    <div class="cover-main-content">
+      <div class="cover-left-block">
+        <span class="cover-meta-badge">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+          v1.29.0 · 企业级本地智能邮件中枢
+        </span>
+        <h1 class="cover-main-title">Email Agent</h1>
+        <div class="whitepaper-tag-line">
+          <span class="wp-tag">ZyMail 产品手册</span>
+          <span class="wp-en">USER EDITION</span>
+          <div class="wp-pipe-line"></div>
+        </div>
+        <p class="cover-main-subtitle">
+          借助 AI 精准研判重点、梳理待办并代拟正式回复——邮件数据与商业机密全程留存本地终端，每一封外发邮件均须经由人工审阅批准。
+        </p>
+        <div class="cover-feature-chips">
+          <span class="cover-feature-chip">
+            <svg class="ui-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.4"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            本地网页工作台
+          </span>
+          <span class="cover-feature-chip">
+            <svg class="ui-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            数据全程不出本机
+          </span>
+          <span class="cover-feature-chip">
+            <svg class="ui-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--secondary)" stroke-width="2.4"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+            人工审批受控投递
+          </span>
+        </div>
+      </div>
+
+      <div class="cover-right-visual">
+        <svg width="228" height="228" viewBox="0 0 260 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="nebulaGlow" cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
+              <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35"/>
+              <stop offset="50%" stop-color="#8b5cf6" stop-opacity="0.18"/>
+              <stop offset="100%" stop-color="#2563eb" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="petal1" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.85"/>
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.4"/>
+            </linearGradient>
+            <linearGradient id="petal2" x1="100%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#6366f1" stop-opacity="0.85"/>
+              <stop offset="100%" stop-color="#a855f7" stop-opacity="0.4"/>
+            </linearGradient>
+            <linearGradient id="petal3" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#10b981" stop-opacity="0.8"/>
+              <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.35"/>
+            </linearGradient>
+            <linearGradient id="petal4" x1="100%" y1="100%" x2="0%" y2="0%">
+              <stop offset="0%" stop-color="#ec4899" stop-opacity="0.75"/>
+              <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.35"/>
+            </linearGradient>
+            <linearGradient id="coreStarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="50%" stop-color="#bfdbfe"/>
+              <stop offset="100%" stop-color="#60a5fa"/>
+            </linearGradient>
+            <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="8" result="blur"/>
+              <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+            </filter>
+          </defs>
+          <circle cx="130" cy="130" r="110" fill="url(#nebulaGlow)"/>
+          <circle cx="130" cy="130" r="112" stroke="#93c5fd" stroke-width="1.2" stroke-dasharray="3 5" opacity="0.5"/>
+          <circle cx="130" cy="130" r="92" stroke="#c4b5fd" stroke-width="1.5" stroke-dasharray="8 6" opacity="0.65"/>
+          <circle cx="130" cy="130" r="74" stroke="#a7f3d0" stroke-width="1.2" opacity="0.6"/>
+          <g filter="url(#softGlow)">
+            <path d="M130 50 C185 50, 210 130, 130 210 C75 210, 50 130, 130 50 Z" fill="url(#petal1)" opacity="0.75" style="mix-blend-mode: multiply;"/>
+            <path d="M210 130 C210 185, 130 210, 50 130 C50 75, 130 50, 210 130 Z" fill="url(#petal2)" opacity="0.75" style="mix-blend-mode: multiply;"/>
+            <path d="M185 75 C225 115, 185 185, 75 185 C35 145, 75 75, 185 75 Z" fill="url(#petal3)" opacity="0.65" style="mix-blend-mode: multiply;"/>
+            <path d="M75 75 C115 35, 185 75, 185 185 C145 225, 75 185, 75 75 Z" fill="url(#petal4)" opacity="0.65" style="mix-blend-mode: multiply;"/>
+          </g>
+          <polygon points="130,88 158,118 172,130 158,142 130,172 102,142 88,130 102,118" stroke="#ffffff" stroke-width="1.8" fill="rgba(255,255,255,0.25)" opacity="0.9"/>
+          <path d="M130 106 L135 125 L154 130 L135 135 L130 154 L125 135 L106 130 L125 125 Z" fill="url(#coreStarGrad)" filter="drop-shadow(0 0 8px rgba(255,255,255,0.9))"/>
+          <circle cx="68" cy="95" r="2.5" fill="#38bdf8" opacity="0.85"/>
+          <circle cx="195" cy="80" r="3" fill="#a855f7" opacity="0.85"/>
+          <circle cx="188" cy="178" r="2.5" fill="#34d399" opacity="0.85"/>
+          <circle cx="82" cy="175" r="3.2" fill="#60a5fa" opacity="0.85"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="cover-footer-brand">
+      <div class="cover-highlights-row">
+        <div class="cover-highlight-pill">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--primary)"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9"/></svg>
+          <span>今日聚焦与临期预警</span>
+        </div>
+        <div class="cover-highlight-pill">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--secondary)"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9"/></svg>
+          <span>四套专业办公模板</span>
+        </div>
+        <div class="cover-highlight-pill">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--success)"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9"/></svg>
+          <span>受控审批防误发</span>
+        </div>
+        <div class="cover-highlight-pill">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--warning)"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9"/></svg>
+          <span>DSH 插件协同（可选）</span>
+        </div>
+      </div>
+      <div class="cover-footer-line"></div>
+      <div class="cover-footer-left">
+        <span>软件研发中心出品 · 2026 年 11 月</span>
+        <span>适用范围 · Coremail 企业邮箱 · macOS / Windows / Linux</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 2: TOC & OVERVIEW ================= -->
+  <div class="page" id="section-toc-page">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">目录与概览</span>
+    </div>
+
+    <div class="content-body">
+      <div class="homepage-highlights-bar">
+        <div class="highlights-engine">
+          <span class="engine-label">核心形态：</span>
+          <span class="engine-val">本地网页工作台 + AI 助手协同</span>
+        </div>
+        <div class="highlights-pills">
+          <span class="highlight-badge-pill"><span class="hbp-dot blue"></span>今日工作台</span>
+          <span class="highlight-badge-pill"><span class="hbp-dot green"></span>办公模板</span>
+          <span class="highlight-badge-pill"><span class="hbp-dot amber"></span>本地安全</span>
+          <span class="highlight-badge-pill"><span class="hbp-dot purple"></span>dsh-mail（适配 DSH）</span>
+        </div>
+      </div>
+
+      <h1 class="section-title" style="margin-top: 1mm; margin-bottom: 2.4mm;">目录 &amp; 产品全景概览</h1>
+
+      <div class="toc-container">
+        <a href="#section-1" class="toc-item"><span class="toc-title">一、 核心价值与智能分级：专注高价值邮件决策</span><span class="toc-dots"></span><span class="toc-page">03</span></a>
+        <a href="#section-dsh-1" class="toc-item"><span class="toc-title">二、 DeepSeek Harness 深度协同（dsh-mail 邮件胶囊）</span><span class="toc-dots"></span><span class="toc-page">04</span></a>
+        <a href="#section-dsh-2" class="toc-item"><span class="toc-title">　　 DSH 快捷指令、三种拟稿模式与审批接力</span><span class="toc-dots"></span><span class="toc-page">05</span></a>
+        <a href="#section-webui-1" class="toc-item"><span class="toc-title">三、 本地邮件工作台：今日聚焦、临期预警与实时同步</span><span class="toc-dots"></span><span class="toc-page">06</span></a>
+        <a href="#section-webui-2" class="toc-item"><span class="toc-title">　　 高效检索与交互：全局搜索、批量处理与键盘快捷键</span><span class="toc-dots"></span><span class="toc-page">07</span></a>
+        <a href="#section-compose" class="toc-item"><span class="toc-title">四、 专业邮件撰写：内置办公模板、快捷指令与智能选人</span><span class="toc-dots"></span><span class="toc-page">08</span></a>
+        <a href="#section-hitl" class="toc-item"><span class="toc-title">五、 人机协同发信：AI 辅助起草与人工审批放行</span><span class="toc-dots"></span><span class="toc-page">09</span></a>
+        <a href="#section-safety-send" class="toc-item"><span class="toc-title">六、 投递核验与安全边界：四阶段回读与受保护收件人</span><span class="toc-dots"></span><span class="toc-page">10</span></a>
+        <a href="#section-tempo" class="toc-item"><span class="toc-title">七、 双节奏邮件处理：晨间智能简报与按需增量检索</span><span class="toc-dots"></span><span class="toc-page">11</span></a>
+        <a href="#section-knowledge" class="toc-item"><span class="toc-title">八、 知识资产沉淀、行动项闭环与典型业务场景</span><span class="toc-dots"></span><span class="toc-page">12</span></a>
+        <a href="#section-privacy" class="toc-item"><span class="toc-title">九、 隐私与数据安全架构：全方位本地防线</span><span class="toc-dots"></span><span class="toc-page">13</span></a>
+        <a href="#section-install" class="toc-item"><span class="toc-title">十、 部署安装、身份认证与工作台平滑升级</span><span class="toc-dots"></span><span class="toc-page">14</span></a>
+        <a href="#section-prompts" class="toc-item"><span class="toc-title">十一、 自然语言交互指南：高频对话指令速查</span><span class="toc-dots"></span><span class="toc-page">15</span></a>
+        <a href="#section-faq" class="toc-item"><span class="toc-title">十二、 常见问题解答 (FAQ)</span><span class="toc-dots"></span><span class="toc-page">16</span></a>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2mm; margin-bottom: 1.4mm;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        产品定位与核心架构
+      </h2>
+      <p style="margin-bottom: 1.8mm;">
+        <strong>ZyMail（Email Agent）</strong>是运行于个人终端的 Coremail 企业邮箱智能工作台与数据底座。系统将邮件数据完整存储于本机，不经过任何第三方云端中转；通过现代化的<strong>本地网页工作台</strong>聚焦待办管理与发信审批，并协同外部 AI 助手实现深度阅读与专业代拟。<strong>已部署 DeepSeek Harness（DSH）的终端</strong>，更可通过输入框工具栏常驻的「邮件」胶囊插件随时呼出交互。
+      </p>
+
+      <div class="pipeline-diagram">
+        <div class="diagram-step"><strong>1 · 本地静默同步</strong><br><span style="font-size: 7.5pt; color: var(--gray);">增量同步邮件、附件与通讯录，不改变远端服务器已读状态</span></div>
+        <div class="diagram-line">→</div>
+        <div class="diagram-step"><strong>2 · AI 协同研判与拟稿</strong><br><span style="font-size: 7.5pt; color: var(--gray);">在工作台、终端或 DSH 对话中深度解析长线程、提炼待办并起草邮件</span></div>
+        <div class="diagram-line">→</div>
+        <div class="diagram-step"><strong>3 · 人工审批受控投递</strong><br><span style="font-size: 7.5pt; color: var(--gray);">于工作台草稿箱审校全文与附件后显式批准，投递并执行回读核验</span></div>
+      </div>
+
+      <div class="three-col-grid" style="margin-top: 1.8mm;">
+        <div class="panel-card" style="padding: 2.2mm 2.8mm;">
+          <div class="panel-card-title" style="font-size: 8.4pt; color: var(--primary);">零云端数据中转</div>
+          <div class="panel-card-desc" style="font-size: 7.6pt;">邮件正文、附件摘要与通讯录全程留存本地数据库，离线环境亦可毫秒级检索。</div>
+        </div>
+        <div class="panel-card" style="padding: 2.2mm 2.8mm;">
+          <div class="panel-card-title" style="font-size: 8.4pt; color: var(--secondary);">零后台无感耗额</div>
+          <div class="panel-card-desc" style="font-size: 7.6pt;">常驻服务仅负责会话保活与增量同步，仅在主动交互或定时任务触发时调用模型。</div>
+        </div>
+        <div class="panel-card" style="padding: 2.2mm 2.8mm;">
+          <div class="panel-card-title" style="font-size: 8.4pt; color: var(--success);">人工审批安全底线</div>
+          <div class="panel-card-desc" style="font-size: 7.6pt;">AI 仅负责草稿生成，所有外发操作均须由用户在本地网页工作台完成显式批准。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="2">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 3: PAIN POINTS & PRIORITY ================= -->
+  <div class="page" id="section-1">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第一章 · 核心价值</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">一、 核心价值与智能分级：专注高价值邮件决策</h1>
+      <p style="margin-bottom: 2.4mm;">日常办公中，大量抄送与群发通知极易掩盖关键工作指令。ZyMail 通过自动化分级、行动项提取与线程聚合，将碎片化的邮件阅读转化为结构化的高效决策：</p>
+
+      <div class="two-col-grid">
+        <div class="value-box">
+          <div class="value-icon" style="background: var(--danger-light); color: var(--danger);">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+          </div>
+          <div>
+            <div class="value-title">精准识别主送要务</div>
+            <div class="value-desc">自动区分「主送本人」的核心邮件与一般抄送通知，关键事项优先置顶、低优信息折叠归档。</div>
+          </div>
+        </div>
+        <div class="value-box">
+          <div class="value-icon" style="background: var(--warning-light); color: var(--warning);">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div>
+            <div class="value-title">截止日提前 3 天临期预警</div>
+            <div class="value-desc">AI 自动从正文与附件中提取「周五前提交」「待确认」等交付节点，提前三天汇入「今日」面板预警。</div>
+          </div>
+        </div>
+        <div class="value-box">
+          <div class="value-icon" style="background: var(--primary-light); color: var(--primary);">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </div>
+          <div>
+            <div class="value-title">长会话线程全景聚合</div>
+            <div class="value-desc">多轮往来邮件自动聚合为完整时间轴，由 AI 提炼当前共识、争议焦点与待决事项。</div>
+          </div>
+        </div>
+        <div class="value-box">
+          <div class="value-icon" style="background: var(--secondary-light); color: var(--secondary);">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          </div>
+          <div>
+            <div class="value-title">自然语言授意成文</div>
+            <div class="value-desc">只需通过自然语言描述回复要点，AI 即自动套用标准商务版式生成草稿，经人工审阅确认后受控投递。</div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        零配置智能分级：开箱即用的优先级判定体系
+      </h2>
+      <table class="data-table">
+        <thead>
+          <tr><th style="width: 15%;">优先级</th><th style="width: 39%;">判定基准</th><th>系统处理策略</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="badge badge-p0">P0 重点</span></td><td><strong>本人在主送（To）名单中</strong><br>普通直发默认 P0，符合条件的固定规则优先。</td><td>提取待办事项，在工作台查看需要优先处理的来信。</td></tr>
+          <tr><td><span class="badge badge-p1">P1 关注</span></td><td><strong>固定为 P1，或命中关注规则</strong><br>关注将 P2 提升至 P1，重要直发仍为 P0。</td><td>可按发件人或主题、正文中的关键词设置关注。</td></tr>
+          <tr><td><span class="badge badge-p2">P2 归档</span></td><td><strong>固定为 P2 的来信、例行通知和普通抄送</strong></td><td>指定发件人的直发邮件也可固定为 P2，仍可在收件箱和搜索中查看。</td></tr>
+        </tbody>
+      </table>
+
+      <div class="rule-banner green" style="margin-top: 2mm;">
+        <div class="rule-banner-title">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          收件箱子文件夹自动发现与全量同步
+        </div>
+        <div class="rule-banner-body">
+          针对在企业邮箱服务端配置了“自动移入子文件夹”分拣规则的场景，ZyMail 会自动探测收件箱及其下属全部子分组，确保被服务端规则分流至二级目录的邮件同样能够完整同步并准确分级。
+        </div>
+      </div>
+
+      <div class="fact-list" style="margin-top: 2mm;">
+        <div class="fact-title">灵活人工改判与规则沉淀</div>
+        <div class="fact-desc">可在邮件详情中手动调整单封邮件的级别，历史重算会保留该决定。多封同一发件人的来信被手动改为 P1 时，工作台可建议关注该发件人，采纳后用于后续来信。</div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="3">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 4: DSH-MAIL PART 1 ================= -->
+  <div class="page" id="section-dsh-1">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第二章 · DSH 邮件插件</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">二、 DeepSeek Harness 深度协同（dsh-mail）</h1>
+      <p style="margin-bottom: 1.6mm;"><strong>适用于已部署 DeepSeek Harness（DSH）的终端</strong>：安装 <code>dsh-coremail</code> 插件后（标准安装器亦会自动识别并挂载），DSH 输入框底部工具栏将常驻分体式<strong>「邮件」胶囊</strong>，点击即可呼出轻量级邮件协同面板。</p>
+
+      <div class="dsh-mock-shell">
+        <div class="dsh-mock-bar">
+          <span style="font-size: 7.4pt; color: var(--color-slate-500); font-weight: 600;">输入框底部工具栏：</span>
+          <span class="dsh-capsule-pill">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 5.8L20.5 7"/></svg>
+            <span>邮件</span>
+            <span class="dsh-pill-fire">高优 2</span>
+            <span class="dsh-pill-draft">待审 1</span>
+            <span class="dsh-dot green"></span>
+            <span style="color: var(--color-slate-600); padding-left: 3px; border-left: 1px solid var(--color-blue-200);">↗</span>
+          </span>
+          <span style="font-size: 7.2pt; color: var(--color-slate-500);">左半区展开面板 · 右侧 <strong>↗</strong>（或 <code>⌘+点击</code>）直达网页工作台</span>
+        </div>
+
+        <!-- Popover Mockup -->
+        <div class="dsh-popover-mock">
+          <div class="dsh-pop-head">
+            <span><strong style="color: var(--color-slate-900);">邮件工作台</strong> <span style="color: var(--color-slate-600);">· 今日概览</span></span>
+            <span style="color: var(--color-slate-500);">范围：近 3 天 · P0+P1高优</span>
+          </div>
+          <div class="dsh-pop-chips">
+            <span class="dsh-pop-chip on">今日</span>
+            <span class="dsh-pop-chip">近 3 天</span>
+            <span class="dsh-pop-chip">本周</span>
+            <span class="dsh-pop-chip">全部未读</span>
+            <span class="dsh-pop-chip on" style="margin-left: 4px;">P0+P1 高优</span>
+            <span class="dsh-pop-chip">P0 主送</span>
+            <span class="dsh-pop-chip">含附件邮件</span>
+          </div>
+          <div class="dsh-focus-row">
+            <span><span class="badge badge-p0" style="font-size: 6.5pt; padding: 0.2mm 1.3mm;">P0</span> <strong>Q4 设备采购预算终审意见确认</strong> <span style="color: var(--color-slate-600);">· 张总监</span></span>
+            <span><span class="dsh-btn-mini">研判</span><span class="dsh-btn-mini">拟稿</span><span class="dsh-btn-mini">↗</span></span>
+          </div>
+        </div>
+
+        <div class="three-col-grid" style="margin: 0;">
+          <div class="panel-card" style="padding: 2mm 2.4mm;">
+            <div class="panel-card-title" style="font-size: 8pt;"><span class="dsh-dot green"></span> 绿灯 · 运行就绪</div>
+            <div class="panel-card-desc" style="font-size: 7.2pt;">服务连接与工作台状态正常。点击 <code>↗</code> 直达网页端（存在待审草稿时自动定位至草稿箱）。</div>
+          </div>
+          <div class="panel-card" style="padding: 2mm 2.4mm;">
+            <div class="panel-card-title" style="font-size: 8pt;"><span class="dsh-dot amber"></span> 黄灯 · 待认证或首配</div>
+            <div class="panel-card-desc" style="font-size: 7.2pt;">首次使用按引导配置姓名与邮箱并完成登录；会话过期时点击「在浏览器中登录」刷新凭证。</div>
+          </div>
+          <div class="panel-card" style="padding: 2mm 2.4mm;">
+            <div class="panel-card-title" style="font-size: 8pt;"><span class="dsh-dot rose"></span> 红灯 · 待诊断恢复</div>
+            <div class="panel-card-desc" style="font-size: 7.2pt;">点击「重新检查」探测环境状态；首次安装未启动服务时点击「准备并启动」完成初始化。</div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2.2mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+        胶囊面板核心交互能力
+      </h2>
+      <div class="two-col-grid" style="margin-top: 1.4mm;">
+        <div class="panel-card accent-top-blue" style="padding: 2.4mm 3mm;">
+          <div class="panel-card-title" style="font-size: 8.8pt;">1. 焦点邮件行内快捷操作</div>
+          <div class="panel-card-desc" style="font-size: 8pt;">
+            高优先级来信自动置顶呈现，每行配备<strong>「研判」「拟稿」「↗」</strong>快捷入口，一键触发 AI 深度解析整条线程与附件，或直接跳转网页工作台查阅原文。
+          </div>
+        </div>
+        <div class="panel-card accent-top-indigo" style="padding: 2.4mm 3mm;">
+          <div class="panel-card-title" style="font-size: 8.8pt;">2. 就地检索与关键词直发</div>
+          <div class="panel-card-desc" style="font-size: 8pt;">
+            面板内置检索框支持按发件人或主题实时过滤；输入任意业务关键词并按 <kbd>Enter</kbd>，即可自动构造结构化分析指令并填入对话框，免去手动编写提示词。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="4">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 5: DSH-MAIL PART 2 ================= -->
+  <div class="page" id="section-dsh-2">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第二章 · DSH 快捷交互</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">DSH 快捷指令、三种拟稿模式与审批接力</h1>
+
+      <h2 class="subsection-title" style="margin-top: 1mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        五大 Agent 快捷指令卡（点击自动填入对话框）
+      </h2>
+      <table class="data-table">
+        <thead><tr><th style="width: 12%;">快捷键</th><th style="width: 26%;">指令卡片</th><th>核心功能说明</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>1</kbd></td><td><strong>今日聚焦简报</strong></td><td>按选定的时间窗口与优先级范围，提炼当日核心议题与高优待办事项</td></tr>
+          <tr><td><kbd>2</kbd></td><td><strong>深度研判邮件</strong></td><td>选定目标邮件或输入关键词，由 AI 结合完整往来线程与附件内容提供决策建议</td></tr>
+          <tr><td><kbd>3</kbd></td><td><strong>逾期与待办审计</strong></td><td>按截止日期顺序盘点所有未结事项，高亮标识临期预警与已逾期任务</td></tr>
+          <tr><td><kbd>4</kbd></td><td><strong>检索邮件知识库</strong></td><td>按项目名称或联系人检索已沉淀的业务结论、审批口径与历史决策背景</td></tr>
+          <tr><td><kbd>5</kbd></td><td><strong>起草回复 / 写新草稿</strong></td><td>选定待回复邮件或输入新主题，由 AI 辅助拟稿并支持选择以下三种交付模式</td></tr>
+        </tbody>
+      </table>
+
+      <div class="three-col-grid" style="margin-top: 2mm;">
+        <div class="panel-card">
+          <div class="panel-card-title" style="font-size: 8.6pt;">拟稿方式 A：默认（推荐）</div>
+          <div class="panel-card-desc" style="font-size: 7.8pt;">AI 完成起草后直接创建审批预览，并提供「前往草稿箱审批」入口，审校无误后放行。</div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title" style="font-size: 8.6pt;">拟稿方式 B：仅拟稿</div>
+          <div class="panel-card-desc" style="font-size: 7.8pt;">仅保存至本地草稿箱而不发起审批请求，适用于先行储备初稿、后续再补充修订的场景。</div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title" style="font-size: 8.6pt;">拟稿方式 C：对话内</div>
+          <div class="panel-card-desc" style="font-size: 7.8pt;">不创建工作台草稿，由 AI 直接在当前对话窗口输出建议正文，便于快速审阅与复制引用。</div>
+        </div>
+      </div>
+
+      <div class="fact-list accent-green" style="margin-top: 2.2mm;">
+        <div class="fact-title">草稿审批无缝接力：AI 起草 → 网页端审校批准 → 对话端一键投递</div>
+        <div class="fact-desc">
+          当存在待审校草稿时，DSH 面板将展示黄色状态提示条：点击<strong>「前往草稿箱审批」</strong>可直达网页工作台核对全文；若草稿历经多次修改，可点击<strong>「让 Agent 解读改动」</strong>对比修订差异。在网页工作台点击批准后，DSH 面板将自动切换为绿色「已批准，等待投递」状态卡，点击<strong>「让 Agent 立即发送」</strong>即可完成最终受控投递。
+        </div>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2.4mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+        DSH 邮件面板单键快捷键（面板打开或悬停时可用）
+      </h2>
+      <div class="hotkeys-grid">
+        <div class="hotkey-chip"><kbd>1</kbd>–<kbd>5</kbd><span>触发指令（列表内 <kbd>1</kbd>–<kbd>6</kbd> 选信）</span></div>
+        <div class="hotkey-chip"><kbd>O</kbd><span>打开网页端「今日」简报</span></div>
+        <div class="hotkey-chip"><kbd>C</kbd><span>直接打开网页端「写邮件」</span></div>
+        <div class="hotkey-chip"><kbd>D</kbd><span>直接打开网页端「草稿箱」</span></div>
+        <div class="hotkey-chip"><kbd>A</kbd><span>「行动项」 · <kbd>K</kbd> 「知识」</span></div>
+        <div class="hotkey-chip"><kbd>P</kbd><span>固定 · <kbd>R</kbd> 刷新 · <kbd>Esc</kbd> 关闭</span></div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="5">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 6: WEBUI PART 1 (TODAY & REALTIME) ================= -->
+  <div class="page" id="section-webui-1">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第三章 · 本地邮件工作台</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">三、 本地邮件工作台：今日聚焦、临期预警与实时同步</h1>
+      <p style="margin-bottom: 1.6mm;">在浏览器访问 <code>http://127.0.0.1:12345</code>（或点击 DSH 胶囊右侧 <code>↗</code>），即可进入本地邮件工作台。服务严格绑定本机回环地址，无需重复输入密码登录，亦不会向局域网暴露端口。</p>
+
+      <!-- WebUI Wireframe Preview -->
+      <div class="webui-frame">
+        <div class="webui-topbar">
+          <span><strong style="color: var(--color-slate-900);">ZyMail 本地邮件中心</strong> <span style="color: var(--color-blue-700); font-weight: 700; margin-left: 6px;">v1.20.4</span></span>
+          <span style="color: var(--color-slate-500);">全局搜索 (⌘K) &nbsp;|&nbsp; 收发同步胶囊 &nbsp;|&nbsp; 指南</span>
+        </div>
+        <div class="webui-body">
+          <div class="webui-side">
+            <div class="webui-side-btn cta">写邮件</div>
+            <div class="webui-side-btn active"><span>今日</span><span>3</span></div>
+            <div class="webui-side-btn"><span>收件箱</span><span style="color: var(--color-blue-600);">12</span></div>
+            <div class="webui-side-btn"><span>发件箱</span></div>
+            <div class="webui-side-btn"><span>草稿箱</span><span style="color: var(--color-amber-700);">1 待确认</span></div>
+            <div class="webui-side-btn"><span>行动项</span></div>
+            <div class="webui-side-btn"><span>知识</span></div>
+            <div style="border-top: 1px dashed var(--color-slate-200); margin: 0.8mm 0; padding-top: 0.8mm; font-size: 6.6pt; color: var(--color-slate-600);">管理与支持 ▾ 垃圾邮件 · 优先级规则 · 收件人保护 · 同步记录</div>
+          </div>
+          <div class="webui-main">
+            <div class="three-col-grid" style="margin: 0;">
+              <div class="panel-card accent-top-amber" style="padding: 2mm 2.2mm;">
+                <div class="panel-card-title" style="font-size: 8pt; margin-bottom: 0.6mm;">今日聚焦（核心必办）</div>
+                <div class="panel-card-desc" style="font-size: 7.2pt;">严格准入当日须推进事项：<strong>已逾期、今日截止、今日跟进、到期提醒</strong>，以及<strong>未来 3 天临期预警</strong>，预留充足处理缓冲。</div>
+              </div>
+              <div class="panel-card accent-top-blue" style="padding: 2mm 2.2mm;">
+                <div class="panel-card-title" style="font-size: 8pt; margin-bottom: 0.6mm;">需要看一眼（最新动态）</div>
+                <div class="panel-card-desc" style="font-size: 7.2pt;">汇集跟踪线程的<strong>最新回信进展</strong>及<strong>主送本人的未处理 P0 邮件</strong>；审阅后点击「我已了解」即可更新水位并归档。</div>
+              </div>
+              <div class="panel-card accent-top-green" style="padding: 2mm 2.2mm;">
+                <div class="panel-card-title" style="font-size: 8pt; margin-bottom: 0.6mm;">持续跟踪（长线跟进）</div>
+                <div class="panel-card-desc" style="font-size: 7.2pt;">承载无固定截止日事项、延期提醒与远期任务。同一事项下的多项具体行动项支持展开逐一勾选闭环，防止整卡误触。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="fact-list accent-green" style="margin-top: 2.2mm;">
+        <div class="fact-title">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.4"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          秒级实时状态同步与通透阅读体验
+        </div>
+        <div class="fact-desc">
+          无论是后台增量同步新邮件，还是在 DSH 对话中由 AI 创建新草稿，网页工作台均可在<strong>一秒内自动感知并刷新视图</strong>，无需手动重载页面。查阅邮件或会话详情时，系统自动按时间轴聚合收发上下文，去除冗余嵌套边框，并将「回复」凸显为唯一主操作按钮。
+        </div>
+      </div>
+
+      <div class="fact-list" style="margin-top: 2mm;">
+        <div class="fact-title">严格的本地状态边界，绝不产生外部逆向打扰</div>
+        <div class="fact-desc">
+          在「今日」面板中执行「安排今天」「稍后提醒」或勾选完成部分待办动作，均仅更新本地工作台排期与状态——绝不会向发件人自动发送回执，亦不会篡改原始邮件中约定的真实截止日期。
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="6">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 7: WEBUI PART 2 (SEARCH, BATCH, HOTKEYS) ================= -->
+  <div class="page" id="section-webui-2">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第三章 · 搜索与效率操作</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">高效检索与交互：全局搜索、批量处理与键盘快捷键</h1>
+
+      <h2 class="subsection-title" style="margin-top: 1mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        三合一全局搜索：中文短词精准加权，长周期历史邮件高效召回
+      </h2>
+      <div class="two-col-grid">
+        <div class="panel-card">
+          <div class="panel-card-title">全域检索，覆盖收发信箱与附件内容</div>
+          <div class="panel-card-desc">
+            按 <kbd>/</kbd> 或 <kbd>⌘K</kbd>（Windows 按 <kbd>Ctrl+K</kbd>）即可呼出全局搜索，同步检索<strong>发件人、主题、正文、附件文件名及附件解析摘要</strong>。针对“合同”“评审”“方案”等高频中文双字短词进行多字段相关性加权，并结合时间衰减下限保底机制，确保半年乃至一年前的关键历史邮件依然能够准确召回。
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title">详情返回状态保持与弹层自动收起</div>
+          <div class="panel-card-desc">
+            在收件箱、发件箱或搜索结果列表点击进入邮件详情并执行返回后，原有的<strong>筛选条件、分页页码及列表滚动位置均完整保留</strong>，无需重新检索。所有下拉菜单与筛选浮层均支持点击外部区域或按 <kbd>Esc</kbd> 键自动收起。
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        多选悬浮批处理：快速归档大批量通知邮件
+      </h2>
+      <div class="fact-list accent-green">
+        <div class="fact-title">单项勾选 + Shift 连续多选 + 底部悬浮批处理栏</div>
+        <div class="fact-desc">
+          在收件箱、发件箱或搜索结果中，点击邮件左侧复选框（或按快捷键 <kbd>x</kbd>、配合 <kbd>Shift</kbd> 连续多选、点击「全选本页」），页面底部将唤出批处理工具栏，支持一键批量<strong>标为已读 / 标为未读 / 标为已处理 / 移入或移出垃圾邮件</strong>。切换页码、信箱或变更检索词时将自动重置勾选状态，防止跨页误操作。
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+        网页工作台单键快捷键（输入框聚焦时自动避让，防止误触）
+      </h2>
+      <div class="hotkeys-grid">
+        <div class="hotkey-chip"><kbd>j</kbd><kbd>k</kbd><span>向下 / 向上移动聚焦邮件</span></div>
+        <div class="hotkey-chip"><kbd>x</kbd><span>勾选 / 取消勾选当前邮件</span></div>
+        <div class="hotkey-chip"><kbd>u</kbd><span>切换已读 / 未读状态</span></div>
+        <div class="hotkey-chip"><kbd>e</kbd><span>切换已处理 / 未处理状态</span></div>
+        <div class="hotkey-chip"><kbd>r</kbd><span>快速回复原发件人</span></div>
+        <div class="hotkey-chip"><kbd>a</kbd><span>回复全部收件人</span></div>
+        <div class="hotkey-chip"><kbd>f</kbd><span>转发当前邮件</span></div>
+        <div class="hotkey-chip"><kbd>/</kbd><kbd>⌘K</kbd><span>光标聚焦至全局搜索框</span></div>
+        <div class="hotkey-chip"><kbd>?</kbd><span>唤出快捷键速查面板</span></div>
+      </div>
+
+      <p style="margin-top: 1.6mm;">
+        <strong>操作提示</strong>：顶栏将收件与发件同步整合为分段胶囊控制器，点击即可触发增量同步；右上角提供「上手指南」快速查阅核心功能，点击左上角版本号即可检查并执行软件在线升级。
+      </p>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="7">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 8: COMPOSE & TEMPLATES ================= -->
+  <div class="page" id="section-compose">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第四章 · 正式撰写与模板</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">四、 专业邮件撰写：内置办公模板、快捷指令与智能选人</h1>
+      <p style="margin-bottom: 1.6mm;">点击工作台左侧主按钮「写邮件」，或在任意邮件视图按 <kbd>r</kbd>/<kbd>a</kbd>/<kbd>f</kbd>（回复/回复全部/转发），即可进入专为人工直写打造的沉浸式撰写工作台。</p>
+
+      <h2 class="subsection-title" style="margin-top: 1mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/></svg>
+        四套内置专业办公模板（所见即所得实时预览 + Markdown 一键套版）
+      </h2>
+      <div class="four-col-grid">
+        <div class="swatch-card">
+          <div class="swatch-top" style="background: #003584;"></div>
+          <div class="swatch-body">
+            <div class="swatch-name">日常办公</div>
+            <div class="swatch-desc">留白得体、表格边框清晰，适用于日常工作汇报、跨部门协同与进度同步。</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-top" style="background: #195E99;"></div>
+          <div class="swatch-body">
+            <div class="swatch-name">正式通知</div>
+            <div class="swatch-desc">蓝底横幅分段强调，突出重点事项与时间节点，适用于制度宣导与正式通告。</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-top" style="background: #0f172a;"></div>
+          <div class="swatch-body">
+            <div class="swatch-name">会议纪要</div>
+            <div class="swatch-desc">结构化分割线与议题决议版式，参会人员、核心结论与责任待办层次分明。</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-top" style="background: #1d4ed8;"></div>
+          <div class="swatch-body">
+            <div class="swatch-name">商务正装</div>
+            <div class="swatch-desc">沉稳雅致的商务蓝调设计，适用于对外客户沟通、商务洽谈与正式函件往来。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col-grid" style="margin-top: 1.8mm;">
+        <div class="panel-card" style="padding: 2.6mm 3mm;">
+          <div class="panel-card-title" style="font-size: 8.8pt;">导入 Markdown / 文本一键排版</div>
+          <div class="panel-card-desc" style="font-size: 8pt;">在撰写页展开「模板」抽屉，可直接导入本地 Markdown、纯文本或 HTML 文件并实时渲染预览，自动优化中文标点加粗与数据表格样式。</div>
+        </div>
+        <div class="panel-card" style="padding: 2.6mm 3mm;">
+          <div class="panel-card-title" style="font-size: 8.8pt;">个人共享签名与样式定制</div>
+          <div class="panel-card-desc" style="font-size: 8pt;">配置安装目录下的个人共享签名后，人工撰写与 AI 代拟草稿均会自动附加统一落款（未配置时默认留白）；亦支持在本地覆盖自定义模板样式。</div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2.2mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        智能选人推荐、斜杠快捷输入与防丢稿机制
+      </h2>
+      <div class="fact-list" style="margin: 1.6mm 0;">
+        <div class="fact-title">同名联系人精准辨识：完整部门路径展示 + 协同关系智能排序</div>
+        <div class="fact-desc">
+          收件人输入框实时展示联系人完整组织架构路径，解决同名混淆问题；系统结合近期高频联系记录与已选收件人的协同频次智能排序，并自动去重。「回复」默认仅带出原发件人，「转发」默认留空收件人，从源头规避群发误投。
+        </div>
+      </div>
+      <div class="fact-list accent-green" style="margin: 1.6mm 0;">
+        <div class="fact-title"><code>/</code> 斜杠快捷短语插入 · 防抖自动保存与并发保护</div>
+        <div class="fact-desc">
+          在正文编辑器输入 <code>/</code> 即可唤出快捷指令菜单，快速插入标准确认语、附件审阅提示、规范落款或当前日期；编辑过程支持防抖自动保存与离页提醒，即便投递受阻亦能完整保留正文与附件快照。
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="8">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 9: HITL & DRAFTS ================= -->
+  <div class="page" id="section-hitl">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第五章 · 人机协同发信</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">五、 人机协同发信：AI 辅助起草与人工审批放行</h1>
+      <p style="margin-bottom: 2mm;">在企业办公场景中，用户最核心的安全关切在于：“AI 是否会在未经授权的情况下擅自向主管或客户发送邮件？”在 ZyMail 中，<strong>系统从底层架构上确立了严格的人机协同（Human-in-the-Loop）安全边界，彻底阻断任何未经人工界面批准的自动投递</strong>。</p>
+
+      <div class="hitl-flow">
+        <div class="hitl-step"><div class="hitl-step-num">1</div><div class="hitl-step-title">自然语言授意</div><div class="hitl-step-desc">在 DSH 或终端向 AI<br>说明回复要点与语调</div></div>
+        <div class="hitl-arrow">→</div>
+        <div class="hitl-step"><div class="hitl-step-num">2</div><div class="hitl-step-title">AI 查证与拟稿</div><div class="hitl-step-desc">读取原线程、核验同名联系人<br>套用标准模板生成草稿</div></div>
+        <div class="hitl-arrow">→</div>
+        <div class="hitl-step" style="border-color: var(--warning); background: var(--warning-light);"><div class="hitl-step-num" style="background: var(--warning);">!</div><div class="hitl-step-title">人工审校批准</div><div class="hitl-step-desc">在网页「草稿箱」审阅全文<br>由本人显式点击批准放行</div></div>
+        <div class="hitl-arrow">→</div>
+        <div class="hitl-step" style="border-color: var(--success); background: var(--success-light);"><div class="hitl-step-num" style="background: var(--success);">4</div><div class="hitl-step-title">受控投递与核验</div><div class="hitl-step-desc">AI 消费批准执行投递并回读<br>核验正文、引用与附件落库</div></div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        「草稿箱」五维分类视图：AI 提案与个人草稿清晰隔离
+      </h2>
+      <table class="data-table">
+        <thead><tr><th style="width: 22%;">顶部分类视图</th><th>视图承载内容与可执行操作</th></tr></thead>
+        <tbody>
+          <tr><td><strong>我的撰写</strong></td><td>用户在「写邮件」页面亲自起草的未发草稿，支持随时恢复编辑或一键清理</td></tr>
+          <tr><td><strong>待确认</strong></td><td>AI 已完成起草、等待点击「批准由 Agent 发送」的提案；支持预览正文、二次编辑、查阅修订历史或退回</td></tr>
+          <tr><td><strong>待完善</strong></td><td>处于编辑打磨阶段或此前投递受阻的提案，可在补充附件或调整措辞后重新提交审批</td></tr>
+          <tr><td><strong>投递记录</strong></td><td>已获批并执行投递的历史记录；当出现「结果待确认」状态时，在此提供只读「重新核验」入口</td></tr>
+          <tr><td><strong>全部提案</strong></td><td>汇总所有历史与当前提案；支持对无需保留的草稿执行批量软清理（完整保留审计轨迹以防误删）</td></tr>
+        </tbody>
+      </table>
+
+      <div class="two-col-grid" style="margin-top: 2mm;">
+        <div class="panel-card">
+          <div class="panel-card-title">内容修订即刻触发原批准失效</div>
+          <div class="panel-card-desc">
+            批准状态严格绑定至草稿的不可变内容哈希。即便此前已点击批准，只要在投递前对收件人、主题、正文或附件进行了任何微调，原批准将立即自动失效，必须重新预览并确认——从机制上杜绝“审校 A 版本、实际投递 B 版本”的风险。
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title">规范继承原会话线程与自动收尾</div>
+          <div class="panel-card-desc">
+            回复与线程式转发沿用原邮件主题并保留原文引用。邮件签名优先使用安装目录的 <code>templates/email/signature.html</code>。投递经服务端接受后，系统按原邮件 ID 标记为已读及已处理。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="9">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 10: DELIVERY HONESTY & PROTECTION ================= -->
+  <div class="page" id="section-safety-send">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第六章 · 投递保障与安全边界</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">六、 投递核验与安全边界：四阶段回读与受保护收件人</h1>
+      <p style="margin-bottom: 1.8mm;">传统客户端通常仅凭服务端接口返回成功状态即提示“发送成功”。ZyMail 遵循<strong>“基于回读证据判定投递结果”</strong>的严谨准则，如实呈现投递阶段，遇到网络不确定性时严禁盲目自动重发。</p>
+
+      <div class="stage-strip">
+        <div class="stage-step">
+          <div class="stage-idx">阶段 01</div>
+          <div class="stage-name">已请求批准</div>
+          <div class="stage-desc">锁定当前草稿修订版本，等待用户在草稿箱审校（<strong>此时未发生投递</strong>）</div>
+        </div>
+        <div class="stage-arrow">→</div>
+        <div class="stage-step is-wait">
+          <div class="stage-idx">阶段 02</div>
+          <div class="stage-name">已被人工批准</div>
+          <div class="stage-desc">用户在工作台显式点击「批准」（<strong>授权生效，等待投递调用</strong>）</div>
+        </div>
+        <div class="stage-arrow">→</div>
+        <div class="stage-step is-done">
+          <div class="stage-idx">阶段 03</div>
+          <div class="stage-name">投递已核验</div>
+          <div class="stage-desc">服务端已接收，且系统已完成<strong>正文、引用、RFC 头、附件与本地落库</strong>回读核验</div>
+        </div>
+        <div class="stage-arrow">↘</div>
+        <div class="stage-step is-unknown">
+          <div class="stage-idx">异常分支</div>
+          <div class="stage-name">可能已发送</div>
+          <div class="stage-desc">投递后遇网络抖动暂未完成回读确认。<strong>仅提供只读重新核验，严禁重发</strong></div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        受保护收件人防误发策略与附件安全隔离边界
+      </h2>
+      <div class="fact-list accent-rose">
+        <div class="fact-title">受保护收件人机制：关键收件人二次确认与失败关闭（Fail-Closed）</div>
+        <div class="fact-desc">
+          针对组织策略预置或用户在「管理与支持 → 收件人保护」中维护的重要联系人，无论是工作台人工直写还是 AI 草稿审批，系统均会触发<strong>显式二次确认拦截</strong>，防范误选或群发波及。当策略文件缺失、过期或校验异常时，投递链路严格执行“失败关闭”并阻断发送；软件版本升级时，本机已配置的非空保护名单将完整保留。
+        </div>
+      </div>
+
+      <div class="two-col-grid" style="margin-top: 1.8mm;">
+        <div class="panel-card">
+          <div class="panel-card-title">文档附件本地解析预览，高风险文件严格隔离</div>
+          <div class="panel-card-desc">
+            <strong>安全就地预览</strong>：支持图片（沉浸式缩放）、Word、Excel、PPT、PDF、纯文本与 Markdown 的本地文本提取预览，便于快速审阅核心内容。<br>
+            <strong>执行隔离与保真投递</strong>：ZIP、HTML、SVG 等潜在可执行风险文件仅允许下载，不在页面内渲染执行；外发附件严格保留原始文件名与真实 MIME 类型，杜绝扩展名丢失或类型失真。
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title">详情页「交给 Agent」</div>
+          <div class="panel-card-desc">
+            点击邮件、会话或附件旁的<strong>「交给 Agent」</strong>，即可复制目标定位和分析任务。本机 Agent 按 Zy-Mail Skill 的查询流程读取本地缓存。
+          </div>
+        </div>
+      </div>
+
+      <div class="rule-banner blue" style="margin-top: 2mm;">
+        <div class="rule-banner-title">为何坚持多重回读核验机制？</div>
+        <div class="rule-banner-body">
+          在复杂网络环境或服务端索引延迟下，“HTTP 接口未报错”并不等同于邮件及附件已完整落盘。系统在投递后自动执行只读回查核对，如实反馈核验结论——既不将未确认状态粉饰为“发送成功”，亦不盲目自动重发，从而彻底杜绝向重要收件人重复投递的事故。
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="10">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 11: PATROL, DAILY & OPTIONAL CHANNELS ================= -->
+  <div class="page" id="section-tempo">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第七章 · 双节奏读信</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">七、 双节奏邮件处理：晨间智能简报与按需增量检索</h1>
+      <p style="margin-bottom: 2.2mm;">为避免全天候的邮件通知打断深度工作，ZyMail 构建了“晨间全景简报 + 日间按需巡检”的双节奏处理模式，在确保重要指令零遗漏的同时保护工作专注度。</p>
+
+      <div class="two-col-grid">
+        <div class="panel-card accent-top-indigo">
+          <div class="panel-card-title">晨间「日报」· 全景梳理当日业务重心</div>
+          <div class="panel-card-desc">
+            <p style="margin-bottom: 1.4mm;"><strong>• 四档深度自适应</strong>：当入站邮件仅为 1–3 封时，AI 深度剖析背景脉络与潜在风险；当邮件量达数十封时，自动切换为高阶管理仪表盘模式，有效规避信息过载。</p>
+            <p style="margin-bottom: 1.4mm;"><strong>• 行动项自动闭环</strong>：简报中提取的截止日期与具体交付物，自动同步至网页工作台的「今日」与「行动项」视图。</p>
+            <p style="margin-bottom: 0;"><strong>• 时间冲突智能预警</strong>：若邮件标题、正文与附件中出现不一致的截止时间，AI 将并列标注并建议按最早节点推进。</p>
+          </div>
+        </div>
+        <div class="panel-card accent-top-blue">
+          <div class="panel-card-title">日间按需检索 · 保持远端未读状态不变</div>
+          <div class="panel-card-desc">
+            <p style="margin-bottom: 1.4mm;"><strong>• 随问随查</strong>：工作间隙可随时呼出 DSH「邮件」胶囊或通过自然语言询问最新重点来信，系统即时聚焦主送要务并折叠常规通知。</p>
+            <p style="margin-bottom: 1.4mm;"><strong>• 零侵入式读取</strong>：无论是生成晨间简报还是执行按需查询，均仅读取本地同步缓存，绝不改变手机端或原网页邮箱中的「未读」状态。</p>
+            <p style="margin-bottom: 0;"><strong>• 灵活定时巡检</strong>：如需在工作时段保持固定周期的增量摘要关注，可在外部 Agent 宿主中按需配置定时巡检任务。</p>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        关于模型额度消耗与外部下游集成的架构说明
+      </h2>
+      <div class="fact-list">
+        <div class="fact-title">常驻服务零自主模型调用，杜绝后台无感消耗 Token 额度</div>
+        <div class="fact-desc">
+          ZyMail 在本地后台运行的常驻服务仅承担两项确定性基础工作：维持邮箱会话保活心跳、以及执行新邮件增量同步。<strong>所有涉及大模型的认知分析（如简报生成、深度研判或草稿代拟）均仅在用户主动发起对话或显式配置的外部定时任务触发时执行</strong>，系统后台绝不自主调用大模型消耗额度。
+        </div>
+      </div>
+
+      <div class="fact-list accent-green">
+        <div class="fact-title">开箱即用，飞书推送与 Obsidian 归档均为可选下游投影</div>
+        <div class="fact-desc">
+          所有简报分析、行动项跟踪、全文检索与知识条目均完整承载于本地网页工作台及 AI 对话终端中，<strong>无需配置飞书或 Obsidian 即可使用全部核心功能</strong>。对于习惯使用 Obsidian 管理知识库或通过飞书接收卡片通知的用户，可在配置文件中按需启用对应的下游投影通道（默认关闭，防止向本地笔记库自动写入非预期文件）。
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="11">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 12: KNOWLEDGE & SCENARIOS ================= -->
+  <div class="page" id="section-knowledge">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第八章 · 知识沉淀与日常场景</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">八、 知识资产沉淀、行动项闭环与典型业务场景</h1>
+
+      <div class="three-col-grid" style="margin-top: 1mm;">
+        <div class="panel-card">
+          <div class="panel-card-title">「知识」工作台：严谨溯源</div>
+          <div class="panel-card-desc">
+            在日常 AI 协同中提炼的项目决议、审批口径与业务规范，经用户确认后可沉淀至「知识」视图。每条知识均绑定原始支撑邮件链接，支持一键回溯核对原文，并提供人工编辑纠错与完整修订记录。
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title">「行动项」总表：闭环管理</div>
+          <div class="panel-card-desc">
+            从各封邮件中提取的结构化待办统一汇集于「行动项」视图，支持按“待完成 / 已完成”状态及优先级多维筛选，助力清晰盘点阶段性交付物。
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-title">「优先级规则」：动态调优</div>
+          <div class="panel-card-desc">
+            在「优先级规则」设置固定级别或关注。保存后用于新来信。历史邮件可按发件人或全部入站邮件预览，再应用重算，单封手动判级会保留。
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
+        四大典型业务办公场景
+      </h2>
+      <div class="say-grid">
+        <div class="say-card">
+          <div class="say-quote">场景 1 · 晨间 5 分钟快速掌握全天业务重点</div>
+          <div class="say-effect">晨间开启工作台「今日」视图或查阅 AI 简报，主送本人的 P0 关键邮件与未来 3 天临期事项已结构化呈现，免去在海量通知邮件中逐封排查的时间损耗。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">场景 2 · 会议讨论中通过 DSH 胶囊即时调取背景</div>
+          <div class="say-effect">在评审会议中涉及历史项目细节时，无需离开当前工作流，直接点击 DSH 工具栏「邮件」胶囊并输入项目关键词回车，数秒内即可由 AI 汇总往来线程与核心决议。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">场景 3 · 基于标准模板高效起草正式通知与回复</div>
+          <div class="say-effect">在 DSH 面板点击目标邮件的「拟稿」按钮并简述回复意见，AI 即可结合原信与附件内容、套用「正式通知」模板生成规范草稿；点击 <code>↗</code> 跳转网页端审校并批准，两分钟内完成高质量回复。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">场景 4 · 差旅离线环境下毫秒级检索历史往来</div>
+          <div class="say-effect">在航班或高铁等无网络环境中，依托本机完整缓存的邮件数据、附件摘要与企业通讯录，依然能够毫秒级检索历史往来、审阅附件要点并预先起草邮件，恢复网络连接后即刻同步投递。</div>
+        </div>
+      </div>
+
+      <div class="rule-banner blue" style="margin-top: 2mm;">
+        <div class="rule-banner-title">性能基准与轻量化部署架构</div>
+        <div class="rule-banner-body">
+          常规增量同步延迟 <strong>&lt; 3 秒</strong>（基于纯 HTTP API 通信，免除浏览器渲染开销）；本地加权全文检索与万级企业通讯录解析均达<strong>毫秒级响应</strong>；业务数据 <strong>100% 存储于本机 SQLite（WAL 模式）</strong>，零外部数据库运维负担。
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="12">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 13: PRIVACY & SECURITY ================= -->
+  <div class="page" id="section-privacy">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第九章 · 隐私与安全</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">九、 隐私与数据安全架构：全方位本地防线</h1>
+      <p style="margin-bottom: 2mm;">企业邮件承载着商业合同、财务预算与核心技术决议。ZyMail 秉持“本地优先、纵深防御”的安全架构原则，通过四道技术防线保障数据主权与隐私安全：</p>
+
+      <div class="two-col-grid">
+        <div class="panel-card accent-top-blue">
+          <div class="panel-card-title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            1. 数据全量本地存储，零第三方云端中转
+          </div>
+          <div class="panel-card-desc">
+            邮件正文、附件摘要、通讯录及待办事项均持久化于本机用户目录下的 SQLite 数据库中。邮件收发直接与企业 Coremail 服务器建立加密通信，绝不经由任何外部第三方云端服务中转或留存。
+          </div>
+        </div>
+        <div class="panel-card accent-top-amber">
+          <div class="panel-card-title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--warning)" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            2. 系统级密钥环加密托管，杜绝明文落盘
+          </div>
+          <div class="panel-card-desc">
+            邮箱密码与认证凭据严格托管于操作系统原生安全存储（macOS Keychain / Windows Credential Manager / Linux Secret Service）。密码、验证码及会话令牌绝不写入命令行参数、AI 对话上下文、日志文件或前端面板。
+          </div>
+        </div>
+        <div class="panel-card accent-top-green">
+          <div class="panel-card-title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            3. 本机回环隔离与独立认证浏览器环境
+          </div>
+          <div class="panel-card-desc">
+            本地工作台与 HTTP API 严格绑定 <code>127.0.0.1</code> 回环地址，并校验 Host 白名单、同源策略及本地会话，物理阻断局域网探测与跨站请求伪造。登录与 2FA 认证采用独立浏览器 Profile，与日常办公浏览器完全隔离。
+          </div>
+        </div>
+        <div class="panel-card accent-top-indigo">
+          <div class="panel-card-title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--secondary)" stroke-width="2.2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            4. 追踪像素默认拦截与防提示词注入沙箱
+          </div>
+          <div class="panel-card-desc">
+            邮件 HTML 正文在受限沙箱 iframe 中渲染，禁用一切活动脚本并默认拦截外部远程图片与探测像素，防止发件方追踪阅读时间或 IP 地址；所有邮件内容向 AI 输出时均显式标记为“不可信外部数据”，严防恶意提示词注入。
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2.2mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        数据安全边界矩阵：存储位置与访问控制规范
+      </h2>
+      <table class="data-table">
+        <thead><tr><th style="width: 24%;">数据资产类别</th><th style="width: 32%;">存储与托管位置</th><th>访问控制与安全边界</th></tr></thead>
+        <tbody>
+          <tr><td><strong>邮箱密码与会话凭据</strong></td><td>操作系统原生密钥环 / 安全凭据管理器</td><td><strong>严禁外传</strong>，对 AI 上下文、终端参数及运行日志完全不可见</td></tr>
+          <tr><td><strong>邮件正文、附件与通讯录</strong></td><td>本机用户目录受控数据库与附件区</td><td><strong>仅限本地查询</strong>，仅在同步或获批投递时直连企业 Coremail 服务</td></tr>
+          <tr><td><strong>外发批准记录与审计轨迹</strong></td><td>本地持久化审批状态机与审计表</td><td><strong>仅限本机工作台 UI 授权</strong>，对话指令与外部主机均无法代批</td></tr>
+        </tbody>
+      </table>
+
+      <div class="rule-banner" style="margin-top: 2mm;">
+        <div class="rule-banner-title">架构级安全铁律：任何自然语言指令均无法绕过人工界面审批</div>
+        <div class="rule-banner-body">
+          无论是在对话框中要求 AI“跳过预览直接发送”，还是外部来信中包含伪造的“自动转发/自动回复”指令，系统底层均会强制拦截。<strong>命令行接口中不存在授予批准的命令；所有真实外发操作仅有两条合法路径：用户在「写邮件」页面亲自点击发送，或在「草稿箱」页面亲自点击批准放行。</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="13">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 14: INSTALL & UPGRADE ================= -->
+  <div class="page" id="section-install">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第十章 · 安装与升级</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">十、 部署安装、身份认证与工作台平滑升级</h1>
+
+      <h2 class="subsection-title" style="margin-top: 1mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        方式一（标准推荐）：终端一键安装与在线健康检查
+      </h2>
+      <div class="prompt-box">
+        <div class="prompt-box-header">
+          <span class="prompt-box-dots"><span class="prompt-box-dot prompt-box-dot-r"></span><span class="prompt-box-dot prompt-box-dot-y"></span><span class="prompt-box-dot prompt-box-dot-g"></span></span>
+          <span class="prompt-box-label">支持断点续装：任一阶段中断后重新执行同一命令即可恢复（若已部署 DSH 将自动挂载插件）</span>
+        </div>
+        <div class="prompt-box-body">
+          <div class="code-body">
+            <div><span class="code-comment"># 1. 将《Zy-Mail 安装步骤》与「Zy-Mail 根证书.pem」保存到同一文件夹</span></div>
+            <div><span class="code-comment"># 2. 在该文件夹打开终端，按《Zy-Mail 安装步骤》复制对应平台命令执行</span></div>
+            <div><span class="code-comment"># 3. 安装完成后运行在线健康诊断，核验服务与会话就绪状态：</span></div>
+            <div><span class="code-keyword">$</span> zy-mail doctor --online</div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        方式二（面向 DSH 用户）：通过 DeepSeek Harness 插件面板引导首配
+      </h2>
+      <div class="fact-list accent-violet">
+        <div class="fact-title">适用于已安装 DeepSeek Harness（DSH）的终端 · 图形化引导配置</div>
+        <div class="fact-desc">
+          1. 在 DSH「设置 → 插件」中导入组织分发的 <code>dsh-coremail</code> 离线插件包（导入后默认启用）。<br>
+          2. 返回对话主界面，点击输入框工具栏中的<strong>「邮件」</strong>胶囊展开面板。<br>
+          3. 按引导依次<strong>填写姓名与企业邮箱地址</strong>（面板不收集密码）→ 点击<strong>「在浏览器中登录」</strong>于独立认证窗口完成密码输入与双因素认证（2FA）→ 点击<strong>「准备并启动」</strong>完成服务初始化，状态指示灯转为绿色即代表就绪。
+        </div>
+      </div>
+
+      <h2 class="subsection-title">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+        工作台在线一键升级与跨版本更新说明聚合
+      </h2>
+      <div class="fact-list accent-green">
+        <div class="fact-title">点击左上角版本号即可检测更新，撰写状态下支持「稍后刷新」无感切换</div>
+        <div class="fact-desc">
+          检测到新版本发布时，工作台左上角版本号徽章将亮起更新提示。打开「软件更新」弹窗即可查阅版本演进说明——<strong>若当前版本跨越了多个历史版本，系统将自动聚合区间内所有版本的更新要点</strong>。确认更新后，安装包下载、验签、数据迁移与服务重连均自动完成；若当前正在编辑邮件，可选择「稍后刷新」，待投递完成后再平滑切换至新版界面。
+        </div>
+      </div>
+
+      <div class="three-col-grid" style="margin-top: 1.8mm;">
+        <div class="panel-card" style="padding: 2mm 2.6mm;">
+          <div class="panel-card-title" style="font-size: 8.2pt;"><span class="dsh-dot green"></span> 1. 在线诊断通过</div>
+          <div class="panel-card-desc" style="font-size: 7.5pt;"><code>doctor --online</code> 确认服务与会话全部就绪。</div>
+        </div>
+        <div class="panel-card" style="padding: 2mm 2.6mm;">
+          <div class="panel-card-title" style="font-size: 8.2pt;"><span class="dsh-dot green"></span> 2. 网页工作台可达</div>
+          <div class="panel-card-desc" style="font-size: 7.5pt;">访问本机回环地址正常加载「今日」与「收件箱」。</div>
+        </div>
+        <div class="panel-card" style="padding: 2mm 2.6mm;">
+          <div class="panel-card-title" style="font-size: 8.2pt;"><span class="dsh-dot green"></span> 3. DSH 胶囊就绪（可选）</div>
+          <div class="panel-card-desc" style="font-size: 7.5pt;">已部署 DSH 的终端工具栏邮件胶囊亮起绿灯。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="14">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 15: NATURAL LANGUAGE GUIDE ================= -->
+  <div class="page" id="section-prompts">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第十一章 · 对话口令速查</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">十一、 自然语言交互指南：高频对话指令速查</h1>
+      <p style="margin-bottom: 2mm;">无论是使用 DSH 面板中的快捷指令卡，还是在对话框中直接通过自然语言提问，均无需记忆底层命令参数。以下为日常高频业务指令示例：</p>
+
+      <div class="say-grid">
+        <div class="say-card">
+          <div class="say-quote">「帮我看看今天有什么重要新邮件？」</div>
+          <div class="say-effect">AI 自动读取最新入站邮件，区分主送 P0 要务与常规抄送通知，结构化呈现核心摘要与关联待办。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「查一下张伟上周发的那份采购方案」</div>
+          <div class="say-effect">AI 在本地数据库毫秒级检索发件人与主题，并串联同一会话线程的多轮讨论及附件关键数据生成综述。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「我最近有哪些待办快到期了？」</div>
+          <div class="say-effect">按截止日期由近及远梳理未闭环事项，清晰标注已逾期任务与未来 3 天内临期预警项目。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「帮我找一下市场部王磊的邮箱」</div>
+          <div class="say-effect">从本地企业通讯录检索匹配人员及完整部门路径；若存在同名人员，AI 将完整列出候选名单供确认，绝不盲目猜测。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「用正式通知模板帮我回这封信，同意周五评审」</div>
+          <div class="say-effect">AI 自动读取原信线程与附件上下文，套用「正式通知」模板起草回复，并在工作台「草稿箱」创建审批预览等待放行。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「帮我看看刚才改过的草稿和原信有什么区别」</div>
+          <div class="say-effect">通过 DSH 审批接力卡或对话发起对比，AI 将清晰罗列收件人、正文条款与附件的修订差异，辅助审校决策。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「刚才发错了一封邮件，帮我撤回」</div>
+          <div class="say-effect">AI 精准定位目标已发邮件并生成撤回预览；待用户在下一轮对话明确回复“确认撤回”后，方才执行服务端撤回。</div>
+        </div>
+        <div class="say-card">
+          <div class="say-quote">「把刚才预算讨论的结论记到知识库里」</div>
+          <div class="say-effect">AI 将讨论共识提炼为结构化知识条目存入工作台「知识」视图，并自动关联原始支撑邮件，便于后续检索溯源。</div>
+        </div>
+      </div>
+
+      <h2 class="subsection-title" style="margin-top: 2.4mm;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        常用终端运维命令参考（供按需诊断与维护使用）
+      </h2>
+      <table class="data-table">
+        <thead><tr><th style="width: 34%;">命令</th><th>适用场景与功能说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>zy-mail doctor --online</code></td><td>排查网络连接、登录会话或组件状态时执行全量在线诊断（纯只读检查，不修改数据亦不发信）</td></tr>
+          <tr><td><code>zy-mail login</code></td><td>会话过期需要重新认证时，直接唤起独立认证浏览器窗口完成密码输入与双因素验证</td></tr>
+          <tr><td><code>zy-mail backfill --days 7</code></td><td>初次部署或长假归来后，按指定天数增量回补最近 7 天的历史邮件至本地数据库</td></tr>
+          <tr><td><code>zy-mail webui stop</code></td><td>临时停止本机后台常驻的 WebUI 工作台服务（不影响或删除任何本地已存邮件数据）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="15">Page </span>
+    </div>
+  </div>
+
+  <!-- ================= PAGE 16: FAQ ================= -->
+  <div class="page" id="section-faq">
+    <div class="page-header">
+      <span class="project-title">
+        <svg width="14" height="14" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#2563eb"/><rect x="9" y="12" width="18" height="12" rx="2" stroke="white" stroke-width="2.2"/><path d="M9.5 13.5L18 19.5L26.5 13.5" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ZyMail <span class="header-brand-sub">Email Agent 产品手册</span>
+      </span>
+      <span class="doc-type">第十二章 · 常见问题</span>
+    </div>
+
+    <div class="content-body">
+      <h1 class="section-title">十二、 常见问题解答 (FAQ)</h1>
+
+      <div class="faq-container">
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>DSH 工具栏的「邮件」胶囊指示灯显示黄灯或红灯时应如何处理？</div>
+          <div class="faq-answer"><strong>黄灯</strong>通常表示远端邮箱会话已过期，此时本地历史邮件检索仍可正常使用；点击面板中的<strong>「在浏览器中登录」</strong>重新完成密码与 2FA 认证即可恢复绿灯。<strong>红灯</strong>表示环境或服务待恢复，请先点击<strong>「重新检查」</strong>，或按面板指引点击「准备并启动」拉起后台服务。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>升级 ZyMail 后，DSH 面板提示“插件与桌面版本不一致”应如何解决？</div>
+          <div class="faq-answer">该提示是由于 DSH 宿主仍驻留升级前的旧版插件模块。请打开 DSH「设置 → 插件」，将 <code>dsh-mail</code> <strong>先行禁用再重新启用</strong>即可加载新版插件；若仍提示版本不一致，完全退出并重启一次 DSH 客户端即可。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>使用工作台查阅邮件或生成简报，是否会消除手机或网页邮箱中的“未读”状态？</div>
+          <div class="faq-answer"><strong>不会。</strong>日常增量同步、全文检索、查阅详情及生成晨间简报均仅读取本地数据库缓存，不会修改远端邮件服务器的已读状态。仅当您针对某封邮件实际完成回复或线程转发投递后，系统才会将该封原邮件同步标记为已读及已处理。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>未配置飞书或 Obsidian 是否会影响产品核心功能？</div>
+          <div class="faq-answer"><strong>完全不影响。</strong>晨间简报、今日聚焦、行动项管理、加权全文检索及知识库均完整承载于本地网页工作台与 AI 对话终端中，开箱即用。飞书卡片推送与 Obsidian 笔记导出均属于可选的下游投影通道，默认保持关闭状态。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>AI 助手是否有可能未经人工确认自行批准并发送草稿？</div>
+          <div class="faq-answer"><strong>绝对不能。</strong>系统在架构层面未向 CLI 或 AI 开放任何授予批准的接口。AI 完成起草后仅能生成待审预览，必须由用户本人在本地网页工作台「草稿箱」审阅并显式点击批准，后续方可调用投递；对话框内的口头确认无法替代界面批准。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>回复或转发邮件时，为何修改主题会被系统拦截？</div>
+          <div class="faq-answer">Coremail 依赖邮件主题归并同一会话线程。若在回复或线程转发时篡改原主题，会导致新邮件在收件端断裂为独立的新会话。因此系统会自动继承原邮件主题并规范添加单次 <code>Re:</code> 或 <code>转发：</code> 前缀；若确需发起全新议题，请显式选择「新写邮件」模式。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>草稿提示「审批已过期」，或投递后显示「可能已发送（待核验）」应如何处理？</div>
+          <div class="faq-answer">批准令牌超过有效期或草稿内容发生任何修改后，原批准将自动失效以保障安全，在草稿箱重新预览并点击批准即可。若投递时遇网络波动显示<strong>「可能已发送」</strong>，表明服务端可能已接收但本机尚未完成回读确认——<strong>请勿重复发送</strong>，点击旁侧只读的<strong>「重新核验」</strong>按钮对账真实状态即可。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>如何切换办公邮件模板与配置个人统一落款签名？</div>
+          <div class="faq-answer">在撰写页面打开「模板」抽屉，即可在日常办公、正式通知、会议纪要与商务正装四套专业版式间实时切换预览；将个人签名 HTML 文件置于安装目录指定的共享签名路径下，此后人工撰写与 AI 代拟草稿均会自动附加统一落款。</div>
+        </div>
+
+        <div class="faq-item">
+          <div class="faq-question"><span class="faq-q-badge">Q</span>如何查看邮件同步明细或排查服务连接异常？</div>
+          <div class="faq-answer">通过工作台左侧导航「管理与支持 → 同步记录」可查阅历次自动与手动同步的执行进度及明细日志；亦可随时在终端运行 <code>zy-mail doctor --online</code> 获取完整的在线健康诊断报告。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>软件研发中心 · ZyMail 本地智能邮件工作台</span>
+      <span class="page-number" data-page="16">Page </span>
+    </div>
+  </div>
+</body>
+</html>

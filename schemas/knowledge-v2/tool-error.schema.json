@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/tool-error.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "error": {
+      "$ref": "https://zymail.local/knowledge-v2/error.schema.json"
+    }
+  },
+  "required": [
+    "schema_version",
+    "error"
+  ]
+}

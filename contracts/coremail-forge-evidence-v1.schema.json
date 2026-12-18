@@ -1,0 +1,371 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-forge-evidence-v1.schema.json",
+  "title": "Coremail Forge closure supporting material",
+  "description": "The target closure binds each document by digest. A native platform receipt records actual offline preparation, node:sqlite and Chromium execution, and DSH activation and release.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/native"
+    },
+    {
+      "$ref": "#/$defs/distribution"
+    },
+    {
+      "$ref": "#/$defs/receipt"
+    },
+    {
+      "$ref": "#/$defs/companion"
+    }
+  ],
+  "$defs": {
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "target",
+        "dependencies"
+      ],
+      "properties": {
+        "schema": {
+          "const": "coremail-forge-native-v1"
+        },
+        "target": {
+          "$ref": "coremail-forge-target-v1.schema.json#/$defs/target"
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "version",
+              "delivery",
+              "architecture"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "coremail-forge-lock-v1.schema.json#/$defs/file"
+              },
+              "version": {
+                "$ref": "coremail-forge-lock-v1.schema.json#/$defs/file"
+              },
+              "delivery": {
+                "enum": [
+                  "bundled",
+                  "target-system"
+                ]
+              },
+              "architecture": {
+                "$ref": "coremail-forge-target-v1.schema.json#/$defs/architecture"
+              },
+              "artifact": {
+                "$ref": "coremail-forge-target-v1.schema.json#/$defs/material"
+              }
+            },
+            "if": {
+              "properties": {
+                "delivery": {
+                  "const": "bundled"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "artifact"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "artifact"
+                ]
+              }
+            }
+          },
+          "maxItems": 1000
+        }
+      }
+    },
+    "distribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "release_id",
+        "target",
+        "items"
+      ],
+      "properties": {
+        "schema": {
+          "const": "coremail-forge-distribution-v1"
+        },
+        "release_id": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/positive_integer"
+        },
+        "target": {
+          "$ref": "coremail-forge-target-v1.schema.json#/$defs/target"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "sha256",
+              "source",
+              "license",
+              "authorization",
+              "notice"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "chromium",
+                  "coremail",
+                  "dsh-mail",
+                  "managed",
+                  "native",
+                  "node"
+                ]
+              },
+              "sha256": {
+                "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^(?:git:(?:[0-9a-f]{40}|[0-9a-f]{64})|sha256:[0-9a-f]{64})$"
+              },
+              "license": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 +.()-]{0,119}$"
+              },
+              "authorization": {
+                "enum": ["enterprise-redistribution-approved", "local-test-only"],
+                "description": "Local test authorization applies to synthetic target evidence."
+              },
+              "notice": {
+                "$ref": "coremail-forge-target-v1.schema.json#/$defs/material"
+              }
+            }
+          },
+          "minItems": 6,
+          "maxItems": 6
+        }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "evidence",
+        "release_id",
+        "target",
+        "version",
+        "platform_sha256",
+        "artifacts",
+        "node_version",
+        "sqlite_version",
+        "node_sqlite",
+        "chromium",
+        "native",
+        "offline_prepare",
+        "dsh_host_version",
+        "dsh",
+        "execution"
+      ],
+      "if": {
+        "properties": {
+          "evidence": { "const": "native" }
+        }
+      },
+      "then": {
+        "required": ["chromium_version"],
+        "if": { "properties": { "target": { "const": "macos-arm64" } } },
+        "then": { "properties": { "chromium": { "const": "launch-and-codesign-ok" } } },
+        "else": { "properties": { "chromium": { "const": "launch-ok" } } }
+      },
+      "else": {
+        "properties": { "chromium": { "const": "launch-ok" }, "chromium_version": false }
+      },
+      "properties": {
+        "schema": {
+          "const": "coremail-forge-platform-receipt-v1"
+        },
+        "evidence": {
+          "enum": [
+            "native",
+            "synthetic"
+          ]
+        },
+        "release_id": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/positive_integer"
+        },
+        "target": {
+          "$ref": "coremail-forge-target-v1.schema.json#/$defs/target"
+        },
+        "version": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/version"
+        },
+        "platform_sha256": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+        },
+        "artifacts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chromium",
+            "coremail",
+            "dsh-mail",
+            "managed",
+            "native",
+            "node"
+          ],
+          "properties": {
+            "chromium": {
+              "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+            },
+            "coremail": {
+              "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+            },
+            "dsh-mail": {
+              "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+            },
+            "managed": {
+              "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+            },
+            "native": {
+              "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+            },
+            "node": {
+              "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+            }
+          }
+        },
+        "node_version": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/version"
+        },
+        "sqlite_version": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/version"
+        },
+        "node_sqlite": {
+          "const": "memory-round-trip"
+        },
+        "chromium": {
+          "description": "Native macOS evidence records that the packaged Chromium app launched and passed codesign --verify --deep --strict on the target."
+        },
+        "chromium_version": {
+          "$ref": "coremail-forge-target-v1.schema.json#/$defs/browser_version",
+          "description": "Version reported by the Chromium process launched from the archive identified by artifacts.chromium."
+        },
+        "native": {
+          "const": "verified"
+        },
+        "offline_prepare": {
+          "const": "verified"
+        },
+        "dsh_host_version": {
+          "const": "0.2.2-rc.5"
+        },
+        "dsh": {
+          "const": "managed-lifecycle-ok"
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "node",
+            "chromium",
+            "dsh"
+          ],
+          "properties": {
+            "node": {
+              "$ref": "coremail-forge-target-v1.schema.json#/$defs/architecture"
+            },
+            "chromium": {
+              "$ref": "coremail-forge-target-v1.schema.json#/$defs/architecture"
+            },
+            "dsh": {
+              "$ref": "coremail-forge-target-v1.schema.json#/$defs/architecture"
+            }
+          }
+        }
+      }
+    },
+    "companion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "protocol",
+        "release_id",
+        "version",
+        "target",
+        "source_revision",
+        "platform_sha256",
+        "offline_sha256",
+        "release_lock_sha256",
+        "files"
+      ],
+      "properties": {
+        "schema": {
+          "const": "coremail-forge-managed-companion-v1"
+        },
+        "protocol": {
+          "const": "coremail-managed-v1"
+        },
+        "release_id": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/positive_integer"
+        },
+        "version": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/version"
+        },
+        "target": {
+          "$ref": "coremail-forge-target-v1.schema.json#/$defs/target"
+        },
+        "source_revision": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/revision"
+        },
+        "platform_sha256": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+        },
+        "offline_sha256": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+        },
+        "release_lock_sha256": {
+          "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "bytes",
+              "sha256"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^(?:scripts/coremail-managed\\.js|scripts/lib/coremail-forge-(?:archive|closure|common|components|lock|runtime)\\.js|contracts/coremail-managed-(?:request|result|profile)-v1\\.schema\\.json|src/managed/[A-Za-z0-9_./-]+\\.js)$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8388608
+              },
+              "sha256": {
+                "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256"
+              }
+            }
+          },
+          "minItems": 4
+        }
+      }
+    }
+  }
+}

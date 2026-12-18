@@ -1,0 +1,524 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "implementation_acceptance",
+  "product_implementation_completed": true,
+  "ready_to_ship": true,
+  "final_source": {
+    "branch": "main",
+    "commit": "4f25eaeecc34307ab4a099444441c9d9d996f8f7",
+    "dirty": true,
+    "recorded_at": "2026-10-06T02:46:50.653Z",
+    "final_suite": "docs/reports/evidence/2026-10-03-knowledge-v2/T31/result.json",
+    "final_suite_commit": "cc71d8b4c69df70014d768466ce1179e41b98871"
+  },
+  "production_migration_status": "not_performed_no_user_database_supplied",
+  "remote_checks": "none",
+  "gate_runs": {
+    "recorded": 12,
+    "expected": 12,
+    "complete": true
+  },
+  "counts": {
+    "knowledge_tables": 7,
+    "ordinary_tables": 51,
+    "retired_names_checked": 34,
+    "mail_fts_tables": 6
+  },
+  "tasks": {
+    "total": 32,
+    "verified": 32,
+    "rows": [
+      {
+        "id": "T00",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T00/result.json",
+        "recorded_tests": 482,
+        "recorded_commit": "99bda38fd6f588dcad049145bc9878a1df57f71c",
+        "verified": true
+      },
+      {
+        "id": "T01",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T01/result.json",
+        "recorded_tests": 51,
+        "recorded_commit": "3a1c4c64b303f5982b8f78170300d872cfe59100",
+        "verified": true
+      },
+      {
+        "id": "T02",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json",
+        "recorded_tests": 70,
+        "recorded_commit": "8f12195e196377f4c8d66b512c9d90c4080770a3",
+        "verified": true
+      },
+      {
+        "id": "T03",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T03/result.json",
+        "recorded_tests": 105,
+        "recorded_commit": "64952f2967567247c5e66a26f8a58d091232fc8f",
+        "verified": true
+      },
+      {
+        "id": "T04",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json",
+        "recorded_tests": 146,
+        "recorded_commit": "3d92b208e0a028cc398d67f3acf1277dee23ef64",
+        "verified": true
+      },
+      {
+        "id": "T05",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T05/result.json",
+        "recorded_tests": 166,
+        "recorded_commit": "6f398de4f93657597a4691462dca3692173f6416",
+        "verified": true
+      },
+      {
+        "id": "T06",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json",
+        "recorded_tests": 375,
+        "recorded_commit": "2c043adb4bc16ee167bb3f6cbdda4672b2518dd2",
+        "verified": true
+      },
+      {
+        "id": "T07",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T07/result.json",
+        "recorded_tests": 216,
+        "recorded_commit": "15f44926a8aaa011b701c24502f73427f95f591a",
+        "verified": true
+      },
+      {
+        "id": "T08",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T08/result.json",
+        "recorded_tests": 250,
+        "recorded_commit": "6302987c35725551f1c841e006c5a7eb0089bb54",
+        "verified": true
+      },
+      {
+        "id": "T09",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json",
+        "recorded_tests": 277,
+        "recorded_commit": "7e7f3b574ca3fc3c9f8d15427caafe2066775446",
+        "verified": true
+      },
+      {
+        "id": "T10",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T10/result.json",
+        "recorded_tests": 305,
+        "recorded_commit": "a6cc3df6e670ccbfc5cfbb891c69cab2179e15f7",
+        "verified": true
+      },
+      {
+        "id": "T11",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json",
+        "recorded_tests": 334,
+        "recorded_commit": "e0e2660ea4d256690873c086c99f27b957c25be2",
+        "verified": true
+      },
+      {
+        "id": "T12",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T12/result.json",
+        "recorded_tests": 355,
+        "recorded_commit": "022b7bdb8f3652cf6d580457f4c7552dafafb54c",
+        "verified": true
+      },
+      {
+        "id": "T13",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T13/result.json",
+        "recorded_tests": 376,
+        "recorded_commit": "488fbfbcf791e43c42de41e6f44538d513da1dfc",
+        "verified": true
+      },
+      {
+        "id": "T14",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T14/result.json",
+        "recorded_tests": 390,
+        "recorded_commit": "99045022e6fc088443c055d994d9d6bd9f346c5e",
+        "verified": true
+      },
+      {
+        "id": "T15",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T15/result.json",
+        "recorded_tests": 390,
+        "recorded_commit": "99045022e6fc088443c055d994d9d6bd9f346c5e",
+        "verified": true
+      },
+      {
+        "id": "T16",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T16/result.json",
+        "recorded_tests": 394,
+        "recorded_commit": "e5a911971d9cce2d0ca6eb009be53bc13b298dc8",
+        "verified": true
+      },
+      {
+        "id": "T17",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json",
+        "recorded_tests": 399,
+        "recorded_commit": "806f7dac170a69e2a4467a77b1a36d3d519d0b1d",
+        "verified": true
+      },
+      {
+        "id": "T18",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T18/result.json",
+        "recorded_tests": 402,
+        "recorded_commit": "a76623979fe816f59668507021105dd02a976f56",
+        "verified": true
+      },
+      {
+        "id": "T19",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json",
+        "recorded_tests": 405,
+        "recorded_commit": "b9dee8f1bc158cd76eb75ce49ffb9de26674ccdf",
+        "verified": true
+      },
+      {
+        "id": "T20",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T20/result.json",
+        "recorded_tests": 409,
+        "recorded_commit": "a2b424ad71e15795fd01cc51c4df76b2696c0b7b",
+        "verified": true
+      },
+      {
+        "id": "T21",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T21/result.json",
+        "recorded_tests": 425,
+        "recorded_commit": "06fdcc9b3dccb3e9c35acb8891eb1f22fd26f727",
+        "verified": true
+      },
+      {
+        "id": "T22",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T22/result.json",
+        "recorded_tests": 439,
+        "recorded_commit": "3446cc73332fc5bf37b29b94eae1a76fb978a246",
+        "verified": true
+      },
+      {
+        "id": "T23",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T23/result.json",
+        "recorded_tests": 450,
+        "recorded_commit": "91854ed82a0c970404244028032c4ccdd70cb183",
+        "verified": true
+      },
+      {
+        "id": "T24",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json",
+        "recorded_tests": 454,
+        "recorded_commit": "50faf6bd92903d1c4f60565024086d458a0b5885",
+        "verified": true
+      },
+      {
+        "id": "T25",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json",
+        "recorded_tests": 459,
+        "recorded_commit": "403300fcc4683dc16cc2a6526e005db263b153bb",
+        "verified": true
+      },
+      {
+        "id": "T26",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T26/result.json",
+        "recorded_tests": 466,
+        "recorded_commit": "fabb3c848651664484dd80f5ef9709e19ff33c74",
+        "verified": true
+      },
+      {
+        "id": "T27",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T27/result.json",
+        "recorded_tests": 473,
+        "recorded_commit": "88ddf31f930ab8f64c155633bbda44164af558b8",
+        "verified": true
+      },
+      {
+        "id": "T28",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T28/result.json",
+        "recorded_tests": 482,
+        "recorded_commit": "99bda38fd6f588dcad049145bc9878a1df57f71c",
+        "verified": true
+      },
+      {
+        "id": "T29",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T29/result.json",
+        "recorded_tests": 493,
+        "recorded_commit": "c8cfef34e8925a3d4f06ff13bf0d7976515f873f",
+        "verified": true
+      },
+      {
+        "id": "T30",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json",
+        "recorded_tests": 501,
+        "recorded_commit": "d6792542f9fc57a8b7bccf8e7c6e3a7b06731e95",
+        "verified": true
+      },
+      {
+        "id": "T31",
+        "status": "passed",
+        "result_path": "docs/reports/evidence/2026-10-03-knowledge-v2/T31/result.json",
+        "recorded_tests": 508,
+        "recorded_commit": "cc71d8b4c69df70014d768466ce1179e41b98871",
+        "verified": true
+      }
+    ]
+  },
+  "scenarios": {
+    "total": 80,
+    "required": 80,
+    "verified": 80
+  },
+  "gates": [
+    {
+      "id": "G01",
+      "requirement": "基准及 32 任务全部实证完成",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "ledger": "docs/plans/2026-10-03-knowledge-v2/tasks.json",
+        "tasks_verified": 32,
+        "tasks_total": 32,
+        "final_suite": "docs/reports/evidence/2026-10-03-knowledge-v2/T31/result.json",
+        "final_suite_tests": 508
+      }
+    },
+    {
+      "id": "G02",
+      "requirement": "七表/51 表与 lazy 运行后计数",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "command": "node scripts/knowledge-v2/validate.js --json",
+        "exit_code": 0,
+        "counts": {
+          "knowledge_tables": 7,
+          "ordinary_tables": 51,
+          "retired_names_checked": 34,
+          "mail_fts_tables": 6
+        },
+        "expected": {
+          "knowledge_tables": 7,
+          "ordinary_tables": 51,
+          "retired_names_checked": 34
+        },
+        "failures": []
+      }
+    },
+    {
+      "id": "G03",
+      "requirement": "80 项确定性场景全部通过",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "scenarios_verified": 80,
+        "scenarios_total": 80,
+        "coverage_file": "docs/reports/evidence/2026-10-03-knowledge-v2/scenario-coverage.json"
+      }
+    },
+    {
+      "id": "G04",
+      "requirement": "三入口 Schema 与语义差分通过",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "task": "T29",
+        "result": "docs/reports/evidence/2026-10-03-knowledge-v2/T29/result.json"
+      }
+    },
+    {
+      "id": "G05",
+      "requirement": "来源/引用/敏感/版本不变量通过",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "tasks": [
+          "T01",
+          "T03",
+          "T04",
+          "T05",
+          "T06",
+          "T07",
+          "T08",
+          "T09",
+          "T10",
+          "T17"
+        ],
+        "verified": [
+          "T01",
+          "T03",
+          "T04",
+          "T05",
+          "T06",
+          "T07",
+          "T08",
+          "T09",
+          "T10",
+          "T17"
+        ]
+      }
+    },
+    {
+      "id": "G06",
+      "requirement": "44 核心表及附件/草稿/投递不退化",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "command": "npm run test:node",
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "G07",
+      "requirement": "完整备份/转换/对账/崩溃恢复演练通过",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "tasks": [
+          "T21",
+          "T22",
+          "T23",
+          "T25"
+        ],
+        "verified": [
+          "T21",
+          "T22",
+          "T23",
+          "T25"
+        ]
+      }
+    },
+    {
+      "id": "G08",
+      "requirement": "性能和检索质量达标（10k 标准集）",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "task": "T28",
+        "result": "docs/reports/evidence/2026-10-03-knowledge-v2/T28/result.json",
+        "report": "docs/reports/2026-10-03-knowledge-v2/performance.md",
+        "gate_size": 10000,
+        "note": "T28 的套件在最终全量运行里实测 10k 标准集并断言 S77/S78 预算；performance.md 记录 T28 提交时的基准与对照。100k 不是验收内容。"
+      }
+    },
+    {
+      "id": "G09",
+      "requirement": "旧表/路由/工具/运行时依赖清零或明确退役",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "task": "T27",
+        "result": "docs/reports/evidence/2026-10-03-knowledge-v2/T27/result.json",
+        "residual_work": "docs/reports/evidence/2026-10-03-knowledge-v2/T27/residual-work.json"
+      }
+    },
+    {
+      "id": "G10",
+      "requirement": "全量既有 CI 与正式制品验证通过",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "gates": [
+          {
+            "id": "storage",
+            "command": "node scripts/knowledge-v2/validate.js --json",
+            "exit_code": 0
+          },
+          {
+            "id": "imports",
+            "command": "npm run check:imports",
+            "exit_code": 0
+          },
+          {
+            "id": "typecheck",
+            "command": "npm run typecheck",
+            "exit_code": 0
+          },
+          {
+            "id": "skill",
+            "command": "npm run validate:skill",
+            "exit_code": 0
+          },
+          {
+            "id": "skill-profiles",
+            "command": "npm run check:skill-profiles",
+            "exit_code": 0
+          },
+          {
+            "id": "sensitive",
+            "command": "npm run scan:sensitive",
+            "exit_code": 0
+          },
+          {
+            "id": "published",
+            "command": "npm run scan:published",
+            "exit_code": 0
+          },
+          {
+            "id": "behavior",
+            "command": "npm run behavior:eval",
+            "exit_code": 0
+          },
+          {
+            "id": "webui",
+            "command": "npm run test:webui",
+            "exit_code": 0
+          },
+          {
+            "id": "node",
+            "command": "npm run test:node",
+            "exit_code": 0
+          },
+          {
+            "id": "verify",
+            "command": "npm run verify",
+            "exit_code": 0
+          },
+          {
+            "id": "release-verify",
+            "command": "npm run release:verify",
+            "exit_code": 0
+          }
+        ],
+        "runs_file": "docs/reports/evidence/2026-10-03-knowledge-v2/gate-runs.json",
+        "remote_checks": "none"
+      }
+    },
+    {
+      "id": "G11",
+      "requirement": "实际数据切换状态和回滚边界如实交接",
+      "required": true,
+      "status": "passed",
+      "evidence": {
+        "production_state": "docs/reports/evidence/2026-10-03-knowledge-v2/production-migration-state.json",
+        "observed_schema_state": "v1",
+        "migration_performed": false,
+        "report": "docs/reports/2026-10-03-knowledge-v2/implementation-report.md",
+        "rehearsal_task": "T25"
+      }
+    }
+  ],
+  "rule": "任一必需任务、场景或门禁未通过时 ready_to_ship=false；本表的状态由脚本从产物推导，不接收人工填写。真实用户库迁移状态独立列出。"
+}

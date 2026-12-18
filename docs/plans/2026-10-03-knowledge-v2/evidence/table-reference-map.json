@@ -1,0 +1,1528 @@
+{
+  "domain_tables": [
+    "api_idempotency",
+    "attachment_sources",
+    "candidate_evidence",
+    "derived_sources",
+    "email_sources",
+    "evidence_refs",
+    "knowledge_candidate_batches",
+    "knowledge_candidates",
+    "knowledge_entries",
+    "knowledge_evidence",
+    "knowledge_revision_sources",
+    "knowledge_revisions",
+    "legacy_file_sources",
+    "source_versions",
+    "workspace_capability_gates",
+    "workspace_capability_history",
+    "workspace_capacity",
+    "workspace_compat_observations",
+    "workspace_delivery_receipts",
+    "workspace_delivery_runs",
+    "workspace_events",
+    "workspace_exports",
+    "workspace_index_documents",
+    "workspace_index_meta",
+    "workspace_jobs",
+    "workspace_meta",
+    "workspace_migration_items",
+    "workspace_migrations",
+    "workspace_projection_events",
+    "workspace_projection_files",
+    "workspace_projection_policies",
+    "workspace_projections",
+    "workspace_resources",
+    "workspace_retrieval_traces",
+    "workspace_rollbacks",
+    "workspace_shadow_replays",
+    "workspace_shadow_runs",
+    "workspace_sources"
+  ],
+  "references": {
+    "api_idempotency": [
+      {
+        "path": "src/workspace/idempotency.js",
+        "lines": [
+          46,
+          50,
+          56,
+          66,
+          74
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          565,
+          1471
+        ]
+      }
+    ],
+    "attachment_sources": [
+      {
+        "path": "src/workspace/source-snapshot.js",
+        "lines": [
+          306
+        ]
+      },
+      {
+        "path": "src/workspace/catalog.js",
+        "lines": [
+          173,
+          349,
+          537
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          553,
+          1303
+        ]
+      }
+    ],
+    "candidate_evidence": [
+      {
+        "path": "src/workspace/candidates.js",
+        "lines": [
+          101,
+          160
+        ]
+      },
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          747
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          560,
+          1407
+        ]
+      }
+    ],
+    "derived_sources": [
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1338
+        ]
+      }
+    ],
+    "email_sources": [
+      {
+        "path": "src/workspace/source-snapshot.js",
+        "lines": [
+          300
+        ]
+      },
+      {
+        "path": "src/workspace/catalog.js",
+        "lines": [
+          171,
+          347,
+          536
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          552,
+          1298
+        ]
+      }
+    ],
+    "evidence_refs": [
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          473
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          626
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          47
+        ]
+      },
+      {
+        "path": "src/workspace/evidence.js",
+        "lines": [
+          95,
+          148,
+          165,
+          166
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          336
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          557,
+          677,
+          1112,
+          1346,
+          1362,
+          1409,
+          1443,
+          1522,
+          1527,
+          2335
+        ]
+      }
+    ],
+    "knowledge_candidate_batches": [
+      {
+        "path": "src/workspace/candidates.js",
+        "lines": [
+          130,
+          141,
+          176,
+          180
+        ]
+      },
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          423
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          372,
+          373
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          558,
+          1363,
+          1379
+        ]
+      }
+    ],
+    "knowledge_candidates": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          355
+        ]
+      },
+      {
+        "path": "src/workspace/candidates.js",
+        "lines": [
+          88,
+          132,
+          153,
+          190,
+          243
+        ]
+      },
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          741,
+          853,
+          899
+        ]
+      },
+      {
+        "path": "src/workspace/auto-apply-shadow.js",
+        "lines": [
+          74
+        ]
+      },
+      {
+        "path": "src/workspace/capabilities.js",
+        "lines": [
+          4
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          48,
+          49,
+          57
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          337,
+          377,
+          381
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          559,
+          576,
+          1377,
+          1406,
+          1408
+        ]
+      }
+    ],
+    "knowledge_entries": [
+      {
+        "path": "src/services/knowledge-find.js",
+        "lines": [
+          41
+        ]
+      },
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          355
+        ]
+      },
+      {
+        "path": "src/workspace/contexts.js",
+        "lines": [
+          255,
+          367,
+          372
+        ]
+      },
+      {
+        "path": "src/workspace/candidates.js",
+        "lines": [
+          210
+        ]
+      },
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          135,
+          204,
+          563,
+          591,
+          720,
+          876,
+          884,
+          889,
+          953,
+          975
+        ]
+      },
+      {
+        "path": "src/workspace/auto-apply-shadow.js",
+        "lines": [
+          83
+        ]
+      },
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          471
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          596
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          50
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          337
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          561,
+          791,
+          1057,
+          1059,
+          1070,
+          1078,
+          1121,
+          1413,
+          1424,
+          1427,
+          2319,
+          2588
+        ]
+      },
+      {
+        "path": "scripts/pipeline/digest-summary.js",
+        "lines": [
+          59,
+          186
+        ]
+      }
+    ],
+    "knowledge_evidence": [
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          895,
+          951
+        ]
+      },
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          473
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          621
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          563,
+          1055,
+          1110,
+          1115,
+          1441
+        ]
+      }
+    ],
+    "knowledge_revision_sources": [
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          175,
+          585
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          659,
+          730,
+          740,
+          758,
+          760,
+          765,
+          769,
+          772,
+          776,
+          783,
+          787,
+          2327,
+          2340,
+          2342,
+          2355,
+          2360
+        ]
+      }
+    ],
+    "knowledge_revisions": [
+      {
+        "path": "src/services/knowledge-find.js",
+        "lines": [
+          42
+        ]
+      },
+      {
+        "path": "src/workspace/contexts.js",
+        "lines": [
+          373
+        ]
+      },
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          136,
+          554,
+          568,
+          754,
+          891,
+          947
+        ]
+      },
+      {
+        "path": "src/workspace/auto-apply-shadow.js",
+        "lines": [
+          83
+        ]
+      },
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          471
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          596
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          337
+        ]
+      },
+      {
+        "path": "src/webui/routes/workspace.js",
+        "lines": [
+          960,
+          968
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          562,
+          675,
+          756,
+          1056,
+          1076,
+          1102,
+          1111,
+          1122,
+          1425,
+          1440,
+          1442,
+          1532,
+          1537,
+          2322,
+          2323,
+          2328,
+          2345,
+          2350
+        ]
+      },
+      {
+        "path": "scripts/pipeline/digest-summary.js",
+        "lines": [
+          60,
+          192
+        ]
+      }
+    ],
+    "legacy_file_sources": [
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          554,
+          1308
+        ]
+      }
+    ],
+    "source_versions": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          328
+        ]
+      },
+      {
+        "path": "src/workspace/context-pack.js",
+        "lines": [
+          636
+        ]
+      },
+      {
+        "path": "src/workspace/catalog.js",
+        "lines": [
+          152,
+          156,
+          179,
+          183,
+          344,
+          373,
+          374,
+          530
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          555,
+          676,
+          1316,
+          1335,
+          1336,
+          1340,
+          1349,
+          1512,
+          1517,
+          2334
+        ]
+      }
+    ],
+    "workspace_capability_gates": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          315,
+          341,
+          389,
+          393,
+          418
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2025,
+          2038,
+          2149
+        ]
+      }
+    ],
+    "workspace_capability_history": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          359,
+          379,
+          430
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2040,
+          2050,
+          2052,
+          2057,
+          2149
+        ]
+      }
+    ],
+    "workspace_capacity": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          107,
+          112,
+          236,
+          295,
+          402,
+          410,
+          417
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          73
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2074,
+          2085,
+          2149
+        ]
+      }
+    ],
+    "workspace_compat_observations": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          154,
+          158,
+          343,
+          391,
+          419
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2062,
+          2149
+        ]
+      }
+    ],
+    "workspace_delivery_receipts": [
+      {
+        "path": "src/services/delivery-coordinator.js",
+        "lines": [
+          54,
+          129,
+          132,
+          174,
+          182
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1569,
+          1580,
+          1627
+        ]
+      }
+    ],
+    "workspace_delivery_runs": [
+      {
+        "path": "src/services/delivery-coordinator.js",
+        "lines": [
+          51,
+          110,
+          124,
+          157,
+          158,
+          185
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1555,
+          1570,
+          1579,
+          1627
+        ]
+      }
+    ],
+    "workspace_events": [
+      {
+        "path": "src/workspace/audit.js",
+        "lines": [
+          68,
+          108,
+          113,
+          116
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          66,
+          67
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          566,
+          651,
+          653,
+          802,
+          804,
+          1485,
+          1495,
+          1542,
+          1547,
+          2186,
+          2187,
+          2188,
+          2189,
+          2191,
+          2196,
+          2202,
+          2205,
+          2302,
+          2303,
+          2304,
+          2305,
+          2307,
+          2312,
+          2366,
+          2383,
+          2384,
+          2385,
+          2386,
+          2391,
+          2396
+        ]
+      }
+    ],
+    "workspace_exports": [
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          52,
+          59
+        ]
+      },
+      {
+        "path": "src/webui/routes/workspace.js",
+        "lines": [
+          749,
+          771,
+          772,
+          787
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2158,
+          2168,
+          2170
+        ]
+      }
+    ],
+    "workspace_index_documents": [
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          241,
+          305,
+          346,
+          352,
+          428,
+          455,
+          645,
+          650
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1650,
+          1672,
+          1673,
+          1754
+        ]
+      }
+    ],
+    "workspace_index_meta": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          375
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          210,
+          227
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          354,
+          357,
+          432,
+          433
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1636,
+          1703,
+          1754
+        ]
+      }
+    ],
+    "workspace_jobs": [
+      {
+        "path": "src/services/delivery-coordinator.js",
+        "lines": [
+          191
+        ]
+      },
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          355
+        ]
+      },
+      {
+        "path": "src/workspace/jobs.js",
+        "lines": [
+          80,
+          98,
+          103,
+          114,
+          116,
+          130,
+          135,
+          148,
+          156,
+          163,
+          178,
+          185,
+          192,
+          200,
+          205,
+          215,
+          221
+        ]
+      },
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          375,
+          420,
+          421,
+          422
+        ]
+      },
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          161
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          652,
+          657
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          338,
+          342,
+          343,
+          349,
+          350,
+          351
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          564,
+          1447,
+          1468,
+          1469,
+          1583,
+          1588,
+          1589,
+          1610,
+          1620,
+          1621,
+          1630,
+          1631,
+          1710,
+          1715,
+          1716,
+          1737,
+          1747,
+          1748,
+          1757,
+          1758,
+          1826,
+          1831,
+          1832,
+          1853,
+          1863,
+          1864,
+          1873,
+          1874,
+          1925,
+          1930,
+          1931,
+          1952,
+          1962,
+          1963,
+          1973,
+          1974,
+          2106,
+          2111,
+          2112,
+          2133,
+          2143,
+          2144,
+          2152,
+          2153
+        ]
+      }
+    ],
+    "workspace_meta": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          355,
+          364
+        ]
+      },
+      {
+        "path": "src/workspace/candidates.js",
+        "lines": [
+          177,
+          246,
+          267
+        ]
+      },
+      {
+        "path": "src/workspace/audit.js",
+        "lines": [
+          78
+        ]
+      },
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          358,
+          378
+        ]
+      },
+      {
+        "path": "src/workspace/knowledge.js",
+        "lines": [
+          213,
+          611,
+          612,
+          735,
+          769,
+          854,
+          900,
+          901,
+          956,
+          957,
+          976
+        ]
+      },
+      {
+        "path": "src/workspace/auto-apply-shadow.js",
+        "lines": [
+          144
+        ]
+      },
+      {
+        "path": "src/workspace/capabilities.js",
+        "lines": [
+          27
+        ]
+      },
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          279,
+          492
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          69,
+          70,
+          72
+        ]
+      },
+      {
+        "path": "src/workspace/catalog.js",
+        "lines": [
+          286,
+          351,
+          352,
+          369,
+          370,
+          378,
+          379,
+          534,
+          535,
+          606
+        ]
+      },
+      {
+        "path": "src/workspace/evidence.js",
+        "lines": [
+          152,
+          154
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          66,
+          336
+        ]
+      },
+      {
+        "path": "src/webui/routes/workspace.js",
+        "lines": [
+          276,
+          281
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          550,
+          589,
+          591,
+          594,
+          595,
+          596,
+          1257,
+          1506,
+          1624,
+          1751,
+          1867,
+          1966,
+          1967,
+          1975,
+          1976,
+          1977,
+          1978
+        ]
+      }
+    ],
+    "workspace_migration_items": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          128,
+          140,
+          167,
+          174,
+          181,
+          186,
+          210,
+          218,
+          223,
+          242,
+          275,
+          283,
+          289,
+          416
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2005,
+          2023,
+          2149
+        ]
+      }
+    ],
+    "workspace_migrations": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          452
+        ]
+      },
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          120,
+          123,
+          134,
+          189,
+          219,
+          292,
+          415
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          73
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1983,
+          2007,
+          2101,
+          2149
+        ]
+      }
+    ],
+    "workspace_projection_events": [
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          435
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1805,
+          1813,
+          1815,
+          1820,
+          1870
+        ]
+      }
+    ],
+    "workspace_projection_files": [
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          520,
+          527,
+          538,
+          549,
+          567,
+          573,
+          726
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1795,
+          1870
+        ]
+      }
+    ],
+    "workspace_projection_policies": [
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1763,
+          1771,
+          1776,
+          1870
+        ]
+      }
+    ],
+    "workspace_projections": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          415,
+          416,
+          437
+        ]
+      },
+      {
+        "path": "src/workspace/projection.js",
+        "lines": [
+          332,
+          429,
+          519,
+          526,
+          537,
+          548,
+          565,
+          570,
+          603,
+          610,
+          611,
+          613,
+          614,
+          649,
+          712,
+          751
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          53,
+          60
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          366,
+          368,
+          369,
+          470,
+          471
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1774,
+          1792,
+          1793,
+          1796,
+          1807,
+          1870
+        ]
+      }
+    ],
+    "workspace_resources": [
+      {
+        "path": "src/services/attachment-content-store.js",
+        "lines": [
+          80,
+          151
+        ]
+      },
+      {
+        "path": "src/services/email-attachment-resource.js",
+        "lines": [
+          49
+        ]
+      },
+      {
+        "path": "src/services/mail-draft-approval.js",
+        "lines": [
+          401
+        ]
+      },
+      {
+        "path": "src/services/mail-draft-attachments.js",
+        "lines": [
+          28
+        ]
+      },
+      {
+        "path": "src/services/mail-draft-service.js",
+        "lines": [
+          518
+        ]
+      },
+      {
+        "path": "src/services/local-attachment-resource.js",
+        "lines": [
+          288,
+          292,
+          302
+        ]
+      },
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          355
+        ]
+      },
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          327
+        ]
+      },
+      {
+        "path": "src/workspace/capabilities.js",
+        "lines": [
+          3
+        ]
+      },
+      {
+        "path": "src/workspace/overview.js",
+        "lines": [
+          46,
+          51,
+          58
+        ]
+      },
+      {
+        "path": "src/workspace/catalog.js",
+        "lines": [
+          137,
+          142,
+          162,
+          166,
+          319,
+          330,
+          492,
+          503,
+          544,
+          552,
+          563,
+          564,
+          565,
+          566,
+          574,
+          599,
+          600,
+          603,
+          604
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          336,
+          418,
+          422
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          556,
+          575,
+          925,
+          1179,
+          1263,
+          1282,
+          1283,
+          1322,
+          1350,
+          1499,
+          2160,
+          2161,
+          2452,
+          2524,
+          2925,
+          2927,
+          2928,
+          2930
+        ]
+      },
+      {
+        "path": "scripts/agent-eval/artifact-oracle.js",
+        "lines": [
+          103
+        ]
+      }
+    ],
+    "workspace_retrieval_traces": [
+      {
+        "path": "src/workspace/search.js",
+        "lines": [
+          559,
+          568
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1675,
+          1691,
+          1693,
+          1698,
+          1754
+        ]
+      }
+    ],
+    "workspace_rollbacks": [
+      {
+        "path": "src/workspace/migration-control.js",
+        "lines": [
+          380,
+          431,
+          432
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          2088,
+          2099,
+          2149
+        ]
+      }
+    ],
+    "workspace_shadow_replays": [
+      {
+        "path": "src/workspace/auto-apply-shadow.js",
+        "lines": [
+          266
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1893,
+          1901,
+          1914,
+          1919,
+          1970
+        ]
+      }
+    ],
+    "workspace_shadow_runs": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          441
+        ]
+      },
+      {
+        "path": "src/workspace/auto-apply-shadow.js",
+        "lines": [
+          236,
+          247,
+          254
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          395,
+          396
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          1879,
+          1891,
+          1895,
+          1904,
+          1909,
+          1970
+        ]
+      }
+    ],
+    "workspace_sources": [
+      {
+        "path": "src/doctor/index.js",
+        "lines": [
+          355
+        ]
+      },
+      {
+        "path": "src/workspace/catalog.js",
+        "lines": [
+          148,
+          171,
+          173,
+          177,
+          342,
+          357,
+          367,
+          376,
+          526,
+          576
+        ]
+      },
+      {
+        "path": "src/webui/services/status-service.js",
+        "lines": [
+          336
+        ]
+      },
+      {
+        "path": "src/db/migrations/definitions.js",
+        "lines": [
+          551,
+          1285,
+          1295,
+          1296,
+          1299,
+          1304,
+          1309,
+          1318,
+          1339,
+          1348,
+          1498
+        ]
+      }
+    ]
+  }
+}

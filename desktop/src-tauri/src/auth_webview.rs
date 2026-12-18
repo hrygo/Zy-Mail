@@ -1,0 +1,446 @@
+//! Native WebView AuthBroker for Coremail login & silent renewal (Scheme B).
+//!
+//! Architecture invariants:
+//! - Uses a single persistent WebView storage partition (Windows `%LOCALAPPDATA%\Zy-Mail\webview2-auth`
+//!   / macOS persistent `WKWebsiteDataStore`) so `j-authorize-device` 30-day device trust survives.
+//! - Primary completion detection is protocol-level: terminal Origin match + `sid=` in URL +
+//!   HttpOnly cookies + session probe; `DOM_PROBE_SCRIPT` is top-frame-only optional UX helper.
+//! - Maps all `src/auth/auth-broker-client.js` error codes (`401/403/409/499/503/504`) and destroys
+//!   the login window only AFTER credential extraction & import/IPC reply completes (or on timeout).
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use thiserror::Error;
+use url::Url;
+
+pub const INTERACTIVE_TIMEOUT: Duration = Duration::from_secs(300);
+pub const SILENT_TIMEOUT: Duration = Duration::from_secs(35);
+pub const COREMAIL_AUTH_STORAGE_PREFIX: &str = "Coremail.auth.";
+
+/// Top-frame-only UX helper script (never trusted as sole auth completion signal).
+pub const DOM_PROBE_SCRIPT: &str = r#"
+(() => {
+  if (window !== window.top) return null;
+  const authEntries = {};
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith("Coremail.auth.")) {
+        authEntries[k] = window.localStorage.getItem(k);
+      }
+    }
+  } catch {}
+  try {
+    const trust = document.querySelector("input.j-authorize-device");
+    if (trust && !trust.checked) trust.click();
+  } catch {}
+  return { url: window.location.href, authEntries };
+})();
+"#;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuthMode {
+    Silent,
+    Interactive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokerAuthRequest {
+    pub mode: AuthMode,
+    #[serde(default)]
+    pub account_hint: Option<String>,
+    #[serde(default)]
+    pub coremail_url: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub request_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokerAuthSuccess {
+    pub ok: bool,
+    pub sid: String,
+    pub cookie_string: String,
+    pub auth: Option<String>,
+    pub final_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extracted_account: Option<String>,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum AuthBrokerError {
+    #[error("401 AUTH_BROKER_UNAUTHORIZED")]
+    Unauthorized,
+    #[error("403 COREMAIL_ORIGIN_MISMATCH: expected {expected}, got {actual}")]
+    OriginMismatch { expected: String, actual: String },
+    #[error("409 AUTH_INTERACTIVE_REQUIRED")]
+    InteractiveRequired,
+    #[error("409 AUTH_INTERACTIVE_IN_PROGRESS")]
+    InteractiveInProgress,
+    #[error("499 AUTH_CANCELLED")]
+    Cancelled,
+    #[error("503 AUTH_NETWORK_UNREACHABLE: {0}")]
+    NetworkUnreachable(String),
+    #[error("504 AUTH_TIMEOUT")]
+    Timeout,
+}
+
+impl AuthBrokerError {
+    pub fn http_status_and_code(&self) -> (u16, &'static str) {
+        match self {
+            Self::Unauthorized => (401, "AUTH_BROKER_UNAUTHORIZED"),
+            Self::OriginMismatch { .. } => (403, "COREMAIL_ORIGIN_MISMATCH"),
+            Self::InteractiveRequired => (409, "AUTH_INTERACTIVE_REQUIRED"),
+            Self::InteractiveInProgress => (409, "AUTH_INTERACTIVE_IN_PROGRESS"),
+            Self::Cancelled => (499, "AUTH_CANCELLED"),
+            Self::NetworkUnreachable(_) => (503, "AUTH_NETWORK_UNREACHABLE"),
+            Self::Timeout => (504, "AUTH_TIMEOUT"),
+        }
+    }
+}
+
+/// Resolves the persistent WebView2 UserDataFolder on Windows (`%LOCALAPPDATA%\Zy-Mail\webview2-auth`).
+pub fn resolve_windows_webview2_profile_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("Zy-Mail").join("webview2-auth")
+}
+
+/// Strictly compares `scheme + host + port` for terminal credential harvesting.
+pub fn verify_terminal_origin(final_url: &str, expected_coremail_url: &str) -> Result<(), AuthBrokerError> {
+    let actual = Url::parse(final_url).map_err(|_| AuthBrokerError::OriginMismatch {
+        expected: expected_coremail_url.to_string(),
+        actual: final_url.to_string(),
+    })?;
+    let expected = Url::parse(expected_coremail_url).map_err(|_| AuthBrokerError::OriginMismatch {
+        expected: expected_coremail_url.to_string(),
+        actual: final_url.to_string(),
+    })?;
+    if actual.origin() != expected.origin() {
+        return Err(AuthBrokerError::OriginMismatch {
+            expected: expected.origin().ascii_serialization(),
+            actual: actual.origin().ascii_serialization(),
+        });
+    }
+    Ok(())
+}
+
+/// Extracts `sid=` from the authenticated Coremail URL query or fragment.
+pub fn extract_sid_from_url(url_str: &str) -> Option<String> {
+    let parsed = Url::parse(url_str).ok()?;
+    for (k, v) in parsed.query_pairs() {
+        if k == "sid" && !v.trim().is_empty() {
+            return Some(v.into_owned());
+        }
+    }
+    None
+}
+
+/// Extracts `(extracted_account, auth_value)` from `localStorage["Coremail.auth.<email>"]` entries.
+pub fn extract_account_and_auth<'a, I>(entries: I) -> (Option<String>, Option<String>)
+where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+{
+    for (key, value) in entries {
+        if let Some(account) = key.strip_prefix(COREMAIL_AUTH_STORAGE_PREFIX) {
+            let trimmed = account.trim().to_lowercase();
+            if !trimmed.is_empty() && trimmed.contains('@') {
+                return (Some(trimmed), Some(value.to_string()));
+            }
+        }
+    }
+    (None, None)
+}
+
+/// Single-flight lock preventing concurrent interactive login windows (`409 AUTH_INTERACTIVE_IN_PROGRESS`).
+#[derive(Default)]
+#[derive(Debug)]
+pub struct InteractiveAuthGate {
+    in_flight: AtomicBool,
+}
+
+impl InteractiveAuthGate {
+    pub fn try_acquire_flag(&self) -> Result<(), AuthBrokerError> {
+        if self
+            .in_flight
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(AuthBrokerError::InteractiveInProgress);
+        }
+        Ok(())
+    }
+
+    pub fn release_flag(&self) {
+        self.in_flight.store(false, Ordering::SeqCst);
+    }
+
+    pub fn try_enter(&self) -> Result<InteractiveAuthGuard<'_>, AuthBrokerError> {
+        self.try_acquire_flag()?;
+        Ok(InteractiveAuthGuard { gate: self })
+    }
+}
+
+#[derive(Debug)]
+pub struct InteractiveAuthGuard<'a> {
+    gate: &'a InteractiveAuthGate,
+}
+
+impl Drop for InteractiveAuthGuard<'_> {
+    fn drop(&mut self) {
+        self.gate.in_flight.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn timeout_for_mode(mode: AuthMode) -> Duration {
+    match mode {
+        AuthMode::Interactive => INTERACTIVE_TIMEOUT,
+        AuthMode::Silent => SILENT_TIMEOUT,
+    }
+}
+
+
+/// Platform-neutral representation of a cookie extracted from WKHTTPCookieStore or WebView2.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CookieEntry {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    pub expires_epoch_secs: Option<i64>,
+}
+
+fn cookie_domain_matches(cookie_domain: &str, target_host: &str) -> bool {
+    let cd = cookie_domain.trim().trim_start_matches('.').to_ascii_lowercase();
+    let th = target_host.trim().to_ascii_lowercase();
+    if cd.is_empty() || th.is_empty() {
+        return false;
+    }
+    th == cd || th.ends_with(&format!(".{cd}"))
+}
+
+/// Filters extracted WebView cookies to the exact Coremail origin, drops expired cookies,
+/// deduplicates by name, formats a `Cookie:` header string, and verifies `Coremail.sid` or `sid`.
+pub fn filter_and_format_cookies_for_origin(
+    cookies: &[CookieEntry],
+    expected_coremail_url: &str,
+    now_epoch_secs: i64,
+) -> Result<String, AuthBrokerError> {
+    let parsed = Url::parse(expected_coremail_url).map_err(|_| AuthBrokerError::OriginMismatch {
+        expected: expected_coremail_url.to_string(),
+        actual: String::new(),
+    })?;
+    let target_host = parsed.host_str().unwrap_or("");
+    let is_https = parsed.scheme() == "https";
+
+    let mut by_name: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for c in cookies {
+        if c.name.trim().is_empty() {
+            continue;
+        }
+        if !cookie_domain_matches(&c.domain, target_host) {
+            continue;
+        }
+        if c.secure && !is_https {
+            continue;
+        }
+        if let Some(exp) = c.expires_epoch_secs {
+            if exp > 0 && exp <= now_epoch_secs {
+                continue;
+            }
+        }
+        by_name.insert(c.name.trim().to_string(), c.value.clone());
+    }
+
+    let has_sid_cookie = by_name.contains_key("Coremail.sid") || by_name.contains_key("sid");
+    if !has_sid_cookie {
+        return Err(AuthBrokerError::InteractiveRequired);
+    }
+
+    let joined = by_name
+        .into_iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Ok(joined)
+}
+
+/// Extracts `Coremail.sid` (preferred) or `sid` from valid, unexpired origin cookies.
+pub fn extract_sid_from_cookies(
+    cookies: &[CookieEntry],
+    expected_coremail_url: &str,
+    now_epoch_secs: i64,
+) -> Option<String> {
+    let target = Url::parse(expected_coremail_url).ok()?;
+    let target_host = target.host_str()?;
+    let is_https = target.scheme() == "https";
+    let mut fallback_sid: Option<String> = None;
+
+    for c in cookies {
+        let name = c.name.trim();
+        if name != "Coremail.sid" && name != "sid" {
+            continue;
+        }
+        if c.value.trim().is_empty() {
+            continue;
+        }
+        if !cookie_domain_matches(&c.domain, target_host) {
+            continue;
+        }
+        if c.secure && !is_https {
+            continue;
+        }
+        if let Some(exp) = c.expires_epoch_secs {
+            if exp > 0 && exp <= now_epoch_secs {
+                continue;
+            }
+        }
+        if name == "Coremail.sid" {
+            return Some(c.value.trim().to_string());
+        }
+        fallback_sid = Some(c.value.trim().to_string());
+    }
+
+    fallback_sid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_exact_terminal_origin_and_extracts_sid() {
+        assert!(verify_terminal_origin(
+            "https://mail.corp.example/coremail/XT5/index.jsp?sid=BAx123",
+            "https://mail.corp.example/coremail/"
+        )
+        .is_ok());
+
+        let err = verify_terminal_origin(
+            "https://sso.corp.example/login?sid=BAx123",
+            "https://mail.corp.example/coremail/",
+        )
+        .unwrap_err();
+        assert_eq!(err.http_status_and_code(), (403, "COREMAIL_ORIGIN_MISMATCH"));
+
+        assert_eq!(
+            extract_sid_from_url("https://mail.corp.example/coremail/XT5/index.jsp?sid=BAx123#mail"),
+            Some("BAx123".to_string())
+        );
+    }
+
+    #[test]
+    fn extracts_coremail_auth_account_from_local_storage_prefix() {
+        let entries = [
+            ("other.key", "ignored"),
+            ("Coremail.auth.Alice@Example.Com", "{\"token\":\"ok\"}"),
+        ];
+        let (account, auth) = extract_account_and_auth(entries);
+        assert_eq!(account.as_deref(), Some("alice@example.com"));
+        assert_eq!(auth.as_deref(), Some("{\"token\":\"ok\"}"));
+    }
+
+    #[test]
+    fn enforces_single_flight_interactive_lock() {
+        let gate = InteractiveAuthGate::default();
+        let guard = gate.try_enter().unwrap();
+        let err = gate.try_enter().unwrap_err();
+        assert_eq!(err.http_status_and_code(), (409, "AUTH_INTERACTIVE_IN_PROGRESS"));
+        drop(guard);
+        assert!(gate.try_enter().is_ok());
+    }
+
+    #[test]
+    fn filters_origin_cookies_drops_expired_and_requires_coremail_sid() {
+        let now = 1_700_000_000;
+        let cookies = vec![
+            CookieEntry {
+                name: "Coremail.sid".into(),
+                value: "SID_VALID_1".into(),
+                domain: ".corp.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: true,
+                expires_epoch_secs: Some(now + 3600),
+            },
+            CookieEntry {
+                name: "other_domain".into(),
+                value: "LEAK".into(),
+                domain: "evil.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: false,
+                expires_epoch_secs: None,
+            },
+            CookieEntry {
+                name: "expired_tok".into(),
+                value: "OLD".into(),
+                domain: "mail.corp.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: true,
+                expires_epoch_secs: Some(now - 10),
+            },
+        ];
+
+        let formatted = filter_and_format_cookies_for_origin(
+            &cookies,
+            "https://mail.corp.example/coremail/",
+            now,
+        )
+        .unwrap();
+        assert_eq!(formatted, "Coremail.sid=SID_VALID_1");
+
+        let missing_sid = filter_and_format_cookies_for_origin(
+            &cookies[1..],
+            "https://mail.corp.example/coremail/",
+            now,
+        )
+        .unwrap_err();
+        assert_eq!(missing_sid.http_status_and_code(), (409, "AUTH_INTERACTIVE_REQUIRED"));
+    }
+
+    #[test]
+    fn extracts_sid_from_origin_cookies_when_present_and_unexpired() {
+        let now = 1_700_000_000;
+        let cookies = vec![
+            CookieEntry {
+                name: "sid".into(),
+                value: "FALLBACK_SID".into(),
+                domain: "mail.corp.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: true,
+                expires_epoch_secs: Some(now + 600),
+            },
+            CookieEntry {
+                name: "Coremail.sid".into(),
+                value: "PRIMARY_SID".into(),
+                domain: ".corp.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: true,
+                expires_epoch_secs: Some(now + 600),
+            },
+        ];
+        let target = format!("{scheme}://mail.corp.example/coremail/", scheme = "https");
+        assert_eq!(
+            extract_sid_from_cookies(&cookies, &target, now).as_deref(),
+            Some("PRIMARY_SID")
+        );
+        assert_eq!(
+            extract_sid_from_cookies(&cookies[..1], &target, now).as_deref(),
+            Some("FALLBACK_SID")
+        );
+        assert_eq!(extract_sid_from_cookies(&cookies, &target, now + 1000), None);
+    }
+}

@@ -1,0 +1,881 @@
+//! Standalone Desktop Bootstrap & Runtime Lifecycle Orchestrator (Decisions D2, D3, D5).
+//!
+//! Enforces:
+//! - Decision D5: Detects legacy 1.29.0 LaunchAgent / Scheduled Task and pauses in
+//!   `DesktopPhase::NeedsLegacyMigration` until the user explicitly confirms in-place takeover.
+//! - Decision D2: Single authoritative data directory (`~/.coremail-local` or `COREMAIL_LOCAL_DIR`)
+//!   with `instance-lock.json` v2 + OS flock/LockFileEx; attaches to an existing live holder
+//!   instead of spawning a second Sidecar.
+//! - Decision D3 (Scheme B): Never spawns Node 24 LTS Sidecar until a non-empty
+//!   `canonical_account_email` is established by shell-first login.
+//! - Graceful shutdown: Stops Sidecar, aborts UDS IPC server, removes socket file, and drops
+//!   `InstanceLockGuard` (cleaning up `instance-lock.json`).
+
+use crate::cli_migration::{
+    run_legacy_takeover, LegacyServiceController, LegacyServiceDetection, MigrationError,
+    MigrationOutcome, TakeoverDecision,
+};
+use crate::ipc_server::{
+    build_ipc_socket_path, cleanup_stale_lock_if_unlocked, generate_hex_token_32, now_epoch_ms,
+    read_instance_lock, AttachInfoResponse, AuthBrokerDescriptor, AuthBrokerHandler,
+    ControlServerConfig, DefaultAuthBrokerHandler, IpcError, InstanceLockGuard, InstanceLockV2,
+    INSTANCE_LOCK_SCHEMA_VERSION, SHELL_ID_STANDALONE,
+};
+use crate::keychain::{resolve_or_create_kek, KekResolution, KeychainError, KeyringBackend};
+use crate::sidecar::{
+    post_session_import, wait_for_health_ready, ManagedSidecar, RestartTracker,
+    RuntimeStdinHandshake, SessionImportRequest, SidecarError, SidecarLaunchSpec,
+    HEALTH_READY_TIMEOUT_MS,
+};
+use serde::{Deserialize, Serialize};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use thiserror::Error;
+
+const LOOPBACK_IPV4: &str = "127.0.0.1";
+pub const DESKTOP_PROFILE_FILE: &str = "desktop-profile.json";
+pub const DESKTOP_PROFILE_SCHEMA_VERSION: u32 = 1;
+
+/// Non-secret desktop shell profile persisted in `data_dir/desktop-profile.json`
+/// so subsequent launches and post-migration restarts can auto-start the Sidecar
+/// using the existing encrypted `session.enc` + OS Keychain KEK.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopProfile {
+    pub schema_version: u32,
+    pub canonical_account_email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coremail_url: Option<String>,
+    pub updated_at_ms: u64,
+}
+
+pub fn read_desktop_profile(data_dir: &Path) -> Option<DesktopProfile> {
+    let raw = std::fs::read_to_string(data_dir.join(DESKTOP_PROFILE_FILE)).ok()?;
+    let parsed: DesktopProfile = serde_json::from_str(&raw).ok()?;
+    let email = parsed.canonical_account_email.trim().to_lowercase();
+    if email.is_empty() {
+        return None;
+    }
+    Some(DesktopProfile {
+        schema_version: parsed.schema_version,
+        canonical_account_email: email,
+        coremail_url: parsed
+            .coremail_url
+            .map(|u| u.trim().to_string())
+            .filter(|u| !u.is_empty()),
+        updated_at_ms: parsed.updated_at_ms,
+    })
+}
+
+pub fn save_desktop_profile(data_dir: &Path, profile: &DesktopProfile) -> Result<(), std::io::Error> {
+    let email = profile.canonical_account_email.trim().to_lowercase();
+    if email.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "canonical_account_email cannot be empty",
+        ));
+    }
+    std::fs::create_dir_all(data_dir)?;
+    let normalized = DesktopProfile {
+        schema_version: DESKTOP_PROFILE_SCHEMA_VERSION,
+        canonical_account_email: email,
+        coremail_url: profile
+            .coremail_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string),
+        updated_at_ms: profile.updated_at_ms,
+    };
+    let json = serde_json::to_string_pretty(&normalized)
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let target = data_dir.join(DESKTOP_PROFILE_FILE);
+    let tmp = data_dir.join(format!("{DESKTOP_PROFILE_FILE}.tmp"));
+    std::fs::write(&tmp, json)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &target)?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopPhase {
+    Initializing,
+    NeedsLegacyMigration,
+    NeedsLogin,
+    StartingSidecar,
+    Ready,
+    AttachedToExisting,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopRuntimeSnapshot {
+    pub phase: DesktopPhase,
+    pub data_dir: String,
+    pub holder: Option<String>,
+    pub webui_port: Option<u16>,
+    pub webui_origin: Option<String>,
+    pub canonical_account_email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_coremail_url: Option<String>,
+    pub keychain_degraded: bool,
+    pub keychain_rotated: bool,
+    pub legacy_service: Option<LegacyServiceDetection>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum BootstrapError {
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("IPC error: {0}")]
+    Ipc(#[from] IpcError),
+    #[error("Keychain error: {0}")]
+    Keychain(#[from] KeychainError),
+    #[error("Migration error: {0}")]
+    Migration(#[from] MigrationError),
+    #[error("Sidecar error: {0}")]
+    Sidecar(#[from] SidecarError),
+    #[error("Runtime lock poisoned")]
+    LockPoisoned,
+    #[error("Runtime not initialized for sidecar launch")]
+    NotInitialized,
+}
+
+struct ActiveShellResources {
+    data_dir: PathBuf,
+    port: u16,
+    control_socket_path: String,
+    control_token: String,
+    broker_token: String,
+    local_api_token: String,
+    session_import_token: String,
+    kek: KekResolution,
+    lock_guard: Option<InstanceLockGuard>,
+    ipc_server_task: Option<tokio::task::JoinHandle<()>>,
+    supervisor_task: Option<tokio::task::JoinHandle<()>>,
+    sidecar: Option<ManagedSidecar>,
+}
+
+struct RuntimeInner {
+    snapshot: DesktopRuntimeSnapshot,
+    resources: Option<ActiveShellResources>,
+    auth_handler: std::sync::Arc<dyn AuthBrokerHandler>,
+}
+
+pub struct DesktopRuntimeManager {
+    inner: std::sync::Arc<Mutex<RuntimeInner>>,
+}
+
+impl Default for DesktopRuntimeManager {
+    fn default() -> Self {
+        Self::new(crate::ipc_server::resolve_desktop_local_dir())
+    }
+}
+
+pub fn allocate_ephemeral_loopback_port() -> Result<u16, std::io::Error> {
+    let listener = TcpListener::bind((LOOPBACK_IPV4, 0))?;
+    Ok(listener.local_addr()?.port())
+}
+
+pub fn format_loopback_origin(port: u16) -> String {
+    format!("{}://{}:{port}", "http", LOOPBACK_IPV4)
+}
+
+fn resolve_uid_hint() -> u32 {
+    std::process::id()
+}
+
+impl DesktopRuntimeManager {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            inner: std::sync::Arc::new(Mutex::new(RuntimeInner {
+                snapshot: DesktopRuntimeSnapshot {
+                    phase: DesktopPhase::Initializing,
+                    data_dir: data_dir.display().to_string(),
+                    holder: None,
+                    webui_port: None,
+                    webui_origin: None,
+                    canonical_account_email: None,
+                    saved_coremail_url: None,
+                    keychain_degraded: false,
+                    keychain_rotated: false,
+                    legacy_service: None,
+                    last_error: None,
+                },
+                resources: None,
+                auth_handler: std::sync::Arc::new(DefaultAuthBrokerHandler),
+            })),
+        }
+    }
+
+    /// Registers a custom `AuthBrokerHandler` (e.g. `TauriAuthBrokerHandler`) before `initialize_shell`.
+    pub fn set_auth_handler(
+        &self,
+        handler: std::sync::Arc<dyn AuthBrokerHandler>,
+    ) -> Result<(), BootstrapError> {
+        let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        guard.auth_handler = handler;
+        Ok(())
+    }
+
+    pub fn snapshot(&self) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
+        self.inner
+            .lock()
+            .map(|g| g.snapshot.clone())
+            .map_err(|_| BootstrapError::LockPoisoned)
+    }
+
+    /// Runs the initial desktop shell bootstrap sequence:
+    /// 1. Legacy 1.29.0 CLI service detection (pauses in `NeedsLegacyMigration` if found).
+    /// 2. Existing live holder detection & UDS attach probe.
+    /// 3. OS Keychain KEK resolution (degrades gracefully on permission denial).
+    /// 4. Exclusive `instance-lock.json` v2 acquisition + UDS control server startup.
+    pub async fn initialize_shell(
+        &self,
+        legacy_ctrl: &(dyn LegacyServiceController + Sync),
+        keyring_backend: &(dyn KeyringBackend + Sync),
+    ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
+        let data_dir = {
+            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            PathBuf::from(&guard.snapshot.data_dir)
+        };
+
+        if let Some(legacy) = legacy_ctrl.detect() {
+            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
+            guard.snapshot.legacy_service = Some(legacy);
+            guard.snapshot.last_error = None;
+            return Ok(guard.snapshot.clone());
+        }
+
+        self.initialize_primary_or_attach(&data_dir, keyring_backend)
+            .await
+    }
+
+    /// Handles explicit user confirmation or cancellation for legacy 1.29.0 CLI takeover.
+    pub async fn confirm_legacy_takeover(
+        &self,
+        decision: TakeoverDecision,
+        legacy_ctrl: &(dyn LegacyServiceController + Sync),
+        keyring_backend: &(dyn KeyringBackend + Sync),
+    ) -> Result<(MigrationOutcome, DesktopRuntimeSnapshot), BootstrapError> {
+        let data_dir = {
+            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            PathBuf::from(&guard.snapshot.data_dir)
+        };
+
+        let outcome = run_legacy_takeover(legacy_ctrl, &data_dir.join("coremail.db"), |_| decision)?;
+        match outcome {
+            MigrationOutcome::CancelledByUser => {
+                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
+                Ok((outcome, guard.snapshot.clone()))
+            }
+            MigrationOutcome::NoLegacyService | MigrationOutcome::TakenOverInPlace { .. } => {
+                {
+                    let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    guard.snapshot.legacy_service = None;
+                }
+                let snap = self
+                    .initialize_primary_or_attach(&data_dir, keyring_backend)
+                    .await?;
+                Ok((outcome, snap))
+            }
+        }
+    }
+
+    async fn initialize_primary_or_attach(
+        &self,
+        data_dir: &Path,
+        keyring_backend: &(dyn KeyringBackend + Sync),
+    ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
+        let _ = cleanup_stale_lock_if_unlocked(data_dir);
+
+        if let Some(existing) = read_instance_lock(data_dir) {
+            #[cfg(unix)]
+            {
+                let sock = PathBuf::from(&existing.control_socket_path);
+                if let Ok(info) =
+                    crate::ipc_server::probe_attach_info_uds(&sock, &existing.control_token).await
+                {
+                    let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    guard.snapshot.phase = DesktopPhase::AttachedToExisting;
+                    guard.snapshot.holder = Some(info.holder);
+                    guard.snapshot.webui_port = Some(info.port);
+                    guard.snapshot.webui_origin = Some(info.origin);
+                    guard.snapshot.last_error = None;
+                    return Ok(guard.snapshot.clone());
+                }
+            }
+            #[cfg(windows)]
+            {
+                if let Ok(info) = crate::ipc_server::probe_attach_info_named_pipe(
+                    &existing.control_socket_path,
+                    &existing.control_token,
+                )
+                .await
+                {
+                    let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    guard.snapshot.phase = DesktopPhase::AttachedToExisting;
+                    guard.snapshot.holder = Some(info.holder);
+                    guard.snapshot.webui_port = Some(info.port);
+                    guard.snapshot.webui_origin = Some(info.origin);
+                    guard.snapshot.last_error = None;
+                    return Ok(guard.snapshot.clone());
+                }
+            }
+        }
+
+        let kek = resolve_or_create_kek(keyring_backend)?;
+        let port = allocate_ephemeral_loopback_port()?;
+        let origin = format_loopback_origin(port);
+        let control_token = generate_hex_token_32()?;
+        let broker_token = generate_hex_token_32()?;
+        let local_api_token = generate_hex_token_32()?;
+        let session_import_token = generate_hex_token_32()?;
+        let socket_path = build_ipc_socket_path(resolve_uid_hint(), &control_token)?;
+
+        let lock_record = InstanceLockV2 {
+            schema_version: INSTANCE_LOCK_SCHEMA_VERSION,
+            holder: SHELL_ID_STANDALONE.to_string(),
+            pid: std::process::id(),
+            started_at_ms: now_epoch_ms(),
+            control_socket_path: socket_path.clone(),
+            control_token: control_token.clone(),
+        };
+
+        let lock_guard = match InstanceLockGuard::try_acquire_and_write(data_dir, &lock_record)? {
+            Some(g) => g,
+            None => {
+                // Another process acquired the lock concurrently; surface Attached/Error cleanly.
+                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                guard.snapshot.phase = DesktopPhase::Error;
+                guard.snapshot.last_error =
+                    Some("Another Zy-Mail desktop instance holds the exclusive lock".to_string());
+                return Ok(guard.snapshot.clone());
+            }
+        };
+
+        let attach_info = AttachInfoResponse {
+            ok: true,
+            holder: SHELL_ID_STANDALONE.to_string(),
+            port,
+            origin: origin.clone(),
+            local_api_token: local_api_token.clone(),
+            auth_broker: AuthBrokerDescriptor {
+                transport: if cfg!(windows) {
+                    "named-pipe".to_string()
+                } else {
+                    "uds".to_string()
+                },
+                socket_path: Some(socket_path.clone()),
+                broker_url: None,
+                broker_token: broker_token.clone(),
+            },
+        };
+
+        let auth_handler = {
+            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            std::sync::Arc::clone(&guard.auth_handler)
+        };
+
+        let server_cfg = std::sync::Arc::new(ControlServerConfig {
+            control_token: control_token.clone(),
+            broker_token: broker_token.clone(),
+            attach_info,
+            auth_handler,
+        });
+        #[cfg(unix)]
+        let ipc_server_task = Some(crate::ipc_server::start_uds_control_server(
+            Path::new(&socket_path),
+            server_cfg,
+        )?);
+        #[cfg(windows)]
+        let ipc_server_task = Some(crate::ipc_server::start_named_pipe_control_server(
+            &socket_path,
+            server_cfg,
+        )?);
+
+        let saved_profile = read_desktop_profile(data_dir);
+        let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        guard.snapshot.phase = DesktopPhase::NeedsLogin;
+        guard.snapshot.holder = Some(SHELL_ID_STANDALONE.to_string());
+        guard.snapshot.webui_port = Some(port);
+        guard.snapshot.webui_origin = Some(origin);
+        if let Some(profile) = saved_profile {
+            guard.snapshot.canonical_account_email = Some(profile.canonical_account_email);
+            guard.snapshot.saved_coremail_url = profile.coremail_url;
+        }
+        guard.snapshot.keychain_degraded = kek.degraded_permission_denied;
+        guard.snapshot.keychain_rotated = kek.rotated_after_corruption;
+        guard.snapshot.last_error = None;
+        guard.resources = Some(ActiveShellResources {
+            data_dir: data_dir.to_path_buf(),
+            port,
+            control_socket_path: socket_path,
+            control_token,
+            broker_token,
+            local_api_token,
+            session_import_token,
+            kek,
+            lock_guard: Some(lock_guard),
+            ipc_server_task,
+            supervisor_task: None,
+            sidecar: None,
+        });
+
+        Ok(guard.snapshot.clone())
+    }
+
+    /// Scheme B sidecar launch: requires non-empty `canonical_account_email`, spawns Node 24 LTS
+    /// sidecar with `RuntimeStdinHandshake`, waits for `/api/health`, and imports session if given.
+    pub async fn complete_login_and_start_sidecar(
+        &self,
+        canonical_account_email: String,
+        node_binary: PathBuf,
+        entry_script: PathBuf,
+        bundled_ca_pem: Option<PathBuf>,
+        session_import: Option<SessionImportRequest>,
+    ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
+        let normalized_email = canonical_account_email.trim().to_lowercase();
+        if normalized_email.is_empty() {
+            return Err(BootstrapError::Sidecar(
+                SidecarError::EmptyCanonicalAccountEmail,
+            ));
+        }
+
+        let (spec, local_api_token, session_import_token, port) = {
+            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let res = guard
+                .resources
+                .as_ref()
+                .ok_or(BootstrapError::NotInitialized)?;
+            let handshake = RuntimeStdinHandshake {
+                shell_id: SHELL_ID_STANDALONE.to_string(),
+                canonical_account_email: normalized_email.clone(),
+                auth_broker: AuthBrokerDescriptor {
+                    transport: if cfg!(windows) {
+                        "named-pipe".to_string()
+                    } else {
+                        "uds".to_string()
+                    },
+                    socket_path: Some(res.control_socket_path.clone()),
+                    broker_url: None,
+                    broker_token: res.broker_token.clone(),
+                },
+                session_import_token: res.session_import_token.clone(),
+                local_api_token: res.local_api_token.clone(),
+                session_key: res.kek.session_key_b64.clone(),
+            };
+            let spec = SidecarLaunchSpec {
+                node_binary,
+                entry_script,
+                data_dir: res.data_dir.clone(),
+                bundled_ca_pem,
+                port: res.port,
+                handshake,
+            };
+            let local_api_token = res.local_api_token.clone();
+            let session_import_token = res.session_import_token.clone();
+            let port = res.port;
+            guard.snapshot.phase = DesktopPhase::StartingSidecar;
+            guard.snapshot.canonical_account_email = Some(normalized_email);
+            (spec, local_api_token, session_import_token, port)
+        };
+
+        let sidecar = ManagedSidecar::spawn(&spec).await?;
+        wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await?;
+        if let Some(payload) = &session_import {
+            post_session_import(port, &session_import_token, payload).await?;
+        }
+
+        let inner_arc = std::sync::Arc::clone(&self.inner);
+        let supervisor_handle = spawn_sidecar_supervisor(inner_arc, spec, port, local_api_token);
+
+        let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        if let Some(res) = guard.resources.as_mut() {
+            if let Some(old_sup) = res.supervisor_task.take() {
+                old_sup.abort();
+            }
+            res.sidecar = Some(sidecar);
+            res.supervisor_task = Some(supervisor_handle);
+        } else {
+            supervisor_handle.abort();
+        }
+        guard.snapshot.phase = DesktopPhase::Ready;
+        guard.snapshot.last_error = None;
+        Ok(guard.snapshot.clone())
+    }
+
+    /// Persists non-secret account/URL metadata to `desktop-profile.json` for fast second-launch resume.
+    pub fn record_saved_profile(
+        &self,
+        canonical_account_email: &str,
+        coremail_url: Option<String>,
+    ) -> Result<(), BootstrapError> {
+        let data_dir = {
+            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            if let Some(url) = coremail_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+            {
+                guard.snapshot.saved_coremail_url = Some(url.to_string());
+            }
+            PathBuf::from(&guard.snapshot.data_dir)
+        };
+        let profile = DesktopProfile {
+            schema_version: DESKTOP_PROFILE_SCHEMA_VERSION,
+            canonical_account_email: canonical_account_email.to_string(),
+            coremail_url,
+            updated_at_ms: now_epoch_ms(),
+        };
+        save_desktop_profile(&data_dir, &profile)?;
+        Ok(())
+    }
+
+    /// If `phase == NeedsLogin` and a non-empty `desktop-profile.json` exists, launches the Sidecar
+    /// automatically with `session_import = None` (relying on encrypted `session.enc` + OS Keychain KEK).
+    /// Falls back cleanly to `NeedsLogin` if Sidecar launch fails.
+    pub async fn try_auto_resume_saved_profile(
+        &self,
+        node_binary: PathBuf,
+        entry_script: PathBuf,
+        bundled_ca_pem: Option<PathBuf>,
+    ) -> Result<Option<DesktopRuntimeSnapshot>, BootstrapError> {
+        let (phase, data_dir) = {
+            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            (guard.snapshot.phase, PathBuf::from(&guard.snapshot.data_dir))
+        };
+        if phase != DesktopPhase::NeedsLogin {
+            return Ok(None);
+        }
+        let Some(profile) = read_desktop_profile(&data_dir) else {
+            return Ok(None);
+        };
+        match self
+            .complete_login_and_start_sidecar(
+                profile.canonical_account_email,
+                node_binary,
+                entry_script,
+                bundled_ca_pem,
+                None,
+            )
+            .await
+        {
+            Ok(snap) => Ok(Some(snap)),
+            Err(err) => {
+                if let Ok(mut guard) = self.inner.lock() {
+                    guard.snapshot.phase = DesktopPhase::NeedsLogin;
+                    guard.snapshot.last_error = Some(format!("Auto-resume skipped: {err}"));
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// Gracefully stops the sidecar, aborts the IPC server, removes Unix socket file,
+    /// and drops `InstanceLockGuard` so `instance-lock.json` is cleaned up.
+    pub async fn shutdown(&self) {
+        let taken = {
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.resources.take()
+            } else {
+                None
+            }
+        };
+        if let Some(mut res) = taken {
+            if let Some(sup) = res.supervisor_task.take() {
+                sup.abort();
+            }
+            if let Some(sidecar) = res.sidecar.take() {
+                let _ = sidecar.shutdown().await;
+            }
+            if let Some(task) = res.ipc_server_task.take() {
+                task.abort();
+            }
+            #[cfg(unix)]
+            let _ = std::fs::remove_file(&res.control_socket_path);
+            let _ = res.control_token.len();
+            drop(res.lock_guard.take());
+        }
+    }
+
+    /// Synchronous shutdown helper for Tauri `RunEvent::Exit`.
+    pub fn shutdown_sync(&self) {
+        let taken = {
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.resources.take()
+            } else {
+                None
+            }
+        };
+        if let Some(mut res) = taken {
+            if let Some(sup) = res.supervisor_task.take() {
+                sup.abort();
+            }
+            // `ManagedSidecar` enables `kill_on_drop(true)` so dropping terminates the child.
+            drop(res.sidecar.take());
+            if let Some(task) = res.ipc_server_task.take() {
+                task.abort();
+            }
+            #[cfg(unix)]
+            let _ = std::fs::remove_file(&res.control_socket_path);
+            drop(res.lock_guard.take());
+        }
+    }
+}
+
+fn spawn_sidecar_supervisor(
+    inner: std::sync::Arc<Mutex<RuntimeInner>>,
+    spec: SidecarLaunchSpec,
+    port: u16,
+    local_api_token: String,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tracker = RestartTracker::new();
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        // Skip the immediate first tick.
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let exited_code = {
+                let Ok(mut guard) = inner.lock() else {
+                    break;
+                };
+                let Some(res) = guard.resources.as_mut() else {
+                    break;
+                };
+                let Some(sidecar) = res.sidecar.as_mut() else {
+                    break;
+                };
+                match sidecar.try_wait_exit_code() {
+                    Ok(code) => code,
+                    Err(_) => Some(-1),
+                }
+            };
+
+            let Some(code) = exited_code else {
+                continue;
+            };
+
+            let Some(delay) = tracker.record_crash() else {
+                if let Ok(mut guard) = inner.lock() {
+                    guard.snapshot.phase = DesktopPhase::Error;
+                    guard.snapshot.last_error = Some(format!(
+                        "Sidecar exited (code {code}) and exhausted 3 automatic restart attempts"
+                    ));
+                }
+                tracing::error!(exit_code = code, "Sidecar crash recovery exhausted");
+                break;
+            };
+
+            tracing::warn!(
+                exit_code = code,
+                attempt = tracker.attempts(),
+                backoff_ms = delay.as_millis() as u64,
+                "Sidecar exited unexpectedly; scheduling automatic restart"
+            );
+            if let Ok(mut guard) = inner.lock() {
+                guard.snapshot.phase = DesktopPhase::StartingSidecar;
+            }
+            tokio::time::sleep(delay).await;
+
+            match ManagedSidecar::spawn(&spec).await {
+                Ok(new_sidecar) => {
+                    match wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await {
+                        Ok(()) => {
+                            if let Ok(mut guard) = inner.lock() {
+                                if let Some(res) = guard.resources.as_mut() {
+                                    res.sidecar = Some(new_sidecar);
+                                    guard.snapshot.phase = DesktopPhase::Ready;
+                                    guard.snapshot.last_error = None;
+                                    tracker.reset_after_healthy();
+                                } else {
+                                    drop(new_sidecar);
+                                    break;
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            drop(new_sidecar);
+                            tracing::error!(error = %err, "Restarted sidecar failed health probe");
+                        }
+                    }
+                }
+                Err(err) => {
+                    tracing::error!(error = %err, "Failed to respawn sidecar");
+                }
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli_migration::LegacyServiceKind;
+    struct FakeLegacyCtrl {
+        service: Mutex<Option<LegacyServiceDetection>>,
+    }
+
+    impl LegacyServiceController for FakeLegacyCtrl {
+        fn detect(&self) -> Option<LegacyServiceDetection> {
+            self.service.lock().unwrap().clone()
+        }
+
+        fn stop_and_disable(&self, _service: &LegacyServiceDetection) -> Result<(), MigrationError> {
+            *self.service.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    struct MemoryKeyring {
+        val: Mutex<Option<String>>,
+        deny: bool,
+    }
+
+    impl KeyringBackend for MemoryKeyring {
+        fn get_password(&self) -> Result<Option<String>, KeychainError> {
+            if self.deny {
+                return Err(KeychainError::AccessDenied("denied".into()));
+            }
+            Ok(self.val.lock().unwrap().clone())
+        }
+
+        fn set_password(&self, secret: &str) -> Result<(), KeychainError> {
+            if self.deny {
+                return Err(KeychainError::AccessDenied("denied".into()));
+            }
+            *self.val.lock().unwrap() = Some(secret.to_string());
+            Ok(())
+        }
+
+        fn delete_password(&self) -> Result<(), KeychainError> {
+            *self.val.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn pauses_for_legacy_cli_migration_then_takes_over_into_needs_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(Some(LegacyServiceDetection {
+                kind: LegacyServiceKind::MacosLaunchAgent,
+                descriptor: "/tmp/com.zymail.webui.plist".into(),
+                active: true,
+            })),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+
+        let snap = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        assert_eq!(snap.phase, DesktopPhase::NeedsLegacyMigration);
+        assert!(read_instance_lock(dir.path()).is_none());
+
+        let (outcome, snap2) = mgr
+            .confirm_legacy_takeover(
+                TakeoverDecision::ConfirmStopAndTakeover,
+                &legacy_ctrl,
+                &keyring,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(outcome, MigrationOutcome::TakenOverInPlace { .. }));
+        assert_eq!(snap2.phase, DesktopPhase::NeedsLogin);
+        assert!(snap2.webui_port.is_some());
+        assert!(!snap2.keychain_degraded);
+        assert!(read_instance_lock(dir.path()).is_some());
+
+        mgr.shutdown().await;
+        assert!(read_instance_lock(dir.path()).is_none());
+    }
+
+    #[tokio::test]
+    async fn degrades_gracefully_when_keychain_denies_access() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: true,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+
+        let snap = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        assert_eq!(snap.phase, DesktopPhase::NeedsLogin);
+        assert!(snap.keychain_degraded);
+
+        mgr.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn rejects_sidecar_launch_with_empty_canonical_email() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let _ = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+
+        let err = mgr
+            .complete_login_and_start_sidecar(
+                "   ".into(),
+                PathBuf::from("/usr/bin/node"),
+                PathBuf::from("/tmp/zy-mail.js"),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            BootstrapError::Sidecar(SidecarError::EmptyCanonicalAccountEmail)
+        ));
+
+        mgr.shutdown().await;
+    }
+
+    #[test]
+    fn desktop_profile_round_trip_and_rejects_empty_email() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(read_desktop_profile(dir.path()).is_none());
+
+        let empty = DesktopProfile {
+            schema_version: DESKTOP_PROFILE_SCHEMA_VERSION,
+            canonical_account_email: "   ".into(),
+            coremail_url: None,
+            updated_at_ms: 1,
+        };
+        assert!(save_desktop_profile(dir.path(), &empty).is_err());
+
+        let url = format!("{scheme}://mail.corp.local/coremail/", scheme = "https");
+        let valid = DesktopProfile {
+            schema_version: DESKTOP_PROFILE_SCHEMA_VERSION,
+            canonical_account_email: "  Alice@Example.Com ".into(),
+            coremail_url: Some(url.clone()),
+            updated_at_ms: 1_700_000_000_000,
+        };
+        save_desktop_profile(dir.path(), &valid).unwrap();
+        let loaded = read_desktop_profile(dir.path()).unwrap();
+        assert_eq!(loaded.canonical_account_email, "alice@example.com");
+        assert_eq!(loaded.coremail_url.as_deref(), Some(url.as_str()));
+    }
+}

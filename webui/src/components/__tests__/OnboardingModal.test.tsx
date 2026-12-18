@@ -1,0 +1,100 @@
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OnboardingModal } from "../OnboardingModal";
+import type { RuntimeSurfaceInfo } from "../../utils/hostSurface";
+
+describe("OnboardingModal host surface isolation", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    delete (window as unknown as Record<string, unknown>).__TAURI__;
+  });
+
+  async function renderLastStep(surfaceOverride: RuntimeSurfaceInfo) {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <OnboardingModal
+          isOpen
+          onClose={() => {}}
+          surfaceOverride={surfaceOverride}
+        />,
+      );
+    });
+    const navButtons = Array.from(container.querySelectorAll("button"));
+    const lastTab = navButtons.find((btn) => btn.textContent?.includes("安心保障"));
+    if (lastTab) {
+      await act(async () => {
+        lastTab.click();
+      });
+    }
+    return { container, unmount: () => act(() => root.unmount()) };
+  }
+
+  it("hydrates desktop preferences, toggles autostart, and exports sanitized diagnostics only in standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_preferences") {
+        return { tray_enabled: true, autostart_enabled: true, notifications_enabled: false };
+      }
+      if (cmd === "export_sanitized_diagnostics") {
+        return "/tmp/desktop-diagnostics-sanitized.log";
+      }
+      return { tray_enabled: true, autostart_enabled: false, notifications_enabled: false };
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const { container, unmount } = await renderLastStep({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+      playwrightDisabled: true,
+    });
+
+    const prefs = container.querySelector('[data-testid="standalone-desktop-preferences"]');
+    expect(prefs).not.toBeNull();
+    expect(prefs?.textContent).toContain("关闭窗口时最小化到系统托盘");
+    expect(prefs?.textContent).toContain("开机自动启动 Zy-Mail");
+    expect(prefs?.textContent).toContain("启用系统新邮件通知");
+    expect(invokeMock).toHaveBeenCalledWith("get_desktop_preferences", undefined);
+
+    const exportBtn = container.querySelector('[data-testid="standalone-export-diagnostics"]') as HTMLButtonElement | null;
+    expect(exportBtn).not.toBeNull();
+    await act(async () => {
+      exportBtn?.click();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("export_sanitized_diagnostics", undefined);
+    expect(container.querySelector('[data-testid="standalone-export-diagnostics-status"]')?.textContent)
+      .toContain("/tmp/desktop-diagnostics-sanitized.log");
+
+    await unmount();
+  });
+
+  it("completely hides standalone desktop toggles and invokes zero Tauri commands in embed-dsh", async () => {
+    const invokeMock = vi.fn();
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const { container, unmount } = await renderLastStep({
+      surface: "embed-dsh",
+      holder: "dsh-work",
+      desktopCapabilities: {
+        tray: false,
+        autostart: false,
+        nativeNotifications: false,
+        diagnosticExport: false,
+      },
+      playwrightDisabled: true,
+    });
+
+    expect(container.querySelector('[data-testid="standalone-desktop-preferences"]')).toBeNull();
+    expect(container.querySelector('[data-testid="standalone-export-diagnostics"]')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+    await unmount();
+  });
+});

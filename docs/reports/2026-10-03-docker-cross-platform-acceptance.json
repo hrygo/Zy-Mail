@@ -1,0 +1,553 @@
+{
+  "verified_at": "2026-10-03T09:51:00.535249+00:00",
+  "source_revision": "482d3ea69695508a345593c5fd9f6c72fe4170c3",
+  "scope_complete": true,
+  "overall_takeover_goal_complete": false,
+  "engine": {
+    "version": "29.5.2",
+    "os": "linux",
+    "arch": "aarch64",
+    "cpus": 8,
+    "memory": 12514275328
+  },
+  "runtimes": [
+    {
+      "node": "v24.21.0",
+      "platform": "linux/arm64",
+      "architecture": "arm64",
+      "mode": "full",
+      "phase_timeout_ms": 1200000,
+      "base_image": "node@sha256:91882e0e5959240d4413fc42c180022bbdd09c5491e00e75faa6c100d8d7751b",
+      "image_id": "sha256:44b2bec6c91658552c6c5b80914a6792ee9156469abbec659a5078386b3f3f99",
+      "container": "zymail-closure-node24-21-0-arm64",
+      "success": true,
+      "phases": [
+        {
+          "name": "verify",
+          "command": [
+            "npm",
+            "run",
+            "verify"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 181.809,
+          "log_path": "/results/verify.log",
+          "log_sha256": "ff69db2d1b8af0718a88b879b659c251b5af3f92afefb239d46c2ea26ecbaf0d",
+          "node_tests": {
+            "tests": 2276,
+            "pass": 2275,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 1
+          },
+          "platform_skips": [
+            "﹣ macOS keepalive install waits for launchd bootout to finish (0.063865ms) # SKIP"
+          ],
+          "completed_gate_steps": [
+            "Module imports check",
+            "Type check (tsc --noEmit)",
+            "Generated Skill command reference",
+            "Skill and contract release gate",
+            "Upgrade boundary freshness",
+            "Release source closure",
+            "Behavior safety evaluation",
+            "Agent entry acceptance probes",
+            "Full test suite (Node + WebUI)",
+            "WebUI production build",
+            "Documentation static site build",
+            "Release package build",
+            "Release package verification"
+          ],
+          "webui_summary": [
+            "573 passed (573)"
+          ]
+        },
+        {
+          "name": "recovery",
+          "command": [
+            "/usr/local/bin/node",
+            "/acceptance/recovery-proof.mjs",
+            "/workspace",
+            "/tmp/zymail-synthetic-recovery-aJuNwf/home",
+            "/old-source",
+            "/tmp/zymail-synthetic-recovery-aJuNwf/recovery.json"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 0.273,
+          "log_path": "/results/recovery.log",
+          "log_sha256": "b618ff2cccc006b6d0abf3894c66cc36ea4f52405261946f1a62d212eea885f7"
+        }
+      ],
+      "recovery": {
+        "verified_at": "2026-10-03T08:31:38.153Z",
+        "node": "v24.21.0",
+        "platform": "linux/arm64",
+        "old_schema_max": "030-recall-approval",
+        "upgraded_schema_max": "031-cli-ui-approval",
+        "original_wal_bytes": 449112,
+        "upgrade_applied_ids": [
+          "031-cli-ui-approval"
+        ],
+        "before_backup_hash": "sha256:8086ea2d68b84137dc332a380c39d4c2ce5d90bafa4c0a83b3f60202aae5aee7",
+        "after_backup_hash": "sha256:336919f5a938bbdf67062548f7fb85be941a2625f31379a746ebef34ad5809be",
+        "synthetic_counts": {
+          "mail_drafts": 3,
+          "mail_draft_revisions": 3,
+          "mail_approval_requests": 3,
+          "mail_delivery_attempts": 1
+        },
+        "restores": [
+          {
+            "label": "before-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          },
+          {
+            "label": "after-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          }
+        ],
+        "old_actual_cli": {
+          "source_revision": "3ec76ef3a15e7089ed8bdba675a4d310e0bd4134",
+          "exit_code": 10,
+          "code": "UNKNOWN_MIGRATION",
+          "database_hash_unchanged": true
+        },
+        "session_factory_calls": 0,
+        "remote_send_calls": 0,
+        "limitations": [
+          "Actual runtime only; this run does not establish other OS or architecture results",
+          "Prior source CLI with current lockfile dependencies; not a published prior installer binary"
+        ]
+      },
+      "source_changes_after": ""
+    },
+    {
+      "node": "v22.16.0",
+      "platform": "linux/arm64",
+      "architecture": "arm64",
+      "mode": "minimum",
+      "phase_timeout_ms": 1200000,
+      "base_image": "node@sha256:60d33c85af2784a59e39f6351e862f92d80d6952f8a4848b6f4db69818944aa9",
+      "image_id": "sha256:79c4f4cc913beaf6750e1f0554321c3cd4a6665938e6efd4b6cdaab3b85c02af",
+      "container": "zymail-closure-node22-16-0-arm64",
+      "success": true,
+      "phases": [
+        {
+          "name": "test-node",
+          "command": [
+            "npm",
+            "run",
+            "test:node"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 158.951,
+          "log_path": "/results/test-node.log",
+          "log_sha256": "1725570727caf9cb97e5b87f2d22a28012ae8afbeb8fdb5afeee7edfbe348ca0",
+          "node_tests": {
+            "tests": 2276,
+            "pass": 2275,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 1
+          },
+          "platform_skips": [
+            "ok 1007 - macOS keepalive install waits for launchd bootout to finish # SKIP"
+          ]
+        },
+        {
+          "name": "recovery",
+          "command": [
+            "/usr/local/bin/node",
+            "/acceptance/recovery-proof.mjs",
+            "/workspace",
+            "/tmp/zymail-synthetic-recovery-vMD8rD/home",
+            "/old-source",
+            "/tmp/zymail-synthetic-recovery-vMD8rD/recovery.json"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 0.28,
+          "log_path": "/results/recovery.log",
+          "log_sha256": "6a8e0c609b31c4e038da3622cde1ab2969f8e477dcfd6b823929877f9e52705c"
+        }
+      ],
+      "recovery": {
+        "verified_at": "2026-10-03T08:34:39.302Z",
+        "node": "v22.16.0",
+        "platform": "linux/arm64",
+        "old_schema_max": "030-recall-approval",
+        "upgraded_schema_max": "031-cli-ui-approval",
+        "original_wal_bytes": 449112,
+        "upgrade_applied_ids": [
+          "031-cli-ui-approval"
+        ],
+        "before_backup_hash": "sha256:47296eed1322eeb6092dca2305617f530a4bc82e42edcbab2834069016354bf5",
+        "after_backup_hash": "sha256:2bf23384dcfa786e162aee3b66f4dc51df3ef3258ad113bc6fccffc1051a2cd1",
+        "synthetic_counts": {
+          "mail_drafts": 3,
+          "mail_draft_revisions": 3,
+          "mail_approval_requests": 3,
+          "mail_delivery_attempts": 1
+        },
+        "restores": [
+          {
+            "label": "before-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          },
+          {
+            "label": "after-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          }
+        ],
+        "old_actual_cli": {
+          "source_revision": "3ec76ef3a15e7089ed8bdba675a4d310e0bd4134",
+          "exit_code": 10,
+          "code": "UNKNOWN_MIGRATION",
+          "database_hash_unchanged": true
+        },
+        "session_factory_calls": 0,
+        "remote_send_calls": 0,
+        "limitations": [
+          "Actual runtime only; this run does not establish other OS or architecture results",
+          "Prior source CLI with current lockfile dependencies; not a published prior installer binary"
+        ]
+      },
+      "source_changes_after": ""
+    },
+    {
+      "node": "v24.21.0",
+      "platform": "linux/x64",
+      "architecture": "amd64",
+      "mode": "full",
+      "phase_timeout_ms": 2700000,
+      "base_image": "node@sha256:5a750d3be5e5c80275f8c9a5367c3aed99c2875656590c8d0701c7ee687f5f0a",
+      "image_id": "sha256:51f754a1f1efa8360c08cbc5825975e9c6ec751e903fae7d58c4ca6cb56f4b1c",
+      "container": "zymail-extended-node24-21-0-amd64",
+      "success": true,
+      "phases": [
+        {
+          "name": "verify",
+          "command": [
+            "npm",
+            "run",
+            "verify"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 1296.434,
+          "log_path": "/results/verify.log",
+          "log_sha256": "184137f0d3daa6ea7101a644541f73ab5d161b24d97d54c7ec3b2251fc3ee6f5",
+          "node_tests": {
+            "tests": 2276,
+            "pass": 2275,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 1
+          },
+          "platform_skips": [
+            "﹣ macOS keepalive install waits for launchd bootout to finish (0.196633ms) # SKIP"
+          ],
+          "completed_gate_steps": [
+            "Module imports check",
+            "Type check (tsc --noEmit)",
+            "Generated Skill command reference",
+            "Skill and contract release gate",
+            "Upgrade boundary freshness",
+            "Release source closure",
+            "Behavior safety evaluation",
+            "Agent entry acceptance probes",
+            "Full test suite (Node + WebUI)",
+            "WebUI production build",
+            "Documentation static site build",
+            "Release package build",
+            "Release package verification"
+          ],
+          "webui_summary": [
+            "573 passed (573)"
+          ]
+        },
+        {
+          "name": "recovery",
+          "command": [
+            "/usr/local/bin/node",
+            "/acceptance/recovery-proof.mjs",
+            "/workspace",
+            "/tmp/zymail-synthetic-recovery-IPNWET/home",
+            "/old-source",
+            "/tmp/zymail-synthetic-recovery-IPNWET/recovery.json"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 1.915,
+          "log_path": "/results/recovery.log",
+          "log_sha256": "d0fde1ef9c7f88017989a73460b758cdb12af06ef4d7fd8b84a8bb6a90257a31"
+        }
+      ],
+      "recovery": {
+        "verified_at": "2026-10-03T09:23:11.895Z",
+        "node": "v24.21.0",
+        "platform": "linux/x64",
+        "old_schema_max": "030-recall-approval",
+        "upgraded_schema_max": "031-cli-ui-approval",
+        "original_wal_bytes": 449112,
+        "upgrade_applied_ids": [
+          "031-cli-ui-approval"
+        ],
+        "before_backup_hash": "sha256:b5397eaffec4a3a786c2090fa883e6893d8d04ecb786a4ab4f141f671781a5a0",
+        "after_backup_hash": "sha256:a8dd7c5e37bc69b35d60bae187163339659cb0b4a10803664a6037b77dfc963a",
+        "synthetic_counts": {
+          "mail_drafts": 3,
+          "mail_draft_revisions": 3,
+          "mail_approval_requests": 3,
+          "mail_delivery_attempts": 1
+        },
+        "restores": [
+          {
+            "label": "before-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          },
+          {
+            "label": "after-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          }
+        ],
+        "old_actual_cli": {
+          "source_revision": "3ec76ef3a15e7089ed8bdba675a4d310e0bd4134",
+          "exit_code": 10,
+          "code": "UNKNOWN_MIGRATION",
+          "database_hash_unchanged": true
+        },
+        "session_factory_calls": 0,
+        "remote_send_calls": 0,
+        "limitations": [
+          "Actual runtime only; this run does not establish other OS or architecture results",
+          "Prior source CLI with current lockfile dependencies; not a published prior installer binary"
+        ]
+      },
+      "source_changes_after": ""
+    },
+    {
+      "node": "v22.16.0",
+      "platform": "linux/x64",
+      "architecture": "amd64",
+      "mode": "minimum",
+      "phase_timeout_ms": 2700000,
+      "base_image": "node@sha256:a676f1268cf25605dbee49dcc3c73497311288da421855bdf19f25b8da6a95df",
+      "image_id": "sha256:a7363fb4c2c7a9ecf5db638f0ac9ab45670917c14ab58f6a83d7e0dec966b52f",
+      "container": "zymail-extended-node22-16-0-amd64",
+      "success": true,
+      "phases": [
+        {
+          "name": "test-node",
+          "command": [
+            "npm",
+            "run",
+            "test:node"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 1013.91,
+          "log_path": "/results/test-node.log",
+          "log_sha256": "5271bd7f06a405325d4a32435a589d7c26e6bbbc903b3adfa3823010ba1cb2b4",
+          "node_tests": {
+            "tests": 2276,
+            "pass": 2275,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 1
+          },
+          "platform_skips": [
+            "ok 1007 - macOS keepalive install waits for launchd bootout to finish # SKIP"
+          ]
+        },
+        {
+          "name": "recovery",
+          "command": [
+            "/usr/local/bin/node",
+            "/acceptance/recovery-proof.mjs",
+            "/workspace",
+            "/tmp/zymail-synthetic-recovery-YqNJeP/home",
+            "/old-source",
+            "/tmp/zymail-synthetic-recovery-YqNJeP/recovery.json"
+          ],
+          "exit_code": 0,
+          "signal": null,
+          "error": null,
+          "duration_seconds": 1.769,
+          "log_path": "/results/recovery.log",
+          "log_sha256": "809673af315b53b6e10d41cd4a296a74e55f67c69b10370218b925786aaa2422"
+        }
+      ],
+      "recovery": {
+        "verified_at": "2026-10-03T09:40:33.705Z",
+        "node": "v22.16.0",
+        "platform": "linux/x64",
+        "old_schema_max": "030-recall-approval",
+        "upgraded_schema_max": "031-cli-ui-approval",
+        "original_wal_bytes": 449112,
+        "upgrade_applied_ids": [
+          "031-cli-ui-approval"
+        ],
+        "before_backup_hash": "sha256:d512b773c6132cf864cbdd59cc046e29ad31bc6d6556669648af3ec72560c842",
+        "after_backup_hash": "sha256:46989f0756362829fa5f6ed865bc3260162b5d7c071cb77ea8cd1518ab3163a1",
+        "synthetic_counts": {
+          "mail_drafts": 3,
+          "mail_draft_revisions": 3,
+          "mail_approval_requests": 3,
+          "mail_delivery_attempts": 1
+        },
+        "restores": [
+          {
+            "label": "before-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          },
+          {
+            "label": "after-upgrade",
+            "history_preserved": true,
+            "replay_stage": "unknown",
+            "new_key_denied": true
+          }
+        ],
+        "old_actual_cli": {
+          "source_revision": "3ec76ef3a15e7089ed8bdba675a4d310e0bd4134",
+          "exit_code": 10,
+          "code": "UNKNOWN_MIGRATION",
+          "database_hash_unchanged": true
+        },
+        "session_factory_calls": 0,
+        "remote_send_calls": 0,
+        "limitations": [
+          "Actual runtime only; this run does not establish other OS or architecture results",
+          "Prior source CLI with current lockfile dependencies; not a published prior installer binary"
+        ]
+      },
+      "source_changes_after": ""
+    }
+  ],
+  "artifact_audit": {
+    "arm64": {
+      "build": {
+        "build_id": "sha256:993a5c51737c5900473f83ab7066c742",
+        "source_revision": "482d3ea69695508a345593c5fd9f6c72fe4170c3",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+      },
+      "embedded_identities_verified": 3,
+      "source_files_byte_verified_against_commit": 976,
+      "npm_eval_excluded": true,
+      "source_eval_retained": true,
+      "embedded_npm_bytes_identical": true,
+      "unix_launcher_mode": "0755",
+      "artifact_checksums_verified": 5,
+      "sha256": {
+        "SHA256SUMS": "b52d8db3adc7e138da5ee82cb97873c62ddcc094ce35d005fc66e2fb30206715",
+        "release-manifest.json": "dc4deb1b10e13fd735811e31d57a43ea9d2b18bac0f3f00b156e8ebcea60b0f5",
+        "zymail-1.17.10-macos-linux.tar.gz": "028fb19e7d1a8e9cb1abd9af432fa33835507b37011ae3c7e76440a686aaab08",
+        "zymail-1.17.10-source.tar.gz": "cbc9eb81f24f43acf0606331455397dd7bc8c0066bf714231d0bc77f8e44adb5",
+        "zymail-1.17.10-windows.zip": "26a82ce1c506eb820813f0a98efca171ea00b2db7fe906236a96b2ccb5cb3bc3",
+        "zymail-1.17.10.tgz": "a14331258949a1de2f1fe4882f77edf513f22e7c47f83084f77111cac39a515f"
+      },
+      "user_outer_eval_excluded": true
+    },
+    "amd64": {
+      "build": {
+        "build_id": "sha256:993a5c51737c5900473f83ab7066c742",
+        "source_revision": "482d3ea69695508a345593c5fd9f6c72fe4170c3",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+      },
+      "embedded_identities_verified": 3,
+      "source_files_byte_verified_against_commit": 976,
+      "npm_eval_excluded": true,
+      "source_eval_retained": true,
+      "embedded_npm_bytes_identical": true,
+      "unix_launcher_mode": "0755",
+      "artifact_checksums_verified": 5,
+      "sha256": {
+        "SHA256SUMS": "99a420e1ebdc1a0b0d42a75e9fba5dc775c9b6c164a857ceaba27809348da4e5",
+        "release-manifest.json": "0e38006ff6ae118d1e2e6de84bcc8697ada7dbbdedd94bcc89ff394d3f4fe7cd",
+        "zymail-1.17.10-macos-linux.tar.gz": "4990211f45d3258e32c0b94a3cec35034fb8c38ea6d737735bdc04a4d2eb1c2d",
+        "zymail-1.17.10-source.tar.gz": "722473bd757c90c41b4bce4b5ef058ba960b98fc6febb9fc57b67fbb66c35b70",
+        "zymail-1.17.10-windows.zip": "762d9af859c6c42f2ef61a5800d192c0a1d9cc01eaec66a6f4b22b1afe44075b",
+        "zymail-1.17.10.tgz": "a14331258949a1de2f1fe4882f77edf513f22e7c47f83084f77111cac39a515f"
+      },
+      "user_outer_eval_excluded": true
+    }
+  },
+  "isolation": {
+    "host_mounts": [],
+    "network": "none",
+    "uid": 1000,
+    "private_configuration_copied": false
+  },
+  "npm_dependency_preparation": "Public packages and Chromium downloaded during image build; isolated npm cache copied from prepared _cacache, offline=true during container verification.",
+  "cleanup": {
+    "verified_at": "2026-10-03T09:50:52.489686+00:00",
+    "running_containers_before_stop": [],
+    "default_context_before_stop": "desktop-linux",
+    "profile": {
+      "name": "zymail-acceptance",
+      "status": "Stopped",
+      "arch": "aarch64",
+      "cpus": 8,
+      "memory": 12884901888,
+      "disk": 42949672960,
+      "runtime": "docker"
+    },
+    "profile_stopped": true,
+    "default_context": "desktop-linux",
+    "stop_command": [
+      "colima",
+      "stop",
+      "--profile",
+      "zymail-acceptance"
+    ],
+    "stop_exit_code": 0,
+    "images_and_containers_preserved": true,
+    "global_prune_performed": false
+  },
+  "persistent_evidence": {
+    "directory": "~/.local/state/zy-mail/docker-acceptance/20261003T082429Z",
+    "index_file": "~/.local/state/zy-mail/docker-acceptance/20261003T082429Z/evidence-index.json",
+    "index_sha256": "b8cbe6f894b2f006a48e1f0cfef26a39da091a2be2879f8f6a9ad13be909b114",
+    "indexed_files": 1669
+  },
+  "source_commits": [
+    "961a72b",
+    "f0cb6ac",
+    "ed2be6a",
+    "482d3ea"
+  ],
+  "limitations": [
+    "amd64 emulated via Rosetta, not native Intel performance evidence",
+    "Windows native installer/services/credential manager not executed",
+    "Linux native systemd/Secret Service integration not validated by containers",
+    "Human UI approval and live Coremail delivery not executed",
+    "Permanent local runtime upgrade, production record cleanup and paid model experiments not executed",
+    "No remote push, tag or release"
+  ]
+}

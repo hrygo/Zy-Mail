@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "professional-formal",
+  "name": "正式商务邮件",
+  "version": "1.0.0",
+  "modes": ["direct", "reply", "threaded-forward"]
+}

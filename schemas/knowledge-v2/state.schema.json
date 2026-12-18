@@ -1,0 +1,187 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/state.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "scope_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "kind": {
+      "enum": [
+        "analysis",
+        "fact",
+        "decision",
+        "constraint",
+        "rule",
+        "lesson",
+        "relationship",
+        "recipient_group"
+      ]
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "active",
+        "archived",
+        "merged",
+        "quarantined"
+      ]
+    },
+    "identity_key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256
+    },
+    "sensitivity": {
+      "enum": [
+        "normal",
+        "sensitive",
+        "restricted"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "maxItems": 20
+    },
+    "verified_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "review_due_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "valid_until": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "merged_into_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recipient_group": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "confirmed_by_user": {
+              "const": true
+            },
+            "confirmation_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+            },
+            "recipient_candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "contact_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 320
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 0,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          },
+          "required": [
+            "confirmed_by_user",
+            "confirmation_ref",
+            "recipient_candidates"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "migration_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        },
+        "source_row_hash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "archive_manifest_hash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "legacy_artifact_source_version_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        },
+        "original_entry_status": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "empty_legacy_entry": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    }
+  },
+  "required": [
+    "schema_version",
+    "scope_id",
+    "kind",
+    "status",
+    "identity_key",
+    "sensitivity",
+    "tags",
+    "verified_at",
+    "review_due_at",
+    "valid_until",
+    "merged_into_id",
+    "recipient_group",
+    "origin"
+  ]
+}

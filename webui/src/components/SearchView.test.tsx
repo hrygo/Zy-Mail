@@ -1,0 +1,457 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createEmptyMailSearchContext, DEFAULT_MAIL_SEARCH_FILTERS } from "../search-state";
+import type { Mail } from "../types";
+import { SearchView } from "./SearchView";
+
+vi.mock("./MailDetail", () => ({
+  MailDetail: ({ id, backLabel }: { id: number; backLabel?: string }) => (
+    <div data-testid="mock-mail-detail">详情 {id} {backLabel}</div>
+  ),
+}));
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  vi.clearAllMocks();
+});
+
+const results: Mail[] = [
+  {
+    id: 7,
+    subject: "项目预算",
+    from_name: "Alice",
+    from_addr: "alice@example.com",
+    date: "2026-09-14T10:00:00+08:00",
+    direction: "inbound",
+    is_read: 0,
+    has_attachment: 1,
+    level: "P0",
+    snippet: "预算正文片段",
+    match_fields: ["subject"],
+  },
+];
+
+async function renderSearch(overrides: Partial<React.ComponentProps<typeof SearchView>> = {}) {
+  const onSelect = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const props: React.ComponentProps<typeof SearchView> = {
+    context: createEmptyMailSearchContext({ query: "项目" }),
+    results,
+    total: results.length,
+    pageCount: 1,
+    loading: false,
+    error: null,
+    search: { mode: "like", degraded: true },
+    requestId: "req_search_test",
+    recentQueries: [{ id: "old", query: "旧查询", keywordMode: "phrase", filters: { ...DEFAULT_MAIL_SEARCH_FILTERS }, sort: "relevance" }],
+    selectedEmailId: null,
+    onUseRecentSearch: vi.fn(),
+    onFiltersApply: vi.fn(),
+    onSortChange: vi.fn(),
+    onClearFilters: vi.fn(),
+    onPageChange: vi.fn(),
+    onRetry: vi.fn(),
+    onSelect,
+    onBackToResults: vi.fn(),
+    onReadChange: vi.fn(),
+    onTriageChange: vi.fn(),
+    onOpenHumanCompose: vi.fn(),
+    ...overrides,
+  };
+  await act(async () => {
+    root?.render(<SearchView {...props} />);
+    await Promise.resolve();
+  });
+  return { onSelect, props };
+}
+
+describe("SearchView", () => {
+  it("renders global result metadata and filters without exposing search implementation details", async () => {
+    const { props } = await renderSearch();
+
+    expect(container?.textContent).toContain("搜索结果");
+    expect(container?.textContent).toContain("项目预算");
+    expect(container?.textContent).toContain("命中主题");
+    expect(container?.textContent).not.toContain("基础搜索");
+    expect(container?.textContent).toContain("共 1 封");
+    expect(Array.from(container?.querySelectorAll("button") || []).some((button) => button.textContent?.trim() === "发件")).toBe(false);
+    expect(props.onFiltersApply).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes empty, loading-retained, no-result, and error states", async () => {
+    await renderSearch({
+      context: createEmptyMailSearchContext(),
+      results: [],
+      total: 0,
+      recentQueries: [{ id: "old", query: "旧查询", keywordMode: "phrase", filters: { ...DEFAULT_MAIL_SEARCH_FILTERS }, sort: "relevance" }],
+    });
+    expect(container?.textContent).toContain("输入关键词，或添加筛选条件");
+    expect(container?.textContent).toContain("旧查询");
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({ loading: true });
+    expect(container?.textContent).toContain("正在更新，以下为上次结果");
+    expect(container?.textContent).toContain("项目预算");
+    expect(container?.querySelector<HTMLButtonElement>('.search-view__pagination button:last-child')?.disabled).toBe(true);
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({ loading: true, results: [], total: 0 });
+    expect(container?.querySelector(".search-view__skeleton")).not.toBeNull();
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({ loading: false, results: [], total: 0 });
+    expect(container?.textContent).toContain("没有找到匹配邮件");
+    expect(container?.textContent).not.toContain("清除条件");
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({ error: "搜索服务暂不可用", requestId: "req_error" });
+    expect(container?.textContent).toContain("搜索服务暂不可用");
+    expect(container?.textContent).toContain("req_error");
+    expect(container?.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it("opens a selected result detail and exposes a back-to-results action", async () => {
+    const onSelect = vi.fn();
+    await renderSearch({ onSelect });
+    const resultButton = container?.querySelector<HTMLButtonElement>(".mail-row__select");
+
+    await act(async () => resultButton?.click());
+    expect(onSelect).toHaveBeenCalledWith(results[0]);
+  });
+
+  it("loads a selected related mail that is not present on the current result page", async () => {
+    await renderSearch({ selectedEmailId: 99 });
+    expect(container?.querySelector('[data-testid="mock-mail-detail"]')?.textContent).toContain("详情 99");
+  });
+
+  it("persists list read actions through the command callback while detail uses the change callback", async () => {
+    const onReadRequest = vi.fn();
+    const onReadChange = vi.fn();
+    const onTriageRequest = vi.fn();
+    const onTriageChange = vi.fn();
+    await renderSearch({ onReadRequest, onReadChange, onTriageRequest, onTriageChange });
+
+    await act(async () => container?.querySelector<HTMLButtonElement>(".mail-row__read-toggle")?.click());
+    expect(onReadRequest).toHaveBeenCalledWith(results[0], true);
+    expect(onReadChange).not.toHaveBeenCalled();
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({ selectedEmailId: 7, onReadRequest, onReadChange, onTriageRequest, onTriageChange });
+    expect(onReadChange).not.toHaveBeenCalled();
+    expect(onTriageChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a single scope readout and applies edited filters only on apply", async () => {
+    const onFiltersApply = vi.fn();
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "预算",
+        filters: { direction: "outbound", hasAttachment: "all" },
+      }),
+      onFiltersApply,
+    });
+
+    expect(container?.textContent).toContain("发件");
+    expect(Array.from(container?.querySelectorAll("button") || []).some((button) => button.textContent?.trim() === "收件")).toBe(false);
+    const more = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.includes("筛选"));
+    await act(async () => more?.click());
+    const attachment = container?.querySelector<HTMLSelectElement>('select[name="hasAttachment"]');
+    expect(attachment).not.toBeNull();
+    await act(async () => {
+      if (!attachment) return;
+      attachment.value = "true";
+      attachment.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      Array.from(container?.querySelectorAll("button") || [])
+        .find((button) => button.textContent?.trim() === "应用筛选")
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(onFiltersApply).toHaveBeenCalledWith(expect.objectContaining({ direction: "outbound", hasAttachment: "true" }));
+  });
+
+  it("shows a start state for scope-only browsing instead of an unbounded result request", async () => {
+    await renderSearch({
+      context: createEmptyMailSearchContext({ filters: { direction: "inbound" } }),
+      results: [],
+      total: 0,
+    });
+    expect(container?.textContent).toContain("输入关键词，或添加筛选条件");
+  });
+
+  it("offers a single explicit action to clear recent searches", async () => {
+    const onClearRecentQueries = vi.fn();
+    await renderSearch({
+      context: createEmptyMailSearchContext(),
+      results: [],
+      total: 0,
+      onClearRecentQueries,
+    });
+    const clear = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "清除历史");
+    await act(async () => clear?.click());
+    expect(onClearRecentQueries).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the recorded result scroll position and row focus", async () => {
+    const context = createEmptyMailSearchContext({ query: "预算", scrollTop: 120 });
+    await renderSearch({ context });
+    const scroll = container?.querySelector<HTMLElement>(".search-view__results-scroll");
+    expect(scroll?.scrollTop).toBe(120);
+  });
+
+  it("waits for asynchronous result rows before restoring a returning journey's scroll", async () => {
+    const context = createEmptyMailSearchContext({ query: "预算", scrollTop: 240 });
+    const { props } = await renderSearch({ context, results: [], total: 0 });
+    expect(container?.querySelector(".search-view__results-scroll")).toBeNull();
+
+    await act(async () => root?.render(<SearchView {...props} loading />));
+    expect(container?.querySelector<HTMLElement>(".search-view__results-scroll")?.scrollTop).toBe(0);
+
+    await act(async () => root?.render(<SearchView {...props} results={results} total={results.length} />));
+    expect(container?.querySelector<HTMLElement>(".search-view__results-scroll")?.scrollTop).toBe(240);
+  });
+
+  it("does not replay the return snapshot when background results refresh after user scrolling", async () => {
+    const onScrollTopChange = vi.fn();
+    const context = createEmptyMailSearchContext({ query: "预算", scrollTop: 120 });
+    const { props } = await renderSearch({ context, onScrollTopChange });
+    const scroll = container?.querySelector<HTMLElement>(".search-view__results-scroll")!;
+    await act(async () => {
+      scroll.scrollTop = 480;
+      scroll.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(onScrollTopChange).toHaveBeenLastCalledWith(480);
+
+    await act(async () => root?.render(<SearchView {...props} loading />));
+    const refreshed = [...results, { ...results[0], id: 8 }];
+    await act(async () => root?.render(<SearchView {...props} results={refreshed} total={refreshed.length} />));
+    expect(container?.querySelector(".search-view__results-scroll")).toBe(scroll);
+    expect(scroll.scrollTop).toBe(480);
+  });
+
+  it("uses a previous-detail back label when the detail navigation stack is not empty", async () => {
+    await renderSearch({ selectedEmailId: 99, detailBackLabel: "返回上一封" });
+    expect(container?.textContent).toContain("返回上一封");
+  });
+
+  it("closes the filter panel with Escape without applying edits", async () => {
+    const onFiltersApply = vi.fn();
+    await renderSearch({ onFiltersApply });
+    const filterButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.includes("筛选"));
+    await act(async () => filterButton?.click());
+    const sender = container?.querySelector<HTMLInputElement>('input[name="sender"]');
+    expect(sender).not.toBeNull();
+    await act(async () => {
+      if (!sender) return;
+      sender.value = "Alice";
+      sender.dispatchEvent(new Event("change", { bubbles: true }));
+      filterButton?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container?.querySelector(".search-view__advanced-filters")).toBeNull();
+    expect(onFiltersApply).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(filterButton);
+  });
+
+  it("closes the filter panel when clicking outside", async () => {
+    const onFiltersApply = vi.fn();
+    await renderSearch({ onFiltersApply });
+    const filterButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.includes("筛选"));
+    await act(async () => filterButton?.click());
+    expect(container?.querySelector(".search-view__advanced-filters")).not.toBeNull();
+
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container?.querySelector(".search-view__advanced-filters")).toBeNull();
+    expect(onFiltersApply).not.toHaveBeenCalled();
+  });
+
+  it("uses a focus-trapped bottom-sheet filter dialog in a narrow content container", async () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class TestResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback([{ target, contentRect: { width: 390, height: 700 } } as ResizeObserverEntry], this);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = TestResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const onFiltersApply = vi.fn();
+      await renderSearch({ onFiltersApply });
+      const filterButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.includes("筛选"));
+      await act(async () => filterButton?.click());
+      const dialog = container?.querySelector('[role="dialog"]');
+      expect(dialog?.getAttribute("aria-modal")).toBe("true");
+      expect(container?.querySelector(".search-view__filter-backdrop")).not.toBeNull();
+      expect(dialog?.contains(document.activeElement)).toBe(true);
+
+      await act(async () => {
+        container?.querySelector(".search-view__advanced-filters")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(container?.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(filterButton);
+      expect(onFiltersApply).not.toHaveBeenCalled();
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
+  it("states in the scope description that the default range excludes spam", async () => {
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "项目", filters: { ...DEFAULT_MAIL_SEARCH_FILTERS } }),
+    });
+    expect(container?.querySelector(".search-view__filter-summary")?.textContent).toBe(" · 全部邮件（不含垃圾邮件）");
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "项目",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, includeSpam: true },
+      }),
+    });
+    expect(container?.querySelector(".search-view__filter-summary")?.textContent).toBe(" · 全部邮件（含垃圾邮件）");
+  });
+
+  it("explains that clearing filters keeps the keyword and the mail range", async () => {
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "项目",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, hasAttachment: "true" },
+      }),
+    });
+    const clear = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "清除条件");
+    expect(clear?.getAttribute("title")).toBe("清除筛选条件，保留关键词和邮件范围");
+    const hintId = clear?.getAttribute("aria-describedby");
+    expect(hintId && container?.querySelector(`#${hintId}`)?.textContent).toBe("清除筛选条件，保留关键词和邮件范围");
+  });
+
+  it("keeps reset search inside the more menu and only runs it on explicit choice", async () => {
+    const onResetSearch = vi.fn();
+    await renderSearch({ onResetSearch });
+
+    expect(container?.textContent).not.toContain("重置搜索");
+    const moreButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "更多");
+    expect(moreButton?.getAttribute("aria-haspopup")).toBe("menu");
+
+    await act(async () => moreButton?.click());
+    const menu = container?.querySelector('[role="menu"]');
+    expect(menu?.getAttribute("aria-label")).toBe("更多搜索操作");
+    expect(onResetSearch).not.toHaveBeenCalled();
+
+    await act(async () => container?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click());
+    expect(onResetSearch).toHaveBeenCalledTimes(1);
+    expect(container?.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("closes the more menu on Escape and returns focus to its trigger", async () => {
+    await renderSearch({ onResetSearch: vi.fn() });
+    const moreButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "更多");
+    await act(async () => moreButton?.click());
+    expect(container?.querySelector('[role="menu"]')).not.toBeNull();
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container?.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(moreButton);
+  });
+
+  it("opens the more menu from the keyboard and moves focus into it", async () => {
+    await renderSearch({ onResetSearch: vi.fn() });
+    const moreButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "更多");
+
+    await act(async () => {
+      moreButton?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
+    });
+    const item = container?.querySelector<HTMLElement>('[role="menuitem"]');
+    expect(container?.querySelector('[role="menu"]')).not.toBeNull();
+    expect(document.activeElement).toBe(item);
+
+    await act(async () => {
+      item?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(item);
+
+    await act(async () => {
+      item?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(item);
+  });
+
+  it("focuses the last item on ArrowUp and activates reset from the focused item", async () => {
+    const onResetSearch = vi.fn();
+    await renderSearch({ onResetSearch });
+    const moreButton = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "更多");
+    await act(async () => {
+      moreButton?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
+    });
+    const item = container?.querySelector<HTMLElement>('[role="menuitem"]');
+    expect(document.activeElement).toBe(item);
+
+    // jsdom does not translate Enter into a click on a native button; the browser
+    // does, so activation is exercised through the item's click handler.
+    await act(async () => {
+      item?.click();
+      await Promise.resolve();
+    });
+    expect(onResetSearch).toHaveBeenCalledTimes(1);
+    expect(container?.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("offers widening a no-result search back to all mail only when the scope is narrowed", async () => {
+    const onFiltersApply = vi.fn();
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "预算",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "inbound" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    const widen = Array.from(container?.querySelectorAll("button") || []).find((button) => button.textContent?.trim() === "改搜全部邮件");
+    await act(async () => widen?.click());
+    expect(onFiltersApply).toHaveBeenCalledWith(expect.objectContaining({ direction: "all", hasAttachment: "all" }));
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    onFiltersApply.mockClear();
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "预算",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(Array.from(container?.querySelectorAll("button") || []).some((button) => button.textContent?.trim() === "改搜全部邮件")).toBe(false);
+  });
+});

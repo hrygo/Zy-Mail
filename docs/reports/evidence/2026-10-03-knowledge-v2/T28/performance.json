@@ -1,0 +1,645 @@
+{
+  "schema_version": 1,
+  "environment": {
+    "measured_at": "2026-10-04T12:08:40.944Z",
+    "node": "v26.9.0",
+    "platform": "darwin",
+    "release": "27.0.0",
+    "cpu": "Apple M5 Max",
+    "cpus": 18,
+    "total_memory_bytes": 137438953472,
+    "os": "darwin 27.0.0"
+  },
+  "gates": {
+    "list": 100,
+    "search": 200,
+    "write": 200,
+    "lock": 100
+  },
+  "recall_gate": 0.95,
+  "sample_counts": {
+    "reads": 500,
+    "writes": 100
+  },
+  "gate_size": 10000,
+  "sizes": [
+    {
+      "entries": 1000,
+      "gate": false,
+      "body_bytes": 4096,
+      "ingest_ms": 13468,
+      "created": 1000,
+      "archived": 10,
+      "revised": 15,
+      "sqlite_version": "3.53.4",
+      "db_size": {
+        "path": "/tmp/kb-t28-hr1MHg/knowledge-bench-1000.db",
+        "db_bytes": 75358208,
+        "wal_bytes": 0,
+        "shm_bytes": 32768,
+        "pages": 18398,
+        "page_size": 4096
+      },
+      "index": {
+        "terms": 357207,
+        "distinct_tokens": 1073,
+        "token_bytes": 972561,
+        "entries": 976,
+        "tokenizer_version": 1
+      },
+      "recall": {
+        "recall_at_10": 1,
+        "positive_queries": 155,
+        "negative_queries": 47,
+        "labels_expected": 182,
+        "labels_found": 182,
+        "leaks": 0,
+        "by_kind": {
+          "pair": {
+            "queries": 90,
+            "expect": 92,
+            "found": 92,
+            "possible": 92,
+            "leaked": 0
+          },
+          "email": {
+            "queries": 25,
+            "expect": 31,
+            "found": 31,
+            "possible": 31,
+            "leaked": 0
+          },
+          "alias": {
+            "queries": 20,
+            "expect": 20,
+            "found": 20,
+            "possible": 20,
+            "leaked": 0
+          },
+          "duplicate": {
+            "queries": 20,
+            "expect": 39,
+            "found": 39,
+            "possible": 39,
+            "leaked": 0
+          },
+          "expired": {
+            "queries": 15,
+            "expect": 0,
+            "found": 0,
+            "possible": 0,
+            "leaked": 0
+          },
+          "history": {
+            "queries": 15,
+            "expect": 0,
+            "found": 0,
+            "possible": 0,
+            "leaked": 0
+          },
+          "sensitive": {
+            "queries": 15,
+            "expect": 0,
+            "found": 0,
+            "possible": 0,
+            "leaked": 0
+          }
+        },
+        "misses": []
+      },
+      "budget_limited": {
+        "query": "记录",
+        "coverage": "complete",
+        "search_complete": false,
+        "warnings": [],
+        "items": 10
+      },
+      "latency": {
+        "list": {
+          "samples": 500,
+          "p50": 0.044,
+          "p95": 0.056333,
+          "max": 0.951291,
+          "cold": 0.341292,
+          "statements": {
+            "samples": 500,
+            "p50": 1,
+            "p95": 1,
+            "max": 1,
+            "cold": 1
+          },
+          "bytes_returned": {
+            "samples": 500,
+            "p50": 3497,
+            "p95": 3497,
+            "max": 3497,
+            "cold": 3497
+          },
+          "document_json_reads": 0,
+          "lock": null
+        },
+        "search": {
+          "samples": 500,
+          "p50": 10.14025,
+          "p95": 15.93225,
+          "max": 22.99,
+          "cold": 11.976208,
+          "statements": {
+            "samples": 500,
+            "p50": 10,
+            "p95": 10,
+            "max": 12,
+            "cold": 10
+          },
+          "bytes_returned": {
+            "samples": 500,
+            "p50": 650209,
+            "p95": 948438,
+            "max": 1290702,
+            "cold": 695964
+          },
+          "document_json_reads": 0,
+          "lock": null
+        },
+        "browse": {
+          "samples": 100,
+          "p50": 0.335583,
+          "p95": 0.398917,
+          "max": 0.656833,
+          "cold": 0.656833,
+          "statements": {
+            "samples": 100,
+            "p50": 2,
+            "p95": 2,
+            "max": 2,
+            "cold": 2
+          },
+          "bytes_returned": {
+            "samples": 100,
+            "p50": 8530,
+            "p95": 8530,
+            "max": 8530,
+            "cold": 8530
+          },
+          "document_json_reads": 0,
+          "lock": null
+        },
+        "write": {
+          "samples": 100,
+          "p50": 9.501084,
+          "p95": 29.597958,
+          "max": 32.589625,
+          "cold": 10.271792,
+          "statements": {
+            "samples": 100,
+            "p50": 24,
+            "p95": 24,
+            "max": 25,
+            "cold": 24
+          },
+          "bytes_returned": {
+            "samples": 100,
+            "p50": 15366,
+            "p95": 15624,
+            "max": 15663,
+            "cold": 15356
+          },
+          "document_json_reads": 200,
+          "lock": {
+            "samples": 200,
+            "p50": 0.621167,
+            "p95": 27.655417,
+            "max": 32.314709,
+            "cold": 0.621167
+          }
+        }
+      },
+      "gates": {
+        "list_p95_ms": {
+          "value": 0.056333,
+          "limit": 100,
+          "pass": true
+        },
+        "search_p95_ms": {
+          "value": 15.93225,
+          "limit": 200,
+          "pass": true
+        },
+        "browse_p95_ms": {
+          "value": 0.398917,
+          "limit": 200,
+          "pass": true
+        },
+        "write_p95_ms": {
+          "value": 29.597958,
+          "limit": 200,
+          "pass": true
+        },
+        "lock_p95_ms": {
+          "value": 27.655417,
+          "limit": 100,
+          "pass": true
+        },
+        "recall_at_10": {
+          "value": 1,
+          "limit": 0.95,
+          "pass": true
+        },
+        "negative_leaks": {
+          "value": 0,
+          "limit": 0,
+          "pass": true
+        },
+        "budget_limited": {
+          "value": "complete",
+          "limit": "budget_limited",
+          "pass": false
+        },
+        "list_reads_no_document": {
+          "value": 0,
+          "limit": 0,
+          "pass": true
+        }
+      },
+      "pass": false
+    },
+    {
+      "entries": 10000,
+      "gate": true,
+      "body_bytes": 4096,
+      "ingest_ms": 179841,
+      "created": 10000,
+      "archived": 100,
+      "revised": 15,
+      "sqlite_version": "3.53.4",
+      "db_size": {
+        "path": "/tmp/kb-t28-hr1MHg/knowledge-bench-10000.db",
+        "db_bytes": 729243648,
+        "wal_bytes": 0,
+        "shm_bytes": 32768,
+        "pages": 178038,
+        "page_size": 4096
+      },
+      "index": {
+        "terms": 3527643,
+        "distinct_tokens": 2025,
+        "token_bytes": 9698977,
+        "entries": 9752,
+        "tokenizer_version": 1
+      },
+      "recall": {
+        "recall_at_10": 0.9872,
+        "positive_queries": 155,
+        "negative_queries": 49,
+        "labels_expected": 234,
+        "labels_found": 231,
+        "leaks": 0,
+        "by_kind": {
+          "pair": {
+            "queries": 90,
+            "expect": 104,
+            "found": 101,
+            "possible": 104,
+            "leaked": 0
+          },
+          "email": {
+            "queries": 25,
+            "expect": 72,
+            "found": 72,
+            "possible": 72,
+            "leaked": 0
+          },
+          "alias": {
+            "queries": 20,
+            "expect": 20,
+            "found": 20,
+            "possible": 20,
+            "leaked": 0
+          },
+          "duplicate": {
+            "queries": 20,
+            "expect": 38,
+            "found": 38,
+            "possible": 38,
+            "leaked": 0
+          },
+          "expired": {
+            "queries": 15,
+            "expect": 0,
+            "found": 0,
+            "possible": 0,
+            "leaked": 0
+          },
+          "history": {
+            "queries": 15,
+            "expect": 0,
+            "found": 0,
+            "possible": 0,
+            "leaked": 0
+          },
+          "sensitive": {
+            "queries": 15,
+            "expect": 0,
+            "found": 0,
+            "possible": 0,
+            "leaked": 0
+          }
+        },
+        "misses": [
+          {
+            "id": "q014",
+            "kind": "pair",
+            "expect": 2,
+            "found": 1
+          },
+          {
+            "id": "q045",
+            "kind": "pair",
+            "expect": 2,
+            "found": 1
+          },
+          {
+            "id": "q054",
+            "kind": "pair",
+            "expect": 3,
+            "found": 2
+          }
+        ]
+      },
+      "budget_limited": {
+        "query": "记录",
+        "coverage": "budget_limited",
+        "search_complete": false,
+        "warnings": [
+          "More than 2000 candidates matched; the ranking is partial."
+        ],
+        "items": 10
+      },
+      "latency": {
+        "list": {
+          "samples": 500,
+          "p50": 0.046708,
+          "p95": 0.051583,
+          "max": 0.151916,
+          "cold": 0.151916,
+          "statements": {
+            "samples": 500,
+            "p50": 1,
+            "p95": 1,
+            "max": 1,
+            "cold": 1
+          },
+          "bytes_returned": {
+            "samples": 500,
+            "p50": 3497,
+            "p95": 3497,
+            "max": 3497,
+            "cold": 3497
+          },
+          "document_json_reads": 0,
+          "lock": null
+        },
+        "search": {
+          "samples": 500,
+          "p50": 34.580167,
+          "p95": 48.340208,
+          "max": 73.725333,
+          "cold": 38.114125,
+          "statements": {
+            "samples": 500,
+            "p50": 14,
+            "p95": 14,
+            "max": 14,
+            "cold": 14
+          },
+          "bytes_returned": {
+            "samples": 500,
+            "p50": 1466813,
+            "p95": 1868876,
+            "max": 2160632,
+            "cold": 1643026
+          },
+          "document_json_reads": 0,
+          "lock": null
+        },
+        "browse": {
+          "samples": 100,
+          "p50": 3.327042,
+          "p95": 3.554625,
+          "max": 4.038916,
+          "cold": 3.659583,
+          "statements": {
+            "samples": 100,
+            "p50": 2,
+            "p95": 2,
+            "max": 2,
+            "cold": 2
+          },
+          "bytes_returned": {
+            "samples": 100,
+            "p50": 8672,
+            "p95": 8672,
+            "max": 8672,
+            "cold": 8672
+          },
+          "document_json_reads": 0,
+          "lock": null
+        },
+        "write": {
+          "samples": 100,
+          "p50": 9.447208,
+          "p95": 33.490708,
+          "max": 35.23475,
+          "cold": 9.816708,
+          "statements": {
+            "samples": 100,
+            "p50": 24,
+            "p95": 24,
+            "max": 25,
+            "cold": 24
+          },
+          "bytes_returned": {
+            "samples": 100,
+            "p50": 15378,
+            "p95": 15637,
+            "max": 15675,
+            "cold": 15368
+          },
+          "document_json_reads": 200,
+          "lock": {
+            "samples": 200,
+            "p50": 3.31925,
+            "p95": 32.55925,
+            "max": 34.992625,
+            "cold": 0.354958
+          }
+        }
+      },
+      "gates": {
+        "list_p95_ms": {
+          "value": 0.051583,
+          "limit": 100,
+          "pass": true
+        },
+        "search_p95_ms": {
+          "value": 48.340208,
+          "limit": 200,
+          "pass": true
+        },
+        "browse_p95_ms": {
+          "value": 3.554625,
+          "limit": 200,
+          "pass": true
+        },
+        "write_p95_ms": {
+          "value": 33.490708,
+          "limit": 200,
+          "pass": true
+        },
+        "lock_p95_ms": {
+          "value": 32.55925,
+          "limit": 100,
+          "pass": true
+        },
+        "recall_at_10": {
+          "value": 0.9872,
+          "limit": 0.95,
+          "pass": true
+        },
+        "negative_leaks": {
+          "value": 0,
+          "limit": 0,
+          "pass": true
+        },
+        "budget_limited": {
+          "value": "budget_limited",
+          "limit": "budget_limited",
+          "pass": true
+        },
+        "list_reads_no_document": {
+          "value": 0,
+          "limit": 0,
+          "pass": true
+        }
+      },
+      "pass": true
+    }
+  ],
+  "baseline": {
+    "entries": 10000,
+    "ref": "b116663",
+    "indexed": 9752,
+    "requested": 9752,
+    "index_ms": 21705,
+    "query_ms": 80,
+    "recall": {
+      "recall_at_10": 0.9573,
+      "positive_queries": 155,
+      "negative_queries": 34,
+      "labels_expected": 234,
+      "labels_found": 224,
+      "leaks": 15,
+      "by_kind": {
+        "pair": {
+          "queries": 90,
+          "expect": 104,
+          "found": 104,
+          "possible": 104,
+          "leaked": 0
+        },
+        "email": {
+          "queries": 25,
+          "expect": 72,
+          "found": 62,
+          "possible": 72,
+          "leaked": 0
+        },
+        "alias": {
+          "queries": 20,
+          "expect": 20,
+          "found": 20,
+          "possible": 20,
+          "leaked": 0
+        },
+        "duplicate": {
+          "queries": 20,
+          "expect": 38,
+          "found": 38,
+          "possible": 38,
+          "leaked": 0
+        },
+        "expired": {
+          "queries": 15,
+          "expect": 0,
+          "found": 0,
+          "possible": 0,
+          "leaked": 15
+        },
+        "sensitive": {
+          "queries": 15,
+          "expect": 0,
+          "found": 0,
+          "possible": 0,
+          "leaked": 0
+        }
+      },
+      "misses": [
+        {
+          "id": "q095",
+          "kind": "email",
+          "expect": 5,
+          "found": 4
+        },
+        {
+          "id": "q096",
+          "kind": "email",
+          "expect": 4,
+          "found": 3
+        },
+        {
+          "id": "q097",
+          "kind": "email",
+          "expect": 3,
+          "found": 2
+        },
+        {
+          "id": "q105",
+          "kind": "email",
+          "expect": 5,
+          "found": 4
+        },
+        {
+          "id": "q110",
+          "kind": "email",
+          "expect": 4,
+          "found": 3
+        },
+        {
+          "id": "q113",
+          "kind": "email",
+          "expect": 3,
+          "found": 2
+        },
+        {
+          "id": "q114",
+          "kind": "email",
+          "expect": 4,
+          "found": 3
+        },
+        {
+          "id": "q115",
+          "kind": "email",
+          "expect": 3,
+          "found": 0
+        }
+      ]
+    },
+    "comparison": {
+      "new_recall_at_10": 0.9872,
+      "old_recall_at_10": 0.9573,
+      "not_lower_than_old": true,
+      "pass": true
+    }
+  },
+  "pass": true
+}

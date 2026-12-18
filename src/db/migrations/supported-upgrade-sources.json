@@ -1,0 +1,86 @@
+{
+  "schema_version": 2,
+  "target_version": "1.29.0",
+  "minimum_source_version": "0.0.0",
+  "source_range": ">=0.0.0 <1.29.0",
+  "allow_reinstall": true,
+  "allow_downgrade": false,
+  "target_schema": {
+    "epoch": 2,
+    "migration_head": "v2-005-priority-rule-history",
+    "schema_hash": "sha256:855576276e79178ddf3ba092e3541bc27c11a7da7d29206efd53231ac0f12e8c",
+    "checksum": "sha256:cddea00a3a6066b6f61b82becc3389160af1260516b669c6227190fbc12db355",
+    "schema_fingerprint": "sha256:6556f525aebdd6ad9bfe3ce65efbb64649d97047f1ad4e98d714284920c9675d"
+  },
+  "routes": [
+    "fresh",
+    "legacy-to-v2",
+    "v2-forward",
+    "reinstall",
+    "resume"
+  ],
+  "catalog_hash": "sha256:19c8b4284bd2ebb2d28ea9431dd0e29de5f9c7ae253264d85e89f895f9231f1a",
+  "migration_bundle_hash": "sha256:8cfd72c6256f407aaf8250060c3763e1993e1e084e05939e6c4b36ab91597b35",
+  "contract": "executable",
+  "current_schema": "v2-005-priority-rule-history",
+  "workspace_schema": "v2-005-priority-rule-history",
+  "direct_upgrades": [
+    {
+      "version": "1.28.0",
+      "revision": "88828388507eaa8fe22f45f8144ba2b260c6044d",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "migrated_profile_id": null
+    }
+  ],
+  "supported_artifacts": [
+    {
+      "artifact_kind": "staged_markdown",
+      "artifact_version": "v1",
+      "minimum_application_version": "1.0.0",
+      "importer": "legacy-markdown-adapter",
+      "direct": true,
+      "eol": null
+    },
+    {
+      "artifact_kind": "legacy_attachment_path",
+      "artifact_version": "v1",
+      "minimum_application_version": "1.0.0",
+      "importer": "legacy-file-source-importer",
+      "direct": true,
+      "eol": null
+    },
+    {
+      "artifact_kind": "agent_analysis",
+      "artifact_version": "v1",
+      "minimum_application_version": "1.0.0",
+      "importer": "agent-artifact-importer",
+      "direct": true,
+      "eol": null
+    }
+  ],
+  "one_time_importers": [
+    {
+      "source_kind": "legacy_file",
+      "adapter": "legacy_file_source_importer",
+      "content_policy": "register_on_demand",
+      "historical_fingerprint": "disabled",
+      "supported_artifact_versions": [
+        "v1"
+      ]
+    },
+    {
+      "source_kind": "agent_artifact",
+      "adapter": "agent_artifact_importer",
+      "content_policy": "register_on_demand",
+      "historical_fingerprint": "disabled",
+      "supported_artifact_versions": [
+        "v1"
+      ]
+    }
+  ],
+  "capabilities": {
+    "historical_fingerprint": "disabled",
+    "legacy_files_contract": "disabled"
+  },
+  "policy_hash": "sha256:ee81bdb47b608c3acc8e1ccf14b978c37cb0af3fb3ef807d3b1ea96d2a4f2772"
+}

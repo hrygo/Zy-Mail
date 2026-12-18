@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/agent-analysis-v2.schema.json",
+  "title": "Zy-Mail Agent Analysis v2",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "pipeline",
+    "run_id",
+    "counts",
+    "summary",
+    "messages",
+    "connections",
+    "actions",
+    "context_fingerprint",
+    "knowledge_proposals"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "pipeline": {
+      "const": "daily"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "p0",
+        "p1",
+        "p2"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p0": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p1": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p2": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000
+    },
+    "shard_summaries": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["shard_index", "summary"],
+        "additionalProperties": false,
+        "properties": {
+          "shard_index": { "type": "integer", "minimum": 0, "maximum": 7 },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 16000 }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "message_id",
+          "facts",
+          "interpretation",
+          "action_state",
+          "mail_index",
+          "level",
+          "subject",
+          "knowledge_assessment"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "interpretation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "risk": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "evidence_gaps": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "type": "string", "minLength": 1, "maxLength": 400 }
+          },
+          "action_state": {
+            "enum": [
+              "required",
+              "optional",
+              "none",
+              "unknown"
+            ]
+          },
+          "mail_index": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "level": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "knowledge_assessment": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "decision",
+              "reason"
+            ],
+            "properties": {
+              "decision": {
+                "enum": [
+                  "candidate",
+                  "not_reusable",
+                  "insufficient"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            }
+          }
+        }
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "message_id",
+          "description",
+          "deadline",
+          "priority",
+          "disposition",
+          "responsibility",
+          "outcome",
+          "evidence_refs",
+          "existing_action",
+          "deadline_sources"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "deadline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            ]
+          },
+          "priority": {
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "disposition": {
+            "enum": [
+              "create",
+              "relate",
+              "suggest",
+              "needs_evidence"
+            ]
+          },
+          "responsibility": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "evidence_refs"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "perform",
+                      "coordinate"
+                    ]
+                  },
+                  "evidence_refs": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "evidence_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "existing_action": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action_id",
+                  "version"
+                ],
+                "properties": {
+                  "action_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "deadline_sources": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "role",
+                "ref_id",
+                "applies_to"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "role": {
+                  "enum": [
+                    "internal_collection",
+                    "self_review",
+                    "department_submit",
+                    "external_final"
+                  ]
+                },
+                "ref_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "applies_to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "context_fingerprint": {
+      "type": "string",
+      "minLength": 1
+    },
+    "knowledge_proposals": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "proposal_id",
+          "claim",
+          "type",
+          "scope",
+          "evidence_refs",
+          "validity",
+          "reuse_reason"
+        ],
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "type": {
+            "enum": [
+              "formal_rule",
+              "decision",
+              "observation"
+            ]
+          },
+          "scope": {
+            "const": "personal"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "validity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expected_valid_days",
+              "valid_until",
+              "review_after",
+              "basis_refs",
+              "basis"
+            ],
+            "properties": {
+              "expected_valid_days": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 36500
+              },
+              "valid_until": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "review_after": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "basis_refs": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "basis": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            }
+          },
+          "reuse_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      }
+    }
+  }
+}

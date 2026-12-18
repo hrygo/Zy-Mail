@@ -1,0 +1,209 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/operation-result.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "running",
+        "succeeded",
+        "failed",
+        "needs_action",
+        "cancelled"
+      ]
+    },
+    "effect_state": {
+      "enum": [
+        "none",
+        "prepared",
+        "executing",
+        "applied",
+        "unknown"
+      ]
+    },
+    "retry_after_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "result": {
+      "description": "The stored terminal receipt: one knowledge command receipt, bounded Hindsight sync metadata, or null when no terminal payload is available. Reading it does not run or resend the operation.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "operation_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^req_[A-Za-z0-9_-]{8,128}$"
+            },
+            "outcome": {
+              "enum": [
+                "created",
+                "revised",
+                "archived",
+                "restored",
+                "merged",
+                "verified",
+                "no_change",
+                "replayed",
+                "failed",
+                "pending",
+                "needs_action"
+              ]
+            },
+            "entry_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+            },
+            "revision_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "changed_fields": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "minItems": 0,
+              "maxItems": 32
+            },
+            "index_state": {
+              "enum": [
+                "current",
+                "not_applicable"
+              ]
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string" },
+                  "source_version_id": { "type": "string" },
+                  "verification": { "enum": ["captured", "reference_verified", "unverifiable", "missing"] }
+                },
+                "required": ["id", "source_version_id", "verification"]
+              }
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "minItems": 0,
+              "maxItems": 20
+            },
+            "error": {
+              "$ref": "https://zymail.local/knowledge-v2/error.schema.json"
+            },
+            "summary": {
+              "$ref": "https://zymail.local/knowledge-v2/summary.schema.json"
+            }
+          },
+          "required": [
+            "operation_id",
+            "request_id",
+            "outcome",
+            "changed_fields",
+            "warnings"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "outcome": {
+                    "const": "failed"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Hindsight sync batch, member, cleanup or local skip receipt. No knowledge content or raw request payload is exposed.",
+          "properties": {
+            "state": {
+              "enum": ["verified", "unavailable", "too_large"]
+            },
+            "batch_operation_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+            },
+            "remote_operation_id": {
+              "type": ["string", "null"],
+              "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-5][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}$"
+            },
+            "quota_day": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "usage": {
+              "const": "unknown"
+            }
+          },
+          "required": ["state"]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "https://zymail.local/knowledge-v2/error.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "operation_id",
+    "status",
+    "effect_state",
+    "retry_after_ms",
+    "result",
+    "error"
+  ]
+}

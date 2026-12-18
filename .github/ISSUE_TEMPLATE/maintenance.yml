@@ -1,0 +1,33 @@
+name: 维护与验收
+description: 跟踪工程维护、发行验证和实机验收
+labels: [maintenance]
+body:
+  - type: markdown
+    attributes:
+      value: 先搜索已有 Issue。标题写待完成的维护工作或待验证的场景。
+  - type: textarea
+    id: scope
+    attributes:
+      label: 目标与范围
+      description: 写明涉及的模块、制品或平台，以及需要达成的状态。
+    validations:
+      required: true
+  - type: textarea
+    id: current_state
+    attributes:
+      label: 当前状态与执行条件
+      description: 记录已确认的结果和剩余事项。按需注明构建、环境或依赖。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 写明要检查的场景及通过时应看到的证据。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 关联 Issue 或脱敏证据
+      description: 可附相关 Issue、工作流结果和验收记录的链接。

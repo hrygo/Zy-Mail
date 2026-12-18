@@ -1,0 +1,574 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DailyReportActionItem } from "../types";
+import { TodayDailyReportDrawer } from "./TodayDailyReportDrawer";
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+const response = (data: unknown, status = 200) =>
+  ({ ok: status < 400, status, json: async () => data }) as Response;
+
+function makeReport(runId: string, reviewedAt: string | null) {
+  return {
+    run_id: runId,
+    report_date: runId.slice(0, 10),
+    batch_seq: 1,
+    after_run_id: null,
+    source_kind: "daily_workflow",
+    report_version: "2",
+    title: `${runId.slice(0, 10)} 晨间日报`,
+    summary: `摘要 ${runId}`,
+    counts: { total: 0, p0: 0, p1: 0, p2: 0 },
+    delivery_status: "delivered",
+    delivery: {},
+    markdown: null,
+    generated_at: "2026-11-28T08:00:00+08:00",
+    delivered_at: "2026-11-28T08:05:00+08:00",
+    reviewed_at: reviewedAt,
+    progress: {
+      total_emails: 0,
+      handled_emails: 0,
+      priority_total: 0,
+      priority_handled: 0,
+      unhandled_priority_count: 0,
+      created_actions: 0,
+      completed_actions: 0,
+      suggest_total: 0,
+      suggest_adopted: 0,
+      suggest_pending_count: 0,
+    },
+    priorities: [],
+    actions: [],
+    other_messages: [],
+    connections: [],
+  };
+}
+
+const noopProps = {
+  onClose: vi.fn(),
+  onOpenEmail: vi.fn(),
+  onReplyEmail: vi.fn(),
+  onTriageEmail: vi.fn(),
+  onTrackProgress: vi.fn(),
+  onCompleteAction: vi.fn(),
+  onPlanActionToday: vi.fn(),
+  onAdoptSuggestion: vi.fn(),
+};
+
+async function openMoreMenu(rootEl: HTMLElement) {
+  const moreBtn = rootEl.querySelector(".today-report-more-trigger") as HTMLButtonElement;
+  expect(moreBtn).not.toBeNull();
+  await act(async () => moreBtn.click());
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+afterEach(async () => {
+  if (root) await act(() => root.unmount());
+  container?.remove();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("TodayDailyReportDrawer refactored UX and state handling", () => {
+  it("keeps an initially-reviewed daily report unreviewed when toggled back to unread via more menu", async () => {
+    let reviewedAt: string | null = "2026-11-28T09:00:00+08:00";
+    const reviewPayloads: Array<{ reviewed: boolean }> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [makeReport("2026-11-28-001", reviewedAt)], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-28-001/review" && init?.method === "POST") {
+          const body = JSON.parse(String(init.body)) as { reviewed: boolean };
+          reviewPayloads.push(body);
+          reviewedAt = body.reviewed ? "2026-11-28T09:10:00+08:00" : null;
+          return response({ success: true, report: makeReport("2026-11-28-001", reviewedAt) });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-28-001") {
+          return response({ report: makeReport("2026-11-28-001", reviewedAt) });
+        }
+        return response({});
+      }),
+    );
+
+    const onReviewed = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId="2026-11-28-001"
+          onReviewed={onReviewed}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(reviewPayloads).toEqual([]);
+    await openMoreMenu(container);
+    const reviewBtn = container.querySelector(".today-report-reviewed-btn") as HTMLButtonElement;
+    expect(reviewBtn.textContent).toContain("✓ 已阅");
+
+    await act(async () => reviewBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(reviewPayloads).toEqual([{ reviewed: false }]);
+    expect(onReviewed).toHaveBeenCalledTimes(1);
+
+    await openMoreMenu(container);
+    expect(container.querySelector(".today-report-reviewed-btn")?.textContent).toContain("标为已阅");
+  });
+
+  it("shows today-missing empty card instead of auto-opening a historical report when initialRunId is null", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [makeReport("2026-11-27-001", null)], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-27-001") {
+          return response({ report: makeReport("2026-11-27-001", null) });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId={null}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".today-report-empty-card")).not.toBeNull();
+    expect(container.textContent).toContain("今日暂未生成晨间日报");
+    expect(container.textContent).not.toContain("摘要 2026-11-27-001");
+
+    const openHistoryBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("查看最近历史晨报（2026-11-27）"),
+    ) as HTMLButtonElement;
+    expect(openHistoryBtn).toBeDefined();
+
+    await act(async () => openHistoryBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".today-report-empty-card")).toBeNull();
+    expect(container.textContent).toContain("历史归档 · 2026-11-27");
+    expect(container.querySelector(".today-report-archive-notice")?.textContent).toContain("2026-11-27");
+  });
+
+  it("does not show today-missing empty card when loading daily reports fails and supports retry", async () => {
+    let attempt = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          attempt += 1;
+          if (attempt === 1) {
+            return response({ message: "服务暂不可用" }, 500);
+          }
+          return response({ items: [], has_more: false });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId={null}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".today-inline-error")?.textContent).toContain("服务暂不可用");
+    expect(container.querySelector(".today-report-empty-card")).toBeNull();
+    expect(container.textContent).not.toContain("今日暂未生成晨间日报");
+
+    const retryBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.trim() === "重试",
+    ) as HTMLButtonElement;
+    expect(retryBtn).toBeDefined();
+
+    await act(async () => retryBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(attempt).toBe(2);
+    expect(container.querySelector(".today-inline-error")).toBeNull();
+    expect(container.querySelector(".today-report-empty-card")).not.toBeNull();
+  });
+
+  it("keeps historical archive notice visible in Markdown mode for historical reports", async () => {
+    const historicalWithMd = {
+      ...makeReport("2026-11-27-001", "2026-11-27T09:00:00+08:00"),
+      markdown: { file_root: "obsidian-output", file_path: "2026-11-27.md" },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [historicalWithMd], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-27-001") {
+          return response({ report: historicalWithMd });
+        }
+        if (url.pathname === "/api/files/content") {
+          return { ok: true, status: 200, text: async () => "# 2026-11-27 晨间日报" } as Response;
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId="2026-11-27-001"
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await openMoreMenu(container);
+    const mdBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("查看 Markdown"),
+    ) as HTMLButtonElement;
+    expect(mdBtn).toBeDefined();
+
+    await act(async () => mdBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".today-report-archive-notice")?.textContent).toContain("2026-11-27");
+    expect(container.querySelector(".today-report-preview-body")?.textContent).toContain("# 2026-11-27 晨间日报");
+  });
+
+  it("collapses summary and promoted P2 risks by default, supports expanding and triaging risks, and preserves action.index", async () => {
+    const onOpenEmail = vi.fn();
+    const onTriageEmail = vi.fn();
+    const onAdoptSuggestion = vi.fn<(emailId: number, action: DailyReportActionItem) => Promise<void>>(async () => {});
+    const reportDetail = {
+      ...makeReport("2026-11-28-002", "2026-11-28T09:00:00+08:00"),
+      summary: "今日共3封。重点：①采购合同需确认；②合规台账待核实。证据缺口：附件未解析",
+      counts: { total: 3, p0: 1, p1: 1, p2: 1 },
+      signals: {
+        risk_count: 2,
+        action_create_count: 1,
+        action_relate_count: 0,
+        action_suggest_count: 1,
+        action_needs_evidence_count: 0,
+        gap_count: 0,
+      },
+      promoted_p2_risks: [
+        {
+          mail_index: 103,
+          level: "P2" as const,
+          subject: "配置名录变更通知",
+          risk: "配置名录变更可能影响本季度合规台账",
+          email_live: {
+            exists: true,
+            subject: "配置名录变更通知",
+            from_name: "运维",
+            from_addr: "ops@example.test",
+            date: "2026-11-28T08:20:00+08:00",
+            thread_id: "thr-103",
+            is_read: 0,
+            has_attachment: 0,
+            level: "P2" as const,
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+        },
+      ],
+      priorities: [
+        {
+          mail_index: 101,
+          level: "P0" as const,
+          subject: "P0 采购合同",
+          facts: ["合同金额 50 万", "需今日确认"],
+          interpretation: "请优先审批采购合同条款",
+          email_live: {
+            exists: true,
+            subject: "P0 采购合同",
+            from_name: "法务",
+            from_addr: "legal@example.test",
+            date: "2026-11-28T08:00:00+08:00",
+            thread_id: "thr-101",
+            is_read: 0,
+            has_attachment: 0,
+            level: "P0" as const,
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+        },
+      ],
+      actions: [
+        {
+          index: 2,
+          mail_index: 101,
+          disposition: "suggest" as const,
+          description: "排序首位的原下标 2 建议",
+          deadline: "2026-11-29",
+          priority: "high" as const,
+          outcome: "完成跟进",
+          existing_action: null,
+          email_live: {
+            exists: true,
+            subject: "P0 采购合同",
+            from_name: "法务",
+            from_addr: "legal@example.test",
+            date: "2026-11-28T08:00:00+08:00",
+            thread_id: "thr-101",
+            is_read: 0,
+            has_attachment: 0,
+            level: "P0" as const,
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+          live_action: null,
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [reportDetail], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-28-002") {
+          return response({ report: reportDetail });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId="2026-11-28-002"
+          onOpenEmail={onOpenEmail}
+          onTriageEmail={onTriageEmail}
+          onAdoptSuggestion={onAdoptSuggestion}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Signals shown cleanly; zero gap badge hidden; summary and risk details collapsed by default
+    expect(container.textContent).toContain("风险 2");
+    expect(container.textContent).not.toContain("附件待核");
+    expect(container.querySelector(".today-report-brief-bar__list")).toBeNull();
+    expect(container.querySelector(".today-report-promoted-risk")).toBeNull();
+    expect(container.textContent).toContain("1 条 P2 风险提级待核查");
+
+    // Expand summary and verify numbered bullets are parsed cleanly
+    const briefToggle = container.querySelector(".today-report-brief-bar__toggle") as HTMLButtonElement;
+    await act(async () => briefToggle.click());
+    expect(container.querySelectorAll(".today-report-brief-bar__list li")).toHaveLength(2);
+
+    // Expand P0 card to adopt in-place linked suggestion action
+    const cardSummary = container.querySelector(".today-report-card__summary") as HTMLElement;
+    await act(async () => cardSummary.click());
+    const adoptBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("+ 采纳为待办"),
+    ) as HTMLButtonElement;
+    expect(adoptBtn).toBeTruthy();
+    await act(async () => adoptBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onAdoptSuggestion).toHaveBeenCalledTimes(1);
+    expect(onAdoptSuggestion.mock.calls[0]?.[0]).toBe(101);
+    expect(onAdoptSuggestion.mock.calls[0]?.[1]?.index).toBe(2);
+
+    // Expand P2 risk banner, triage and open risk email
+    const riskToggle = container.querySelector(".today-report-risk-banner__toggle") as HTMLButtonElement;
+    await act(async () => riskToggle.click());
+    expect(container.textContent).toContain("配置名录变更可能影响本季度合规台账");
+
+    const checkRiskBtn = Array.from(container.querySelectorAll(".today-report-promoted-risk button")).find((btn) =>
+      btn.textContent?.includes("已核查"),
+    ) as HTMLButtonElement;
+    expect(checkRiskBtn).toBeTruthy();
+    await act(async () => checkRiskBtn.click());
+    expect(onTriageEmail).toHaveBeenCalledWith(103, "handled", {
+      subject: "配置名录变更通知",
+      triage_version: 1,
+    });
+
+    const openP2Btn = Array.from(container.querySelectorAll(".today-report-promoted-risk button")).find((btn) =>
+      btn.textContent?.includes("查看原邮件"),
+    ) as HTMLButtonElement;
+    expect(openP2Btn).toBeTruthy();
+    await act(async () => openP2Btn.click());
+    expect(onOpenEmail).toHaveBeenCalledWith(103);
+  });
+
+  it("renders historical reports missing signals and empty-window reports without errors", async () => {
+    const legacyDetail = makeReport("2026-11-26-legacy", "2026-11-26T09:00:00+08:00");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [legacyDetail], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-26-legacy") {
+          return response({ report: legacyDetail });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId="2026-11-26-legacy"
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("本次晨报无 P0 / P1 重点邮件");
+    expect(container.textContent).not.toContain("P2 风险提级");
+    expect(container.textContent).not.toContain("风险 ");
+    expect(container.textContent).not.toContain("附件待核");
+  });
+
+  it("steps back from schedule settings on first Escape before closing the drawer", async () => {
+    const onClose = vi.fn();
+    const sampleReport = makeReport("2026-11-28-001", null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [sampleReport], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-28-001") {
+          return response({ report: sampleReport });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          onClose={onClose}
+          isOpen={true}
+          initialRunId="2026-11-28-001"
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await openMoreMenu(container);
+    const settingsBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("定时设置"),
+    );
+    expect(settingsBtn).not.toBeUndefined();
+    await act(async () => settingsBtn?.click());
+    expect(container.querySelector(".today-report-drawer__settings")).not.toBeNull();
+
+    // First Escape returns from settings to reading view without closing drawer
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector(".today-report-drawer__settings")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Second Escape closes the drawer
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

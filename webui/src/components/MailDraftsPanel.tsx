@@ -1,0 +1,4849 @@
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UiIcon } from "./ui/SvgIcon";
+
+import {
+  backupIsFresh,
+  clearDraftBackup,
+  differingFieldLabels,
+  PENDING_BACKUP_ID,
+  readDraftBackup,
+  writeDraftBackup,
+  type ComposeDraftBackup,
+} from "../compose-draft-backup";
+import { buildEmailPreviewSrcDoc, sanitizeEmailHtml } from "../email-html";
+import { MailboxPagination } from "./MailboxPagination";
+import { ConfirmModal } from "./ConfirmModal";
+import { parseContactString } from "./ContactHeader";
+import { CountText } from "./ui";
+import { fetchMailDetail, type MailDetailLoader } from "./ThreadTimeline";
+import { createWorkspaceApi, type WorkspaceApi, WorkspaceApiError } from "../workspace/api";
+import type {
+  AttachmentCandidate,
+  HumanComposeCreateInput,
+  HumanComposeSession,
+  MailDraft,
+  MailDraftApprovalRequest,
+  MailDraftApprovalSummary,
+  MailDraftCreateInput,
+  MailDraftDeliveryResponse,
+  MailDraftEvent,
+  MailDraftMode,
+  MailDraftPreview,
+  MailDraftRevision,
+  MailDraftRevisionInput,
+  MailDraftStatus,
+  MailDraftSummary,
+  MailDraftUnverifiedResolution,
+  OriginalEmailSummary,
+} from "../workspace/types";
+import type { HumanComposeLaunch } from "./ComposeMailView";
+
+export type MailDraftsApi = Pick<
+  WorkspaceApi,
+  "mailDrafts" | "mailDraft" | "reviseMailDraft" | "previewMailDraft" | "sendMailDraft" | "cancelMailDraft"
+> &
+  Partial<
+    Pick<
+      WorkspaceApi,
+      | "mailDraftEvents"
+      | "mailDraftRevision"
+      | "createMailDraft"
+      | "attachmentCandidates"
+      | "mailDraftApprovalRequests"
+      | "mailDraftApprovalRequest"
+      | "approveMailDraftApprovalRequest"
+      | "rejectMailDraftApprovalRequest"
+      | "revokeMailDraftApprovals"
+      | "verifyMailDraft"
+      | "resolveUnverifiedMailDraft"
+      | "emailByMid"
+      | "humanComposeSessions"
+      | "createHumanCompose"
+      | "updateHumanCompose"
+      | "discardHumanCompose"
+    >
+  >;
+
+type AgentApprovalApi = Required<
+  Pick<
+    WorkspaceApi,
+    | "mailDraftApprovalRequests"
+    | "mailDraftApprovalRequest"
+    | "approveMailDraftApprovalRequest"
+    | "rejectMailDraftApprovalRequest"
+    | "revokeMailDraftApprovals"
+  >
+>;
+
+export type MailDraftsPanelProps = {
+  api?: MailDraftsApi;
+  initialComposeNew?: boolean;
+  initialState?: MailDraftsNavigationState | null;
+  onStateChange?: (state: MailDraftsNavigationState) => void;
+  loadMailDetail?: MailDetailLoader;
+  onOpenCompose?: (launch?: HumanComposeLaunch, composeId?: string) => void;
+  onDashboardUpdate?: () => void;
+  onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
+};
+
+type EditorState = {
+  draftId: string;
+  expectedRevisionId: string;
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  htmlBody: string;
+  modeValue: MailDraftMode;
+  replyToApiMid: string;
+  replyTargetRfcMessageId: string;
+  attachments: string;
+};
+
+type FilterCategory = "awaiting" | "personal" | "draft" | "done";
+
+function normalizeFilterCategory(value: unknown): FilterCategory | null {
+  return value === "personal" || value === "awaiting" || value === "draft" || value === "done" ? value : null;
+}
+
+function filterForDraftStatus(status: MailDraftStatus): FilterCategory {
+  if (status === "awaiting_confirmation") return "awaiting";
+  if (status === "draft" || status === "failed") return "draft";
+  if (status === "sending" || status === "sent" || status === "sent_unverified") return "done";
+  return "awaiting";
+}
+
+type DetailTab = "review" | "audit";
+
+/** Navigation only: email contents and approval credentials never enter this snapshot. */
+export type MailDraftsNavigationState = Readonly<{
+  filter: FilterCategory;
+  page: number;
+  limit: number;
+  selectedId: string | null;
+  selectedPersonalId: string | null;
+  activeTab: DetailTab;
+  approvalRequestId: string | null;
+}>;
+
+const DRAFT_FILTERS: Array<{ value: FilterCategory; label: string }> = [
+  { value: "personal", label: "我的撰写" },
+  { value: "awaiting", label: "待确认" },
+  { value: "draft", label: "待完善" },
+  { value: "done", label: "投递记录" },
+];
+
+const STATUS_LABELS: Record<MailDraftStatus, string> = {
+  draft: "草稿",
+  awaiting_confirmation: "待确认",
+  sending: "发送中",
+  sent: "已发送",
+  sent_unverified: "发送后待复核",
+  failed: "发送失败",
+  cancelled: "已取消",
+};
+
+const VERIFY_FAILURE_LABELS: Record<string, string> = {
+  server_identifier_missing: "缺少服务端邮件 ID（发送中断导致未记录）",
+  coremail_read_failed: "无法从 Coremail 回读该邮件",
+  server_read_failed: "Coremail 未返回该邮件",
+  server_identity_mismatch: "服务端邮件标识与草稿不匹配",
+  reply_content_missing: "回读正文与草稿内容不一致",
+  reply_target_message_id_missing: "缺少原邮件 Message-ID",
+  in_reply_to_mismatch: "回复头 In-Reply-To 不匹配",
+  references_missing_target: "回复头 References 缺少目标邮件",
+  attachment_localization_pending: "附件尚未完成本地固化",
+};
+
+const RESOLUTION_LABELS: Record<MailDraftUnverifiedResolution, { label: string; confirm: string; done: string }> = {
+  confirm_sent: {
+    label: "人工确认已发出",
+    confirm: "确认已在 Coremail 发件箱核实该邮件已成功发出？确认后将标记为「已发送」并清除待核验提示。",
+    done: "已人工确认邮件发出，状态已更新为「已发送」。",
+  },
+  mark_failed: {
+    label: "退回为发送失败",
+    confirm: "确认该邮件未发出并退回为「发送失败」？退回后可重新编辑、重发或删除。",
+    done: "已将记录退回为「发送失败」，可重新编辑或删除。",
+  },
+  dismiss: {
+    label: "归档关闭",
+    confirm: "确认归档关闭此条待核验记录？归档后将从投递列表与今日聚焦中移除（保留审计轨迹）。",
+    done: "已归档关闭该待核验记录。",
+  },
+};
+
+const EVENT_TYPE_LABELS: Record<string, string> = {
+  draft_created: "创建草稿",
+  draft_revised: "保存修订",
+  preview_generated: "生成发送预览",
+  approval_requested: "请求发送审批",
+  approval_granted: "批准发送请求",
+  approval_rejected: "拒绝发送请求",
+  approval_revoked: "撤销发送批准",
+  delivery_started: "开始投递",
+  delivery_sent: "投递成功并核验",
+  delivery_unverified: "投递待只读复核",
+  delivery_failed: "投递失败",
+  draft_cancelled: "取消并删除草稿",
+};
+
+const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// An awaiting_confirmation draft whose approval window already closed can no longer be sent;
+// the list must say so instead of leaving a dead "待确认" behind. See ISS-048 W2.
+function approvalExpired(summary: Pick<MailDraftSummary, "status" | "approval_expires_at">, now = Date.now()): boolean {
+  if (summary.status !== "awaiting_confirmation") return false;
+  if (!summary.approval_expires_at) return false;
+  const expiresAt = Date.parse(summary.approval_expires_at);
+  return Number.isFinite(expiresAt) && expiresAt <= now;
+}
+
+function getApprovalTimeRemaining(
+  summary: Pick<MailDraftSummary, "status" | "approval_expires_at">,
+  now = Date.now(),
+): { expired: boolean; label: string } | null {
+  if (summary.status !== "awaiting_confirmation" || !summary.approval_expires_at) return null;
+  const expiresAt = Date.parse(summary.approval_expires_at);
+  if (!Number.isFinite(expiresAt)) return null;
+
+  const diffMs = expiresAt - now;
+  if (diffMs <= 0) {
+    return { expired: true, label: "审批已过期，请重新生成发送确认" };
+  }
+
+  const hours = Math.floor(diffMs / (1000 * 60 * 60));
+  const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+
+  if (hours > 24) {
+    const days = Math.floor(hours / 24);
+    return { expired: false, label: `有效期待确认 (${days} 天内)` };
+  }
+  if (hours > 0) {
+    return { expired: false, label: `有效期待确认 (剩余 ${hours} 小时)` };
+  }
+  return { expired: false, label: `有效期待确认 (剩余 ${Math.max(1, minutes)} 分钟)` };
+}
+
+function sortDraftSummaries(summaries: MailDraftSummary[]): MailDraftSummary[] {
+  return [...summaries].sort((left, right) => {
+    const priorityOf = (status: MailDraftStatus) => (status === "awaiting_confirmation" ? 0 : status === "sent_unverified" ? 1 : 2);
+    const leftPriority = priorityOf(left.status);
+    const rightPriority = priorityOf(right.status);
+    if (leftPriority !== rightPriority) return leftPriority - rightPriority;
+
+    const leftUpdatedAt = Date.parse(left.updated_at);
+    const rightUpdatedAt = Date.parse(right.updated_at);
+    if (leftUpdatedAt !== rightUpdatedAt) return rightUpdatedAt - leftUpdatedAt;
+
+    return right.draft_id.localeCompare(left.draft_id);
+  });
+}
+
+const MODE_LABELS: Record<MailDraftMode, string> = {
+  new: "新邮件",
+  reply: "回复线程",
+  "threaded-forward": "线程转发",
+};
+
+const STEP_LABELS = ["提案审校", "安全审批放行", "投递与核验"] as const;
+
+/**
+ * A compose session stops being an editable, deletable draft once a send started: the server
+ * accepts edits and discards only for `editing`/`failed`, because `sent_unverified` is delivery
+ * history that may already sit in the recipient's mailbox. The detail view mirrors that rule
+ * instead of offering buttons whose only outcome is a 409.
+ */
+const PERSONAL_EDITABLE_STATUSES = new Set<string>(["editing", "failed"]);
+
+function DraftNotices({ error, message }: { error: string | null; message: string | null }) {
+  return (
+    <>
+      {error && (
+        <div className="mail-draft-error" role="alert">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <span>{error}</span>
+        </div>
+      )}
+      {message && (
+        <div className="mail-draft-message" role="status" aria-live="polite">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+            <polyline points="22 4 12 14.01 9 11.01" />
+          </svg>
+          <span>{message}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+const EMAIL_ATTACHMENT_REF_PATTERN = /^email_attachment:(\d+)$/u;
+
+function emailAttachmentIds(value: string): Set<number> {
+  const ids = new Set<number>();
+  for (const line of value.split("\n")) {
+    const match = EMAIL_ATTACHMENT_REF_PATTERN.exec(line.trim());
+    if (match) ids.add(Number(match[1]));
+  }
+  return ids;
+}
+
+function attachmentRefLines(value: string): Set<string> {
+  const lines = new Set<string>();
+  for (const line of value.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed) lines.add(trimmed);
+  }
+  return lines;
+}
+
+function isAttachmentCandidatePresent(value: string, candidate: AttachmentCandidate): boolean {
+  if (emailAttachmentIds(value).has(candidate.attachment_id)) return true;
+  const resourceId = candidate.resource_id?.trim();
+  return Boolean(resourceId && attachmentRefLines(value).has(resourceId));
+}
+
+function appendEmailAttachmentRef(value: string, candidate: AttachmentCandidate): string {
+  if (isAttachmentCandidatePresent(value, candidate)) return value;
+  const trimmed = value.replace(/\s+$/u, "");
+  const reference = `email_attachment:${candidate.attachment_id}`;
+  return trimmed ? `${trimmed}\n${reference}` : reference;
+}
+
+function splitValues(value: string): string[] {
+  const seen = new Set<string>();
+  return value
+    .split(/[;,，；\n]/u)
+    .map((item) => item.trim())
+    .filter((item) => {
+      if (!item || seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+}
+
+function editorFromDraft(draft: MailDraft): EditorState | null {
+  const revision = draft.current_revision;
+  if (!revision) return null;
+  return {
+    draftId: draft.draft_id,
+    expectedRevisionId: revision.revision_id,
+    to: revision.to.join(", "),
+    cc: revision.cc.join(", "),
+    bcc: revision.bcc.join(", "),
+    subject: revision.subject,
+    htmlBody: revision.html_body,
+    modeValue: revision.mode,
+    replyToApiMid: revision.reply_to_api_mid || "",
+    replyTargetRfcMessageId: revision.reply_target_rfc_message_id || "",
+    attachments: revision.attachments.map((attachment) => attachment.resource_id).join("\n"),
+  };
+}
+
+function editorToRevisionInput(editor: EditorState): MailDraftRevisionInput {
+  const replyToApiMid = editor.replyToApiMid.trim();
+  const replyTargetRfcMessageId = editor.replyTargetRfcMessageId.trim();
+  return {
+    expected_revision_id: editor.expectedRevisionId,
+    to: splitValues(editor.to),
+    cc: splitValues(editor.cc),
+    bcc: splitValues(editor.bcc),
+    subject: editor.subject,
+    html_body: editor.htmlBody,
+    mode: editor.modeValue,
+    reply_to_api_mid: replyToApiMid || null,
+    reply_target_rfc_message_id: replyTargetRfcMessageId || null,
+    attachments: splitValues(editor.attachments),
+  };
+}
+
+function summaryFromDraft(draft: MailDraft): MailDraftSummary {
+  const revision = draft.current_revision;
+  return {
+    schema_version: 1,
+    draft_id: draft.draft_id,
+    version: draft.version,
+    status: draft.status,
+    current_revision_id: draft.current_revision_id,
+    subject: revision?.subject || null,
+    to: revision?.to || [],
+    cc: revision?.cc || [],
+    bcc: revision?.bcc || [],
+    mode: revision?.mode || null,
+    reply_to_api_mid: revision?.reply_to_api_mid || null,
+    reply_target_rfc_message_id: revision?.reply_target_rfc_message_id || null,
+    content_hash: revision?.content_hash || null,
+    attachment_count: revision?.attachments.length || 0,
+    approved_revision_id: draft.approved_revision_id,
+    approved_content_hash: draft.approved_content_hash,
+    approval_expires_at: draft.approval_expires_at,
+    approval_confirmed_at: draft.approval_confirmed_at,
+    sent_api_mid: draft.sent_api_mid,
+    sent_rfc_message_id: draft.sent_rfc_message_id,
+    last_error_code: draft.last_error_code,
+    last_error_at: draft.last_error_at,
+    created_at: draft.created_at,
+    updated_at: draft.updated_at,
+  };
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "大小未知";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatRecipientSummary(to: string[], cc?: string[], bcc?: string[]): string {
+  const toPart = to.length === 0 ? "未填写收件人" : to.length === 1 ? to[0] : `${to[0]} 等 ${to.length} 人`;
+  const extras: string[] = [];
+  if (cc && cc.length > 0) extras.push(`抄送 ${cc.length}`);
+  if (bcc && bcc.length > 0) extras.push(`密送 ${bcc.length}`);
+  return extras.length > 0 ? `${toPart} · ${extras.join(" · ")}` : toPart;
+}
+
+function formatAttachmentSummary(attachments: Array<{ filename: string }>): string {
+  if (attachments.length === 0) return "无附件";
+  if (attachments.length === 1) return attachments[0].filename;
+  return `${attachments[0].filename} 等 ${attachments.length} 个`;
+}
+
+const BEIJING_TIMEZONE = "Asia/Shanghai";
+
+const BEIJING_DATETIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: BEIJING_TIMEZONE,
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+/** Format an ISO timestamp in explicit Asia/Shanghai (UTC+8) Beijing time for token expiry and TTL UI. */
+function formatBeijingDateTime(dateStr: string | null | undefined): string {
+  if (!dateStr) return "—";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  const parts = Object.fromEntries(
+    BEIJING_DATETIME_FORMATTER.formatToParts(d)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} (北京时间)`;
+}
+
+function formatDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return "—";
+  try {
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleString("zh-CN", {
+      timeZone: BEIJING_TIMEZONE,
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
+const ATTACHMENT_FORM_HINT = "请填写 rs_… 资源 ID 或 email_attachment:<附件ID>；本地文件请到「撰写」页面上传。";
+
+const DRAFT_ERROR_MESSAGES: Record<string, string> = {
+  DRAFT_ATTACHMENT_ID_INVALID: `附件引用无效：${ATTACHMENT_FORM_HINT}`,
+  DRAFT_ATTACHMENT_NOT_FOUND: `附件资源不存在：${ATTACHMENT_FORM_HINT}`,
+  DRAFT_ATTACHMENT_UNAVAILABLE: `附件资源不可用：${ATTACHMENT_FORM_HINT}`,
+  DRAFT_APPROVAL_NOT_PENDING: "草稿状态已更新，请重新加载后再试。",
+  DRAFT_STATE_CONFLICT: "草稿状态已更新，请重新加载后再试。",
+  DRAFT_REVISION_CONFLICT: "草稿状态已更新，请重新加载后再试。",
+  DRAFT_APPROVAL_BINDING_INVALID: "草稿内容已变更，请重新预览后再确认。",
+  DRAFT_APPROVAL_TOKEN_INVALID: "确认令牌无效或已过期，请重新预览。",
+  DRAFT_APPROVAL_EXPIRED: "发送确认已过期，请重新预览。",
+  APPROVAL_TOKEN_EXPIRED: "发送确认已过期，请重新预览。",
+  APPROVAL_TOKEN_INVALID: "确认令牌无效或已被使用，请重新预览。",
+  APPROVAL_CONTENT_MISMATCH: "草稿内容已变更，请重新预览后再确认。",
+  APPROVAL_FORCE_REQUIRED: "该收件人需要额外确认，请勾选“了解风险，强制发送”后重试。",
+  DRAFT_APPROVAL_ALREADY_CONFIRMED: "该确认已被使用，请重新预览。",
+};
+
+function safeErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof WorkspaceApiError) {
+    const mapped = Object.hasOwn(DRAFT_ERROR_MESSAGES, error.code) ? DRAFT_ERROR_MESSAGES[error.code] : undefined;
+    if (mapped) return mapped;
+  }
+  if (error instanceof Error && "status" in error && typeof (error as { status?: unknown }).status === "number") {
+    const status = (error as { status: number }).status;
+    if (status === 409) return "草稿已被其他操作更新，请重新加载后再试。";
+    if (status === 404) return "草稿不存在或已不可用。";
+  }
+  return fallback;
+}
+
+function RecipientChips({ label, values }: { label: string; values: string[] }) {
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const tone = label === "收件人" ? "to" : label === "抄送" ? "cc" : "bcc";
+  const contacts = useMemo(
+    () => values.flatMap((v) => parseContactString(v)),
+    [values],
+  );
+
+  const handleCopySingle = (email: string) => {
+    if (!email) return;
+    void navigator.clipboard?.writeText(email);
+    setCopiedEmail(email);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedEmail(null);
+      copyTimerRef.current = null;
+    }, 1800);
+  };
+
+  return (
+    <div className="mail-draft-recipient-row">
+      <dt>
+        <span className={`mail-draft-recipient-badge mail-draft-recipient-badge--${tone}`}>
+          {tone === "to" ? (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+          ) : tone === "cc" ? (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+          )}
+          <span>{contacts.length > 0 ? `${label} (${contacts.length} 人)` : label}</span>
+        </span>
+      </dt>
+      <dd>
+        {contacts.length ? (
+          <div className="mail-draft-chips-group">
+            {contacts.map((contact, i) => {
+              const isCopied = copiedEmail === contact.email;
+              return (
+                <button
+                  key={`${contact.email}-${i}`}
+                  type="button"
+                  className={`mail-draft-chip mail-draft-chip--contact ${isCopied ? "mail-draft-chip--copied" : ""}`}
+                  onClick={() => handleCopySingle(contact.email)}
+                  title={isCopied ? `已复制: ${contact.email}` : `点击复制: ${contact.email}`}
+                  aria-label={`复制 ${contact.name} 的邮箱 ${contact.email}`}
+                >
+                  <span
+                    className="mail-draft-chip__avatar"
+                    style={{ background: contact.color }}
+                    aria-hidden="true"
+                  >
+                    {contact.initial}
+                  </span>
+                  <strong className="mail-draft-chip__name">{contact.name}</strong>
+                  <span className="mail-draft-chip__email">&lt;{contact.email}&gt;</span>
+                  {isCopied && <span className="mail-draft-chip__copied">✓ 已复制</span>}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="mail-draft-chip-empty">—</span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function AttachmentsList({ attachments }: { attachments: Array<{ filename: string; media_type: string; size: number }> }) {
+  if (!attachments.length) return <p className="mail-draft-muted">无附件</p>;
+  return (
+    <ul className="mail-draft-attachments">
+      {attachments.map((attachment, index) => (
+        <li key={`${attachment.filename}-${index}`}>
+          <div className="mail-draft-attachment-info">
+            <svg className="mail-draft-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+            <span className="mail-draft-attachment-name">{attachment.filename}</span>
+          </div>
+          <small className="mail-draft-attachment-meta">
+            {attachment.media_type} · {formatBytes(attachment.size)}
+          </small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function VisualBodyEditor({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  const editorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const element = editorRef.current;
+    if (!element) return;
+    const safeHtml = sanitizeEmailHtml(value);
+    if (element.innerHTML !== safeHtml) element.innerHTML = safeHtml;
+  }, [value]);
+
+  return (
+    <div
+      ref={editorRef}
+      className="mail-draft-visual-editor"
+      contentEditable={!disabled}
+      role="textbox"
+      aria-label="正文内容"
+      aria-multiline="true"
+      data-testid="mail-draft-body-editor"
+      suppressContentEditableWarning
+      onInput={(event) => {
+        const safeHtml = sanitizeEmailHtml(event.currentTarget.innerHTML);
+        if (event.currentTarget.innerHTML !== safeHtml) event.currentTarget.innerHTML = safeHtml;
+        onChange(safeHtml);
+      }}
+    />
+  );
+}
+
+const APPROVAL_STATUS_LABELS: Record<MailDraftApprovalSummary["status"], string> = {
+  pending: "等待人工批准",
+  approved: "已批准，尚未发送",
+  rejected: "已拒绝",
+  revoked: "已撤销",
+  expired: "已过期",
+  consumed: "已发送，批准已消费",
+};
+
+const APPROVAL_PURPOSE_LABELS: Record<string, string> = {
+  mcp_send: "Agent 通过 MCP 请求发送这封邮件",
+  cli_send: "Agent 通过命令行请求发送这封邮件",
+};
+
+const DRAFT_ID_PATTERN = /^dr_[A-Za-z0-9_-]{1,120}$/u;
+const APPROVAL_REQUEST_ID_PATTERN = /^req_[A-Za-z0-9_-]{1,120}$/u;
+
+/**
+ * A deep link carries object IDs only.
+ *
+ * There is deliberately no token, no LocalSession and no one-time auth link in
+ * the URL: an approval request ID is a locator, and following a link must never
+ * grant anything. Opening the page only ever *shows* the request.
+ */
+function readApprovalDeepLink(): { draftId: string; requestId: string } | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const draftId = params.get("mail_draft_id") ?? "";
+  const requestId = params.get("mail_approval_request_id") ?? "";
+  if (!DRAFT_ID_PATTERN.test(draftId) || !APPROVAL_REQUEST_ID_PATTERN.test(requestId)) return null;
+  return { draftId, requestId };
+}
+
+/**
+ * The human approval surface for agent-initiated sends.
+ *
+ * "批准由 Agent 发送" grants permission and nothing else. Sending stays a
+ * separate, later act performed by the agent, so consent is recorded by one
+ * click and the irreversible step is not fused to it.
+ */
+function AgentApprovalSection({
+  api,
+  draftId,
+  initialRequestId,
+  onDetailChange,
+  onRequestChange,
+  externalBusy = false,
+  tryBeginOperation,
+  finishOperation,
+  readOnly = false,
+}: {
+  api: AgentApprovalApi;
+  draftId: string;
+  initialRequestId: string | null;
+  onDetailChange?: (hasDetail: boolean) => void;
+  onRequestChange?: (requestId: string) => void;
+  externalBusy?: boolean;
+  tryBeginOperation: () => boolean;
+  finishOperation: () => void;
+  readOnly?: boolean;
+}) {
+  const [requests, setRequests] = useState<MailDraftApprovalSummary[]>([]);
+  const [detail, setDetail] = useState<MailDraftApprovalRequest | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [operationBusy, setBusy] = useState(false);
+  const busy = operationBusy || externalBusy;
+  const [forceAck, setForceAck] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const listGenerationRef = useRef(0);
+  const detailGenerationRef = useRef(0);
+  const openedRequestRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    detailGenerationRef.current += 1;
+    openedRequestRef.current = null;
+    setRequests([]);
+    setDetail(null);
+    setForceAck(false);
+    setConfirmRevoke(false);
+    setError(null);
+    setListError(null);
+    setRequestError(null);
+    setMessage(null);
+    setUnavailable(false);
+    onDetailChange?.(false);
+    return () => {
+      listGenerationRef.current += 1;
+      detailGenerationRef.current += 1;
+    };
+  }, [draftId, onDetailChange]);
+
+  useEffect(() => {
+    onDetailChange?.(Boolean(detail && !detailLoading));
+  }, [detail, detailLoading, onDetailChange]);
+
+  const loadRequests = useCallback(async () => {
+    const generation = ++listGenerationRef.current;
+    setLoading(true);
+    try {
+      const result = await api.mailDraftApprovalRequests(draftId);
+      if (listGenerationRef.current !== generation) return;
+      setRequests(result.data || []);
+      setUnavailable(false);
+      setListError(null);
+    } catch (caught) {
+      if (listGenerationRef.current !== generation) return;
+      setRequests([]);
+      // An older server without these routes is a missing capability, not a
+      // failure worth shouting about on every draft.
+      if (caught instanceof WorkspaceApiError && caught.status === 404) {
+        setUnavailable(true);
+        setListError(null);
+        return;
+      }
+      setListError(safeErrorMessage(caught, "无法加载 Agent 发送审批请求。"));
+    } finally {
+      if (listGenerationRef.current === generation) setLoading(false);
+    }
+  }, [api, draftId]);
+
+  const openRequest = useCallback(async (requestId: string) => {
+    const generation = ++detailGenerationRef.current;
+    openedRequestRef.current = requestId;
+    onRequestChange?.(requestId);
+    setDetailLoading(true);
+    setForceAck(false);
+    setError(null);
+    setRequestError(null);
+    setMessage(null);
+    try {
+      const result = await api.mailDraftApprovalRequest(draftId, requestId);
+      if (detailGenerationRef.current !== generation) return;
+      setDetail(result);
+    } catch (caught) {
+      if (detailGenerationRef.current !== generation) return;
+      setDetail(null);
+      setRequestError(safeErrorMessage(caught, "无法加载该审批请求。"));
+    } finally {
+      if (detailGenerationRef.current === generation) setDetailLoading(false);
+    }
+  }, [api, draftId, onRequestChange]);
+
+  useEffect(() => {
+    void loadRequests();
+  }, [loadRequests]);
+
+  useEffect(() => {
+    if (initialRequestId && openedRequestRef.current !== initialRequestId) void openRequest(initialRequestId);
+  }, [initialRequestId, openRequest]);
+
+  const handleApprove = async () => {
+    if (!detail || busy || readOnly || !detail.actionable) return;
+    const forceRequired = detail.force_required === true;
+    if (forceRequired && !forceAck) return;
+    if (!tryBeginOperation()) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.approveMailDraftApprovalRequest(draftId, detail.approval_request_id, {
+        expected_revision_id: detail.revision_id,
+        expected_content_hash: detail.content_hash,
+        force_approved: forceRequired ? forceAck : false,
+      });
+      setDetail(result);
+      setForceAck(false);
+      setMessage("已批准这封草稿，邮件尚未发送。请回到原会话，确认由 Agent 继续发送。");
+      void loadRequests();
+    } catch (caught) {
+      setError(safeErrorMessage(caught, "批准失败。"));
+    } finally {
+      setBusy(false);
+      finishOperation();
+    }
+  };
+
+  const handleReject = async () => {
+    if (!detail || busy || readOnly || detail.status !== "pending") return;
+    if (!tryBeginOperation()) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.rejectMailDraftApprovalRequest(draftId, detail.approval_request_id);
+      setDetail(result);
+      setMessage("已拒绝该发送请求。Agent 不会发送这封邮件。");
+      void loadRequests();
+    } catch (caught) {
+      setError(safeErrorMessage(caught, "拒绝失败。"));
+    } finally {
+      setBusy(false);
+      finishOperation();
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (busy || readOnly) return;
+    if (!tryBeginOperation()) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.revokeMailDraftApprovals(draftId, "revoked_by_user");
+      setMessage(`已撤销 ${result.revoked} 条待处理或已批准的请求。`);
+      setConfirmRevoke(false);
+      void loadRequests();
+      if (detail) void openRequest(detail.approval_request_id);
+    } catch (caught) {
+      setError(safeErrorMessage(caught, "撤销失败。"));
+    } finally {
+      setBusy(false);
+      finishOperation();
+    }
+  };
+
+  if (unavailable) {
+    return (
+      <div className="mail-draft-agent-approval" data-testid="mail-draft-agent-approval">
+        <DraftNotices error={null} message="当前服务未提供 Agent 发送审批入口，请先启动受支持的 WebUI 版本。" />
+      </div>
+    );
+  }
+
+  if (loading && requests.length === 0) {
+    return (
+      <div className="mail-draft-agent-approval" data-testid="mail-draft-agent-approval">
+        <p className="mail-draft-muted">正在加载 Agent 发送审批请求…</p>
+      </div>
+    );
+  }
+
+  if (requests.length === 0 && !detail && !detailLoading && !error && !listError && !requestError && !initialRequestId) {
+    return null;
+  }
+
+  const revocable = !readOnly && requests.some((item) => item.status === "pending" || item.status === "approved");
+  const forceRequired = detail?.force_required === true;
+
+  return (
+    <section
+      className="mail-draft-agent-approval"
+      data-testid="mail-draft-agent-approval"
+      aria-labelledby="mail-draft-agent-approval-title"
+    >
+      <div className="mail-draft-preview-header">
+        <div className="mail-draft-preview-title-block">
+          <h4 id="mail-draft-agent-approval-title">Agent 发送审批</h4>
+          <span className="mail-draft-tag-secure">批准与发送分离</span>
+        </div>
+        {revocable && !confirmRevoke && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => setConfirmRevoke(true)}
+            disabled={busy}
+          >
+            撤销全部批准
+          </button>
+        )}
+        {revocable && confirmRevoke && (
+          <span className="mail-draft-cancel-confirm-label">
+            确认撤销？
+            <button
+              type="button"
+              className="btn btn-danger btn-xs"
+              onClick={handleRevoke}
+              disabled={busy}
+            >
+              确认撤销
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              onClick={() => setConfirmRevoke(false)}
+              disabled={busy}
+            >
+              取消
+            </button>
+          </span>
+        )}
+      </div>
+
+      <DraftNotices error={requestError || error || listError} message={message} />
+      {requestError && initialRequestId && (
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openRequest(initialRequestId)} disabled={busy}>
+          重新加载审批请求
+        </button>
+      )}
+      {readOnly && <p className="mail-draft-muted">当前提案已不在待确认状态，审批记录仅供查看。</p>}
+
+      <details key={`${draftId}:approval-list`} className="mail-draft-section-disclosure">
+        <summary>
+          <span>Agent 发送审批列表 ({requests.length} 条)</span>
+          <span className="mail-draft-meta-disclosure-count">
+            待批准 {requests.filter((item) => item.status === "pending").length} · 已批准{" "}
+            {requests.filter((item) => item.status === "approved").length}
+          </span>
+        </summary>
+        <div className="mail-draft-section-disclosure-body">
+          <ul className="mail-draft-approval-list">
+            {requests.map((item) => (
+              <li key={item.approval_request_id}>
+                <button
+                  type="button"
+                  className={`mail-draft-approval-row ${detail?.approval_request_id === item.approval_request_id ? "active" : ""}`}
+                  data-testid={`mail-draft-approval-open-${item.approval_request_id}`}
+                  onClick={() => void openRequest(item.approval_request_id)}
+                  disabled={busy}
+                >
+                  <span className={`mail-draft-status mail-draft-status--${item.status}`}>
+                    {APPROVAL_STATUS_LABELS[item.status]}
+                  </span>
+                  <span className="mail-draft-tag-muted" title={`审批有效截止时间：${formatBeijingDateTime(item.expires_at)}`}>
+                    申请者 {item.requested_actor} · 效期至 {formatDate(item.expires_at)}
+                  </span>
+                  <code>{item.approval_request_id}</code>
+                  {!item.binding_current && <span className="mail-draft-muted">内容已变更，不可批准</span>}
+                  {item.binding_current && item.expired && item.status === "pending" && (
+                    <span className="mail-draft-muted">已过批准窗口</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {detailLoading && <p className="mail-draft-muted">正在加载审批内容…</p>}
+
+          {detail && !detailLoading && (
+            <div className="mail-draft-approval-detail" data-testid="mail-draft-approval-detail">
+              {!detail.binding_current ? (
+                <>
+                  <p className="mail-draft-preview-banner">
+                    审批用途：{APPROVAL_PURPOSE_LABELS[detail.purpose] ?? detail.purpose}。
+                    批准只授予 Agent 在下一回合发送的权利，本页面不会发送任何邮件。
+                  </p>
+                  <p className="mail-draft-muted">
+                    该请求绑定的修订已被改写或策略已变化，不能再批准。请让 Agent 重新发起发送请求。
+                  </p>
+                </>
+              ) : (
+                <>
+                  <details key={`${detail.approval_request_id}:meta`} className="mail-draft-meta-disclosure">
+                    <summary>
+                      <span>审批元信息与收件人</span>
+                      <span className="mail-draft-meta-disclosure-count">
+                        {formatRecipientSummary(detail.preview?.to ?? [], detail.preview?.cc, detail.preview?.bcc)} · {detail.preview?.subject || "无主题"}
+                      </span>
+                    </summary>
+                    <p className="mail-draft-preview-banner">
+                      审批用途：{APPROVAL_PURPOSE_LABELS[detail.purpose] ?? detail.purpose}。
+                      批准只授予 Agent 在下一回合发送的权利，本页面不会发送任何邮件。
+                    </p>
+                    <dl className="mail-draft-meta">
+                      <RecipientChips label="收件人" values={detail.preview?.to ?? []} />
+                      <RecipientChips label="抄送" values={detail.preview?.cc ?? []} />
+                      <RecipientChips label="密送" values={detail.preview?.bcc ?? []} />
+                      <div className="mail-draft-recipient-row">
+                        <dt>主题</dt>
+                        <dd>
+                          <strong>{detail.preview?.subject ?? "—"}</strong>
+                        </dd>
+                      </div>
+                      <div className="mail-draft-recipient-row">
+                        <dt>修订</dt>
+                        <dd>
+                          <code>{detail.revision_id}</code>
+                        </dd>
+                      </div>
+                      <div className="mail-draft-recipient-row">
+                        <dt>内容哈希</dt>
+                        <dd>
+                          <code>{detail.content_hash}</code>
+                        </dd>
+                      </div>
+                    </dl>
+                  </details>
+
+                  {detail.preview && (
+                    <>
+                      <div className="mail-draft-preview-body">
+                        <iframe
+                          title="Agent 待发送正文预览"
+                          sandbox=""
+                          srcDoc={buildEmailPreviewSrcDoc(detail.preview.html || "")}
+                        />
+                      </div>
+                      {detail.preview.attachments && detail.preview.attachments.length > 0 && (
+                        <details key={`${detail.approval_request_id}:attachments`} className="mail-draft-section-disclosure">
+                          <summary>
+                            <span>附件 ({detail.preview.attachments.length} 个)</span>
+                            <span className="mail-draft-meta-disclosure-count">
+                              {formatAttachmentSummary(detail.preview.attachments)}
+                            </span>
+                          </summary>
+                          <div className="mail-draft-approval-attachments">
+                            <AttachmentsList attachments={detail.preview.attachments} />
+                          </div>
+                        </details>
+                      )}
+                    </>
+                  )}
+
+                  {forceRequired && (
+                    <div className="mail-draft-force-confirmation">
+                      <label htmlFor="mail-draft-agent-approval-force">
+                        <input
+                          id="mail-draft-agent-approval-force"
+                          type="checkbox"
+                          data-testid="mail-draft-agent-approval-force"
+                          checked={forceAck}
+                          onChange={(event) => setForceAck(event.currentTarget.checked)}
+                          disabled={busy || readOnly}
+                        />
+                        该收件人受保护策略保护。我已知情，并明确授权强制批准本次发送。
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="mail-draft-confirm-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-md"
+                      data-testid="mail-draft-agent-approval-approve"
+                      onClick={handleApprove}
+                      disabled={busy || readOnly || !detail.actionable || (forceRequired && !forceAck)}
+                    >
+                      {busy ? "处理中…" : "批准由 Agent 发送"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-md"
+                      data-testid="mail-draft-agent-approval-reject"
+                      onClick={handleReject}
+                      disabled={busy || readOnly || detail.status !== "pending"}
+                    >
+                      拒绝
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </details>
+    </section>
+  );
+}
+
+export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialState, onStateChange, loadMailDetail = fetchMailDetail, onOpenCompose, onDashboardUpdate, onNavigationGuardChange }: MailDraftsPanelProps) {
+  const api = useMemo(() => providedApi || createWorkspaceApi(), [providedApi]);
+  const [entryState] = useState<MailDraftsNavigationState & { restored: boolean; linked: boolean }>(() => {
+    // A saved return location wins over the URL that originally opened this panel.
+    const link = initialState ? null : readApprovalDeepLink();
+    return {
+      filter: normalizeFilterCategory(initialState?.filter) ?? "awaiting",
+      page: Math.max(1, Math.floor(initialState?.page || 1)),
+      limit: [10, 20, 30, 50, 100, 200].includes(initialState?.limit ?? 30) ? initialState?.limit ?? 30 : 30,
+      selectedId: initialState?.selectedId ?? link?.draftId ?? null,
+      selectedPersonalId: initialState?.selectedPersonalId ?? null,
+      activeTab: initialState?.activeTab ?? "review",
+      approvalRequestId: initialState?.approvalRequestId ?? link?.requestId ?? null,
+      restored: Boolean(initialState),
+      linked: Boolean(link),
+    };
+  });
+  const [summaries, setSummaries] = useState<MailDraftSummary[]>([]);
+  const [listSearchQuery, setListSearchQuery] = useState("");
+  const [humanSessions, setHumanSessions] = useState<HumanComposeSession[]>([]);
+  const [humanSessionsLoading, setHumanSessionsLoading] = useState(Boolean(api.humanComposeSessions));
+  const [humanSessionsError, setHumanSessionsError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const humanListGenerationRef = useRef(0);
+  const [cleanupTargets, setCleanupTargets] = useState<HumanComposeSession[] | null>(null);
+  const [confirmLeaveDraft, setConfirmLeaveDraft] = useState(false);
+  const pendingNavigationRef = useRef<(() => void) | null>(null);
+  const pendingExternalNavigationRef = useRef<((allowed: boolean) => void) | null>(null);
+  const navigationDirtyRef = useRef(false);
+  const navigationBusyRef = useRef(false);
+  const navigationAuxiliaryBusyRef = useRef(false);
+  const operationOwnerRef = useRef<"handoff" | "approval" | null>(null);
+  const navigationPromptRef = useRef(false);
+  const requestNavigation = useCallback((action: () => void) => {
+    if (navigationBusyRef.current) {
+      setError("操作正在进行，请稍后再离开。");
+      return;
+    }
+    if (navigationPromptRef.current) return;
+    if (navigationDirtyRef.current) {
+      navigationPromptRef.current = true;
+      pendingNavigationRef.current = action;
+      setConfirmLeaveDraft(true);
+      return;
+    }
+    action();
+  }, []);
+  const [selectedPersonalId, setSelectedPersonalId] = useState<string | null>(entryState.selectedPersonalId);
+  const [selectedId, setSelectedId] = useState<string | null>(entryState.selectedId);
+  const [draft, setDraft] = useState<MailDraft | null>(null);
+  const [events, setEvents] = useState<MailDraftEvent[]>([]);
+  const [inspectedRevision, setInspectedRevision] = useState<MailDraftRevision | null>(null);
+  const [revisionLoading, setRevisionLoading] = useState(false);
+  const [copiedRecipients, setCopiedRecipients] = useState(false);
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [confirmDiscardEdit, setConfirmDiscardEdit] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<ComposeDraftBackup | null>(null);
+  const [editorBackupAvailable, setEditorBackupAvailable] = useState<boolean | null>(null);
+  const [personalBackupAvailable, setPersonalBackupAvailable] = useState<boolean | null>(null);
+  const [preview, setPreview] = useState<MailDraftPreview | null>(null);
+  const [approvalToken, setApprovalToken] = useState<string | null>(null);
+  const [delivery, setDelivery] = useState<MailDraftDeliveryResponse | null>(null);
+  const [listLoading, setListLoading] = useState(true);
+  const [approvalDetailActive, setApprovalDetailActive] = useState(false);
+  const [bodyExpanded, setBodyExpanded] = useState(false);
+  const previewSectionRef = useRef<HTMLElement | null>(null);
+  const editorHeaderDetailsRef = useRef<HTMLDetailsElement | null>(null);
+
+  useEffect(() => {
+    setApprovalDetailActive(false);
+    setBodyExpanded(false);
+    setInspectedRevision(null);
+    setCopiedRecipients(false);
+  }, [selectedId, selectedPersonalId]);
+
+  const loadHumanSessions = useCallback(async () => {
+    if (!api.humanComposeSessions) return;
+    const generation = ++humanListGenerationRef.current;
+    setHumanSessionsLoading(true);
+    setHumanSessionsError(null);
+    try {
+      const result = await api.humanComposeSessions(["editing", "failed", "sent_unverified"]);
+      if (generation === humanListGenerationRef.current) setHumanSessions(result.items || []);
+    } catch (caught) {
+      // Keep the last successful list visible. A failed refresh is not an empty mailbox.
+      if (generation === humanListGenerationRef.current) {
+        setHumanSessionsError(safeErrorMessage(caught, "无法加载个人草稿，请重试。"));
+      }
+    } finally {
+      if (generation === humanListGenerationRef.current) setHumanSessionsLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadHumanSessions();
+  }, [loadHumanSessions]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [panelBusy, setBusy] = useState(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const busy = panelBusy || approvalBusy;
+  const tryBeginApprovalOperation = useCallback(() => {
+    if (operationOwnerRef.current || navigationBusyRef.current) return false;
+    operationOwnerRef.current = "approval";
+    navigationBusyRef.current = true;
+    setApprovalBusy(true);
+    return true;
+  }, []);
+  const finishApprovalOperation = useCallback(() => {
+    if (operationOwnerRef.current !== "approval") return;
+    operationOwnerRef.current = null;
+    setApprovalBusy(false);
+    // The next render recomputes the remaining busy sources before navigation resumes.
+  }, []);
+  const finishHandoffOperation = useCallback(() => {
+    if (operationOwnerRef.current !== "handoff") return;
+    operationOwnerRef.current = null;
+    setBusy(false);
+    navigationBusyRef.current = navigationAuxiliaryBusyRef.current;
+  }, []);
+  const [forceConfirmed, setForceConfirmed] = useState(false);
+  const [confirmCancelDraft, setConfirmCancelDraft] = useState(false);
+  const [pendingUnverifiedResolution, setPendingUnverifiedResolution] = useState<MailDraftUnverifiedResolution | null>(null);
+  const [confirmDiscardPersonal, setConfirmDiscardPersonal] = useState(false);
+  const [confirmDiscardPersonalEdit, setConfirmDiscardPersonalEdit] = useState(false);
+  const [personalEditor, setPersonalEditor] = useState<{
+    composeId: string;
+    expectedVersion: number;
+    to: string;
+    cc: string;
+    bcc: string;
+    subject: string;
+    htmlBody: string;
+  } | null>(null);
+  const [pendingPersonalBackup, setPendingPersonalBackup] = useState<ComposeDraftBackup | null>(null);
+  const [personalSaving, setPersonalSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterCategory>(entryState.filter);
+  const userSwitchedFilterRef = useRef(false);
+  const initialTabDeterminedRef = useRef(entryState.restored || entryState.linked);
+
+  const handleFilterChange = useCallback((nextFilter: FilterCategory) => {
+    if (nextFilter === filter) return;
+    requestNavigation(() => {
+      userSwitchedFilterRef.current = true;
+      setFilter(nextFilter);
+    });
+  }, [filter, requestNavigation]);
+  const [activeTab, setActiveTab] = useState<DetailTab>(entryState.activeTab);
+  const [page, setPage] = useState<number>(entryState.page);
+  const [limit, setLimit] = useState<number>(entryState.limit);
+  const [originalEmail, setOriginalEmail] = useState<OriginalEmailSummary | null>(null);
+  const [originalEmailLoading, setOriginalEmailLoading] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setPersonalEditor(null);
+    setPendingPersonalBackup(null);
+    setConfirmDiscardPersonal(false);
+    setConfirmDiscardPersonalEdit(false);
+  }, [selectedPersonalId]);
+
+  const handleDiscardPersonal = useCallback(async (targetDraft: HumanComposeSession) => {
+    if (!api.discardHumanCompose) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.discardHumanCompose(targetDraft.compose_id, targetDraft.version);
+      clearDraftBackup(targetDraft.compose_id);
+      setHumanSessions((prev) => prev.filter((s) => s.compose_id !== targetDraft.compose_id));
+      setSelectedPersonalId(null);
+      setConfirmDiscardPersonal(false);
+      setMessage("个人草稿已废弃");
+      onDashboardUpdate?.();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "废弃草稿失败";
+      setError(msg);
+    } finally {
+      setBusy(false);
+    }
+  }, [api, onDashboardUpdate]);
+
+  const selectedPersonalDraft = useMemo(() => {
+    if (!selectedPersonalId) return null;
+    return humanSessions.find((s) => s.compose_id === selectedPersonalId) || null;
+  }, [humanSessions, selectedPersonalId]);
+
+  const selectedPersonalEditable = Boolean(
+    selectedPersonalDraft && PERSONAL_EDITABLE_STATUSES.has(selectedPersonalDraft.status),
+  );
+
+  const startPersonalEdit = useCallback(() => {
+    if (!selectedPersonalDraft) return;
+    if (!PERSONAL_EDITABLE_STATUSES.has(selectedPersonalDraft.status)) return;
+    const baseState = {
+      composeId: selectedPersonalDraft.compose_id,
+      expectedVersion: selectedPersonalDraft.version,
+      to: (selectedPersonalDraft.to || []).join(", "),
+      cc: (selectedPersonalDraft.cc || []).join(", "),
+      bcc: (selectedPersonalDraft.bcc || []).join(", "),
+      subject: selectedPersonalDraft.subject || "",
+      htmlBody: selectedPersonalDraft.html_body || "",
+    };
+    const saved = readDraftBackup(selectedPersonalDraft.compose_id);
+    if (
+      saved &&
+      backupIsFresh(saved, BACKUP_MAX_AGE_MS) &&
+      differingFieldLabels(saved, {
+        to: selectedPersonalDraft.to || [],
+        cc: selectedPersonalDraft.cc || [],
+        bcc: selectedPersonalDraft.bcc || [],
+        subject: selectedPersonalDraft.subject || "",
+        html_body: selectedPersonalDraft.html_body || "",
+      }).length > 0
+    ) {
+      setPendingPersonalBackup(saved);
+    } else {
+      setPendingPersonalBackup(null);
+    }
+    setConfirmDiscardPersonalEdit(false);
+    setPersonalEditor(baseState);
+    setError(null);
+    setMessage(null);
+  }, [selectedPersonalDraft]);
+
+  const forceCancelPersonalEdit = useCallback(() => {
+    if (personalEditor) {
+      clearDraftBackup(personalEditor.composeId);
+    }
+    setConfirmDiscardPersonalEdit(false);
+    setPendingPersonalBackup(null);
+    setPersonalEditor(null);
+    setError(null);
+  }, [personalEditor]);
+
+  const savePersonalDraftEditor = useCallback(async () => {
+    if (!personalEditor || !api.updateHumanCompose || personalSaving) return;
+    setPersonalSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const parseAddrs = (raw: string) => raw.split(/[,，;；]/).map((s) => s.trim()).filter(Boolean);
+      const updated = await api.updateHumanCompose(personalEditor.composeId, {
+        expected_version: personalEditor.expectedVersion,
+        to: parseAddrs(personalEditor.to),
+        cc: parseAddrs(personalEditor.cc),
+        bcc: parseAddrs(personalEditor.bcc),
+        subject: personalEditor.subject.trim(),
+        html_body: personalEditor.htmlBody,
+      });
+      clearDraftBackup(personalEditor.composeId);
+      setConfirmDiscardPersonalEdit(false);
+      setPendingPersonalBackup(null);
+      setHumanSessions((prev) => prev.map((s) => (s.compose_id === updated.compose_id ? updated : s)));
+      setPersonalEditor(null);
+      setMessage("草稿修改已保存");
+      onDashboardUpdate?.();
+      return updated;
+    } catch (err: unknown) {
+      setError(safeErrorMessage(err, "保存草稿修改失败"));
+    } finally {
+      setPersonalSaving(false);
+    }
+  }, [api, personalEditor, personalSaving, onDashboardUpdate]);
+
+  const handleSavePersonalEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    await savePersonalDraftEditor();
+  };
+
+  const ephemeralDrafts = useMemo(
+    () => humanSessions.filter((s) => s.draft_value === "ephemeral" && PERSONAL_EDITABLE_STATUSES.has(s.status)),
+    [humanSessions]
+  );
+
+  const handleCleanEphemeralDrafts = useCallback(async (targets: HumanComposeSession[]) => {
+    if (!api.discardHumanCompose || busy || targets.length === 0) return;
+    setCleanupTargets(null);
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      // Keep the confirmed id/version snapshot; never broaden a pending cleanup after refresh.
+      const results = await Promise.allSettled(
+        targets.map((session) => api.discardHumanCompose!(session.compose_id, session.version)),
+      );
+      const removedIds = new Set<string>();
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          removedIds.add(targets[index].compose_id);
+          clearDraftBackup(targets[index].compose_id);
+        }
+      });
+      setHumanSessions((current) => current.filter((session) => !removedIds.has(session.compose_id)));
+      setSelectedPersonalId((current) => current && removedIds.has(current) ? null : current);
+      const failedCount = targets.length - removedIds.size;
+      if (removedIds.size > 0) {
+        setMessage(`已清理 ${removedIds.size} 封随手草稿`);
+        onDashboardUpdate?.();
+      }
+      if (failedCount > 0) setError(`${failedCount} 封草稿未能清理，已保留在列表中，请刷新后重试。`);
+    } finally {
+      setBusy(false);
+    }
+  }, [api, busy, onDashboardUpdate]);
+
+  useEffect(() => {
+    setConfirmDiscardPersonal(false);
+  }, [selectedPersonalId]);
+
+  useEffect(() => {
+    if (typeof scrollContainerRef.current?.scrollTo === "function") {
+      scrollContainerRef.current.scrollTo({ top: 0, behavior: "instant" });
+    } else if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [page, limit, filter]);
+
+  const prevFilterPageRef = useRef(filter);
+  useEffect(() => {
+    const previous = prevFilterPageRef.current;
+    prevFilterPageRef.current = filter;
+    if (previous !== filter) setPage(1);
+  }, [filter]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [candidateQuery, setCandidateQuery] = useState("");
+  const [candidates, setCandidates] = useState<AttachmentCandidate[]>([]);
+  const [candidateStatus, setCandidateStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [candidateError, setCandidateError] = useState<string | null>(null);
+  const requestGenerationRef = useRef(0);
+  const preserveMessageRef = useRef(false);
+  const preserveEditorRef = useRef(false);
+  const [approvalRequestId, setApprovalRequestId] = useState<string | null>(
+    entryState.approvalRequestId,
+  );
+  const approvalDraftIdRef = useRef(entryState.selectedId);
+  const selectedApprovalRequestId = approvalDraftIdRef.current === selectedId ? approvalRequestId : null;
+  const onStateChangeRef = useRef(onStateChange);
+  onStateChangeRef.current = onStateChange;
+
+  useEffect(() => {
+    if (approvalDraftIdRef.current !== selectedId) {
+      approvalDraftIdRef.current = selectedId;
+      setApprovalRequestId(null);
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
+    onStateChangeRef.current?.({
+      filter, page, limit, selectedId, selectedPersonalId, activeTab,
+      approvalRequestId: selectedApprovalRequestId,
+    });
+  }, [filter, page, limit, selectedId, selectedPersonalId, activeTab, selectedApprovalRequestId]);
+
+  const approvalApi = useMemo(() => {
+    if (!api.mailDraftApprovalRequests || !api.mailDraftApprovalRequest || !api.approveMailDraftApprovalRequest
+      || !api.rejectMailDraftApprovalRequest || !api.revokeMailDraftApprovals) {
+      return null;
+    }
+    return {
+      mailDraftApprovalRequests: api.mailDraftApprovalRequests,
+      mailDraftApprovalRequest: api.mailDraftApprovalRequest,
+      approveMailDraftApprovalRequest: api.approveMailDraftApprovalRequest,
+      rejectMailDraftApprovalRequest: api.rejectMailDraftApprovalRequest,
+      revokeMailDraftApprovals: api.revokeMailDraftApprovals,
+    } satisfies AgentApprovalApi;
+  }, [api]);
+
+  const invalidatePendingRequests = useCallback(() => {
+    requestGenerationRef.current += 1;
+  }, []);
+
+  const loadAttachmentCandidates = useCallback(async (query: string) => {
+    if (!api.attachmentCandidates) {
+      setCandidates([]);
+      setCandidateError("当前环境暂不支持从已收邮件选择附件。");
+      setCandidateStatus("error");
+      return;
+    }
+    setCandidateStatus("loading");
+    setCandidateError(null);
+    try {
+      const result = await api.attachmentCandidates(query, 50);
+      setCandidates(result.candidates || []);
+      setCandidateStatus("ready");
+    } catch {
+      setCandidates([]);
+      setCandidateError("无法加载候选附件，请稍后重试。");
+      setCandidateStatus("error");
+    }
+  }, [api]);
+
+  const toggleAttachmentPicker = () => {
+    if (pickerOpen) {
+      setPickerOpen(false);
+      return;
+    }
+    setCandidateQuery("");
+    setPickerOpen(true);
+    void loadAttachmentCandidates("");
+  };
+
+  const addAttachmentCandidate = (candidate: AttachmentCandidate) => {
+    setConfirmDiscardEdit(false);
+    setEditor((current) =>
+      current ? { ...current, attachments: appendEmailAttachmentRef(current.attachments, candidate) } : current,
+    );
+  };
+
+  const clearApproval = useCallback(() => {
+    setApprovalToken(null);
+    setPreview(null);
+    setDelivery(null);
+    setPendingUnverifiedResolution(null);
+    setForceConfirmed(false);
+  }, []);
+
+  const handleCreateNewDraft = useCallback(() => {
+    preserveEditorRef.current = true;
+    setSelectedId(null);
+    setDraft(null);
+    clearApproval();
+    setError(null);
+    setMessage(null);
+    setConfirmCancelDraft(false);
+    setConfirmDiscardEdit(false);
+    const saved = readDraftBackup(PENDING_BACKUP_ID);
+    if (
+      saved &&
+      backupIsFresh(saved, BACKUP_MAX_AGE_MS) &&
+      differingFieldLabels(saved, { to: [], cc: [], bcc: [], subject: "", html_body: "" }).length > 0
+    ) {
+      setPendingBackup(saved);
+    } else {
+      setPendingBackup(null);
+    }
+    setEditor({
+      draftId: "",
+      expectedRevisionId: "",
+      to: "",
+      cc: "",
+      bcc: "",
+      subject: "",
+      htmlBody: "",
+      modeValue: "new",
+      replyToApiMid: "",
+      replyTargetRfcMessageId: "",
+      attachments: "",
+    });
+  }, [clearApproval]);
+
+  const loadList = useCallback(async () => {
+    setListLoading(true);
+    setListError(null);
+    try {
+      let allSummaries: MailDraftSummary[] = [];
+      let after: string | null = null;
+      do {
+        const result = await api.mailDrafts({ page_size: 200, ...(after ? { after } : {}) });
+        const batch = result.data || [];
+        allSummaries = allSummaries.concat(batch);
+        after = result.next_after || null;
+      } while (after);
+
+      setSummaries(allSummaries);
+    } catch (caught) {
+      setListError(safeErrorMessage(caught, "无法加载邮件草稿列表。"));
+    } finally {
+      setListLoading(false);
+    }
+  }, [api]);
+
+  const handleRefreshAll = useCallback(() => {
+    void loadList();
+    void loadHumanSessions();
+  }, [loadList, loadHumanSessions]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList]);
+
+  useEffect(() => {
+    invalidatePendingRequests();
+    clearApproval();
+    if (preserveEditorRef.current) {
+      preserveEditorRef.current = false;
+    } else {
+      setEditor(null);
+      setConfirmDiscardEdit(false);
+      setPendingBackup(null);
+    }
+    if (preserveMessageRef.current) {
+      preserveMessageRef.current = false;
+    } else {
+      setMessage(null);
+    }
+    setEvents([]);
+    setConfirmCancelDraft(false);
+    if (!selectedId) {
+      setDraft(null);
+      setOriginalEmail(null);
+      setOriginalEmailLoading(false);
+      setDetailLoading(false);
+      return;
+    }
+
+    let active = true;
+    setDetailLoading(true);
+    setDraft(null);
+    setOriginalEmail(null);
+    setOriginalEmailLoading(false);
+
+    void api
+      .mailDraft(selectedId)
+      .then((result) => {
+        if (!active) return;
+        setDraft(result);
+        setDetailLoading(false);
+
+        if (api.emailByMid && result.current_revision?.reply_to_api_mid) {
+          setOriginalEmailLoading(true);
+          void api
+            .emailByMid(result.current_revision.reply_to_api_mid)
+            .then((orig) => {
+              if (!active) return;
+              setOriginalEmail(orig);
+              setOriginalEmailLoading(false);
+            })
+            .catch(() => {
+              if (!active) return;
+              setOriginalEmail(null);
+              setOriginalEmailLoading(false);
+            });
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!active) return;
+        setError(safeErrorMessage(caught, "无法加载邮件草稿详情。"));
+        setDetailLoading(false);
+      });
+
+    if (api.mailDraftEvents) {
+      void api
+        .mailDraftEvents(selectedId)
+        .then((res) => {
+          if (!active) return;
+          setEvents(res.data || []);
+        })
+        .catch(() => {
+          // Non-blocking
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [api, clearApproval, invalidatePendingRequests, selectedId]);
+
+  useEffect(() => {
+    if (initialComposeNew) {
+      handleCreateNewDraft();
+    }
+  }, [initialComposeNew, handleCreateNewDraft]);
+
+  const selectDraft = useCallback((draftId: string) => {
+    if (draftId === selectedId) return;
+    requestNavigation(() => {
+      invalidatePendingRequests();
+      clearApproval();
+      setBusy(false);
+      setApprovalRequestId(null);
+      setSelectedId(draftId);
+    });
+  }, [selectedId, invalidatePendingRequests, clearApproval, requestNavigation]);
+
+  const startEdit = useCallback(() => {
+    if (!draft || !["draft", "awaiting_confirmation", "failed"].includes(draft.status)) return;
+    const nextEditor = editorFromDraft(draft);
+    if (!nextEditor) return;
+    invalidatePendingRequests();
+    clearApproval();
+    setBusy(false);
+    setError(null);
+    setMessage(null);
+    setConfirmCancelDraft(false);
+    setConfirmDiscardEdit(false);
+    const rev = draft.current_revision;
+    const saved = readDraftBackup(draft.draft_id);
+    if (
+      rev &&
+      saved &&
+      backupIsFresh(saved, BACKUP_MAX_AGE_MS) &&
+      differingFieldLabels(saved, {
+        to: rev.to,
+        cc: rev.cc,
+        bcc: rev.bcc,
+        subject: rev.subject,
+        html_body: rev.html_body,
+      }).length > 0
+    ) {
+      setPendingBackup(saved);
+    } else {
+      setPendingBackup(null);
+    }
+    setEditor(nextEditor);
+  }, [draft, invalidatePendingRequests, clearApproval]);
+
+  const editorDirtyFields = useMemo(() => {
+    if (!editor) return [];
+    const local = {
+      to: splitValues(editor.to),
+      cc: splitValues(editor.cc),
+      bcc: splitValues(editor.bcc),
+      subject: editor.subject,
+      html_body: editor.htmlBody,
+    };
+    const rev = draft?.current_revision;
+    const server = rev && editor.draftId
+      ? {
+        to: rev.to,
+        cc: rev.cc,
+        bcc: rev.bcc,
+        subject: rev.subject,
+        html_body: rev.html_body,
+      }
+      : { to: [], cc: [], bcc: [], subject: "", html_body: "" };
+    const fields = differingFieldLabels(local, server);
+    const localAttachments = splitValues(editor.attachments).join("\n");
+    const serverAttachments = rev && editor.draftId ? rev.attachments.map((a) => a.resource_id).join("\n") : "";
+    if (localAttachments !== serverAttachments) fields.push("附件");
+    return fields;
+  }, [editor, draft]);
+
+  const personalDirtyFields = useMemo(() => {
+    if (!personalEditor || !selectedPersonalDraft) return [];
+    const local = {
+      to: splitValues(personalEditor.to),
+      cc: splitValues(personalEditor.cc),
+      bcc: splitValues(personalEditor.bcc),
+      subject: personalEditor.subject,
+      html_body: personalEditor.htmlBody,
+    };
+    const server = {
+      to: selectedPersonalDraft.to || [],
+      cc: selectedPersonalDraft.cc || [],
+      bcc: selectedPersonalDraft.bcc || [],
+      subject: selectedPersonalDraft.subject || "",
+      html_body: selectedPersonalDraft.html_body || "",
+    };
+    return differingFieldLabels(local, server);
+  }, [personalEditor, selectedPersonalDraft]);
+
+  navigationDirtyRef.current = editorDirtyFields.length > 0 || personalDirtyFields.length > 0;
+  navigationAuxiliaryBusyRef.current = approvalBusy || personalSaving || cleanupTargets !== null;
+  navigationBusyRef.current = busy || personalSaving || cleanupTargets !== null || operationOwnerRef.current !== null;
+  useEffect(() => {
+    if (!busy && !personalSaving) {
+      setError((current) => current === "操作正在进行，请稍后再离开。" ? null : current);
+    }
+  }, [busy, personalSaving]);
+  useEffect(() => {
+    onNavigationGuardChange?.(async () => {
+      if (navigationBusyRef.current) {
+        setError("操作正在进行，请稍后再离开。");
+        return false;
+      }
+      if (navigationPromptRef.current) return false;
+      if (!navigationDirtyRef.current) return true;
+      return new Promise<boolean>((resolve) => {
+        navigationPromptRef.current = true;
+        pendingExternalNavigationRef.current = resolve;
+        setConfirmLeaveDraft(true);
+      });
+    });
+    return () => {
+      onNavigationGuardChange?.(null);
+      pendingExternalNavigationRef.current?.(false);
+      pendingExternalNavigationRef.current = null;
+      navigationPromptRef.current = false;
+    };
+  }, [onNavigationGuardChange]);
+
+  useEffect(() => {
+    const warnOnUnload = (event: BeforeUnloadEvent) => {
+      if (!navigationDirtyRef.current && !navigationBusyRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnOnUnload);
+    return () => window.removeEventListener("beforeunload", warnOnUnload);
+  }, []);
+
+  useEffect(() => {
+    if (!editor || editorDirtyFields.length === 0) return;
+    setEditorBackupAvailable(writeDraftBackup({
+      compose_id: editor.draftId || PENDING_BACKUP_ID,
+      saved_at: new Date().toISOString(),
+      to: splitValues(editor.to),
+      cc: splitValues(editor.cc),
+      bcc: splitValues(editor.bcc),
+      subject: editor.subject,
+      html_body: editor.htmlBody,
+    }));
+  }, [editor, editorDirtyFields]);
+
+  useEffect(() => {
+    if (!personalEditor || personalDirtyFields.length === 0) return;
+    setPersonalBackupAvailable(writeDraftBackup({
+      compose_id: personalEditor.composeId,
+      saved_at: new Date().toISOString(),
+      to: splitValues(personalEditor.to),
+      cc: splitValues(personalEditor.cc),
+      bcc: splitValues(personalEditor.bcc),
+      subject: personalEditor.subject,
+      html_body: personalEditor.htmlBody,
+    }));
+  }, [personalEditor, personalDirtyFields]);
+
+  const handleRestoreBackup = () => {
+    if (!pendingBackup || !editor) return;
+    setConfirmDiscardEdit(false);
+    setEditor({
+      ...editor,
+      to: pendingBackup.to.join(", "),
+      cc: pendingBackup.cc.join(", "),
+      bcc: pendingBackup.bcc.join(", "),
+      subject: pendingBackup.subject,
+      htmlBody: pendingBackup.html_body,
+    });
+    setPendingBackup(null);
+  };
+
+  const handleDismissBackup = () => {
+    if (editor) {
+      clearDraftBackup(editor.draftId || PENDING_BACKUP_ID);
+    }
+    setPendingBackup(null);
+  };
+
+  const handleRestorePersonalBackup = () => {
+    if (!pendingPersonalBackup || !personalEditor) return;
+    setConfirmDiscardPersonalEdit(false);
+    setPersonalEditor({
+      ...personalEditor,
+      to: pendingPersonalBackup.to.join(", "),
+      cc: pendingPersonalBackup.cc.join(", "),
+      bcc: pendingPersonalBackup.bcc.join(", "),
+      subject: pendingPersonalBackup.subject,
+      htmlBody: pendingPersonalBackup.html_body,
+    });
+    setPendingPersonalBackup(null);
+  };
+
+  const handleDismissPersonalBackup = () => {
+    if (personalEditor) {
+      clearDraftBackup(personalEditor.composeId);
+    }
+    setPendingPersonalBackup(null);
+  };
+
+  const handleInspectRevision = useCallback(async (revisionId: string) => {
+    if (!api.mailDraftRevision || revisionLoading) return;
+    if (inspectedRevision?.revision_id === revisionId) {
+      setInspectedRevision(null);
+      return;
+    }
+    setRevisionLoading(true);
+    setError(null);
+    try {
+      const rev = await api.mailDraftRevision(revisionId);
+      setInspectedRevision(rev);
+    } catch (caught) {
+      setError(safeErrorMessage(caught, "无法加载该历史修订版本详情。"));
+    } finally {
+      setRevisionLoading(false);
+    }
+  }, [api, inspectedRevision, revisionLoading]);
+
+  const inspectedRevisionDiffs = useMemo(() => {
+    if (!inspectedRevision || !draft?.current_revision) return [];
+    return differingFieldLabels(
+      {
+        to: inspectedRevision.to,
+        cc: inspectedRevision.cc,
+        bcc: inspectedRevision.bcc,
+        subject: inspectedRevision.subject,
+        html_body: inspectedRevision.html_body,
+      },
+      {
+        to: draft.current_revision.to,
+        cc: draft.current_revision.cc,
+        bcc: draft.current_revision.bcc,
+        subject: draft.current_revision.subject,
+        html_body: draft.current_revision.html_body,
+      },
+    );
+  }, [inspectedRevision, draft]);
+
+  const handleCopyRecipients = useCallback((toList: string[], ccList: string[]) => {
+    const all = [...toList, ...ccList].filter(Boolean).join(", ");
+    if (!all) return;
+    try {
+      void navigator.clipboard?.writeText(all);
+    } catch {
+      // Fallback no-op if clipboard API is restricted
+    }
+    setCopiedRecipients(true);
+    window.setTimeout(() => setCopiedRecipients(false), 2000);
+  }, []);
+
+  const handleHandOffToCompose = async () => {
+    if (!draft?.current_revision || !api.createHumanCompose || !onOpenCompose || navigationBusyRef.current || operationOwnerRef.current) return;
+    if (!["draft", "awaiting_confirmation", "failed"].includes(draft.status)) return;
+    const rev = draft.current_revision;
+    if (rev.attachments.length > 0) {
+      setError("这份提案含附件，当前无法完整复制到写信台。请在当前草稿中继续编辑，附件仍保留。");
+      return;
+    }
+    operationOwnerRef.current = "handoff";
+    navigationBusyRef.current = true;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      if (api.mailDraftApprovalRequests) {
+        try {
+          const requests = await api.mailDraftApprovalRequests(draft.draft_id);
+          if (requests.data.some((request) => request.status === "approved" && request.binding_current
+            && !request.expired && !request.consumed_delivery_id)) {
+            setError("Agent 仍有这份提案的有效发送批准。请先在审批区撤销批准，再转入写信台，避免两处重复发送。");
+            return;
+          }
+        } catch (caught) {
+          if (!(caught instanceof WorkspaceApiError && caught.status === 404)) {
+            setError("暂时无法核对 Agent 发送批准，未创建个人副本。请刷新后重试。");
+            return;
+          }
+        }
+      }
+      const mode = rev.mode === "reply" ? "reply" : rev.mode === "threaded-forward" ? "forward" : "new";
+      let sourceEmailId: number | undefined;
+      if (mode !== "new") {
+        if (!rev.reply_to_api_mid || !api.emailByMid) {
+          setError("无法确认回复或转发的原邮件，未创建个人副本。请在当前草稿中继续编辑。");
+          return;
+        }
+        let sourceMail;
+        try {
+          const original = originalEmail ?? await api.emailByMid(rev.reply_to_api_mid);
+          if (!Number.isSafeInteger(original.id) || original.id < 1) throw new Error("Source unavailable");
+          sourceMail = await loadMailDetail(original.id, new AbortController().signal);
+          sourceEmailId = original.id;
+        } catch {
+          setError("原邮件暂时无法读取，未创建个人副本。请重试，或在当前草稿中继续编辑。");
+          return;
+        }
+        if (sourceMail.email.id !== sourceEmailId || sourceMail.email.api_mid?.trim() !== rev.reply_to_api_mid.trim()
+          || (rev.reply_target_rfc_message_id && sourceMail.email.message_id?.trim() !== rev.reply_target_rfc_message_id.trim())) {
+          setError("原邮件与提案的回复目标不一致，未创建个人副本。请核对当前草稿的线程目标。");
+          return;
+        }
+        if (!Array.isArray(sourceMail.attachments) || sourceMail.attachments.length > 0 || sourceMail.email.has_attachment) {
+          setError("原邮件含附件或附件信息不完整，当前无法按提案原样复制。请在当前草稿中继续编辑，原邮件和附件仍保留。");
+          return;
+        }
+      }
+      let latestDraft: MailDraft;
+      try {
+        latestDraft = await api.mailDraft(draft.draft_id);
+      } catch {
+        setError("无法核对提案最新状态，未创建个人副本。请刷新后重试。");
+        return;
+      }
+      const stateChanged = !["draft", "awaiting_confirmation", "failed"].includes(latestDraft.status);
+      const revisionChanged = latestDraft.draft_id !== draft.draft_id
+        || latestDraft.current_revision_id !== draft.current_revision_id
+        || latestDraft.current_revision?.revision_id !== rev.revision_id
+        || latestDraft.current_revision?.content_hash !== rev.content_hash;
+      if (stateChanged || revisionChanged) {
+        if (latestDraft.draft_id === draft.draft_id) setDraft(latestDraft);
+        clearApproval();
+        setApprovalRequestId(null);
+        setApprovalDetailActive(false);
+        setOriginalEmail(null);
+        setOriginalEmailLoading(false);
+        void loadList();
+        onDashboardUpdate?.();
+        setError(stateChanged
+          ? "提案状态已变化，当前已不能转入写信台，未创建个人副本。请查看最新投递记录。"
+          : "提案已有新修订，未创建个人副本。已刷新原提案，请重新核对最新内容后操作。");
+        return;
+      }
+      const created = await api.createHumanCompose({
+        to: rev.to,
+        cc: rev.cc,
+        bcc: rev.bcc,
+        subject: rev.subject,
+        html_body: rev.html_body,
+        mode,
+        ...(sourceEmailId === undefined ? {} : { source_email_id: sourceEmailId }),
+      });
+      // Source attachments can arrive between the read-only preflight and creation.
+      // Only an explicitly empty result is an unchanged copy of this proposal.
+      if (!Array.isArray(created.attachments) || created.attachments.length !== 0) {
+        let withdrawn = false;
+        if (api.discardHumanCompose && created.compose_id && Number.isSafeInteger(created.version) && created.version > 0) {
+          try {
+            await api.discardHumanCompose(created.compose_id, created.version);
+            withdrawn = true;
+          } catch {
+            // A changed version belongs to a new owner; never force or retry this cleanup.
+          }
+        }
+        onDashboardUpdate?.();
+        setError(withdrawn
+          ? "来源附件信息已变化或无法确认，副本已撤回。原提案仍保留，请在当前草稿中继续编辑。"
+          : "副本的附件与提案不一致或无法确认。副本已创建但未打开，请到「我的撰写」检查；原提案仍保留。");
+        return;
+      }
+      onDashboardUpdate?.();
+      // The operation has finished: App's navigation guard must allow this handoff.
+      finishHandoffOperation();
+      onOpenCompose({ mode, ...(sourceEmailId === undefined ? {} : { sourceEmailId }) }, created.compose_id);
+    } catch (caught) {
+      setError(safeErrorMessage(caught, "转入写信台失败。"));
+    } finally {
+      finishHandoffOperation();
+    }
+  };
+
+  const saveDraftEditor = useCallback(async () => {
+    if (!editor || busy) return;
+    const input = editorToRevisionInput(editor);
+    if (!input.to.length || !input.subject.trim() || !input.html_body.trim()) {
+      setError(null);
+      setMessage("请填写至少一个收件人、主题和正文。");
+      if (!input.to.length || !input.subject.trim()) {
+        if (editorHeaderDetailsRef.current) editorHeaderDetailsRef.current.open = true;
+        const targetId = !input.to.length ? "mail-draft-to" : "mail-draft-subject";
+        document.getElementById(targetId)?.focus();
+      } else {
+        document.querySelector<HTMLElement>('[data-testid="mail-draft-body-editor"]')?.focus();
+      }
+      return;
+    }
+    const requestGeneration = ++requestGenerationRef.current;
+    setBusy(true);
+    setError(null);
+    clearApproval();
+    try {
+      let result: MailDraft;
+      if (!editor.draftId) {
+        if (!api.createMailDraft) {
+          throw new Error("当前环境不支持直接创建新草稿。");
+        }
+        result = await api.createMailDraft({
+          to: input.to,
+          cc: input.cc,
+          bcc: input.bcc,
+          subject: input.subject,
+          html_body: input.html_body,
+          mode: editor.modeValue || "new",
+          reply_to_api_mid: input.reply_to_api_mid,
+          reply_target_rfc_message_id: input.reply_target_rfc_message_id,
+          attachments: input.attachments,
+        });
+      } else {
+        result = await api.reviseMailDraft(editor.draftId, input);
+      }
+      if (requestGenerationRef.current !== requestGeneration) return;
+      clearDraftBackup(editor.draftId || PENDING_BACKUP_ID);
+      setConfirmDiscardEdit(false);
+      setPendingBackup(null);
+      setDraft(result);
+      setSummaries((current) => {
+        const next = summaryFromDraft(result);
+        const index = current.findIndex((item) => item.draft_id === result.draft_id);
+        if (index < 0) return [next, ...current];
+        return current.map((item, itemIndex) => (itemIndex === index ? next : item));
+      });
+      preserveMessageRef.current = true;
+      setSelectedId(result.draft_id);
+      setEditor(null);
+      setMessage(
+        editor.draftId
+          ? "草稿修订已保存，请核对后发起预览并确认放行。"
+          : "全新邮件草稿已创建，请核对后发起预览并确认放行。",
+      );
+    } catch (caught) {
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setError(
+        safeErrorMessage(
+          caught,
+          editor.draftId ? "保存草稿修订失败。" : "创建新邮件草稿失败。",
+        ),
+      );
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) setBusy(false);
+    }
+  }, [api, busy, clearApproval, editor]);
+
+  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await saveDraftEditor();
+  };
+
+  const handlePreview = useCallback(async () => {
+    if (!draft || busy || !["draft", "awaiting_confirmation", "failed"].includes(draft.status)) return;
+    const draftId = draft.draft_id;
+    const requestGeneration = ++requestGenerationRef.current;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.previewMailDraft(draftId, {});
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setPreview(result);
+      setApprovalToken(result.approval_token);
+      setDelivery(null);
+      setForceConfirmed(false);
+      setMessage("已生成发送确认，请核对预览后明确确认发送。");
+    } catch (caught) {
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setError(safeErrorMessage(caught, "无法生成发送预览。"));
+      if (selectedId === draftId) {
+        try {
+          const refreshed = await api.mailDraft(draftId);
+          if (requestGenerationRef.current !== requestGeneration || selectedId !== draftId) return;
+          setDraft(refreshed);
+          setSummaries((current) => {
+            const next = summaryFromDraft(refreshed);
+            const index = current.findIndex((item) => item.draft_id === refreshed.draft_id);
+            if (index < 0) return current;
+            return current.map((item, itemIndex) => (itemIndex === index ? next : item));
+          });
+        } catch {
+          // Keep the existing preview when the detail refresh fails.
+        }
+      }
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) setBusy(false);
+    }
+  }, [api, busy, draft, selectedId]);
+
+  useEffect(() => {
+    if (preview && approvalToken && typeof previewSectionRef.current?.scrollIntoView === "function") {
+      previewSectionRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [preview, approvalToken]);
+
+  const handleSend = useCallback(async () => {
+    if (!draft || !approvalToken || busy) return;
+    if (preview?.force_required && !forceConfirmed) return;
+    const draftId = draft.draft_id;
+    const requestGeneration = requestGenerationRef.current;
+    const token = approvalToken;
+    const sendInput = preview?.force_required && forceConfirmed ? { approval_token: token, force: true } : { approval_token: token };
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.sendMailDraft(draftId, sendInput);
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setDelivery(result);
+      if (result.status !== "failed") {
+        setApprovalToken(null);
+        setPreview(null);
+        setForceConfirmed(false);
+      }
+      setDraft((current) =>
+        current
+          ? {
+            ...current,
+            status: result.status,
+            sent_api_mid: result.sent_api_mid,
+            sent_rfc_message_id: result.sent_rfc_message_id,
+            last_error_code: result.last_error_code,
+            updated_at: new Date().toISOString(),
+          }
+          : current
+      );
+      setSummaries((current) =>
+        current.map((item) =>
+          item.draft_id === draftId
+            ? {
+              ...item,
+              status: result.status,
+              sent_api_mid: result.sent_api_mid,
+              sent_rfc_message_id: result.sent_rfc_message_id,
+              last_error_code: result.last_error_code,
+            }
+            : item
+        )
+      );
+      setMessage(
+        result.status === "sent"
+          ? "邮件已发送并完成回读核验。"
+          : result.status === "sent_unverified"
+            ? "服务器已接受邮件，但本地回读或附件固化未完成，请只读复核，不要重发。"
+            : "邮件发送失败，请检查草稿状态。"
+      );
+      onDashboardUpdate?.();
+    } catch (caught) {
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setError(safeErrorMessage(caught, "发送草稿失败。"));
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) setBusy(false);
+    }
+  }, [api, approvalToken, busy, draft, forceConfirmed, onDashboardUpdate, preview]);
+
+  const handleVerifyDelivery = useCallback(async () => {
+    if (!draft || draft.status !== "sent_unverified" || busy || !api.verifyMailDraft) return;
+    const draftId = draft.draft_id;
+    const requestGeneration = requestGenerationRef.current;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.verifyMailDraft(draftId);
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setDelivery(result);
+      setDraft((current) =>
+        current
+          ? {
+            ...current,
+            status: result.status,
+            sent_api_mid: result.sent_api_mid,
+            sent_rfc_message_id: result.sent_rfc_message_id,
+            last_error_code: result.last_error_code,
+            updated_at: new Date().toISOString(),
+          }
+          : current
+      );
+      setSummaries((current) =>
+        current.map((item) =>
+          item.draft_id === draftId
+            ? {
+              ...item,
+              status: result.status,
+              sent_api_mid: result.sent_api_mid,
+              sent_rfc_message_id: result.sent_rfc_message_id,
+              last_error_code: result.last_error_code,
+            }
+            : item
+        )
+      );
+      const failureText = (result.verification?.failures ?? [])
+        .map((code) => VERIFY_FAILURE_LABELS[code] || code)
+        .join("；");
+      setMessage(
+        result.status === "sent"
+          ? "已完成只读复核：邮件已投递并通过本地核验。"
+          : failureText
+            ? `只读复核未通过：${failureText}。请在下方选择人工处理方式，或核实后确认状态。`
+            : "已完成只读复核，但仍有待核验项（请勿重复发送）。"
+      );
+      onDashboardUpdate?.();
+    } catch (caught) {
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setError(safeErrorMessage(caught, "只读复核发送状态失败。"));
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) setBusy(false);
+    }
+  }, [api, busy, draft, onDashboardUpdate]);
+
+  const handleResolveUnverified = useCallback(async (resolution: MailDraftUnverifiedResolution) => {
+    if (!draft || draft.status !== "sent_unverified" || busy || !api.resolveUnverifiedMailDraft) return;
+    const draftId = draft.draft_id;
+    const requestGeneration = requestGenerationRef.current;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.resolveUnverifiedMailDraft(draftId, resolution);
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setPendingUnverifiedResolution(null);
+      if (result.status === "cancelled") {
+        setDelivery(null);
+        setSummaries((current) => current.filter((item) => item.draft_id !== draftId));
+        setSelectedId((current) => (current === draftId ? null : current));
+        setDraft(null);
+      } else {
+        setDelivery(result);
+        setDraft((current) =>
+          current
+            ? {
+              ...current,
+              status: result.status,
+              sent_api_mid: result.sent_api_mid,
+              sent_rfc_message_id: result.sent_rfc_message_id,
+              last_error_code: result.last_error_code,
+              updated_at: new Date().toISOString(),
+            }
+            : current
+        );
+        setSummaries((current) =>
+          current.map((item) =>
+            item.draft_id === draftId
+              ? {
+                ...item,
+                status: result.status,
+                sent_api_mid: result.sent_api_mid,
+                sent_rfc_message_id: result.sent_rfc_message_id,
+                last_error_code: result.last_error_code,
+              }
+              : item
+          )
+        );
+      }
+      setMessage(RESOLUTION_LABELS[resolution].done);
+      onDashboardUpdate?.();
+    } catch (caught) {
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setError(safeErrorMessage(caught, "处理待核验状态失败。"));
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) setBusy(false);
+    }
+  }, [api, busy, draft, onDashboardUpdate]);
+
+  const handleCancelDraft = async () => {
+    if (!draft || busy || ["sending", "sent_unverified", "cancelled"].includes(draft.status)) return;
+    const draftId = draft.draft_id;
+    const requestGeneration = ++requestGenerationRef.current;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    setConfirmCancelDraft(false);
+    try {
+      await api.cancelMailDraft(draftId, { actor: "local_user" });
+      if (requestGenerationRef.current !== requestGeneration) return;
+      clearDraftBackup(draftId);
+      setBusy(false);
+      clearApproval();
+      setEditor(null);
+      setConfirmDiscardEdit(false);
+      setPendingBackup(null);
+      setDraft(null);
+      setSummaries((current) => current.filter((item) => item.draft_id !== draftId));
+      setSelectedId(null);
+      void loadList();
+      onDashboardUpdate?.();
+    } catch (caught) {
+      if (requestGenerationRef.current !== requestGeneration) return;
+      setError(safeErrorMessage(caught, "删除草稿失败。"));
+      setBusy(false);
+    }
+  };
+
+  const canEdit = Boolean(draft && ["draft", "awaiting_confirmation", "failed"].includes(draft.status));
+  const canPreview = canEdit;
+  const canDelete = Boolean(draft && !["sending", "sent_unverified", "cancelled"].includes(draft.status));
+  const handoffUnavailableReason = draft?.current_revision?.attachments.length
+    ? "这份提案含附件，当前无法完整复制到写信台。请在当前草稿中继续编辑，附件仍保留。"
+    : null;
+
+  // Filter drafts
+  const activeSummaries = useMemo(
+    () => summaries.filter((item) => item.status !== "cancelled"),
+    [summaries]
+  );
+
+  const awaitingCount = useMemo(
+    () => activeSummaries.filter((item) => item.status === "awaiting_confirmation").length,
+    [activeSummaries]
+  );
+  const regularDraftCount = useMemo(
+    () => activeSummaries.filter((item) => ["draft", "failed"].includes(item.status)).length,
+    [activeSummaries]
+  );
+  const doneCount = useMemo(
+    () => activeSummaries.filter((item) => ["sending", "sent", "sent_unverified"].includes(item.status)).length,
+    [activeSummaries]
+  );
+  const personalCount = humanSessions.length;
+
+  const linkedTabResolvedRef = useRef(!entryState.linked);
+  useEffect(() => {
+    if (linkedTabResolvedRef.current || listLoading || listError) return;
+    linkedTabResolvedRef.current = true;
+    const target = entryState.selectedId
+      ? activeSummaries.find((item) => item.draft_id === entryState.selectedId)
+      : undefined;
+    if (target) {
+      const targetFilter = filterForDraftStatus(target.status);
+      if (targetFilter !== filter) setFilter(targetFilter);
+    }
+  }, [activeSummaries, entryState.selectedId, filter, listError, listLoading]);
+
+  useEffect(() => {
+    if (listLoading || humanSessionsLoading || userSwitchedFilterRef.current || initialTabDeterminedRef.current) return;
+    if (awaitingCount > 0) {
+      initialTabDeterminedRef.current = true;
+    } else if (personalCount > 0) {
+      initialTabDeterminedRef.current = true;
+      setFilter("personal");
+    } else if (regularDraftCount > 0) {
+      initialTabDeterminedRef.current = true;
+      setFilter("draft");
+    }
+  }, [listLoading, humanSessionsLoading, awaitingCount, personalCount, regularDraftCount]);
+
+  const normalizedListQuery = listSearchQuery.trim().toLowerCase();
+
+  const filteredSummaries = useMemo(() => {
+    let list = activeSummaries;
+    if (filter === "awaiting") {
+      list = list.filter((item) => item.status === "awaiting_confirmation");
+    } else if (filter === "draft") {
+      list = list.filter((item) => ["draft", "failed"].includes(item.status));
+    } else if (filter === "done") {
+      list = list.filter((item) => ["sending", "sent", "sent_unverified"].includes(item.status));
+    }
+    if (normalizedListQuery) {
+      list = list.filter((item) => {
+        const subject = (item.subject || "").toLowerCase();
+        const recipients = [...item.to, ...item.cc, ...item.bcc].join(" ").toLowerCase();
+        return subject.includes(normalizedListQuery) || recipients.includes(normalizedListQuery);
+      });
+    }
+    return sortDraftSummaries(list);
+  }, [activeSummaries, filter, normalizedListQuery]);
+
+  const filteredHumanSessions = useMemo(() => {
+    if (!normalizedListQuery) return humanSessions;
+    return humanSessions.filter((session) => {
+      const subject = (session.subject || "").toLowerCase();
+      const recipients = [...session.to, ...session.cc, ...session.bcc].join(" ").toLowerCase();
+      return subject.includes(normalizedListQuery) || recipients.includes(normalizedListQuery);
+    });
+  }, [humanSessions, normalizedListQuery]);
+
+  const total = filter === "personal" ? filteredHumanSessions.length : filteredSummaries.length;
+  const pageCount = Math.max(1, Math.ceil(total / limit));
+  const validPage = Math.min(Math.max(1, page), pageCount);
+
+  useEffect(() => {
+    const loading = filter === "personal" ? humanSessionsLoading : listLoading;
+    const failed = filter === "personal" ? humanSessionsError : listError;
+    if (!loading && !failed && page !== validPage) setPage(validPage);
+  }, [filter, humanSessionsLoading, listLoading, humanSessionsError, listError, page, validPage]);
+
+  const paginatedSummaries = useMemo(() => {
+    const start = (validPage - 1) * limit;
+    return filteredSummaries.slice(start, start + limit);
+  }, [filteredSummaries, validPage, limit]);
+
+  const paginatedHumanSessions = useMemo(() => {
+    const start = (validPage - 1) * limit;
+    return filteredHumanSessions.slice(start, start + limit);
+  }, [filteredHumanSessions, validPage, limit]);
+
+  const restorePersonalSelectionRef = useRef(entryState.restored);
+  useEffect(() => {
+    if (filter !== "personal" || humanSessionsLoading || humanSessionsError) return;
+    const restoring = restorePersonalSelectionRef.current;
+    restorePersonalSelectionRef.current = false;
+    setSelectedPersonalId((current) =>
+      current && filteredHumanSessions.some((session) => session.compose_id === current)
+        ? current
+        : restoring && current === null ? null : filteredHumanSessions[0]?.compose_id ?? null,
+    );
+  }, [filter, filteredHumanSessions, humanSessionsLoading, humanSessionsError]);
+
+  const prevFilterRef = useRef(filter);
+  const restoreProposalSelectionRef = useRef(entryState.restored);
+
+  // When the user switches filters/tabs:
+  // If the active filter has this draft, keep it selected.
+  // If the active filter does not have this draft, deselect it (set to null).
+  // When staying on the same filter (e.g. after sending or status refresh),
+  // keep the current open draft so the outcome message stays visible.
+  useEffect(() => {
+    // Empty loading data must never overwrite a saved selection or a deep link.
+    if (listLoading || listError || filter === "personal") return;
+    const filterChanged = prevFilterRef.current !== filter;
+    prevFilterRef.current = filter;
+    const restoring = restoreProposalSelectionRef.current;
+    restoreProposalSelectionRef.current = false;
+
+    setSelectedId((current) => {
+      if (filterChanged) {
+        if (current && filteredSummaries.some((item) => item.draft_id === current)) {
+          return current;
+        }
+        return null;
+      }
+
+      if (current && activeSummaries.some((item) => item.draft_id === current)) {
+        return current;
+      }
+
+      // A request locator remains readable after its proposal leaves the active list.
+      if (current && approvalRequestId && approvalDraftIdRef.current === current) return current;
+      if (restoring && current === null) return null;
+
+      return filteredSummaries[0]?.draft_id ?? null;
+    });
+  }, [activeSummaries, filteredSummaries, filter, listLoading, listError, approvalRequestId]);
+
+  // Keyboard navigation: j/k for list, e for edit, p for preview, Cmd+S for save, Cmd+Enter for send
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      // Dialogs own their keyboard interactions; do not navigate or send behind them.
+      if (confirmLeaveDraft || cleanupTargets || event.defaultPrevented || target?.closest('[role="dialog"]')) return;
+      const isEditing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if ((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "S")) {
+        if (filter === "personal" && personalEditor && !personalSaving) {
+          event.preventDefault();
+          void savePersonalDraftEditor();
+          return;
+        }
+        if (editor && !busy) {
+          event.preventDefault();
+          void saveDraftEditor();
+          return;
+        }
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        if (preview && approvalToken && !busy && (!preview.force_required || forceConfirmed)) {
+          event.preventDefault();
+          void handleSend();
+        }
+        return;
+      }
+
+      if (isEditing || event.metaKey || event.ctrlKey || event.altKey || target?.closest('[role="tablist"]')) return;
+
+      if (event.key === "e") {
+        if (filter === "personal" && selectedPersonalDraft && !personalEditor && !busy) {
+          event.preventDefault();
+          startPersonalEdit();
+        } else if (filter !== "personal" && canEdit && !editor && !busy) {
+          event.preventDefault();
+          startEdit();
+        }
+        return;
+      }
+
+      if (event.key === "p") {
+        if (filter !== "personal" && canPreview && !editor && !busy) {
+          event.preventDefault();
+          void handlePreview();
+        }
+        return;
+      }
+
+      if (filter === "personal") {
+        if (paginatedHumanSessions.length === 0) return;
+        if (event.key === "j" || event.key === "ArrowDown") {
+          event.preventDefault();
+          const currentIndex = paginatedHumanSessions.findIndex(
+            (item) => item.compose_id === selectedPersonalId,
+          );
+          if (currentIndex < paginatedHumanSessions.length - 1) {
+            requestNavigation(() => setSelectedPersonalId(paginatedHumanSessions[currentIndex + 1].compose_id));
+          }
+        } else if (event.key === "k" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const currentIndex = paginatedHumanSessions.findIndex(
+            (item) => item.compose_id === selectedPersonalId,
+          );
+          if (currentIndex > 0) {
+            requestNavigation(() => setSelectedPersonalId(paginatedHumanSessions[currentIndex - 1].compose_id));
+          }
+        }
+        return;
+      }
+
+      if (paginatedSummaries.length === 0) return;
+      if (event.key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const currentIndex = paginatedSummaries.findIndex((item) => item.draft_id === selectedId);
+        if (currentIndex < paginatedSummaries.length - 1) {
+          selectDraft(paginatedSummaries[currentIndex + 1].draft_id);
+        }
+      } else if (event.key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const currentIndex = paginatedSummaries.findIndex((item) => item.draft_id === selectedId);
+        if (currentIndex > 0) {
+          selectDraft(paginatedSummaries[currentIndex - 1].draft_id);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    filter,
+    paginatedSummaries,
+    paginatedHumanSessions,
+    selectedId,
+    selectedPersonalId,
+    selectedPersonalDraft,
+    personalEditor,
+    personalSaving,
+    editor,
+    canEdit,
+    canPreview,
+    preview,
+    approvalToken,
+    busy,
+    forceConfirmed,
+    handleSend,
+    handlePreview,
+    saveDraftEditor,
+    savePersonalDraftEditor,
+    startEdit,
+    startPersonalEdit,
+    selectDraft,
+    requestNavigation,
+    confirmLeaveDraft,
+    cleanupTargets,
+  ]);
+
+  // Stepper state calculation
+  const currentStep = useMemo(() => {
+    if (!draft) return 1;
+    if (draft.status === "sent" || draft.status === "sent_unverified" || delivery?.status === "sent" || delivery?.status === "sent_unverified") {
+      return 3;
+    }
+    if (preview && approvalToken) {
+      return 2;
+    }
+    if (draft.status === "awaiting_confirmation") {
+      return 2;
+    }
+    return 1;
+  }, [draft, preview, approvalToken, delivery]);
+
+  const editorHtmlBody = editor?.htmlBody ?? "";
+  const previewHtml = useMemo(() => buildEmailPreviewSrcDoc(editorHtmlBody), [editorHtmlBody]);
+  const personalEditorHtmlBody = personalEditor?.htmlBody ?? "";
+  const personalPreviewHtml = useMemo(() => buildEmailPreviewSrcDoc(personalEditorHtmlBody), [personalEditorHtmlBody]);
+
+  return (
+    <section className="mail-drafts-panel mail-workspace" aria-label="草稿箱工作区">
+      {/* Left List Pane (360px) */}
+      <aside className="mail-drafts-list" aria-label="草稿箱列表">
+        <header className="mail-drafts-list-header">
+          <div className="mail-drafts-title-row">
+            <div className="mail-drafts-title-copy">
+              <h2 id="mail-drafts-title">草稿箱</h2>
+              <span className="mail-drafts-count" role="status">
+                {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
+                  ? "读取中…"
+                  : (filter === "personal" ? humanSessionsError && humanSessions.length === 0 : listError && activeSummaries.length === 0)
+                    ? "未加载"
+                    : (
+                      <CountText
+                        value={total}
+                        unit="draft"
+                        scope={filter === "personal" ? "loaded" : "all-local"}
+                      />
+                    )}
+              </span>
+            </div>
+            <div className="mail-drafts-header-actions">
+              {(onOpenCompose || api.createMailDraft) && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  data-testid="mail-drafts-new-btn"
+                  onClick={() => {
+                    requestNavigation(() => {
+                      if (onOpenCompose) onOpenCompose({ mode: "new" });
+                      else if (api.createMailDraft) handleCreateNewDraft();
+                    });
+                  }}
+                  disabled={busy || personalSaving}
+                >
+                  + 写邮件
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                data-testid="mail-drafts-refresh-btn"
+                aria-label="刷新草稿列表"
+                title="刷新草稿列表"
+                onClick={handleRefreshAll}
+                disabled={listLoading || humanSessionsLoading || busy || personalSaving}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="23 4 23 10 17 10" />
+                  <polyline points="1 20 1 14 7 14" />
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="mail-drafts-filter-chips"
+            role="tablist"
+            aria-label="草稿筛选"
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+              const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+                : (Math.max(0, current) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+              tabs[next]?.focus();
+    tabs[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+              handleFilterChange(DRAFT_FILTERS[next].value);
+            }}
+          >
+            {DRAFT_FILTERS.map(({ value, label }) => {
+              const tabCount = value === "personal"
+                ? personalCount
+                : value === "awaiting"
+                  ? awaitingCount
+                  : value === "draft"
+                    ? regularDraftCount
+                    : doneCount;
+              return (
+                <button
+                  key={value}
+                  id={`mail-drafts-tab-${value}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === value}
+                  aria-controls="mail-drafts-results"
+                  aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
+                  data-count={tabCount > 0 ? String(tabCount) : undefined}
+                  tabIndex={filter === value ? 0 : -1}
+                  className={`mail-drafts-filter-chip ${filter === value ? "active" : ""}`}
+                  onClick={() => handleFilterChange(value)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mail-drafts-search-row">
+            <input
+              type="search"
+              className="mail-drafts-search-input"
+              aria-label="快搜草稿或投递记录"
+              placeholder="按主题或收件人快速过滤…"
+              value={listSearchQuery}
+              onChange={(event) => {
+                setListSearchQuery(event.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          {filter === "personal" && (
+            <p className="mail-drafts-scope" id="mail-drafts-scope">
+              个人草稿与待核验记录 · 最近 50 封
+            </p>
+          )}
+        </header>
+
+        <div
+          className="mail-drafts-list-scroll"
+          ref={scrollContainerRef}
+          id="mail-drafts-results"
+          role="tabpanel"
+          aria-labelledby={`mail-drafts-tab-${filter}`}
+          aria-busy={filter === "personal" ? humanSessionsLoading : listLoading}
+        >
+          {(filter === "personal" ? humanSessionsError : listError) && (
+            <div className="mail-drafts-load-error" role="alert">
+              <strong>{filter === "personal" ? "个人草稿未能刷新" : "提案列表未能刷新"}</strong>
+              <span>{filter === "personal" ? humanSessionsError : listError}</span>
+              <button className="btn btn-secondary btn-sm" type="button" onClick={() => {
+                if (filter === "personal") void loadHumanSessions();
+                else void loadList();
+              }}>重新加载</button>
+            </div>
+          )}
+          {filter === "personal" ? (
+            <>
+              {api.discardHumanCompose && ephemeralDrafts.length > 0 && (
+                <div className="mail-drafts-ephemeral-banner" data-testid="mail-draft-ephemeral-banner">
+                  <span>发现 {ephemeralDrafts.length} 封随手草稿，清理前可先查看。</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    data-testid="mail-draft-clean-ephemeral-btn"
+                    onClick={() => setCleanupTargets([...ephemeralDrafts])}
+                    disabled={busy || personalSaving || Boolean(personalEditor)}
+                  >
+                    清理…
+                  </button>
+                </div>
+              )}
+              {humanSessionsLoading && humanSessions.length === 0 ? (
+                <p className="mail-draft-muted-box" role="status">正在读取个人草稿…</p>
+              ) : humanSessionsError && humanSessions.length === 0 ? null : paginatedHumanSessions.length === 0 ? (
+                <div className="mail-draft-empty-state">
+                  <div className="mail-draft-empty-icon" aria-hidden="true">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                    </svg>
+                  </div>
+                  <p className="mail-draft-muted-box">暂无未完成的个人撰写草稿。</p>
+                  {onOpenCompose && (
+                    <div className="mail-draft-empty-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-xs"
+                        onClick={() => onOpenCompose({ mode: "new" })}
+                      >
+                        立即撰写新邮件
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="mail-drafts-list-items">
+                  {paginatedHumanSessions.map((session) => (
+                    <button
+                      key={session.compose_id}
+                      type="button"
+                      data-testid="mail-draft-personal-select"
+                      className={`mail-draft-item ${session.compose_id === selectedPersonalId ? "active" : ""}`}
+                      aria-pressed={session.compose_id === selectedPersonalId}
+                      onClick={() => {
+                        if (session.compose_id !== selectedPersonalId) requestNavigation(() => setSelectedPersonalId(session.compose_id));
+                      }}
+                    >
+                      <div className="mail-draft-item-top">
+                        <strong className="mail-draft-item-subject">{session.subject || "（未填写主题）"}</strong>
+                        <span className={`mail-draft-status mail-draft-status--${session.status === "editing" ? "draft" : session.status}`}>
+                          {session.status === "editing" ? "可继续撰写" : session.status === "failed" ? "发送失败" : "待核验"}
+                        </span>
+                      </div>
+                      <div className="mail-draft-item-meta">
+                        <span className="mail-draft-item-sub">
+                          {session.to?.length ? `收件人：${session.to.join(", ")}` : "未填写收件人"}
+                        </span>
+                        <span className="mail-draft-item-date">{formatDate(session.updated_at)}</span>
+                      </div>
+                      {(session.status === "sent_unverified" || Boolean(session.expires_at)) && (
+                        <div className="mail-draft-item-signals">
+                          {session.status === "sent_unverified" && (
+                            <span className="mail-draft-item-warning">已提交发送，请核验状态，勿重复发送</span>
+                          )}
+                          {session.expires_at && (
+                            <span
+                              className={`mail-draft-item-expiry ${session.draft_value === "ephemeral"
+                                ? "mail-draft-item-expiry--ephemeral"
+                                : session.draft_value === "trivial"
+                                  ? "mail-draft-item-expiry--trivial"
+                                  : ""
+                                }`}
+                              title={`TTL 自动清理截止时间：${formatBeijingDateTime(session.expires_at)}`}
+                            >
+                              {session.draft_value === "ephemeral"
+                                ? <><UiIcon name="zap" size={11} /> 24h清理 · {formatDate(session.expires_at)}</>
+                                : session.draft_value === "trivial"
+                                  ? <><UiIcon name="hourglass" size={11} /> 3天清理 · {formatDate(session.expires_at)}</>
+                                  : <><UiIcon name="hourglass" size={11} /> 保留至 {formatDate(session.expires_at)}</>}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {listLoading && activeSummaries.length === 0 && <p className="mail-draft-muted-box">正在加载草稿…</p>}
+              {!listLoading && !listError && activeSummaries.length === 0 && (
+                <div className="mail-draft-empty-state">
+                  <div className="mail-draft-empty-icon" aria-hidden="true">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                      <polyline points="10 9 9 9 8 9" />
+                    </svg>
+                  </div>
+                  <p className="mail-draft-muted-box">暂无提案，Agent 起草的邮件会显示在这里。</p>
+                  {onOpenCompose && (
+                    <div className="mail-draft-empty-actions">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>写一封邮件</button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {!listLoading && activeSummaries.length > 0 && filteredSummaries.length === 0 && (
+                <div className="mail-draft-empty-state">
+                  <p className="mail-draft-muted-box">未找到匹配的草稿。</p>
+                  {filter === "awaiting" && (personalCount > 0 || regularDraftCount > 0 || doneCount > 0) ? (
+                    <div className="mail-draft-empty-actions">
+                      {personalCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => handleFilterChange("personal")}
+                        >
+                          查看我的撰写 ({personalCount})
+                        </button>
+                      )}
+                      {regularDraftCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => handleFilterChange("draft")}
+                        >
+                          查看待完善 ({regularDraftCount})
+                        </button>
+                      )}
+                      {doneCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => handleFilterChange("done")}
+                        >
+                          查看投递记录 ({doneCount})
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              {paginatedSummaries.length > 0 && (
+                <div className="mail-drafts-list-items">
+                  {paginatedSummaries.map((item) => (
+                    <button
+                      key={item.draft_id}
+                      type="button"
+                      data-testid="mail-draft-select"
+                      className={`mail-draft-item ${item.draft_id === selectedId ? "active" : ""}`}
+                      aria-pressed={item.draft_id === selectedId}
+                      onClick={() => selectDraft(item.draft_id)}
+                    >
+                      <div className="mail-draft-item-top">
+                        <strong className="mail-draft-item-subject">{item.subject || "未命名草稿"}</strong>
+                        <span className={`mail-draft-status mail-draft-status--${item.status}`}>
+                          {STATUS_LABELS[item.status]}
+                        </span>
+                      </div>
+                      <div className="mail-draft-item-meta">
+                        <span className="mail-draft-item-sub">
+                          {item.to.length} 位收件人
+                          {item.to.length > 0
+                            ? `（${item.to.slice(0, 2).join(", ")}${item.to.length > 2 ? " 等" : ""}）`
+                            : "（未指定）"}
+                          {item.cc.length > 0 ? ` · 抄送 ${item.cc.length}` : ""}
+                        </span>
+                        <span className="mail-draft-item-date">{formatDate(item.updated_at)}</span>
+                      </div>
+                      {(item.status === "awaiting_confirmation"
+                        || (item.mode && item.mode !== "new")
+                        || item.attachment_count > 0
+                        || item.status === "sent_unverified"
+                        || item.status === "failed"
+                        || approvalExpired(item)
+                        || Boolean(getApprovalTimeRemaining(item))) && (
+                        <div className="mail-draft-item-signals">
+                          {item.status === "awaiting_confirmation" && (
+                            <span className="mail-draft-actor-chip mail-draft-actor-chip--agent" title="由 Agent 拟定提议">
+                              <UiIcon name="bot" size={11} /> Agent 提案
+                            </span>
+                          )}
+                          {item.mode && item.mode !== "new" && (
+                            <span className="mail-draft-mode-chip">{MODE_LABELS[item.mode]}</span>
+                          )}
+                          {item.attachment_count > 0 && (
+                            <span className="mail-draft-item-attachment" title={`${item.attachment_count} 个附件`}>
+                              <UiIcon name="paperclip" size={11} /> {item.attachment_count}
+                            </span>
+                          )}
+                          {item.status === "sent_unverified" && (
+                            <span className="mail-draft-item-warning" data-testid="mail-draft-item-unverified">
+                              <UiIcon name="alert-triangle" size={12} /> 待只读复核，请勿重发
+                            </span>
+                          )}
+                          {item.status === "failed" && (
+                            <span
+                              className="mail-draft-item-warning mail-draft-item-warning--danger"
+                              data-testid="mail-draft-item-failed"
+                            >
+                              <UiIcon name="x-circle" size={12} /> 发送失败{item.last_error_code ? ` (${item.last_error_code})` : ""} · 可编辑重试
+                            </span>
+                          )}
+                          {approvalExpired(item) ? (
+                            <span className="mail-draft-item-warning" data-testid="mail-draft-approval-expired">
+                              审批已过期，请重新生成发送确认
+                            </span>
+                          ) : (
+                            (() => {
+                              const remaining = getApprovalTimeRemaining(item);
+                              if (!remaining) return null;
+                              return (
+                                <span className="mail-draft-item-expiry" title={`放行有效截止时间：${formatBeijingDateTime(item.approval_expires_at)}`}>
+                                  <UiIcon name="hourglass" size={11} /> {remaining.label}
+                                </span>
+                              );
+                            })()
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <MailboxPagination
+          page={validPage}
+          pageCount={pageCount}
+          total={total}
+          limit={limit}
+          loading={filter === "personal" ? humanSessionsLoading : listLoading}
+          unit="封"
+          pageSizeOptions={[10, 20, 30, 50, 100, 200]}
+          onPageChange={(nextPage) => requestNavigation(() => {
+            const clamped = Math.min(Math.max(1, nextPage), pageCount);
+            setPage(clamped);
+            const start = (clamped - 1) * limit;
+            if (filter === "personal") {
+              const pageItems = filteredHumanSessions.slice(start, start + limit);
+              if (selectedPersonalId && !pageItems.some((item) => item.compose_id === selectedPersonalId)) {
+                setSelectedPersonalId(pageItems[0]?.compose_id ?? null);
+              }
+            } else {
+              const pageItems = filteredSummaries.slice(start, start + limit);
+              if (selectedId && !pageItems.some((item) => item.draft_id === selectedId)) {
+                setSelectedId(pageItems[0]?.draft_id ?? null);
+              }
+            }
+          })}
+          onLimitChange={(nextLimit) => {
+            requestNavigation(() => {
+              setLimit(nextLimit);
+              setPage(1);
+              if (filter === "personal") {
+                const pageItems = filteredHumanSessions.slice(0, nextLimit);
+                if (selectedPersonalId && !pageItems.some((item) => item.compose_id === selectedPersonalId)) {
+                  setSelectedPersonalId(pageItems[0]?.compose_id ?? null);
+                }
+              } else {
+                const pageItems = filteredSummaries.slice(0, nextLimit);
+                if (selectedId && !pageItems.some((item) => item.draft_id === selectedId)) {
+                  setSelectedId(pageItems[0]?.draft_id ?? null);
+                }
+              }
+            });
+          }}
+        />
+      </aside>
+
+      {/* Right Detail Pane (1fr) */}
+      <main className="mail-draft-detail" aria-live="polite">
+        {filter === "personal" ? (
+          personalEditor ? (
+            <form className="mail-draft-editor" onSubmit={handleSavePersonalEdit} noValidate aria-busy={personalSaving}>
+              <header className="mail-draft-detail-toolbar">
+                <div className="mail-draft-detail-toolbar-left">
+                  <h3>编辑个人草稿</h3>
+                  <span
+                    className={`mail-draft-dirty-pill ${personalDirtyFields.length > 0 ? "mail-draft-dirty-pill--dirty" : ""}`}
+                    data-testid="mail-draft-personal-dirty-status"
+                  >
+                    {personalDirtyFields.length > 0
+                      ? `● 未保存修改（${personalDirtyFields.join("、")}）· ${personalBackupAvailable ? "已本地暂存" : "本地暂存不可用，请保存"}`
+                      : "✓ 已与当前版本同步"}
+                  </span>
+                </div>
+                <div className="mail-draft-detail-toolbar-right">
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={personalSaving}
+                    title="快捷键：⌘ + S / Ctrl + S"
+                  >
+                    {personalSaving ? "保存中…" : "保存修改"}
+                    {!personalSaving && <kbd className="mail-draft-kbd">⌘S</kbd>}
+                  </button>
+                  {confirmDiscardPersonalEdit ? (
+                    <span className="mail-draft-discard-dirty-confirm" data-testid="mail-draft-personal-discard-dirty-confirm">
+                      <span className="mail-draft-cancel-confirm-label">有未保存修改，确认放弃？</span>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-xs"
+                        data-testid="mail-draft-personal-discard-dirty-accept"
+                        onClick={forceCancelPersonalEdit}
+                        disabled={personalSaving}
+                      >
+                        放弃修改
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        data-testid="mail-draft-personal-discard-dirty-dismiss"
+                        onClick={() => setConfirmDiscardPersonalEdit(false)}
+                        disabled={personalSaving}
+                      >
+                        继续编辑
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        if (personalDirtyFields.length > 0) {
+                          setConfirmDiscardPersonalEdit(true);
+                        } else {
+                          forceCancelPersonalEdit();
+                        }
+                      }}
+                      disabled={personalSaving}
+                    >
+                      取消
+                    </button>
+                  )}
+                  {onOpenCompose && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      title="打开独立全屏写信台进行大画布富文本编辑与附件管理"
+                      data-testid="mail-draft-personal-open-compose"
+                      onClick={async () => {
+                        const composeId = personalEditor.composeId;
+                        if (personalDirtyFields.length > 0) {
+                          const saved = await savePersonalDraftEditor();
+                          if (!saved) return;
+                          // The shell may consult its guard before React commits the saved state.
+                          navigationDirtyRef.current = false;
+                          navigationBusyRef.current = false;
+                        }
+                        onOpenCompose(undefined, composeId);
+                      }}
+                      disabled={personalSaving}
+                    >
+                      {personalSaving ? "保存中…" : "保存并继续撰写"}
+                    </button>
+                  )}
+                </div>
+              </header>
+
+              {(error || message) && (
+                <div className="mail-draft-editor-notice">
+                  <DraftNotices error={error} message={message} />
+                </div>
+              )}
+
+              <div className="mail-draft-editor-form-body">
+                {pendingPersonalBackup && (
+                  <div className="mail-draft-backup-banner" data-testid="mail-draft-personal-backup-banner" role="status">
+                    <span>
+                      发现本地未提交的草稿安全副本（保存于 {formatDate(pendingPersonalBackup.saved_at)}），是否恢复？
+                    </span>
+                    <div className="mail-draft-backup-banner-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-xs"
+                        data-testid="mail-draft-personal-backup-restore"
+                        onClick={handleRestorePersonalBackup}
+                        disabled={personalSaving}
+                      >
+                        恢复未保存内容
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        data-testid="mail-draft-personal-backup-dismiss"
+                        onClick={handleDismissPersonalBackup}
+                        disabled={personalSaving}
+                      >
+                        忽略
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <details key={`${personalEditor.composeId}:personal-editor-meta`} className="mail-draft-section-disclosure">
+                  <summary>
+                    <span>收件人与主题信息</span>
+                    <span className="mail-draft-meta-disclosure-count">
+                      {formatRecipientSummary(splitValues(personalEditor.to), splitValues(personalEditor.cc), splitValues(personalEditor.bcc))} · {personalEditor.subject.trim() || "未填写主题"}
+                    </span>
+                  </summary>
+                  <div className="mail-draft-section-disclosure-body">
+                    <div className="mail-draft-form-grid">
+                      <div className="mail-draft-form-row">
+                        <label className="mail-draft-form-label">
+                          <span>收件人</span>
+                          <input
+                            id="mail-draft-personal-to"
+                            value={personalEditor.to}
+                            onChange={(e) => {
+                              setConfirmDiscardPersonalEdit(false);
+                              setPersonalEditor((prev) => (prev ? { ...prev, to: e.target.value } : null));
+                            }}
+                            placeholder="alice@example.com，多个用逗号分隔"
+                            disabled={personalSaving}
+                          />
+                        </label>
+                        <label className="mail-draft-form-label">
+                          <span>抄送</span>
+                          <input
+                            id="mail-draft-personal-cc"
+                            value={personalEditor.cc}
+                            onChange={(e) => {
+                              setConfirmDiscardPersonalEdit(false);
+                              setPersonalEditor((prev) => (prev ? { ...prev, cc: e.target.value } : null));
+                            }}
+                            placeholder="可选，多个逗号分隔"
+                            disabled={personalSaving}
+                          />
+                        </label>
+                      </div>
+                      <div className="mail-draft-form-row">
+                        <label className="mail-draft-form-label">
+                          <span>主题</span>
+                          <input
+                            id="mail-draft-personal-subject"
+                            value={personalEditor.subject}
+                            onChange={(e) => {
+                              setConfirmDiscardPersonalEdit(false);
+                              setPersonalEditor((prev) => (prev ? { ...prev, subject: e.target.value } : null));
+                            }}
+                            placeholder="请输入邮件主题"
+                            disabled={personalSaving}
+                          />
+                        </label>
+                        <label className="mail-draft-form-label">
+                          <span>密送</span>
+                          <input
+                            id="mail-draft-personal-bcc"
+                            value={personalEditor.bcc}
+                            onChange={(e) => {
+                              setConfirmDiscardPersonalEdit(false);
+                              setPersonalEditor((prev) => (prev ? { ...prev, bcc: e.target.value } : null));
+                            }}
+                            placeholder="可选，多个逗号分隔"
+                            disabled={personalSaving}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
+                <div className="mail-draft-form-label">
+                  <div className="mail-draft-label-split">
+                    <span>正文内容</span>
+                  </div>
+                  <div className="mail-draft-body-pane-switch" role="group" aria-label="个人草稿正文面板">
+                    <label className="mail-draft-body-pane-option">
+                      <input
+                        id="mail-draft-body-pane-edit"
+                        type="radio"
+                        name="mail-draft-personal-body-pane"
+                        value="edit"
+                        defaultChecked
+                      />
+                      <span>编辑</span>
+                    </label>
+                    <label className="mail-draft-body-pane-option">
+                      <input
+                        id="mail-draft-body-pane-preview"
+                        type="radio"
+                        name="mail-draft-personal-body-pane"
+                        value="preview"
+                      />
+                      <span>预览</span>
+                    </label>
+                  </div>
+                  <div className="mail-draft-body-editor-grid">
+                    <section className="mail-draft-body-editor-panel" aria-labelledby="mail-draft-personal-editor-title">
+                      <div className="mail-draft-body-editor-panel-header">
+                        <strong id="mail-draft-personal-editor-title">正文编辑</strong>
+                        <span>可直接编辑文字与段落</span>
+                      </div>
+                      <VisualBodyEditor
+                        value={personalEditor.htmlBody}
+                        onChange={(htmlBody) => {
+                          setConfirmDiscardPersonalEdit(false);
+                          setPersonalEditor((prev) => (prev ? { ...prev, htmlBody } : null));
+                        }}
+                        disabled={personalSaving}
+                      />
+                    </section>
+                    <section className="mail-draft-body-preview-panel" aria-labelledby="mail-draft-personal-preview-title">
+                      <div className="mail-draft-body-editor-panel-header">
+                        <strong id="mail-draft-personal-preview-title">实时预览</strong>
+                        <span>沙箱隔离渲染效果</span>
+                      </div>
+                      <div className="mail-draft-body-preview">
+                        <iframe title="个人草稿实时预览" sandbox="" srcDoc={personalPreviewHtml} />
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </div>
+            </form>
+          ) : selectedPersonalDraft ? (
+            <div className="mail-draft-personal-detail" data-testid="mail-draft-personal-detail">
+              <header className="mail-draft-detail-toolbar">
+                <div className="mail-draft-detail-toolbar-left">
+                  <span className="mail-draft-actor-chip mail-draft-actor-chip--personal"><UiIcon name="user" size={12} /> 个人撰写</span>
+                  <span className="mail-draft-tag-muted">更新于 {formatDate(selectedPersonalDraft.updated_at)}</span>
+                  {selectedPersonalDraft.expires_at && (
+                    <span className="mail-draft-tag-muted" title={`TTL 自动清理截止时间：${formatBeijingDateTime(selectedPersonalDraft.expires_at)}`}>
+                      · {selectedPersonalDraft.draft_value === "ephemeral"
+                        ? <><UiIcon name="zap" size={12} /> 24h清理（截止 {formatDate(selectedPersonalDraft.expires_at)}）</>
+                        : selectedPersonalDraft.draft_value === "trivial"
+                          ? <><UiIcon name="hourglass" size={12} /> 3天清理（截止 {formatDate(selectedPersonalDraft.expires_at)}）</>
+                          : <><UiIcon name="hourglass" size={12} /> 保留至 {formatDate(selectedPersonalDraft.expires_at)}</>}
+                    </span>
+                  )}
+                </div>
+                <div className="mail-draft-detail-toolbar-right">
+                  {selectedPersonalEditable && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      data-testid="mail-draft-personal-edit-btn"
+                      onClick={startPersonalEdit}
+                      disabled={busy}
+                      title="快捷编辑（快捷键：e）"
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                      </svg>
+                      编辑草稿
+                    </button>
+                  )}
+                  {api.discardHumanCompose && selectedPersonalEditable && !confirmDiscardPersonal && (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      data-testid="mail-draft-personal-discard"
+                      onClick={() => setConfirmDiscardPersonal(true)}
+                      disabled={busy}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                        <line x1="10" y1="11" x2="10" y2="17" />
+                        <line x1="14" y1="11" x2="14" y2="17" />
+                      </svg>
+                      废弃草稿
+                    </button>
+                  )}
+                  {api.discardHumanCompose && selectedPersonalEditable && confirmDiscardPersonal && (
+                    <>
+                      <span className="mail-draft-cancel-confirm-label">确认废弃草稿？</span>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        data-testid="mail-draft-personal-discard-confirm"
+                        onClick={() => void handleDiscardPersonal(selectedPersonalDraft)}
+                        disabled={busy}
+                      >
+                        {busy ? "废弃中…" : "确认"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        data-testid="mail-draft-personal-discard-dismiss"
+                        onClick={() => setConfirmDiscardPersonal(false)}
+                        disabled={busy}
+                      >
+                        取消
+                      </button>
+                    </>
+                  )}
+                  {api.discardHumanCompose && !selectedPersonalEditable && (
+                    <span
+                      className="mail-draft-tag-muted"
+                      data-testid="mail-draft-personal-undiscardable"
+                      title="草稿一经提交发送即成为投递记录，不能再编辑或废弃；请在全屏写信台重新核验发送状态。"
+                    >
+                      {selectedPersonalDraft.status === "sent_unverified"
+                        ? "已提交发送 · 待核验，不能编辑或废弃"
+                        : "已进入发送流程，不能编辑或废弃"}
+                    </span>
+                  )}
+                </div>
+              </header>
+              {(error || message) && (
+                <div className="mail-draft-editor-notice">
+                  <DraftNotices error={error} message={message} />
+                </div>
+              )}
+              <div className="mail-draft-detail-body">
+                <div className="mail-draft-email-header">
+                  <h3 className="mail-draft-subject-title">{selectedPersonalDraft.subject || "（无主题）"}</h3>
+                  <details key={`${selectedPersonalDraft.compose_id}:personal-meta`} className="mail-draft-meta-disclosure">
+                    <summary>
+                      <span>收件人信息</span>
+                      <span className="mail-draft-meta-disclosure-count">
+                        {formatRecipientSummary(selectedPersonalDraft.to || [], selectedPersonalDraft.cc, selectedPersonalDraft.bcc)}
+                      </span>
+                    </summary>
+                    <dl className="mail-draft-meta mail-draft-meta--clean">
+                      <RecipientChips label="收件人" values={selectedPersonalDraft.to || []} />
+                      {(selectedPersonalDraft.cc?.length ?? 0) > 0 && (
+                        <RecipientChips label="抄送" values={selectedPersonalDraft.cc || []} />
+                      )}
+                    </dl>
+                  </details>
+                </div>
+                <section
+                  className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}
+                >
+                  <div className="mail-draft-section-title-row">
+                    <h4>正文内容</h4>
+                    <div className="mail-draft-section-title-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        data-testid="mail-draft-toggle-expand"
+                        onClick={() => setBodyExpanded((prev) => !prev)}
+                      >
+                        {bodyExpanded ? "标准高度" : "展开阅读"}
+                      </button>
+                    </div>
+                  </div>
+                  <iframe title="个人草稿预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(selectedPersonalDraft.html_body || "")} />
+                </section>
+              </div>
+              <footer className="mail-draft-action-dock" role="toolbar" aria-label="个人草稿操作栏">
+                <div className="mail-draft-dock-left">
+                  <span className="mail-draft-dock-status-text">
+                    {selectedPersonalEditable
+                      ? "已自动保存，可进入写信台继续撰写、添加附件并发送。"
+                      : "邮件已提交发送，请核验原投递结果，避免重复发送。"}
+                  </span>
+                </div>
+                <div className="mail-draft-dock-actions">
+                  {onOpenCompose ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-md"
+                      title={selectedPersonalEditable ? "进入写信台继续编辑收件人、正文和附件" : "查看并核验原投递结果"}
+                      data-testid="mail-draft-personal-open-compose"
+                      onClick={() => onOpenCompose(undefined, selectedPersonalDraft.compose_id)}
+                      disabled={busy}
+                    >
+                      {selectedPersonalEditable ? "继续撰写" : "核验发送状态"}
+                    </button>
+                  ) : selectedPersonalEditable ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-md"
+                      onClick={startPersonalEdit}
+                      disabled={busy}
+                    >
+                      编辑草稿
+                    </button>
+                  ) : null}
+                </div>
+              </footer>
+            </div>
+          ) : (
+            <div className="mail-draft-empty">
+              <DraftNotices error={error} message={message} />
+              <p className="mail-draft-muted">请从左侧选择一封个人草稿，或点击上方「+ 写邮件」新建。</p>
+                  {onOpenCompose && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => onOpenCompose({ mode: "new" })}
+                    >
+                      + 写邮件
+                    </button>
+                  )}
+            </div>
+          )
+        ) : editor ? (
+          <form className="mail-draft-editor" onSubmit={handleSave} noValidate aria-busy={busy}>
+            <header className="mail-draft-detail-toolbar">
+              <div className="mail-draft-detail-toolbar-left">
+                <h3>{editor.draftId ? "编辑邮件内容" : "撰写新邮件"}</h3>
+                <span className="mail-draft-tag-muted">
+                  {editor.draftId ? "保存后生成新修订，发送前需重新预览" : "保存后生成正式草稿"}
+                </span>
+              </div>
+              <div className="mail-draft-detail-toolbar-right">
+                <span
+                  className={`mail-draft-dirty-pill ${editorDirtyFields.length > 0 ? "mail-draft-dirty-pill--dirty" : ""}`}
+                  data-testid="mail-draft-dirty-status"
+                >
+                  {editorDirtyFields.length > 0
+                    ? `● 未保存修改（${editorDirtyFields.join("、")}）· ${editorBackupAvailable ? "已本地暂存" : "本地暂存不可用，请保存"}`
+                    : "✓ 内容与当前修订一致"}
+                </span>
+              </div>
+            </header>
+
+            {(error || message) && (
+              <div className="mail-draft-editor-notice">
+                <DraftNotices error={error} message={message} />
+              </div>
+            )}
+
+            <div className="mail-draft-editor-form-body">
+              {pendingBackup && (
+                <div className="mail-draft-backup-banner" data-testid="mail-draft-backup-banner" role="status">
+                  <span>
+                    发现本地未提交的修订安全副本（保存于 {formatDate(pendingBackup.saved_at)}），是否恢复？
+                  </span>
+                  <div className="mail-draft-backup-banner-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-xs"
+                      data-testid="mail-draft-backup-restore"
+                      onClick={handleRestoreBackup}
+                      disabled={busy}
+                    >
+                      恢复未保存内容
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      data-testid="mail-draft-backup-dismiss"
+                      onClick={handleDismissBackup}
+                      disabled={busy}
+                    >
+                      忽略
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <details
+                key={`${editor.draftId || "new"}:editor-header`}
+                ref={editorHeaderDetailsRef}
+                className="mail-draft-section-disclosure"
+              >
+                <summary>
+                  <span>收件人、主题与模式</span>
+                  <span className="mail-draft-meta-disclosure-count">
+                    {formatRecipientSummary(splitValues(editor.to), splitValues(editor.cc), splitValues(editor.bcc))} · {editor.subject.trim() || "未填写主题"} · {MODE_LABELS[editor.modeValue]}
+                  </span>
+                </summary>
+                <div className="mail-draft-section-disclosure-body">
+                  <div className="mail-draft-form-grid">
+                    <div className="mail-draft-form-row">
+                      <label className="mail-draft-form-label">
+                        <span>收件人 <em className="mail-draft-required">*</em></span>
+                        <input
+                          id="mail-draft-to"
+                          value={editor.to}
+                          onChange={(event) => {
+                            setConfirmDiscardEdit(false);
+                            setEditor((current) => (current ? { ...current, to: event.target.value } : current));
+                          }}
+                          placeholder="alice@example.com，多个地址用逗号分隔"
+                          disabled={busy}
+                          required
+                        />
+                      </label>
+                      <label className="mail-draft-form-label">
+                        <span>抄送</span>
+                        <input
+                          id="mail-draft-cc"
+                          value={editor.cc}
+                          onChange={(event) => {
+                            setConfirmDiscardEdit(false);
+                            setEditor((current) => (current ? { ...current, cc: event.target.value } : current));
+                          }}
+                          placeholder="可选，多个地址逗号分隔"
+                          disabled={busy}
+                        />
+                      </label>
+                    </div>
+                    <div className="mail-draft-form-row mail-draft-form-row--subject">
+                      <label className="mail-draft-form-label">
+                        <span>主题 <em className="mail-draft-required">*</em></span>
+                        <input
+                          id="mail-draft-subject"
+                          value={editor.subject}
+                          onChange={(event) => {
+                            setConfirmDiscardEdit(false);
+                            setEditor((current) => (current ? { ...current, subject: event.target.value } : current));
+                          }}
+                          placeholder="请输入邮件主题"
+                          disabled={busy}
+                          required
+                        />
+                      </label>
+                      <label className="mail-draft-form-label">
+                        <span>邮件模式</span>
+                        <select
+                          id="mail-draft-mode"
+                          value={editor.modeValue}
+                          onChange={(event) => {
+                            setConfirmDiscardEdit(false);
+                            setEditor((current) =>
+                              current ? { ...current, modeValue: event.target.value as MailDraftMode } : current
+                            );
+                          }}
+                          disabled={busy}
+                        >
+                          {Object.entries(MODE_LABELS).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              {/* 回复模式下的上下文锁定说明 */}
+              {(editor.modeValue === "reply" || editor.modeValue === "threaded-forward") && editor.replyToApiMid && (
+                <details key={`${editor.draftId || "new"}:editor-thread`} className="mail-draft-section-disclosure">
+                  <summary>
+                    <span>线程回复关联</span>
+                    <span className="mail-draft-meta-disclosure-count">MID: {editor.replyToApiMid}</span>
+                  </summary>
+                  <div className="mail-draft-thread-context-banner">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <polyline points="9 17 4 12 9 7" />
+                      <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+                    </svg>
+                    <span>这是线程回复，原邮件关联已锁定（Coremail API MID: <code>{editor.replyToApiMid}</code>）</span>
+                  </div>
+                </details>
+              )}
+
+              <div className="mail-draft-form-label">
+                <div className="mail-draft-label-split">
+                  <span>正文 <em className="mail-draft-required">*</em></span>
+                </div>
+                <div className="mail-draft-body-pane-switch" role="group" aria-label="正文面板">
+                  <label className="mail-draft-body-pane-option">
+                    <input id="mail-draft-body-pane-edit" type="radio" name="mail-draft-body-pane" value="edit" defaultChecked />
+                    <span>编辑</span>
+                  </label>
+                  <label className="mail-draft-body-pane-option">
+                    <input id="mail-draft-body-pane-preview" type="radio" name="mail-draft-body-pane" value="preview" />
+                    <span>预览</span>
+                  </label>
+                </div>
+                <div className="mail-draft-body-editor-grid">
+                  <section className="mail-draft-body-editor-panel" aria-labelledby="mail-draft-body-editor-title">
+                    <div className="mail-draft-body-editor-panel-header">
+                      <strong id="mail-draft-body-editor-title">正文编辑</strong>
+                    </div>
+                    <VisualBodyEditor
+                      value={editor.htmlBody}
+                      onChange={(htmlBody) => {
+                        setConfirmDiscardEdit(false);
+                        setEditor((current) => (current ? { ...current, htmlBody } : current));
+                      }}
+                      disabled={busy}
+                    />
+                  </section>
+                  <section className="mail-draft-body-preview-panel" aria-labelledby="mail-draft-live-preview-title">
+                    <div className="mail-draft-body-editor-panel-header">
+                      <strong id="mail-draft-live-preview-title">实时预览</strong>
+                      <span>发送前仍会再次安全核验</span>
+                    </div>
+                    <div className="mail-draft-body-preview">
+                      <iframe title="正文实时预览" sandbox="" srcDoc={previewHtml} />
+                    </div>
+                  </section>
+                </div>
+              </div>
+
+              {/* 附件默认折叠：保持正文编辑聚焦，点击展开即可管理附件 */}
+              <details key={`${editor.draftId || "new"}:editor-attachments`} className="mail-draft-section-disclosure">
+                <summary>
+                  <span>附件设置</span>
+                  <span className="mail-draft-meta-disclosure-count">
+                    {splitValues(editor.attachments).length > 0 ? `${splitValues(editor.attachments).length} 项` : "未添加"}
+                  </span>
+                </summary>
+                <div className="mail-draft-section-disclosure-body">
+                  <div className="mail-draft-form-label">
+                    <div className="mail-draft-label-split">
+                      <label htmlFor="mail-draft-attachments">附件</label>
+                      <span className="mail-draft-field-hint">
+                        每行一个 <code>rs_…</code> 资源 ID，或 <code>email_attachment:&lt;附件ID&gt;</code>
+                      </span>
+                    </div>
+                    <textarea
+                      id="mail-draft-attachments"
+                      value={editor.attachments}
+                      onChange={(event) => {
+                        setConfirmDiscardEdit(false);
+                        setEditor((current) => (current ? { ...current, attachments: event.target.value } : current));
+                      }}
+                      rows={2}
+                      disabled={busy}
+                      placeholder={"每行一个 rs_… 资源 ID，或 email_attachment:<附件ID>"}
+                    />
+                    <div className="mail-draft-attachment-picker">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={toggleAttachmentPicker}
+                        disabled={busy}
+                        aria-expanded={pickerOpen}
+                        aria-controls="mail-draft-attachment-picker"
+                      >
+                        从已收邮件选择附件
+                      </button>
+                      {pickerOpen && (
+                        <div className="mail-draft-attachment-picker-body" id="mail-draft-attachment-picker">
+                          <input
+                            type="search"
+                            className="mail-draft-attachment-picker-search"
+                            value={candidateQuery}
+                            onChange={(event) => {
+                              setCandidateQuery(event.target.value);
+                              void loadAttachmentCandidates(event.target.value);
+                            }}
+                            placeholder="按文件名搜索已收邮件附件…"
+                            aria-label="搜索已收邮件附件"
+                            disabled={busy}
+                          />
+                          {candidateStatus === "loading" && (
+                            <p className="mail-draft-muted" role="status">正在加载候选附件…</p>
+                          )}
+                          {candidateStatus === "error" && (
+                            <p className="mail-draft-error" role="alert">{candidateError}</p>
+                          )}
+                          {candidateStatus === "ready" && candidates.length === 0 && (
+                            <p className="mail-draft-muted" role="status">没有找到匹配的已收邮件附件。</p>
+                          )}
+                          {candidateStatus === "ready" && candidates.length > 0 && (
+                            <ul className="mail-draft-candidate-list">
+                              {candidates.map((candidate) => {
+                                const added = isAttachmentCandidatePresent(editor.attachments, candidate);
+                                const label = candidate.filename || "未命名附件";
+                                return (
+                                  <li
+                                    key={candidate.attachment_id}
+                                    className={`mail-draft-candidate-item ${added ? "mail-draft-candidate-item--added" : ""}`}
+                                  >
+                                    <div className="mail-draft-candidate-main">
+                                      <span className="mail-draft-candidate-name">{label}</span>
+                                      <span className="mail-draft-candidate-meta">
+                                        {formatBytes(candidate.size ?? -1)} · {formatDate(candidate.email_date)} ·{" "}
+                                        {candidate.from_addr || "未知发件人"} · {candidate.email_subject}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() => addAttachmentCandidate(candidate)}
+                                      disabled={busy || added}
+                                      aria-label={`添加附件 ${label}`}
+                                    >
+                                      {added ? "已添加" : "添加"}
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              {/* 底层系统与调试参数：折叠至高级选项中，普通人类无需感知 */}
+              <details key={`${editor.draftId || "new"}:editor-advanced`} className="mail-draft-advanced-fields">
+                <summary className="mail-draft-advanced-summary">
+                  <span>更多邮件设置（密送和线程）</span>
+                </summary>
+                <div className="mail-draft-advanced-content">
+                  <div className="mail-draft-form-grid">
+                    <label className="mail-draft-form-label">
+                      <span>密送 (BCC)</span>
+                      <input
+                        id="mail-draft-bcc"
+                        value={editor.bcc}
+                        onChange={(event) => {
+                          setConfirmDiscardEdit(false);
+                          setEditor((current) => (current ? { ...current, bcc: event.target.value } : current));
+                        }}
+                        placeholder="多个地址逗号分隔"
+                        disabled={busy}
+                      />
+                    </label>
+                    <label className="mail-draft-form-label">
+                      <span>回复目标 Coremail API MID</span>
+                      <input
+                        id="mail-draft-reply-to"
+                        value={editor.replyToApiMid}
+                        onChange={(event) => {
+                          setConfirmDiscardEdit(false);
+                          setEditor((current) => (current ? { ...current, replyToApiMid: event.target.value } : current));
+                        }}
+                        placeholder="系统内部线程定位码"
+                        disabled={busy}
+                      />
+                    </label>
+                    <label className="mail-draft-form-label">
+                      <span>目标 RFC Message-ID（可选）</span>
+                      <input
+                        id="mail-draft-reply-target"
+                        value={editor.replyTargetRfcMessageId}
+                        onChange={(event) => {
+                          setConfirmDiscardEdit(false);
+                          setEditor((current) =>
+                            current ? { ...current, replyTargetRfcMessageId: event.target.value } : current
+                          );
+                        }}
+                        placeholder="<message-id@example.com>"
+                        disabled={busy}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <footer className="mail-draft-editor-footer">
+                <span
+                  className={
+                    editor.draftId && draft?.status === "awaiting_confirmation" && editorDirtyFields.length > 0
+                      ? "mail-draft-editor-footer-warn"
+                      : undefined
+                  }
+                  data-testid="mail-draft-editor-footer-hint"
+                >
+                  {editor.draftId
+                    ? draft?.status === "awaiting_confirmation" && editorDirtyFields.length > 0
+                      ? <><UiIcon name="alert-triangle" size={13} /> 已修改 {editorDirtyFields.join("、")}：保存后会清除旧的发送确认与原审批绑定，需要重新预览放行。</>
+                      : "保存后会清除旧的发送确认，需要重新预览。"
+                    : "保存后将生成正式草稿，核对预览后即可直接投递。"}
+                </span>
+                <div className="mail-draft-editor-actions">
+                  {confirmDiscardEdit ? (
+                    <span className="mail-draft-discard-dirty-confirm" data-testid="mail-draft-discard-dirty-confirm">
+                      <span className="mail-draft-cancel-confirm-label">有未保存修改，确认放弃？</span>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-xs"
+                        data-testid="mail-draft-discard-dirty-accept"
+                        onClick={() => {
+                          clearDraftBackup(editor.draftId || PENDING_BACKUP_ID);
+                          setConfirmDiscardEdit(false);
+                          setPendingBackup(null);
+                          setEditor(null);
+                          setMessage(null);
+                        }}
+                        disabled={busy}
+                      >
+                        放弃修改
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        data-testid="mail-draft-discard-dirty-dismiss"
+                        onClick={() => setConfirmDiscardEdit(false)}
+                        disabled={busy}
+                      >
+                        继续编辑
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        if (editorDirtyFields.length > 0) {
+                          setConfirmDiscardEdit(true);
+                        } else {
+                          clearDraftBackup(editor.draftId || PENDING_BACKUP_ID);
+                          setPendingBackup(null);
+                          setEditor(null);
+                          setMessage(null);
+                        }
+                      }}
+                      disabled={busy}
+                    >
+                      取消
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={busy}
+                    title="快捷键：⌘ + S / Ctrl + S"
+                  >
+                    {busy ? "保存中…" : editor.draftId ? "保存修订" : "保存新草稿"}
+                    {!busy && <kbd className="mail-draft-kbd">⌘S</kbd>}
+                  </button>
+                </div>
+              </footer>
+            </div>
+          </form>
+        ) : detailLoading ? (
+          <div className="mail-draft-empty">
+            <p className="mail-draft-muted">正在加载草稿详情…</p>
+          </div>
+        ) : draft ? (
+          <>
+            {/* Top Toolbar matching MailDetail */}
+            <header className="mail-draft-detail-toolbar">
+              <div className="mail-draft-detail-toolbar-left">
+                <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
+                  {STATUS_LABELS[draft.status]}
+                </span>
+                <span className="mail-draft-tag">
+                  修订 {draft.current_revision?.revision_no ?? "—"}
+                </span>
+                <span className="mail-draft-tag">
+                  {draft.current_revision?.mode ? MODE_LABELS[draft.current_revision.mode] : "新邮件"}
+                </span>
+              </div>
+              <div className="mail-draft-detail-toolbar-right">
+                <div
+                  className="mail-draft-progress"
+                  role="group"
+                  aria-label={`放行审批进度：第 ${currentStep} 步，共 3 步，${STEP_LABELS[currentStep - 1]}`}
+                >
+                  <span className="mail-draft-progress-dots" aria-hidden="true">
+                    <i className={`mail-draft-progress-dot ${currentStep > 1 ? "done" : "active"}`} />
+                    <i className={`mail-draft-progress-dot ${currentStep > 2 ? "done" : currentStep === 2 ? "active" : ""}`} />
+                    <i className={`mail-draft-progress-dot ${currentStep === 3 ? "active" : ""}`} />
+                  </span>
+                  <span className="mail-draft-progress-label">
+                    {currentStep}/3<span className="mail-draft-progress-step-name"> · {STEP_LABELS[currentStep - 1]}</span>
+                  </span>
+                </div>
+                <div className="mail-draft-actions">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={startEdit}
+                      disabled={busy}
+                      title="快捷键：e"
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                      </svg>
+                      编辑当前草稿
+                    </button>
+                  )}
+                  {canEdit && onOpenCompose && api.createHumanCompose && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      title={handoffUnavailableReason || "创建个人草稿副本，原提案和审批记录仍保留"}
+                      aria-describedby="mail-draft-handoff-note"
+                      data-testid="mail-draft-handoff-compose"
+                      onClick={handleHandOffToCompose}
+                      disabled={busy || Boolean(handoffUnavailableReason)}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                        <polyline points="15 3 21 3 21 9" />
+                        <line x1="10" y1="14" x2="21" y2="3" />
+                      </svg>
+                      转入写信台
+                    </button>
+                  )}
+                  {canDelete && !confirmCancelDraft && (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      data-testid="mail-draft-cancel"
+                      onClick={() => setConfirmCancelDraft(true)}
+                      disabled={busy}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                        <line x1="10" y1="11" x2="10" y2="17" />
+                        <line x1="14" y1="11" x2="14" y2="17" />
+                      </svg>
+                      删除
+                    </button>
+                  )}
+                  {canDelete && confirmCancelDraft && (
+                    <>
+                      <span className="mail-draft-cancel-confirm-label">确认删除？</span>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        data-testid="mail-draft-cancel-confirm"
+                        onClick={handleCancelDraft}
+                        disabled={busy}
+                      >
+                        {busy ? "删除中…" : "确认"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        data-testid="mail-draft-cancel-dismiss"
+                        onClick={() => setConfirmCancelDraft(false)}
+                        disabled={busy}
+                      >
+                        取消
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </header>
+
+            {/* Scrollable Content Body */}
+            <div className="mail-draft-detail-body">
+              <DraftNotices error={error} message={message} />
+              {canEdit && onOpenCompose && api.createHumanCompose && (
+                <p
+                  className={handoffUnavailableReason ? "mail-draft-handoff-note mail-draft-handoff-note--blocked" : "mail-draft-handoff-note"}
+                  id="mail-draft-handoff-note"
+                  role="note"
+                >
+                  {handoffUnavailableReason || "转入写信台会创建个人草稿副本，原提案和审批记录仍保留。"}
+                </p>
+              )}
+
+              {/* Subject Title & Meta */}
+              <div className="mail-draft-header-section">
+                <h3 className="mail-draft-subject-title">{draft.current_revision?.subject || "未命名草稿"}</h3>
+                <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
+              </div>
+
+              {/* Thread Context Anchor (if reply / forward) */}
+              {draft.current_revision &&
+                (draft.current_revision.mode === "reply" || draft.current_revision.mode === "threaded-forward") && (
+                  <details key={`${draft.draft_id}:${draft.current_revision_id}:thread-anchor`} className="mail-draft-thread-anchor">
+                    <summary>
+                      <span>{originalEmail ? `回复原邮件：${originalEmail.subject || "（无主题）"}` : "线程回复锚点"}</span>
+                      <span className="mail-draft-tag-muted">原邮件 api_mid</span>
+                      <code title="原邮件 Coremail API MID">{draft.current_revision.reply_to_api_mid || "未指定"}</code>
+                    </summary>
+
+                    {originalEmail && (
+                      <div className="mail-draft-original-card" data-testid="mail-draft-original-email-card">
+                        <div className="mail-draft-original-header">
+                          <div className="mail-draft-original-from">
+                            <span className="mail-draft-tag-muted">原发件人</span>
+                            <strong>{originalEmail.from_name || originalEmail.from_addr}</strong>
+                            {originalEmail.from_name && originalEmail.from_addr && (
+                              <span className="mail-draft-field-hint">&lt;{originalEmail.from_addr}&gt;</span>
+                            )}
+                          </div>
+                          <div className="mail-draft-original-date">
+                            <span className="mail-draft-tag-muted">时间</span>
+                            <span>{formatDate(originalEmail.date)}</span>
+                          </div>
+                        </div>
+
+                        <div className="mail-draft-original-body">
+                          <div className="mail-draft-original-body-text">
+                            {originalEmail.text_body || originalEmail.snippet || "（无正文预览）"}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {originalEmailLoading && (
+                      <p className="mail-draft-muted mail-draft-thread-anchor-loading">
+                        正在加载原邮件往来记录…
+                      </p>
+                    )}
+
+                    {draft.current_revision.reply_target_rfc_message_id && (
+                      <div className="mail-draft-thread-anchor-open">
+                        原邮件 RFC ID：<code>{draft.current_revision.reply_target_rfc_message_id}</code>
+                      </div>
+                    )}
+                  </details>
+                )}
+
+              {/* Tab Navigation */}
+              <div className="mail-draft-tabs-nav" role="tablist">
+                <button
+                  type="button"
+                  className={`mail-draft-tab-btn ${activeTab === "review" ? "active" : ""}`}
+                  onClick={() => setActiveTab("review")}
+                  disabled={busy}
+                >
+                  邮件审校与预览
+                </button>
+                <button
+                  type="button"
+                  className={`mail-draft-tab-btn ${activeTab === "audit" ? "active" : ""}`}
+                  onClick={() => setActiveTab("audit")}
+                  disabled={busy}
+                >
+                  版本修订与审计轨迹 {events.length > 0 && `(${events.length})`}
+                </button>
+              </div>
+
+              {activeTab === "review" ? (
+                <div className="mail-draft-tab-content mail-draft-tab-content--review">
+                  {/*
+                    Awaiting proposals expose approval actions. An explicit request
+                    locator also opens completed records, with all actions read-only.
+                  */}
+                  {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
+                    <AgentApprovalSection
+                      key={`${draft.draft_id}:${draft.current_revision_id}`}
+                      api={approvalApi}
+                      draftId={draft.draft_id}
+                      initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
+                      onDetailChange={setApprovalDetailActive}
+                      onRequestChange={setApprovalRequestId}
+                      externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
+                      tryBeginOperation={tryBeginApprovalOperation}
+                      finishOperation={finishApprovalOperation}
+                      readOnly={draft.status !== "awaiting_confirmation"}
+                    />
+                  )}
+
+                  {draft.current_revision ? (
+                    approvalDetailActive ? (
+                      /* When Agent approval proposal detail is actively open, collapse non-body metadata while keeping email body visible */
+                      <>
+                        <details key={`${draft.draft_id}:${draft.current_revision_id}:approval-meta`} className="mail-draft-meta-disclosure">
+                          <summary>
+                            <span>查看当前草稿底稿信息（修订 {draft.current_revision.revision_no}）</span>
+                            <span className="mail-draft-meta-disclosure-count">
+                              {formatRecipientSummary(draft.current_revision.to, draft.current_revision.cc, draft.current_revision.bcc)}
+                              {draft.current_revision.attachments.length > 0 && ` · 附件 ${draft.current_revision.attachments.length}`}
+                            </span>
+                          </summary>
+                          <dl className="mail-draft-meta">
+                            <RecipientChips label="收件人" values={draft.current_revision.to} />
+                            {draft.current_revision.cc.length > 0 && (
+                              <RecipientChips label="抄送" values={draft.current_revision.cc} />
+                            )}
+                            {draft.current_revision.bcc.length > 0 && (
+                              <RecipientChips label="密送" values={draft.current_revision.bcc} />
+                            )}
+                          </dl>
+                          {draft.current_revision.attachments.length > 0 && (
+                            <section className="mail-draft-content" aria-labelledby="mail-draft-attachments-title">
+                              <div className="mail-draft-section-title-row">
+                                <h4 id="mail-draft-attachments-title">底稿附件</h4>
+                                <span className="mail-draft-badge-secondary">
+                                  {draft.current_revision.attachments.length} 个
+                                </span>
+                              </div>
+                              <AttachmentsList attachments={draft.current_revision.attachments} />
+                            </section>
+                          )}
+                        </details>
+                        <section
+                          className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}
+                          aria-labelledby="mail-draft-body-title"
+                        >
+                          <div className="mail-draft-section-title-row">
+                            <h4 id="mail-draft-body-title">底稿正文</h4>
+                            <div className="mail-draft-section-title-actions">
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs"
+                                data-testid="mail-draft-toggle-expand"
+                                onClick={() => setBodyExpanded((prev) => !prev)}
+                              >
+                                {bodyExpanded ? "标准高度" : "展开阅读"}
+                              </button>
+                            </div>
+                          </div>
+                          <iframe title="草稿正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(draft.current_revision.html_body || "")} />
+                        </section>
+                      </>
+                    ) : (
+                      /* Standard display of current revision: collapse recipients and attachments, keep body expanded */
+                      <>
+                        <details key={`${draft.draft_id}:${draft.current_revision_id}:meta`} className="mail-draft-meta-disclosure">
+                          <summary>
+                            <span>收件人信息</span>
+                            <span className="mail-draft-meta-disclosure-count">
+                              {formatRecipientSummary(draft.current_revision.to, draft.current_revision.cc, draft.current_revision.bcc)}
+                            </span>
+                          </summary>
+                          <div className="mail-draft-meta-card">
+                            <dl className="mail-draft-meta mail-draft-meta--clean">
+                              <RecipientChips label="收件人" values={draft.current_revision.to} />
+                              {draft.current_revision.cc.length > 0 && (
+                                <RecipientChips label="抄送" values={draft.current_revision.cc} />
+                              )}
+                              {draft.current_revision.bcc.length > 0 && (
+                                <RecipientChips label="密送" values={draft.current_revision.bcc} />
+                              )}
+                            </dl>
+                            {(draft.current_revision.to.length > 0 || draft.current_revision.cc.length > 0) && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs mail-draft-copy-recipients-btn"
+                                data-testid="mail-draft-copy-recipients"
+                                onClick={() =>
+                                  handleCopyRecipients(
+                                    draft.current_revision?.to || [],
+                                    draft.current_revision?.cc || [],
+                                  )
+                                }
+                              >
+                                {copiedRecipients ? "✓ 已复制" : "复制收件人"}
+                              </button>
+                            )}
+                          </div>
+                        </details>
+
+                        <section
+                          className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}
+                          aria-labelledby="mail-draft-body-title"
+                        >
+                          <div className="mail-draft-section-title-row">
+                            <h4 id="mail-draft-body-title">正文</h4>
+                            <div className="mail-draft-section-title-actions">
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs"
+                                data-testid="mail-draft-toggle-expand"
+                                onClick={() => setBodyExpanded((prev) => !prev)}
+                              >
+                                {bodyExpanded ? "标准高度" : "展开阅读"}
+                              </button>
+                            </div>
+                          </div>
+                          <iframe title="草稿正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(draft.current_revision.html_body || "")} />
+                        </section>
+
+                        {draft.current_revision.attachments.length > 0 && (
+                          <details key={`${draft.draft_id}:${draft.current_revision_id}:attachments`} className="mail-draft-section-disclosure">
+                            <summary>
+                              <span id="mail-draft-attachments-title">附件 ({draft.current_revision.attachments.length} 个)</span>
+                              <span className="mail-draft-meta-disclosure-count">
+                                {formatAttachmentSummary(draft.current_revision.attachments)}
+                              </span>
+                            </summary>
+                            <section className="mail-draft-content" aria-labelledby="mail-draft-attachments-title">
+                              <AttachmentsList attachments={draft.current_revision.attachments} />
+                            </section>
+                          </details>
+                        )}
+                      </>
+                    )
+                  ) : (
+                    <p className="mail-draft-muted">当前草稿还没有可显示的修订。</p>
+                  )}
+
+                  {draft.status === "sent_unverified" && (
+                    <div className="mail-draft-review-warning" role="alert">
+                      <span>服务器已接受邮件，但本地回读或附件固化未完成。请保留记录以核验本次投递，当前不可编辑、删除或重发。</span>
+                      {(api.verifyMailDraft || api.resolveUnverifiedMailDraft) && (
+                        <div className="mail-draft-review-warning-actions">
+                          {api.verifyMailDraft && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-xs"
+                              data-testid="mail-draft-review-verify-btn"
+                              onClick={handleVerifyDelivery}
+                              disabled={busy}
+                            >
+                              {busy ? "复核中…" : "立即只读复核"}
+                            </button>
+                          )}
+                          {api.resolveUnverifiedMailDraft && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                data-testid="mail-draft-resolve-sent-btn"
+                                onClick={() => setPendingUnverifiedResolution("confirm_sent")}
+                                disabled={busy}
+                              >
+                                {RESOLUTION_LABELS.confirm_sent.label}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                data-testid="mail-draft-resolve-failed-btn"
+                                onClick={() => setPendingUnverifiedResolution("mark_failed")}
+                                disabled={busy}
+                              >
+                                {RESOLUTION_LABELS.mark_failed.label}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                data-testid="mail-draft-resolve-dismiss-btn"
+                                onClick={() => setPendingUnverifiedResolution("dismiss")}
+                                disabled={busy}
+                              >
+                                {RESOLUTION_LABELS.dismiss.label}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {pendingUnverifiedResolution && api.resolveUnverifiedMailDraft && (
+                        <div className="mail-draft-review-warning-confirm" data-testid="mail-draft-resolve-confirm">
+                          <span>{RESOLUTION_LABELS[pendingUnverifiedResolution].confirm}</span>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-xs"
+                            data-testid="mail-draft-resolve-confirm-btn"
+                            onClick={() => void handleResolveUnverified(pendingUnverifiedResolution)}
+                            disabled={busy}
+                          >
+                            {busy ? "处理中…" : "确认执行"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            data-testid="mail-draft-resolve-cancel-btn"
+                            onClick={() => setPendingUnverifiedResolution(null)}
+                            disabled={busy}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {delivery && (
+                    <section className="mail-draft-delivery-result" aria-labelledby="mail-draft-delivery-title">
+                      <h4 id="mail-draft-delivery-title">发送结果</h4>
+                      <details key={`${draft.draft_id}:${delivery.revision_id}:delivery`} className="mail-draft-section-disclosure">
+                        <summary>
+                          <span>发送结果详情</span>
+                          <span className="mail-draft-meta-disclosure-count">
+                            {delivery.status === "sent"
+                              ? "已发送并完成回读核验"
+                              : delivery.status === "sent_unverified"
+                                ? "待只读复核"
+                                : "发送失败"}
+                          </span>
+                        </summary>
+                        <div className="mail-draft-section-disclosure-body">
+                          <p>
+                            {delivery.status === "sent"
+                              ? "邮件已发送并完成回读核验。"
+                              : delivery.status === "sent_unverified"
+                                ? "服务器已接受，当前结果待只读复核。"
+                                : "邮件发送失败。"}
+                          </p>
+                          {delivery.sent_api_mid && (
+                            <p className="mail-draft-delivery-meta">
+                              服务端分配 MID: <code>{delivery.sent_api_mid}</code>
+                            </p>
+                          )}
+                          {delivery.sent_rfc_message_id && (
+                            <p className="mail-draft-delivery-meta">
+                              投递 Message-ID: <code>{delivery.sent_rfc_message_id}</code>
+                            </p>
+                          )}
+                          <p className="mail-draft-muted">
+                            附件本地状态：{delivery.attachment_materialization.status === "ready" ? "已就绪" : "待复核"}
+                          </p>
+                          {delivery.reply_target && Number.isSafeInteger(delivery.reply_target.related_pending_count) && delivery.reply_target.related_pending_count > 0 && (
+                            <p className="mail-draft-delivery-meta">
+                              回复成功不代表关联待办已完成；该来源还有 {delivery.reply_target.related_pending_count} 项待办未关闭。
+                            </p>
+                          )}
+                          {(delivery.attachment_materialization.reasons ?? []).length > 0 && (
+                            <p
+                              className="mail-draft-delivery-meta"
+                              data-testid="mail-draft-materialization-reasons"
+                            >
+                              未完成的附件环节：{delivery.attachment_materialization.reasons.join("、")}
+                            </p>
+                          )}
+                          {delivery.status === "sent_unverified" && (
+                            <p className="mail-draft-muted">
+                              只读复核，不要重发。
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                onClick={() => setActiveTab("audit")}
+                              >
+                                查看投递审计
+                              </button>
+                            </p>
+                          )}
+                        </div>
+                      </details>
+                    </section>
+                  )}
+
+                  {/* Confirmation Preview & Authorization Gate */}
+                  {preview && approvalToken && (
+                    <section
+                      ref={previewSectionRef}
+                      className="mail-draft-preview"
+                      aria-labelledby="mail-draft-preview-title"
+                    >
+                      <div className="mail-draft-preview-header">
+                        <div className="mail-draft-preview-title-block">
+                          <h4 id="mail-draft-preview-title">发送预览</h4>
+                          <span className="mail-draft-tag-secure">一次性审批令牌就绪</span>
+                        </div>
+                        <div className="mail-draft-preview-actions">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={handlePreview}
+                            disabled={busy}
+                            title="重新生成发送预览与审批令牌"
+                          >
+                            {busy ? "处理中…" : "预览并请求确认"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={clearApproval}
+                            title="撤回当前授权确认状态"
+                          >
+                            取消确认
+                          </button>
+                        </div>
+                      </div>
+
+                      <details key={`${draft.draft_id}:${preview.revision_id}:preview-meta`} className="mail-draft-meta-disclosure">
+                        <summary>
+                          <span>发送确认详情与收件人</span>
+                          <span className="mail-draft-meta-disclosure-count">
+                            {formatRecipientSummary(preview.preview.to, preview.preview.cc, preview.preview.bcc)} · {preview.preview.subject || "无主题"}
+                          </span>
+                        </summary>
+                        <p className="mail-draft-preview-banner">
+                          已生成发送确认，效期至 {formatBeijingDateTime(preview.approval_expires_at)}。核对以下内容后，再点击明确的确认发送按钮。
+                        </p>
+
+                        <dl className="mail-draft-meta">
+                          <RecipientChips label="收件人" values={preview.preview.to} />
+                          <RecipientChips label="抄送" values={preview.preview.cc} />
+                          <RecipientChips label="密送" values={preview.preview.bcc} />
+                          <div className="mail-draft-recipient-row">
+                            <dt>主题</dt>
+                            <dd>
+                              <strong>{preview.preview.subject}</strong>
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {(preview.preview.mode === "reply" || preview.preview.mode === "threaded-forward") && (
+                          <dl className="mail-draft-meta mail-draft-thread-target" aria-label="线程回复目标">
+                            <div className="mail-draft-recipient-row">
+                              <dt>回复目标 reply_to_api_mid</dt>
+                              <dd>
+                                <code>{preview.preview.reply_to || draft.current_revision?.reply_to_api_mid || "未提供"}</code>
+                              </dd>
+                            </div>
+                            {preview.preview.reply_target_resolved === false && (
+                              <div className="mail-draft-recipient-row">
+                                <dt>回复目标核对</dt>
+                                <dd data-testid="reply-target-standing">
+                                  {/* An opaque mid reads the same whether it is real or
+                                      invented, so say plainly which one this is before
+                                      anyone approves a reply on the strength of it. */}
+                                  <strong>本机没有这封原邮件的本地副本</strong>
+                                  {preview.preview.reply_target_standing ? `：${preview.preview.reply_target_standing}` : ""}
+                                </dd>
+                              </div>
+                            )}
+                            {preview.preview.reply_target_resolved === true && (
+                              <div className="mail-draft-recipient-row">
+                                <dt>回复目标核对</dt>
+                                <dd data-testid="reply-target-standing">已在本机邮件库中核对到该原邮件</dd>
+                              </div>
+                            )}
+                            {draft.current_revision?.reply_target_rfc_message_id && (
+                              <div className="mail-draft-recipient-row">
+                                <dt>回复目标 reply_target_rfc_message_id</dt>
+                                <dd>
+                                  <code>{draft.current_revision.reply_target_rfc_message_id}</code>
+                                </dd>
+                              </div>
+                            )}
+                          </dl>
+                        )}
+                      </details>
+
+                      <div className="mail-draft-preview-body">
+                        <iframe title="发送正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(preview.preview.html || "")} />
+                      </div>
+
+                      <details key={`${draft.draft_id}:${preview.revision_id}:preview-attachments`} className="mail-draft-section-disclosure">
+                        <summary>
+                          <span>待发送附件 ({preview.preview.attachments.length} 个)</span>
+                          <span className="mail-draft-meta-disclosure-count">
+                            {formatAttachmentSummary(preview.preview.attachments)}
+                          </span>
+                        </summary>
+                        <AttachmentsList attachments={preview.preview.attachments} />
+                      </details>
+
+                      {preview.force_required && (
+                        <div className="mail-draft-force-confirmation">
+                          <p className="mail-draft-review-warning">
+                            需要二次确认：此草稿需要二次确认。请确认已核对收件人、正文和发送风险，再主动勾选后继续。
+                          </p>
+                          <label>
+                            <input
+                              id="mail-draft-force-confirm"
+                              type="checkbox"
+                              checked={forceConfirmed}
+                              onChange={(event) => setForceConfirmed(event.target.checked)}
+                              disabled={busy}
+                            />
+                            我已核对以上内容，并明确确认继续发送
+                          </label>
+                        </div>
+                      )}
+
+                      <div className="mail-draft-confirm-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-md"
+                          onClick={handleSend}
+                          disabled={busy || (preview.force_required && !forceConfirmed)}
+                        >
+                          {busy ? "发送中…" : "确认发送"}
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                /* Tab 2: Audit Trail & Revisions */
+                <div className="mail-draft-tab-content">
+                  <div className="mail-draft-audit-container">
+                    <h4>草稿生命周期审计轨迹</h4>
+                    <p className="mail-draft-muted">
+                      记录 Agent 提案、用户修改与授权签发全过程。每一项变动均包含哈希防伪与时间戳。
+                    </p>
+
+                    {inspectedRevision && (
+                      <section
+                        className="mail-draft-revision-snapshot"
+                        data-testid="mail-draft-revision-snapshot"
+                        aria-label="历史修订版本快照"
+                      >
+                        <div className="mail-draft-revision-snapshot-header">
+                          <div className="mail-draft-revision-snapshot-title">
+                            <span>历史修订快照 · v{inspectedRevision.revision_no}</span>
+                            <code>{inspectedRevision.revision_id}</code>
+                          </div>
+                          <div className="mail-draft-revision-diff-badges">
+                            {inspectedRevisionDiffs.length > 0 ? (
+                              <span className="mail-draft-revision-diff-badge">
+                                与当前修订差异：{inspectedRevisionDiffs.join("、")}
+                              </span>
+                            ) : (
+                              <span className="mail-draft-revision-diff-badge mail-draft-revision-diff-badge--same">
+                                ✓ 与当前修订内容一致
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-xs"
+                              data-testid="mail-draft-close-revision-snapshot"
+                              onClick={() => setInspectedRevision(null)}
+                            >
+                              关闭快照
+                            </button>
+                          </div>
+                        </div>
+
+                        <details key={`${inspectedRevision.revision_id}:snapshot-meta`} className="mail-draft-meta-disclosure">
+                          <summary>
+                            <span>修订元信息与收件人</span>
+                            <span className="mail-draft-meta-disclosure-count">
+                              {formatRecipientSummary(inspectedRevision.to, inspectedRevision.cc, inspectedRevision.bcc)} · {inspectedRevision.subject || "—"}
+                            </span>
+                          </summary>
+                          <dl className="mail-draft-meta">
+                            <RecipientChips label="收件人" values={inspectedRevision.to} />
+                            <RecipientChips label="抄送" values={inspectedRevision.cc} />
+                            <div className="mail-draft-recipient-row">
+                              <dt>主题</dt>
+                              <dd>
+                                <strong>{inspectedRevision.subject || "—"}</strong>
+                              </dd>
+                            </div>
+                            <div className="mail-draft-recipient-row">
+                              <dt>内容哈希</dt>
+                              <dd>
+                                <code>{inspectedRevision.content_hash}</code>
+                              </dd>
+                            </div>
+                          </dl>
+                        </details>
+
+                        <div className="mail-draft-preview-body">
+                          <iframe
+                            title="历史修订正文快照"
+                            sandbox=""
+                            srcDoc={buildEmailPreviewSrcDoc(inspectedRevision.html_body || "")}
+                          />
+                        </div>
+                      </section>
+                    )}
+
+                    <div className="mail-draft-audit-timeline">
+                      {events.length > 0 ? (
+                        events.map((evt) => (
+                          <div key={evt.event_id} className="mail-draft-timeline-item">
+                            <div className="mail-draft-timeline-bullet" />
+                            <div className="mail-draft-timeline-content">
+                              <div className="mail-draft-timeline-header">
+                                <span className="mail-draft-timeline-type">
+                                  {EVENT_TYPE_LABELS[evt.event_type] ?? evt.event_type}
+                                  {EVENT_TYPE_LABELS[evt.event_type] && <code>{evt.event_type}</code>}
+                                </span>
+                                <span className="mail-draft-timeline-time">{formatDate(evt.created_at)}</span>
+                              </div>
+                              <p className="mail-draft-timeline-actor">
+                                操作主体: <strong>{evt.actor}</strong>
+                              </p>
+                              {evt.revision_id && (
+                                <p className="mail-draft-timeline-hash">
+                                  修订标识: <code>{evt.revision_id}</code>
+                                </p>
+                              )}
+                              <p className="mail-draft-timeline-hash">
+                                Payload Hash: <code>{evt.payload_hash}</code>
+                              </p>
+                              {evt.revision_id && api.mailDraftRevision && (
+                                <div className="mail-draft-timeline-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    data-testid={`mail-draft-view-revision-${evt.revision_id}`}
+                                    onClick={() => void handleInspectRevision(evt.revision_id!)}
+                                    disabled={revisionLoading}
+                                  >
+                                    {inspectedRevision?.revision_id === evt.revision_id ? "隐藏该版快照" : "查看该版快照"}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="mail-draft-timeline-item">
+                          <div className="mail-draft-timeline-bullet active" />
+                          <div className="mail-draft-timeline-content">
+                            <div className="mail-draft-timeline-header">
+                              <span className="mail-draft-timeline-type">当前修订 v{draft.version}</span>
+                              <span className="mail-draft-timeline-time">{formatDate(draft.updated_at)}</span>
+                            </div>
+                            <p className="mail-draft-timeline-actor">
+                              创建者: <strong>{draft.current_revision?.created_by || "本地用户"}</strong>
+                            </p>
+                            {draft.current_revision?.content_hash && (
+                              <p className="mail-draft-timeline-hash">
+                                内容哈希: <code>{draft.current_revision.content_hash}</code>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 常驻吸底操作控制台（固定操作区域，防止上下滚动找按钮） */}
+            <footer
+              className="mail-draft-action-dock"
+              data-testid="mail-draft-action-dock"
+              role="toolbar"
+              aria-label="草稿审批与发送操作栏"
+            >
+              <div className="mail-draft-dock-left">
+                <div className="mail-draft-dock-stage">
+                  <span className="mail-draft-dock-step-pill">步骤 {currentStep}/3</span>
+                  {preview && approvalToken ? (
+                    <span className="mail-draft-dock-status-text mail-draft-dock-status-text--ready">
+                      <UiIcon name="shield-check" size={13} /> 一次性审批令牌就绪
+                      {preview.approval_expires_at ? `（效期至 ${formatBeijingDateTime(preview.approval_expires_at)}）` : ""}
+                    </span>
+                  ) : draft.status === "awaiting_confirmation" ? (
+                    <span className="mail-draft-dock-status-text mail-draft-dock-status-text--pending">
+                      <UiIcon name="hourglass" size={13} /> {approvalDetailActive ? "上方审批仅授权 Agent 发送；点击右侧则由当前页面直接预览并发出" : "等待放行审批：可在上方批准 Agent 发送，或点击右侧直接预览并发送"}
+                    </span>
+                  ) : draft.status === "sending" ? (
+                    <span className="mail-draft-dock-status-text mail-draft-dock-status-text--busy">
+                      <UiIcon name="send" size={13} /> 正在投递至 Coremail 服务器…
+                    </span>
+                  ) : draft.status === "sent" ? (
+                    <span className="mail-draft-dock-status-text mail-draft-dock-status-text--success">
+                      <UiIcon name="check-circle" size={13} /> 邮件已成功投递并通过本地核验
+                    </span>
+                  ) : draft.status === "sent_unverified" ? (
+                    <span className="mail-draft-dock-status-text mail-draft-dock-status-text--warning">
+                      <UiIcon name="alert-triangle" size={13} /> 服务器已接受，待只读复核（勿重复发送）
+                    </span>
+                  ) : (
+                    <span className="mail-draft-dock-status-text">
+                      核对收件人与正文后，点击预览生成发送确认
+                    </span>
+                  )}
+                </div>
+
+                {preview?.force_required && (
+                  <label className="mail-draft-dock-force-label" htmlFor="mail-draft-dock-force-confirm">
+                    <input
+                      id="mail-draft-dock-force-confirm"
+                      type="checkbox"
+                      checked={forceConfirmed}
+                      onChange={(event) => setForceConfirmed(event.target.checked)}
+                      disabled={busy}
+                    />
+                    <span>我已知悉受保护地址安全风险，明确确认继续发送</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="mail-draft-dock-actions">
+                {preview && approvalToken ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-md"
+                      onClick={clearApproval}
+                      disabled={busy}
+                    >
+                      取消确认
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-md mail-draft-dock-btn-send"
+                      onClick={handleSend}
+                      disabled={busy || (preview.force_required && !forceConfirmed)}
+                      title="快捷键：⌘ + Enter / Ctrl + Enter"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <line x1="22" y1="2" x2="11" y2="13" />
+                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                      </svg>
+                      {busy ? "发送中…" : "确认发送"}
+                      {!busy && <kbd className="mail-draft-kbd">⌘↵</kbd>}
+                    </button>
+                  </>
+                ) : canPreview ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-md mail-draft-dock-btn-preview"
+                    onClick={handlePreview}
+                    disabled={busy}
+                    title="快捷键：p"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                      <path d="m9 12 2 2 4-4" />
+                    </svg>
+                    {busy ? "处理中…" : "预览并请求确认"}
+                  </button>
+                ) : draft.status === "sent_unverified" && api.verifyMailDraft ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-md mail-draft-dock-btn-verify"
+                    data-testid="mail-draft-verify-btn"
+                    onClick={handleVerifyDelivery}
+                    disabled={busy}
+                  >
+                    <UiIcon name="check-circle" size={14} />
+                    {busy ? "复核中…" : "只读复核发送状态"}
+                  </button>
+                ) : null}
+              </div>
+            </footer>
+          </>
+        ) : (
+          <div className="mail-draft-empty">
+            <div className="mail-draft-empty-icon">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </div>
+            <h3>待审草稿放行控制台</h3>
+            <p className="mail-draft-empty-desc">
+              先选择一封提案，核对收件人、正文和附件，再决定是否批准。你自己写的邮件可在「我的撰写」中继续完成。
+            </p>
+            <div className="mail-draft-shortcut-hint">
+              <span>快捷键：</span>
+              <kbd>/</kbd>
+              <span>搜索</span>
+              <span>·</span>
+              <kbd>j</kbd>
+              <kbd>k</kbd>
+              <span>切换</span>
+              <span>·</span>
+              <kbd>e</kbd>
+              <span>编辑</span>
+              <span>·</span>
+              <kbd>p</kbd>
+              <span>预览</span>
+              <span>·</span>
+              <kbd>⌘↵</kbd>
+              <span>确认发送</span>
+            </div>
+          </div>
+        )}
+      </main>
+      <ConfirmModal
+        isOpen={cleanupTargets !== null}
+        title="清理随手草稿？"
+        message={`将废弃已确认的 ${cleanupTargets?.length ?? 0} 封随手草稿，清理后无法恢复。发送中或待核验的邮件不会清理。`}
+        confirmText="确认清理"
+        cancelText="保留草稿"
+        onCancel={() => setCleanupTargets(null)}
+        onConfirm={() => { if (cleanupTargets) void handleCleanEphemeralDrafts(cleanupTargets); }}
+      />
+      <ConfirmModal
+        isOpen={confirmLeaveDraft}
+        title="当前草稿有未保存修改"
+        message="建议先保存修改再离开。继续离开后，未保存的修改可能丢失。"
+        confirmText="仍然离开"
+        cancelText="继续编辑"
+        onCancel={() => {
+          pendingNavigationRef.current = null;
+          navigationPromptRef.current = false;
+          pendingExternalNavigationRef.current?.(false);
+          pendingExternalNavigationRef.current = null;
+          setConfirmLeaveDraft(false);
+        }}
+        onConfirm={() => {
+          const navigate = pendingNavigationRef.current;
+          pendingNavigationRef.current = null;
+          navigationPromptRef.current = false;
+          navigationDirtyRef.current = false;
+          setConfirmLeaveDraft(false);
+          setEditor(null);
+          setPersonalEditor(null);
+          setPendingBackup(null);
+          setPendingPersonalBackup(null);
+          navigate?.();
+          pendingExternalNavigationRef.current?.(true);
+          pendingExternalNavigationRef.current = null;
+        }}
+      />
+    </section>
+  );
+}

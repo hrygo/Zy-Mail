@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "bank-minutes",
+  "name": "会议纪要与项目进展",
+  "description": "适合会议纪要、项目周报、阶段进展、决议与行动项跟进。",
+  "version": "1.0.0",
+  "modes": ["direct", "reply", "threaded-forward"]
+}

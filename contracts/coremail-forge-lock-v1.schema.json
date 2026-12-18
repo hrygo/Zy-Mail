@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-forge-lock-v1.schema.json",
+  "title": "Coremail Forge GitHub Release batch lock",
+  "description": "One published GitHub Latest snapshot. The numeric repository and Release IDs, the peeled source commit and all asset identities are immutable for the batch. Only numeric identity and asset metadata are retained.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repository_id", "release_id", "tag", "version", "source_revision", "assets"],
+  "properties": {
+    "schema": { "const": "coremail-forge-lock-v1" },
+    "repository_id": { "$ref": "#/$defs/positive_integer" },
+    "release_id": { "$ref": "#/$defs/positive_integer" },
+    "tag": { "type": "string", "pattern": "^v(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$" },
+    "version": { "$ref": "#/$defs/version" },
+    "source_revision": { "$ref": "#/$defs/revision" },
+    "assets": {
+      "type": "array",
+      "description": "Ascending by unique asset ID. Names are unique under case folding.",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": { "$ref": "#/$defs/asset" }
+    }
+  },
+  "$defs": {
+    "positive_integer": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "version": { "type": "string", "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$" },
+    "revision": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "file": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_](?:[A-Za-z0-9_.+-]{0,126}[A-Za-z0-9_+-])?$",
+      "description": "One portable base name. The reader also rejects Windows device names."
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "bytes", "sha256"],
+      "properties": {
+        "id": { "$ref": "#/$defs/positive_integer" },
+        "name": { "$ref": "#/$defs/file" },
+        "bytes": { "$ref": "#/$defs/positive_integer" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  }
+}

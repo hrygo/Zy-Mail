@@ -1,0 +1,28 @@
+name: 需求建议
+description: 提出新能力或现有流程的改进
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: 先搜索已有 Issue。标题写用户希望达成的目标。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与困难
+      description: 说明谁在什么情况下要完成什么事，以及当前流程哪里受阻。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 期望行为
+      description: 描述改进后用户能完成的操作和必要约束。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收条件
+      description: 写出可以观察或测试的结果。
+    validations:
+      required: true

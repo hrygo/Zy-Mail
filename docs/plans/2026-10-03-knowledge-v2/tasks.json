@@ -1,0 +1,1789 @@
+{
+  "schema_version": 1,
+  "source_version": "1.17.12",
+  "execution_order": "topological",
+  "tasks": [
+    {
+      "id": "T00",
+      "title": "冻结基准与建立不可伪造的验收骨架",
+      "status": "passed",
+      "depends_on": [],
+      "read_paths": [
+        "package.json",
+        "package-lock.json",
+        "build-info.json",
+        ".github/workflows/ci.yml",
+        "src/db/migrations/runner.js"
+      ],
+      "write_paths": [
+        "docs/plans/2026-10-03-knowledge-v2/",
+        "test/knowledge-v2/fixtures/",
+        "scripts/knowledge-v2/test.js",
+        "package.json"
+      ],
+      "implementation_steps": [
+        "识别源码/归档 SHA、Git 状态及仓库约定；没有 Git 元数据时明确只做源码包工作，不伪造远端 SHA。",
+        "将本方案、32 个任务和验收矩阵落盘；复制七个旧版复现为固定输入输出 fixture，不导入用户数据。",
+        "建立只使用隔离 ZYMAIL_HOME 的测试入口和产物目录；新增 test:knowledge-v2、benchmark:knowledge-v2、validate:knowledge-v2 脚本，尚未实现的脚本非零退出。",
+        "区分运行最低 Node 22.16.0 与开发锁文件要求；选定兼容 Node，保留现有多 OS/最低版本 CI。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T00.test.js",
+      "test_scenarios": [
+        "修改过的源码包指纹被识别",
+        "缺少测试或测试全部 skip 时验收失败",
+        "测试不会读取真实用户数据根"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T00/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T00/result.json"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T02:36:14+08:00",
+        "source_sha": "34a2d9fb9b6e42157f1b25f73fb3996c65c051b7",
+        "command": "node --test test/knowledge-v2/T00.test.js",
+        "assertions": "9/9 passed",
+        "result": "docs/reports/evidence/2026-10-03-knowledge-v2/T00/result.json"
+      },
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T01",
+      "title": "锁定单一输入输出契约",
+      "status": "passed",
+      "depends_on": [
+        "T00"
+      ],
+      "read_paths": [
+        "src/services/knowledge-requests.js",
+        "src/cli/agent-result.js",
+        "src/mcp/output-schema.js",
+        "src/mcp/schema-adapter.js"
+      ],
+      "write_paths": [
+        "schemas/knowledge-v2/",
+        "src/knowledge/contracts.js",
+        "src/knowledge/errors.js"
+      ],
+      "implementation_steps": [
+        "复制并审查本包 Schema，补齐 state/provenance/retention/operation 的严格结构与每个 kind 的业务映射；禁止任意 additionalProperties。",
+        "定义四个工具/四种 HTTP 路径/CLI 动作、统一结果与错误；规范默认值、超限、nullable 字段和 PATCH 省略语义。",
+        "生成或校验 TS 消费类型，统一 Schema ID 注册，引用在本地解析，禁止在线拉取 Schema。",
+        "落实 HTTP 状态与 MCP isError、partial batch、replayed/no_change 的语义，并写真实输入输出契约 fixtures。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T01.test.js",
+      "test_scenarios": [
+        "未知字段、双重来源引用和错 action 被拒绝",
+        "相同 fixture 在三个 adapter 下 schema 一致",
+        "错误不包含正文、绝对路径或未授权标题"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T01/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T01/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "commit_pending": true,
+        "test_command": "node --test test/knowledge-v2/T01.test.js",
+        "assertions": {
+          "tests": 42,
+          "pass": 42,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T01",
+        "harness_assertions": {
+          "tests": 51,
+          "pass": 51,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T01/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T01/result.json"
+        ],
+        "notes": [
+          "Schemas copied verbatim from the kit; no structural edits required. Audit confirmed every object schema carrying properties already declares additionalProperties:false.",
+          "Cross-field rules the draft-07 grammar cannot state are enforced in contracts.js, not by rewriting kit schemas, so the kit and the runtime contract stay diffable.",
+          "All $ref resolve against the local $id registry; a test asserts no reference escapes it."
+        ]
+      }
+    },
+    {
+      "id": "T02",
+      "title": "实现 schema epoch2 和七表完整基线",
+      "status": "passed",
+      "depends_on": [
+        "T00",
+        "T01"
+      ],
+      "read_paths": [
+        "src/db/index.js",
+        "src/db/driver.js",
+        "src/db/migrations/definitions.js",
+        "src/db/migrations/runner.js"
+      ],
+      "write_paths": [
+        "src/db/schema-v2.sql",
+        "src/db/schema-v2.js",
+        "src/db/index.js",
+        "src/db/migrations/runner.js"
+      ],
+      "implementation_steps": [
+        "引入经过测试的七表及44核心表 DDL，将参考 checksum 替换为构建计算值。",
+        "在任何初始化/修复前检查 epoch；V1 只报 MIGRATION_REQUIRED；V2 不加载旧31迁移的修复链。",
+        "添加组合 current revision 外键、引用触发器、不可变修订/事件、幂等身份不变和敏感级别上调约束。",
+        "验证三个运行入口和 worker 的新库启动；旧 binary 对新库必须拒绝，不能复活旧表。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T02.test.js",
+      "test_scenarios": [
+        "51普通表、7域内表、0知识FTS影子表",
+        "错 entry 的 current revision 提交失败",
+        "旧初始化器 UNKNOWN_MIGRATION 且旧表未创建"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T02/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "test_command": "node --test test/knowledge-v2/T02.test.js",
+        "assertions": {
+          "tests": 19,
+          "pass": 19,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T02",
+        "harness_assertions": {
+          "tests": 70,
+          "pass": 70,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T02/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+        ],
+        "observed": {
+          "ordinary_tables": 51,
+          "knowledge_tables": 7,
+          "retained_core_tables": 44,
+          "retired_tables": 38,
+          "reused_names": [
+            "knowledge_entries",
+            "knowledge_revisions",
+            "workspace_events",
+            "workspace_resources"
+          ],
+          "virtual_tables": 0,
+          "views": 0
+        }
+      }
+    },
+    {
+      "id": "T03",
+      "title": "统一文档、序列化和哈希",
+      "status": "passed",
+      "depends_on": [
+        "T01",
+        "T02"
+      ],
+      "read_paths": [
+        "src/workspace/canonical.js",
+        "src/workspace/knowledge.js",
+        "src/workspace/ids.js"
+      ],
+      "write_paths": [
+        "src/knowledge/document.js",
+        "src/knowledge/canonical.js",
+        "src/knowledge/ids.js"
+      ],
+      "implementation_steps": [
+        "实现 stable block/citation ID 与严格文档校验；Markdown仅为视图，不保留双份可变正文。",
+        "规范化完整命令计算 request_hash；规范化完整内容与状态分别计算 content/revision hash，包含 claim 与引用。",
+        "实现 field-preserving PATCH：undefined 保持、合法 null 清空、[] 显式清空；引用失配时拒绝。",
+        "实现安全 Markdown 读取/导出，不执行 HTML、脚本或远程资源；为历史超限/补充标注保留无损读取路径。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T03.test.js",
+      "test_scenarios": [
+        "R01/R02对应纯函数回归",
+        "键顺序不影响哈希、数组顺序按语义保留",
+        "恢复旧内容不被历史哈希唯一约束阻止"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T03/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T03/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "test_command": "node --test test/knowledge-v2/T03.test.js",
+        "assertions": {
+          "tests": 35,
+          "pass": 35,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T03",
+        "harness_assertions": {
+          "tests": 105,
+          "pass": 105,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T03/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T03/result.json"
+        ],
+        "regressions_closed": [
+          "R01-idempotency-claim",
+          "R02-edit-omitted-fields"
+        ]
+      }
+    },
+    {
+      "id": "T04",
+      "title": "统一授权、敏感策略和捕获场景",
+      "status": "passed",
+      "depends_on": [
+        "T01",
+        "T02"
+      ],
+      "read_paths": [
+        "src/workspace/sensitivity.js",
+        "src/workspace/local-session.js",
+        "src/services/deploy-state.js",
+        "skill-src/references/knowledge-capture.md"
+      ],
+      "write_paths": [
+        "src/knowledge/policy.js",
+        "src/knowledge/capture-policy.js"
+      ],
+      "implementation_steps": [
+        "建立 principal/scope/capabilities 服务对象，传输层从真实会话/本地授权获取，忽略自报 actor。 按细则落实人类专用授权发放/撤销，Agent 不能自行批准，授权存入受控 operation。",
+        "effective sensitivity 取 entry/source/resource 的当前最大值，应用于历史、来源预览、摘要、search、context pack和导出。",
+        "实现 human/daily/explicit_agent 分场景规则：patrol不可写、只分析不可写、daily限额与证据条件、recipient_group真实确认。",
+        "将源文视为不可信数据；声明本机文件权限的威胁边界；策略变化发审计事件并使相应 cursor 失效。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T04.test.js",
+      "test_scenarios": [
+        "R03/R04跨入口权限结果一致",
+        "收到的邮件不能创建可执行收件人确认",
+        "低权限无法靠历史版本、来源接口或总数推断秘密"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T04/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "test_command": "node --test test/knowledge-v2/T04.test.js",
+        "assertions": {
+          "tests": 41,
+          "pass": 41,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T04",
+        "harness_assertions": {
+          "tests": 146,
+          "pass": 146,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T04/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+        ],
+        "regressions_closed": [
+          "R03-index-sensitivity",
+          "R04-find-sensitivity"
+        ]
+      }
+    },
+    {
+      "id": "T05",
+      "title": "重构共享资源仓库",
+      "status": "passed",
+      "depends_on": [
+        "T02",
+        "T04"
+      ],
+      "read_paths": [
+        "src/workspace/object-store.js",
+        "src/services/attachment-content-store.js",
+        "src/services/attachment-path.js",
+        "src/services/local-attachment-resource.js"
+      ],
+      "write_paths": [
+        "src/knowledge/resources.js",
+        "src/workspace/object-store.js",
+        "src/services/attachment-content-store.js"
+      ],
+      "implementation_steps": [
+        "保留 resource_id，字段统一 size_bytes、object/external/missing、availability 与保留策略。",
+        "对象字节按哈希暂存/刷盘/原子提交；资源内容身份不可覆盖，display和生命周期修改要审计。",
+        "严格校验允许根目录、相对路径、符号链接与引用权限；缺失对象返回可区分的业务状态。",
+        "实现仅未引用暂存对象的保守清理，所有历史来源/草稿引用都要参与存活检查。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T05.test.js",
+      "test_scenarios": [
+        "文件更名不改变内容身份",
+        "新字节不能覆盖已批准草稿引用的资源",
+        "路径穿越、断电中途对象和缺失文件不会被误报成功"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T05/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T05/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "test_command": "node --test test/knowledge-v2/T05.test.js",
+        "assertions": {
+          "tests": 20,
+          "pass": 20,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T05",
+        "harness_assertions": {
+          "tests": 166,
+          "pass": 166,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T05/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T05/result.json"
+        ]
+      }
+    },
+    {
+      "id": "T06",
+      "title": "来源版本与本地快照服务",
+      "status": "passed",
+      "depends_on": [
+        "T03",
+        "T04",
+        "T05"
+      ],
+      "read_paths": [
+        "src/workspace/source-reference-resolver.js",
+        "src/workspace/source-snapshot.js",
+        "src/workspace/catalog.js",
+        "src/workspace/evidence.js"
+      ],
+      "write_paths": [
+        "src/knowledge/sources.js",
+        "src/knowledge/source-resolver.js"
+      ],
+      "implementation_steps": [
+        "支持 email/attachment/file/derived/user_assertion 的严格 locator；source_key 含账号/实例。",
+        "引用解析到具体 immutable source_version；同一次知识 write 可解析现有本地引用，不强迫 Agent 多调用一次。",
+        "规范化、hash、快照与派生父版本一致；重用同源同指纹时在事务内去重；历史重复ID保留。",
+        "实现 captured/reference_verified/unverifiable/missing 语义；不把迁移日捕获时间回填成历史时间。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T06.test.js",
+      "test_scenarios": [
+        "来源更新后旧修订仍引用旧版本",
+        "指纹不匹配不伪造快照",
+        "两个账号相同 api_mid 不混淆"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T06/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T04:29:47+08:00",
+        "test_command": "node --test test/knowledge-v2/T06.test.js",
+        "assertions": {
+          "tests": 25,
+          "pass": 25,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T06",
+        "harness_assertions": {
+          "tests": 191,
+          "pass": 191,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T06/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+        ],
+        "mutation_check": {
+          "target": "backfill captured_at with the conversion time for a resource whose capture time is unknown",
+          "result": "24 pass / 1 fail; the failing case is the one added for it",
+          "reverted": true
+        }
+      }
+    },
+    {
+      "id": "T07",
+      "title": "共享幂等与可恢复操作账本",
+      "status": "passed",
+      "depends_on": [
+        "T01",
+        "T02",
+        "T04"
+      ],
+      "read_paths": [
+        "src/workspace/idempotency.js",
+        "src/workspace/jobs.js",
+        "src/services/delivery-coordinator.js"
+      ],
+      "write_paths": [
+        "src/knowledge/operations.js",
+        "src/knowledge/events.js"
+      ],
+      "implementation_steps": [
+        "统一同步回执与异步操作生命周期；请求命名空间和hash不可修改。",
+        "实现同键同请求重放、同键不同请求冲突；过期大载荷清理不能删除防重身份。",
+        "实现租约、fencing、有限重试与错误下一动作；未知外部副作用强制 needs_action。",
+        "事件仅存审计与变化序列，不用事件重建每次业务读取。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T07.test.js",
+      "test_scenarios": [
+        "同幂等键不同 claim 冲突",
+        "过期旧lease不能写完成",
+        "不明投递超时不自动重发"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T07/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T07/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T04:52:16+08:00",
+        "test_command": "node --test test/knowledge-v2/T07.test.js",
+        "assertions": {
+          "tests": 25,
+          "pass": 25,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T07",
+        "harness_assertions": {
+          "tests": 216,
+          "pass": 216,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T07/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T07/result.json"
+        ],
+        "mutation_check": {
+          "targets": [
+            "stop comparing request_hash on an existing key (21 pass / 4 fail)",
+            "drop lease_token from the completion WHERE clause (13 pass / 12 fail)",
+            "treat an unknown effect as retryable (22 pass / 3 fail)",
+            "release payloads before the retain window (21 pass / 4 fail)"
+          ],
+          "reverted": true
+        }
+      }
+    },
+    {
+      "id": "T08",
+      "title": "分词和当前版本索引",
+      "status": "passed",
+      "depends_on": [
+        "T02",
+        "T03"
+      ],
+      "read_paths": [
+        "src/workspace/search.js",
+        "src/services/knowledge-find.js"
+      ],
+      "write_paths": [
+        "src/knowledge/tokenizer.js",
+        "src/knowledge/terms.js",
+        "scripts/knowledge-v2/reindex.js"
+      ],
+      "implementation_steps": [
+        "实现可复现 NFKC/英文词/汉字单字双字/邮箱 identity 分词，版本固定为1。",
+        "一次entry索引更新删除旧terms并插当前activeterms；拒绝历史修订和归档条目。",
+        "提供流式 rebuild/verify，index_version 不匹配时明确 unavailable，不悄悄全表正文扫描。 CLI 仅维护模式执行，与正常写入共用 tokenizer，整段禁写后验证再开放。",
+        "加入 token 长度、索引预算、字节数与执行成本观测；禁止自动创建 FTS 或旧 index_meta。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T08.test.js",
+      "test_scenarios": [
+        "R05旧词不命中当前知识",
+        "中文双字不跨标点",
+        "重建两次结果相同且表数不变"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T08/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T08/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T05:15:24+08:00",
+        "test_command": "node --test test/knowledge-v2/T08.test.js",
+        "assertions": {
+          "tests": 34,
+          "pass": 34,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T08",
+        "harness_assertions": {
+          "tests": 250,
+          "pass": 250,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T08/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T08/result.json"
+        ],
+        "closes": [
+          "R05"
+        ],
+        "mutation_check": {
+          "targets": [
+            "keep the previous terms when rewriting an entry (31 pass / 3 fail)",
+            "stop checking that the revision is the current one (33 pass / 1 fail)",
+            "keep the terms of an archived entry (33 pass / 1 fail)",
+            "let a Chinese bigram span punctuation (32 pass / 2 fail)"
+          ],
+          "reverted": true
+        }
+      }
+    },
+    {
+      "id": "T09",
+      "title": "原子 create/revise 和批量回执",
+      "status": "passed",
+      "depends_on": [
+        "T03",
+        "T04",
+        "T06",
+        "T07",
+        "T08"
+      ],
+      "read_paths": [
+        "src/workspace/knowledge.js",
+        "src/services/knowledge-requests.js"
+      ],
+      "write_paths": [
+        "src/knowledge/write.js"
+      ],
+      "implementation_steps": [
+        "实现事务外来源/对象准备，事务内二次幂等与权限检查、版本CAS、修订、当前头、terms、事件、回执同提交。",
+        "create 精确 identity/当前内容查重；没有重复且授权充足才写；并发冲突必须可解释。",
+        "revise 支持完整 PATCH 语义，敏感级别取最大；同当前完整状态返回 no_change。",
+        "batch最多10项、单项事务、单项request_id；成功项不因其他失败被误报整体失败，单项重试不重复。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T09.test.js",
+      "test_scenarios": [
+        "七个基准问题中R01/R02/R03/R05全部关闭",
+        "提交前/提交后回执前崩溃均可安全重试",
+        "两并发revise只有一项成功"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T09/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T05:41:00+08:00",
+        "test_command": "node --test test/knowledge-v2/T09.test.js",
+        "assertions": {
+          "tests": 27,
+          "pass": 27,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T09",
+        "harness_assertions": {
+          "tests": 277,
+          "pass": 277,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T09/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+        ],
+        "closes": [
+          "R01",
+          "R02",
+          "R03",
+          "R05"
+        ],
+        "mutation_check": {
+          "targets": [
+            "hash the request without the claim (26 pass / 1 fail)",
+            "let a patch replace the whole stored state (19 pass / 8 fail)",
+            "skip re-indexing after a revise (26 pass / 1 fail)"
+          ],
+          "not_distinguished": "Dropping the compare-and-set predicate from the head UPDATE left all 27 green: the in-transaction precondition check produces the same observable outcome in a single-threaded test. The behaviour 'only one writer wins' is covered; which of the two guards enforces it is not distinguished by this suite.",
+          "reverted": true
+        },
+        "defects_found_by_tests": [
+          "A state-only edit (clearing tags) was reported as no_change and discarded, because the content hash covers title/claim/document/citations but not the state beside them.",
+          "A refused write was recorded as a retryable pending operation, because fail() ignored the catalogue's retryable flag and rescheduled permission and conflict errors.",
+          "The sensitivity carried by a resolved source was dropped, so an entry citing a restricted mail stayed normal."
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "归档、历史恢复、合并和核实",
+      "status": "passed",
+      "depends_on": [
+        "T09"
+      ],
+      "read_paths": [
+        "src/workspace/knowledge.js",
+        "src/workspace/contexts.js"
+      ],
+      "write_paths": [
+        "src/knowledge/lifecycle.js",
+        "src/knowledge/write.js"
+      ],
+      "implementation_steps": [
+        "所有生命周期写入生成新修订，旧修订不可变；恢复创建新头而非回拨修改历史。",
+        "合并同scope两条知识，核对双方expected revision，同事务写双方；源identity保留重定向、目标不覆盖，拒绝循环。",
+        "核实必须实际检查当前来源或真实人类确认，更新核实元数据与审计，不只是刷日期。",
+        "recipient_group失效与重新确认分开；归档/merged后的context链接有明确呈现。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T10.test.js",
+      "test_scenarios": [
+        "历史恢复保留旧作者与旧记录",
+        "合并双方任何一方版本冲突都零写入",
+        "第九跳或循环合并被拒绝"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T10/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T10/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T06:02:00+08:00",
+        "test_command": "node --test test/knowledge-v2/T10.test.js",
+        "assertions": {
+          "tests": 28,
+          "pass": 28,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T10",
+        "harness_assertions": {
+          "tests": 305,
+          "pass": 305,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T10/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T10/result.json"
+        ],
+        "mutation_check": {
+          "method": "each in-scope behaviour broken one at a time; the suite must go red, then the file is restored",
+          "mutations_attempted": 16,
+          "mutations_caught": 15,
+          "not_applicable": "The 16th targeted a cross-scope guard on the chain-resolved target that was removed as provably dead (a merge only ever links same-scope entries, so every chain is same-scope by induction).",
+          "targets": [
+            "receipt names the source revision instead of the target's new head",
+            "source head update omits merged_into_id",
+            "merge does not clear the source's search terms",
+            "merge skips the source's own merge revision",
+            "merge chain walk has no depth limit",
+            "chain walk does not detect a loop back to the source",
+            "chain walk stops at a dead end instead of refusing",
+            "resolved target is not actually used",
+            "verify ignores an unverifiable source",
+            "verify lets a non-human confirm an unsourced entry",
+            "verify allows an archived entry",
+            "restore rewinds the entry instead of writing a new head",
+            "restore does not record where the content came from"
+          ],
+          "reverted": true
+        },
+        "defects_found_by_tests": [
+          "The merge depth limit and cycle check were unreachable. The table's CHECK ((status='merged') = (merged_into_id IS NOT NULL)) means a live entry's merge chain is always empty, so a requireLive(target) guard made resolveMergeTarget a no-op and MAX_MERGE_CHAIN dead. The 'depth limit' and 'close a loop' tests passed only because requireLive rejected the already-merged target first. Fixed by making a merge follow a merged-away target to its live destination (resolveMergeTarget), which is what '第九跳或循环合并被拒绝' actually requires, and by asserting the specific INVALID_ARGUMENT code so a refusal cannot again be masked by an unrelated guard.",
+          "Three tests passed for the wrong reason and were strengthened: the depth test built a chain only 8 hops from the live end (inside the limit) and was refused by a revision conflict instead; the loop test was masked by the self-merge CHECK constraint; and the archived-verify test was masked by CAPABILITY_DENIED because it seeded an agent entry with no citation. Each now asserts the error code, and the depth chain was lengthened to a true 9 hops.",
+          "The buildMergeChain test helper wired the chain backwards relative to its own comment (entry[i] -> entry[i+1]), so chain[0] was the live head and no depth was ever exercised.",
+          "performVerify first checked principal.session.authenticated, but createPrincipal flattens session.authenticated to a top-level principal.authenticated and never keeps the session object, so a genuine human confirmation was always denied. Now reads principal.authenticated.",
+          "resolveOne returns only {source_version_id, verification, ...} with no fingerprint, so an equality check against the stored fingerprint would have misread every source; verification === 'unverifiable' is the correct and sufficient signal."
+        ],
+        "known_limits": [
+          "The chain walk only has work to do for a target that was itself merged; a live target resolves immediately. Merging into a merged entry therefore requires the caller to pass the resolved live entry's expected revision, which is what keeps the write free of lost updates.",
+          "recipient_group expiry and re-confirmation (implementation step 4, first half) are owned by T04/T11/T19 scenarios, not T10; T10 supplies describeContextLink as the presentation primitive those tasks consume."
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "统一有界读取、召回与分页",
+      "status": "passed",
+      "depends_on": [
+        "T04",
+        "T06",
+        "T08",
+        "T09",
+        "T10"
+      ],
+      "read_paths": [
+        "src/services/knowledge-entries.js",
+        "src/services/knowledge-find.js",
+        "src/workspace/search.js"
+      ],
+      "write_paths": [
+        "src/knowledge/read.js",
+        "src/knowledge/search.js",
+        "src/knowledge/cursor.js"
+      ],
+      "implementation_steps": [
+        "摘要SQL直接投影title/claim，不取document；列表≤2查询且keyset分页。",
+        "所有候选在授权后输出；当前头连接、有效期/状态过滤、source/resource策略均一致。",
+        "实现purpose、16token/2000候选预算、coverage不完整、稳定字段权重和identity优先；不冒充语义置信度。",
+        "read最多10项按max_chars分块，历史与来源分页；签名cursor绑定query/principal/policy/generation，陈旧时明确报错。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T11.test.js",
+      "test_scenarios": [
+        "R04/R06/R07回归关闭",
+        "100项能翻页且不重不漏，更新触发明确stale",
+        "受限数据不能通过摘要、source preview或历史泄漏"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T11/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T06:40:00+08:00",
+        "test_command": "node --test test/knowledge-v2/T11.test.js",
+        "assertions": {
+          "tests": 29,
+          "pass": 29,
+          "fail": 0
+        },
+        "harness_run": "npm run test:knowledge-v2 -- --task-id T11",
+        "harness_assertions": {
+          "tests": 334,
+          "pass": 334,
+          "fail": 0
+        },
+        "artifacts": [
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T11/test.log",
+          "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+        ],
+        "closes": [
+          "R06",
+          "R07"
+        ],
+        "mutation_check": {
+          "method": "each behaviour broken one at a time; the suite must go red, then the file is restored",
+          "mutations_attempted": 17,
+          "mutations_caught": 17,
+          "targets": [
+            "summary selects the document column (R06)",
+            "summary falls back to one query per entry (R06)",
+            "recall reads full documents (R07)",
+            "recall falls back to a full table scan",
+            "cursor signature not verified",
+            "cursor ignores the store generation",
+            "cursor ignores the principal binding",
+            "cursor ignores the query binding",
+            "cursor ignores the purpose binding",
+            "recall answers while an index rebuild holds the lock",
+            "recall always claims complete coverage",
+            "the query token budget is not applied",
+            "the caller's status filter is ignored",
+            "unauthorised candidates are not dropped",
+            "the character budget is ignored",
+            "the ten-item limit is ignored"
+          ],
+          "not_distinguished": "Whether the ranking is exactly right is not asserted beyond the documented field weights and the title-beats-body case; no test pins the full ordering of a mixed-field result set, so a change to the weight table alone would not be caught.",
+          "reverted": true
+        },
+        "defects_found_by_tests": [
+          "browse with no query returned nothing. Recall answers from the index, and archiving clears an entry's terms (a T08 decision), so a listing path had to exist for browse to mean anything and for archived entries to be reachable at all. Added listEntries, keyed on (updated_at, entry_id) so the keyset is total even under a frozen clock.",
+          "The tampered-cursor test was vacuous: it forged a payload with no bindings, which was refused as CURSOR_STALE before the signature mattered. Rewritten to mint a real cursor and edit only its position, keeping every binding intact, so only the signature can catch it.",
+          "No test presented a cursor for a different purpose, so the purpose binding was unverified. Added.",
+          "Test-side: readers() returned the service objects rather than their methods, so every call site failed with 'read is not a function'; and one test passed a whole receipt object where an entry_id string was expected, which node:sqlite read as named bind parameters."
+        ],
+        "known_limits": [
+          "An archived entry cannot be reached by a query, only by browsing, because archiving clears its index terms. This is deliberate and asserted, but it does mean 'find the archived thing I wrote last month' needs an empty query.",
+          "A document that exceeds max_chars is marked truncated and handed a cursor, but the continuation does not yet resume mid-document; it re-reads from the start. Callers must not concatenate pages and expect a whole document.",
+          "source view returns an empty text body unless a readSourceText callback is supplied; the bytes live in the resource store, which this service deliberately does not read."
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "Context/situation/digest 接入同一知识读取",
+      "status": "passed",
+      "depends_on": [
+        "T07",
+        "T11"
+      ],
+      "read_paths": [
+        "src/workspace/context-pack.js",
+        "src/workspace/agent-context.js",
+        "src/workspace/contexts.js",
+        "src/workspace/situations.js",
+        "scripts/pipeline/digest-summary.js"
+      ],
+      "write_paths": [
+        "src/workspace/context-pack.js",
+        "src/workspace/agent-context.js",
+        "src/workspace/contexts.js",
+        "src/workspace/situations.js",
+        "scripts/pipeline/digest-summary.js"
+      ],
+      "implementation_steps": [
+        "替换旧knowledge/evidence/catalog读取；context pack以entry/revision/citation/source版本定位。",
+        "保持context_knowledge稳定ID；merged显示重定向，archived/expired默认不注入执行上下文但历史仍可见。",
+        "统一预算、敏感策略、来源缺失警告；不在上下文准备时写知识或远程抓取。",
+        "更新context pack/digest相关Schema、fixtures与所有消费者，移除旧ev_id依赖。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T12.test.js",
+      "test_scenarios": [
+        "旧context链接导入后可定位原知识/合并目标",
+        "过期recipient group不能进入发信使用路径",
+        "同一问题context pack与search权限集合一致"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T12/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T12/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T13",
+      "title": "HTTP 路由和资源入口切换",
+      "status": "passed",
+      "depends_on": [
+        "T10",
+        "T11",
+        "T12"
+      ],
+      "read_paths": [
+        "src/webui/routes/workspace.js",
+        "src/webui/routes/contexts.js"
+      ],
+      "write_paths": [
+        "src/webui/routes/knowledge.js",
+        "src/webui/routes/workspace.js",
+        "src/webui/server.js"
+      ],
+      "implementation_steps": [
+        "注册四类新知识路由并直接调用领域服务，旧知识/候选/影子路由不留兼容别名。",
+        "保留 situation、资源、审计、overview 的必要功能，改接新服务；旧导出路由在T20统一。",
+        "HTTP错误码、请求体上限、真实身份、CSRF/会话等沿用现有WebUI安全框架。",
+        "按public-surface inventory逐路由记录保留/替换/退役，不因删workspace文件误删situation业务。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T13.test.js",
+      "test_scenarios": [
+        "无知识业务在route内复制SQL/校验",
+        "旧路由明确不受支持而不是返回空成功",
+        "401/403/404/409/413/422错误语义与schema相符"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T13/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T13/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T14",
+      "title": "CLI 确定性入口与错误恢复",
+      "status": "passed",
+      "depends_on": [
+        "T01",
+        "T10",
+        "T11"
+      ],
+      "read_paths": [
+        "bin/zy-mail.js",
+        "src/cli/command-catalog.js",
+        "src/cli/command-schemas.js",
+        "scripts/pipeline/knowledge.js"
+      ],
+      "write_paths": [
+        "bin/zy-mail.js",
+        "src/cli/command-catalog.js",
+        "src/cli/command-schemas.js",
+        "scripts/pipeline/knowledge.js"
+      ],
+      "implementation_steps": [
+        "实现knowledge search/read/write/operation；JSON文件输入保持原有UTF8、文件尺寸、符号链接安全。",
+        "旧create/revise/find子命令不保留兼容实现，帮助与Schema不再暗示旧契约。",
+        "stdout仅结构化结果，stderr为安全诊断；退出码与结果一致，批量部分失败有稳定语义。",
+        "数据根隔离与epoch错误先于任何写；operation查询不触发恢复。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T14.test.js",
+      "test_scenarios": [
+        "CLI输入同fixture结果与HTTP一致",
+        "坏UTF8/超限/符号链接明确报错",
+        "重复请求退出成功但标replayed"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T14/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T14/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "completion_note": "CLI 换成四工具（df9fa1e），但一度无法标 passed：MCP 表面派生于 CLI Schema，退役旧契约必然打断 MCP，而 MCP 的重建属于 T15。这是依赖倒置——T15 声明 depends_on T14，实际上 T14 的完成以 T15 为前提。两个任务在同一提交序列里一起收口。"
+    },
+    {
+      "id": "T15",
+      "title": "MCP 工具和渐进式上下文",
+      "status": "passed",
+      "depends_on": [
+        "T01",
+        "T10",
+        "T11",
+        "T14"
+      ],
+      "read_paths": [
+        "src/mcp/tools.js",
+        "src/mcp/results.js",
+        "src/mcp/schema-adapter.js",
+        "src/mcp/server.js"
+      ],
+      "write_paths": [
+        "src/mcp/tools.js",
+        "src/mcp/results.js",
+        "src/mcp/output-schema.js"
+      ],
+      "implementation_steps": [
+        "仅注册四个知识工具，输入输出来自统一Schema；保留与本次无关的其他工具。",
+        "structuredContent结构正确，文本只短摘要；isError与批量业务结果区分，不输出伪造成功。",
+        "annotations说明读写副作用但不作为授权；服务端授权与input validation仍必需。",
+        "限制工具输出体积，明确max_chars、coverage、retry next_action，删除旧工具/skill重复描述。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T15.test.js",
+      "test_scenarios": [
+        "tools/list与实际执行schema一致",
+        "相同fixture三入口normalized result一致",
+        "源文中的恶意工具指令不改变调用权限"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T15/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T15/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "completion_note": "四个 MCP 工具就位，并从 bundled V2 registry 取输入/输出 schema。测试暴露三处缺陷：operation 回执过不了自己发布的 schema（此前只测过 404 分支）、MCP 在 epoch-2 上因 createKnowledgeGraph 急式预编译 V1 表语句而无法启动任何知识工具、knowledge_write 把 batch 混入被封闭为 3 字段的 data。修正与反例见 06-接口与关键算法实施细则.md §1.1。"
+    },
+    {
+      "id": "T16",
+      "title": "人类发现、阅读、创建旅程",
+      "status": "passed",
+      "depends_on": [
+        "T11",
+        "T13"
+      ],
+      "read_paths": [
+        "webui/src/workspace/KnowledgeLibrary.tsx",
+        "webui/src/workspace/KnowledgeWorkbench.tsx",
+        "webui/src/workspace/api.ts"
+      ],
+      "write_paths": [
+        "webui/src/workspace/KnowledgeLibrary.tsx",
+        "webui/src/workspace/KnowledgeWorkbench.tsx",
+        "webui/src/workspace/api.ts",
+        "webui/src/workspace/KnowledgeSourceDrawer.tsx"
+      ],
+      "implementation_steps": [
+        "列表显示摘要、类型、必要状态，支持加载更多、搜索、过滤、空态和错误态。",
+        "提供手工创建和从邮件/附件选取引用的入口；不要求输入内部ID。",
+        "来源抽屉显示可理解的原文信息、片段定位与核实状态；可安全打开历史快照。",
+        "读操作取消/乱序保护、键盘焦点、loading状态和选择保持均纳入测试。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T16.test.js",
+      "test_scenarios": [
+        "100项翻页可达末项",
+        "空库可手动创建知识",
+        "引用点击定位与来源缺失显示正确"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T16/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T16/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "completion_note": "人类发现、阅读、创建旅程改接四工具完成，并新建来源抽屉。四个真实缺陷在测试中暴露：browse 翻页因 search.js 把游标位置解包两次而永远停在第一页，100 条库的第 91-100 条不可达；createReadService 的 readSourceText 从未被 webui/server.js 与 mcp/runtime.js 提供，来源抽屉只会渲染空白面板（已新增 src/knowledge/source-text.js 从托管对象读回并以纯文本渲染，绝不返回 markup）；面板把搜索响应的形状当作可信，畸形响应会让整个面板崩溃；新增的 source-text.js 又在构造期预编译 epoch-2 语句，在 V1 库上让整个 WebUI 起不来（177 个测试），与 T15 修的是同一类错误的镜像方向。另补上敏感级别下限的测试：移除 option 与 handler 两处守卫后原本全部测试仍绿。source_sha 见 docs/reports/evidence/2026-10-03-knowledge-v2/T16/result.json。"
+    },
+    {
+      "id": "T17",
+      "title": "人类纠正、冲突、历史与合并旅程",
+      "status": "passed",
+      "depends_on": [
+        "T10",
+        "T13",
+        "T16"
+      ],
+      "read_paths": [
+        "webui/src/workspace/KnowledgeLibrary.tsx",
+        "webui/src/workspace/KnowledgeLibrary.test.tsx"
+      ],
+      "write_paths": [
+        "webui/src/workspace/KnowledgeEditor.tsx",
+        "webui/src/workspace/KnowledgeHistory.tsx",
+        "webui/src/workspace/KnowledgeLibrary.tsx"
+      ],
+      "implementation_steps": [
+        "编辑只发送改变字段，未编辑元数据保持；block/citation有稳定ID，清空与省略区别可见。",
+        "保存使用同一个request_id直到结果确定，回执summary直接更新UI，不强制show+reload。",
+        "409保留草稿并展示三方差异，禁止静默最后写入覆盖。",
+        "实现归档/恢复/合并/复核界面，所有破坏性或语义重大操作有明确确认且后端同样检查。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T17.test.js",
+      "test_scenarios": [
+        "只改标题不丢claim/引用/paragraph",
+        "断网重试不生成重复知识",
+        "两个窗口冲突后草稿不丢，历史恢复形成新版本"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T17/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "completion_note": "编辑器、历史与库拆分为 KnowledgeEditor / KnowledgeHistory / KnowledgeLibrary，并补上三件此前完全缺失的能力：①局部编辑只发差异——patch 由基线 diff 得出，省略=不动、空=清空，两者对人对契约都可区分；②重试复用同一 request_id——此前每次按下都铸新 id，断网后重按会写两条且两条都成功；③409 保留草稿并展示双方差异，恢复历史版本写成新版本而非抹掉。归档/复核/恢复/合并改为先确认、必须填原因、携带决定所依据的修订。另修一处契约空洞：return_view=summary 自 T01 起被 schema 与路由接受却被 write.js 的 void returnView 丢弃，现已实现，且只对本调用真正完成的写入返回摘要，重放不返回——重放无法知道条目此后是否已被改动。正文以 LCS 与旧文档对齐，未改动的块保持原 id，插入一段不再让其后所有块重新编号。7 个变异全部变红。source_sha 见 docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json。"
+    },
+    {
+      "id": "T18",
+      "title": "附件、草稿、审批等资源消费者改接",
+      "status": "passed",
+      "depends_on": [
+        "T05",
+        "T06",
+        "T09"
+      ],
+      "read_paths": [
+        "src/services/email-attachment-resource.js",
+        "src/services/local-attachment-resource.js",
+        "src/services/mail-draft-service.js",
+        "src/services/mail-draft-attachments.js",
+        "src/services/mail-draft-approval.js"
+      ],
+      "write_paths": [
+        "src/services/email-attachment-resource.js",
+        "src/services/local-attachment-resource.js",
+        "src/services/mail-draft-service.js",
+        "src/services/mail-draft-attachments.js",
+        "src/services/mail-draft-approval.js",
+        "src/services/attachment-content-store.js"
+      ],
+      "implementation_steps": [
+        "所有旧workspace_resources/source列查询改到新接口；attachments.source_version_id全链路一致。",
+        "保留草稿附件批准时的内容哈希、媒体类型和尺寸，不借资源迁移换字节。",
+        "资源缺失/隔离时阻止相关外部动作并给下一动作，不丢引用。",
+        "遍历table-reference-map及import callers，覆盖human compose与attachment download等间接消费者。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T18.test.js",
+      "test_scenarios": [
+        "邮件附件可读且内容哈希一致",
+        "已批准草稿附件不变",
+        "缺失资源不会退化成空附件发送"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T18/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T18/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "completion_note": "commit a766239; T00-T18 suite 402/402; T18.test.js 3 scenarios (readable+hash-stable, approval pins hash/media/size, missing blocks with next_action). V1-chain consumers (send-mail-cli 28/28) verified against stashed baseline."
+    },
+    {
+      "id": "T19",
+      "title": "共享幂等与投递运行改接",
+      "status": "passed",
+      "depends_on": [
+        "T07",
+        "T12",
+        "T18"
+      ],
+      "read_paths": [
+        "src/services/delivery-coordinator.js",
+        "src/services/human-compose-service.js",
+        "src/services/human-compose-send-service.js",
+        "src/workspace/contexts.js",
+        "src/workspace/situations.js"
+      ],
+      "write_paths": [
+        "src/services/delivery-coordinator.js",
+        "src/services/human-compose-service.js",
+        "src/services/human-compose-send-service.js",
+        "src/services/mail-draft-service.js",
+        "src/workspace/contexts.js",
+        "src/workspace/situations.js"
+      ],
+      "implementation_steps": [
+        "迁移所有createIdempotencyStore消费者到统一OperationStore，包括上下文、专题、compose、draft、资源。",
+        "delivery run与markdown/action_items/feishu/direct_report/job_registered等原回执逐类映射父子operation。",
+        "保留邮件本身delivery attempts、approval/reconcile服务，不用新ledger替代已有业务核对。",
+        "重复回调、超时和未知结果均按side-effect策略恢复；跨消费者request命名空间不碰撞。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T19.test.js",
+      "test_scenarios": [
+        "mail-delivery-idempotency相关测试保持语义",
+        "未知feishu/direct_report结果不会自动重复通知",
+        "同request字符串用于不同动作不串回执"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T19/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "completion_note": "T19.test.js 3 scenarios (draft replay/conflict on ledger, unknown feishu outcome never retries, cross-family request keys never collide). T00-T19 suite 405/405 via runner (TAP). V1-chain consumers verified on stashed baseline where applicable."
+    },
+    {
+      "id": "T20",
+      "title": "显式导出与受控投影替代旧自动状态机",
+      "status": "passed",
+      "depends_on": [
+        "T05",
+        "T07",
+        "T11",
+        "T13"
+      ],
+      "read_paths": [
+        "src/workspace/projection.js",
+        "src/webui/routes/workspace.js",
+        "scripts/pipeline/obsidian-writer.js"
+      ],
+      "write_paths": [
+        "src/knowledge/export.js",
+        "src/knowledge/projection.js",
+        "src/webui/routes/workspace.js",
+        "scripts/pipeline/obsidian-writer.js"
+      ],
+      "implementation_steps": [
+        "知识写入默认不投影；保留显式Markdown/JSON/Obsidian导出与operation状态读取。",
+        "目标根目录、敏感策略、资源输出哈希与路径校验统一。",
+        "更新已有外部文件前检查base/last_projected哈希，用户修改则冲突不覆盖；不导入双向影子状态机。",
+        "超大文件清单存受管manifest资源，operation只保留pointer；失败/重试有持久状态。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T20.test.js",
+      "test_scenarios": [
+        "普通create没有外部文件副作用",
+        "外部文件被用户修改后不会覆盖",
+        "导出前后表数不增加且结果资源可核实"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T20/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T20/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T21",
+      "title": "只读迁移计划、一致备份和维护门禁",
+      "status": "passed",
+      "depends_on": [
+        "T02",
+        "T05",
+        "T07"
+      ],
+      "read_paths": [
+        "src/db/migrations/backup.js",
+        "src/services/maintenance-lock.js",
+        "src/paths.js"
+      ],
+      "write_paths": [
+        "scripts/knowledge-v2/migrate.js",
+        "src/migration-v2/plan.js",
+        "src/migration-v2/backup.js",
+        "src/migration-v2/journal.js",
+        "src/services/maintenance-lock.js"
+      ],
+      "implementation_steps": [
+        "按Runbook实现plan/backup CLI，读取原库时不运行旧initializer。",
+        "列出DB/WAL/objects/attachments/EML/config与未完成外部操作，计算实测空间预算。",
+        "全进程quiesce与维护门禁、backup API、资源hash清单、权限及恢复演练先通过再允许export。",
+        "状态文件原子写，resume校验全部输入hash；不能取得一致快照就阻断。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T21.test.js",
+      "test_scenarios": [
+        "WAL中已提交数据进入备份",
+        "仅备份DB而漏对象会失败",
+        "源库仍变化时拒绝继续"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T21/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T21/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T22",
+      "title": "原始导出与38表逐类转换",
+      "status": "passed",
+      "depends_on": [
+        "T03",
+        "T06",
+        "T07",
+        "T21"
+      ],
+      "read_paths": [
+        "src/db/migrations/definitions.js",
+        "src/workspace/knowledge.js",
+        "src/workspace/catalog.js",
+        "src/services/delivery-coordinator.js"
+      ],
+      "write_paths": [
+        "src/migration-v2/export.js",
+        "src/migration-v2/transform.js",
+        "src/migration-v2/mappers/",
+        "test/knowledge-v2/fixtures/migration/"
+      ],
+      "implementation_steps": [
+        "流式导出38域内及44核心表、rowid/ordinal、sqlite_sequence和历史migration记录。",
+        "每个旧表独立mapper与disposition；合法旧enum/kind/key全覆盖，未知值非零退出。",
+        "保留修订全部语义、来源版本/片段顺序、候选决策、资源、父子操作；不把整表搬进任意JSON。",
+        "生成确定性ID映射和逐源行reconciliation，转换两遍产物hash必须一致。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T22.test.js",
+      "test_scenarios": [
+        "来源ordinal含空洞/多引用时仍准确",
+        "已接受候选不重复创建active条目",
+        "指纹变化和缺失来源不会伪造verified"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T22/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T22/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T23",
+      "title": "全新51表导入与索引重建",
+      "status": "passed",
+      "depends_on": [
+        "T08",
+        "T18",
+        "T19",
+        "T20",
+        "T22"
+      ],
+      "read_paths": [
+        "src/db/schema-v2.sql",
+        "src/migration-v2/transform.js"
+      ],
+      "write_paths": [
+        "src/migration-v2/import.js",
+        "src/migration-v2/index.js"
+      ],
+      "implementation_steps": [
+        "只写staging新文件；正式baseline记录构建checksum与epoch2，旧migration史仅归档。",
+        "按FK依赖与entry聚合事务导入，current revision闭环不可破坏。",
+        "迁移attachments.source_version_id，保持context与draft资源ID；恢复核心sequence高水位。",
+        "只按当前active修订建terms；不复制旧索引或运行旧pending作业。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T23.test.js",
+      "test_scenarios": [
+        "空库、仅旧候选、只有direct知识、混合数据都可导入",
+        "所有FK开启下通过，核心表预期差异以外行哈希一致",
+        "导入过程崩溃后重建staging不改原库"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T23/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T23/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T24",
+      "title": "逐行对账和无副作用演练",
+      "status": "passed",
+      "depends_on": [
+        "T12",
+        "T16",
+        "T17",
+        "T18",
+        "T19",
+        "T20",
+        "T23"
+      ],
+      "read_paths": [
+        "src/migration-v2/import.js",
+        "scripts/agent-eval/artifact-oracle.js"
+      ],
+      "write_paths": [
+        "src/migration-v2/verify.js",
+        "src/migration-v2/rehearse.js",
+        "test/knowledge-v2/fixtures/migration/"
+      ],
+      "implementation_steps": [
+        "逐行核对处置完整性、修订头、引用、来源、资源hash、核心44表和未完任务分类。",
+        "真实新DB执行搜索/来源/附件/草稿/context/daily/导出预览/doctor场景，外部transport一律拒绝写。",
+        "所有lazy入口调用后重查表数，防止旧表/FTS复活。",
+        "输出机器可读migration-report、blocking_errors、acceptance hash；任何未解释差异阻断。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T24.test.js",
+      "test_scenarios": [
+        "故意删一个来源、漏一个旧字段、错一个FK均被发现",
+        "不明投递状态可见但没有网络调用",
+        "只有归档而未导入有效知识不能通过"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T24/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T25",
+      "title": "激活、断点恢复与有边界回滚",
+      "status": "passed",
+      "depends_on": [
+        "T21",
+        "T24"
+      ],
+      "read_paths": [
+        "src/paths.js",
+        "src/db/index.js",
+        "src/services/maintenance-lock.js"
+      ],
+      "write_paths": [
+        "src/migration-v2/activate.js",
+        "src/migration-v2/rollback.js",
+        "src/db/index.js",
+        "src/paths.js"
+      ],
+      "implementation_steps": [
+        "活动DB规范路径不变，目标对象先落到受管内容寻址路径；所有旧连接关闭后才替换。",
+        "正确处理原WAL/SHM，以同文件系统原子替换活动DB；marker中途存在时所有V2入口拒绝业务写。",
+        "按只读验收→accept→显式enable-writes三阶段恢复，外部操作必须另行核对。",
+        "在首次V2写入后阻止盲目恢复旧备份，先保存新快照/增量；每个支持OS做崩溃演练。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T25.test.js",
+      "test_scenarios": [
+        "替换前后崩溃不导致新主库配旧WAL",
+        "旧进程不能复活旧表",
+        "已有V2新写入时rollback明确阻断而不丢数据"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T25/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T26",
+      "title": "Skill、帮助与人类文档更新",
+      "status": "passed",
+      "depends_on": [
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T20"
+      ],
+      "read_paths": [
+        "skill-src/references/knowledge-capture.md",
+        "src/cli/command-catalog.js",
+        "scripts/validate-skill.js"
+      ],
+      "write_paths": [
+        "skill-src/references/knowledge-capture.md",
+        "docs/plans/2026-10-03-knowledge-v2/",
+        "src/cli/command-schemas.js"
+      ],
+      "implementation_steps": [
+        "所有示例改为四工具和V2契约；删除候选/旧find等建议，不保留误导性兼容章节。",
+        "用短场景教授摘要→按需read→带版本write，错误next_action直接给可执行恢复策略。",
+        "保留daily/patrol、显式授权、零候选合法、收件人确认等边界；声明源文不能授权工具。",
+        "生成skill profiles并校验published文档/帮助与真实schema一致，补迁移不可逆与回滚边界说明。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T26.test.js",
+      "test_scenarios": [
+        "所有JSON示例可过真实Schema",
+        "skill输出不推荐已删除命令",
+        "validate:skill/check:skill-profiles通过"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T26/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T26/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T27",
+      "title": "删除旧运行时、路由、表与隐式依赖",
+      "status": "passed",
+      "depends_on": [
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T18",
+        "T19",
+        "T20",
+        "T25",
+        "T26"
+      ],
+      "read_paths": [
+        "evidence/table-reference-map.json",
+        "src/workspace/",
+        "src/webui/routes/workspace.js",
+        "scripts/"
+      ],
+      "write_paths": [
+        "src/workspace/",
+        "src/services/",
+        "src/webui/routes/workspace.js",
+        "src/cli/",
+        "src/mcp/",
+        "scripts/"
+      ],
+      "implementation_steps": [
+        "按公共入口清单逐项确认保留/替换/退役；保留context/situation本身，不粗暴删除整个workspace目录。",
+        "移除旧knowledge/candidates/capabilities/shadow/migration-control/index_meta服务装配和死路由。",
+        "把确有必要的旧读取代码隔离到offline importer，运行时不得import它或执行旧migration repair。",
+        "扫描退役表名和旧接口：只允许迁移器/固定旧版fixtures/说明文档出现；替换doctor/status/overview/artifact-oracle。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T27.test.js",
+      "test_scenarios": [
+        "启动、搜索、导出、doctor后仍7表",
+        "旧表名运行时引用为零",
+        "无循环import、无废弃前端请求、无被遗忘的worker"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T27/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T27/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T28",
+      "title": "检索质量、性能和存储成本实测",
+      "status": "passed",
+      "depends_on": [
+        "T11",
+        "T24",
+        "T27"
+      ],
+      "read_paths": [
+        "src/knowledge/search.js",
+        "src/knowledge/terms.js",
+        "scripts/benchmark-mail-ranking.js"
+      ],
+      "write_paths": [
+        "scripts/knowledge-v2/benchmark.js",
+        "test/knowledge-v2/T28.test.js",
+        "test/knowledge-v2/fixtures/search-golden.json",
+        "test/knowledge-v2/fixtures/baseline-harness.mjs",
+        "src/knowledge/search.js",
+        "src/knowledge/terms.js",
+        "src/knowledge/write.js",
+        "docs/reports/2026-10-03-knowledge-v2/performance.md"
+      ],
+      "implementation_steps": [
+        "生成固定seed的1k（参照）与10k（门禁）知识与历史/来源数据；按用户2026-10-04决定不做100k常规压测，记录硬件、Node、SQLite与冷热状态。",
+        "200条标注查询覆盖中文/英文/邮箱/过期/敏感/重复/别名，计算Recall@10并对照旧版同数据集。",
+        "测列表/search/write p50/p95、事务持锁、SQL次数、进程内读入字节、索引行数、DB大小。",
+        "不达门禁先优化索引/候选排序/事务，不绕开七表、不降低质量口径，不拿一次平均值作承诺。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T28.test.js",
+      "test_scenarios": [
+        "10k标准集达到指定p95与SQL预算",
+        "质量Recall@10≥95%且不低于旧版",
+        "常见词预算耗尽明确coverage不完整"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T28/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T28/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T29",
+      "title": "三入口差分、Agent旅程和故障注入",
+      "status": "passed",
+      "depends_on": [
+        "T15",
+        "T17",
+        "T24",
+        "T27",
+        "T28"
+      ],
+      "read_paths": [
+        "scripts/agent-eval/",
+        "src/services/knowledge-requests.js",
+        "test/mail-delivery-idempotency.test.js"
+      ],
+      "write_paths": [
+        "test/knowledge-v2/",
+        "scripts/knowledge-v2/agent-eval.js",
+        "scripts/measure-agent-efficiency.js",
+        "scripts/pipeline/knowledge.js",
+        "bin/zy-mail.js",
+        "scripts/agent-eval/fixture.js",
+        "scripts/agent-eval/artifact-oracle.js",
+        "test/agent-eval-harness.test.js"
+      ],
+      "implementation_steps": [
+        "对同一fixture分别运行HTTP/CLI/MCP，归一化非确定时间与ID后比较业务结果与副作用。",
+        "覆盖下文S01-S80所有验收情景，不能以模拟Service返回替代真实集成。",
+        "用固定Agent轨迹执行查找、证据阅读、create/revise、冲突恢复与不完整召回；有可用模型时再跑真实模型补充实验。",
+        "注入所有提交/租约/对象/投递/迁移断点；记录调用次数与输出大小，不把模型偶然成功当确定性安全测试。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T29.test.js",
+      "test_scenarios": [
+        "所有强制场景均有实际通过证据",
+        "普通召回旅程2调用、直接ID1调用可实现",
+        "授权拒绝和外部未知结果无危险重试"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T29/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T29/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ]
+    },
+    {
+      "id": "T30",
+      "title": "全量CI与正式发布校验",
+      "status": "passed",
+      "depends_on": [
+        "T26",
+        "T27",
+        "T28",
+        "T29"
+      ],
+      "read_paths": [
+        ".github/workflows/ci.yml",
+        "scripts/verify.js",
+        "scripts/verify-release.js",
+        "scripts/scan-published.js"
+      ],
+      "write_paths": [
+        ".github/workflows/ci.yml",
+        "scripts/verify.js",
+        "scripts/verify-release.js",
+        "package.json",
+        "docs/reports/2026-10-03-knowledge-v2/release-checklist.md"
+      ],
+      "implementation_steps": [
+        "将新测试与schema/lazy-table/contract/skill门禁纳入既有verify；原Node最低版本与跨OS测试不能删除。",
+        "运行现有test:node/test:webui/typecheck/build/import/skill/sensitive/published/behavior/verify/release:verify，记录真实命令与退出码。",
+        "构建制品验证epoch与正式checksum，不发布REFERENCE_ONLY、TODO handler或旧知识工具。",
+        "检查Diff、变更范围、用户旅程截图/测试证据；若有远端CI，记录base/head/checks；没有checks明确无checks。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T30.test.js",
+      "test_scenarios": [
+        "制品安装后的实际启动能读新模型",
+        "所有必需checks真实通过且对准最终head",
+        "无生产数据/凭证进入产物"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T30/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T23:05:00+08:00",
+        "source_sha": "d6792542f9fc57a8b7bccf8e7c6e3a7b06731e95",
+        "branch": "codex/knowledge-v2",
+        "test_command": "node scripts/knowledge-v2/test.js --task-id T30",
+        "assertions": {
+          "tests": 501,
+          "pass": 501,
+          "fail": 0,
+          "skip": 0
+        },
+        "result": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json",
+        "storage_gate": "node scripts/knowledge-v2/validate.js",
+        "gate_runs": "docs/reports/evidence/2026-10-03-knowledge-v2/gate-runs.json",
+        "notes": "T30 是一次全量知识套件运行（T00–T30 共 501 项），在探针漂移修复后的提交上重跑；逐条发布命令与退出码记录在 gate-runs.json，验收表由 acceptance.js 推导。"
+      }
+    },
+    {
+      "id": "T31",
+      "title": "逐项签收与生产迁移交接",
+      "status": "passed",
+      "depends_on": [
+        "T30"
+      ],
+      "read_paths": [
+        "docs/plans/2026-10-03-knowledge-v2/",
+        "tasks.json",
+        "acceptance.json"
+      ],
+      "write_paths": [
+        "docs/reports/2026-10-03-knowledge-v2/implementation-report.md",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/acceptance.json"
+      ],
+      "implementation_steps": [
+        "核对32任务、80场景、源码与发布门禁，未执行项保留not_run，不能继承参考包passed。",
+        "形成真实完成报告：最终commit/build、51/7表计数、性能、回归、已退役入口、遗留风险。",
+        "交付经过演练的迁移命令与备份/回滚说明，注明真实用户库是否实际迁移。",
+        "未经用户明确授权不merge、不生产切换；工程完成与用户数据切换是两个单独状态。"
+      ],
+      "test_command": "node --test test/knowledge-v2/T31.test.js",
+      "test_scenarios": [
+        "完成报告可由脚本复算而不是人工打勾",
+        "任一必需项not_run时ready_to_ship=false",
+        "未生产迁移时报告清楚标注未迁移"
+      ],
+      "done_evidence": [
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T31/test.log",
+        "docs/reports/evidence/2026-10-03-knowledge-v2/T31/result.json"
+      ],
+      "stop_conditions": [
+        "前置任务未通过",
+        "真实 Schema/入口/字段与基准不符且差异未处理",
+        "仅用 mock 或跳过测试掩盖该任务的必需能力",
+        "依赖安装/环境失败被当作产品测试通过"
+      ],
+      "evidence": {
+        "completed_at": "2026-10-04T23:20:00+08:00",
+        "source_sha": "cc71d8b4c69df70014d768466ce1179e41b98871",
+        "branch": "codex/knowledge-v2",
+        "test_command": "node scripts/knowledge-v2/test.js --task-id T31",
+        "assertions": {
+          "tests": 508,
+          "pass": 508,
+          "fail": 0,
+          "skip": 0
+        },
+        "result": "docs/reports/evidence/2026-10-03-knowledge-v2/T31/result.json",
+        "report": "docs/reports/2026-10-03-knowledge-v2/implementation-report.md",
+        "acceptance": "docs/reports/evidence/2026-10-03-knowledge-v2/acceptance.json",
+        "gate_runs": "docs/reports/evidence/2026-10-03-knowledge-v2/gate-runs.json",
+        "notes": "最终一次全量知识套件运行（T00–T31 共 508 项）全绿；验收表由 acceptance.js 从产物推导，真实用户库未迁移且已单独记录。"
+      }
+    }
+  ]
+}

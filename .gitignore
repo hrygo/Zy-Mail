@@ -1,0 +1,83 @@
+# ═══ Credentials ═══
+config/credentials.*
+config/user.toml
+config/internal-release.yaml
+*.key
+*.pem
+*.p12
+.env
+.env.*
+!/config/update/.env.megacube-latest.example
+!/config/update/.env.enterprise.example
+
+# ═══ macOS ═══
+.DS_Store
+._*
+
+# ═══ Node ═══
+node_modules/
+dist/
+# End-user delivery folder built by scripts/build-delivery.js; binary media stays out of Git.
+delivery/
+# Optional, platform-specific Chromium offline bundles (large binary artifacts).
+# Kept out of dist/ because that directory is the strict release boundary.
+chromium-bundles/
+# Built locally by scripts/build-offline-bundle.mjs; binary payloads stay out of Git.
+packages/dsh-mail/offline/
+packages/dsh-mail/bootstrap/
+*.tsbuildinfo
+
+# ═══ Data — all runtime output ═══
+data/*
+!data/.gitkeep
+
+# Personal email signatures live in the installation root, never in source control.
+templates/email/signature.html
+
+# ═══ Private policy staging (must remain outside Git) ═══
+policies/
+
+# ═══ Playwright ═══
+test-results/
+playwright-report/
+temp-playwright-cache
+
+# ═══ IDE ═══
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ═══ Browser state (cookies, session) ═══
+config/browser-data/
+config/browser-state.json
+
+# ═══ Scratch / planning docs ═══
+*.tmp
+*.bak
+inbox-*.md
+# 知识模块 V2 实施包：唯一入口 docs/plans/2026-10-03-knowledge-v2/AGENT_START_HERE.md
+
+# ═══ Generated docs ═══
+*.pdf
+# 本机 WebUI 截图（含真实邮箱内容，只在本机生成，不入库）
+docs/images/
+# knowledge-v2 每次测试重新生成的原始输出；结构化回执 result.json 仍随提交保存
+/docs/reports/evidence/2026-10-03-knowledge-v2/*/*
+!/docs/reports/evidence/2026-10-03-knowledge-v2/*/result.json
+/docs/reports/evidence/2026-10-03-knowledge-v2/test-suite/
+# knowledge-v2 基准脚本的本地工作目录（实测数据库，可达数百 MB，不入库）
+/.knowledge-benchmark/
+# Backups (stray editor/patch artifacts)
+*.attachbak
+*.*bak
+downloads
+.omo
+.vitest/
+
+# Standalone native desktop (Tauri 2) local build & staging artifacts
+desktop/src-tauri/target/
+desktop/src-tauri/staged-sidecar/
+desktop/src-tauri/gen/schemas/
+desktop/.cache/

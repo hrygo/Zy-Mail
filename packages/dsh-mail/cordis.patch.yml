@@ -1,0 +1,29 @@
+# dsh-mail: Zy-Mail 与 DeepSeek Harness 的一行接入。
+#
+#   dsh-mail    Host 薄层。注册 `zymail` 服务、`zymail_status` 工具和运行时
+#               `zy-mail` (CLI profile) Skill；人用界面是输入框胶囊与设置面板，
+#               不注册斜杠命令。未配置时仍然可用，只把状态报成
+#               SETUP_REQUIRED。Agent 通过 CLI 命令工作。
+#
+# disabled 是字面量：Loader 在建立 fiber 之前就求值 disabled，用运行状态写表达式
+# 会在冷启动时自锁，因此这里只能是固定值。
+#
+# 默认启用（DEC-1, 2026-11-14）：从插件市场安装即表达使用意图，装完直接加载。
+# 用户后来在「设置 → 插件」里显式禁用时，由宿主把该行写回禁用状态；升级或
+# 重装不得覆盖用户的显式禁用。此前「套件安装后保持 disabled」的决策已废止，
+# 见 docs/plans/2026-11-08-dsh-mail-email-entry.md（历史文档，仅作追溯）。
+#
+# id 仍是 dsh-mail：这是宿主 profile 里的插件实例 id，与对外 npm 包名
+# dsh-coremail 解耦，避免存量 profile 的 link 挂载与 bundles 记录失效。
+#
+# name 必须是相对本 patch 文件的模块路径，不能写裸包名。宿主用 name 解析插件
+# 模块；市场安装后目录名是 dsh-coremail，裸 dsh-mail 会在启动时抛
+# ERR_MODULE_NOT_FOUND（隔离 web profile 实测，DSH 0.2.2-rc.3）。宿主
+# parsePatchList 会把 ./ 开头的 name 锚定为 file URL，因此同一模板在
+# dsh-mail（Track B link 目录）与 dsh-coremail（市场轨目录）下都能加载。
+# 该锚定能力要求宿主 0.2.2-rc.3 及以上。
+- insert:
+    - id: dsh-mail
+      name: ./src/index.mjs
+      config: {}
+      disabled: false

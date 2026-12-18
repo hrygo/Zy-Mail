@@ -1,0 +1,122 @@
+{
+  "verified_at": "2026-10-03T10:36:07.322153+00:00",
+  "version": "1.17.11",
+  "source_revision": "220e21fdd8c4cceb582b1bfb0d3a644e980b8859",
+  "build": {
+    "build_id": "sha256:a1d22a30a9acd8e75616cf01e40c724a",
+    "source_revision": "220e21fdd8c4cceb582b1bfb0d3a644e980b8859",
+    "schema_max": "031-cli-ui-approval",
+    "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+  },
+  "tag": "v1.17.11",
+  "verification": {
+    "steps_passed": 13,
+    "steps_total": 13,
+    "node": "24.21.0",
+    "node_tests": {
+      "tests": 2276,
+      "pass": 2276,
+      "fail": 0,
+      "skip": 0
+    },
+    "webui_tests": 573,
+    "elapsed_seconds": 203.078,
+    "production_vulnerabilities": 0,
+    "development_vulnerabilities": {
+      "moderate": 2,
+      "high": 1
+    }
+  },
+  "artifacts": {
+    "build": {
+      "build_id": "sha256:a1d22a30a9acd8e75616cf01e40c724a",
+      "source_revision": "220e21fdd8c4cceb582b1bfb0d3a644e980b8859",
+      "schema_max": "031-cli-ui-approval",
+      "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+    },
+    "embedded_identities_match": true,
+    "source_files_matched": 977,
+    "checksums_verified": [
+      "zymail-1.17.11.tgz",
+      "zymail-1.17.11-macos-linux.tar.gz",
+      "zymail-1.17.11-windows.zip",
+      "zymail-1.17.11-source.tar.gz",
+      "release-manifest.json"
+    ],
+    "launch_script_mode": "0755",
+    "internal_eval_distribution_boundary": "verified"
+  },
+  "installed": {
+    "cli_version": {
+      "exit_code": 0,
+      "output": "zy-mail v1.17.11"
+    },
+    "cli_paths": {
+      "exit_code": 0,
+      "output": "~/.local/bin/zy-mail"
+    },
+    "active_runtime": "~/.local/share/zy-mail/versions/1.17.11",
+    "runtime_identity": {
+      "schema_version": 1,
+      "version": "1.17.11",
+      "package_sha256": "sha256:5d1f9d2dd19ec1fc612a4048163b6c8ac4fa8cab19b46fa02bdcf80aec2007fe",
+      "entry_sha256": "sha256:96f38a15554f31d0782114135f261684f2b8a6fe419a3169946341dd9ac00c56"
+    },
+    "package_files_verified": 434,
+    "service": {
+      "ok": true,
+      "code": "OK",
+      "manager": "launchd",
+      "registered": true,
+      "enabled": true,
+      "active": true,
+      "healthy": true,
+      "definition_path": "~/Library/LaunchAgents/com.zymail.webui.plist",
+      "log_path": "~/.zymail/data/webui.log",
+      "health_url": "http://127.0.0.1:12345/api/health"
+    },
+    "installer_status": "needs_user_action",
+    "installer_exit_code": 0,
+    "completion_overall": "needs_action",
+    "core_ready": true,
+    "send_ready": true,
+    "mailbox": "ready",
+    "pending_enhancement": "external automation plan validation"
+  },
+  "data": {
+    "backup": "~/.local/state/zy-mail/releases/20261003T102526Z/pre-upgrade-backup",
+    "file_count": 3172,
+    "backup_hashes_verified": true,
+    "database_integrity": "ok",
+    "table_count": 102,
+    "table_count_deltas": {},
+    "config_policy_preserved": true,
+    "existing_files_hash_matched": 3142,
+    "changed_browser_state_files": 24,
+    "missing_existing_files": 0,
+    "unchanged_semantic_tables": 99,
+    "changed_operational_tables": [
+      "sqlite_sequence",
+      "webui_jobs",
+      "webui_sync_state"
+    ]
+  },
+  "publication": {
+    "installed_package_files_matched": 434,
+    "tag": "v1.17.11",
+    "tag_source_revision": "220e21fdd8c4cceb582b1bfb0d3a644e980b8859",
+    "dist": "~/Documents/Zy-Mail/dist",
+    "previous_dist_archived": "~/Documents/Zy-Mail/dist/archives/1.17.10-20261003T183215",
+    "remote_configured": false,
+    "formal_release_record_changed": false
+  },
+  "raw_evidence_root": "~/.local/state/zy-mail/releases/20261003T102526Z",
+  "limits": [
+    "Windows native execution not verified",
+    "Linux native service and keyring not verified",
+    "No real mail send or recall performed",
+    "External automation plans not validated",
+    "No remote configured; no remote publication",
+    "Formal distribution SSOT retained at 1.17.6"
+  ]
+}

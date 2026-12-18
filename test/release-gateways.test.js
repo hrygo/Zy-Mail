@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import test, { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+describe("Release Gateways (Subproject A)", () => {
+  it("defines test:node, test:webui, test:all, check:imports, verify and test in package.json", () => {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+    assert.equal(pkg.scripts["test:node"], "node scripts/test-runner.js");
+    assert.equal(pkg.scripts["test:webui"], "npm run webui:test");
+    assert.equal(pkg.scripts["test:all"], "node scripts/test-all.js");
+    assert.equal(pkg.scripts["check:imports"], "node scripts/check-imports.js");
+    assert.equal(pkg.scripts["verify"], "node scripts/verify.js");
+    assert.equal(pkg.scripts["test"], "npm run test:all");
+  });
+
+  it("check-imports succeeds on core modules", () => {
+    const res = spawnSync(process.execPath, ["scripts/check-imports.js"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.match(res.stdout, /All imports OK/);
+  });
+
+  it("CI runs bounded parallel Ubuntu jobs with scoped routing, complete static gates, and read-only safety", () => {
+    const ciFile = join(repoRoot, ".github/workflows/ci.yml");
+    assert.ok(existsSync(ciFile), ".github/workflows/ci.yml must exist");
+    const content = readFileSync(ciFile, "utf8");
+    assert.match(content, /^on:\n  push:\n    branches: \[main\]\n  pull_request:\n    branches: \[main\]\n  workflow_dispatch:\n    inputs:\n      mode:\n/m);
+    assert.match(content, /if: github\.event_name != 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'/);
+    assert.match(content, /^permissions:\n  contents: read\n\n/m);
+    assert.match(content, /group:.*github\.ref/);
+    assert.match(content, /cancel-in-progress: true/);
+    const jobs = content.split("\njobs:\n")[1];
+    assert.deepEqual(
+      [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((match) => match[1]),
+      ["quick-check", "webui-and-compat", "knowledge-and-probes", "node-suite", "windows-smoke"],
+    );
+    assert.match(jobs, /quick-check:[\s\S]*?runs-on: ubuntu-24\.04\n    timeout-minutes: 6/);
+    assert.match(jobs, /webui-and-compat:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 6/);
+    assert.match(jobs, /knowledge-and-probes:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 8/);
+    assert.match(jobs, /node-suite:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 12[\s\S]*?fail-fast: false[\s\S]*?shard: \[1, 2, 3, 4\]/);
+    assert.match(jobs, /windows-smoke:[\s\S]*?needs: quick-check[\s\S]*?runs-on: windows-2025\n    timeout-minutes: 15/);
+    assert.match(jobs, /fetch-depth: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 1 \}\}/);
+    assert.match(jobs, /node-version: "24\.x"/);
+    assert.match(jobs, /node-version: "22\.16\.0"\n          package-manager-cache: false/);
+    assert.equal(jobs.match(/persist-credentials: false/g)?.length, 5);
+    assert.doesNotMatch(jobs, /test:webui --|npm run (?:verify(?=\s|$)|ci\b|test:node\b)|build-release|upload-artifact|fetch-depth: 0|git\s+fetch|\bsecrets\./);
+  });
+
+  it("CI verifies complete static contracts, sharded cloud Node suite, Knowledge V2, probes and builds without local history", () => {
+    const content = readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8");
+    for (const gate of [
+      "check:imports",
+      "typecheck",
+      "validate:skill",
+      "verify:upgrade-window",
+      "scan:sensitive",
+      "behavior:eval",
+      "docs:build",
+      "probes",
+      "test:knowledge-v2",
+      "test:webui",
+      "webui:build",
+    ]) {
+      assert.ok(content.includes(`npm run ${gate}`), `missing ${gate} gate`);
+    }
+    for (const scriptGate of [
+      "scripts/generate-command-reference.js --check",
+      "scripts/validate-schema-boundary.js",
+      "scripts/validate-release-closure.js",
+      "scripts/github-ci.mjs plan",
+      "scripts/github-ci.mjs node-suite --shard ${{ matrix.shard }} --total-shards 4",
+      "scripts/github-ci.mjs windows-suite",
+      "scripts/verify-windows-scripts.mjs",
+      "scripts/github-ci.mjs summary",
+    ]) {
+      assert.ok(content.includes(scriptGate), `missing ${scriptGate} script gate`);
+    }
+    assert.match(content, /npm ci --ignore-scripts/);
+    assert.match(content, /node --test[\s\S]*test\/cli-compatibility\.test\.js/);
+    for (const suite of ["cli-strict-input", "cli-envelope-single-shape", "release-gateways", "release-workflow", "github-ci-routing"]) {
+      assert.ok(content.includes(`test/${suite}.test.js`), `missing ${suite} suite`);
+    }
+    assert.match(content, /node-version: "22\.16\.0"[\s\S]*node scripts\/knowledge-v2\/validate\.js/);
+    assert.doesNotMatch(content, /release-install-upgrade|upgrade-matrix|playwright.*install|test\/\*/);
+  });
+});

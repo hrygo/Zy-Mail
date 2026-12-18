@@ -1,0 +1,647 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-10-06T02:46:50.653Z",
+  "source": "docs/plans/2026-10-03-knowledge-v2/scenarios.json",
+  "coverage": [
+    {
+      "id": "S01",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S02",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S03",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S04",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S05",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S06",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S07",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S08",
+      "group": "数据模型与版本",
+      "owner_task": "T02",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T02/result.json"
+    },
+    {
+      "id": "S09",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S10",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S11",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S12",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S13",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S14",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S15",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S16",
+      "group": "写入一致性与幂等",
+      "owner_task": "T09",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T09/result.json"
+    },
+    {
+      "id": "S17",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S18",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S19",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S20",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S21",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S22",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S23",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S24",
+      "group": "授权与来源指令隔离",
+      "owner_task": "T04",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T04/result.json"
+    },
+    {
+      "id": "S25",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S26",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S27",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S28",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S29",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S30",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S31",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S32",
+      "group": "来源与资源",
+      "owner_task": "T06",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T06/result.json"
+    },
+    {
+      "id": "S33",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S34",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S35",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S36",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S37",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S38",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S39",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S40",
+      "group": "检索、分页与预算",
+      "owner_task": "T11",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T11/result.json"
+    },
+    {
+      "id": "S41",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S42",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S43",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S44",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S45",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S46",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S47",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S48",
+      "group": "人类完整旅程",
+      "owner_task": "T17",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T17/result.json"
+    },
+    {
+      "id": "S49",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S50",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S51",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S52",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S53",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S54",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S55",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S56",
+      "group": "跨域与旧能力接替",
+      "owner_task": "T19",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T19/result.json"
+    },
+    {
+      "id": "S57",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S58",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S59",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S60",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S61",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S62",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S63",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S64",
+      "group": "无损迁移与对账",
+      "owner_task": "T24",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T24/result.json"
+    },
+    {
+      "id": "S65",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S66",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S67",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S68",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S69",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S70",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S71",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S72",
+      "group": "故障恢复与维护",
+      "owner_task": "T25",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T25/result.json"
+    },
+    {
+      "id": "S73",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S74",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S75",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S76",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S77",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S78",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S79",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    },
+    {
+      "id": "S80",
+      "group": "Agent、性能与发布",
+      "owner_task": "T30",
+      "required": true,
+      "owner_verified": true,
+      "evidence": "docs/reports/evidence/2026-10-03-knowledge-v2/T30/result.json"
+    }
+  ]
+}

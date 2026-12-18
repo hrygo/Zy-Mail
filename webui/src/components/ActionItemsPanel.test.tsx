@@ -1,0 +1,224 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { ActionItemsPanel } from "./ActionItemsPanel";
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  vi.unstubAllGlobals();
+});
+
+test("filters, confirms, and completes linked action items locally", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === "POST") return Promise.resolve({ ok: true, json: async () => ({ actionItem: { id: 1, status: "done" }, feishu: "not_attempted", warning: null }) });
+    return Promise.resolve({ ok: true, json: async () => ({ items: [{ id: 1, version: 4, description: "Approve budget", deadline: "2026-08-10", priority: "high", status: "pending", feishu_linked: true, email_id: 7, subject: "Budget mail", from_name: "Alice", date: "2026-08-09" }] }) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const onSelectMailById = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel onSelectMailById={onSelectMailById} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.textContent).toContain("Approve budget");
+  const sourceLink = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Budget mail"));
+  await act(async () => sourceLink?.click());
+  expect(onSelectMailById).toHaveBeenCalledWith(7);
+
+  const deleteButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "删除行动项“Approve budget”");
+  expect(deleteButton).toBeDefined();
+  expect(deleteButton?.className).toBe("btn btn-icon btn-secondary action-item__delete-button");
+  const completeButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "将行动项“Approve budget”标记为已完成");
+  expect(completeButton).toBeDefined();
+  expect(completeButton?.textContent).toContain("标记完成");
+  expect(completeButton?.getAttribute("aria-label")).toBe("将行动项“Approve budget”标记为已完成");
+  expect(completeButton?.className).toBe("btn btn-sm btn-primary action-item__complete-button");
+  await act(async () => {
+    completeButton?.click();
+    await Promise.resolve();
+  });
+  expect(container.textContent).toContain("飞书任务不会自动联动");
+  const confirmButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("确认完成"));
+  expect(confirmButton).toBeDefined();
+  await act(async () => {
+    confirmButton?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.textContent).toContain("行动项已完成");
+  const postCall = fetchMock.mock.calls.find(([, options]) => options?.method === "POST");
+  expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ version: 4 });
+});
+
+test("review filter requests handled-source pending actions and keeps completion per item", async () => {
+  const fetchMock = vi.fn(async (url: string, _options?: RequestInit) => ({ ok: true, json: async () => ({ items: url.includes("source_triage=handled") ? [{ id: 9, version: 0, email_id: 7, description: "遗留核对", status: "pending", subject: "已处理来源" }] : [] }) }));
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<ActionItemsPanel />); await Promise.resolve(); });
+  const reviewToggle = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "只看邮件已处理、待办仍未完成");
+  expect(reviewToggle).toBeDefined();
+  expect(reviewToggle?.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => { reviewToggle?.click(); await Promise.resolve(); });
+  expect(reviewToggle?.getAttribute("aria-pressed")).toBe("true");
+  expect(reviewToggle?.className).toContain("action-items-filter-toggle--active");
+  expect(fetchMock.mock.calls.some(([url]) => url.includes("source_triage=handled"))).toBe(true);
+  expect(container.textContent).toContain("遗留核对");
+  expect(container.textContent).toContain("邮件已处理不等于待办已完成");
+  expect(reviewToggle?.textContent?.replace(/\s+/g, " ").trim()).toContain("遗留待办");
+  expect(reviewToggle?.getAttribute("aria-describedby")).toBe("action-items-review-hint");
+  const plan = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("安排今天继续跟进"));
+  await act(async () => { plan?.click(); await Promise.resolve(); });
+  const planCall = fetchMock.mock.calls.find(([url, options]) => String(url).endsWith("/9") && options?.method === "PATCH");
+  expect(JSON.parse(String(planCall?.[1]?.body))).toMatchObject({ version: 0, planned_for: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+  const skip = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("跳过 / 不需要"));
+  await act(async () => skip?.click());
+  const confirm = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("确认跳过"));
+  await act(async () => { confirm?.click(); await Promise.resolve(); });
+  const skipCall = fetchMock.mock.calls.find(([url, options]) => String(url).endsWith("/9") && options?.method === "PATCH" && String(options.body).includes("skipped"));
+  expect(JSON.parse(String(skipCall?.[1]?.body))).toMatchObject({ status: "skipped", version: 0 });
+});
+
+test('ordinary pending items can be skipped and a version conflict refreshes without overwriting',async()=>{
+  const fetchMock=vi.fn(async(_url:string,options?:RequestInit)=>options?.method==='PATCH'
+    ?{ok:false,status:409,json:async()=>({code:'VERSION_CONFLICT'})}
+    :{ok:true,status:200,json:async()=>({items:[{id:15,version:3,email_id:7,description:'无需再跟进',status:'pending'}]})});
+  vi.stubGlobal('fetch',fetchMock);container=document.createElement('div');document.body.append(container);root=createRoot(container);
+  await act(async()=>{root?.render(<ActionItemsPanel/>);await Promise.resolve();});
+  const skip=Array.from(container.querySelectorAll('button')).find(b=>b.textContent?.includes('跳过 / 不需要'));
+  expect(skip).toBeDefined();await act(async()=>skip?.click());
+  await act(async()=>{Array.from(container!.querySelectorAll('button')).find(b=>b.textContent?.includes('确认跳过'))?.click();await Promise.resolve();});
+  const patch=fetchMock.mock.calls.find(([,options])=>options?.method==='PATCH');
+  expect(JSON.parse(String(patch?.[1]?.body))).toEqual({status:'skipped',version:3});
+  expect(container.textContent).toContain('已刷新');
+  expect(fetchMock.mock.calls.filter(([,options])=>!options?.method)).toHaveLength(2);
+});
+
+test("replied-only filter requests answered-source pending actions and clears the handled review", async () => {
+  const fetchMock = vi.fn(async (url: string, _options?: RequestInit) => ({ ok: true, json: async () => ({ items: url.includes("replied_only=true") ? [{ id: 11, version: 0, email_id: 7, description: "已回复仍未关闭", status: "pending", subject: "已回复来源" }] : [] }) }));
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<ActionItemsPanel />); await Promise.resolve(); });
+  const repliedToggle = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "只看已回复、待办仍未完成");
+  expect(repliedToggle).toBeDefined();
+  expect(repliedToggle?.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => { repliedToggle?.click(); await Promise.resolve(); });
+  expect(repliedToggle?.getAttribute("aria-pressed")).toBe("true");
+  expect(fetchMock.mock.calls.some(([url]) => url.includes("replied_only=true"))).toBe(true);
+  expect(fetchMock.mock.calls.some(([url]) => url.includes("source_triage=handled"))).toBe(false);
+  expect(container.textContent).toContain("已回复仍未关闭");
+  expect(repliedToggle?.getAttribute("aria-describedby")).toBe("action-items-replied-hint");
+});
+
+test("mail-context entry shows only that source's pending work and can return to all", async () => {
+  const fetchMock = vi.fn(async (url: string) => ({ ok: true, json: async () => ({ items: url.includes("email_id=7") ? [{ id: 9, email_id: 7, version: 0, description: "当前邮件的工作", status: "pending" }] : [] }) }));
+  vi.stubGlobal("fetch", fetchMock);
+  const onClearSource = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<ActionItemsPanel sourceEmailId={7} onClearSource={onClearSource} />); await Promise.resolve(); });
+  expect(fetchMock.mock.calls.some(([url]) => url.includes("email_id=7"))).toBe(true);
+  expect(container.textContent).toContain("当前邮件的工作");
+  const clear = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("查看全部待办"));
+  await act(async () => clear?.click());
+  expect(onClearSource).toHaveBeenCalledTimes(1);
+});
+
+test("a late mail-specific response cannot replace the all-actions view", async () => {
+  let resolveMail!: (value: { ok: boolean; json: () => Promise<{ items: unknown[] }> }) => void;
+  vi.stubGlobal("fetch", vi.fn((url: string) => url.includes("email_id=7")
+    ? new Promise((resolve) => { resolveMail = resolve; })
+    : Promise.resolve({ ok: true, json: async () => ({ items: [] }) })));
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root?.render(<ActionItemsPanel sourceEmailId={7} />));
+  await act(async () => { root?.render(<ActionItemsPanel sourceEmailId={null} />); await Promise.resolve(); });
+  await act(async () => resolveMail({ ok: true, json: async () => ({ items: [{ id: 9, email_id: 7, description: "过期邮件待办", status: "pending" }] }) }));
+  expect(container.textContent).not.toContain("过期邮件待办");
+});
+
+test("refreshes action items list when clicking the refresh button", async () => {
+  const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ items: [] }) }));
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<ActionItemsPanel />); await Promise.resolve(); });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const refreshButton = Array.from(container.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "刷新待办");
+  expect(refreshButton).toBeDefined();
+  await act(async () => { refreshButton?.click(); await Promise.resolve(); });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("paginates action items list and handles navigation", async () => {
+  const dummyItems = Array.from({ length: 25 }, (_, i) => ({
+    id: i + 1,
+    version: 1,
+    description: `Action Item ${i + 1}`,
+    priority: "normal" as const,
+    status: "pending" as const,
+    email_id: 100 + i,
+    subject: `Mail ${i + 1}`,
+  }));
+
+  const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ items: dummyItems }) }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<ActionItemsPanel />); await Promise.resolve(); });
+
+  expect(container.textContent).toContain("Action Item 1");
+  expect(container.textContent).toContain("Action Item 10");
+  expect(container.textContent).not.toContain("Action Item 11");
+  expect(container.textContent).toContain("第 1-10 项");
+  expect(container.textContent).toContain("共 25 项");
+  expect(container.textContent).toContain("1 / 3");
+
+  const nextButton = Array.from(container.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "下一页");
+  expect(nextButton).toBeDefined();
+  await act(async () => { nextButton?.click(); await Promise.resolve(); });
+
+  expect(container.textContent).not.toContain("Action Item 10");
+  expect(container.textContent).toContain("Action Item 11");
+  expect(container.textContent).toContain("Action Item 20");
+  expect(container.textContent).toContain("2 / 3");
+
+  const lastButton = Array.from(container.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "末页");
+  expect(lastButton).toBeDefined();
+  await act(async () => { lastButton?.click(); await Promise.resolve(); });
+
+  expect(container.textContent).toContain("Action Item 21");
+  expect(container.textContent).toContain("Action Item 25");
+  expect(container.textContent).toContain("3 / 3");
+
+  const pageSizeSelect = container.querySelector(".action-items-pagination__select") as HTMLSelectElement;
+  expect(pageSizeSelect).toBeDefined();
+  await act(async () => {
+    pageSizeSelect.value = "20";
+    pageSizeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+  });
+
+  expect(container.textContent).toContain("Action Item 1");
+  expect(container.textContent).toContain("Action Item 20");
+  expect(container.textContent).not.toContain("Action Item 21");
+  expect(container.textContent).toContain("1 / 2");
+});

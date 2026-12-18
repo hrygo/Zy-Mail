@@ -1,0 +1,530 @@
+{
+  "schema_version": 1,
+  "migration_head": "031-cli-ui-approval",
+  "applied_ids": [
+    "001-core-schema",
+    "002-additive-schema",
+    "003-local-pipeline-state",
+    "004-controlled-workspace-release1",
+    "005-controlled-workspace-integrity",
+    "006-controlled-workspace-delivery",
+    "007-controlled-workspace-search",
+    "008-controlled-workspace-projection",
+    "009-controlled-workspace-auto-apply-shadow",
+    "010-controlled-workspace-switch-and-migration",
+    "011-controlled-workspace-acceptance-closure",
+    "012-controlled-workspace-audit-events",
+    "013-contact-bindings",
+    "014-agent-situations",
+    "015-direct-knowledge-foundation",
+    "016-mail-drafts",
+    "017-office-contexts",
+    "018-pipeline-observability",
+    "019-today-focus",
+    "020-action-item-audit-durability",
+    "021-human-compose-sessions",
+    "022-human-compose-send-identity",
+    "023-human-compose-intent",
+    "024-human-compose-intent-immutability",
+    "025-workspace-resource-display-name",
+    "026-human-compose-material-release",
+    "027-spam-filter-support",
+    "028-agent-query-generation",
+    "029-mcp-approval-and-delivery",
+    "030-recall-approval",
+    "031-cli-ui-approval"
+  ],
+  "tables": [
+    {
+      "type": "table",
+      "name": "action_item_events"
+    },
+    {
+      "type": "table",
+      "name": "action_items"
+    },
+    {
+      "type": "table",
+      "name": "agent_query_generation"
+    },
+    {
+      "type": "table",
+      "name": "api_idempotency"
+    },
+    {
+      "type": "table",
+      "name": "attachment_sources"
+    },
+    {
+      "type": "table",
+      "name": "attachments"
+    },
+    {
+      "type": "table",
+      "name": "candidate_evidence"
+    },
+    {
+      "type": "table",
+      "name": "classification_feedback"
+    },
+    {
+      "type": "table",
+      "name": "classification_suggestions"
+    },
+    {
+      "type": "table",
+      "name": "classifications"
+    },
+    {
+      "type": "table",
+      "name": "contact_bindings"
+    },
+    {
+      "type": "table",
+      "name": "context_audit_events"
+    },
+    {
+      "type": "table",
+      "name": "context_events"
+    },
+    {
+      "type": "table",
+      "name": "context_knowledge"
+    },
+    {
+      "type": "table",
+      "name": "context_situations"
+    },
+    {
+      "type": "table",
+      "name": "derived_sources"
+    },
+    {
+      "type": "table",
+      "name": "email_entities"
+    },
+    {
+      "type": "table",
+      "name": "email_sources"
+    },
+    {
+      "type": "table",
+      "name": "email_triage"
+    },
+    {
+      "type": "table",
+      "name": "emails"
+    },
+    {
+      "type": "table",
+      "name": "entities"
+    },
+    {
+      "type": "table",
+      "name": "evidence_refs"
+    },
+    {
+      "type": "table",
+      "name": "human_compose_attachments"
+    },
+    {
+      "type": "table",
+      "name": "human_compose_events"
+    },
+    {
+      "type": "table",
+      "name": "human_compose_send_attempts"
+    },
+    {
+      "type": "table",
+      "name": "human_compose_sessions"
+    },
+    {
+      "type": "table",
+      "name": "knowledge_candidate_batches"
+    },
+    {
+      "type": "table",
+      "name": "knowledge_candidates"
+    },
+    {
+      "type": "table",
+      "name": "knowledge_entries"
+    },
+    {
+      "type": "table",
+      "name": "knowledge_evidence"
+    },
+    {
+      "type": "table",
+      "name": "knowledge_revision_sources"
+    },
+    {
+      "type": "table",
+      "name": "knowledge_revisions"
+    },
+    {
+      "type": "table",
+      "name": "legacy_file_sources"
+    },
+    {
+      "type": "table",
+      "name": "mail_approval_requests"
+    },
+    {
+      "type": "table",
+      "name": "mail_delivery_attempts"
+    },
+    {
+      "type": "table",
+      "name": "mail_draft_events"
+    },
+    {
+      "type": "table",
+      "name": "mail_draft_revision_attachments"
+    },
+    {
+      "type": "table",
+      "name": "mail_draft_revisions"
+    },
+    {
+      "type": "table",
+      "name": "mail_drafts"
+    },
+    {
+      "type": "table",
+      "name": "mail_recall_approval_requests"
+    },
+    {
+      "type": "table",
+      "name": "office_contexts"
+    },
+    {
+      "type": "table",
+      "name": "pipeline_cursors"
+    },
+    {
+      "type": "table",
+      "name": "pipeline_run_events"
+    },
+    {
+      "type": "table",
+      "name": "pipeline_runs"
+    },
+    {
+      "type": "table",
+      "name": "runs"
+    },
+    {
+      "type": "table",
+      "name": "schema_migrations"
+    },
+    {
+      "type": "table",
+      "name": "senders"
+    },
+    {
+      "type": "table",
+      "name": "situation_emails"
+    },
+    {
+      "type": "table",
+      "name": "situation_status_history"
+    },
+    {
+      "type": "table",
+      "name": "situation_threads"
+    },
+    {
+      "type": "table",
+      "name": "situations"
+    },
+    {
+      "type": "table",
+      "name": "source_versions"
+    },
+    {
+      "type": "table",
+      "name": "spam_stats"
+    },
+    {
+      "type": "table",
+      "name": "spam_tokens"
+    },
+    {
+      "type": "table",
+      "name": "webui_jobs"
+    },
+    {
+      "type": "table",
+      "name": "webui_meta"
+    },
+    {
+      "type": "table",
+      "name": "webui_sync_failures"
+    },
+    {
+      "type": "table",
+      "name": "webui_sync_state"
+    },
+    {
+      "type": "table",
+      "name": "workspace_capability_gates"
+    },
+    {
+      "type": "table",
+      "name": "workspace_capability_history"
+    },
+    {
+      "type": "table",
+      "name": "workspace_capacity"
+    },
+    {
+      "type": "table",
+      "name": "workspace_compat_observations"
+    },
+    {
+      "type": "table",
+      "name": "workspace_delivery_receipts"
+    },
+    {
+      "type": "table",
+      "name": "workspace_delivery_runs"
+    },
+    {
+      "type": "table",
+      "name": "workspace_events"
+    },
+    {
+      "type": "table",
+      "name": "workspace_exports"
+    },
+    {
+      "type": "table",
+      "name": "workspace_index_documents"
+    },
+    {
+      "type": "table",
+      "name": "workspace_index_meta"
+    },
+    {
+      "type": "table",
+      "name": "workspace_jobs"
+    },
+    {
+      "type": "table",
+      "name": "workspace_meta"
+    },
+    {
+      "type": "table",
+      "name": "workspace_migration_items"
+    },
+    {
+      "type": "table",
+      "name": "workspace_migrations"
+    },
+    {
+      "type": "table",
+      "name": "workspace_projection_events"
+    },
+    {
+      "type": "table",
+      "name": "workspace_projection_files"
+    },
+    {
+      "type": "table",
+      "name": "workspace_projection_policies"
+    },
+    {
+      "type": "table",
+      "name": "workspace_projections"
+    },
+    {
+      "type": "table",
+      "name": "workspace_resources"
+    },
+    {
+      "type": "table",
+      "name": "workspace_retrieval_traces"
+    },
+    {
+      "type": "table",
+      "name": "workspace_rollbacks"
+    },
+    {
+      "type": "table",
+      "name": "workspace_shadow_replays"
+    },
+    {
+      "type": "table",
+      "name": "workspace_shadow_runs"
+    },
+    {
+      "type": "table",
+      "name": "workspace_sources"
+    }
+  ],
+  "migration_definitions": [
+    {
+      "id": "001-core-schema",
+      "checksum": "sha256:4504e9507644c059286f2ce1cb6535fea42fdc2bdf916fa4da4762536605668b",
+      "legacy_checksums": [
+        "sha256:a57fa24f0791dfa22150edeb0933a0b6bab74c85bdd40694501ccdb45dea0116"
+      ]
+    },
+    {
+      "id": "002-additive-schema",
+      "checksum": "sha256:059ab0e7ec082e2d5c57629e4f79f42b4d282840e8c85e1863bccddd7d1ee48b",
+      "legacy_checksums": [
+        "sha256:807e8cc231d4fa8dfed8557c5d9f923b7809a02753c10088de2ce4a0d9cdf302"
+      ]
+    },
+    {
+      "id": "003-local-pipeline-state",
+      "checksum": "sha256:9b70b6dde8ddd7b0fb7022143a94769d5bab478f174ad51a1bba8d81105827f6",
+      "legacy_checksums": [
+        "sha256:ee44797ff9e7c975d7aedaa9920b57281e2b6464936642c20c97b81d9bb4639e"
+      ]
+    },
+    {
+      "id": "004-controlled-workspace-release1",
+      "checksum": "sha256:5ae101996d29cbe95589a7d9a37244ea30c3764e2a903fba58d38d0164874d35",
+      "legacy_checksums": []
+    },
+    {
+      "id": "005-controlled-workspace-integrity",
+      "checksum": "sha256:695c04d8c7ec5d41f8195899e8b88a725e326917dca53bbb9fc672aadee54ade",
+      "legacy_checksums": []
+    },
+    {
+      "id": "006-controlled-workspace-delivery",
+      "checksum": "sha256:7b6d4e9f2a1830c5d7e8f90123456789abcdef0123456789abcdef0123456789",
+      "legacy_checksums": []
+    },
+    {
+      "id": "007-controlled-workspace-search",
+      "checksum": "sha256:8c7e5f0a3b2941d6e8f90123456789abcdef0123456789abcdef0123456789ab",
+      "legacy_checksums": []
+    },
+    {
+      "id": "008-controlled-workspace-projection",
+      "checksum": "sha256:9d8e7f6a5b4c39281716151413121110abcdefabcdefabcdefabcdefabcdefab",
+      "legacy_checksums": []
+    },
+    {
+      "id": "009-controlled-workspace-auto-apply-shadow",
+      "checksum": "sha256:ae9f8e7d6c5b4a39281716151413121100abcdefabcdefabcdefabcdefabcdef",
+      "legacy_checksums": []
+    },
+    {
+      "id": "010-controlled-workspace-switch-and-migration",
+      "checksum": "sha256:bfaf9e8d7c6b5a49382716151413121100abcdefabcdefabcdefabcdefabcdef",
+      "legacy_checksums": []
+    },
+    {
+      "id": "011-controlled-workspace-acceptance-closure",
+      "checksum": "sha256:c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "legacy_checksums": []
+    },
+    {
+      "id": "012-controlled-workspace-audit-events",
+      "checksum": "sha256:12accede12accede12accede12accede12accede12accede12accede12accede",
+      "legacy_checksums": []
+    },
+    {
+      "id": "013-contact-bindings",
+      "checksum": "sha256:91a8abfac4f171fcd5534e065a2c0fc73a1431b173854bdaa893e01d64116263",
+      "legacy_checksums": []
+    },
+    {
+      "id": "014-agent-situations",
+      "checksum": "sha256:478e2f1023ac2196dcc6b0acf375376f9d8407acfec995b74200930115109c47",
+      "legacy_checksums": []
+    },
+    {
+      "id": "015-direct-knowledge-foundation",
+      "checksum": "sha256:9f9bcedc0f5b8d6f14fbf0a7c2ecf2ab1c22554f4f3cb7536f5a53d3c7eaf28a",
+      "legacy_checksums": []
+    },
+    {
+      "id": "016-mail-drafts",
+      "checksum": "sha256:016d9a4c7b8123e5f6a901bcdef234567890abcdef1234567890abcdef123456",
+      "legacy_checksums": []
+    },
+    {
+      "id": "017-office-contexts",
+      "checksum": "sha256:0170ff1ce5f8a9c4e2d6b7a1c3f0e8d9b6a2c4f7e1d3b5a9c8e6f4d2b0a1c7e0",
+      "legacy_checksums": []
+    },
+    {
+      "id": "018-pipeline-observability",
+      "checksum": "sha256:4d27835eaa319752015435be513e0a735c2bcc9bf837e83a44fc1c11867813a3",
+      "legacy_checksums": []
+    },
+    {
+      "id": "019-today-focus",
+      "checksum": "sha256:d41c7b0530eb3dca5e58e7428e38542b82f71674edbe99924bd191195e3b78e3",
+      "legacy_checksums": []
+    },
+    {
+      "id": "020-action-item-audit-durability",
+      "checksum": "sha256:64cd78d71712dc19ff21ad21f0d5c4b6765ac7ea4f0445634f2258a4038a962c",
+      "legacy_checksums": []
+    },
+    {
+      "id": "021-human-compose-sessions",
+      "checksum": "sha256:05dc3a4c0e8641c926f9f4f2ccf6a3c85274d096913a59e0d021ebbe4921ca20",
+      "legacy_checksums": []
+    },
+    {
+      "id": "022-human-compose-send-identity",
+      "checksum": "sha256:35d057c26aefd17d31aa36c2ca454ab2bfe97e17151faa5773400d7ddc572397",
+      "legacy_checksums": []
+    },
+    {
+      "id": "023-human-compose-intent",
+      "checksum": "sha256:23c9e4a87650d1f0a3b2c4d5e6f7081928374655aabbccddeeff001122334455",
+      "legacy_checksums": []
+    },
+    {
+      "id": "024-human-compose-intent-immutability",
+      "checksum": "sha256:24aabbccddeeff00112233445566778899aabbccddeeff001122334455667788",
+      "legacy_checksums": []
+    },
+    {
+      "id": "025-workspace-resource-display-name",
+      "checksum": "sha256:32d6b176685ffe46c8003d2a6ecda7dd9dced07d00812b553e9bae980de35a90",
+      "legacy_checksums": []
+    },
+    {
+      "id": "026-human-compose-material-release",
+      "checksum": "sha256:9ba022519efa5418badd9aebe1cb61d48340c2f0b6532e3f0e2b9c70781158eb",
+      "legacy_checksums": []
+    },
+    {
+      "id": "027-spam-filter-support",
+      "checksum": "sha256:5aebd952a19cbc1a85f242d97a8651d67c783d7a4f80fc4537028c48c3ee83dc",
+      "legacy_checksums": []
+    },
+    {
+      "id": "028-agent-query-generation",
+      "checksum": "sha256:246bb96769a4b919a1fe1206c963764210f13785584406a32f22259da0991837",
+      "legacy_checksums": []
+    },
+    {
+      "id": "029-mcp-approval-and-delivery",
+      "checksum": "sha256:6c1f0a7d4b2e8935c07fa1d6b4e29c835d7104af62e9b3c85a0471fd63b8e2a9",
+      "legacy_checksums": []
+    },
+    {
+      "id": "030-recall-approval",
+      "checksum": "sha256:9f4c1e7b2a68d035c7e4b9f1a6d28c503e7b4f9a1c6d2e83b5f07a4c9d1e6b82",
+      "legacy_checksums": []
+    },
+    {
+      "id": "031-cli-ui-approval",
+      "checksum": "sha256:bf8ffcfa4561db1a4f808170223cab0643d88f0f94ec594d89ee644e176e9132",
+      "legacy_checksums": []
+    }
+  ]
+}

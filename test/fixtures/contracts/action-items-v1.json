@@ -1,0 +1,12 @@
+[
+  {
+    "message_id": "<compat-11@example.test>",
+    "items": [
+      {
+        "description": "在今天确认季度风控材料并回复风险团队",
+        "deadline": "2026-08-27",
+        "priority": "high"
+      }
+    ]
+  }
+]

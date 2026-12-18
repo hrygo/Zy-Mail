@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-forge-target-v1.schema.json",
+  "title": "Coremail Forge target material selection",
+  "description": "Each non-null selection names material in the same staging directory. Null inputs allow a candidate audit to report gaps.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "target", "evidence", "components", "distribution", "target_receipt"],
+  "properties": {
+    "schema": { "const": "coremail-forge-target-v1" },
+    "target": { "$ref": "#/$defs/target" },
+    "evidence": { "enum": ["native", "synthetic"] },
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["managed", "node", "chromium", "native"],
+      "properties": {
+        "managed": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/managed" }] },
+        "node": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/node" }] },
+        "chromium": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/chromium" }] },
+        "native": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/native" }] }
+      }
+    },
+    "distribution": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/material" }] },
+    "target_receipt": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/material" }] }
+  },
+  "$defs": {
+    "target": { "enum": ["macos-arm64", "windows-x64", "linux-x64", "linux-arm64", "windows-arm64-employee-web"] },
+    "architecture": { "enum": ["x64", "arm64"] },
+    "browser_version": { "type": "string", "pattern": "^(?:0|[1-9][0-9]{0,5})(?:\\.(?:0|[1-9][0-9]{0,5})){3}$" },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "bytes", "sha256"],
+      "properties": {
+        "file": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/file" },
+        "bytes": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/positive_integer" },
+        "sha256": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256" }
+      }
+    },
+    "managed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact", "source_revision"],
+      "properties": {
+        "artifact": { "$ref": "#/$defs/material" },
+        "source_revision": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/revision" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact", "version", "architecture", "source_sha256", "delivery"],
+      "properties": {
+        "artifact": { "$ref": "#/$defs/material" },
+        "version": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/version" },
+        "architecture": { "$ref": "#/$defs/architecture" },
+        "source_sha256": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256" },
+        "delivery": { "enum": ["bundled", "forge-preflight"] }
+      }
+    },
+    "chromium": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact", "version", "architecture", "source_sha256"],
+      "properties": {
+        "artifact": { "$ref": "#/$defs/material" },
+        "version": { "$ref": "#/$defs/browser_version", "description": "The browser version declared by Playwright." },
+        "architecture": { "$ref": "#/$defs/architecture" },
+        "source_sha256": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256" }
+      }
+    },
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact", "source_sha256"],
+      "properties": {
+        "artifact": { "$ref": "#/$defs/material" },
+        "source_sha256": { "$ref": "coremail-forge-lock-v1.schema.json#/$defs/sha256" }
+      }
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/zymail/update-release-index-v1.schema.json",
+  "title": "Zy-Mail signed update release index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "key_id", "channel", "issued_at", "version", "build_id", "source_revision",
+    "minimum_source_version", "source_range", "artifacts", "release_summary"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "key_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+    "channel": { "enum": ["development", "production"] },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
+    },
+    "version": { "$ref": "#/$defs/stable_version" },
+    "build_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{32}$" },
+    "source_revision": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+    "minimum_source_version": { "$ref": "#/$defs/stable_version" },
+    "source_range": {
+      "type": "string",
+      "pattern": "^>=(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*) <(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)$",
+      "maxLength": 104,
+      "description": "Exactly >=minimum_source_version <version, with the minimum no greater than the target."
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application", "macos_linux", "windows"],
+      "properties": {
+        "application": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "bytes", "sha256"],
+          "properties": {
+            "name": { "const": "zymail" },
+            "version": { "$ref": "#/$defs/artifact_version" },
+            "bytes": { "$ref": "#/$defs/artifact_bytes" },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "macos_linux": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "bytes", "sha256", "release_manifest_sha256"],
+          "properties": {
+            "name": { "const": "@zymail-release/install-unix" },
+            "version": { "$ref": "#/$defs/artifact_version" },
+            "bytes": { "$ref": "#/$defs/artifact_bytes" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "release_manifest_sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "windows": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "bytes", "sha256", "release_manifest_sha256"],
+          "properties": {
+            "name": { "const": "@zymail-release/install-windows" },
+            "version": { "$ref": "#/$defs/artifact_version" },
+            "bytes": { "$ref": "#/$defs/artifact_bytes" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "release_manifest_sha256": { "$ref": "#/$defs/sha256" }
+          }
+        }
+      }
+    },
+    "release_summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$"
+    }
+  },
+  "$defs": {
+    "stable_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$",
+      "maxLength": 50,
+      "description": "A stable SemVer with each component in the safe integer range."
+    },
+    "artifact_version": {
+      "$ref": "#/$defs/stable_version",
+      "description": "Must equal the release index version."
+    },
+    "artifact_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Byte count of the original compressed npm package."
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

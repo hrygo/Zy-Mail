@@ -1,0 +1,49 @@
+{
+  "name": "dsh-coremail",
+  "version": "1.29.0",
+  "private": false,
+  "description": "在对话中查邮件、整理待办、起草回复，随时打开邮件工作台。",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./client": "./client.js"
+  },
+  "files": [
+    "client.js",
+    "src",
+    "assets/install-guide.html",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "DEVELOPMENT.md"
+  ],
+  "scripts": {},
+  "engines": {
+    "node": ">=22.16"
+  },
+  "dependencies": {
+    "zymail": "1.29.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "keywords": [
+    "dsh-coremail",
+    "zy-mail",
+    "mail",
+    "deepseek-harness",
+    "local-first"
+  ]
+}

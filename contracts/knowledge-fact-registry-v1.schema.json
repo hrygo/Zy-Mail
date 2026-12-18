@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/knowledge-fact-registry-v1.schema.json",
+  "title": "Zy-Mail Knowledge Fact Registry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fact_schema_version", "entries"],
+  "properties": {
+    "fact_schema_version": { "const": 1 },
+    "entries": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "fact_path", "value_schema", "normalization", "extractor_id", "extractor_version", "renderer_id", "renderer_version", "scope_fields", "sensitivity"],
+        "properties": {
+          "kind": { "enum": ["fact"] },
+          "fact_path": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$", "maxLength": 256 },
+          "value_schema": { "type": "object", "additionalProperties": false, "required": ["type"], "properties": { "type": { "enum": ["string", "date", "datetime", "number", "integer", "boolean"] }, "unit": { "type": ["string", "null"], "maxLength": 64 }, "timezone": { "type": ["string", "null"], "maxLength": 64 }, "minimum": {}, "maximum": {} } },
+          "normalization": { "type": "object", "additionalProperties": false, "required": ["rule"], "properties": { "rule": { "type": "string", "minLength": 1, "maxLength": 256 } } },
+          "extractor_id": { "type": "string", "pattern": "^[a-z][a-z0-9._-]+$", "maxLength": 128 },
+          "extractor_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "renderer_id": { "type": "string", "pattern": "^[a-z][a-z0-9._-]+$", "maxLength": 128 },
+          "renderer_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "scope_fields": { "type": "array", "maxItems": 50, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 } },
+          "sensitivity": { "enum": ["normal", "sensitive", "restricted"] }
+        }
+      }
+    }
+  }
+}

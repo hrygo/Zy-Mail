@@ -1,0 +1,110 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SyncToast, SyncToastInfo } from "./SyncToast";
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  vi.unstubAllGlobals();
+});
+
+describe("SyncToast", () => {
+  it("renders nothing when toast is null", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<SyncToast toast={null} onClose={() => {}} onOpenJobs={() => {}} />);
+    });
+
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("renders running toast with view log button", async () => {
+    const onOpenJobs = vi.fn();
+    const onClose = vi.fn();
+    const toastInfo: SyncToastInfo = {
+      id: "1",
+      message: "已启动收件增量同步",
+      type: "running",
+      syncKind: "fetch",
+    };
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<SyncToast toast={toastInfo} onClose={onClose} onOpenJobs={onOpenJobs} />);
+    });
+
+    expect(container.textContent).toContain("已启动收件增量同步");
+    const viewLogButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("查看日志"));
+    expect(viewLogButton).toBeDefined();
+
+    await act(async () => {
+      viewLogButton?.click();
+    });
+    expect(onOpenJobs).toHaveBeenCalled();
+  });
+
+  it("renders success toast and closes on close button click", async () => {
+    const onClose = vi.fn();
+    const toastInfo: SyncToastInfo = {
+      id: "2",
+      message: "收件同步成功",
+      type: "success",
+      syncKind: "fetch",
+    };
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<SyncToast toast={toastInfo} onClose={onClose} onOpenJobs={() => {}} />);
+    });
+
+    expect(container.textContent).toContain("收件同步成功");
+    const toastEl = container.querySelector(".sync-toast");
+    expect(toastEl?.getAttribute("role")).toBe("status");
+    expect(toastEl?.getAttribute("aria-live")).toBe("polite");
+    expect(container.querySelector(".sync-toast__title")?.getAttribute("title")).toBe("收件同步成功");
+
+    const closeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="关闭同步提示"]');
+    expect(closeBtn).not.toBeNull();
+
+    await act(async () => {
+      closeBtn?.click();
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("uses alert role and assertive live region for error toasts", async () => {
+    const toastInfo: SyncToastInfo = {
+      id: "3",
+      message: "同步失败：网络超时",
+      type: "error",
+      syncKind: "fetch",
+    };
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<SyncToast toast={toastInfo} onClose={() => {}} onOpenJobs={() => {}} />);
+    });
+
+    const toastEl = container.querySelector(".sync-toast");
+    expect(toastEl?.getAttribute("role")).toBe("alert");
+    expect(toastEl?.getAttribute("aria-live")).toBe("assertive");
+  });
+});

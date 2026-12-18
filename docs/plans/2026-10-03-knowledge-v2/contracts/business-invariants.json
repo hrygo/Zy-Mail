@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "required_checks": [
+    "request payload UTF-8 <= 1 MiB; each canonical document <=128 KiB; over-limit returns PAYLOAD_TOO_LARGE, never truncates stored content",
+    "kind=recipient_group iff recipient_group payload exists; confirmation_ref verified against server-side human authorization, not trusted boolean",
+    "quote blocks must have citations; heading level 1..6 only for headings; citation IDs and block IDs unique",
+    "source_kind=email requires account_key+api_mid; attachment also remote_id; file uses allowlisted relative path; derived uses parent_source_version_id; user_assertion requires assertion_id and authenticated human grant",
+    "selector line range start<=end; source excerpt must match captured normalized bytes before claiming verified",
+    "revise omission preserves stored field; explicit null only clears nullable metadata; [] clears arrays subject to citation integrity",
+    "scope and principal come from authorized transport context; supplied scope must be authorized; actor is not client supplied",
+    "sensitivity never silently decreases; effective source/resource policy enforced on all read paths",
+    "merge two distinct same-scope entries; expected revisions checked for both; no cycles; destination sensitivity=max inputs and sources",
+    "create recipient_group is outside daily cap only with explicit human confirmation; daily cap3/run-day enforced server-side using operations, not prompt alone",
+    "create field limits do not silently discard oversize legacy data; importer uses separate lossless conversion path or blocks cutover",
+    "identical full normalized request key replays old receipt even if current revision later changes; different claim or any semantic field conflicts",
+    "write authorization_ref is a top-level server-issued grant bound to principal/scope; all commands in one batch must use that scope; human session writes use authenticated transport authority",
+    "read revision_id is valid only for view=document; historical response identifies requested revision separately from current_revision_id; snapshot state never overrides current access policy"
+  ]
+}

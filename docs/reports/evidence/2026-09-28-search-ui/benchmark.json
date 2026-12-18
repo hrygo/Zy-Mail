@@ -1,0 +1,147 @@
+{
+  "generated_at": "2026-09-28T12:18:20.650Z",
+  "node": "v26.9.0",
+  "platform": "darwin-arm64",
+  "iterations": 15,
+  "targets": {
+    "normal_p95_ms": 300,
+    "ui_update_ms": 500,
+    "note": "Short LIKE keyword and UI timing are recorded separately and are not claimed against the normal-query target."
+  },
+  "datasets": [
+    {
+      "size": 10000,
+      "ftsAvailable": true,
+      "setup_ms": 592.205,
+      "results": [
+        {
+          "name": "fts_phrase",
+          "mode": "fts",
+          "degraded": false,
+          "p50_ms": 2.68,
+          "p95_ms": 2.921,
+          "max_ms": 2.921,
+          "total": 100,
+          "expectedTotal": 100,
+          "expectedKey": "phrase",
+          "correct": true
+        },
+        {
+          "name": "fts_all_words",
+          "mode": "fts",
+          "degraded": false,
+          "p50_ms": 1.828,
+          "p95_ms": 1.989,
+          "max_ms": 1.989,
+          "total": 2,
+          "expectedTotal": 2,
+          "expectedKey": "allWords",
+          "correct": true
+        },
+        {
+          "name": "fts_all_words_like_control",
+          "mode": "like",
+          "degraded": true,
+          "p50_ms": 137.378,
+          "p95_ms": 143.467,
+          "max_ms": 143.467,
+          "total": 2,
+          "expectedTotal": 2,
+          "expectedKey": "allWords",
+          "correct": true
+        },
+        {
+          "name": "like_short_keyword",
+          "mode": "like",
+          "degraded": false,
+          "p50_ms": 69.325,
+          "p95_ms": 70.138,
+          "max_ms": 70.138,
+          "total": 100,
+          "expectedTotal": null,
+          "expectedKey": null,
+          "correct": null
+        },
+        {
+          "name": "structured_recipient",
+          "mode": "structured",
+          "degraded": false,
+          "p50_ms": 12.743,
+          "p95_ms": 13.285,
+          "max_ms": 13.285,
+          "total": 1,
+          "expectedTotal": 1,
+          "expectedKey": "recipient",
+          "correct": true
+        }
+      ]
+    },
+    {
+      "size": 50000,
+      "ftsAvailable": true,
+      "setup_ms": 2954.332,
+      "results": [
+        {
+          "name": "fts_phrase",
+          "mode": "fts",
+          "degraded": false,
+          "p50_ms": 8.495,
+          "p95_ms": 8.785,
+          "max_ms": 8.785,
+          "total": 500,
+          "expectedTotal": 500,
+          "expectedKey": "phrase",
+          "correct": true
+        },
+        {
+          "name": "fts_all_words",
+          "mode": "fts",
+          "degraded": false,
+          "p50_ms": 7.491,
+          "p95_ms": 8.006,
+          "max_ms": 8.006,
+          "total": 10,
+          "expectedTotal": 10,
+          "expectedKey": "allWords",
+          "correct": true
+        },
+        {
+          "name": "fts_all_words_like_control",
+          "mode": "like",
+          "degraded": true,
+          "p50_ms": 721.186,
+          "p95_ms": 750.275,
+          "max_ms": 750.275,
+          "total": 10,
+          "expectedTotal": 10,
+          "expectedKey": "allWords",
+          "correct": true
+        },
+        {
+          "name": "like_short_keyword",
+          "mode": "like",
+          "degraded": false,
+          "p50_ms": 357.851,
+          "p95_ms": 362.73,
+          "max_ms": 362.73,
+          "total": 500,
+          "expectedTotal": null,
+          "expectedKey": null,
+          "correct": null
+        },
+        {
+          "name": "structured_recipient",
+          "mode": "structured",
+          "degraded": false,
+          "p50_ms": 67.547,
+          "p95_ms": 70.664,
+          "max_ms": 70.664,
+          "total": 2,
+          "expectedTotal": 2,
+          "expectedKey": "recipient",
+          "correct": true
+        }
+      ]
+    }
+  ]
+}

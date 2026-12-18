@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/candidate-evaluation-v1.schema.json",
+  "title": "Zy-Mail Candidate Evaluation v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["evaluation_schema_version", "policy_version", "candidate_id", "checks", "computed", "disposition", "auto_apply_eligible", "reason_codes"],
+  "properties": {
+    "evaluation_schema_version": { "const": 1 },
+    "policy_version": { "type": "string", "pattern": "^[a-z][a-z0-9-]+-v[0-9]+$" },
+    "candidate_id": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "result"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" },
+          "result": { "enum": ["pass", "fail", "not_applicable"] },
+          "message": { "type": "string", "maxLength": 1000 }
+        }
+      }
+    },
+    "computed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_strength", "novelty", "sensitivity"],
+      "properties": {
+        "evidence_strength": { "enum": ["direct", "derived", "weak", "unknown"] },
+        "novelty": { "enum": ["new", "update", "duplicate", "conflict", "unknown"] },
+        "sensitivity": { "enum": ["normal", "sensitive", "restricted"] },
+        "identity_key": { "type": ["string", "null"], "maxLength": 512 },
+        "fact_schema_version": { "type": ["integer", "null"], "minimum": 1 },
+        "extractor_id": { "type": ["string", "null"], "maxLength": 128 },
+        "extractor_version": { "type": ["string", "null"], "maxLength": 128 },
+        "renderer_id": { "type": ["string", "null"], "maxLength": 128 },
+        "renderer_version": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "disposition": { "enum": ["operational_only", "rejected", "pending_review"] },
+    "auto_apply_eligible": { "const": false },
+    "reason_codes": { "type": "array", "maxItems": 50, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" } }
+  }
+}

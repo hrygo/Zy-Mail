@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "pipeline": "daily",
+  "source": "local-db",
+  "run_id": "compat-daily-2026-08-27",
+  "generated_at": "2026-08-27T08:00:00+08:00",
+  "new_count": 2,
+  "cursor": {
+    "start_exclusive": 10,
+    "end_inclusive": 12,
+    "committed": true
+  },
+  "emails": [
+    {
+      "mail_index": 11,
+      "message_id": "<compat-11@example.test>",
+      "level": "P0",
+      "subject": "季度风控材料确认",
+      "from": "risk@example.test",
+      "date": "2026-08-27T07:30:00+08:00",
+      "text": "请在今天确认风控材料。"
+    },
+    {
+      "mail_index": 12,
+      "message_id": "<compat-12@example.test>",
+      "level": "P1",
+      "subject": "平台变更窗口",
+      "from": "platform@example.test",
+      "date": "2026-08-27T07:40:00+08:00",
+      "text": "今晚有平台变更窗口。"
+    }
+  ]
+}

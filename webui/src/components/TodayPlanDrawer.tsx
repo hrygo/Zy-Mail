@@ -1,0 +1,380 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { matchesAnySearchText } from "../search-text";
+import type { ActionItem, FocusAction, FocusCard } from "../types";
+import { formatRelativeDeadline, getCstTodayDateStr } from "./today-presentation";
+
+export interface TodayPlanDrawerProps {
+  isOpen: boolean;
+  busy?: boolean;
+  todayCards: FocusCard[];
+  upcomingCards: FocusCard[];
+  trackingCards: FocusCard[];
+  onClose: () => void;
+  onPlanAction: (actionId: number, version: number) => Promise<void> | void;
+  onUnplanAction: (actionId: number, version: number) => Promise<void> | void;
+}
+
+type PlanEntry = {
+  action: FocusAction;
+  cardTitle: string;
+  isToday: boolean;
+  sourceLabel: string;
+};
+
+type RemotePendingAction = ActionItem & {
+  subject?: string;
+};
+
+export function TodayPlanDrawer({
+  isOpen,
+  busy = false,
+  todayCards,
+  upcomingCards,
+  trackingCards,
+  onClose,
+  onPlanAction,
+  onUnplanAction,
+}: TodayPlanDrawerProps) {
+  const [filterText, setFilterText] = useState("");
+  const [remoteActions, setRemoteActions] = useState<RemotePendingAction[]>([]);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+  const cstToday = getCstTodayDateStr();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    previousActiveRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFilterText("");
+    const raf = window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (previousActiveRef.current?.isConnected) {
+        previousActiveRef.current.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    fetch("/api/action-items?status=pending", {
+      signal: controller.signal,
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { items?: RemotePendingAction[] };
+      })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (Array.isArray(data?.items)) {
+          setRemoteActions(data.items);
+        }
+      })
+      .catch(() => {
+        // Keep prop-supplied items when full list fetch is unavailable.
+      });
+    return () => controller.abort();
+  }, [isOpen, todayCards, upcomingCards, trackingCards]);
+
+  const { plannedToday, candidates, capacity, candidateBuckets } = useMemo(() => {
+    const seen = new Set<number>();
+    const planned: PlanEntry[] = [];
+    const available: PlanEntry[] = [];
+
+    const collect = (cards: FocusCard[], sourceLabel: string) => {
+      for (const card of cards) {
+        for (const action of card.actions) {
+          if (action.status !== "pending" || seen.has(action.id)) continue;
+          seen.add(action.id);
+          const isPlannedToday = Boolean(action.planned_for && action.planned_for <= cstToday);
+          const entry: PlanEntry = {
+            action,
+            cardTitle: card.title,
+            isToday: isPlannedToday,
+            sourceLabel,
+          };
+          if (isPlannedToday) planned.push(entry);
+          else available.push(entry);
+        }
+      }
+    };
+
+    collect(todayCards, "今日");
+    collect(upcomingCards, "近期临期");
+    collect(trackingCards, "持续跟踪");
+
+    for (const remote of remoteActions) {
+      if (remote.status !== "pending" || seen.has(remote.id)) continue;
+      seen.add(remote.id);
+      const mappedAction: FocusAction = {
+        id: remote.id,
+        version: Number(remote.version || 0),
+        email_id: Number(remote.email_id || 0),
+        description: remote.description || remote.task || `待办 #${remote.id}`,
+        status: "pending",
+        priority: remote.priority === "high" ? "high" : "normal",
+        deadline: remote.deadline ?? null,
+        planned_for: remote.planned_for ?? null,
+        snoozed_until: remote.snoozed_until ?? null,
+        situation_id: remote.situation_id ?? null,
+      };
+      const isPlannedToday = Boolean(mappedAction.planned_for && mappedAction.planned_for <= cstToday);
+      const entry: PlanEntry = {
+        action: mappedAction,
+        cardTitle: remote.subject || mappedAction.description,
+        isToday: isPlannedToday,
+        sourceLabel: "全部待办",
+      };
+      if (isPlannedToday) planned.push(entry);
+      else available.push(entry);
+    }
+
+    const matches = (entry: PlanEntry) =>
+      !filterText.trim() ||
+      matchesAnySearchText([entry.action.description, entry.cardTitle], filterText);
+
+    const filteredCandidates = available.filter(matches);
+    const sortByDeadlineThenPriority = (a: PlanEntry, b: PlanEntry) => {
+      const ad = a.action.deadline || "9999-12-31";
+      const bd = b.action.deadline || "9999-12-31";
+      if (ad !== bd) return ad.localeCompare(bd);
+      if (a.action.priority !== b.action.priority) {
+        return a.action.priority === "high" ? -1 : 1;
+      }
+      return a.action.id - b.action.id;
+    };
+
+    const upcomingBucket = filteredCandidates
+      .filter((entry) => entry.sourceLabel === "近期临期")
+      .sort(sortByDeadlineThenPriority);
+    const highPriorityBucket = filteredCandidates
+      .filter((entry) => entry.sourceLabel !== "近期临期" && entry.action.priority === "high")
+      .sort(sortByDeadlineThenPriority);
+    const otherBucket = filteredCandidates
+      .filter((entry) => entry.sourceLabel !== "近期临期" && entry.action.priority !== "high")
+      .sort(sortByDeadlineThenPriority);
+
+    const overdueCount = todayCards.filter((card) => card.reasons.includes("overdue")).length;
+    const dueTodayCount = todayCards.filter(
+      (card) => !card.reasons.includes("overdue") && card.reasons.includes("due_today"),
+    ).length;
+    const totalTodayWork = todayCards.length;
+
+    return {
+      plannedToday: planned.filter(matches),
+      candidates: filteredCandidates,
+      capacity: {
+        totalTodayWork,
+        overdueCount,
+        dueTodayCount,
+        plannedCount: planned.length,
+        loadPct: Math.min(100, Math.round((totalTodayWork / 8) * 100)),
+        overloaded: totalTodayWork >= 8,
+      },
+      candidateBuckets: [
+        { key: "upcoming", label: "近期临期（3 天内）", items: upcomingBucket },
+        { key: "high", label: "高优先级待办", items: highPriorityBucket },
+        { key: "other", label: "其他待办与跟踪", items: otherBucket },
+      ].filter((bucket) => bucket.items.length > 0),
+    };
+  }, [todayCards, upcomingCards, trackingCards, remoteActions, cstToday, filterText]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="today-plan-backdrop"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        className="today-plan-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="规划今天的工作"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="today-plan-drawer__header">
+          <div>
+            <h2>规划今天</h2>
+            <p className="today-muted">从近期临期与持续跟踪中挑选今天要推进的待办。</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onClose}
+            aria-label="关闭规划面板"
+          >
+            关闭
+          </button>
+        </header>
+
+        <div
+          className={`today-plan-capacity${capacity.overloaded ? " today-plan-capacity--overloaded" : ""}`}
+        >
+          <div className="today-plan-capacity__row">
+            <strong>今日已承载 {capacity.totalTodayWork} 件工作</strong>
+            <span className="today-muted">
+              逾期 {capacity.overdueCount} · 今日截止 {capacity.dueTodayCount} · 已安排 {capacity.plannedCount}
+            </span>
+          </div>
+          <div className="today-plan-capacity__track" aria-hidden="true">
+            <div
+              className="today-plan-capacity__fill"
+              style={{ width: `${capacity.loadPct}%` }}
+            />
+          </div>
+          {capacity.overloaded && (
+            <p className="today-plan-capacity__warn">
+              今日聚焦已较满，建议优先处理逾期与高优项。
+            </p>
+          )}
+        </div>
+
+        <div className="today-plan-drawer__search">
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && filterText) {
+                e.preventDefault();
+                e.stopPropagation();
+                setFilterText("");
+              }
+            }}
+            placeholder="过滤待办或事项..."
+            aria-label="过滤待规划待办"
+          />
+          {filterText && (
+            <button
+              type="button"
+              className="today-plan-drawer__search-clear"
+              aria-label="清空过滤词"
+              title="清空过滤 (Esc)"
+              onClick={() => {
+                setFilterText("");
+                searchInputRef.current?.focus();
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        <div className="today-plan-drawer__body">
+          {filterText.trim() && plannedToday.length === 0 && candidates.length === 0 ? (
+            <div className="today-plan-empty-filter" role="status">
+              <p>未找到匹配“{filterText.trim()}”的待办。</p>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setFilterText("");
+                  searchInputRef.current?.focus();
+                }}
+              >
+                清空过滤
+              </button>
+            </div>
+          ) : (
+          <>
+          <section className="today-plan-group">
+            <h3>
+              已安排今天 <span className="today-section-count">{plannedToday.length}</span>
+            </h3>
+            {plannedToday.length === 0 ? (
+              <p className="today-muted">暂未手动安排额外待办。</p>
+            ) : (
+              <ul className="today-plan-list">
+                {plannedToday.map(({ action, cardTitle }) => (
+                  <li key={action.id} className="today-plan-item">
+                    <div className="today-plan-item__copy">
+                      <strong>{action.description}</strong>
+                      <span className="today-muted">
+                        {cardTitle !== action.description ? `${cardTitle} · ` : ""}
+                        {action.deadline ? formatRelativeDeadline(action.deadline) : "今日计划"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => void onUnplanAction(action.id, action.version)}
+                    >
+                      移出今天
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="today-plan-group">
+            <h3>
+              待选工作 <span className="today-section-count">{candidates.length}</span>
+            </h3>
+            {candidates.length === 0 ? (
+              <p className="today-muted">暂无待挑选的临期或跟踪待办。</p>
+            ) : (
+              <div className="today-plan-buckets">
+                {candidateBuckets.map((bucket) => (
+                  <div key={bucket.key} className="today-plan-bucket">
+                    <div className="today-plan-subhead">
+                      <span>{bucket.label}</span>
+                      <span className="today-muted">{bucket.items.length}</span>
+                    </div>
+                    <ul className="today-plan-list">
+                      {bucket.items.map(({ action, cardTitle, sourceLabel }) => (
+                        <li key={action.id} className="today-plan-item">
+                          <div className="today-plan-item__copy">
+                            <strong>{action.description}</strong>
+                            <span className="today-muted">
+                              {sourceLabel}
+                              {cardTitle !== action.description ? ` · ${cardTitle}` : ""}
+                              {action.deadline ? ` · ${formatRelativeDeadline(action.deadline)}` : ""}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={busy}
+                            onClick={() => void onPlanAction(action.id, action.version)}
+                          >
+                            加入今天
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

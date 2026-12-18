@@ -1,0 +1,210 @@
+   275	  }
+   276	
+   277	  function sourceHighWater(indexName) {
+   278	    const key = INDEXES[indexName].sourceKey;
+   279	    const value = Number(db.prepare("SELECT value FROM workspace_meta WHERE key = ?").get(key)?.value || 0);
+   280	    return Math.max(0, value);
+   281	  }
+   282	
+   283	  function indexDocument(indexName, document) {
+   284	    assertIndexName(indexName);
+   285	    if (!document || typeof document !== "object" || Array.isArray(document)) throw searchError("INDEX_INPUT_INVALID", "Index document is invalid", 422);
+   286	    const documentId = document.document_id || document.evidence_id || document.revision_id || document.entry_id;
+   287	    assertPublicId(documentId, indexName === "knowledge" ? "kr" : "ev");
+   288	    const entityId = document.entity_id || (indexName === "knowledge" ? document.entry_id : document.resource_id);
+   289	    assertPublicId(entityId, indexName === "knowledge" ? "kn" : "rs");
+   290	    const level = sensitivity(document.sensitivity);
+   291	    const isRestricted = level === "restricted";
+   292	    const metadata = isRestricted ? "" : text(document.metadata, 2000);
+   293	    const summary = isRestricted ? "" : text(document.summary, 2000);
+   294	    const safeText = isRestricted || (level === "sensitive" && !sensitiveText);
+   295	    const searchable = {
+   296	      title: safeText ? "" : text(document.title, 500),
+   297	      claim: safeText ? "" : text(document.claim, 2000),
+   298	      context: safeText ? "" : text(document.context, 2000),
+   299	      metadata,
+   300	      summary,
+   301	    };
+   302	    let body = safeText ? "" : text(document.body ?? document.extracted_text, 200_000);
+   303	    let truncationReason = document.truncation_reason || null;
+   304	    let contentBytes = Buffer.byteLength(body, "utf8");
+   305	    const previous = db.prepare("SELECT content_bytes FROM workspace_index_documents WHERE index_name = ? AND document_id = ?").get(indexName, documentId);
+   306	    let usedBytes = Math.max(0, Number(metaRow(indexName)?.used_bytes || 0) - Number(previous?.content_bytes || 0));
+   307	    if (indexName === "evidence" && level === "normal") {
+   308	      const remaining = Math.max(0, Math.min(policy.maxEvidenceBytes, policy.totalEvidenceBytes - usedBytes));
+   309	      const limited = byteLimited(body, remaining);
+   310	      body = limited.text;
+   311	      contentBytes = limited.bytes;
+   312	      if (limited.truncated) truncationReason = usedBytes >= policy.totalEvidenceBytes ? "TOTAL_BUDGET" : "RESOURCE_BYTE_BUDGET";
+   313	      usedBytes = Math.min(policy.totalEvidenceBytes, usedBytes + contentBytes);
+   314	    } else {
+   315	      contentBytes = Buffer.byteLength(body, "utf8");
+   316	    }
+   317	    const observedSourceGeneration = sourceHighWater(indexName);
+   318	    if (document.source_generation !== undefined
+   319	      && (!Number.isSafeInteger(document.source_generation) || document.source_generation < 0)) {
+   320	      throw searchError("INDEX_INPUT_INVALID", "Index source_generation is invalid", 422);
+   321	    }
+   322	    const sourceGeneration = document.source_generation === undefined ? observedSourceGeneration : document.source_generation;
+   323	    const updatedAt = timestamp(clock);
+   324	    const values = {
+   325	      index_name: indexName,
+   326	      document_id: documentId,
+   327	      entity_id: entityId,
+   328	      title: searchable.title,
+   329	      claim: searchable.claim,
+   330	      context: searchable.context,
+   331	      metadata: searchable.metadata,
+   332	      summary: searchable.summary,
+   333	      body,
+   334	      status: text(document.status || "active", 32),
+   335	      sensitivity: level,
+   336	      valid_until: document.valid_until || null,
+   337	      evidence_count: Number.isSafeInteger(document.evidence_count) ? document.evidence_count : 0,
+   338	      entities_json: stableStringify(list(document.entities)),
+   339	      dates_json: stableStringify(list(document.dates)),
+   340	      content_bytes: contentBytes,
+   341	      truncation_reason: truncationReason,
+   342	      source_generation: sourceGeneration,
+   343	      updated_at: updatedAt,
+   344	    };
+   345	    const metaBefore = metaRow(indexName);
+   346	    const indexedDocumentCountBefore = Number(db.prepare("SELECT COUNT(*) AS count FROM workspace_index_documents WHERE index_name = ?").get(indexName)?.count || 0);
+   347	    const hadIndexHistory = Number(metaBefore?.indexed_high_water || 0) > 0 || indexedDocumentCountBefore > 0;
+   348	    if (metaBefore?.status === "disabled") return { ...values, index_name: INDEXES[indexName].table, truncation_reason: truncationReason, reason_code: "INDEX_DISABLED", degraded: true };
+   349	    if (!ensureFts(indexName)) return { ...values, index_name: INDEXES[indexName].table, truncation_reason: truncationReason, degraded: true };
+   350	    try {
+   351	      db.transaction(() => {
+   352	        db.prepare(`INSERT INTO workspace_index_documents
+   353	           (index_name, document_id, entity_id, title, claim, context, metadata, summary, body, status, sensitivity, valid_until, evidence_count, entities_json, dates_json, content_bytes, truncation_reason, source_generation, updated_at)
+   354	           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   355	          ON CONFLICT(index_name, document_id) DO UPDATE SET
+   356	            entity_id = excluded.entity_id, title = excluded.title, claim = excluded.claim, context = excluded.context,
+   357	            metadata = excluded.metadata, summary = excluded.summary, body = excluded.body, status = excluded.status, sensitivity = excluded.sensitivity,
+   358	            valid_until = excluded.valid_until, evidence_count = excluded.evidence_count, entities_json = excluded.entities_json,
+   359	            dates_json = excluded.dates_json, content_bytes = excluded.content_bytes, truncation_reason = excluded.truncation_reason,
+   360	            source_generation = excluded.source_generation, updated_at = excluded.updated_at`)
+   361	          .run(values.index_name, values.document_id, values.entity_id, values.title, values.claim, values.context, values.metadata, values.summary, values.body, values.status, values.sensitivity, values.valid_until, values.evidence_count, values.entities_json, values.dates_json, values.content_bytes, values.truncation_reason, values.source_generation, values.updated_at);
+   362	        const table = INDEXES[indexName].table;
+   363	        db.prepare(`DELETE FROM ${table} WHERE document_id = ?`).run(documentId);
+   364	        if (indexName === "knowledge") {
+   365	          db.prepare(`INSERT INTO ${table}(document_id, title, claim, context, metadata, body) VALUES (?, ?, ?, ?, ?, ?)`)
+   366	            .run(documentId, compactSearchText(values.title), compactSearchText(values.claim), compactSearchText(values.context), compactSearchText(values.metadata), compactSearchText(values.body));
+   367	        } else {
+   368	          db.prepare(`INSERT INTO ${table}(document_id, metadata, summary, body) VALUES (?, ?, ?, ?)`)
+   369	            .run(documentId, compactSearchText(values.metadata), compactSearchText(values.summary), compactSearchText(values.body));
+   370	        }
+   371	        const currentMeta = metaRow(indexName);
+   372	        const currentIndexedHighWater = Number(currentMeta?.indexed_high_water || 0);
+   373	        const nextIndexedHighWater = !hadIndexHistory
+   374	          ? sourceGeneration
+   375	          : sourceGeneration <= currentIndexedHighWater
+   376	          ? currentIndexedHighWater
+   377	          : sourceGeneration === currentIndexedHighWater + 1
+   378	            ? sourceGeneration
+   379	            : currentIndexedHighWater;
+   380	        const sourceHighWaterValue = Math.max(observedSourceGeneration, Number(currentMeta?.source_high_water || 0), sourceGeneration);
+   381	        const authoritative = nextIndexedHighWater >= sourceHighWaterValue;
+   382	        setMeta(indexName, {
+   383	          status: authoritative ? "ready" : "degraded",
+   384	          // An empty index has no legacy content to protect: this first write
+   385	          // establishes the current (compacted) content format. A populated
+   386	          // legacy index keeps its old policy until an explicit rebuild.
+   387	          ...(hadIndexHistory ? {} : { content_policy_version: WORKSPACE_CONTENT_POLICY_VERSION }),
+   388	          source_high_water: sourceHighWaterValue,
+   389	          indexed_high_water: nextIndexedHighWater,
+   390	          used_bytes: usedBytes,
+   391	          budget_bytes: indexName === "evidence" ? policy.totalEvidenceBytes : 0,
+   392	          integrity_checked_at: authoritative ? updatedAt : null,
+   393	          last_error: authoritative ? null : "INDEX_HIGH_WATER_GAP",
+   394	          updated_at: updatedAt,
+   395	        });
+   396	      })();
+   397	    } catch (error) {
+   398	      setMeta(indexName, { status: "degraded", last_error: "INDEX_WRITE_FAILED", updated_at: updatedAt });
+   399	      throw searchError("INDEX_WRITE_FAILED", "Workspace index update failed", 503, undefined, true);
+   400	    }
+   401	    return { ...values, index_name: INDEXES[indexName].table, truncation_reason: truncationReason, degraded: !indexIsAuthoritative(indexName) };
+   402	  }
+   403	
+   404	  function indexKnowledge(document) {
+   405	    return indexDocument("knowledge", document);
+   430	  }
+   431	
+   432	  function search({ query, query_class: queryClass = "user_search", filters = {}, page_size: pageSize = 20, semantic_rerank: semanticRerank = false, after = null } = {}) {
+   433	    const parsedQuery = normalizeQuery(query, policy.maxQueryLength);
+   434	    const normalizedClass = validateQueryClass(queryClass);
+   435	    const normalizedFilters = parseFilters(filters);
+   436	    const cursor = parseCursor(after);
+   437	    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > policy.maxPageSize) throw searchError("PAGE_SIZE_INVALID", "page_size is invalid", 422);
+   438	    const degradedReasons = [];
+   439	    const fallbackTypes = new Set();
+   440	    const all = [];
+   441	    const reranked = Boolean(semanticRerank && typeof semanticReranker === "function");
+   442	    for (const indexName of Object.keys(INDEXES)) {
+   443	      const status = getIndexStatus(indexName);
+   444	      const authoritative = indexIsAuthoritative(indexName);
+   445	      if (!authoritative) {
+   446	        degradedReasons.push(`${indexName.toUpperCase()}_INDEX_NOT_AUTHORITATIVE`);
+   447	        fallbackTypes.add(status.status === "disabled" ? "structured" : "like");
+   448	      }
+   449	      let rows = [];
+   450	      const limit = Math.min(pageSize * 5, 1000);
+   451	      try {
+   452	        const canUseFts = Array.from(parsedQuery.raw).length >= 3;
+   453	        if (canUseFts && status.status === "ready" && status.content_policy_version === WORKSPACE_CONTENT_POLICY_VERSION && ensureFts(indexName)) {
+   454	          const table = INDEXES[indexName].table;
+   455	          rows = db.prepare(`SELECT d.* FROM workspace_index_documents d JOIN ${table} f ON f.document_id = d.document_id WHERE d.index_name = ? AND ${table} MATCH ? ORDER BY d.source_generation DESC, d.document_id ASC LIMIT ?`).all(indexName, parsedQuery.fts, limit);
+   456	        } else if (status.status !== "disabled") {
+   457	          rows = likeSearch(indexName, parsedQuery.raw, limit);
+   458	        }
+   459	      } catch {
+   460	        degradedReasons.push(`${indexName.toUpperCase()}_INDEX_QUERY_FAILED`);
+   461	        fallbackTypes.add("like");
+   462	        rows = likeSearch(indexName, parsedQuery.raw, limit);
+   463	      }
+   464	      for (const row of rows) {
+   465	        const matched = rowMatches(row, parsedQuery.tokens, normalizedFilters);
+   466	        if (!matched) continue;
+   467	        all.push({ row, indexName, matched });
+   468	      }
+   469	    }
+   470	    all.sort((left, right) => left.indexName.localeCompare(right.indexName) || left.row.document_id.localeCompare(right.row.document_id));
+   471	    const page = cursor
+   472	      ? all.filter(({ indexName, row }) => indexName > cursor.type || (indexName === cursor.type && row.document_id > cursor.document_id))
+   473	      : all;
+   474	    const hasMore = page.length > pageSize;
+   475	    const pageRows = hasMore ? page.slice(0, pageSize) : page;
+   476	    const nextCursor = hasMore
+   477	      ? { type: pageRows.at(-1).indexName, document_id: pageRows.at(-1).row.document_id }
+   478	      : null;
+   479	    const data = pageRows.map(({ row, indexName, matched }) => resultForRow(row, indexName, matched, reranked));
+   480	    if (reranked) {
+   481	      try {
+   482	        const reordered = semanticReranker(data, { query_class: normalizedClass });
+   483	        if (Array.isArray(reordered)) data.splice(0, data.length, ...reordered.slice(0, pageSize));
+   484	      } catch {
+   485	        degradedReasons.push("SEMANTIC_RERANK_FAILED");
+   486	      }
+   487	    }
+   488	    return {
+   489	      data,
+   490	      next_page_token: null,
+   491	      next_cursor: nextCursor,
+   492	      snapshot_version: Number(db.prepare("SELECT value FROM workspace_meta WHERE key = 'workspace_generation'").get()?.value || 0),
+   493	      degraded: degradedReasons.length > 0,
+   494	      degraded_reason: degradedReasons.length > 0 ? [...new Set(degradedReasons)].join(",") : null,
+   495	      fallback_type: fallbackTypes.size > 0 ? [...fallbackTypes].sort().join(",") : null,
+   496	      query_class: normalizedClass,
+   497	      semantic_reranked: reranked && data.some((item) => item.semantic_reranked),
+   498	    };
+   499	  }
+   500	
+   501	  function retrieveForAgent({ query, query_class: queryClass = "agent_context", filters = {}, top_n: topN = 10, token_budget: tokenBudget = 1200 } = {}) {
+   502	    const parsedQuery = normalizeQuery(query, policy.maxQueryLength);
+   503	    if (!Number.isSafeInteger(topN) || topN < 1 || topN > policy.maxAgentResults) throw searchError("RETRIEVAL_LIMIT_INVALID", "top_n is invalid", 422);
+   504	    if (!Number.isSafeInteger(tokenBudget) || tokenBudget < 1 || tokenBudget > policy.maxAgentTokenBudget) throw searchError("RETRIEVAL_BUDGET_INVALID", "token_budget is invalid", 422);
+   505	    const agentFilters = { ...parseFilters(filters), status: parseFilters(filters).status || "active" };
+   506	    const result = search({ query: parsedQuery.raw, query_class: queryClass, filters: agentFilters, page_size: topN });
+   507	    const maxChars = tokenBudget * 4;
+   508	    let usedChars = 0;

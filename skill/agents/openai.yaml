@@ -1,0 +1,4 @@
+interface:
+  display_name: "Zy-Mail"
+  short_description: "Safely analyze and operate the Coremail mailbox"
+  default_prompt: "Use $zy-mail for Coremail mailbox queries and authorized mail actions; load its references for the task at hand."

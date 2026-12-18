@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "task_id": "T27",
+  "recorded_at": "2026-10-04T10:43:01Z",
+  "note": "Epoch-1 workspace contracts are kept as fixed legacy fixtures under contracts/. T27 allows fixed legacy fixtures and documentation; it does not allow a runtime module to validate against one, and test/knowledge-v2/T27.test.js enforces that. Runtime literal validations are limited to the retained set.",
+  "source": "src/contracts/validate.js CONTRACT_FILES",
+  "retained_runtime_contracts": [
+    "action-items-v1",
+    "agent-analysis-v1",
+    "briefing-v2",
+    "command-result-v1",
+    "feishu-envelope-v2",
+    "local-session-v1",
+    "private-policy-manifest-v1",
+    "product-profile-v1",
+    "recipient-policy-v1",
+    "skill-manifest-v1",
+    "today-focus-v1"
+  ],
+  "legacy_contract_names": [
+    "auto-apply-shadow-v1",
+    "candidate-evaluation-v1",
+    "capability-switch-v1",
+    "knowledge-candidate-proposal-batch-v1",
+    "knowledge-fact-registry-v1",
+    "retrieval-trace-v1",
+    "workspace-api-v1",
+    "workspace-capability-switch-v1",
+    "workspace-capability-v1",
+    "workspace-delivery-v1",
+    "workspace-domain-v1",
+    "workspace-job-v1",
+    "workspace-projection-v1",
+    "workspace-retrieval-v1"
+  ],
+  "legacy_contract_files": [
+    "contracts/auto-apply-shadow-v1.schema.json",
+    "contracts/candidate-evaluation-v1.schema.json",
+    "contracts/capability-switch-v1.schema.json",
+    "contracts/knowledge-candidate-proposal-batch-v1.schema.json",
+    "contracts/knowledge-fact-registry-v1.schema.json",
+    "contracts/workspace-api-v1.openapi.json",
+    "contracts/workspace-delivery-v1.schema.json",
+    "contracts/workspace-domain-v1.schema.json",
+    "contracts/workspace-job-v1.schema.json",
+    "contracts/workspace-projection-v1.schema.json",
+    "contracts/workspace-retrieval-v1.schema.json"
+  ]
+}

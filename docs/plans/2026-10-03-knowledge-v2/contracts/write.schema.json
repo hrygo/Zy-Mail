@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/write.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "commands": {
+      "type": "array",
+      "items": {
+        "$ref": "https://zymail.local/knowledge-v2/command.schema.json"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    "return_view": {
+      "enum": [
+        "receipt",
+        "summary"
+      ]
+    },
+    "authorization_ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+    }
+  },
+  "required": [
+    "commands"
+  ]
+}

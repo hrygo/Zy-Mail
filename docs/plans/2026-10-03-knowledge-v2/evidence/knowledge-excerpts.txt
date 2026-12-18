@@ -1,0 +1,278 @@
+   350	    return paragraphs.map((paragraph, index) => {
+   351	      if (!isPlainObject(paragraph)) throw knowledgeError("DIRECT_PARAGRAPH_INVALID", "Direct knowledge paragraph is invalid", 422, { index });
+   352	      const allowed = new Set(["kind", "text", "source_indexes"]);
+   353	      if (Reflect.ownKeys(paragraph).some((key) => typeof key !== "string" || !allowed.has(key))) {
+   354	        throw knowledgeError("DIRECT_PARAGRAPH_INVALID", "Direct knowledge paragraph is invalid", 422, { index });
+   355	      }
+   356	      if (!DIRECT_PARAGRAPH_KINDS.has(paragraph.kind)) throw knowledgeError("DIRECT_PARAGRAPH_KIND_INVALID", "Direct knowledge paragraph kind is invalid", 422, { index });
+   357	      if (typeof paragraph.text !== "string" || !paragraph.text.trim() || paragraph.text.length > DIRECT_MAX_PARAGRAPH_TEXT_LENGTH || DIRECT_BINARY_CONTROL_RE.test(paragraph.text)) {
+   358	        throw knowledgeError("DIRECT_PARAGRAPH_TEXT_INVALID", "Direct knowledge paragraph text is invalid", 422, { index });
+   359	      }
+   360	      const sourceIndexes = paragraph.source_indexes === undefined ? [] : paragraph.source_indexes;
+   361	      if (!Array.isArray(sourceIndexes) || sourceIndexes.length > DIRECT_MAX_SOURCE_REFS || !isDenseArray(sourceIndexes) || sourceIndexes.some((sourceIndex) => !Number.isSafeInteger(sourceIndex) || sourceIndex < 0)) {
+   362	        throw knowledgeError("DIRECT_PARAGRAPH_SOURCES_INVALID", "Direct knowledge paragraph source_indexes are invalid", 422, { index });
+   363	      }
+   364	      if (new Set(sourceIndexes).size !== sourceIndexes.length) throw knowledgeError("DIRECT_PARAGRAPH_SOURCES_INVALID", "Direct knowledge paragraph source_indexes are invalid", 422, { index });
+   365	      if (sourceCount !== null && sourceIndexes.some((sourceIndex) => sourceIndex >= sourceCount)) {
+   366	        throw knowledgeError("DIRECT_PARAGRAPH_SOURCE_INVALID", "Direct knowledge paragraph source_indexes are out of range", 422, { index });
+   367	      }
+   368	      if (paragraph.kind === "quote" && sourceIndexes.length === 0) throw knowledgeError("DIRECT_PARAGRAPH_SOURCE_REQUIRED", "A quote paragraph requires a source reference", 422, { index });
+   369	      return { kind: paragraph.kind, text: paragraph.text, source_indexes: sourceIndexes.slice() };
+   370	    });
+   371	  }
+   372	
+   373	  function normalizeDirectInput(input, { expected = false } = {}) {
+   374	    // 字段清单来自 src/contracts/input-fields.js：`zy-mail schema knowledge create`
+   375	    // 发布的是同一份，避免 Agent 按 schema 提交却被实测拒绝。
+   376	    const allowed = new Set(DIRECT_KNOWLEDGE_FIELDS);
+   377	    if (expected) for (const field of DIRECT_KNOWLEDGE_REVISE_FIELDS) allowed.add(field);
+   378	    assertDirectKeys(input, allowed);
+   379	    if (input.kind !== undefined && input.kind !== "analysis") throw knowledgeError("DIRECT_KIND_INVALID", "Direct knowledge kind must be analysis", 422);
+   380	    const requestId = directRequestId(input.request_id);
+   381	    const actor = safeActor(input.actor);
+   382	    const title = directText(input.title, "title", DIRECT_MAX_TITLE_LENGTH);
+   383	    const claim = input.claim === undefined ? title : directText(input.claim, "claim", DIRECT_MAX_TITLE_LENGTH);
+   384	    const bodyMarkdown = directText(input.body_markdown, "body_markdown", DIRECT_MAX_BODY_LENGTH);
+   385	    const sensitivity = input.sensitivity === undefined ? "normal" : toStorageSensitivity(input.sensitivity);
+   386	    const sourceRefsProvided = input.source_refs !== undefined;
+   387	    const sourceRefs = assertDirectSourceRefs(sourceRefsProvided ? input.source_refs : []);
+   388	    const paragraphs = validateParagraphs(input.paragraphs === undefined ? [] : input.paragraphs);
+   389	    let expectedRevisionId = null;
+   390	    if (expected) {
+   391	      if (input.expected_revision_id !== undefined && input.expected_revision !== undefined && input.expected_revision_id !== input.expected_revision) {
+   392	        throw knowledgeError("EXPECTED_REVISION_INVALID", "Direct knowledge expected revision is invalid", 400);
+   393	      }
+   394	      expectedRevisionId = input.expected_revision_id ?? input.expected_revision;
+   395	      if (typeof expectedRevisionId !== "string" || !/^kr_[a-z2-7]{26}$/.test(expectedRevisionId)) {
+   396	        throw knowledgeError("EXPECTED_REVISION_REQUIRED", "Direct knowledge expected_revision_id is required", 400);
+   397	      }
+   398	    }
+   399	    return { requestId, actor, title, claim, bodyMarkdown, sensitivity, sourceRefs, sourceRefsProvided, paragraphs, expectedRevisionId };
+   400	  }
+   401	
+   402	  function normalizeResolvedSources(sources, { allowSnapshots = false } = {}) {
+   403	    if (!Array.isArray(sources) || sources.length > DIRECT_MAX_SOURCE_REFS || !isDenseArray(sources)) throw knowledgeError("DIRECT_SOURCE_RESOLUTION_INVALID", "Direct knowledge source resolution is invalid", 422);
+   404	    const seen = new Set();
+   405	    return sources.map((source, index) => {
+   406	      const isSnapshot = source?.source_state === "snapshot_fixed";
+   407	      if (!isPlainObject(source)
+   408	        || !DIRECT_SOURCE_TYPES.has(source.source_type)
+   409	        || typeof source.stable_id !== "string"
+   410	        || !source.stable_id
+   411	        || !SHA256_RE.test(source.fingerprint)
+   412	        || !DIRECT_SOURCE_STATES.has(source.source_state)
+   413	        || (isSnapshot && (!allowSnapshots || !isPublicId(source.source_version_id, "sv")))
+   414	        || (!isSnapshot && Object.hasOwn(source, "source_version_id"))
+   415	        || (source.excerpt !== null && typeof source.excerpt !== "string")) {
+   525	      request_id: requestId,
+   526	      entry_version: entry.version,
+   527	      revision_id: revision.revision_id,
+   528	      revision_no: revision.revision_no,
+   529	      job_id: job?.job_id || null,
+   530	      job_status: job?.status || null,
+   531	      audit_event_id: event.event_id,
+   532	    };
+   533	  }
+   534	
+   535	  function writeDirectRevision({ entryId = null, expectedRevisionId = null, normalized, sources, requestId, eventType }) {
+   536	    const contentHash = directContentHash(normalized, sources);
+   537	    let response;
+   538	    let resolvedEntryId = null;
+   539	    let revisionId = null;
+   540	    let capturedGeneration = null;
+   541	    let capturedIndexJob = null;
+   542	    const write = db.transaction(() => {
+   543	      const target = entryId ? rawEntry(entryId) : null;
+   544	      if (entryId) {
+   545	        if (!target) throw knowledgeError("KNOWLEDGE_ENTRY_NOT_FOUND", "Knowledge entry is not available", 404);
+   546	        if (target.kind !== "analysis") throw knowledgeError("DIRECT_KIND_INVALID", "Only analysis knowledge entries support direct revisions", 409);
+   547	        if (target.status !== "active") throw knowledgeError("DIRECT_ENTRY_NOT_WRITABLE", "Knowledge entry is not active", 409);
+   548	        if (target.current_revision_id !== expectedRevisionId) {
+   549	          throw knowledgeError("REVISION_CONFLICT", "Direct knowledge entry revision is stale", 409, { current_revision_id: target.current_revision_id, current_version: target.version });
+   550	        }
+   551	      }
+   552	
+   553	      const revisionNo = target ? target.version + 1 : 1;
+   554	      if (target && db.prepare("SELECT revision_id FROM knowledge_revisions WHERE entry_id = ? AND content_hash = ? LIMIT 1").get(entryId, contentHash)) {
+   555	        throw knowledgeError("KNOWLEDGE_REVISION_DUPLICATE", "The same direct knowledge revision already exists", 409);
+   556	      }
+   557	
+   558	      const now = iso(clock);
+   559	      revisionId = newPublicId("kr");
+   560	      resolvedEntryId = target ? target.entry_id : newPublicId("kn");
+   561	      const sensitivity = sensitivityMax([target?.sensitivity, normalized.sensitivity]);
+   562	      if (!target) {
+   563	        db.prepare(`INSERT INTO knowledge_entries
+   564	          (entry_id, version, kind, identity_key, sensitivity, status, current_revision_id, created_at, updated_at)
+   565	          VALUES (?, 1, 'analysis', NULL, ?, 'active', ?, ?, ?)`)
+   566	          .run(resolvedEntryId, sensitivity, revisionId, now, now);
+   567	      }
+   568	      db.prepare(`INSERT INTO knowledge_revisions
+   569	        (revision_id, entry_id, revision_no, content_hash, title, claim, context, implications_json, facts_json, created_by, created_at, body_markdown, paragraphs_json)
+   570	        VALUES (?, ?, ?, ?, ?, ?, '', '[]', ?, ?, ?, ?, ?)`)
+   571	        .run(
+   572	          revisionId,
+   573	          resolvedEntryId,
+   574	          revisionNo,
+   575	          contentHash,
+   576	          normalized.title,
+   577	          normalized.claim || normalized.title,
+   578	          stableStringify({ document_schema_version: 1, kind: "analysis" }),
+   579	          normalized.actor,
+   580	          now,
+   581	          normalized.bodyMarkdown,
+   582	          stableStringify(normalized.paragraphs),
+   583	        );
+   584	      for (const source of sources) {
+   585	        db.prepare(`INSERT INTO knowledge_revision_sources
+   586	          (revision_id, source_type, stable_id, fingerprint, excerpt, source_state, source_version_id, evidence_id, created_at)
+   587	          VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
+   588	          .run(revisionId, source.source_type, source.stable_id, source.fingerprint, source.excerpt, source.source_state, source.source_state === "snapshot_fixed" ? source.source_version_id : null, now);
+   589	      }
+   590	      if (target) {
+   591	        const result = db.prepare(`UPDATE knowledge_entries
+   592	          SET version = ?, sensitivity = ?, current_revision_id = ?, updated_at = ?
+   593	          WHERE entry_id = ? AND version = ?`)
+   594	          .run(revisionNo, sensitivity, revisionId, now, resolvedEntryId, target.version);
+   595	        if (!result.changes) throw knowledgeError("REVISION_CONFLICT", "Direct knowledge entry revision is stale", 409);
+   596	      }
+   597	      const job = jobService.enqueueInTransaction({
+   598	        kind: "knowledge_revision",
+   599	        aggregateType: "knowledge",
+   600	        aggregateId: resolvedEntryId,
+   601	        aggregateVersion: revisionNo,
+   602	        payload: { entry_id: resolvedEntryId, revision_id: revisionId, evidence_ids: [], source_count: sources.length, content_hash: contentHash },
+   603	      });
+   604	      const event = audit.record({
+   605	        eventType,
+   606	        aggregateType: "knowledge",
+   607	        aggregateId: resolvedEntryId,
+   608	        payload: { revision_id: revisionId, revision_no: revisionNo, content_hash: contentHash, source_count: sources.length, kind: "analysis" },
+   609	        actor: normalized.actor,
+   610	      });
+   611	      db.prepare("UPDATE workspace_meta SET value = CAST(value AS INTEGER) + 1, updated_at = ? WHERE key = 'knowledge_generation'").run(now);
+   612	      const generation = Number(db.prepare("SELECT value FROM workspace_meta WHERE key = 'knowledge_generation'").get()?.value || revisionNo);
+   613	      const indexJob = enqueueIndexBuildInTransaction("knowledge", generation, { revision_id: revisionId, entry_id: resolvedEntryId });
+   614	      enqueueProjectionInTransaction(resolvedEntryId, revisionId, revisionNo);
+   615	
+   616	      const entry = directEntryFromRow(rawEntry(resolvedEntryId));
+   617	      response = directWriteResponse(entry, entry.current_revision, { requestId, job, event });
+   618	      idempotency.complete(requestId, { response, resultId: revisionId, resultType: "knowledge_revision" });
+   619	      capturedGeneration = generation;
+   620	      capturedIndexJob = indexJob;
+   621	    });
+   622	    write();
+   623	    syncIndexForRevision(resolvedEntryId, revisionId, {
+   624	      title: normalized.title,
+   625	      claim: normalized.claim || normalized.title,
+   626	      body: [normalized.bodyMarkdown, ...(Array.isArray(normalized.paragraphs) ? normalized.paragraphs.map((p) => p?.text).filter(Boolean) : [])].join("\n\n"),
+   627	      sensitivity: normalized.sensitivity,
+   628	      generation: capturedGeneration,
+   629	      indexJobId: capturedIndexJob?.job_id,
+   630	      sourcesCount: sources.length,
+   631	    });
+   632	    return response;
+   633	  }
+   634	
+   635	  function beginDirectOperation(requestId, operation, requestHash) {
+   636	    const state = idempotency.begin({ operationId: requestId, operation, requestHash });
+   637	    if (state.status === "replay") return state;
+   638	    if (state.status === "in_progress") throw knowledgeError("IDEMPOTENCY_IN_PROGRESS", "Direct knowledge operation is already in progress", 409, undefined, true);
+   639	    return state;
+   640	  }
+   641	
+   642	  function tombstoneDirectOperation(requestId) {
+   643	    try {
+   644	      idempotency.tombstone(requestId);
+   645	    } catch {
+   646	      // Preserve the original domain error if the cleanup state is already terminal.
+   647	    }
+   648	  }
+   649	
+   650	  function rejectLegacyAnalysisRevision(target) {
+   651	    if (target?.kind === "analysis") {
+   652	      throw knowledgeError("LEGACY_ENTRY_PROTECTED", "Legacy revision paths cannot modify direct analysis entries", 409);
+   653	    }
+   654	  }
+   655	
+   656	  async function createDirectEntry(input = {}) {
+   657	    const normalized = normalizeDirectInput(input);
+   658	    const requestHash = hashCanonical("knowledge-direct-create", 1, {
+   659	      kind: "analysis",
+   660	      actor: normalized.actor,
+   661	      title: normalized.title,
+   662	      body_markdown: normalized.bodyMarkdown,
+   663	      sensitivity: normalized.sensitivity,
+   664	      paragraphs: normalized.paragraphs,
+   665	      source_refs: normalized.sourceRefs,
+   666	      source_refs_provided: normalized.sourceRefsProvided,
+   667	    });
+   668	    const state = beginDirectOperation(normalized.requestId, "knowledge_direct_create", requestHash);
+   669	    if (state.status === "replay") return state.response;
+   670	    try {
+   671	      const sources = await resolveDirectSourcesWithSnapshots(normalized.sourceRefs, { sensitivity: normalized.sensitivity, createdBy: normalized.actor });
+   672	      normalized.paragraphs = validateParagraphs(normalized.paragraphs, sources.length);
+   673	      return writeDirectRevision({ normalized, sources, requestId: normalized.requestId, eventType: "knowledge_direct_created" });
+   674	    } catch (error) {
+   675	      tombstoneDirectOperation(normalized.requestId);
+   676	      throw error;
+   677	    }
+   678	  }
+   679	
+   680	  async function appendDirectRevision(entryId, input = {}) {
+   681	    assertPublicId(entryId, "kn");
+   682	    const normalized = normalizeDirectInput(input, { expected: true });
+   683	    const requestHash = hashCanonical("knowledge-direct-update", 1, {
+   684	      entry_id: entryId,
+   685	      expected_revision_id: normalized.expectedRevisionId,
+   686	      kind: "analysis",
+   687	      actor: normalized.actor,
+   688	      title: normalized.title,
+   689	      body_markdown: normalized.bodyMarkdown,
+   690	      sensitivity: normalized.sensitivity,
+   691	      paragraphs: normalized.paragraphs,
+   692	      source_refs: normalized.sourceRefs,
+   693	      source_refs_provided: normalized.sourceRefsProvided,
+   694	    });
+   695	    const state = beginDirectOperation(normalized.requestId, "knowledge_direct_update", requestHash);
+   696	    if (state.status === "replay") return state.response;
+   697	    try {
+   698	      const sources = normalized.sourceRefsProvided
+   699	        ? await resolveDirectSourcesWithSnapshots(normalized.sourceRefs, { sensitivity: normalized.sensitivity, createdBy: normalized.actor })
+   700	        : inheritDirectSources(entryId, normalized.expectedRevisionId);
+   701	      normalized.paragraphs = validateParagraphs(normalized.paragraphs, sources.length);
+   702	      return writeDirectRevision({ entryId, expectedRevisionId: normalized.expectedRevisionId, normalized, sources, requestId: normalized.requestId, eventType: "knowledge_direct_updated" });
+   703	    } catch (error) {
+   704	      tombstoneDirectOperation(normalized.requestId);
+   705	      throw error;
+   706	    }
+   707	  }
+   708	
+   709	  function getDirectEntry(entryId) {
+   710	    assertPublicId(entryId, "kn");
+   720	    const entry = db.prepare("SELECT kind FROM knowledge_entries WHERE entry_id = ?").get(row.entry_id);
+   721	    if (!entry || entry.kind !== "analysis") throw knowledgeError("KNOWLEDGE_REVISION_NOT_FOUND", "Knowledge revision is not available", 404);
+   722	    return directRevisionFromRow(row);
+   723	  }
+   724	
+   725	  function listDirectEntries({ pageSize = 50, after = null } = {}) {
+   726	    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 201) throw knowledgeError("PAGE_SIZE_INVALID", "Knowledge page size is invalid", 400);
+   727	    if (after !== null && after !== undefined) {
+   728	      if (typeof after !== "string" || !/^kn_[a-z2-7]{26}$/.test(after)) throw knowledgeError("PAGE_TOKEN_INVALID", "Knowledge entry cursor is invalid", 400);
+   729	    }
+   730	    const rows = after === null || after === undefined
+   731	      ? db.prepare(`${ENTRY_SELECT} WHERE status = 'active' AND kind = 'analysis' ORDER BY entry_id LIMIT ?`).all(pageSize)
+   732	      : db.prepare(`${ENTRY_SELECT} WHERE status = 'active' AND kind = 'analysis' AND entry_id > ? ORDER BY entry_id LIMIT ?`).all(after, pageSize);
+   733	    return {
+   734	      data: rows.map(directEntryFromRow),
+   735	      snapshot_version: Number(db.prepare("SELECT value FROM workspace_meta WHERE key = 'knowledge_generation'").get()?.value || 0),
+   736	      degraded: false,
+   737	    };
+   738	  }
+   739	
+   740	  function candidateRow(candidateId) {
+   741	    const row = db.prepare("SELECT candidate_id, candidate_batch_id, version, operation, target_entry_id, expected_revision, proposal_json, evaluation_json, status, created_at, updated_at FROM knowledge_candidates WHERE candidate_id = ?").get(candidateId);
+   742	    if (!row) throw knowledgeError("CANDIDATE_NOT_FOUND", "Candidate is not available", 404);
+   743	    return row;
+   744	  }
+   745	

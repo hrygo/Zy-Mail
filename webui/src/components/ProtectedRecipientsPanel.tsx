@@ -1,0 +1,742 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+
+import "../styles/protected-recipients.css";
+import { ProtectedRecipientsSnapshot } from "../types";
+import { ConfirmModal } from "./ConfirmModal";
+
+const LOAD_ERROR_MESSAGE = "收件人保护名单暂时无法读取，当前为只读状态。";
+const SAVE_ERROR_MESSAGE = "保存保护名单失败，请稍后重试。";
+const RESTORE_ERROR_MESSAGE = "恢复历史版本失败，请稍后重试。";
+const ADD_ERROR_MESSAGE = "请输入完整的邮箱地址，例如 name@example.com。";
+const DUPLICATE_ERROR_MESSAGE = "这个邮箱已经在名单里了。";
+const EMPTY_CONFIRM_MESSAGE = "保存后名单会变成空的：任何收件人都会不加确认直接发送。确认要清空吗？";
+const RENDER_LIMIT = 300;
+/** The read endpoint returns the operator's real addresses, so it is UI-header gated. */
+const UI_HEADERS = { "x-zymail-ui": "1" } as const;
+
+const SCOPE_NOTICE = "名单只影响发送确认：命中名单的收件人在真正发出前需要你再确认一次，不是禁止发送。";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Mirror the server's normalization so the UI never submits something it would reject. */
+export function normalizeEntry(raw: string): string {
+  const trimmed = raw.trim();
+  const bracketed = trimmed.match(/<([^<>]+)>$/);
+  return (bracketed ? bracketed[1] : trimmed).trim().toLowerCase();
+}
+
+export function isValidEntry(value: string): boolean {
+  return value.length > 0 && value.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(value);
+}
+
+const beijingDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/**
+ * Expiry is fail-closed (an expired list blocks sending), so the date has to be visible
+ * instead of only discoverable from the red banner that appears after it passed.
+ */
+export function formatExpiryDate(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return null;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const parts = beijingDateFormatter.formatToParts(parsed);
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  if (!byType.year || !byType.month || !byType.day) return null;
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function parseSnapshot(value: unknown): ProtectedRecipientsSnapshot {
+  if (
+    !isRecord(value) ||
+    value.schema_version !== 1 ||
+    typeof value.available !== "boolean" ||
+    typeof value.status !== "string" ||
+    !Array.isArray(value.recipients) ||
+    !value.recipients.every((item) => typeof item === "string")
+  ) {
+    throw new Error("invalid snapshot");
+  }
+  return {
+    schema_version: 1,
+    available: value.available,
+    status: value.status as ProtectedRecipientsSnapshot["status"],
+    policy_version: typeof value.policy_version === "string" ? value.policy_version : null,
+    expires_at: typeof value.expires_at === "string" ? value.expires_at : null,
+    profile_present: value.profile_present === true,
+    recipients: value.recipients as string[],
+    history: Array.isArray(value.history) ? (value.history as string[]) : [],
+  };
+}
+
+async function readSnapshotResponse(response: Response): Promise<ProtectedRecipientsSnapshot> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("invalid response");
+  }
+  if (!response.ok) throw new Error(response.status === 409 ? "conflict" : "request failed");
+  return parseSnapshot(payload);
+}
+
+export function ProtectedRecipientsPanel({
+  onNavigationGuardChange,
+}: {
+  onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
+} = {}) {
+  const [snapshot, setSnapshot] = useState<ProtectedRecipientsSnapshot | null>(null);
+  const [draft, setDraft] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [policyMissing, setPolicyMissing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [newEntry, setNewEntry] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [pendingEmptySave, setPendingEmptySave] = useState(false);
+  const [reloadHint, setReloadHint] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchInput, setBatchInput] = useState("");
+  const [batchSummary, setBatchSummary] = useState<{ added: number; duplicates: number; invalid: number } | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(RENDER_LIMIT);
+  const [lastRemoved, setLastRemoved] = useState<string | null>(null);
+  const [confirmLeaveDraft, setConfirmLeaveDraft] = useState(false);
+  const pendingExternalNavigationRef = useRef<((allowed: boolean) => void) | null>(null);
+  const navigationPromptRef = useRef(false);
+  const navigationDirtyRef = useRef(false);
+  const navigationBusyRef = useRef(false);
+  const mounted = useRef(true);
+  const addInputRef = useRef<HTMLInputElement>(null);
+
+  const loadSnapshot = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const next = await fetch("/api/protected-recipients", { headers: UI_HEADERS }).then(readSnapshotResponse);
+      if (!mounted.current) return;
+      setSnapshot(next);
+      setDraft([...next.recipients]);
+      setUnavailable(!next.available);
+      setPolicyMissing(!next.available);
+      setConflictMessage(null);
+      setSuccessMessage(null);
+      setReloadHint(false);
+      setPendingEmptySave(false);
+      setAddError(null);
+      setNewEntry("");
+      setFilter("");
+      setVisibleLimit(RENDER_LIMIT);
+      setLastRemoved(null);
+      setBatchSummary(null);
+    } catch {
+      if (!mounted.current) return;
+      setUnavailable(true);
+      setPolicyMissing(false);
+      setErrorMessage(LOAD_ERROR_MESSAGE);
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    void loadSnapshot();
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Sorting a 10,000-entry list on every render is visible lag; the saved list only changes
+  // when a new snapshot arrives, so both sides are memoized.
+  const savedKey = useMemo(() => (snapshot ? [...snapshot.recipients].sort().join("\n") : ""), [snapshot]);
+  const draftKey = useMemo(() => [...draft].sort().join("\n"), [draft]);
+  const isDirty = snapshot !== null && savedKey !== draftKey;
+  const expired = snapshot?.status === "expired";
+  const canEdit = !loading && !saving && !unavailable && snapshot !== null && snapshot.available && !expired;
+  const expiresAtLabel = formatExpiryDate(snapshot?.expires_at);
+  navigationDirtyRef.current = isDirty;
+  navigationBusyRef.current = saving || restoring !== null;
+
+  useEffect(() => {
+    onNavigationGuardChange?.(async () => {
+      if (navigationBusyRef.current) {
+        setErrorMessage("操作正在进行，请稍后再离开。");
+        return false;
+      }
+      if (navigationPromptRef.current) return false;
+      if (!navigationDirtyRef.current) return true;
+      return new Promise<boolean>((resolve) => {
+        navigationPromptRef.current = true;
+        pendingExternalNavigationRef.current = resolve;
+        setConfirmLeaveDraft(true);
+      });
+    });
+    return () => {
+      onNavigationGuardChange?.(null);
+      pendingExternalNavigationRef.current?.(false);
+      pendingExternalNavigationRef.current = null;
+      navigationPromptRef.current = false;
+    };
+  }, [onNavigationGuardChange]);
+
+  useEffect(() => {
+    const warnOnUnload = (event: BeforeUnloadEvent) => {
+      if (!navigationDirtyRef.current && !navigationBusyRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnOnUnload);
+    return () => window.removeEventListener("beforeunload", warnOnUnload);
+  }, []);
+
+  const addEntry = () => {
+    const normalized = normalizeEntry(newEntry);
+    if (!isValidEntry(normalized)) {
+      setAddError(ADD_ERROR_MESSAGE);
+      return;
+    }
+    if (draft.some((entry) => entry.toLowerCase() === normalized)) {
+      setAddError(DUPLICATE_ERROR_MESSAGE);
+      return;
+    }
+    setDraft((current) => [...current, normalized].sort());
+    setNewEntry("");
+    setAddError(null);
+    setSuccessMessage(null);
+    setConflictMessage(null);
+    addInputRef.current?.focus();
+  };
+
+  const removeEntry = (entry: string) => {
+    setDraft((current) => current.filter((item) => item !== entry));
+    setLastRemoved(entry);
+    setSuccessMessage(null);
+    setConflictMessage(null);
+  };
+
+  const undoRemoveEntry = () => {
+    if (!lastRemoved) return;
+    const target = lastRemoved;
+    setDraft((current) => (current.includes(target) ? current : [...current, target].sort()));
+    setLastRemoved(null);
+  };
+
+  const handleBatchImport = () => {
+    if (!canEdit) return;
+    const tokens = batchInput
+      .split(/[\r\n,;，；]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (tokens.length === 0) return;
+
+    const existing = new Set(draft.map((item) => item.toLowerCase()));
+    const addedList: string[] = [];
+    let duplicates = 0;
+    let invalid = 0;
+
+    for (const token of tokens) {
+      const normalized = normalizeEntry(token);
+      if (!isValidEntry(normalized)) {
+        invalid += 1;
+        continue;
+      }
+      if (existing.has(normalized)) {
+        duplicates += 1;
+        continue;
+      }
+      existing.add(normalized);
+      addedList.push(normalized);
+    }
+
+    if (addedList.length > 0) {
+      setDraft((current) => [...current, ...addedList].sort());
+      setSuccessMessage(null);
+      setConflictMessage(null);
+      setLastRemoved(null);
+    }
+    setBatchSummary({ added: addedList.length, duplicates, invalid });
+    if (addedList.length > 0 && invalid === 0) {
+      setBatchInput("");
+    }
+  };
+
+  /** Re-read the authoritative list after any mutation. */
+  const refresh = async () => {
+    const next = await fetch("/api/protected-recipients", { headers: UI_HEADERS }).then(readSnapshotResponse);
+    if (!mounted.current) return next;
+    setSnapshot(next);
+    setDraft([...next.recipients]);
+    setUnavailable(!next.available);
+    setPolicyMissing(!next.available);
+    return next;
+  };
+
+  /**
+   * The write already succeeded when this runs, so a failed re-read must not be reported as a
+   * failed save: that made operators save twice and collide with the version they had just
+   * published. The confirmed result becomes the new baseline and a reload is offered instead.
+   */
+  const adoptConfirmedSave = (recipients: string[], version: string | null) => {
+    setSnapshot((current) => (current
+      ? { ...current, recipients: [...recipients].sort(), policy_version: version ?? current.policy_version }
+      : current));
+    setDraft([...recipients].sort());
+    setReloadHint(true);
+  };
+
+  const submit = async (recipients: string[]) => {
+    if (!snapshot || !isDirty || !canEdit) return;
+    setSaving(true);
+    setErrorMessage(null);
+    setConflictMessage(null);
+    setSuccessMessage(null);
+    setPendingEmptySave(false);
+    try {
+      const response = await fetch("/api/protected-recipients", {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ policy_version: snapshot.policy_version, recipients: [...recipients].sort() }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          setConflictMessage("名单已在别处更新，请重新加载最新名单后再决定是否重做修改。");
+        } else {
+          setErrorMessage(SAVE_ERROR_MESSAGE);
+        }
+        return;
+      }
+      const result = await response.json();
+      const version = typeof result?.policy_version === "string" ? result.policy_version : null;
+      try {
+        const next = await refresh();
+        setReloadHint(false);
+        setSuccessMessage(`已保存，当前版本 ${next?.policy_version ?? version ?? "已更新"}，下一次发送立即生效。`);
+      } catch {
+        adoptConfirmedSave(recipients, version);
+        setSuccessMessage(`已保存${version ? `，当前版本 ${version}` : ""}，但重新读取名单失败，请点「重新加载名单」确认。`);
+      }
+    } catch {
+      setErrorMessage(SAVE_ERROR_MESSAGE);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = async () => {
+    if (!snapshot || !isDirty || !canEdit) return;
+    // An empty list is valid on the server, but it removes the protection for everyone still
+    // in the saved list, so it is confirmed explicitly instead of by a single click.
+    if (draft.length === 0 && snapshot.recipients.length > 0) {
+      setPendingEmptySave(true);
+      setSuccessMessage(null);
+      setConflictMessage(null);
+      return;
+    }
+    await submit(draft);
+  };
+
+  const restore = async (version: string) => {
+    setRestoring(version);
+    setErrorMessage(null);
+    setConflictMessage(null);
+    setSuccessMessage(null);
+    setReloadHint(false);
+    try {
+      const response = await fetch("/api/protected-recipients/rollback", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ version }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          setConflictMessage("名单已在别处更新，请重新加载最新名单后再决定是否恢复。");
+        } else {
+          setErrorMessage(RESTORE_ERROR_MESSAGE);
+        }
+        return;
+      }
+      const result = await response.json();
+      const rolledBackVersion = typeof result?.policy_version === "string" ? result.policy_version : version;
+      try {
+        await refresh();
+        setReloadHint(false);
+        setSuccessMessage(`已恢复到版本 ${rolledBackVersion}。`);
+      } catch {
+        adoptConfirmedSave(Array.isArray(result?.recipients) ? result.recipients : draft, rolledBackVersion);
+        setSuccessMessage(`已恢复到版本 ${rolledBackVersion}，但重新读取名单失败，请点「重新加载名单」确认。`);
+      }
+    } catch {
+      setErrorMessage(RESTORE_ERROR_MESSAGE);
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  const visible = filter.trim()
+    ? draft.filter((entry) => entry.toLowerCase().includes(filter.trim().toLowerCase()))
+    : draft;
+  const rendered = visible.slice(0, visibleLimit);
+
+  return (
+    <section className="protected-recipients-container" aria-labelledby="protected-recipients-title" aria-busy={loading}>
+      <header className="protected-recipients-header">
+        <div className="protected-recipients-heading">
+          <p className="protected-recipients-eyebrow">发送安全</p>
+          <div className="protected-recipients-title-row">
+            <h2 id="protected-recipients-title">收件人保护</h2>
+            {snapshot?.policy_version && (
+              <span className="protected-recipients-version" data-tabular="true">版本 {snapshot.policy_version}</span>
+            )}
+            {expiresAtLabel && (
+              <span className="protected-recipients-version protected-recipients-version--expiry" data-tabular="true">
+                {expired ? "已于 " : "有效期至 "}{expiresAtLabel}
+              </span>
+            )}
+          </div>
+          <p className="protected-recipients-description">
+            维护一份名单。发信时如果收件人在名单里，系统会先拦一下让你确认，确认后才发出。
+          </p>
+        </div>
+        <div className="protected-recipients-summary" aria-label="名单统计">
+          <div className="protected-recipients-stat">
+            <strong>{draft.length} 人</strong>
+            <span>名单内</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="protected-recipients-note" role="note">
+        <span className="protected-recipients-note-icon" aria-hidden="true">i</span>
+        <span>{SCOPE_NOTICE}</span>
+      </div>
+
+      <div className="protected-recipients-feedback" aria-live="polite" aria-atomic="true">
+        {expired && (
+          <div className="protected-recipients-banner protected-recipients-banner--error" role="alert">
+            <span className="protected-recipients-banner-icon" aria-hidden="true">!</span>
+            <span>当前名单已过有效期，发送已被完全阻止。请联系管理员换取新的策略包后再编辑。</span>
+          </div>
+        )}
+        {errorMessage && (
+          <div className="protected-recipients-banner protected-recipients-banner--error" role="alert">
+            <span className="protected-recipients-banner-icon" aria-hidden="true">!</span>
+            <span>{errorMessage}</span>
+          </div>
+        )}
+        {conflictMessage && (
+          <div className="protected-recipients-banner protected-recipients-banner--conflict" role="alert">
+            <span className="protected-recipients-banner-icon" aria-hidden="true">↻</span>
+            <span>{conflictMessage}</span>
+            <button type="button" className="btn btn-sm btn-secondary protected-recipients-banner-action" onClick={() => void loadSnapshot()}>
+              重新加载最新名单
+            </button>
+          </div>
+        )}
+        {successMessage && (
+          <div className="protected-recipients-banner protected-recipients-banner--success" role="status">
+            <span className="protected-recipients-banner-icon" aria-hidden="true">✓</span>
+            <span>{successMessage}</span>
+            {reloadHint && (
+              <button type="button" className="btn btn-sm btn-secondary protected-recipients-banner-action" onClick={() => void loadSnapshot()}>
+                重新加载名单
+              </button>
+            )}
+          </div>
+        )}
+        {pendingEmptySave && (
+          <div className="protected-recipients-banner protected-recipients-banner--conflict" role="alert">
+            <span className="protected-recipients-banner-icon" aria-hidden="true">△</span>
+            <span>{EMPTY_CONFIRM_MESSAGE}</span>
+            <button type="button" className="btn btn-sm btn-danger protected-recipients-banner-action" onClick={() => void submit(draft)}>
+              确认清空并保存
+            </button>
+            <button type="button" className="btn btn-sm btn-secondary protected-recipients-banner-action" onClick={() => setPendingEmptySave(false)}>
+              取消
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="protected-recipients-toolbar">
+        <div className="protected-recipients-add">
+          <div className="protected-recipients-add-row">
+            <label className="protected-recipients-add-label" htmlFor="protected-recipients-new-entry">
+              添加到名单
+            </label>
+            <input
+              id="protected-recipients-new-entry"
+              ref={addInputRef}
+              className="protected-recipients-control protected-recipients-add-input"
+              type="text"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="name@example.com"
+              value={newEntry}
+              disabled={!canEdit}
+              aria-invalid={addError ? "true" : "false"}
+              aria-describedby="protected-recipients-add-help"
+              onChange={(event) => {
+                setNewEntry(event.target.value);
+                setAddError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  addEntry();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-md btn-secondary protected-recipients-add-button"
+              disabled={!canEdit || !newEntry.trim()}
+              onClick={addEntry}
+            >
+              <span aria-hidden="true">＋</span>
+              添加
+            </button>
+          </div>
+          <small id="protected-recipients-add-help" className={addError ? "protected-recipients-add-error" : undefined} role={addError ? "alert" : undefined}>
+            {addError || "只能填完整邮箱地址，不支持“整个公司域名”这种写法。"}
+          </small>
+          <div className="protected-recipients-batch-toggle">
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              aria-expanded={batchOpen}
+              disabled={!canEdit}
+              onClick={() => setBatchOpen((open) => !open)}
+            >
+              {batchOpen ? "收起批量导入" : "批量导入"}
+            </button>
+          </div>
+          {batchOpen && (
+            <div className="protected-recipients-batch-box">
+              <label htmlFor="protected-recipients-batch-input" className="protected-recipients-batch-label">
+                批量粘贴邮箱（支持换行、逗号或分号分隔）
+              </label>
+              <textarea
+                id="protected-recipients-batch-input"
+                className="protected-recipients-control protected-recipients-batch-textarea"
+                rows={4}
+                placeholder={"alice@example.com\nbob@example.com, carol@example.com"}
+                value={batchInput}
+                disabled={!canEdit}
+                onChange={(event) => setBatchInput(event.target.value)}
+              />
+              <div className="protected-recipients-batch-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!canEdit || !batchInput.trim()}
+                  onClick={handleBatchImport}
+                >
+                  解析并导入
+                </button>
+                {batchSummary && (
+                  <span className="protected-recipients-batch-summary" role="status">
+                    新增 {batchSummary.added} 条 / 跳过重复 {batchSummary.duplicates} 条 / 格式无效 {batchSummary.invalid} 条
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="protected-recipients-save-actions">
+          {isDirty && <span className="protected-recipients-dirty" role="status">有未保存更改</span>}
+          <button
+            type="button"
+            className="btn btn-md btn-secondary"
+            disabled={!canEdit || !isDirty}
+            onClick={() => {
+              if (snapshot) {
+                setDraft([...snapshot.recipients]);
+                setSuccessMessage(null);
+                setConflictMessage(null);
+                setAddError(null);
+              }
+            }}
+          >
+            取消
+          </button>
+          <button type="button" className="btn btn-md btn-primary protected-recipients-save-button" disabled={!canEdit || !isDirty} onClick={() => void save()}>
+            {saving && <span className="protected-recipients-spinner" aria-hidden="true" />}
+            {saving ? "保存中…" : "保存更改"}
+          </button>
+        </div>
+      </div>
+
+      {loading && (
+        <div className="protected-recipients-state" role="status">
+          <span className="protected-recipients-spinner" aria-hidden="true" />
+          <span>正在读取名单…</span>
+        </div>
+      )}
+
+      {!loading && policyMissing && (
+        <div className="protected-recipients-state" role="status">
+          <div className="protected-recipients-state-icon" aria-hidden="true">i</div>
+          <div className="protected-recipients-state-copy">
+            <strong>本机还没有收件人保护策略</strong>
+            <span>名单由策略包提供，不是你在这里填的。请联系管理员拿一份最新的策略包并安装，然后再回到这一页编辑。</span>
+          </div>
+          <button type="button" className="btn btn-md btn-secondary" onClick={() => void loadSnapshot()}>
+            重新检查
+          </button>
+        </div>
+      )}
+
+      {!loading && unavailable && !policyMissing && (
+        <div className="protected-recipients-state protected-recipients-state--error" role="status">
+          <div className="protected-recipients-state-icon" aria-hidden="true">!</div>
+          <div className="protected-recipients-state-copy">
+            <strong>暂时无法读取名单</strong>
+            <span>请检查 WebUI 服务状态后重试。</span>
+          </div>
+          <button type="button" className="btn btn-md btn-secondary" onClick={() => void loadSnapshot()}>
+            重新加载
+          </button>
+        </div>
+      )}
+
+      {!loading && snapshot?.available && (
+        <div className="protected-recipients-list-shell">
+          {lastRemoved && (
+            <div className="protected-recipients-banner protected-recipients-banner--undo" role="status">
+              <span>已从草稿移除 {lastRemoved}。</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary protected-recipients-banner-action"
+                disabled={!canEdit}
+                onClick={undoRemoveEntry}
+              >
+                撤销移除
+              </button>
+            </div>
+          )}
+          <div className="protected-recipients-list-header">
+            <div>
+              <h3>名单</h3>
+              <p>发信前命中的收件人会要求你二次确认。</p>
+            </div>
+            <label className="protected-recipients-filter">
+              <span className="protected-recipients-filter-label">搜索名单</span>
+              <input
+                className="protected-recipients-control"
+                type="search"
+                placeholder="按邮箱片段筛选"
+                value={filter}
+                onChange={(event) => { setFilter(event.target.value); setVisibleLimit(RENDER_LIMIT); }}
+              />
+            </label>
+          </div>
+
+          {draft.length === 0 ? (
+            <div className="protected-recipients-empty" role="status">
+              <strong>名单是空的</strong>
+              <span>现在任何收件人都会不加确认直接发送。把需要保护的人加进来即可。</span>
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="protected-recipients-empty" role="status">
+              <strong>没有匹配的条目</strong>
+              <span>换个关键词试试。</span>
+            </div>
+          ) : (
+            <>
+              <ul className="protected-recipients-list" aria-label="保护收件人名单">
+                {rendered.map((entry) => (
+                  <li key={entry} className="protected-recipients-row" data-protected-recipient={entry}>
+                    <span className="protected-recipients-address">{entry}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger protected-recipients-remove"
+                      aria-label={`从名单移除 ${entry}`}
+                      disabled={!canEdit}
+                      onClick={() => removeEntry(entry)}
+                    >
+                      移除
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {visible.length > rendered.length && (
+                <div className="protected-recipients-overflow" role="status">
+                  <span>已显示 {rendered.length} / {visible.length} 条。</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    onClick={() => setVisibleLimit((current) => current + RENDER_LIMIT)}
+                  >
+                    加载更多（剩余 {visible.length - rendered.length} 条）
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {!loading && snapshot?.available && snapshot.history.length > 1 && (
+        <div className="protected-recipients-history">
+          <div className="protected-recipients-history-header">
+            <h3>历史版本</h3>
+            <p>每次保存都会留一版，改错了可以退回去。</p>
+          </div>
+          <ul className="protected-recipients-history-list">
+            {snapshot.history.map((version) => (
+              <li key={version} className="protected-recipients-history-row">
+                <span className="protected-recipients-history-version" data-tabular="true">{version}</span>
+                {version === snapshot.policy_version ? (
+                  <span className="protected-recipients-history-current">当前</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary protected-recipients-restore"
+                    disabled={!canEdit || restoring !== null}
+                    onClick={() => void restore(version)}
+                  >
+                    {restoring === version ? "恢复中…" : "恢复到此版本"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ConfirmModal
+        isOpen={confirmLeaveDraft}
+        title="确认离开"
+        message="当前页面有未保存的更改，确定放弃并离开吗？"
+        confirmText="放弃更改并离开"
+        cancelText="继续编辑"
+        onConfirm={() => {
+          setConfirmLeaveDraft(false);
+          navigationPromptRef.current = false;
+          const resolve = pendingExternalNavigationRef.current;
+          pendingExternalNavigationRef.current = null;
+          resolve?.(true);
+        }}
+        onCancel={() => {
+          setConfirmLeaveDraft(false);
+          navigationPromptRef.current = false;
+          const resolve = pendingExternalNavigationRef.current;
+          pendingExternalNavigationRef.current = null;
+          resolve?.(false);
+        }}
+      />
+    </section>
+  );
+}

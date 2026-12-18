@@ -1,0 +1,349 @@
+import { useEffect, useState } from "react";
+import { getEmbedMode, resolveAppPath } from "../embed-mode";
+
+export type HostSurfaceKind = "standalone-desktop" | "embed-dsh" | "browser-cli";
+
+export interface DesktopCapabilities {
+  tray: boolean;
+  autostart: boolean;
+  nativeNotifications: boolean;
+  diagnosticExport: boolean;
+}
+
+export interface RuntimeSurfaceInfo {
+  surface: HostSurfaceKind;
+  holder: string | null;
+  desktopCapabilities: DesktopCapabilities;
+  playwrightDisabled?: boolean;
+}
+
+const DEFAULT_NO_CAPABILITIES: DesktopCapabilities = {
+  tray: false,
+  autostart: false,
+  nativeNotifications: false,
+  diagnosticExport: false,
+};
+
+const VALID_SURFACES = new Set<HostSurfaceKind>(["standalone-desktop", "embed-dsh", "browser-cli"]);
+
+let cachedSurface: RuntimeSurfaceInfo | null = null;
+let inflightSurface: Promise<RuntimeSurfaceInfo> | null = null;
+
+export function hasTauriBridge(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as unknown as {
+    __TAURI_INTERNALS__?: { invoke?: unknown };
+    __TAURI__?: { core?: { invoke?: unknown } };
+  };
+  return (
+    typeof w.__TAURI__?.core?.invoke === "function"
+    || typeof w.__TAURI_INTERNALS__?.invoke === "function"
+  );
+}
+
+export function fallbackRuntimeSurface(): RuntimeSurfaceInfo {
+  const mode = getEmbedMode();
+  if (mode === "dsh") {
+    return {
+      surface: "embed-dsh",
+      holder: "dsh-work",
+      desktopCapabilities: { ...DEFAULT_NO_CAPABILITIES },
+    };
+  }
+  if (hasTauriBridge()) {
+    return {
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+      playwrightDisabled: true,
+    };
+  }
+  return {
+    surface: "browser-cli",
+    holder: null,
+    desktopCapabilities: { ...DEFAULT_NO_CAPABILITIES },
+  };
+}
+
+export function normalizeRuntimeSurface(raw: unknown): RuntimeSurfaceInfo {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return fallbackRuntimeSurface();
+  }
+  const data = raw as Record<string, unknown>;
+  const surface = typeof data.surface === "string" && VALID_SURFACES.has(data.surface as HostSurfaceKind)
+    ? (data.surface as HostSurfaceKind)
+    : fallbackRuntimeSurface().surface;
+  const holder = typeof data.holder === "string" && data.holder.trim() ? data.holder.trim() : null;
+  const caps = data.desktopCapabilities && typeof data.desktopCapabilities === "object" && !Array.isArray(data.desktopCapabilities)
+    ? (data.desktopCapabilities as Record<string, unknown>)
+    : null;
+  const allowDesktop = surface === "standalone-desktop";
+  return {
+    surface,
+    holder,
+    desktopCapabilities: {
+      tray: allowDesktop && caps?.tray === true,
+      autostart: allowDesktop && caps?.autostart === true,
+      nativeNotifications: allowDesktop && caps?.nativeNotifications === true,
+      diagnosticExport: allowDesktop && caps?.diagnosticExport === true,
+    },
+    playwrightDisabled: data.playwrightDisabled === true,
+  };
+}
+
+export function getCachedRuntimeSurface(): RuntimeSurfaceInfo | null {
+  return cachedSurface;
+}
+
+export function resetRuntimeSurfaceCacheForTests(): void {
+  cachedSurface = null;
+  inflightSurface = null;
+}
+
+export async function loadRuntimeSurface({
+  fetchImpl = globalThis.fetch,
+  force = false,
+}: {
+  fetchImpl?: typeof fetch;
+  force?: boolean;
+} = {}): Promise<RuntimeSurfaceInfo> {
+  if (!force && cachedSurface) return cachedSurface;
+  if (!force && inflightSurface) return inflightSurface;
+
+  const query = getEmbedMode() === "dsh" ? "?embed=dsh" : "";
+  const url = `${resolveAppPath("/api/runtime/surface")}${query}`;
+
+  const task = (async (): Promise<RuntimeSurfaceInfo> => {
+    if (
+      typeof window !== "undefined"
+      && window.location?.protocol === "tauri:"
+      && hasTauriBridge()
+    ) {
+      return fallbackRuntimeSurface();
+    }
+    try {
+      if (typeof fetchImpl !== "function") {
+        return fallbackRuntimeSurface();
+      }
+      const response = await fetchImpl(url, {
+        cache: "no-store",
+        headers: { "x-zymail-ui": "1" },
+      });
+      if (!response.ok) return fallbackRuntimeSurface();
+      const payload = await response.json();
+      return normalizeRuntimeSurface(payload);
+    } catch {
+      return fallbackRuntimeSurface();
+    }
+  })();
+
+  inflightSurface = task;
+  const resolved = await task;
+  cachedSurface = resolved;
+  if (inflightSurface === task) inflightSurface = null;
+  return resolved;
+}
+
+export type DesktopPhase =
+  | "initializing"
+  | "needs_legacy_migration"
+  | "needs_login"
+  | "starting_sidecar"
+  | "ready"
+  | "attached_to_existing"
+  | "error";
+
+export interface LegacyServiceDetection {
+  kind: "macos_launch_agent" | "windows_scheduled_task";
+  descriptor: string;
+  active: boolean;
+}
+
+export interface DesktopRuntimeSnapshot {
+  phase: DesktopPhase;
+  dataDir: string;
+  holder: string | null;
+  webuiPort: number | null;
+  webuiOrigin: string | null;
+  canonicalAccountEmail: string | null;
+  savedCoremailUrl?: string | null;
+  keychainDegraded: boolean;
+  keychainRotated: boolean;
+  legacyService: LegacyServiceDetection | null;
+  lastError: string | null;
+}
+
+export interface DesktopPreferences {
+  tray_enabled: boolean;
+  autostart_enabled: boolean;
+  notifications_enabled: boolean;
+}
+
+export interface LegacyTakeoverResponse {
+  outcome: unknown;
+  runtime: DesktopRuntimeSnapshot;
+}
+
+export interface CompleteNativeLoginPayload {
+  canonicalAccountEmail: string;
+  expectedCoremailUrl: string;
+  sid: string;
+  cookieString: string;
+  auth?: string | null;
+  finalUrl: string;
+}
+
+export interface HarvestNativeLoginPayload {
+  canonicalAccountEmail: string;
+  expectedCoremailUrl: string;
+  auth?: string | null;
+}
+
+export async function invokeDesktopCommand<T = unknown>(
+  command: string,
+  args?: Record<string, unknown>,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<T | null> {
+  const effectiveSurface = surfaceOverride !== undefined ? surfaceOverride : cachedSurface;
+  if (effectiveSurface?.surface !== "standalone-desktop") {
+    return null;
+  }
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    __TAURI_INTERNALS__?: { invoke?: (cmd: string, payload?: Record<string, unknown>) => Promise<T> };
+    __TAURI__?: { core?: { invoke?: (cmd: string, payload?: Record<string, unknown>) => Promise<T> } };
+  };
+  const invoker = w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke;
+  if (typeof invoker !== "function") return null;
+  return invoker(command, args);
+}
+
+export async function fetchDesktopRuntimeStatus(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopRuntimeSnapshot | null> {
+  return invokeDesktopCommand<DesktopRuntimeSnapshot>(
+    "get_desktop_runtime_status",
+    undefined,
+    surfaceOverride,
+  );
+}
+
+export async function confirmLegacyCliTakeover(
+  confirm: boolean,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<LegacyTakeoverResponse | null> {
+  return invokeDesktopCommand<LegacyTakeoverResponse>(
+    "confirm_legacy_cli_takeover",
+    { confirm },
+    surfaceOverride,
+  );
+}
+
+export async function fetchDesktopPreferences(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  return invokeDesktopCommand<DesktopPreferences>(
+    "get_desktop_preferences",
+    undefined,
+    surfaceOverride,
+  );
+}
+
+export async function updateDesktopPreference(
+  kind: "tray" | "autostart" | "notifications",
+  enabled: boolean,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  const command =
+    kind === "tray"
+      ? "set_tray_enabled"
+      : kind === "autostart"
+        ? "set_autostart_enabled"
+        : "set_notifications_enabled";
+  return invokeDesktopCommand<DesktopPreferences>(command, { enabled }, surfaceOverride);
+}
+
+export async function exportDesktopDiagnostics(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<string | null> {
+  return invokeDesktopCommand<string>(
+    "export_sanitized_diagnostics",
+    undefined,
+    surfaceOverride,
+  );
+}
+
+export async function openCoremailLoginWebview(
+  coremailUrl: string,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<void | null> {
+  return invokeDesktopCommand<void>(
+    "open_coremail_login_webview",
+    { coremailUrl },
+    surfaceOverride,
+  );
+}
+
+export async function completeNativeLogin(
+  payload: CompleteNativeLoginPayload,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopRuntimeSnapshot | null> {
+  return invokeDesktopCommand<DesktopRuntimeSnapshot>(
+    "complete_native_login",
+    { payload },
+    surfaceOverride,
+  );
+}
+
+export async function harvestNativeLoginFromAuthWindow(
+  payload: HarvestNativeLoginPayload,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopRuntimeSnapshot | null> {
+  return invokeDesktopCommand<DesktopRuntimeSnapshot>(
+    "harvest_native_login_from_auth_window",
+    { payload },
+    surfaceOverride,
+  );
+}
+
+export function useRuntimeSurface(override?: RuntimeSurfaceInfo | null): {
+  surfaceInfo: RuntimeSurfaceInfo | null;
+  loading: boolean;
+} {
+  const [surfaceInfo, setSurfaceInfo] = useState<RuntimeSurfaceInfo | null>(() => (
+    override !== undefined ? override : cachedSurface
+  ));
+  const [loading, setLoading] = useState<boolean>(() => (
+    override !== undefined ? false : cachedSurface === null
+  ));
+
+  useEffect(() => {
+    if (override !== undefined) {
+      setSurfaceInfo(override);
+      setLoading(false);
+      return;
+    }
+    if (cachedSurface) {
+      setSurfaceInfo(cachedSurface);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    void loadRuntimeSurface().then((info) => {
+      if (cancelled) return;
+      setSurfaceInfo(info);
+      setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [override]);
+
+  return { surfaceInfo, loading };
+}

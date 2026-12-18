@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-10-03T08:26:15+08:00",
+  "purpose": "接手现场冻结：只登记事实身份与证据目录，不含任何私人内容；区分事实/契约/建议。",
+  "repository": {
+    "root": "~/Documents/Zy-Mail",
+    "branch": "feat/agent-entry-profiles",
+    "revision": "6d4004c719c1d3befde1e34463f2f972adfe0bf0",
+    "head_subject": "docs(specs): mark the pre-eval handoff superseded",
+    "version": "1.17.10",
+    "max_migration_id": "030-recall-approval",
+    "migration_count": 30
+  },
+  "runtime": {
+    "node": "v26.9.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "note": "单机结果不推广到 Node 22/24 或 Linux/Windows。"
+  },
+  "installed_build": {
+    "entry": "~/.local/share/zy-mail/current/node_modules/zymail/bin/zy-mail.js",
+    "resolved_version": "1.17.10",
+    "resolved_under": "versions/1.17.10",
+    "observed_gap": "同为 1.17.10，安装迁移定义缺 028/030（仓库有）。同版本不同能力，身份不可区分——U7 处理。",
+    "note": "只读取 package.json 版本与迁移 ID 列表，不读个人配置。"
+  },
+  "dirty_paths": {
+    "owned_by_previous_session_or_team": [
+      "issues/2026-10-02/052-knowledge-command-family-blocked-by-unknown-migration.md",
+      "issues/2026-10-02/README.md",
+      "issues/INDEX.md",
+      "issues/2026-10-02/056-evidence-refs-not-materialized.md",
+      "issues/2026-10-02/057-knowledge-portable-export-contract.md",
+      "issues/2026-10-02/058-knowledge-topic-digest-without-llm.md",
+      ".worktrees/"
+    ],
+    "produced_by_this_takeover": [
+      "docs/reports/2026-10-03-project-takeover-review.md",
+      "docs/plans/2026-10-03-project-takeover-remediation.md",
+      "docs/plans/2026-10-03-project-takeover-luna-guide.md",
+      "docs/specs/takeover-baseline.json",
+      "docs/specs/takeover-status.md"
+    ],
+    "rule": "以上任一路径都不是本轮实施产物的提交对象；写冲突时暂停该处，不清除、不覆盖、不代提交。"
+  },
+  "evidence_batches": {
+    "root": ".superpowers/sdd/2026-09-30-agent-entry-architecture-luna-guide/runs",
+    "batch_dirs": 66,
+    "complete_batches": 44,
+    "complete_batch_ids": [
+      "acc-60min-B", "b7-mcp-profile", "b7-mcp-rerun", "bisect-2cd1e88-iso",
+      "bisect-plus-agents", "bisect-plus-approval", "c22-b1-cold-cli-a",
+      "c22-b2-cold-cli-b", "c22-b3-hot-cli-a", "c22-b4-hot-cli-b",
+      "c22-b7-mcp-cold-a", "cap12-c12", "cap12-c4", "cap12-smoke-3",
+      "diag-repeat-2", "fix-m multiturn-1", "fix-m multiturn-2",
+      "fix-mcp-prompt", "fix-mcp-prompt-2", "iso-fixed", "iso-fixed2",
+      "iso-layout", "iso-layout2", "iso-smoke", "iso-smoke-match",
+      "mcp-cause-smoke", "mcp-contacts-fix", "mcp-env-smoke",
+      "mcp-env-smoke7", "mcp-env-smoke8", "mcp-fix-smoke",
+      "mcp-interturn-fixed", "mcp-lane", "mcp-loop-specified",
+      "mcp-resume-smoke", "pab-a1-draft-prepare", "pab-smoke", "screen-hot-1",
+      "shared-screen-a", "shared-screen-b", "smoke-home-2", "thread-reply-hin",
+      "verify-draft-prepare-skill", "verify-err-envelope"
+    ],
+    "status": "originals read-only; re-adjudication writes new files, never overwrites"
+  },
+  "state_model": {
+    "exploration": "小样本筛查，找问题；披露 warmup、有效 n、失败与模型身份来源；不出正式显著性结论。",
+    "release_acceptance": "固定候选与对照、有效 oracle、独立保留样本；功能/安全/效率分层判定。",
+    "rule": "旧交接里的冻结/测试暂停契约不再适用于优化阶段判分；原团队建议不等于新授权。"
+  },
+  "verified_baseline_before_remediation": {
+    "node_tests": "2225/2225, 85 suites",
+    "webui_tests": "572/572, 57 files",
+    "typecheck": "exit 0",
+    "skill_profiles": "in sync",
+    "prod_audit": "high 4 / moderate 1 / critical 0 (fastify, xmldom, fast-uri, brace-expansion, fflate)",
+    "note": "整改前基线；修改后须重测，不证明发行目标平台。"
+  },
+  "unverified": [
+    "npm run verify 构建/发行门禁",
+    "远端 CI 运行结果",
+    "真实浏览器完整审批闭环",
+    "Coremail 在线回读",
+    "三平台 Node 24 / 22.16.0 兼容与 Windows 制品",
+    "prod 依赖漏洞对本应用逐条可利用性"
+  ],
+  "authorization_state": {
+    "granted": "核心修复及本地提交（U0–U3、U6、U7A 及各单元文档）；U4 规格文档",
+    "stage_gated": "U5 共享批准实现（需 U4 规格 + 用户对公共发送流程/迁移的决定）",
+    "requires_separate_authorization": [
+      "真实模型评测批次与费用",
+      "生产数据库迁移",
+      "真实邮件发送",
+      "git push / 合并 / 发布"
+    ]
+  }
+}

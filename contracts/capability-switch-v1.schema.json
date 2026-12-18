@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/capability-switch-v1.schema.json",
+  "title": "Zy-Mail Workspace Capability Transition v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "operation", "capability", "instance_id", "previous_state", "state", "gate_id", "transition_id", "idempotent"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "operation": { "enum": ["switch", "contract", "rollback"] },
+    "capability": { "enum": ["workspace_catalog", "workspace_resources", "knowledge_candidates", "delivery_coordinator", "workspace_search", "knowledge_auto_apply_shadow", "knowledge_auto_apply", "projection_obsidian", "historical_fingerprint", "legacy_files_contract"] },
+    "instance_id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+    "previous_state": { "enum": ["disabled", "shadow", "enabled", "contracted"] },
+    "state": { "enum": ["disabled", "shadow", "enabled", "contracted"] },
+    "gate_id": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" }] },
+    "transition_id": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" }] },
+    "idempotent": { "type": "boolean" },
+    "cancelled_jobs": { "type": "integer", "minimum": 0 },
+    "backup_overwrite": { "const": false },
+    "reason_code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" }
+  }
+}

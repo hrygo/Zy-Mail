@@ -1,0 +1,343 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { buildWebuiServer } from "../src/webui/server.js";
+import { createDatabase } from "../src/db/driver.js";
+import { initSchema } from "../src/db/index.js";
+import { getSystemStatus } from "../src/webui/services/status-service.js";
+import { createPrincipal } from "../src/knowledge/policy.js";
+import { createWriteService } from "../src/knowledge/write.js";
+import { randomBytes } from "node:crypto";
+
+describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
+  it("GET /api/health maintains backward compatible contract", async () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const app = await buildWebuiServer({ db, backgroundSync: false });
+
+    try {
+      const res = await app.inject({ method: "GET", url: "/api/health" });
+      assert.equal(res.statusCode, 200);
+      const json = res.json();
+      assert.equal(json.status, "ok");
+      assert.equal(json.service, "zy-mail-webui");
+      assert.ok("dataVersion" in json);
+      assert.ok("sync" in json);
+      assert.equal("sessionState" in json, false);
+
+      const uiRes = await app.inject({ method: "GET", url: "/api/health", headers: { "x-zymail-ui": "1" } });
+      assert.equal(uiRes.statusCode, 200);
+      const { sessionState, ...baseHealth } = uiRes.json();
+      assert.ok(["healthy", "unknown", "stale", "failed", "needs_action"].includes(sessionState));
+      assert.deepEqual(baseHealth, json);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("GET /api/status returns structured components and data flow disclosure table", async () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const app = await buildWebuiServer({ db, backgroundSync: false });
+
+    try {
+      const res = await app.inject({ method: "GET", url: "/api/status" });
+      assert.equal(res.statusCode, 200);
+      const json = res.json();
+
+      assert.ok(["healthy", "unknown", "stale", "failed", "needs_action"].includes(json.overall));
+      assert.ok(Array.isArray(json.components));
+      assert.ok(Array.isArray(json.data_flows));
+
+      const expectedIds = [
+        "service.local",
+        "coremail.session",
+        "sync.inbound",
+        "sync.outbound",
+        "pipeline.daily",
+        "search.index",
+        "integration.feishu",
+        "integration.obsidian",
+        "automation.agent",
+        "knowledge.store",
+        "knowledge.index",
+        "workspace.operations",
+      ];
+
+      for (const id of expectedIds) {
+        const found = json.components.find((c) => c.id === id);
+        assert.ok(found, `Expected component ${id} in /api/status`);
+      assert.ok(["healthy", "unknown", "not_started", "stale", "failed", "needs_action", "disabled"].includes(found.state));
+        assert.ok(typeof found.message === "string");
+      }
+      const search = json.components.find((component) => component.id === "search.index");
+      assert.equal(search.state, "stale");
+      assert.match(search.message, /LIKE/);
+      // Epoch 2 reports the knowledge store, the index agreement and the one
+      // operation ledger. The candidate/auto-apply/projection/jobs/migration
+      // components described state machines that no longer exist.
+      const knowledgeStore = json.components.find((component) => component.id === "knowledge.store");
+      assert.equal(knowledgeStore.state, "healthy");
+      assert.equal(knowledgeStore.details.epoch, 2);
+      const knowledgeIndex = json.components.find((component) => component.id === "knowledge.index");
+      assert.equal(knowledgeIndex.state, "healthy");
+      assert.equal(knowledgeIndex.action, null);
+
+      // Check data flow table
+      const categories = json.data_flows.map((df) => df.category);
+      assert.ok(categories.includes("邮件头"));
+      assert.ok(categories.includes("纯文本正文"));
+      assert.ok(categories.includes("附件二进制"));
+      assert.ok(categories.includes("用户纠错与处置"));
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("reports the knowledge index stale when an entry was indexed by another tokenizer", () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    try {
+      // An install that has been upgraded: the entry data is current, the terms
+      // were built by the previous tokenizer. Recall cannot be trusted until it
+      // is rebuilt, and the status has to say so instead of reading the entries
+      // and calling the index healthy.
+      const writes = createWriteService({ db, randomBytes, clock: () => new Date("2026-08-31T00:00:00.000Z") });
+      writes.execute({
+        principal: createPrincipal({
+          principal_id: "agent-writer",
+          kind: "agent",
+          scopes: ["personal"],
+          capabilities: ["knowledge_read", "knowledge_write"],
+          clearance: "sensitive",
+        }),
+        commands: [{
+          request_id: "req_status0001",
+          scope_id: "personal",
+          action: "create",
+          title: "部署窗口",
+          claim: "发布只在工作日进行",
+          document: {
+            schema_version: 1,
+            blocks: [{ id: "bk_1", kind: "paragraph", text: "发布流程说明", citation_ids: [] }],
+          },
+          citations: [],
+          kind: "rule",
+          sensitivity: "normal",
+          capture_context: { mode: "explicit_agent" },
+        }],
+      });
+      db.prepare("UPDATE knowledge_entries SET index_version = index_version + 1").run();
+
+      const status = getSystemStatus({ db, now: () => new Date("2026-08-31T00:00:00.000Z") });
+      const knowledgeIndex = status.components.find((component) => component.id === "knowledge.index");
+      assert.equal(knowledgeIndex.state, "stale");
+      assert.match(knowledgeIndex.message, /不一致/);
+      assert.equal(knowledgeIndex.action, "rebuild_knowledge_index");
+      assert.equal(knowledgeIndex.details.mismatched_entries, 1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("marks overdue sync state as stale and reads date-keyed daily deploy state", () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    db.prepare(`
+      INSERT INTO webui_sync_state
+        (kind, last_attempt_at, last_success_at, next_run_at, consecutive_failures)
+      VALUES ('inbound', '2026-08-25T08:00:00+08:00', '2026-08-25T08:00:00+08:00',
+              '2026-08-25T08:02:00+08:00', 0)
+    `).run();
+
+    const tempRoot = mkdtempSync(join(tmpdir(), "zymail-status-"));
+    const deployStatePath = join(tempRoot, "deploy-state.json");
+    writeFileSync(deployStatePath, JSON.stringify({
+      "2026-08-25": { status: "done", completed_at: "2026-08-25T08:05:00+08:00" },
+    }));
+
+    try {
+      const status = getSystemStatus({
+        db,
+        deployStatePath,
+        now: () => new Date("2026-08-25T09:00:00+08:00"),
+      });
+      const inbound = status.components.find((component) => component.id === "sync.inbound");
+      assert.equal(inbound.state, "stale");
+      assert.equal(inbound.next_expected_at, "2026-08-25T08:02:00+08:00");
+
+      const daily = status.components.find((component) => component.id === "pipeline.daily");
+      assert.equal(daily.state, "healthy");
+      assert.equal(daily.last_success_at, "2026-08-25T08:05:00+08:00");
+    } finally {
+      db.close();
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("requires a successful heartbeat before calling stored session credentials active", () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const tempRoot = mkdtempSync(join(tmpdir(), "zymail-session-status-"));
+    const sessionPath = join(tempRoot, "api-session.json");
+    writeFileSync(sessionPath, JSON.stringify({ sid: "stored", cookieString: "Coremail.sid=stored" }));
+
+    try {
+      const now = () => new Date("2026-08-25T09:00:30+08:00");
+      const unverified = getSystemStatus({ db, sessionPath, now });
+      const unverifiedSession = unverified.components.find((component) => component.id === "coremail.session");
+      assert.equal(unverifiedSession.state, "unknown");
+      assert.match(unverifiedSession.message, /尚无可验证心跳/);
+
+      db.prepare(`
+        INSERT INTO webui_sync_state
+          (kind, last_attempt_at, last_success_at, next_run_at, consecutive_failures)
+        VALUES ('session', '2026-08-25T09:00:00+08:00', '2026-08-25T09:00:00+08:00',
+                '2026-08-25T09:01:00+08:00', 0)
+      `).run();
+      const verified = getSystemStatus({ db, sessionPath, now });
+      const verifiedSession = verified.components.find((component) => component.id === "coremail.session");
+      assert.equal(verifiedSession.state, "healthy");
+    } finally {
+      db.close();
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("separates connection failures from rejected Coremail sessions in component status", (t) => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const tempRoot = mkdtempSync(join(tmpdir(), "zymail-session-status-"));
+    const sessionPath = join(tempRoot, "api-session.json");
+    writeFileSync(sessionPath, JSON.stringify({ sid: "stored", cookieString: "Coremail.sid=stored" }));
+    t.after(() => {
+      db.close();
+      rmSync(tempRoot, { recursive: true, force: true });
+    });
+
+    const now = () => new Date("2026-08-25T09:00:30+08:00");
+    const component = () => getSystemStatus({ db, sessionPath, now }).components
+      .find((item) => item.id === "coremail.session");
+    db.prepare(`
+      INSERT INTO webui_sync_state
+        (kind, last_attempt_at, last_success_at, consecutive_failures)
+      VALUES ('session', '2026-08-25T09:00:00+08:00', '2026-08-25T08:59:00+08:00', 1)
+    `).run();
+    const setError = db.prepare("UPDATE webui_sync_state SET last_error = ? WHERE kind = 'session'");
+    for (const error of ["network-error", "fetch failed"]) {
+      setError.run(error);
+      assert.equal(component().state, "failed");
+      assert.equal(component().action, null);
+    }
+
+    for (const error of ["refresh-failed", "FA_INVALID_SESSION"]) {
+      setError.run(error);
+      assert.equal(component().state, "needs_action");
+      assert.equal(component().action, "login");
+    }
+  });
+
+  it("treats freshly saved session or newer inbound sync as healthy even when an older session row failed or lagged", async () => {
+    const { persistAndVerifySession } = await import("../src/auth/session-verification.js");
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const tempRoot = mkdtempSync(join(tmpdir(), "zymail-session-fresh-"));
+    const sessionPath = join(tempRoot, "api-session.json");
+
+    try {
+      // Simulate an old failed session row at 08:00
+      db.prepare(`
+        INSERT INTO webui_sync_state
+          (kind, last_attempt_at, last_success_at, next_run_at, consecutive_failures, last_error)
+        VALUES ('session', '2026-08-25T08:00:00+08:00', '2026-08-25T07:00:00+08:00',
+                '2026-08-25T08:01:00+08:00', 3, 'FA_INVALID_SESSION')
+      `).run();
+
+      // User runs `zy-mail login` at 09:00 -> savedAt is newer than 08:00
+      writeFileSync(sessionPath, JSON.stringify({
+        sid: "fresh-sid",
+        cookieString: "Coremail.sid=fresh-sid",
+        savedAt: "2026-08-25T09:00:00+08:00",
+      }));
+
+      // Even 15 minutes later (past any 5m heartbeat grace window) with no scheduler tick, session stays healthy
+      const afterLogin = getSystemStatus({
+        db,
+        sessionPath,
+        now: () => new Date("2026-08-25T09:15:00+08:00"),
+      });
+      const sessionComp = afterLogin.components.find((c) => c.id === "coremail.session");
+      assert.equal(sessionComp.state, "healthy");
+      assert.equal(sessionComp.action, null);
+
+      // persistAndVerifySession also clears consecutive_failures in webui_sync_state when DB is provided
+      let publishedSession = null;
+      const publishedAt = "2026-08-25T09:21:00+08:00";
+      await persistAndVerifySession(
+        { sid: "verified-sid", cookieString: "Coremail.sid=verified-sid" },
+        {
+          db,
+          now: () => publishedAt,
+          createCandidate: (session) => {
+            const candidate = { ...session, savedAt: "2026-08-25T09:20:00+08:00" };
+            return {
+              read: () => candidate,
+              publish() { publishedSession = candidate; },
+              dispose() {},
+            };
+          },
+          pingSessionImpl: async () => {
+            assert.equal(publishedSession, null);
+            // A probe of the previous active session finished while the new candidate was staged.
+            db.prepare("UPDATE webui_sync_state SET last_attempt_at = ? WHERE kind = 'session'")
+              .run("2026-08-25T09:20:30+08:00");
+            return { ok: true };
+          },
+        },
+      );
+      assert.equal(publishedSession?.sid, "verified-sid");
+      const row = db.prepare("SELECT * FROM webui_sync_state WHERE kind = 'session'").get();
+      assert.equal(row.consecutive_failures, 0);
+      assert.equal(row.last_error, null);
+      assert.equal(row.last_success_at, publishedAt);
+    } finally {
+      db.close();
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("exposes knowledge counts and the operation ledger without source paths or content", () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+
+    try {
+      const status = getSystemStatus({ db, now: () => new Date("2026-08-31T00:00:00.000Z") });
+      const store = status.components.find((component) => component.id === "knowledge.store");
+      assert.ok(store?.details);
+      assert.equal(store.details.schema_state, "v2");
+      assert.equal(store.details.epoch, 2);
+      assert.equal(typeof store.details.counts.entries, "object");
+      assert.equal(typeof store.details.counts.revisions, "number");
+      assert.equal(typeof store.details.counts.sources, "number");
+      assert.equal(typeof store.details.counts.resources, "number");
+
+      const index = status.components.find((component) => component.id === "knowledge.index");
+      assert.equal(typeof index.details.tokenizer_version, "number");
+      assert.equal(typeof index.details.mismatched_entries, "number");
+      assert.equal(typeof index.details.unindexed_entries, "number");
+      assert.equal(typeof index.details.total_entries, "number");
+
+      const operations = status.components.find((component) => component.id === "workspace.operations");
+      assert.equal(typeof operations.details.status_counts, "object");
+      assert.ok(Array.isArray(operations.details.kind_status_counts));
+      assert.equal("oldest_open_at" in operations.details, true);
+      assert.doesNotMatch(JSON.stringify({ store, index, operations }), /absolute_path|relative_path|query|nonce|cookie|body/i);
+    } finally {
+      db.close();
+    }
+  });
+});

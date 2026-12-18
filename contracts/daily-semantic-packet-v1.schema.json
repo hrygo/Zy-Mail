@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "daily-semantic-packet-v1",
+  "title": "Zy-Mail daily semantic packet",
+  "description": "Coordinator-owned analysis material for one daily run. It carries the bounded mail projection, programmatic pre-processing (triage, thread/subject groups, deadline conflict signals, context-aware map-reduce work plan), the shard plan and the submission template.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "packet_id",
+    "run_id",
+    "report_date",
+    "cursor",
+    "counts",
+    "mails",
+    "page",
+    "analysis_plan",
+    "template",
+    "next_action"
+  ],
+  "properties": {
+    "contract": { "const": "daily-semantic-packet-v1" },
+    "packet_id": {
+      "type": "string",
+      "pattern": "^dpkt_[a-f0-9]{32}$",
+      "description": "Digest of the run identity, projection and shard plan. A packet that no longer matches a step request is replaced, never silently reused."
+    },
+    "correlation_id": {
+      "type": "string",
+      "pattern": "^dc_[A-Za-z0-9_-]{8,64}$",
+      "description": "Host-generated id recorded before the first response is published. A lost first response is located by this id, never by re-reading the date."
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^daily-wf-\\d{4}-\\d{2}-\\d{2}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    },
+    "report_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "cursor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_exclusive", "end_inclusive"],
+      "properties": {
+        "start_exclusive": { "type": "integer", "minimum": 0 },
+        "end_inclusive": { "type": "integer", "minimum": 0 },
+        "committed": { "type": "boolean" }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "p0", "p1", "p2"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "p0": { "type": "integer", "minimum": 0 },
+        "p1": { "type": "integer", "minimum": 0 },
+        "p2": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "mails": {
+      "type": "array",
+      "maxItems": 40,
+      "description": "Ordered slots. Every slot stays in the packet and in the decision; low-priority repeats may share one connection but never lose their own facts or source.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "mail_index",
+          "level",
+          "subject",
+          "from",
+          "date",
+          "text",
+          "text_chars",
+          "text_truncated",
+          "preview_start",
+          "preview_end",
+          "next_offset",
+          "to_count",
+          "cc_count",
+          "principal_in_to",
+          "evidence_ref",
+          "attachments"
+        ],
+        "properties": {
+          "mail_index": { "type": "integer", "minimum": 1 },
+          "level": { "enum": ["P0", "P1", "P2"] },
+          "date": { "type": "string" },
+          "subject": { "type": "string" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "cc": { "type": "string" },
+          "text": { "type": "string" },
+          "text_chars": { "type": "integer", "minimum": 0 },
+          "text_truncated": { "type": "boolean" },
+          "preview_start": { "type": "integer", "minimum": 0 },
+          "preview_end": { "type": "integer", "minimum": 0 },
+          "next_offset": { "type": ["integer", "null"], "minimum": 0 },
+          "total_chars": { "type": "integer", "minimum": 0 },
+          "to_count": { "type": "integer", "minimum": 0 },
+          "cc_count": { "type": "integer", "minimum": 0 },
+          "principal_in_to": { "type": "boolean" },
+          "to_preview": { "type": "array", "items": { "type": "string" } },
+          "cc_preview": { "type": "array", "items": { "type": "string" } },
+          "thread_id": { "type": ["string", "null"] },
+          "thread_size": { "type": "integer", "minimum": 1 },
+          "thread_peers": { "type": "array" },
+          "replied_by_me": { "type": "boolean" },
+          "replied_at": { "type": ["string", "null"] },
+          "reply_subject": { "type": ["string", "null"] },
+          "deadlines": { "type": "array" },
+          "analysis_hints": { "type": "array" },
+          "evidence_ref": { "type": "string", "pattern": "^mail:[0-9]+$" },
+          "shards": { "type": "array", "items": { "type": "object" } },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["attachment_id", "filename", "report_readable", "knowledge_eligible"],
+              "properties": {
+                "attachment_id": { "type": "integer", "minimum": 1 },
+                "filename": { "type": "string" },
+                "mime_type": { "type": ["string", "null"] },
+                "size": { "type": ["integer", "null"], "minimum": 0 },
+                "availability": { "type": ["string", "null"] },
+                "read_mode": { "type": ["string", "null"] },
+                "report_readable": {
+                  "type": "boolean",
+                  "description": "Whether this run can read the attachment's text for the report."
+                },
+                "knowledge_eligible": {
+                  "enum": ["yes", "no", "unknown"],
+                  "description": "Whether a capture snapshot exists for this source. unknown means the knowledge validator decides; a plain local parse is not a snapshot."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_start", "next_start", "has_more", "max_bytes", "packet_bytes"],
+      "properties": {
+        "page_start": { "type": "integer", "minimum": 0 },
+        "next_start": { "type": ["integer", "null"], "minimum": 0 },
+        "has_more": { "type": "boolean", "description": "True while the current next_action still has mail or existing-task pages to read." },
+        "max_bytes": { "type": "integer", "minimum": 512, "maximum": 65536 },
+        "packet_bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "analysis_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "required_shards", "required_shard_summaries", "required_body_reads", "max_evidence_receipts"],
+      "properties": {
+        "state": { "enum": ["single", "sharded"] },
+        "required_shards": { "type": "integer", "minimum": 0 },
+        "required_shard_summaries": { "type": "integer", "minimum": 0 },
+        "max_shard_summary_chars": { "type": "integer", "minimum": 1 },
+        "required_body_reads": { "type": "integer", "minimum": 0 },
+        "max_evidence_receipts": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "preprocessed": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Deterministic programmatic pre-processing results (triage, thread/subject groups, deadline conflict candidates, and context-bounded map-reduce work plan). Present on page 0 only.",
+      "required": ["triage", "groups", "deadline_signals", "work_plan"],
+      "properties": {
+        "triage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["focus_mail_indexes", "routine_mail_indexes", "replied_mail_indexes", "attachment_mail_indexes"],
+          "properties": {
+            "focus_mail_indexes": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+            "routine_mail_indexes": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+            "replied_mail_indexes": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+            "attachment_mail_indexes": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["group_id", "kind", "subject_key", "mail_indexes", "replied_by_me", "has_deadline"],
+            "properties": {
+              "group_id": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["thread", "subject_cluster"] },
+              "subject_key": { "type": "string" },
+              "mail_indexes": { "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } },
+              "replied_by_me": { "type": "boolean" },
+              "has_deadline": { "type": "boolean" }
+            }
+          }
+        },
+        "deadline_signals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mail_index", "dates", "group_id", "conflict_candidate"],
+            "properties": {
+              "mail_index": { "type": "integer", "minimum": 1 },
+              "dates": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "group_id": { "type": ["string", "null"] },
+              "conflict_candidate": { "type": "boolean" }
+            }
+          }
+        },
+        "work_plan": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "batch_count", "max_batch_mails", "batches", "reduce_inputs"],
+          "properties": {
+            "strategy": { "enum": ["single_pass", "map_reduce"] },
+            "batch_count": { "type": "integer", "minimum": 1 },
+            "max_batch_mails": { "type": "integer", "minimum": 1 },
+            "batches": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["batch_index", "mail_indexes", "focus_count", "char_estimate", "shard_indexes"],
+                "properties": {
+                  "batch_index": { "type": "integer", "minimum": 0 },
+                  "mail_indexes": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1 } },
+                  "focus_count": { "type": "integer", "minimum": 0 },
+                  "char_estimate": { "type": "integer", "minimum": 0 },
+                  "shard_indexes": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+              }
+            },
+            "reduce_inputs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cross_batch_group_ids", "deadline_conflict_group_ids", "existing_tasks_count"],
+              "properties": {
+                "cross_batch_group_ids": { "type": "array", "items": { "type": "string" } },
+                "deadline_conflict_group_ids": { "type": "array", "items": { "type": "string" } },
+                "existing_tasks_count": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "messages", "connections", "actions", "knowledge_proposals"],
+      "properties": {
+        "summary": { "const": "" },
+        "messages": { "type": "array", "maxItems": 0 },
+        "connections": { "type": "array", "maxItems": 0 },
+        "actions": { "type": "array", "maxItems": 0 },
+        "knowledge_proposals": { "type": "array", "maxItems": 0 },
+        "shards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["shard_index", "summary"],
+            "properties": {
+              "shard_index": { "type": "integer", "minimum": 0 },
+              "summary": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "existing_tasks": {
+      "type": "array",
+      "description": "Bounded existing to-dos that may be related. The full set is paged alongside mails; follow next_action and preserve task_page_start until task_context.next_action is null.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["action_id", "version", "status", "deadline", "mail_index", "match", "description"],
+        "properties": {
+          "action_id": { "type": "integer", "minimum": 1 },
+          "version": { "type": "integer", "minimum": 0 },
+          "status": { "type": "string" },
+          "deadline": { "type": ["string", "null"] },
+          "mail_index": { "type": ["integer", "null"] },
+          "match": { "enum": ["run_or_thread", "keyword"] },
+          "description": { "type": "string" },
+          "description_truncated": { "type": "boolean" }
+        }
+      }
+    },
+    "task_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "coverage": { "type": "object" },
+        "next_action": { "type": ["object", "null"], "description": "Continuation for task pages; null once every collected task has been delivered." }
+      }
+    },
+    "next_action": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "args"],
+          "properties": {
+            "action": { "const": "coordinate" },
+            "args": { "type": "object" }
+          }
+        }
+      ]
+    }
+  }
+}

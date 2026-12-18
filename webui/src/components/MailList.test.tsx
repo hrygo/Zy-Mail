@@ -1,0 +1,203 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { MailList } from "./MailList";
+import { Mail } from "../types";
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+});
+
+const outboundMailWithLongRecipients: Mail = {
+  id: 101,
+  subject: "转发：关于项目材料线上提交安排的通知",
+  to_addr:
+    "recipient01@example.invalid, recipient02@example.invalid, recipient03@example.invalid, recipient04@example.invalid, recipient05@example.invalid, recipient06@example.invalid, recipient07@example.invalid, recipient08@example.invalid, recipient09@example.invalid, recipient10@example.invalid, recipient11@example.invalid, recipient12@example.invalid",
+  date: "2026-08-12T17:59:00+08:00",
+  level: "P1",
+  direction: "outbound",
+  has_attachment: 1,
+};
+
+const inboundMail: Mail = {
+  id: 102,
+  subject: "项目周报",
+  from_name: "张三",
+  from_addr: "zhangsan@example.invalid",
+  date: "2026-08-12T16:30:00+08:00",
+  level: "P0",
+  direction: "inbound",
+  action_count: 2,
+};
+
+test("renders outbound mail with formatted recipient prefix, title tooltip, and single-line metadata classes", async () => {
+  const onSelect = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailList
+        folder="outbound"
+        mails={[outboundMailWithLongRecipients]}
+        selectedId={101}
+        onSelect={onSelect}
+      />
+    );
+  });
+
+  expect(container.textContent).toContain("转发：关于项目材料线上提交安排的通知");
+  expect(container.textContent).toContain("发至: recipient01@example.invalid");
+  expect(container.textContent).toContain("8月12日 17:59");
+  expect(container.textContent).toContain("附件");
+
+  const metaInfo = container.querySelector(".mail-row__meta-info") as HTMLSpanElement;
+  expect(metaInfo).not.toBeNull();
+  expect(metaInfo.getAttribute("title")).toBe(outboundMailWithLongRecipients.to_addr);
+
+  const timeEl = container.querySelector(".mail-row__meta time") as HTMLTimeElement;
+  expect(timeEl).not.toBeNull();
+
+  const row = container.querySelector(".mail-row") as HTMLLIElement;
+  expect(row.classList.contains("mail-row--selected")).toBe(true);
+  expect(row.getAttribute("aria-current")).toBe("true");
+
+  await act(async () => row.querySelector<HTMLButtonElement>(".mail-row__select")?.click());
+  expect(onSelect).toHaveBeenCalledWith(outboundMailWithLongRecipients);
+});
+
+test("uses a semantic selection button without nesting controls inside it", async () => {
+  const onSelect = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(<MailList folder="inbound" mails={[inboundMail]} onSelect={onSelect} />);
+  });
+
+  const row = container.querySelector(".mail-row") as HTMLLIElement;
+  const select = row.querySelector<HTMLButtonElement>(".mail-row__select");
+  expect(select?.tagName).toBe("BUTTON");
+  expect(select?.querySelector("button")).toBeNull();
+  await act(async () => select?.click());
+  expect(onSelect).toHaveBeenCalledWith(inboundMail);
+});
+
+test("does not select the row when a nested read control handles its own keyboard input", async () => {
+  const onSelect = vi.fn();
+  const onToggleRead = vi.fn();
+  const unreadMail = { ...inboundMail, is_read: 0 };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(<MailList folder="inbound" mails={[unreadMail]} onSelect={onSelect} onToggleRead={onToggleRead} />);
+  });
+
+  const readToggle = container.querySelector<HTMLButtonElement>(".mail-row__read-toggle");
+  expect(readToggle).not.toBeNull();
+  expect(readToggle?.parentElement?.classList.contains("mail-row")).toBe(true);
+  await act(async () => readToggle?.click());
+  expect(onToggleRead).toHaveBeenCalledWith(unreadMail, true);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test("renders inbound mail sender name and action count signal", async () => {
+  const onSelect = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailList folder="inbound" mails={[inboundMail]} onSelect={onSelect} />
+    );
+  });
+
+  expect(container.textContent).toContain("项目周报");
+  expect(container.textContent).toContain("张三");
+  expect(container.textContent).toContain("待办 (2)");
+
+  const metaInfo = container.querySelector(".mail-row__meta-info") as HTMLSpanElement;
+  expect(metaInfo.getAttribute("title")).toBe("张三");
+});
+
+test("renders a safe highlighted match excerpt and the matched attachment name", async () => {
+  const onOpenAttachmentMatch = vi.fn();
+  const matchedMail: Mail = {
+    ...inboundMail,
+    snippet: "预算审批 needle 即将开始",
+    match_fields: ["body"],
+    match_excerpt: {
+      field: "body",
+      text: "预算审批 needle 即将开始",
+      highlight_start: 5,
+      highlight_end: 11,
+      attachment_name: "预算表.xlsx",
+    },
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(
+      <MailList
+        folder="inbound"
+        mails={[matchedMail]}
+        onSelect={vi.fn()}
+        onOpenAttachmentMatch={onOpenAttachmentMatch}
+      />,
+    );
+  });
+  const mark = container.querySelector("mark.mail-row__match-highlight");
+  expect(mark?.textContent).toBe("needle");
+  expect(container.textContent).toContain("预算审批 ");
+  expect(container.textContent).toContain(" 即将开始");
+  expect(container.textContent).toContain("预算表.xlsx");
+  const attachmentButton = container.querySelector<HTMLButtonElement>(".mail-row__match-attachment--action");
+  expect(attachmentButton?.getAttribute("aria-label")).toBe("打开命中附件：预算表.xlsx");
+  await act(async () => attachmentButton?.click());
+  expect(onOpenAttachmentMatch).toHaveBeenCalledWith(matchedMail);
+});
+
+test("renders interactive handled badge and triggers onToggleTriage when clicked", async () => {
+  const onToggleTriage = vi.fn();
+  const handledMail: Mail = {
+    id: 103,
+    subject: "已处理邮件",
+    from_name: "李四",
+    date: "2026-08-12T15:00:00+08:00",
+    triage_state: "handled",
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailList
+        folder="inbound"
+        mails={[handledMail]}
+        onSelect={vi.fn()}
+        onToggleTriage={onToggleTriage}
+      />
+    );
+  });
+
+  const handledBtn = container.querySelector<HTMLButtonElement>(".mail-row__signals button");
+  expect(handledBtn).not.toBeNull();
+  expect(handledBtn?.getAttribute("title")).toBe("点击标记为未处理");
+  expect(handledBtn?.textContent).toContain("✓ 已处理");
+
+  await act(async () => handledBtn?.click());
+  expect(onToggleTriage).toHaveBeenCalledWith(handledMail, "open");
+});

@@ -1,0 +1,153 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/search-result.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+          },
+          "revision_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 2000
+          },
+          "kind": {
+            "enum": [
+              "analysis",
+              "fact",
+              "decision",
+              "constraint",
+              "rule",
+              "lesson",
+              "relationship",
+              "recipient_group"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "sensitivity": {
+            "enum": [
+              "normal",
+              "sensitive",
+              "restricted"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "review_due": {
+            "type": "boolean"
+          },
+          "source_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched_fields": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "title",
+                "claim",
+                "body",
+                "tag",
+                "identity"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 5
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "minItems": 0,
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "entry_id",
+          "revision_id",
+          "version",
+          "title",
+          "claim",
+          "kind",
+          "status",
+          "sensitivity",
+          "updated_at",
+          "review_due",
+          "source_count",
+          "matched_fields",
+          "warnings"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 50
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4096
+    },
+    "search_complete": {
+      "type": "boolean"
+    },
+    "coverage": {
+      "enum": [
+        "complete",
+        "budget_limited",
+        "index_unavailable"
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512
+      },
+      "minItems": 0,
+      "maxItems": 20
+    }
+  },
+  "required": [
+    "schema_version",
+    "items",
+    "next_cursor",
+    "search_complete",
+    "coverage",
+    "warnings"
+  ]
+}

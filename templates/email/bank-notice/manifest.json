@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "bank-notice",
+  "name": "通知与提醒",
+  "description": "适合通知发布、事项提醒、截止时间确认和需要集中注意的事项。",
+  "version": "1.0.0",
+  "modes": ["direct", "reply", "threaded-forward"]
+}

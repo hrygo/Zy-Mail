@@ -1,0 +1,238 @@
+{
+  "verified_at": "2026-10-03T14:15:58.982327+00:00",
+  "kind": "acceptance-only",
+  "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+  "build": {
+    "build_id": "sha256:b308fcf58011a3ccf8ffd8f2596f19b3",
+    "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+    "schema_max": "031-cli-ui-approval",
+    "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+  },
+  "version": "1.17.12",
+  "evidence_root": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z",
+  "verification": {
+    "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+    "verified_at": "2026-10-03T14:13:41.915384+00:00",
+    "kind": "acceptance-only",
+    "overall": "passed",
+    "runs": [
+      {
+        "name": "preserve-preparation",
+        "exit_code": 0,
+        "duration_seconds": 0.09,
+        "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/preserve-preparation.log",
+        "log_sha256": "0956dddbcf26635a5cc9d239b40c6580dbda11d41925d393797f839b2d44ebd6"
+      },
+      {
+        "name": "fetch-fixed-source",
+        "exit_code": 0,
+        "duration_seconds": 0.05,
+        "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/fetch-fixed-source.log",
+        "log_sha256": "488d86f5d7cc0ef2d23ceea122bcba691132c97c24a8122e3035a32e6029279f"
+      },
+      {
+        "name": "checkout-fixed-source",
+        "exit_code": 0,
+        "duration_seconds": 0.02,
+        "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/checkout-fixed-source.log",
+        "log_sha256": "239f5290daa58dfb3f64092a0605eaf48c263f3b9e1a8afedf8b68d887c3c0b4"
+      },
+      {
+        "name": "production-audit",
+        "exit_code": 0,
+        "duration_seconds": 0.96,
+        "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/production-audit.log",
+        "log_sha256": "ec60c3ef63b0efddc19c56799ea423e13ace1290f5b051319d4b12fda8675a62"
+      },
+      {
+        "name": "verify",
+        "exit_code": 0,
+        "duration_seconds": 303.54,
+        "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/verify.log",
+        "log_sha256": "89421ed4e69c90e1ec6c707aea616f485c765856e403e1b796e15e8be3bd1d2e"
+      }
+    ],
+    "production_vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    }
+  },
+  "focused_tests": [
+    {
+      "node_version": "v22.16.0",
+      "exit_code": 0,
+      "duration_seconds": 1.05,
+      "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/focused-v22.16.0.log",
+      "log_sha256": "cefef8992e7c0ef97be15a81cb34e09228c169220ebec536fd6fec74b65b1b47",
+      "summary": [
+        "  ...",
+        "1..8",
+        "# tests 8",
+        "# suites 0",
+        "# pass 8",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 1025.733416"
+      ]
+    },
+    {
+      "node_version": "v24.21.0",
+      "exit_code": 0,
+      "duration_seconds": 0.98,
+      "log_path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/focused-v24.21.0.log",
+      "log_sha256": "986880dfe9bf2982fa62e3ecffd2a918be65e48456d3f4edfb28a7b5c5eb0406",
+      "summary": [
+        "✔ release provenance fails closed without Git metadata (5.466333ms)",
+        "✔ dirty release build refuses before replacing existing artifacts (546.69075ms)",
+        "ℹ tests 8",
+        "ℹ suites 0",
+        "ℹ pass 8",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 950.120458"
+      ]
+    }
+  ],
+  "artifact_inspection": {
+    "verified_at": "2026-10-03T14:15:58.982327+00:00",
+    "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+    "kind": "acceptance-only",
+    "version": "1.17.12",
+    "build": {
+      "build_id": "sha256:b308fcf58011a3ccf8ffd8f2596f19b3",
+      "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+      "schema_max": "031-cli-ui-approval",
+      "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+    },
+    "checksums": [
+      {
+        "file": "zymail-1.17.12.tgz",
+        "sha256": "8e8e52eed493d0180f4bf951d5943686ab678d00f053417511dd208a5125827c"
+      },
+      {
+        "file": "zymail-1.17.12-macos-linux.tar.gz",
+        "sha256": "82e76586306e54889f8ed4b20d36db85ec8a7ea073a3c7e2781cdb2f33a1b093"
+      },
+      {
+        "file": "zymail-1.17.12-windows.zip",
+        "sha256": "66d0b69a2260679c1e63e9bcdf7f52d13abec1b7efd48d8e6d60c47bafc4e16e"
+      },
+      {
+        "file": "zymail-1.17.12-source.tar.gz",
+        "sha256": "aca8a43365cad26518b0228aa3613cbfc9ef054d9a133c72f702931a0a5058b0"
+      },
+      {
+        "file": "release-manifest.json",
+        "sha256": "349e745f94a2f094380b60fd052eb4d46cea90ade1ced73d2e386205bd2b9b22"
+      }
+    ],
+    "embedded_identities": [
+      {
+        "artifact": "unix",
+        "schema_version": 1,
+        "product": "zy-mail",
+        "version": "1.17.12",
+        "build_id": "sha256:b308fcf58011a3ccf8ffd8f2596f19b3",
+        "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184",
+        "build_kind": "user"
+      },
+      {
+        "artifact": "windows",
+        "schema_version": 1,
+        "product": "zy-mail",
+        "version": "1.17.12",
+        "build_id": "sha256:b308fcf58011a3ccf8ffd8f2596f19b3",
+        "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184",
+        "build_kind": "user"
+      },
+      {
+        "artifact": "source",
+        "schema_version": 1,
+        "product": "zy-mail",
+        "version": "1.17.12",
+        "build_id": "sha256:b308fcf58011a3ccf8ffd8f2596f19b3",
+        "source_revision": "6ec31896ad2116f2fe116e2ec29ed0e9ca0d08e0",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184",
+        "build_kind": "source"
+      }
+    ],
+    "source_tracked_files_byte_matched": 963,
+    "production_package_files": 423,
+    "installation_packages_identical": true,
+    "production_packages_exclude_agent_eval": true,
+    "source_retains_agent_eval": true,
+    "builder_matches_fixed_source": true,
+    "source_status_after_gate": "",
+    "test_summary": [
+      "ℹ tests 2292",
+      "ℹ pass 2292",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      " Test Files  57 passed (57)",
+      "      Tests  583 passed (583)",
+      "=== All verification checks passed in 303.51s ==="
+    ],
+    "overall": "passed"
+  },
+  "regression": {
+    "before_fix_log": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/regression-before-fix.log",
+    "expected_failure": "Missing expected rejection",
+    "after_fix": "Dirty input rejected before existing artifact is removed"
+  },
+  "concurrency": {
+    "new_test_disappeared_in_primary_worktree": true,
+    "removal_source_identified": false,
+    "user_reply": "可能是并行会话处理的",
+    "implementation_and_tests_completed_in_isolated_clone": true,
+    "primary_merge_verified_builder_hash": "5ba95dc03420532c0202238df873be39e2122c909adfd54dcfaf6f2932bf49ad",
+    "subsequent_commit_not_covered": "05b6045"
+  },
+  "delivery": {
+    "code_locally_committed": true,
+    "production_runtime_updated": false,
+    "existing_tag_changed": false,
+    "primary_dist_changed": false,
+    "formal_distribution_state_advanced": false,
+    "real_mail_delivery_performed": false
+  },
+  "limitations": [
+    "Native Windows and native Linux service/keyring integration not exercised.",
+    "No human UI approval, real Coremail delivery or paid model batch performed.",
+    "Historical evaluation raw batches still not located.",
+    "Existing installed package source-marker discrepancy remains a separate delivery issue.",
+    "Guard checks Git status and fixed HEAD; isolated source checkout and artifact byte verification remain required."
+  ],
+  "evidence_files": [
+    {
+      "path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/verification-result.json",
+      "sha256": "f0954ea749d9dc7f9fbee5d1c915ba8f400d8daefb64b285f4402344104a91ab"
+    },
+    {
+      "path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/artifact-inspection.json",
+      "sha256": "cdda368fa3cd46f2daec5957d0df932c8ceecefc3827c83d0c79def0ec4b120d"
+    },
+    {
+      "path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/focused-results.json",
+      "sha256": "da5efd450e9ee740ba67c32ddc8ad65e5a13fdfabed7f872ad10800680e7bfa7"
+    },
+    {
+      "path": "~/.local/state/zy-mail/acceptance/source-provenance-20261003T140305Z/regression-before-fix.log",
+      "sha256": "4686428beb19eb1cfe67bcb79d05e8f5933eb2fb8a59a1489a6b80736b457c40"
+    }
+  ]
+}

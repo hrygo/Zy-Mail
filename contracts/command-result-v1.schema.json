@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/command-result-v1.schema.json",
+  "title": "Zy-Mail Agent Command Result v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "product",
+    "command",
+    "cli_version",
+    "contract_version",
+    "status",
+    "code",
+    "message",
+    "retryable",
+    "side_effects",
+    "data",
+    "warnings",
+    "next_action"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "product": { "const": "zy-mail" },
+    "command": { "type": "string", "minLength": 1, "pattern": "^[a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)?$" },
+    "cli_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$" },
+    "contract_version": { "type": "string", "pattern": "^\\d+\\.\\d+$" },
+    "status": { "enum": ["ready", "needs_user_action", "blocked", "failed", "sent_unverified"] },
+    "code": { "type": "string", "minLength": 1, "pattern": "^[A-Z][A-Z0-9_]+$" },
+    "message": { "type": "string", "minLength": 1 },
+    "retryable": { "type": "boolean" },
+    "side_effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["local_read", "remote_read", "local_write", "remote_write", "external_notification", "destructive_remote"],
+      "properties": {
+        "local_read": { "type": "boolean" },
+        "remote_read": { "type": "boolean" },
+        "local_write": { "type": "boolean" },
+        "remote_write": { "type": "boolean" },
+        "external_notification": { "type": "boolean" },
+        "destructive_remote": { "type": "boolean" }
+      }
+    },
+    "data": { "type": "object" },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "type": "string", "minLength": 1 },
+          { "type": "object", "additionalProperties": true, "required": ["code", "message"], "properties": { "code": { "type": "string", "minLength": 1 }, "message": { "type": "string", "minLength": 1 } } }
+        ]
+      }
+    },
+    "next_action": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "additionalProperties": true, "required": ["code"], "properties": { "code": { "type": "string", "minLength": 1 } } }
+      ]
+    }
+  }
+}

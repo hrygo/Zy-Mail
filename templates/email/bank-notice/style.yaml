@@ -1,0 +1,17 @@
+{
+  "fontFamily": "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
+  "fontSize": "15px",
+  "lineHeight": 1.75,
+  "color": "#172B4D",
+  "backgroundColor": "#FFFFFF",
+  "accentColor": "#003584",
+  "maxWidth": "720px",
+  "secondaryColor": "#195E99",
+  "softColor": "#EEF4FB",
+  "borderColor": "#D5E1EF",
+  "mutedColor": "#5B6573",
+  "dangerColor": "#C00000",
+  "codeBackgroundColor": "#F4F7FB",
+  "sectionStyle": "band",
+  "tableStyle": "bordered"
+}

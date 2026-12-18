@@ -1,0 +1,2997 @@
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UiIcon } from "./components/ui/SvgIcon";
+import {
+  ClassificationSuggestion,
+  Dashboard,
+  Health,
+  HealthResponse,
+  JobResponse,
+  ListMode,
+  Mail,
+  MailboxSyncStatus,
+  MailDetailTab,
+  MailSearchContext,
+  MailSearchFilters,
+  MailSearchRecord,
+  MailSearchResponse,
+  ThreadSummary,
+  WorkspaceSelection,
+  isSpamEmail,
+} from "./types";
+import { Header, type HeaderUpdateBadge } from "./components/Header";
+import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
+import {
+  getEmbedMode,
+  installDshSyncListener,
+  postToDshParent,
+  readSidebarPreference,
+  writeSidebarPreference,
+  type EmbedMode,
+} from "./embed-mode";
+import { Sidebar } from "./components/Sidebar";
+import { MailList } from "./components/MailList";
+import { MailboxListPanel } from "./components/MailboxListPanel";
+import { ThreadDetail } from "./components/ThreadDetail";
+import { ThreadList } from "./components/ThreadList";
+import { MailDetail } from "./components/MailDetail";
+import { MailBatchBar, type MailBatchAction } from "./components/MailBatchBar";
+import { MailSelectionBar, type MailSelectionPreset } from "./components/MailSelectionBar";
+import { useMailboxHotkeys } from "./hooks/useMailboxHotkeys";
+import {
+  isUpdateCheckRunning,
+  KNOWN_UPDATE_HANDOFF_CODES,
+  needsFreshUpdateCheck,
+  updateErrorHint,
+  type WorkbenchUpdateStatus,
+} from "./update/workbench-update-state";
+import {
+  deriveUpdatePresentation,
+  updateBadgeKind as updateBadgeKindFor,
+  updateBadgeProgressPercent as updateBadgeProgressPercentFor,
+  updateBadgeStatusLabel as updateBadgeStatusLabelFor,
+  updateBadgeVersion as updateBadgeVersionFor,
+} from "./update/update-presentation";
+import { APP_VERSION, normalizeAppVersion } from "./version";
+import { ONBOARDING_STORAGE_KEY } from "./onboarding-state";
+import { TodayPanel, type TodayViewState } from "./components/TodayPanel";
+import { getCstTodayDateStr } from "./components/today-presentation";
+import { MailRecallApprovalView } from "./components/MailRecallApprovalView";
+import type { MailDraftsNavigationState } from "./components/MailDraftsPanel";
+import type { HumanComposeLaunch } from "./components/ComposeMailView";
+
+function lazyWithPreload<T extends React.ComponentType<any>>(loader: () => Promise<{ default: T }>) {
+  let Loaded: T | null = null;
+  let promise: Promise<{ default: T }> | null = null;
+  const preload = () => {
+    if (!promise) {
+      promise = loader().then((mod) => {
+        Loaded = mod.default;
+        return mod;
+      });
+    }
+    return promise;
+  };
+  const Lazy = lazy(preload);
+  const Preloadable = (props: React.ComponentProps<T>) => (Loaded ? <Loaded {...props} /> : <Lazy {...props} />);
+  Preloadable.preload = preload;
+  return Preloadable;
+}
+
+const HotkeysHelpModal = lazyWithPreload(() => import("./components/HotkeysHelpModal").then((m) => ({ default: m.HotkeysHelpModal })));
+const SoftwareUpdateModal = lazyWithPreload(() => import("./components/SoftwareUpdateModal").then((m) => ({ default: m.SoftwareUpdateModal })));
+const OnboardingModal = lazyWithPreload(() => import("./components/OnboardingModal").then((m) => ({ default: m.OnboardingModal })));
+const JobsPanel = lazyWithPreload(() => import("./components/JobModal").then((m) => ({ default: m.JobsPanel })));
+const ServiceStatusPanel = lazyWithPreload(() => import("./components/ServiceStatusPanel").then((m) => ({ default: m.ServiceStatusPanel })));
+const ActionItemsPanel = lazyWithPreload(() => import("./components/ActionItemsPanel").then((m) => ({ default: m.ActionItemsPanel })));
+const PriorityRulesPanel = lazyWithPreload(() => import("./components/PriorityRulesPanel").then((m) => ({ default: m.PriorityRulesPanel })));
+const ProtectedRecipientsPanel = lazyWithPreload(() => import("./components/ProtectedRecipientsPanel").then((m) => ({ default: m.ProtectedRecipientsPanel })));
+const MailDraftsPanel = lazyWithPreload(() => import("./components/MailDraftsPanel").then((m) => ({ default: m.MailDraftsPanel })));
+const ComposeMailView = lazyWithPreload(() => import("./components/ComposeMailView").then((m) => ({ default: m.ComposeMailView })));
+const SearchView = lazyWithPreload(() => import("./components/SearchView").then((m) => ({ default: m.SearchView })));
+const KnowledgeWorkbench = lazyWithPreload(() => import("./workspace/KnowledgeWorkbench").then((m) => ({ default: m.KnowledgeWorkbench })));
+
+export function preloadLazyViews(): Promise<unknown> {
+  return Promise.all([
+    HotkeysHelpModal.preload(),
+    SoftwareUpdateModal.preload(),
+    OnboardingModal.preload(),
+    JobsPanel.preload(),
+    ServiceStatusPanel.preload(),
+    ActionItemsPanel.preload(),
+    PriorityRulesPanel.preload(),
+    ProtectedRecipientsPanel.preload(),
+    MailDraftsPanel.preload(),
+    ComposeMailView.preload(),
+    SearchView.preload(),
+    KnowledgeWorkbench.preload(),
+  ]);
+}
+import { InitialAppView, PrimaryAppView, resolveWorkspaceEntry } from "./workspace/state";
+import { WorkspaceEntry, WorkspaceSection, type HumanComposeSession, type HumanComposeSendResult } from "./workspace/types";
+import { SyncToast, SyncToastInfo } from "./components/SyncToast";
+import { useMediaQuery } from "./use-media-query";
+import { persistLocalReadState } from "./read-state";
+import { ensureLocalSession, subscribeMutationDataVersion } from "./local-session";
+import { subscribeRealtimeEvents } from "./realtime";
+import {
+  createEmptyMailSearchContext,
+  DEFAULT_MAIL_SEARCH_FILTERS,
+  isMailSearchContextEffective,
+  normalizeMailSearchFilters,
+  recordRecentMailSearch,
+  toMailSearchQuery,
+} from "./search-state";
+import { createWorkspaceApi } from "./workspace/api";
+import {
+  getInitialNavigation,
+  parseNavigationFromUrl,
+  PersistedNavigation,
+  saveNavigationState,
+} from "./navigation";
+
+const DISMISSED_UPDATE_KEY = "zymail_dismissed_update_candidate";
+const UPDATE_STATUS_POLL_MS = 60_000;
+const UPDATE_STATUS_TIMEOUT_MS = 10_000;
+const UPDATE_APPLY_POLL_MS = 1_500;
+const UPDATE_CHECK_POLL_MS = 2_000;
+const UPDATE_RECONNECT_POLL_MS = 10_000;
+const UPDATE_RECONNECT_DELAY_MS = 120_000;
+
+export function initialListMode(): ListMode {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === "undefined" ? null : localStorage.getItem("zymail_list_mode");
+  } catch {
+    stored = null;
+  }
+  return stored === "mail" || stored === "thread" ? stored : "mail";
+}
+
+type ViewSnapshot = {
+  folder: "inbound" | "outbound";
+  page: number;
+  limit: number;
+  levelFilter: string;
+  readStatusFilter: string;
+  triageFilter: string;
+  sortFilter: string;
+  listMode: ListMode;
+};
+
+type SearchOriginSnapshot = ViewSnapshot & {
+  view: Exclude<PrimaryAppView, "search">;
+  label: string;
+  selection: WorkspaceSelection;
+  scrollTop: number;
+  compose?: {
+    id: string | null;
+    launch: HumanComposeLaunch;
+    returnTo: ComposeReturnSnapshot | null;
+  };
+};
+
+type ListResult = {
+  results?: unknown[];
+  total?: number;
+  count?: number;
+  pageCount?: number;
+  message?: string;
+};
+
+type AppView = PrimaryAppView;
+
+type ComposeReturnSnapshot = ViewSnapshot & {
+  view: Exclude<AppView, "compose">;
+  scrollTop: number;
+  selection: WorkspaceSelection;
+  searchSelectedEmailId: number | null;
+  searchSelectedTab: MailDetailTab;
+  searchDetailStack: Array<{ id: number; tab: MailDetailTab }>;
+  search?: {
+    context: MailSearchContext;
+    draft: string;
+    keywordMode: MailSearchContext["keywordMode"];
+    filters: MailSearchFilters;
+    origin: SearchOriginSnapshot | null;
+  };
+};
+
+function mailboxViewKey(snapshot: ViewSnapshot): string {
+  return [snapshot.folder, snapshot.listMode, snapshot.page, snapshot.limit, snapshot.levelFilter,
+    snapshot.readStatusFilter, snapshot.triageFilter, snapshot.sortFilter].join(":");
+}
+
+async function readListResponse(response: Response): Promise<ListResult> {
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("无法加载邮件列表");
+  }
+  if (!response.ok) {
+    const message = result && typeof result === "object" && typeof (result as { message?: unknown }).message === "string"
+      ? (result as { message: string }).message
+      : "无法加载邮件列表";
+    throw new Error(message);
+  }
+  return result as ListResult;
+}
+
+function projectMailboxSync(row: NonNullable<HealthResponse["sync"]>["inbound"]): MailboxSyncStatus | undefined {
+  if (!row) return undefined;
+  const { last_attempt_at, last_success_at, consecutive_failures, last_inserted_count } = row;
+  return {
+    last_sync_at: last_success_at || last_attempt_at,
+    last_success_at,
+    failed: (consecutive_failures ?? 0) > 0,
+    last_inserted_count,
+  };
+}
+
+function projectHealth({ sessionState, sync }: HealthResponse): Health {
+  return {
+    sessionState,
+    sync: { inbound: projectMailboxSync(sync?.inbound), outbound: projectMailboxSync(sync?.outbound) },
+  };
+}
+
+function projectDashboard(dashboard: Dashboard): Dashboard {
+  const { total, unreadTotal, spamCount, spamUnread, awaitingDraftsCount, todayFocusCount, todayOverdueCount } = dashboard;
+  const byDirection = ["inbound", "outbound"].flatMap((direction) => {
+    const row = dashboard.byDirection?.find((item) => item.direction === direction);
+    return row ? [{ direction, cnt: row.cnt, unread_cnt: row.unread_cnt }] : [];
+  });
+  return { total, unreadTotal, spamCount, spamUnread, awaitingDraftsCount, todayFocusCount, todayOverdueCount, byDirection };
+}
+
+function isSameDisplayState(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, index) => isSameDisplayState(item, b[index]));
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length
+    && keys.every((key) => Object.hasOwn(right, key) && isSameDisplayState(left[key], right[key]));
+}
+
+function updateIfChanged<T, V extends T>(
+  setter: React.Dispatch<React.SetStateAction<T>>,
+  next: V,
+  isEqual?: (prev: T, next: V) => boolean,
+) {
+  setter((prev) => {
+    if (Object.is(prev, next)) return prev;
+    if (isEqual) return isEqual(prev, next) ? prev : next;
+    try {
+      if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+    } catch {
+      // Fall through when non-serializable values are present.
+    }
+    return next;
+  });
+}
+
+function nextHealthVersionOnMutation(
+  current: number | null,
+  dataVersion: number | undefined,
+  beforeVersion?: number,
+): number | null {
+  if (typeof dataVersion !== "number" || !Number.isSafeInteger(dataVersion)) return current;
+  if (current === null) return dataVersion;
+  if (dataVersion <= current) return current;
+  const isContiguous = typeof beforeVersion === "number"
+    ? beforeVersion === current
+    : dataVersion === current + 1;
+  return isContiguous ? dataVersion : current;
+}
+
+function mailMatchesTriageFilter(mail: Mail, triageFilter: string): boolean {
+  const spam = isSpamEmail(mail) || mail.triage_state === "spam";
+  if (triageFilter === "spam") return spam;
+  if (spam) return false;
+  if (triageFilter === "open") return mail.triage_state !== "handled" && mail.triage_state !== "snoozed";
+  if (triageFilter === "handled") return mail.triage_state === "handled";
+  if (triageFilter === "snoozed") return mail.triage_state === "snoozed";
+  return true;
+}
+
+function mergeRetainedUnreadRows<T>(
+  prev: T[],
+  incoming: T[],
+  getId: (item: T) => number,
+  isRetained: (item: T) => boolean,
+): T[] {
+  const incomingIds = new Set(incoming.map(getId));
+  const result = [...incoming];
+  for (let i = 0; i < prev.length; i += 1) {
+    const item = prev[i];
+    const id = getId(item);
+    if (incomingIds.has(id) || !isRetained(item)) continue;
+
+    let insertIndex = -1;
+    for (let j = i + 1; j < prev.length; j += 1) {
+      const nextId = getId(prev[j]);
+      const pos = result.findIndex((entry) => getId(entry) === nextId);
+      if (pos !== -1) {
+        insertIndex = pos;
+        break;
+      }
+    }
+    if (insertIndex === -1) {
+      for (let k = i - 1; k >= 0; k -= 1) {
+        const prevId = getId(prev[k]);
+        const pos = result.findIndex((entry) => getId(entry) === prevId);
+        if (pos !== -1) {
+          insertIndex = pos + 1;
+          break;
+        }
+      }
+    }
+    if (insertIndex === -1) {
+      result.splice(Math.min(i, result.length), 0, item);
+    } else {
+      result.splice(insertIndex, 0, item);
+    }
+  }
+  return result;
+}
+
+export function App({ initialView = "today" }: { initialView?: InitialAppView } = {}) {
+  const recallRequests = typeof window === "undefined" ? []
+    : new URLSearchParams(window.location.search).getAll("mail_recall_approval_request_id");
+  if (recallRequests.length > 0) {
+    const requestId = recallRequests.length === 1 ? recallRequests[0] : "";
+    return <MailRecallApprovalView key={requestId} requestId={requestId} />;
+  }
+  return <MailWorkspace initialView={initialView} />;
+}
+
+function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
+  const initialNav = useMemo(() => getInitialNavigation(initialView), [initialView]);
+  const resolvedInitialView = resolveWorkspaceEntry(initialNav.view);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<AppView>(initialNav.view);
+  const navigationGuardRef = useRef<(() => Promise<boolean>) | null>(null);
+  // A rejected or failed navigation must explain itself; the health pill's error
+  // slot is unrelated here and is cleared by the next successful poll.
+  const [navigationError, setNavigationError] = useState<string | null>(null);
+  const navigationPendingRef = useRef(false);
+  const activeViewRef = useRef(view);
+  activeViewRef.current = view;
+  const navigationUrlRef = useRef(typeof window === "undefined" ? "" : window.location.href);
+  const registerNavigationGuard = useCallback((guard: (() => Promise<boolean>) | null) => {
+    navigationGuardRef.current = guard;
+  }, []);
+  // Guard the complete transition so a rejected save cannot partially change
+  // the folder, search context or selected mail behind the still-open editor.
+  const requestNavigation = useCallback(async (navigate: () => void): Promise<boolean> => {
+    if (navigationPendingRef.current) {
+      setNavigationError("上一步导航尚未完成，请稍候再试。");
+      return false;
+    }
+    const guard = navigationGuardRef.current;
+    if (!guard) {
+      setNavigationError(null);
+      invalidateSelection();
+      navigate();
+      return true;
+    }
+    navigationPendingRef.current = true;
+    const originView = activeViewRef.current;
+    try {
+      if (!await guard() || activeViewRef.current !== originView) return false;
+      setNavigationError(null);
+      invalidateSelection();
+      navigate();
+      return true;
+    } catch {
+      setNavigationError("暂时无法确认草稿是否已保存，请留在当前页面重试。");
+      return false;
+    } finally {
+      navigationPendingRef.current = false;
+    }
+  }, []);
+  const [actionSourceEmailId, setActionSourceEmailId] = useState<number | null>(initialNav.actionSourceEmailId ?? null);
+  const openActions = (sourceEmailId?: number) => {
+    setActionSourceEmailId(sourceEmailId ?? null);
+    setView("actions");
+  };
+  const [workspaceEntry, setWorkspaceEntry] = useState<WorkspaceEntry>(
+    resolvedInitialView.app_view === "knowledge-workbench"
+      ? resolvedInitialView
+      : { app_view: "knowledge-workbench", section: "overview" },
+  );
+  const [knowledgeSelectedEntryId, setKnowledgeSelectedEntryId] = useState<string | null>(
+    initialNav.knowledgeEntryId ?? null,
+  );
+  const [folder, setFolder] = useState<"inbound" | "outbound">(initialNav.folder ?? "inbound");
+  const [listMode, setListMode] = useState<ListMode>(initialListMode);
+  const [mails, setMails] = useState<Mail[]>([]);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [selection, setSelection] = useState<WorkspaceSelection>(() => {
+    if (initialNav.view === "mail") {
+      if (initialNav.mailId) {
+        return { kind: "mail", emailId: initialNav.mailId, initialTab: initialNav.mailTab || "body", historySample: initialNav.historySample };
+      }
+      if (initialNav.threadAnchorId) {
+        return { kind: "thread", anchorEmailId: initialNav.threadAnchorId };
+      }
+    }
+    return null;
+  });
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [syncRunning, setSyncRunning] = useState<boolean>(false);
+  const syncLockRef = useRef<boolean>(false);
+  const [activeJobId, setActiveJobId] = useState<number | null>(null);
+  const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
+  const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
+  const pendingComposeSentToastRef = useRef(false);
+  const [updateOpener, setUpdateOpener] = useState<HTMLButtonElement | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<WorkbenchUpdateStatus | null>();
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
+  const [isApplyingUpdate, setIsApplyingUpdate] = useState<boolean>(false);
+  const [updateActionError, setUpdateActionError] = useState<{ message: string; lastVerifiedAt?: string | null } | null>(null);
+  const [verifiedUpdate, setVerifiedUpdate] = useState<{ receipt: string; version: string } | null>(null);
+  const [updateReconnectDelayed, setUpdateReconnectDelayed] = useState<boolean>(false);
+  const [updateReconnecting, setUpdateReconnecting] = useState(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState(() => {
+    try { return localStorage.getItem(DISMISSED_UPDATE_KEY); } catch { return null; }
+  });
+  const updateStatusRequest = useRef<AbortController | null>(null);
+  const checkingUpdateRef = useRef(false);
+  const applyingUpdateRef = useRef(false);
+  const applyingRestartExpectedRef = useRef(false);
+  const handledUpdateReceipt = useRef<string | null>(null);
+  const disconnectSinceRef = useRef<number | null>(null);
+  const updateLastVerifiedAt = updateStatus?.last_success_at ?? null;
+  const refreshForExternalDataChangeRef = useRef<() => void>(() => {});
+  const refreshDashboardRef = useRef<() => void>(() => {});
+  const mailboxStaleRef = useRef(false);
+  const sessionReadPinnedMailIdsRef = useRef<Set<number>>(new Set());
+  const sessionReadPinnedThreadIdsRef = useRef<Set<number>>(new Set());
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== "undefined" && !localStorage.getItem(ONBOARDING_STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const [suggestions, setSuggestions] = useState<ClassificationSuggestion[]>([]);
+  const [suggestionMsg, setSuggestionMsg] = useState<string | null>(null);
+  const [levelFilter, setLevelFilter] = useState<string>("all");
+  const [readStatusFilter, setReadStatusFilter] = useState<string>("all");
+  const [triageFilter, setTriageFilter] = useState<string>("all");
+  const [sortFilter, setSortFilter] = useState<string>("latest");
+  const [detailVersion, setDetailVersion] = useState(0);
+  const [todayVersion, setTodayVersion] = useState(0);
+  const [latestReportDate, setLatestReportDate] = useState<string | null>();
+  const [todayReportRequested, setTodayReportRequested] = useState(false);
+  const consumeTodayReportRequest = useCallback(() => setTodayReportRequested(false), []);
+  const [composeLaunch, setComposeLaunch] = useState<HumanComposeLaunch>({ mode: "new" });
+  const [composeId, setComposeId] = useState<string | null>(null);
+  const [composeInstance, setComposeInstance] = useState(0);
+  const activeComposeSessionRef = useRef<HumanComposeSession | null>(null);
+  const composeCountKeyRef = useRef<string | null>(null);
+  const draftsNavigationRef = useRef<MailDraftsNavigationState | null>(null);
+  const [draftsInstance, setDraftsInstance] = useState(0);
+  const todayNavigationRef = useRef<TodayViewState | null>(null);
+  const [todayInstance, setTodayInstance] = useState(0);
+  const mailboxScrollRef = useRef({ key: "", top: 0 });
+  const [sentLookup, setSentLookup] = useState<{ session: HumanComposeSession; loading: boolean } | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const readMutations = useRef<Set<number>>(new Set());
+  const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
+  const [selectedMailIds, setSelectedMailIds] = useState<Set<number>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const lastSelectedAnchorRef = useRef<number | null>(null);
+
+  const [page, setPage] = useState<number>(1);
+  const [pageCount, setPageCount] = useState<number>(1);
+  const [totalMails, setTotalMails] = useState<number>(0);
+  const [limit, setLimit] = useState<number>(100);
+
+  const [searchDraft, setSearchDraft] = useState("");
+  const [searchDraftKeywordMode, setSearchDraftKeywordMode] = useState<MailSearchContext["keywordMode"]>("phrase");
+  const [searchDraftScope, setSearchDraftScope] = useState<MailSearchContext["filters"]["direction"]>("all");
+  const [searchDraftFilters, setSearchDraftFilters] = useState<MailSearchFilters>(DEFAULT_MAIL_SEARCH_FILTERS);
+  const [recentSearches, setRecentSearches] = useState<MailSearchRecord[]>([]);
+  const [searchContext, setSearchContext] = useState<MailSearchContext>(() => createEmptyMailSearchContext());
+  const [searchOrigin, setSearchOrigin] = useState<SearchOriginSnapshot | null>(null);
+  const [searchResults, setSearchResults] = useState<Mail[]>([]);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchPageCount, setSearchPageCount] = useState(1);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchMeta, setSearchMeta] = useState<MailSearchResponse["search"]>(null);
+  const [searchRequestId, setSearchRequestId] = useState<string | null>(null);
+  const [searchRetryVersion, setSearchRetryVersion] = useState(0);
+  const [searchSelectedEmailId, setSearchSelectedEmailId] = useState<number | null>(null);
+  const searchSelectedEmailIdRef = useRef(searchSelectedEmailId);
+  searchSelectedEmailIdRef.current = searchSelectedEmailId;
+  const [searchSelectedTab, setSearchSelectedTab] = useState<MailDetailTab>("body");
+  const [searchDetailStack, setSearchDetailStack] = useState<Array<{ id: number; tab: MailDetailTab }>>([]);
+  const [composeReturn, setComposeReturn] = useState<ComposeReturnSnapshot | null>(null);
+
+  const embedMode: EmbedMode = useMemo(() => getEmbedMode(), []);
+  const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(() => readSidebarPreference(embedMode));
+  const [hostSidebarCollapsed, setHostSidebarCollapsed] = useState<boolean>(false);
+  const [isWideHostSync, setIsWideHostSync] = useState<boolean>(() => (typeof window === "undefined" ? true : window.innerWidth >= 1320));
+  const compactViewport = useMediaQuery("(max-width: 1100px)");
+  const narrowMailboxViewport = useMediaQuery("(max-width: 760px)");
+  const effectiveSidebarCollapsed =
+    compactViewport
+    || (manualCollapsed ?? (
+      embedMode === "dsh" && !isWideHostSync
+        ? !hostSidebarCollapsed
+        : false
+    ));
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onResize = () => setIsWideHostSync(window.innerWidth >= 1320);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    const uninstall = installDshSyncListener({
+      onSync: (payload) => {
+        setHostSidebarCollapsed(payload.hostSidebarCollapsed);
+      },
+    });
+    postToDshParent({ type: "ready" });
+    return uninstall;
+  }, []);
+
+  const viewRef = useRef<ViewSnapshot>({
+    folder,
+    page,
+    limit,
+    levelFilter,
+    readStatusFilter,
+    triageFilter,
+    sortFilter,
+    listMode,
+  });
+  viewRef.current = {
+    folder,
+    page,
+    limit,
+    levelFilter,
+    readStatusFilter,
+    triageFilter,
+    sortFilter,
+    listMode,
+  };
+
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+
+  const listRequestGeneration = useRef(0);
+  const listController = useRef<AbortController | null>(null);
+  const dashboardRequestGeneration = useRef(0);
+  const dashboardController = useRef<AbortController | null>(null);
+  const selectionRequestGeneration = useRef(0);
+  const selectionController = useRef<AbortController | null>(null);
+  const searchRequestGeneration = useRef(0);
+  const searchController = useRef<AbortController | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const preserveSearchScopeOnFocus = useRef(false);
+  const healthVersion = useRef<number | null>(null);
+  const workspaceApi = useMemo(() => createWorkspaceApi(), []);
+
+  const loadSuggestions = () => {
+    fetch("/api/classification-suggestions")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data && Array.isArray(data.suggestions)) {
+          setSuggestions(data.suggestions.filter((s: ClassificationSuggestion) => s.status === "pending"));
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadSuggestions();
+  }, []);
+
+  useEffect(() => {
+    const navState: PersistedNavigation = {
+      view: view as any,
+    };
+    if (view === "mail") {
+      navState.folder = folder;
+      if (selection?.kind === "mail") {
+        navState.mailId = selection.emailId;
+        navState.mailTab = selection.initialTab;
+        navState.historySample = selection.historySample;
+      } else if (selection?.kind === "thread") {
+        navState.threadAnchorId = selection.anchorEmailId;
+      }
+    } else if (view === "knowledge-workbench") {
+      navState.knowledgeEntryId = knowledgeSelectedEntryId;
+    } else if (view === "actions") {
+      navState.actionSourceEmailId = actionSourceEmailId;
+    }
+    saveNavigationState(navState);
+    navigationUrlRef.current = window.location.href;
+  }, [view, folder, selection, knowledgeSelectedEntryId, actionSourceEmailId]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const nav = parseNavigationFromUrl();
+      const previousUrl = navigationUrlRef.current;
+      void requestNavigation(() => {
+        if (nav) {
+          setView(nav.view);
+          if (nav.folder) setFolder(nav.folder);
+          if (nav.view === "mail") {
+            if (nav.mailId) {
+              setSelection({ kind: "mail", emailId: nav.mailId, initialTab: nav.mailTab || "body", historySample: nav.historySample });
+            } else if (nav.threadAnchorId) {
+              setSelection({ kind: "thread", anchorEmailId: nav.threadAnchorId });
+            } else {
+              setSelection(null);
+            }
+          } else if (nav.view === "knowledge-workbench") {
+            setKnowledgeSelectedEntryId(nav.knowledgeEntryId ?? null);
+          } else if (nav.view === "actions") {
+            setActionSourceEmailId(nav.actionSourceEmailId ?? null);
+          } else if (nav.view === "mail-drafts" && nav.mailDraftId) {
+            // A newly opened approval link explicitly chooses another proposal;
+            // it must not inherit the last in-app list snapshot.
+            draftsNavigationRef.current = null;
+            setDraftsInstance((current) => current + 1);
+          }
+        } else {
+          setView("today");
+          setSelection(null);
+        }
+      }).then((navigated) => {
+        // popstate changes the address before the editor can reject leaving.
+        if (!navigated) window.history.replaceState(null, "", previousUrl);
+      });
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("popstate", handlePopState);
+      return () => {
+        window.removeEventListener("popstate", handlePopState);
+      };
+    }
+  }, [requestNavigation]);
+
+  useEffect(() => {
+    setSelectedMailIds(new Set());
+    lastSelectedAnchorRef.current = null;
+  }, [
+    view,
+    folder,
+    listMode,
+    page,
+    limit,
+    levelFilter,
+    readStatusFilter,
+    triageFilter,
+    sortFilter,
+    searchContext.query,
+    searchContext.keywordMode,
+    searchContext.sort,
+    searchContext.page,
+    searchContext.filters,
+  ]);
+
+  const handleAcceptSuggestion = async (s: ClassificationSuggestion) => {
+    try {
+      const res = await fetch(`/api/classification-suggestions/${s.id}/accept`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.message || "采纳规则失败");
+      setSuggestionMsg(`已将规则 ${s.pattern} -> ${s.proposed_level} 写入优先级规则`);
+      setTimeout(() => setSuggestionMsg(null), 4000);
+      loadSuggestions();
+      fetchMailbox();
+    } catch (err) {
+      setSuggestionMsg(err instanceof Error ? err.message : "采纳失败");
+    }
+  };
+
+  const handleRejectSuggestion = async (s: ClassificationSuggestion) => {
+    try {
+      const res = await fetch(`/api/classification-suggestions/${s.id}/reject`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.message || "忽略规则失败");
+      loadSuggestions();
+    } catch (err) {
+      setSuggestionMsg(err instanceof Error ? err.message : "忽略失败");
+    }
+  };
+
+  const invalidateMailbox = () => {
+    listRequestGeneration.current += 1;
+    listController.current?.abort();
+    listController.current = null;
+  };
+
+  const invalidateSelection = () => {
+    selectionRequestGeneration.current += 1;
+    selectionController.current?.abort();
+    selectionController.current = null;
+    setSentLookup(null);
+  };
+
+  const fetchMailbox = (snapshot: ViewSnapshot = viewRef.current, options: { preserveRows?: boolean; isBackgroundRefresh?: boolean } = {}) => {
+    const preserveRows = options.preserveRows ?? true;
+    const isBackgroundRefresh = options.isBackgroundRefresh ?? false;
+    const requestGeneration = ++listRequestGeneration.current;
+    listController.current?.abort();
+    const controller = new AbortController();
+    listController.current = controller;
+    const endpoint = snapshot.listMode === "thread" ? "/api/threads" : "/api/emails";
+    let url = `${endpoint}?direction=${snapshot.folder}&page=${snapshot.page}&limit=${snapshot.limit}`;
+    if (snapshot.levelFilter !== "all") url += `&level=${encodeURIComponent(snapshot.levelFilter)}`;
+    if (snapshot.readStatusFilter !== "all") url += `&read_status=${encodeURIComponent(snapshot.readStatusFilter)}`;
+    if (snapshot.triageFilter !== "all") url += `&triage_state=${encodeURIComponent(snapshot.triageFilter)}`;
+    if (snapshot.sortFilter !== "latest") url += `&sort=${encodeURIComponent(snapshot.sortFilter)}`;
+
+    if (!isBackgroundRefresh) {
+      setListLoading(true);
+    }
+    setListError(null);
+    if (!preserveRows) {
+      if (snapshot.listMode === "thread") setThreads([]);
+      else setMails([]);
+    }
+
+    fetch(url, { signal: controller.signal })
+      .then(readListResponse)
+      .then((result) => {
+        if (controller.signal.aborted || requestGeneration !== listRequestGeneration.current) return;
+        const nextPageCount = Math.max(Number(result.pageCount) || 1, 1);
+        if (nextPageCount < snapshot.page) {
+          setPageCount(nextPageCount);
+          setTotalMails(Number(result.total ?? result.count) || 0);
+          setListLoading(false);
+          setPage(Math.max(1, nextPageCount));
+          return;
+        }
+        const rows = Array.isArray(result.results) ? result.results : [];
+        const currentSelection = selectionRef.current;
+        if (!isBackgroundRefresh) {
+          sessionReadPinnedMailIdsRef.current.clear();
+          sessionReadPinnedThreadIdsRef.current.clear();
+        }
+        if (snapshot.listMode === "thread") {
+          setThreads((prev) => {
+            if (!isBackgroundRefresh || snapshot.readStatusFilter !== "unread") {
+              return rows as ThreadSummary[];
+            }
+            return mergeRetainedUnreadRows(
+              prev,
+              rows as ThreadSummary[],
+              (t) => t.anchor_email_id,
+              (item) => (
+                sessionReadPinnedThreadIdsRef.current.has(item.anchor_email_id)
+                || (currentSelection?.kind === "thread" && item.anchor_email_id === currentSelection.anchorEmailId)
+              ),
+            );
+          });
+        } else {
+          setMails((prev) => {
+            if (!isBackgroundRefresh || snapshot.readStatusFilter !== "unread") {
+              return rows as Mail[];
+            }
+            return mergeRetainedUnreadRows(
+              prev,
+              rows as Mail[],
+              (m) => m.id,
+              (item) => (
+                mailMatchesTriageFilter(item, snapshot.triageFilter)
+                && (
+                  sessionReadPinnedMailIdsRef.current.has(item.id)
+                  || (currentSelection?.kind === "mail" && item.id === currentSelection.emailId)
+                )
+              ),
+            );
+          });
+        }
+        setTotalMails(Number(result.total ?? result.count) || 0);
+        setPageCount(nextPageCount);
+        setListLoading(false);
+        setListError(null);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted || requestGeneration !== listRequestGeneration.current) return;
+        setListLoading(false);
+        setListError(reason instanceof Error ? reason.message : "无法加载邮件列表");
+      })
+      .finally(() => {
+        if (listController.current === controller) listController.current = null;
+      });
+  };
+
+  const refreshDashboard = () => {
+    const generation = ++dashboardRequestGeneration.current;
+    dashboardController.current?.abort();
+    const controller = new AbortController();
+    dashboardController.current = controller;
+    fetch("/api/dashboard", { signal: controller.signal, cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((next) => {
+        if (!next || controller.signal.aborted || generation !== dashboardRequestGeneration.current) return;
+        updateIfChanged(setDashboard, projectDashboard(next), isSameDisplayState);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (dashboardController.current === controller) dashboardController.current = null;
+      });
+  };
+  refreshDashboardRef.current = refreshDashboard;
+
+  const refreshDashboardAndMailbox = () => {
+    refreshDashboard();
+    if (activeViewRef.current === "mail") {
+      mailboxStaleRef.current = false;
+      fetchMailbox(viewRef.current, { preserveRows: true, isBackgroundRefresh: true });
+    } else {
+      mailboxStaleRef.current = true;
+    }
+  };
+
+  const refreshForExternalDataChange = () => {
+    refreshDashboardAndMailbox();
+    if (
+      (activeViewRef.current === "mail" && selectionRef.current !== null)
+      || activeViewRef.current === "search"
+    ) {
+      setDetailVersion((v) => v + 1);
+    }
+    if (activeViewRef.current === "today") {
+      setTodayVersion((v) => v + 1);
+    }
+  };
+  refreshForExternalDataChangeRef.current = refreshForExternalDataChange;
+
+  const rememberComposeSession = (session: HumanComposeSession) => {
+    activeComposeSessionRef.current = session;
+    const countKey = session.compose_id ? `${session.compose_id}:${session.status}` : null;
+    if (countKey && countKey !== composeCountKeyRef.current) {
+      composeCountKeyRef.current = countKey;
+      refreshDashboard();
+    }
+  };
+
+  const refreshAfterDelivery = (result: HumanComposeSendResult) => {
+    if (result.status !== "sent_verified" && result.status !== "sent_unverified") return;
+    if (result.status === "sent_verified") {
+      pendingComposeSentToastRef.current = true;
+    }
+    // Re-read authoritative state; a server-accepted but unverified delivery must
+    // not optimistically complete an action item or be treated as permission to resend.
+    refreshDashboardAndMailbox();
+    setDetailVersion((value) => value + 1);
+    setTodayVersion((value) => value + 1);
+    setSearchRetryVersion((value) => value + 1);
+  };
+
+  const requestSync = (type: "fetch" | "fetchSent") => {
+    if (syncRunning || activeJobId !== null || syncLockRef.current) {
+      return;
+    }
+    syncLockRef.current = true;
+    executeSync(type).finally(() => {
+      setTimeout(() => {
+        syncLockRef.current = false;
+      }, 1500);
+    });
+  };
+
+  const executeSync = async (type: "fetch" | "fetchSent") => {
+    setSyncRunning(true);
+    setActiveJobType(type);
+    setSyncToast({
+      id: String(Date.now()),
+      message: `已启动${type === "fetch" ? "收件" : "发件"}增量同步`,
+      type: "running",
+      syncKind: type,
+    });
+    try {
+      const response = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ type }),
+      });
+      const result = await response.json();
+      if (result.job) {
+        setActiveJobId(Number(result.job.id));
+      } else {
+        const errorMsg = result.message || "同步未能启动";
+        setSyncMsg(errorMsg);
+        setSyncRunning(false);
+        setActiveJobType(null);
+        setSyncToast({
+          id: String(Date.now()),
+          message: errorMsg,
+          type: "error",
+          syncKind: type,
+        });
+      }
+    } catch {
+      const errorMsg = "无法连接同步服务";
+      setSyncMsg(errorMsg);
+      setSyncRunning(false);
+      setActiveJobType(null);
+      setSyncToast({
+        id: String(Date.now()),
+        message: errorMsg,
+        type: "error",
+        syncKind: type,
+      });
+    }
+  };
+
+  const activeJobTypeRef = useRef(activeJobType);
+  activeJobTypeRef.current = activeJobType;
+  const [realtimeOnline, setRealtimeOnline] = useState(false);
+  const pollActiveJobRef = useRef<((options?: { replacePending?: boolean; mailboxRefreshed?: boolean }) => void) | null>(null);
+
+  useEffect(() => {
+    if (activeJobId === null) return;
+    let settled = false;
+    let pending: { controller: AbortController; mailboxRefreshed: boolean } | null = null;
+    const pollJob = ({ replacePending = false, mailboxRefreshed = false } = {}) => {
+      if (settled || (pending && !replacePending)) return;
+      const request = {
+        controller: new AbortController(),
+        mailboxRefreshed: mailboxRefreshed || pending?.mailboxRefreshed === true,
+      };
+      pending?.controller.abort();
+      pending = request;
+      fetch("/api/jobs", { signal: request.controller.signal })
+        .then((res) => res.json() as Promise<JobResponse>)
+        .then((data) => {
+          if (settled || request.controller.signal.aborted) return;
+          const current = data.current && data.current.id === activeJobId ? data.current : null;
+          const history = data.history?.find((item) => item.id === activeJobId) || null;
+          const job = current || history;
+          if (job && ["succeeded", "failed", "interrupted"].includes(job.status)) {
+            settled = true;
+            pollActiveJobRef.current = null;
+            setActiveJobId(null);
+            setSyncRunning(false);
+            const isSuccess = job.status === "succeeded";
+            const jobType = activeJobTypeRef.current;
+            setSyncToast({
+              id: String(Date.now()),
+              message: isSuccess
+                ? `${jobType === "fetchSent" ? "发件" : "收件"}同步成功`
+                : `${jobType === "fetchSent" ? "发件" : "收件"}同步失败`,
+              type: isSuccess ? "success" : "error",
+              syncKind: jobType || "fetch",
+            });
+            setActiveJobType(null);
+            if (!request.mailboxRefreshed) refreshForExternalDataChangeRef.current();
+
+            if (isSuccess) {
+              setTimeout(() => {
+                setSyncToast((current) => (current?.type === "success" ? null : current));
+              }, 4000);
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (pending === request) pending = null;
+        });
+    };
+    pollActiveJobRef.current = pollJob;
+    return () => {
+      settled = true;
+      pending?.controller.abort();
+      if (pollActiveJobRef.current === pollJob) pollActiveJobRef.current = null;
+    };
+  }, [activeJobId]);
+
+  useEffect(() => {
+    if (activeJobId === null) return;
+    pollActiveJobRef.current?.({ replacePending: true });
+    const interval = setInterval(() => pollActiveJobRef.current?.(), realtimeOnline ? 6000 : 2000);
+    return () => clearInterval(interval);
+  }, [activeJobId, realtimeOnline]);
+
+  useEffect(() => {
+    let disposed = false;
+    let realtimeConnected = false;
+    let hasReceivedReady = false;
+    let refreshAfterReconnect = false;
+    const observeExternalVersion = (version: number | null): boolean => {
+      if (version === null || !Number.isSafeInteger(version)) return false;
+      if (healthVersion.current === null) {
+        healthVersion.current = version;
+        return false;
+      }
+      if (version > healthVersion.current) {
+        healthVersion.current = version;
+        return true;
+      }
+      return false;
+    };
+
+    const pollHealth = () => fetch("/api/health", { headers: { "x-zymail-ui": "1" } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("本地服务暂不可用");
+        return response.json() as Promise<HealthResponse>;
+      })
+      .then((next) => {
+        if (disposed) return;
+        const version = Number(next.dataVersion ?? 0);
+        if (observeExternalVersion(version)) {
+          refreshForExternalDataChangeRef.current();
+        }
+        updateIfChanged(setHealth, projectHealth(next), isSameDisplayState);
+        setError(null);
+      })
+      .catch((reason: unknown) => {
+        if (!disposed && !applyingRestartExpectedRef.current) {
+          setError(reason instanceof Error ? reason.message : "本地服务暂不可用");
+        }
+      });
+
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const schedulePoll = (intervalMs: number) => {
+      if (interval !== null) clearInterval(interval);
+      interval = setInterval(pollHealth, intervalMs);
+    };
+
+    pollHealth();
+    schedulePoll(15000);
+    refreshDashboard();
+
+    const unsubscribeMutationVersion = subscribeMutationDataVersion((version, beforeVersion) => {
+      healthVersion.current = nextHealthVersionOnMutation(healthVersion.current, version, beforeVersion);
+      if (activeViewRef.current !== "mail") {
+        mailboxStaleRef.current = true;
+        refreshDashboardRef.current();
+      }
+    });
+
+    let unsubscribeRealtime: (() => void) | null = null;
+    void ensureLocalSession()
+      .catch(() => false)
+      .then(() => {
+        if (disposed) return;
+        unsubscribeRealtime = subscribeRealtimeEvents({
+          onReady: (evt) => {
+            if (disposed) return;
+            const version = typeof evt.dataVersion === "number" ? evt.dataVersion : null;
+            const shouldRefresh = observeExternalVersion(version) || evt.refreshMailbox === true || refreshAfterReconnect;
+            hasReceivedReady = true;
+            refreshAfterReconnect = false;
+            if (shouldRefresh) {
+              refreshForExternalDataChangeRef.current();
+              void pollHealth();
+            }
+          },
+          onChange: (evt) => {
+            if (disposed) return;
+            const version = typeof evt.dataVersion === "number" ? evt.dataVersion : null;
+            const useVersion = ["sync_status", "draft_changed", "data_version"].includes(evt.type ?? "");
+            const mailboxRefreshed = observeExternalVersion(version) || evt.refreshMailbox === true || !useVersion;
+            if (mailboxRefreshed) {
+              refreshForExternalDataChangeRef.current();
+            } else if (evt.type === "draft_changed") {
+              refreshDashboardRef.current();
+            }
+            // The debounced stream can merge a job settlement with another change type.
+            pollActiveJobRef.current?.({ replacePending: true, mailboxRefreshed });
+            if (mailboxRefreshed || evt.type === "sync_status") void pollHealth();
+          },
+          onConnectionChange: (connected) => {
+            if (disposed || realtimeConnected === connected) return;
+            realtimeConnected = connected;
+            if (!connected && hasReceivedReady) refreshAfterReconnect = true;
+            setRealtimeOnline(connected);
+            schedulePoll(connected ? 60000 : 15000);
+          },
+        });
+      });
+
+    return () => {
+      disposed = true;
+      realtimeConnected = false;
+      if (interval !== null) clearInterval(interval);
+      unsubscribeMutationVersion();
+      unsubscribeRealtime?.();
+    };
+  }, []);
+
+  const refreshHealthNow = useCallback(async () => {
+    try {
+      const response = await fetch("/api/health", { headers: { "x-zymail-ui": "1" } });
+      if (!response.ok) throw new Error("本地服务暂不可用");
+      const next = await response.json() as HealthResponse;
+      const version = Number(next.dataVersion ?? 0);
+      if (healthVersion.current === null) {
+        healthVersion.current = version;
+      } else if (version > healthVersion.current) {
+        healthVersion.current = version;
+        refreshForExternalDataChangeRef.current();
+      }
+      updateIfChanged(setHealth, projectHealth(next), isSameDisplayState);
+      setError(null);
+    } catch (reason) {
+      if (!applyingRestartExpectedRef.current) {
+        setError(reason instanceof Error ? reason.message : "本地服务暂不可用");
+      }
+    }
+  }, []);
+
+  const acceptUpdateStatus = useCallback((result: WorkbenchUpdateStatus) => {
+    disconnectSinceRef.current = null;
+    setUpdateReconnectDelayed(false);
+    setUpdateReconnecting(false);
+    updateIfChanged(setUpdateStatus, result);
+
+    const apply = result.apply;
+    if (apply?.state === "running") {
+      applyingRestartExpectedRef.current = true;
+      setIsApplyingUpdate(true);
+      setVerifiedUpdate(null);
+      setUpdateActionError(null);
+      return;
+    }
+
+    const wasApplying = applyingRestartExpectedRef.current;
+    applyingRestartExpectedRef.current = false;
+    setIsApplyingUpdate(false);
+    const currentVersion = normalizeAppVersion(result.current_version);
+    if (currentVersion && apply?.state === "ready" && normalizeAppVersion(apply.target_version) === currentVersion) {
+      const receipt = `${apply.candidate_id}:${apply.updated_at}`;
+      const versionDiffers = currentVersion !== normalizeAppVersion(APP_VERSION);
+      setVerifiedUpdate((existing) => versionDiffers
+        ? existing?.receipt === receipt ? existing : { receipt, version: currentVersion }
+        : null);
+      if (handledUpdateReceipt.current === receipt) return;
+      handledUpdateReceipt.current = receipt;
+      setUpdateActionError(null);
+      if (wasApplying || versionDiffers) {
+        setError(null);
+        refreshForExternalDataChangeRef.current();
+        void refreshHealthNow();
+      }
+    } else {
+      setVerifiedUpdate((existing) => currentVersion && existing?.version !== currentVersion ? null : existing);
+      if (wasApplying && !apply) {
+        setUpdateActionError({ message: "暂时没有收到安装结果。请重新检查更新状态。", lastVerifiedAt: result.last_success_at });
+      }
+    }
+  }, [refreshHealthNow]);
+
+  const checkUpdateStatus = useCallback(async () => {
+    if (checkingUpdateRef.current || applyingRestartExpectedRef.current) return;
+    checkingUpdateRef.current = true;
+    updateStatusRequest.current?.abort();
+    setIsCheckingUpdate(true);
+    try {
+      const response = await fetch("/api/update/check", {
+        method: "POST",
+        headers: {
+          "x-zymail-ui": "1",
+          "sec-fetch-site": "same-origin",
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => null);
+        setUpdateActionError({
+          message: updateErrorHint(err?.code) ?? "暂时无法检查更新，请稍后重试。",
+          lastVerifiedAt: updateLastVerifiedAt,
+        });
+        return;
+      }
+      const result = await response.json() as WorkbenchUpdateStatus;
+      if (!result?.status) throw new Error("Missing update status");
+      acceptUpdateStatus(result);
+      if (result.status === "check_failed" && result.apply?.state !== "running") {
+        setUpdateActionError({
+          message: updateErrorHint(result.error?.code) ?? "暂时无法检查更新，请稍后重试。",
+          lastVerifiedAt: result.last_success_at ?? updateLastVerifiedAt,
+        });
+      } else {
+        setUpdateActionError(null);
+      }
+    } catch {
+      setUpdateActionError({ message: "暂时无法检查更新，请稍后重试。", lastVerifiedAt: updateLastVerifiedAt });
+    } finally {
+      checkingUpdateRef.current = false;
+      setIsCheckingUpdate(false);
+    }
+  }, [acceptUpdateStatus, updateLastVerifiedAt]);
+
+  const applySoftwareUpdate = useCallback(async (candidateId: string, targetVersion: string) => {
+    if (applyingUpdateRef.current || applyingRestartExpectedRef.current || checkingUpdateRef.current) return;
+    applyingUpdateRef.current = true;
+    applyingRestartExpectedRef.current = true;
+    updateStatusRequest.current?.abort();
+    disconnectSinceRef.current = null;
+    setUpdateReconnectDelayed(false);
+    setUpdateReconnecting(false);
+    setVerifiedUpdate(null);
+    setIsApplyingUpdate(true);
+    setUpdateActionError(null);
+    try {
+      const response = await fetch("/api/update/apply", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-zymail-ui": "1",
+          "sec-fetch-site": "same-origin",
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({ candidate_id: candidateId }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        applyingRestartExpectedRef.current = false;
+        setIsApplyingUpdate(false);
+        setUpdateActionError({
+          message: updateErrorHint(payload?.code) ?? "无法启动更新，请稍后重试。",
+          ...(needsFreshUpdateCheck(payload?.code) ? { lastVerifiedAt: updateLastVerifiedAt } : {}),
+        });
+        return;
+      }
+      if (payload?.status) {
+        acceptUpdateStatus(payload as WorkbenchUpdateStatus);
+      } else {
+        setUpdateStatus((current) => current ? {
+          ...current,
+          apply: {
+            candidate_id: candidateId,
+            target_version: targetVersion,
+            state: "running",
+            phase: "preparing",
+            message: "正在下载并校验更新包…",
+            started_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            error_code: null,
+            job_id: null,
+            resume_available: false,
+          },
+        } : current);
+      }
+    } catch {
+      applyingRestartExpectedRef.current = false;
+      setIsApplyingUpdate(false);
+      setUpdateActionError({ message: "更新请求未收到回执。请重新检查更新状态。", lastVerifiedAt: updateLastVerifiedAt });
+    } finally {
+      applyingUpdateRef.current = false;
+    }
+  }, [acceptUpdateStatus, updateLastVerifiedAt]);
+
+  const refreshUpdateStatus = useCallback(async () => {
+    if ((updateStatusRequest.current && !updateStatusRequest.current.signal.aborted) ||
+        checkingUpdateRef.current || applyingUpdateRef.current) return;
+    const request = new AbortController();
+    updateStatusRequest.current = request;
+    try {
+      const response = await fetch("/api/update/status", {
+        credentials: "same-origin", cache: "no-store",
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(UPDATE_STATUS_TIMEOUT_MS)]),
+      });
+      if (!response.ok) throw new Error("Local update status is unavailable");
+      const result = await response.json() as WorkbenchUpdateStatus;
+      if (request.signal.aborted) return;
+      if (!result?.status) throw new Error("Missing update status");
+      acceptUpdateStatus(result);
+    } catch {
+      if (request.signal.aborted) return;
+      if (applyingRestartExpectedRef.current) {
+        const nowMs = Date.now();
+        if (disconnectSinceRef.current === null) {
+          disconnectSinceRef.current = nowMs;
+        } else if (nowMs - disconnectSinceRef.current >= UPDATE_RECONNECT_DELAY_MS) {
+          setUpdateReconnectDelayed(true);
+        }
+        setUpdateReconnecting(true);
+      } else {
+        setUpdateStatus(null);
+      }
+    } finally {
+      if (updateStatusRequest.current === request) updateStatusRequest.current = null;
+    }
+  }, [acceptUpdateStatus]);
+
+  const reloadWorkbenchPage = useCallback(() => {
+    if (view === "compose") return;
+    void requestNavigation(() => {
+      window.location.reload();
+    }).then((navigated) => {
+      if (!navigated) setUpdateOpener(null);
+    });
+  }, [requestNavigation, view]);
+
+  const applyRunning = isApplyingUpdate || updateStatus?.apply?.state === "running";
+  const watchingFirstCheck = Boolean(updateOpener) && (
+    updateStatus?.error?.code === "UPDATE_CHECK_NOT_RUN" || isUpdateCheckRunning(updateStatus)
+  );
+  const updateStatusPollMs = applyRunning
+    ? updateReconnectDelayed ? UPDATE_RECONNECT_POLL_MS : UPDATE_APPLY_POLL_MS
+    : watchingFirstCheck ? UPDATE_CHECK_POLL_MS : UPDATE_STATUS_POLL_MS;
+
+  useEffect(() => {
+    const refreshWhenVisible = () => { if (!document.hidden) void refreshUpdateStatus(); };
+    refreshWhenVisible();
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      updateStatusRequest.current?.abort();
+    };
+  }, [refreshUpdateStatus]);
+
+  useEffect(() => {
+    const refreshWhenVisible = () => { if (!document.hidden) void refreshUpdateStatus(); };
+    const interval = setInterval(refreshWhenVisible, updateStatusPollMs);
+    return () => clearInterval(interval);
+  }, [refreshUpdateStatus, updateStatusPollMs]);
+
+  const previousFolder = useRef(folder);
+  const previousListMode = useRef(listMode);
+
+  useEffect(() => {
+    const folderOrModeChanged = previousFolder.current !== folder || previousListMode.current !== listMode;
+    previousFolder.current = folder;
+    previousListMode.current = listMode;
+    mailboxStaleRef.current = false;
+    fetchMailbox(viewRef.current, { preserveRows: !folderOrModeChanged });
+  }, [folder, listMode, levelFilter, readStatusFilter, triageFilter, sortFilter, page, limit]);
+
+  useEffect(() => {
+    if (view === "mail" && mailboxStaleRef.current) {
+      mailboxStaleRef.current = false;
+      fetchMailbox(viewRef.current, { preserveRows: true, isBackgroundRefresh: true });
+    }
+  }, [view]);
+
+  const searchQuery = searchContext.query;
+  const searchKeywordMode = searchContext.keywordMode;
+  const searchFilters = searchContext.filters;
+  const searchPage = searchContext.page;
+  const searchPageSize = searchContext.pageSize;
+  const searchSort = searchContext.sort;
+
+  useEffect(() => {
+    searchController.current?.abort();
+    searchController.current = null;
+    if (view !== "search" || !isMailSearchContextEffective(searchContext)) {
+      searchRequestGeneration.current += 1;
+      setSearchResults([]);
+      setSearchTotal(0);
+      setSearchPageCount(1);
+      setSearchMeta(null);
+      setSearchRequestId(null);
+      setSearchLoading(false);
+      return undefined;
+    }
+
+    const requestGeneration = ++searchRequestGeneration.current;
+    const controller = new AbortController();
+    searchController.current = controller;
+    setSearchLoading(true);
+    setSearchError(null);
+
+    workspaceApi.mailSearch(toMailSearchQuery(searchContext), controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || requestGeneration !== searchRequestGeneration.current) return;
+        const nextPageCount = Math.max(Number(result.pageCount) || 1, 1);
+        if (nextPageCount < searchPage) {
+          setSearchContext((current) => ({ ...current, page: nextPageCount }));
+          return;
+        }
+        setSearchResults(Array.isArray(result.results) ? result.results : []);
+        setSearchTotal(Number(result.total ?? result.count) || 0);
+        setSearchPageCount(nextPageCount);
+        setSearchMeta(result.search ?? null);
+        setSearchRequestId(result.request_id ?? null);
+        setSearchContext((current) => ({
+          ...current,
+          degraded: Boolean(result.search?.degraded),
+          requestId: result.request_id ?? null,
+        }));
+        setRecentSearches((current) => recordRecentMailSearch(current, {
+          query: searchContext.query,
+          keywordMode: searchContext.keywordMode,
+          filters: searchContext.filters,
+          sort: searchContext.sort,
+        }));
+        setSearchLoading(false);
+        setSearchError(null);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted || requestGeneration !== searchRequestGeneration.current) return;
+        setSearchLoading(false);
+        setSearchRequestId(reason instanceof Error && "requestId" in reason ? String((reason as { requestId?: unknown }).requestId || "") || null : null);
+        setSearchError(reason instanceof Error ? reason.message : "无法加载搜索结果");
+      })
+      .finally(() => {
+        if (searchController.current === controller) searchController.current = null;
+      });
+
+    return () => controller.abort();
+  }, [view, searchQuery, searchKeywordMode, searchFilters.direction, searchFilters.level, searchFilters.readStatus, searchFilters.triageState, searchFilters.includeSpam, searchFilters.hasAttachment, searchFilters.since, searchFilters.until, searchFilters.sender, searchFilters.recipient, searchFilters.cc, searchPage, searchPageSize, searchSort, searchRetryVersion, workspaceApi]);
+
+  useEffect(() => () => {
+    listController.current?.abort();
+    dashboardController.current?.abort();
+    selectionController.current?.abort();
+    searchController.current?.abort();
+  }, []);
+
+  const persistListMode = (nextMode: ListMode) => {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem("zymail_list_mode", nextMode);
+    } catch {
+      // Storage is optional (for example, in a privacy-restricted browser).
+    }
+  };
+
+  const clearWorkspaceSelection = () => {
+    invalidateSelection();
+    setSelection(null);
+  };
+
+  const handleModeChange = (nextMode: ListMode) => {
+    persistListMode(nextMode);
+    if (nextMode === listMode) return;
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setListMode(nextMode);
+    setPage(1);
+  };
+
+  const handleFolderChange = (nextFolder: "inbound" | "outbound") => {
+    setView("mail");
+    const wasSpam = triageFilter === "spam";
+    if (wasSpam) {
+      setTriageFilter("all");
+    }
+    if (nextFolder === folder && !wasSpam) return;
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setFolder(nextFolder);
+    setPage(1);
+  };
+
+  const handleNavigateSpam = () => {
+    setView("mail");
+    setFolder("inbound");
+    setTriageFilter("spam");
+    setPage(1);
+    clearWorkspaceSelection();
+    invalidateMailbox();
+  };
+
+  const handleLevelChange = (nextLevel: string) => {
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setLevelFilter(nextLevel);
+    setPage(1);
+  };
+
+  const handleLimitChange = (nextLimit: number) => {
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setLimit(nextLimit);
+    setPage(1);
+  };
+
+  const handleEmailReadChanges = (changes: Array<{ emailId: number; isRead: boolean }>) => {
+    if (changes.length === 0) return;
+    const changeById = new Map(changes.map((change) => [change.emailId, change.isRead]));
+    const isMailView = activeViewRef.current === "mail";
+    if (isMailView) {
+      for (const { emailId, isRead } of changes) {
+        if (isRead) sessionReadPinnedMailIdsRef.current.add(emailId);
+        else sessionReadPinnedMailIdsRef.current.delete(emailId);
+      }
+      if (selectionRef.current?.kind === "thread") {
+        const anyRead = changes.some((c) => c.isRead);
+        if (anyRead) sessionReadPinnedThreadIdsRef.current.add(selectionRef.current.anchorEmailId);
+      }
+    } else {
+      mailboxStaleRef.current = true;
+    }
+    setMails((prev) =>
+      prev.map((mail) => {
+        const isRead = changeById.get(mail.id);
+        return isRead === undefined ? mail : { ...mail, is_read: isRead ? 1 : 0 };
+      })
+    );
+    const currentSelection = selectionRef.current;
+    setThreads((prev) =>
+      prev.map((thread) => {
+        if (isMailView && currentSelection?.kind === "thread" && thread.anchor_email_id === currentSelection.anchorEmailId) {
+          const delta = changes.reduce((acc, c) => acc + (c.isRead ? 1 : -1), 0);
+          return {
+            ...thread,
+            unread_count: Math.max(0, thread.unread_count - delta),
+          };
+        }
+        if (changeById.has(thread.anchor_email_id)) {
+          const isRead = changeById.get(thread.anchor_email_id);
+          return {
+            ...thread,
+            unread_count: isRead ? Math.max(0, thread.unread_count - 1) : thread.unread_count + 1,
+          };
+        }
+        return thread;
+      })
+    );
+    refreshDashboard();
+  };
+
+  const handleEmailReadChange = (emailId: number, isRead: boolean) => {
+    handleEmailReadChanges([{ emailId, isRead }]);
+  };
+
+  const handleEmailTriageChange = (
+    emailId: number,
+    state: "open" | "handled" | "snoozed" | "spam",
+    options?: { fromDetail?: boolean },
+  ) => {
+    if (state === "spam" || (viewRef.current.triageFilter === "open" && state !== "open")) {
+      sessionReadPinnedMailIdsRef.current.delete(emailId);
+    }
+    setMails((prev) =>
+      prev.map((m) =>
+        m.id === emailId
+          ? { ...m, triage_state: state, ...(state === "handled" || state === "spam" ? { is_read: 1 } : {}) }
+          : m,
+      ),
+    );
+    if (!options?.fromDetail) {
+      const current = selectionRef.current;
+      const matchesMailSelection = (current?.kind === "mail" && current.emailId === emailId)
+        || current?.kind === "thread";
+      const matchesSearchSelection = activeViewRef.current === "search" && searchSelectedEmailIdRef.current === emailId;
+      if (matchesMailSelection || matchesSearchSelection) {
+        setDetailVersion((v) => v + 1);
+      }
+    }
+    if (activeViewRef.current === "today") {
+      setTodayVersion((v) => v + 1);
+    }
+    refreshDashboardAndMailbox();
+  };
+
+  const handleEmailClassificationChange = (emailId: number, level: "P0" | "P1" | "P2" | null) => {
+    setMails((prev) => prev.map((m) => (m.id === emailId ? { ...m, level: level ?? undefined } : m)));
+    setSearchResults((prev) => prev.map((m) => (m.id === emailId ? { ...m, level: level ?? undefined } : m)));
+    if (activeViewRef.current === "today") {
+      setTodayVersion((v) => v + 1);
+    }
+    refreshDashboardAndMailbox();
+  };
+
+  const handleToggleMailRead = (mail: Mail, isRead: boolean) => {
+    if (readMutations.current.has(mail.id)) return;
+    const previousState = mail.is_read === 1;
+    readMutations.current.add(mail.id);
+    setMails((prev) => prev.map((item) => (
+      item.id === mail.id ? { ...item, is_read: isRead ? 1 : 0 } : item
+    )));
+    persistLocalReadState(mail.id, isRead)
+      .then(() => handleEmailReadChange(mail.id, isRead))
+      .catch(() => {
+        setMails((prev) => prev.map((item) => (
+          item.id === mail.id ? { ...item, is_read: previousState ? 1 : 0 } : item
+        )));
+        setSyncMsg("本地已读状态保存失败，请重试");
+      })
+      .finally(() => readMutations.current.delete(mail.id));
+  };
+
+  const handleToggleMailTriage = async (mail: Mail, state: "open" | "handled") => {
+    try {
+      const res = await fetch(`/api/emails/${mail.id}/triage`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({
+          state,
+          version: mail.triage_version ?? 0,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        if (res.status === 409) {
+          fetchMailbox(viewRef.current, { preserveRows: true });
+        }
+        setSyncMsg(result.message || "更新处置状态失败");
+        return;
+      }
+      handleEmailTriageChange(mail.id, state);
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : "更新处置状态失败");
+    }
+  };
+
+  const handleClearFilters = () => {
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setLevelFilter("all");
+    setReadStatusFilter("all");
+    setTriageFilter("all");
+    setSortFilter("latest");
+    setPage(1);
+  };
+
+  const handleReadStatusChange = (nextStatus: string) => {
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setReadStatusFilter(nextStatus);
+    setPage(1);
+  };
+
+  const handleTriageFilterChange = (nextTriage: string) => {
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setTriageFilter(nextTriage);
+    setPage(1);
+  };
+
+  const handleSortChange = (nextSort: string) => {
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setSortFilter(nextSort);
+    setPage(1);
+  };
+
+  const focusGlobalSearch = (direction?: "inbound" | "outbound", inheritFilters = false) => {
+    preserveSearchScopeOnFocus.current = Boolean(direction);
+    if (direction) {
+      // 垃圾邮件视图发起的搜索必须显式带上垃圾状态，否则主入口会把用户从
+      // “正在看垃圾邮件”悄悄切到不含垃圾邮件的普通范围。
+      const spamView = triageFilter === "spam";
+      const inherited = normalizeMailSearchFilters({
+        direction,
+        level: levelFilter as MailSearchFilters["level"],
+        readStatus: readStatusFilter as MailSearchFilters["readStatus"],
+        triageState: triageFilter === "spam" ? "spam" : triageFilter as MailSearchFilters["triageState"],
+      });
+      setSearchDraftFilters(
+        inheritFilters
+          ? inherited
+          : normalizeMailSearchFilters(spamView ? { direction, triageState: "spam" } : { direction }),
+      );
+      setSearchDraftScope(direction);
+    } else if (view !== "search") {
+      setSearchDraftFilters(DEFAULT_MAIL_SEARCH_FILTERS);
+      setSearchDraftScope("all");
+    }
+    if (view !== "search") {
+      setSearchDraft("");
+    }
+    // Focusing search does not leave the current journey. Capture its origin
+    // only after submit has passed the editor's save guard.
+    searchInputRef.current?.focus();
+  };
+
+  const resetSearch = () => {
+    setSearchDraft("");
+    setSearchDraftKeywordMode("phrase");
+    setSearchDraftScope("all");
+    setSearchDraftFilters(DEFAULT_MAIL_SEARCH_FILTERS);
+    setSearchContext(createEmptyMailSearchContext({ pageSize: searchContext.pageSize }));
+    setSearchError(null);
+    setSearchSelectedEmailId(null);
+    setSearchSelectedTab("body");
+    setSearchDetailStack([]);
+    clearWorkspaceSelection();
+  };
+
+  const submitGlobalSearch = (
+    nextQuery: string,
+    nextScope: MailSearchContext["filters"]["direction"] = searchDraftScope,
+    recentRecord?: MailSearchRecord,
+  ) => {
+    if (view !== "search") {
+      const currentCompose = activeComposeSessionRef.current;
+      const labels: Partial<Record<AppView, string>> = {
+        compose: "返回写邮件", "mail-drafts": "返回草稿箱", today: "返回今日", actions: "返回行动项",
+        jobs: "返回同步记录", "knowledge-workbench": "返回知识工作台",
+        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回服务状态",
+      };
+      setSearchOrigin({
+        ...viewRef.current,
+        view,
+        label: labels[view] || (folder === "inbound" ? "返回收件箱" : "返回发件箱"),
+        selection: selectionRef.current,
+        scrollTop: mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0,
+        ...(view === "compose" ? { compose: {
+          id: currentCompose ? currentCompose.compose_id || null : composeId,
+          launch: currentCompose?.intent.mode === "new"
+            ? { mode: "new", fresh: true }
+            : composeLaunch,
+          returnTo: composeReturn,
+        } } : {}),
+      });
+    }
+    const baseFilters = recentRecord
+      ? recentRecord.filters
+      : view === "search" ? searchContext.filters : searchDraftFilters;
+    const nextContext = createEmptyMailSearchContext({
+      query: nextQuery,
+      keywordMode: recentRecord?.keywordMode || searchDraftKeywordMode,
+      filters: normalizeMailSearchFilters({ ...baseFilters, direction: nextScope }),
+      pageSize: searchContext.pageSize,
+      sort: recentRecord?.sort || (nextQuery.trim() ? "relevance" : "latest"),
+    });
+    setSearchDraft(nextContext.query);
+    setSearchDraftKeywordMode(nextContext.keywordMode);
+    setSearchDraftScope(nextContext.filters.direction);
+    setSearchDraftFilters(nextContext.filters);
+    setSearchContext(nextContext);
+    setSearchSelectedEmailId(null);
+    setSearchSelectedTab("body");
+    setSearchDetailStack([]);
+    setSearchError(null);
+    setSearchMeta(null);
+    setSearchRequestId(null);
+    setView("search");
+    clearWorkspaceSelection();
+  };
+
+  const handleSearchScopeChange = (nextScope: MailSearchContext["filters"]["direction"]) => {
+    setSearchDraftScope(nextScope);
+    setSearchDraftFilters((current) => normalizeMailSearchFilters({ ...current, direction: nextScope }));
+    if (view === "search" && searchDraft.trim() === searchContext.query) {
+      submitGlobalSearch(searchContext.query, nextScope);
+    }
+  };
+
+  const cancelSearchDraft = () => {
+    setSearchDraft(searchContext.query);
+    setSearchDraftKeywordMode(searchContext.keywordMode);
+    setSearchDraftScope(searchContext.filters.direction);
+    setSearchDraftFilters(searchContext.filters);
+  };
+
+  const applySearchFilters = (nextFilters: MailSearchFilters) => {
+    setSearchContext((current) => createEmptyMailSearchContext({
+      ...current,
+      filters: normalizeMailSearchFilters(nextFilters),
+      page: 1,
+      selectedEmailId: null,
+      scrollTop: 0,
+      degraded: false,
+      requestId: null,
+    }));
+    setSearchSelectedEmailId(null);
+    setSearchSelectedTab("body");
+    setSearchDetailStack([]);
+  };
+
+  const useRecentSearch = (record: MailSearchRecord) => {
+    setSearchDraft(record.query);
+    setSearchDraftKeywordMode(record.keywordMode);
+    setSearchDraftScope(record.filters.direction);
+    setSearchDraftFilters(record.filters);
+    setSearchContext(createEmptyMailSearchContext({
+      query: record.query,
+      keywordMode: record.keywordMode,
+      filters: record.filters,
+      pageSize: searchContext.pageSize,
+      sort: record.sort,
+    }));
+    setSearchSelectedEmailId(null);
+    setSearchSelectedTab("body");
+    setSearchDetailStack([]);
+    setView("search");
+  };
+
+  const handleSearchSortChange = (sort: MailSearchContext["sort"]) => {
+    setSearchContext((current) => ({ ...current, sort, page: 1 }));
+    setSearchSelectedEmailId(null);
+    setSearchDetailStack([]);
+  };
+
+  const exitSearch = () => {
+    const origin = searchOrigin;
+    invalidateSelection();
+    setView(origin?.view || "mail");
+    if (origin) {
+      setFolder(origin.folder);
+      setListMode(origin.listMode);
+      setLevelFilter(origin.levelFilter);
+      setReadStatusFilter(origin.readStatusFilter);
+      setTriageFilter(origin.triageFilter);
+      setSortFilter(origin.sortFilter);
+      setPage(origin.page);
+      setLimit(origin.limit);
+      setSelection(origin.selection);
+      mailboxScrollRef.current = { key: mailboxViewKey(origin), top: origin.scrollTop };
+      if (origin.compose) {
+        activeComposeSessionRef.current = null;
+        setComposeId(origin.compose.id);
+        setComposeLaunch(origin.compose.launch);
+        setComposeReturn(origin.compose.returnTo);
+        setComposeInstance((current) => current + 1);
+      }
+    } else {
+      setSelection(null);
+    }
+    setSearchSelectedEmailId(null);
+    setSearchDetailStack([]);
+    window.setTimeout(() => {
+      if (!origin || origin.view === "mail") document.querySelector<HTMLElement>(".mailbox-search-trigger")?.focus();
+    }, 0);
+  };
+
+  const handleSearchPageChange = (nextPage: number) => {
+    setSearchContext((current) => ({ ...current, page: Math.max(1, Math.min(searchPageCount, nextPage)), selectedEmailId: null }));
+    setSearchSelectedEmailId(null);
+    setSearchSelectedTab("body");
+    setSearchDetailStack([]);
+  };
+
+  const selectSearchMail = (mail: Mail) => {
+    setSearchSelectedEmailId(mail.id);
+    setSearchSelectedTab("body");
+    setSearchDetailStack([]);
+    setSearchContext((current) => ({ ...current, selectedEmailId: mail.id }));
+  };
+
+  const backToSearchResults = () => {
+    const previous = searchDetailStack.at(-1) ?? null;
+    setSearchDetailStack((current) => current.slice(0, -1));
+    setSearchSelectedEmailId(previous?.id ?? null);
+    setSearchSelectedTab(previous?.tab || "body");
+    setSearchContext((current) => ({ ...current, selectedEmailId: previous?.id ?? null }));
+  };
+
+  const handleSearchReadChange = (emailId: number, isRead: boolean) => {
+    setSearchResults((current) => current.map((mail) => mail.id === emailId ? { ...mail, is_read: isRead ? 1 : 0 } : mail));
+    handleEmailReadChange(emailId, isRead);
+  };
+
+  const handleSearchReadRequest = (mail: Mail, isRead: boolean) => {
+    if (readMutations.current.has(mail.id)) return;
+    const previousState = mail.is_read === 1;
+    readMutations.current.add(mail.id);
+    setSearchResults((current) => current.map((item) => (
+      item.id === mail.id ? { ...item, is_read: isRead ? 1 : 0 } : item
+    )));
+    persistLocalReadState(mail.id, isRead)
+      .then(() => handleSearchReadChange(mail.id, isRead))
+      .catch(() => {
+        setSearchResults((current) => current.map((item) => (
+          item.id === mail.id ? { ...item, is_read: previousState ? 1 : 0 } : item
+        )));
+        setSyncMsg("本地已读状态保存失败，请重试");
+      })
+      .finally(() => readMutations.current.delete(mail.id));
+  };
+
+  const handleSearchTriageChange = (
+    emailId: number,
+    state: "open" | "handled" | "snoozed" | "spam",
+    options?: { fromDetail?: boolean },
+  ) => {
+    setSearchResults((current) => current.map((mail) => mail.id === emailId ? { ...mail, triage_state: state, ...(state === "handled" || state === "spam" ? { is_read: 1 } : {}) } : mail));
+    handleEmailTriageChange(emailId, state, options);
+  };
+
+  const handleSearchTriageRequest = async (mail: Mail, state: "open" | "handled") => {
+    const previousState = mail.triage_state;
+    const previousRead = mail.is_read;
+    setSearchResults((current) => current.map((item) => (
+      item.id === mail.id
+        ? { ...item, triage_state: state, ...(state === "handled" ? { is_read: 1 } : {}) }
+        : item
+    )));
+    try {
+      const res = await fetch(`/api/emails/${mail.id}/triage`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ state, version: mail.triage_version ?? 0 }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        if (res.status === 409) {
+          setSearchRetryVersion((value) => value + 1);
+        }
+        throw new Error(result.message || "更新处置状态失败");
+      }
+      handleSearchTriageChange(mail.id, state);
+    } catch (error) {
+      setSearchResults((current) => current.map((item) => (
+        item.id === mail.id
+          ? { ...item, triage_state: previousState, is_read: previousRead }
+          : item
+      )));
+      setSyncMsg(error instanceof Error ? error.message : "更新处置状态失败");
+    }
+  };
+
+  const handleLoginInstruction = () => {
+    const command = "zy-mail login";
+    setSyncMsg(`请在终端运行：${command}`);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(command)
+        .then(() => setSyncMsg(`登录命令已复制：${command}`))
+        .catch(() => {});
+    }
+  };
+
+  const selectThread = (thread: ThreadSummary) => {
+    invalidateSelection();
+    setSelection({ kind: "thread", anchorEmailId: thread.anchor_email_id });
+  };
+
+  const selectMail = (mail: Mail) => {
+    invalidateSelection();
+    setSelection({ kind: "mail", emailId: mail.id, initialTab: "body" });
+  };
+
+  const handleSelectMailById = (mailId: number, tab?: MailDetailTab) => {
+    invalidateSelection();
+    setSelection({ kind: "mail", emailId: mailId, initialTab: tab || "body" });
+  };
+
+  const handleActionSourceSelect = (mailId: number) => {
+    setView("mail");
+    invalidateSelection();
+    const requestGeneration = selectionRequestGeneration.current;
+    const controller = new AbortController();
+    selectionController.current = controller;
+    fetch(`/api/emails/${mailId}`, { signal: controller.signal })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || "无法加载邮件详情");
+        return result;
+      })
+      .then((data) => {
+        if (controller.signal.aborted || requestGeneration !== selectionRequestGeneration.current || !data?.email) return;
+        setSelection({ kind: "mail", emailId: Number(data.email.id || mailId), initialTab: "body" });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (selectionController.current === controller) selectionController.current = null;
+      });
+  };
+
+  const activeRows = listMode === "thread" ? threads : mails;
+  const activeTotal = readStatusFilter === "unread" ? Math.max(totalMails, activeRows.length) : totalMails;
+  const navigateWorkspace = (section: WorkspaceSection = "overview") => {
+    setWorkspaceEntry({ app_view: "knowledge-workbench", section });
+    setView("knowledge-workbench");
+  };
+
+  const openHumanCompose = (launch: HumanComposeLaunch, resumeComposeId?: string) => {
+    invalidateSelection();
+    if (view !== "compose") {
+      setComposeReturn({
+        ...viewRef.current,
+        view,
+        scrollTop: mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0,
+        selection,
+        searchSelectedEmailId,
+        searchSelectedTab,
+        searchDetailStack,
+        ...(view === "search" ? { search: {
+          context: searchContext,
+          draft: searchDraft,
+          keywordMode: searchDraftKeywordMode,
+          filters: searchDraftFilters,
+          origin: searchOrigin,
+        } } : {}),
+      });
+    }
+    activeComposeSessionRef.current = null;
+    setComposeId(resumeComposeId || null);
+    setComposeLaunch(!resumeComposeId && launch.mode === "new" ? { ...launch, fresh: true } : launch);
+    setComposeInstance((current) => current + 1);
+    setView("compose");
+  };
+
+  const activeMailList = view === "search" ? searchResults : listMode === "mail" ? mails : [];
+
+  const activeHotkeyMail: Mail | null = view === "search"
+    ? (searchResults.find((item) => item.id === searchSelectedEmailId) ?? null)
+    : view === "mail" && listMode === "mail" && selection?.kind === "mail"
+      ? (mails.find((item) => item.id === selection.emailId) ?? null)
+      : null;
+
+  const handleToggleMailSelect = useCallback((mail: Mail, shiftKey = false) => {
+    const anchorId = lastSelectedAnchorRef.current ?? activeHotkeyMail?.id ?? null;
+    setSelectedMailIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && anchorId !== null) {
+        const currentIndex = activeMailList.findIndex((item) => item.id === mail.id);
+        const anchorIndex = activeMailList.findIndex((item) => item.id === anchorId);
+        if (currentIndex !== -1 && anchorIndex !== -1) {
+          const start = Math.min(currentIndex, anchorIndex);
+          const end = Math.max(currentIndex, anchorIndex);
+          const shouldSelect = !prev.has(mail.id);
+          for (let idx = start; idx <= end; idx += 1) {
+            const rowId = activeMailList[idx]?.id;
+            if (typeof rowId === "number") {
+              if (shouldSelect) next.add(rowId);
+              else next.delete(rowId);
+            }
+          }
+          return next;
+        }
+      }
+      if (next.has(mail.id)) next.delete(mail.id);
+      else next.add(mail.id);
+      return next;
+    });
+    lastSelectedAnchorRef.current = mail.id;
+  }, [activeMailList, activeHotkeyMail]);
+
+  const allPageSelected = activeMailList.length > 0 && activeMailList.every((item) => selectedMailIds.has(item.id));
+  const somePageSelected = activeMailList.some((item) => selectedMailIds.has(item.id));
+
+  const handleToggleSelectAllPage = () => {
+    if (activeMailList.length === 0) return;
+    setSelectedMailIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        for (const item of activeMailList) next.delete(item.id);
+      } else {
+        for (const item of activeMailList) next.add(item.id);
+      }
+      return next;
+    });
+  };
+
+  const handleClearBatchSelection = () => {
+    setSelectedMailIds(new Set());
+    lastSelectedAnchorRef.current = null;
+  };
+
+  const handleSelectMailPreset = useCallback((preset: MailSelectionPreset) => {
+    if (preset === "none") {
+      setSelectedMailIds(new Set());
+      lastSelectedAnchorRef.current = null;
+      return;
+    }
+    if (activeMailList.length === 0) return;
+    setSelectedMailIds((prev) => {
+      const next = new Set(prev);
+      if (preset === "all") {
+        for (const item of activeMailList) next.add(item.id);
+      } else if (preset === "invert") {
+        for (const item of activeMailList) {
+          if (next.has(item.id)) next.delete(item.id);
+          else next.add(item.id);
+        }
+      } else {
+        for (const item of activeMailList) next.delete(item.id);
+        for (const item of activeMailList) {
+          const matches = preset === "unread"
+            ? item.is_read === 0
+            : preset === "read"
+              ? item.is_read !== 0
+              : item.triage_state !== "handled" && item.triage_state !== "spam";
+          if (matches) next.add(item.id);
+        }
+      }
+      return next;
+    });
+  }, [activeMailList]);
+
+  const handleBatchAction = async (action: MailBatchAction) => {
+    const ids = [...selectedMailIds].filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (ids.length === 0 || batchBusy) return;
+    const idSet = new Set(ids);
+    setBatchBusy(true);
+    try {
+      if (action === "read" || action === "unread") {
+        const isRead = action === "read";
+        await persistLocalReadState(ids, isRead);
+        const readVal = isRead ? 1 : 0;
+        setMails((prev) => prev.map((item) => (idSet.has(item.id) ? { ...item, is_read: readVal } : item)));
+        setSearchResults((prev) => prev.map((item) => (idSet.has(item.id) ? { ...item, is_read: readVal } : item)));
+        handleEmailReadChanges(ids.map((emailId) => ({ emailId, isRead })));
+        if (selectionRef.current?.kind === "thread") {
+          setDetailVersion((v) => v + 1);
+        }
+        handleClearBatchSelection();
+        return;
+      }
+
+      const res = await fetch("/api/emails/triage", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ email_ids: ids, state: action }),
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok || !result?.success) {
+        throw new Error(result?.message || "批量操作失败，请重试");
+      }
+
+      const markRead = action === "handled" || action === "spam";
+      if (action === "spam" || (viewRef.current.triageFilter === "open" && action !== "open")) {
+        for (const id of ids) sessionReadPinnedMailIdsRef.current.delete(id);
+      }
+      setMails((prev) => prev.map((item) => (
+        idSet.has(item.id) ? { ...item, triage_state: action, ...(markRead ? { is_read: 1 } : {}) } : item
+      )));
+      setSearchResults((prev) => prev.map((item) => (
+        idSet.has(item.id) ? { ...item, triage_state: action, ...(markRead ? { is_read: 1 } : {}) } : item
+      )));
+      handleClearBatchSelection();
+      if (
+        (selectionRef.current?.kind === "mail" && idSet.has(selectionRef.current.emailId))
+        || selectionRef.current?.kind === "thread"
+        || (view === "search" && searchSelectedEmailId !== null && idSet.has(searchSelectedEmailId))
+      ) {
+        setDetailVersion((v) => v + 1);
+      }
+      if (activeViewRef.current === "today") {
+        setTodayVersion((v) => v + 1);
+      }
+      refreshDashboardAndMailbox();
+      if (view === "search") {
+        setSearchRetryVersion((v) => v + 1);
+      }
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : "批量操作失败，请重试");
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const selectionPresetCounts = useMemo(() => {
+    let unread = 0;
+    let read = 0;
+    let open = 0;
+    for (const item of activeMailList) {
+      if (item.is_read === 0) unread += 1;
+      else read += 1;
+      if (item.triage_state !== "handled" && item.triage_state !== "spam") open += 1;
+    }
+    return { unread, read, open };
+  }, [activeMailList]);
+
+  const selectionBusy = batchBusy || (view === "search" ? searchLoading : listLoading);
+
+  const activeSelectionBar = activeMailList.length > 0 ? (
+    <MailSelectionBar
+      totalOnPage={activeMailList.length}
+      selectedCount={selectedMailIds.size}
+      allPageSelected={allPageSelected}
+      somePageSelected={somePageSelected}
+      busy={selectionBusy}
+      presetCounts={selectionPresetCounts}
+      onToggleSelectAllPage={handleToggleSelectAllPage}
+      onSelectPreset={handleSelectMailPreset}
+    />
+  ) : null;
+
+  const activeBatchBar = selectedMailIds.size > 0 ? (
+    <MailBatchBar
+      selectedCount={selectedMailIds.size}
+      pageCount={activeMailList.length}
+      allPageSelected={allPageSelected}
+      busy={batchBusy}
+      isSpamView={view === "search" ? searchContext.filters.triageState === "spam" : triageFilter === "spam"}
+      onToggleSelectAllPage={handleToggleSelectAllPage}
+      onClearSelection={handleClearBatchSelection}
+      onBatchAction={(action) => void handleBatchAction(action)}
+    />
+  ) : null;
+
+  useMailboxHotkeys({
+    disabled: Boolean(updateOpener || isOnboardingOpen),
+    helpOpen: isHotkeysOpen,
+    mailboxActive: view === "mail" || view === "search",
+    onMoveSelection: (delta) => {
+      if (view === "search") {
+        if (searchResults.length === 0) return;
+        const currentIndex = searchResults.findIndex((item) => item.id === searchSelectedEmailId);
+        const nextIndex = currentIndex === -1
+          ? (delta > 0 ? 0 : searchResults.length - 1)
+          : Math.max(0, Math.min(searchResults.length - 1, currentIndex + delta));
+        const nextMail = searchResults[nextIndex];
+        if (!nextMail) return;
+        selectSearchMail(nextMail);
+        document.querySelector(`[data-mail-id="${nextMail.id}"]`)?.scrollIntoView?.({ block: "nearest" });
+        return;
+      }
+      if (listMode === "thread") {
+        if (threads.length === 0) return;
+        const currentAnchor = selection?.kind === "thread" ? selection.anchorEmailId : null;
+        const currentIndex = threads.findIndex((item) => item.anchor_email_id === currentAnchor);
+        const nextIndex = currentIndex === -1
+          ? (delta > 0 ? 0 : threads.length - 1)
+          : Math.max(0, Math.min(threads.length - 1, currentIndex + delta));
+        const nextThread = threads[nextIndex];
+        if (!nextThread) return;
+        selectThread(nextThread);
+        return;
+      }
+      if (mails.length === 0) return;
+      const currentId = selection?.kind === "mail" ? selection.emailId : null;
+      const currentIndex = mails.findIndex((item) => item.id === currentId);
+      const nextIndex = currentIndex === -1
+        ? (delta > 0 ? 0 : mails.length - 1)
+        : Math.max(0, Math.min(mails.length - 1, currentIndex + delta));
+      const nextMail = mails[nextIndex];
+      if (!nextMail) return;
+      selectMail(nextMail);
+      document.querySelector(`[data-mail-id="${nextMail.id}"]`)?.scrollIntoView?.({ block: "nearest" });
+    },
+    onExtendSelection: (delta) => {
+      if (view !== "search" && !(view === "mail" && listMode === "mail")) return;
+      if (activeMailList.length === 0) return;
+      const currentId = view === "search"
+        ? searchSelectedEmailId
+        : (selection?.kind === "mail" ? selection.emailId : null);
+      const currentIndex = activeMailList.findIndex((item) => item.id === currentId);
+      const nextIndex = currentIndex === -1
+        ? (delta > 0 ? 0 : activeMailList.length - 1)
+        : Math.max(0, Math.min(activeMailList.length - 1, currentIndex + delta));
+      const currentMail = currentIndex !== -1 ? activeMailList[currentIndex] : null;
+      const nextMail = activeMailList[nextIndex];
+      if (!nextMail) return;
+      setSelectedMailIds((prev) => {
+        const next = new Set(prev);
+        if (currentMail) next.add(currentMail.id);
+        next.add(nextMail.id);
+        return next;
+      });
+      lastSelectedAnchorRef.current = nextMail.id;
+      if (view === "search") selectSearchMail(nextMail);
+      else selectMail(nextMail);
+      document.querySelector(`[data-mail-id="${nextMail.id}"]`)?.scrollIntoView?.({ block: "nearest" });
+    },
+    onToggleSelect: () => {
+      if (!activeHotkeyMail) return;
+      handleToggleMailSelect(activeHotkeyMail, false);
+    },
+    onSelectAllPage: activeMailList.length > 0 ? handleToggleSelectAllPage : undefined,
+    onClearSelection: selectedMailIds.size > 0 ? handleClearBatchSelection : undefined,
+    onToggleRead: () => {
+      if (!activeHotkeyMail) return;
+      const nextRead = activeHotkeyMail.is_read === 0;
+      if (view === "search") handleSearchReadRequest(activeHotkeyMail, nextRead);
+      else handleToggleMailRead(activeHotkeyMail, nextRead);
+    },
+    onToggleHandled: () => {
+      if (!activeHotkeyMail) return;
+      const nextState = activeHotkeyMail.triage_state === "handled" ? "open" : "handled";
+      if (view === "search") void handleSearchTriageRequest(activeHotkeyMail, nextState);
+      else void handleToggleMailTriage(activeHotkeyMail, nextState);
+    },
+    onCompose: (composeMode) => {
+      if (!activeHotkeyMail || isSpamEmail(activeHotkeyMail) || (view === "mail" && triageFilter === "spam")) return;
+      if (composeMode === "forward") {
+        openHumanCompose({ mode: "forward", sourceEmailId: activeHotkeyMail.id });
+      } else {
+        openHumanCompose({
+          mode: "reply",
+          sourceEmailId: activeHotkeyMail.id,
+          replyScope: composeMode === "reply_all" ? "all" : "sender",
+        });
+      }
+    },
+    onFocusSearch: () => {
+      focusGlobalSearch(view === "mail" ? viewRef.current.folder : undefined);
+    },
+    onToggleHelp: () => {
+      setIsHotkeysOpen((open) => !open);
+    },
+  });
+
+  const maybeShowComposeSentToast = () => {
+    if (!pendingComposeSentToastRef.current) return;
+    pendingComposeSentToastRef.current = false;
+    const toastId = `compose-sent-${Date.now()}`;
+    setSyncToast({
+      id: toastId,
+      type: "success",
+      message: "邮件已发送成功",
+      detail: "已存入发件箱，可点击右侧按钮查看",
+      actionLabel: "查看发件箱",
+      onAction: () => {
+        setSyncToast(null);
+        void requestNavigation(() => {
+          invalidateMailbox();
+          clearWorkspaceSelection();
+          setView("mail");
+          setFolder("outbound");
+        });
+      },
+    });
+    window.setTimeout(() => {
+      setSyncToast((current) => (current?.id === toastId ? null : current));
+    }, 6000);
+  };
+
+  const closeHumanCompose = () => {
+    const snapshot = composeReturn;
+    setComposeReturn(null);
+    maybeShowComposeSentToast();
+    if (!snapshot) {
+      setView("mail");
+      return;
+    }
+    setView(snapshot.view);
+    setFolder(snapshot.folder);
+    setListMode(snapshot.listMode);
+    setLevelFilter(snapshot.levelFilter);
+    setReadStatusFilter(snapshot.readStatusFilter);
+    setTriageFilter(snapshot.triageFilter);
+    setSortFilter(snapshot.sortFilter);
+    setPage(snapshot.page);
+    setLimit(snapshot.limit);
+    mailboxScrollRef.current = { key: mailboxViewKey(snapshot), top: snapshot.scrollTop };
+    invalidateSelection();
+    setSelection(snapshot.selection);
+    setSearchSelectedEmailId(snapshot.searchSelectedEmailId);
+    setSearchSelectedTab(snapshot.searchSelectedTab);
+    setSearchDetailStack(snapshot.searchDetailStack);
+    if (snapshot.search) {
+      setSearchContext(snapshot.search.context);
+      setSearchDraft(snapshot.search.draft);
+      setSearchDraftKeywordMode(snapshot.search.keywordMode);
+      setSearchDraftFilters(snapshot.search.filters);
+      setSearchDraftScope(snapshot.search.filters.direction);
+      setSearchOrigin(snapshot.search.origin);
+    } else {
+      setSearchContext((current) => ({ ...current, selectedEmailId: snapshot.searchSelectedEmailId }));
+    }
+  };
+
+  const openSentMessage = (session: HumanComposeSession) => {
+    if (!session.sent_api_mid) return;
+    invalidateMailbox();
+    clearWorkspaceSelection();
+    setView("mail");
+    setFolder("outbound");
+    setListMode("mail");
+    setLevelFilter("all");
+    setReadStatusFilter("all");
+    setTriageFilter("all");
+    setSortFilter("latest");
+    setPage(1);
+    mailboxScrollRef.current = { key: "", top: 0 };
+    setSentLookup({ session, loading: true });
+    // Keep async lookup checks aligned with the navigation already requested in
+    // this event, including APIs that resolve before React's next commit.
+    activeViewRef.current = "mail";
+    viewRef.current = { ...viewRef.current, folder: "outbound", listMode: "mail", page: 1,
+      levelFilter: "all", readStatusFilter: "all", triageFilter: "all", sortFilter: "latest" };
+    const requestGeneration = selectionRequestGeneration.current;
+    const controller = new AbortController();
+    selectionController.current = controller;
+    workspaceApi.emailByMid(session.sent_api_mid, controller.signal)
+      .then((mail) => {
+        if (controller.signal.aborted || requestGeneration !== selectionRequestGeneration.current
+          || activeViewRef.current !== "mail" || viewRef.current.folder !== "outbound") return;
+        if (!Number.isSafeInteger(mail.id) || mail.id <= 0) throw new Error("本地尚未同步这封邮件");
+        setSelection({ kind: "mail", emailId: mail.id, initialTab: "body" });
+        setSentLookup(null);
+      })
+      .catch(() => {
+        if (controller.signal.aborted || requestGeneration !== selectionRequestGeneration.current
+          || activeViewRef.current !== "mail" || viewRef.current.folder !== "outbound") return;
+        setSentLookup({ session, loading: false });
+      })
+      .finally(() => {
+        if (selectionController.current === controller) selectionController.current = null;
+      });
+  };
+
+  const openSystemStatus = () => void requestNavigation(() => setView("service-status"));
+  const openSoftwareUpdate: React.MouseEventHandler<HTMLButtonElement> = (event) => {
+    setUpdateOpener(event.currentTarget);
+    void refreshUpdateStatus();
+  };
+  const dismissUpdateAttention = (candidateId?: string) => {
+    if (!candidateId) return;
+    setDismissedUpdate(candidateId);
+    try { localStorage.setItem(DISMISSED_UPDATE_KEY, candidateId); } catch { /* keep this tab dismissed */ }
+  };
+  const activeApply = updateStatus?.apply ?? null;
+  const lastInvalidatedCheck = updateActionError?.lastVerifiedAt;
+  const needsFreshCheck = lastInvalidatedCheck !== undefined && (
+    !updateLastVerifiedAt || (lastInvalidatedCheck !== null && Date.parse(updateLastVerifiedAt) <= Date.parse(lastInvalidatedCheck))
+  );
+  const actionError = lastInvalidatedCheck === undefined || needsFreshCheck ? updateActionError?.message : null;
+  const migrationPending = updateStatus?.apply?.migration_handoff?.status === "pending";
+  const publishedCandidate = !needsFreshCheck && updateStatus?.status === "available" && !migrationPending
+    ? updateStatus.candidate : null;
+  // The header entry and the detail panel are the same derivation, so they cannot
+  // disagree about whether an update exists, can continue, or needs help.
+  const updatePresentation = deriveUpdatePresentation({
+    status: updateStatus ?? null,
+    checking: isCheckingUpdate || isUpdateCheckRunning(updateStatus),
+    running: applyRunning,
+    reconnecting: updateReconnecting,
+    reconnectDelayed: updateReconnectDelayed,
+    needsFreshCheck,
+    verifiedVersion: verifiedUpdate?.version ?? null,
+    composing: view === "compose",
+    knownHandoffCodes: KNOWN_UPDATE_HANDOFF_CODES,
+  });
+  const updateBadgeKind = updateBadgeKindFor(updatePresentation);
+  const updateBadge: HeaderUpdateBadge | null = updateBadgeKind
+    ? {
+      kind: updateBadgeKind,
+      version: updateBadgeVersionFor(updatePresentation, {
+        applyTarget: activeApply?.target_version ?? null,
+        candidate: updateStatus?.candidate?.version ?? null,
+        verified: verifiedUpdate?.version ?? null,
+      }),
+      statusLabel: updateBadgeStatusLabelFor(updatePresentation) ?? undefined,
+      progressPercent: updateBadgeProgressPercentFor(updatePresentation),
+      attentionId: updateBadgeKind === "available" && publishedCandidate
+        && publishedCandidate.candidate_id !== dismissedUpdate ? publishedCandidate.candidate_id : undefined,
+    }
+    : null;
+
+  return (
+    <div className="app-shell-root" style={{ background: "var(--gradient-workspace-app)" }}>
+      <a href="#main-content" className="skip-to-content">
+        跳转到主内容
+      </a>
+      <div style={{ flexShrink: 0 }}>
+        <Header
+          health={health}
+          error={error}
+          dashboard={dashboard}
+          embedMode={embedMode}
+          onSync={requestSync}
+          onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+          onOpenStatus={openSystemStatus}
+          onOpenUpdate={openSoftwareUpdate}
+          onOpenOnboarding={() => setIsOnboardingOpen(true)}
+          syncRunning={syncRunning}
+          activeJobType={activeJobType}
+          updateBadge={updateBadge}
+          updateOpen={Boolean(updateOpener)}
+          search={{
+            value: searchDraft,
+            scope: searchDraftScope,
+            keywordMode: searchDraftKeywordMode,
+            committedValue: searchContext.query,
+            committedScope: searchContext.filters.direction,
+            committedKeywordMode: searchContext.keywordMode,
+            recentQueries: recentSearches,
+            inputRef: searchInputRef,
+            onChange: setSearchDraft,
+            onKeywordModeChange: setSearchDraftKeywordMode,
+            onScopeChange: handleSearchScopeChange,
+            onSubmit: (query, scope, recent) => { void requestNavigation(() => submitGlobalSearch(query, scope, recent)); },
+            onCancelEdit: cancelSearchDraft,
+            scopeHint: searchDraftScope === "outbound" ? "按收件人查找可使用筛选中的“收件人”条件。" : undefined,
+            onFocus: () => {
+              if (preserveSearchScopeOnFocus.current) {
+                preserveSearchScopeOnFocus.current = false;
+                return;
+              }
+              if (view !== "search") focusGlobalSearch();
+            },
+          }}
+        />
+      </div>
+
+      <StandaloneDesktopStatusBanner />
+
+      {navigationError && (
+        <section className="mail-journey-notice mail-journey-notice--warning" role="status" data-testid="navigation-error">
+          <div className="mail-journey-notice__copy">
+            <strong>未能完成导航</strong>
+            <span>{navigationError}</span>
+          </div>
+          <div className="mail-journey-notice__actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNavigationError(null)}>关闭提示</button>
+          </div>
+        </section>
+      )}
+
+      {sentLookup && view === "mail" && folder === "outbound" && (
+        <section className="mail-journey-notice" aria-live="polite" aria-busy={sentLookup.loading}>
+          <div className="mail-journey-notice__copy" role="status">
+            <strong>{sentLookup.loading ? "正在定位本次投递…" : "暂时无法定位到已发送邮件"}</strong>
+            {!sentLookup.loading && <span>发送记录已保留。可同步发件箱后重试定位，无需再次发送。</span>}
+          </div>
+          <div className="mail-journey-notice__actions">
+            {!sentLookup.loading && <>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestSync("fetchSent")} disabled={syncRunning}>同步发件箱</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => openSentMessage(sentLookup.session)}>重试定位</button>
+            </>}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { invalidateSelection(); setSentLookup(null); }}>关闭提示</button>
+          </div>
+        </section>
+      )}
+
+      {suggestionMsg && (
+        <div className="app-notice app-notice--info" role="status">
+          <span><UiIcon name="sparkles" size={14} /> {suggestionMsg}</span>
+          <button
+            type="button"
+            onClick={() => setSuggestionMsg(null)}
+            className="btn btn-icon btn-ghost"
+            aria-label="关闭建议提示"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {suggestions.length > 0 && (
+        <div className="app-notice app-notice--warning app-notice--stacked">
+          {suggestions.map((s) => (
+            <div key={s.id} className="app-notice__row">
+              <span>
+                <UiIcon name="lightbulb" size={14} /> <strong>规则反哺建议</strong>：检测到发件人 <code>{s.pattern}</code> 已累计 {s.evidence_count} 次手动纠错，建议规则设定为 <strong>{s.proposed_level}</strong>。
+              </span>
+              <div className="app-notice__actions">
+                <button
+                  type="button"
+                  onClick={() => handleAcceptSuggestion(s)}
+                  className="btn btn-xs btn-tint-amber"
+                >
+                  采纳规则 (写入配置)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRejectSuggestion(s)}
+                  className="btn btn-xs btn-secondary"
+                >
+                  忽略
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {syncMsg && (
+        <div className="app-notice app-notice--warning" role="status">
+          <span>{syncMsg}</span>
+          <button
+            type="button"
+            onClick={() => setSyncMsg(null)}
+            className="btn btn-icon btn-ghost"
+            aria-label="关闭状态提示"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div
+        id="main-content"
+        tabIndex={-1}
+        className={`workspace-grid ${effectiveSidebarCollapsed ? "workspace-grid--sidebar-collapsed" : ""} ${view !== "mail" ? "workspace-grid--single-content" : ""}`}
+      >
+        <div className="workspace-sidebar">
+          <Sidebar
+            view={view}
+            folder={folder}
+            triageFilter={triageFilter}
+            dashboard={dashboard}
+            health={health}
+            error={error}
+            syncRunning={syncRunning}
+            activeJobType={activeJobType}
+            isCollapsed={effectiveSidebarCollapsed}
+            disableCollapse={compactViewport}
+            onSync={requestSync}
+            onOpenStatus={openSystemStatus}
+            onToggleCollapse={() => {
+              if (compactViewport) return;
+              const next = !effectiveSidebarCollapsed;
+              setManualCollapsed(next);
+              writeSidebarPreference(embedMode, next);
+            }}
+            onNavigateToday={() => void requestNavigation(() => setView("today"))}
+            onNavigateMail={(nextFolder) => void requestNavigation(() => handleFolderChange(nextFolder))}
+            onNavigateSpam={() => void requestNavigation(handleNavigateSpam)}
+            onNavigateCompose={() => void requestNavigation(() => openHumanCompose({ mode: "new" }))}
+            onNavigateMailDrafts={() => void requestNavigation(() => {
+              void refreshDashboard();
+              setView("mail-drafts");
+            })}
+            onNavigateActions={() => void requestNavigation(() => openActions())}
+            onNavigatePriorityRules={() => void requestNavigation(() => setView("priority-rules"))}
+            onNavigateProtectedRecipients={() => void requestNavigation(() => setView("protected-recipients"))}
+            onNavigateJobs={() => void requestNavigation(() => setView("jobs"))}
+            onNavigateWorkspace={() => void requestNavigation(() => navigateWorkspace())}
+          />
+        </div>
+
+        {view === "today" ? (
+          <div className="workspace-single-pane">
+            <TodayPanel
+              key={todayInstance}
+              version={todayVersion}
+              todayReportRequested={todayReportRequested}
+              onLatestReportDate={setLatestReportDate}
+              onTodayReportOpened={consumeTodayReportRequest}
+              initialViewState={todayNavigationRef.current ?? undefined}
+              onViewStateChange={(state) => { todayNavigationRef.current = state; }}
+              onOpenActions={openActions}
+              onOpenHumanCompose={openHumanCompose}
+              onNavigateMailDrafts={(target) => void requestNavigation(() => {
+                if (target) {
+                  draftsNavigationRef.current = {
+                    filter: target,
+                    page: 1,
+                    limit: 30,
+                    selectedId: null,
+                    selectedPersonalId: null,
+                    activeTab: "review",
+                    approvalRequestId: null,
+                  };
+                  setDraftsInstance((current) => current + 1);
+                }
+                void refreshDashboard();
+                setView("mail-drafts");
+              })}
+              onSelectMailById={(mailId) => {
+                setView("mail");
+                handleSelectMailById(mailId);
+              }}
+              onSelectThread={(anchorId) => {
+                invalidateSelection();
+                setView("mail");
+                setListMode("thread");
+                setSelection({ kind: "thread", anchorEmailId: anchorId });
+              }}
+              onOpenStatus={openSystemStatus}
+              onSync={requestSync}
+              onEmailReadChange={handleEmailReadChange}
+              onEmailReadChanges={handleEmailReadChanges}
+              syncRunning={syncRunning}
+            />
+          </div>
+        ) : view === "priority-rules" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+              <PriorityRulesPanel onHistoryApplied={refreshForExternalDataChange} onNavigationGuardChange={registerNavigationGuard} />
+            </Suspense>
+          </div>
+        ) : view === "protected-recipients" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}><ProtectedRecipientsPanel onNavigationGuardChange={registerNavigationGuard} /></Suspense>
+          </div>
+        ) : view === "mail-drafts" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+            <MailDraftsPanel
+              key={draftsInstance}
+              onNavigationGuardChange={registerNavigationGuard}
+              initialState={draftsNavigationRef.current}
+              onStateChange={(state) => { draftsNavigationRef.current = state; }}
+              onDashboardUpdate={() => {
+                // The drafts view never renders a mailbox list; mark it stale so returning
+                // to the mailbox refreshes without fetching /api/emails in the background.
+                mailboxStaleRef.current = true;
+                refreshDashboard();
+                setDetailVersion((value) => value + 1);
+                setTodayVersion((value) => value + 1);
+                setSearchRetryVersion((value) => value + 1);
+              }}
+              onOpenCompose={(launch, resumeComposeId) => void requestNavigation(() => openHumanCompose(launch || { mode: "new" }, resumeComposeId))}
+            />
+            </Suspense>
+          </div>
+        ) : view === "compose" ? (
+          <div className="workspace-single-pane"><Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}><ComposeMailView
+            key={composeInstance}
+            composeId={composeId}
+            launch={composeLaunch}
+            onNavigationGuardChange={registerNavigationGuard}
+            onSessionChange={rememberComposeSession}
+            onDeliverySettled={refreshAfterDelivery}
+            onViewSent={openSentMessage}
+            onOpenActions={(sourceEmailId) => void requestNavigation(() => openActions(sourceEmailId))}
+            onTrackCreated={() => setTodayVersion((value) => value + 1)}
+            onOpenWaiting={() => void requestNavigation(() => {
+              todayNavigationRef.current = {
+                ...(todayNavigationRef.current || {
+                  tracking: false,
+                  selectedKey: null,
+                  reading: null,
+                  filterCategory: "all",
+                  listScrollTop: 0,
+                  detailScrollTop: 0,
+                  loadedCounts: { today: 20, review: 20, tracking: 20 },
+                }),
+                tracking: false,
+                activeTab: "waiting",
+                selectedKey: null,
+                reading: null,
+              };
+              setTodayVersion((value) => value + 1);
+              setTodayInstance((value) => value + 1);
+              setView("today");
+            })}
+            onExit={closeHumanCompose}
+          /></Suspense></div>
+        ) : view === "search" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+            <SearchView
+              context={searchContext}
+              results={searchResults}
+              total={searchTotal}
+              pageCount={searchPageCount}
+              loading={searchLoading}
+              error={searchError}
+              search={searchMeta}
+              requestId={searchRequestId}
+              recentQueries={recentSearches}
+              selectedEmailId={searchSelectedEmailId}
+              selectedTab={searchSelectedTab}
+              detailBackLabel={searchDetailStack.length > 0 ? "返回上一封" : "返回搜索结果"}
+              onUseRecentSearch={useRecentSearch}
+              onClearRecentQueries={() => setRecentSearches([])}
+              onFiltersApply={applySearchFilters}
+              onSortChange={handleSearchSortChange}
+              onExitSearch={exitSearch}
+              originLabel={searchOrigin?.label || "返回邮件"}
+              onClearFilters={() => applySearchFilters(normalizeMailSearchFilters({ direction: searchContext.filters.direction }))}
+              onResetSearch={resetSearch}
+              onPageChange={handleSearchPageChange}
+              onRetry={() => {
+                setSearchRetryVersion((value) => value + 1);
+              }}
+              onSelect={selectSearchMail}
+              selectedIds={selectedMailIds}
+              onToggleSelect={handleToggleMailSelect}
+              selectionBar={activeSelectionBar}
+              batchBar={activeBatchBar}
+              onBackToResults={backToSearchResults}
+              onReadRequest={handleSearchReadRequest}
+              onTriageRequest={handleSearchTriageRequest}
+              onReadChange={handleSearchReadChange}
+              onTriageChange={(emailId, state) => handleSearchTriageChange(emailId, state, { fromDetail: true })}
+              onClassificationChange={handleEmailClassificationChange}
+              onOpenHumanCompose={openHumanCompose}
+              onOpenActions={openActions}
+              onSelectMailById={(mailId, tab) => {
+                if (searchSelectedEmailId !== null && searchSelectedEmailId !== mailId) {
+                  setSearchDetailStack((current) => [...current, { id: searchSelectedEmailId, tab: searchSelectedTab }]);
+                }
+                setSearchSelectedEmailId(mailId);
+                setSearchSelectedTab(tab || "body");
+                setSearchContext((current) => ({ ...current, selectedEmailId: mailId }));
+              }}
+              onScrollTopChange={(scrollTop) => setSearchContext((current) => ({ ...current, scrollTop }))}
+              detailVersion={detailVersion}
+            />
+            </Suspense>
+          </div>
+        ) : view === "knowledge-workbench" ? (
+          <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+            <KnowledgeWorkbench
+              key={`${workspaceEntry.section}:${workspaceEntry.source_view || ""}`}
+              initialSection={workspaceEntry.section}
+              openEntryId={knowledgeSelectedEntryId}
+              onSelectEntry={setKnowledgeSelectedEntryId}
+              onNavigationGuardChange={registerNavigationGuard}
+            />
+          </Suspense>
+        ) : view === "actions" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+              <ActionItemsPanel
+                sourceEmailId={actionSourceEmailId}
+                onClearSource={() => setActionSourceEmailId(null)}
+                onSelectMailById={handleActionSourceSelect}
+                onCompleted={() => {
+                  refreshDashboardAndMailbox();
+                  if (selectionRef.current !== null) setDetailVersion((value) => value + 1);
+                  if (activeViewRef.current === "today") setTodayVersion((value) => value + 1);
+                }}
+              />
+            </Suspense>
+          </div>
+        ) : view === "jobs" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}><JobsPanel onRunSync={requestSync} /></Suspense>
+          </div>
+        ) : view === "service-status" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+              <ServiceStatusPanel
+                onLogin={handleLoginInstruction}
+                onRetrySync={requestSync}
+                onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+                syncRunning={syncRunning}
+              />
+            </Suspense>
+          </div>
+        ) : (
+          <>
+            <div className={`mailbox-pane ${selection ? "workspace-pane--hidden-narrow" : ""}`}>
+              <MailboxListPanel
+                folder={folder}
+                mode={listMode}
+                onModeChange={handleModeChange}
+                levelFilter={levelFilter}
+                onLevelChange={handleLevelChange}
+                readStatusFilter={readStatusFilter}
+                onReadStatusChange={handleReadStatusChange}
+                triageFilter={triageFilter}
+                onTriageChange={handleTriageFilterChange}
+                sortFilter={sortFilter}
+                onSortChange={handleSortChange}
+                onOpenGlobalSearch={(inheritFilters) => focusGlobalSearch(folder, inheritFilters)}
+                page={page}
+                pageCount={pageCount}
+                total={activeTotal}
+                limit={limit}
+                onPageChange={(nextPage) => { invalidateSelection(); setPage(Math.max(1, nextPage)); }}
+                onLimitChange={handleLimitChange}
+                loading={listLoading}
+                error={listError}
+                onRetry={() => fetchMailbox(viewRef.current, { preserveRows: true })}
+                onClearFilters={handleClearFilters}
+                hasRows={activeRows.length > 0}
+                isVisible={!narrowMailboxViewport || !selection}
+                initialScrollTop={mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0}
+                onScrollTopChange={(top) => { mailboxScrollRef.current = { key: mailboxViewKey(viewRef.current), top }; }}
+                selectionBar={listMode === "mail" ? activeSelectionBar : null}
+                batchBar={listMode === "mail" ? activeBatchBar : null}
+              >
+                {listMode === "thread" ? (
+                  <ThreadList
+                    threads={threads}
+                    selectedAnchorId={selection?.kind === "thread" ? selection.anchorEmailId : undefined}
+                    onSelect={selectThread}
+                  />
+                ) : (
+                  <MailList
+                    folder={folder}
+                    mails={mails}
+                    selectedId={selection?.kind === "mail" ? selection.emailId : undefined}
+                    selectedIds={selectedMailIds}
+                    onSelect={selectMail}
+                    onToggleSelect={handleToggleMailSelect}
+                    onToggleRead={handleToggleMailRead}
+                    onToggleTriage={handleToggleMailTriage}
+                  />
+                )}
+              </MailboxListPanel>
+            </div>
+
+            <div className={`detail-pane ${selection ? "" : "workspace-pane--hidden-narrow"}`}>
+              {selection?.kind === "thread" ? (
+                <ThreadDetail
+                  key={`thread-${selection.anchorEmailId}`}
+                  anchorEmailId={selection.anchorEmailId}
+                  version={detailVersion}
+                  onBackToList={clearWorkspaceSelection}
+                  onReadChange={handleEmailReadChange}
+                  onReadChanges={handleEmailReadChanges}
+                  onTriageChange={(emailId, state) => handleEmailTriageChange(emailId, state, { fromDetail: true })}
+                  onClassificationChange={handleEmailClassificationChange}
+                  onOpenHumanCompose={openHumanCompose}
+                  onOpenActions={openActions}
+                />
+              ) : selection?.kind === "mail" ? (
+                <>
+                  <button type="button" className="narrow-back" onClick={clearWorkspaceSelection}>返回邮件列表</button>
+                  <MailDetail
+                    key={`mail-${selection.emailId}-${selection.initialTab || "body"}${selection.historySample ? "-history-sample" : ""}`}
+                    id={selection.emailId}
+                    version={detailVersion}
+                    initialTab={selection.initialTab || "body"}
+                    autoMarkRead={!selection.historySample}
+                  onSelectMailById={handleSelectMailById}
+                  onTriageChange={(emailId, state) => handleEmailTriageChange(emailId, state, { fromDetail: true })}
+                  onClassificationChange={handleEmailClassificationChange}
+                  onReadChange={handleEmailReadChange}
+                  onOpenHumanCompose={openHumanCompose}
+                  onOpenActions={openActions}
+                  onTrackCreated={() => {
+                    setTodayVersion((value) => value + 1);
+                    void refreshDashboard();
+                  }}
+                  readState={mails.find((mail) => mail.id === selection.emailId)?.is_read}
+                  />
+                </>
+              ) : (
+                <section className="detail-empty-state">
+                  <div className="detail-empty-state__icon">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <rect width="20" height="16" x="2" y="4" rx="2" />
+                      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                    </svg>
+                  </div>
+                  <h3 className="detail-empty-state__title">
+                    请选择一封邮件
+                  </h3>
+                  <p className="detail-empty-state__description">
+                    选择邮件查看富文本正文、提取的行动项、附件与会话线程。
+                  </p>
+                </section>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <SyncToast
+        toast={syncToast}
+        onClose={() => setSyncToast(null)}
+        onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+      />
+
+
+      {updateOpener && (
+        <Suspense fallback={null}>
+          <SoftwareUpdateModal
+            status={updateStatus}
+            opener={updateOpener}
+            onClose={() => setUpdateOpener(null)}
+            onLater={() => {
+              if (!verifiedUpdate) dismissUpdateAttention(publishedCandidate?.candidate_id);
+              setUpdateOpener(null);
+            }}
+            onCheckUpdate={checkUpdateStatus}
+            onApplyUpdate={applySoftwareUpdate}
+            onReloadPage={reloadWorkbenchPage}
+            onReconnectUpdate={refreshUpdateStatus}
+            checking={isCheckingUpdate}
+            running={applyRunning}
+            reconnecting={updateReconnecting}
+            reconnectDelayed={updateReconnectDelayed}
+            actionError={actionError}
+            needsFreshCheck={needsFreshCheck}
+            verifiedVersion={verifiedUpdate?.version}
+            composing={view === "compose"}
+          />
+        </Suspense>
+      )}
+
+      {isOnboardingOpen && (
+        <Suspense fallback={null}>
+          <OnboardingModal
+            isOpen={isOnboardingOpen}
+            onClose={() => setIsOnboardingOpen(false)}
+            todayReportAvailable={view === "today" && latestReportDate !== undefined ? latestReportDate === getCstTodayDateStr() : undefined}
+            onViewTodayReport={() => void requestNavigation(() => {
+              setView("today");
+              setTodayReportRequested(true);
+            })}
+          />
+        </Suspense>
+      )}
+
+      {isHotkeysOpen && (
+        <Suspense fallback={null}>
+          <HotkeysHelpModal
+            isOpen={isHotkeysOpen}
+            onClose={() => setIsHotkeysOpen(false)}
+          />
+        </Suspense>
+      )}
+
+    </div>
+  );
+}

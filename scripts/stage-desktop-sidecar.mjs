@@ -1,0 +1,396 @@
+#!/usr/bin/env node
+/**
+ * Stages the unified zero-Playwright Zy-Mail desktop runtime payload for both:
+ * - `coremail-standalone` (Tauri 2 native desktop shell)
+ * - `dsh-work` (adjacent fused desktop host)
+ *
+ * Gates enforced:
+ * 1. Static import audit: zero top-level ESM static imports of `playwright-core` in `src/`.
+ * 2. Zero-Playwright closure: `playwright-core` and browser binaries are stripped from staged payload.
+ * 3. Stripped cold-boot smoke: staged `src/webui/server.js` imports cleanly with `ZYMAIL_DISABLE_PLAYWRIGHT=1`.
+ * 4. Payload size budget: uncompressed JS + static payload (excluding Node binary) <= 15 MB.
+ * 5. Optional `--bundle-node` / `--node-bin <path>`: copies Node runtime into `<outDir>/node[.exe]`,
+ *    audits macOS Mach-O portability (`otool -L`), copies sibling `@rpath/libnode.*.dylib` in local dev
+ *    mode (or fails fast under `--strict-standalone-node`), and runs cold-boot smoke with the staged binary.
+ */
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const MAX_JS_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15 MB uncompressed (excluding Node binary)
+const STATIC_PLAYWRIGHT_IMPORT_RE = /^\s*import\s+[^'"]*?\s+from\s+["']playwright-core(?:\/[^"']*)?["']/m;
+
+const STAGE_COPY_DIRS = ["bin", "src", "contracts", "packages/dsh-mail", "skill", "templates", "schemas"];
+const STAGE_OPTIONAL_DIRS = ["webui/dist", "config"];
+const STAGE_COPY_FILES = ["package.json"];
+const STAGE_HELPER_FILES = ["scripts/check-node.js"];
+const PLAYWRIGHT_PKG_RE = /^(?:@playwright\/|playwright(?:-|$))/i;
+const TRIM_EXT_RE = /\.(?:map|d\.ts|d\.mts|d\.cts|md|markdown|ts)$/i;
+const TRIM_DIR_SEGMENTS = new Set(["test", "tests", "__tests__", "docs", "example", "examples", "bench", "benchmark"]);
+
+export function stageProductionNodeModules(rootDir, outDir) {
+  const pkgPath = resolve(rootDir, "package.json");
+  const rootNm = resolve(rootDir, "node_modules");
+  if (!existsSync(pkgPath) || !existsSync(rootNm)) {
+    return { packages: 0, bytes: 0 };
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  const queue = Object.keys(pkg.dependencies || {}).filter((name) => !PLAYWRIGHT_PKG_RE.test(name));
+  const visited = new Set();
+
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (!name || visited.has(name) || PLAYWRIGHT_PKG_RE.test(name)) continue;
+    const srcDir = join(rootNm, name);
+    if (!existsSync(srcDir)) continue;
+    visited.add(name);
+    const subPkgPath = join(srcDir, "package.json");
+    if (existsSync(subPkgPath)) {
+      try {
+        const subPkg = JSON.parse(readFileSync(subPkgPath, "utf8"));
+        for (const dep of [
+          ...Object.keys(subPkg.dependencies || {}),
+          ...Object.keys(subPkg.optionalDependencies || {}),
+        ]) {
+          if (!visited.has(dep) && !PLAYWRIGHT_PKG_RE.test(dep)) {
+            queue.push(dep);
+          }
+        }
+      } catch {
+        // ignore malformed optional sub-package manifests
+      }
+    }
+  }
+
+  const outNm = join(outDir, "node_modules");
+  mkdirSync(outNm, { recursive: true });
+  for (const name of visited) {
+    const srcDir = join(rootNm, name);
+    const dstDir = join(outNm, name);
+    mkdirSync(dirname(dstDir), { recursive: true });
+    cpSync(srcDir, dstDir, {
+      recursive: true,
+      dereference: true,
+      filter: (src) => {
+        const rel = relative(srcDir, src);
+        if (!rel) return true;
+        const parts = rel.split(/[/\\]/);
+        for (const seg of parts) {
+          if (TRIM_DIR_SEGMENTS.has(seg.toLowerCase()) || PLAYWRIGHT_PKG_RE.test(seg)) {
+            return false;
+          }
+        }
+        const st = statSync(src);
+        if (st.isFile() && TRIM_EXT_RE.test(rel)) {
+          return false;
+        }
+        return true;
+      },
+    });
+  }
+
+  return {
+    packages: visited.size,
+    bytes: directorySizeBytes(outNm),
+  };
+}
+
+export function auditNoStaticPlaywrightImports(rootDir = ROOT) {
+  const violations = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === ".git") continue;
+        walk(full);
+      } else if (/\.(?:js|mjs|cjs)$/i.test(entry.name)) {
+        const text = readFileSync(full, "utf8");
+        if (STATIC_PLAYWRIGHT_IMPORT_RE.test(text)) {
+          violations.push(relative(rootDir, full));
+        }
+      }
+    }
+  };
+  const srcDir = join(rootDir, "src");
+  if (existsSync(srcDir)) walk(srcDir);
+  return violations;
+}
+
+export function directorySizeBytes(dir, { excludeNames = new Set() } = {}) {
+  let total = 0;
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (current === dir && excludeNames.has(entry.name)) continue;
+      const full = join(current, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) total += statSync(full).size;
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return total;
+}
+
+export function stripPlaywrightFromDir(stageDir) {
+  const removed = [];
+  const candidates = [
+    join(stageDir, "node_modules", "playwright-core"),
+    join(stageDir, "node_modules", "playwright"),
+    join(stageDir, "node_modules", ".bin", "playwright-core"),
+    join(stageDir, "node_modules", ".bin", "playwright"),
+  ];
+  for (const target of candidates) {
+    if (existsSync(target)) {
+      rmSync(target, { recursive: true, force: true });
+      removed.push(relative(stageDir, target));
+    }
+  }
+  return removed;
+}
+
+export function inspectMachoNonSystemDeps(binaryPath) {
+  if (process.platform !== "darwin") return [];
+  try {
+    const out = execFileSync("otool", ["-L", binaryPath], { encoding: "utf8" });
+    const lines = out.split(/\r?\n/).slice(1);
+    const nonSystem = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const dep = trimmed.split(/\s+/)[0];
+      if (!dep) continue;
+      if (dep.startsWith("/usr/lib/") || dep.startsWith("/System/Library/")) continue;
+      nonSystem.push(dep);
+    }
+    return nonSystem;
+  } catch {
+    return [];
+  }
+}
+
+export function resolveDefaultBundleNodeBinary(rootDir = ROOT, target = `${process.platform}-${process.arch}`) {
+  const envOverride = (process.env.ZYMAIL_BUNDLE_NODE_BIN || "").trim();
+  if (envOverride && existsSync(envOverride)) {
+    return envOverride;
+  }
+  const nodeName = target.startsWith("win32") ? "node.exe" : "node";
+  const cached = resolve(rootDir, "desktop/.cache/node", target, "bin", nodeName);
+  if (existsSync(cached)) {
+    return cached;
+  }
+  return process.execPath;
+}
+
+export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) {
+  const probe = `
+    import { pathToFileURL } from "node:url";
+    const guard = await import(pathToFileURL(process.argv[1]).href);
+    const surface = await import(pathToFileURL(process.argv[2]).href);
+    const checkNode = await import(pathToFileURL(process.argv[3]).href);
+    if (typeof checkNode.classify !== "function") throw new Error("scripts/check-node.js missing classify()");
+    if (!guard.isPlaywrightDisabled()) throw new Error("ZYMAIL_DISABLE_PLAYWRIGHT not active");
+    const res = surface.resolveRuntimeSurface({ handshake: { shellId: "coremail-standalone" } });
+    if (res.surface !== "standalone-desktop") throw new Error("Unexpected surface: " + res.surface);
+    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled }));
+  `;
+  const guardPath = join(stageDir, "src/auth/desktop-browser-guard.js");
+  const surfacePath = join(stageDir, "src/webui/routes/runtime-surface.js");
+  const checkNodePath = join(stageDir, "scripts/check-node.js");
+  const output = execFileSync(nodePath, ["--input-type=module", "-e", probe, guardPath, surfacePath, checkNodePath], {
+    cwd: stageDir,
+    encoding: "utf8",
+    env: { ...process.env, ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
+  });
+  return JSON.parse(output.trim());
+}
+
+export function stageDesktopSidecar({
+  rootDir = ROOT,
+  outDir = resolve(ROOT, "desktop/src-tauri/staged-sidecar"),
+  target = `${process.platform}-${process.arch}`,
+  assertBudget = true,
+  bundleNode = false,
+  strictStandaloneNode = false,
+  nodeBinaryPath = null,
+  dryRun = false,
+} = {}) {
+  const violations = auditNoStaticPlaywrightImports(rootDir);
+  if (violations.length > 0) {
+    throw new Error(`STATIC_PLAYWRIGHT_IMPORT_FOUND: ${violations.join(", ")}`);
+  }
+
+  if (dryRun) {
+    return { ok: true, dryRun: true, target, violations: [], bundleNode };
+  }
+
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+
+  for (const rel of STAGE_COPY_DIRS) {
+    const src = resolve(rootDir, rel);
+    if (!existsSync(src)) throw new Error(`MISSING_REQUIRED_STAGE_DIR: ${rel}`);
+    cpSync(src, resolve(outDir, rel), {
+      recursive: true,
+      filter: (p) => !p.includes(`${join("dsh-mail", "test")}`),
+    });
+  }
+  for (const rel of STAGE_OPTIONAL_DIRS) {
+    const src = resolve(rootDir, rel);
+    if (existsSync(src)) {
+      cpSync(src, resolve(outDir, rel), { recursive: true });
+    }
+  }
+  for (const rel of STAGE_COPY_FILES) {
+    const src = resolve(rootDir, rel);
+    if (existsSync(src)) {
+      const pkg = JSON.parse(readFileSync(src, "utf8"));
+      if (pkg.dependencies?.["playwright-core"]) {
+        delete pkg.dependencies["playwright-core"];
+      }
+      if (pkg.optionalDependencies?.["playwright-core"]) {
+        delete pkg.optionalDependencies["playwright-core"];
+      }
+      writeFileSync(resolve(outDir, rel), JSON.stringify(pkg, null, 2) + "\n", "utf8");
+    }
+  }
+
+  for (const rel of STAGE_HELPER_FILES) {
+    const src = resolve(rootDir, rel);
+    if (existsSync(src)) {
+      const dst = resolve(outDir, rel);
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(src, dst);
+    }
+  }
+
+  const stripped = stripPlaywrightFromDir(outDir);
+  const payloadBytes = directorySizeBytes(outDir);
+  if (assertBudget && payloadBytes > MAX_JS_PAYLOAD_BYTES) {
+    throw new Error(
+      `DESKTOP_PAYLOAD_BUDGET_EXCEEDED: staged JS payload is ${(payloadBytes / (1024 * 1024)).toFixed(2)} MB (limit: 15.00 MB)`,
+    );
+  }
+
+  const prodModules = stageProductionNodeModules(rootDir, outDir);
+  const nodeModulesBytes = prodModules.bytes;
+  if (existsSync(join(outDir, "node_modules", "playwright-core"))) {
+    throw new Error("PLAYWRIGHT_FOUND_IN_STAGED_NODE_MODULES");
+  }
+
+  let bundledNode = null;
+  let smokeNodePath = process.execPath;
+  if (bundleNode) {
+    const resolvedSrc = nodeBinaryPath || resolveDefaultBundleNodeBinary(rootDir, target);
+    if (!existsSync(resolvedSrc)) {
+      throw new Error(`MISSING_NODE_BINARY: ${resolvedSrc}`);
+    }
+    const realSrc = realpathSync(resolvedSrc);
+    const nonSystemDeps = inspectMachoNonSystemDeps(realSrc);
+    const portable = nonSystemDeps.length === 0;
+    if (strictStandaloneNode && !portable) {
+      throw new Error(
+        `NODE_NOT_STANDALONE_PORTABLE: ${realSrc} links ${nonSystemDeps.length} non-system dylib(s) (e.g. ${nonSystemDeps[0]}). Run 'bash scripts/setup-desktop-toolchain.sh' to cache official standalone Node 24 LTS.`,
+      );
+    }
+
+    const isWinTarget = target.startsWith("win32") || process.platform === "win32";
+    const destName = isWinTarget ? "node.exe" : "node";
+    const destNodePath = resolve(outDir, destName);
+    copyFileSync(realSrc, destNodePath);
+    if (!isWinTarget) {
+      chmodSync(destNodePath, 0o755);
+    }
+
+    let extraLibBytes = 0;
+    const copiedRpathLibs = [];
+    if (process.platform === "darwin" && !portable) {
+      const srcLibDir = resolve(dirname(realSrc), "..", "lib");
+      for (const dep of nonSystemDeps) {
+        if (dep.startsWith("@rpath/")) {
+          const libName = basename(dep);
+          const candidate = resolve(srcLibDir, libName);
+          if (existsSync(candidate)) {
+            const destLib = resolve(outDir, libName);
+            copyFileSync(realpathSync(candidate), destLib);
+            chmodSync(destLib, 0o755);
+            extraLibBytes += statSync(destLib).size;
+            copiedRpathLibs.push(libName);
+          }
+        }
+      }
+    }
+
+    const nodeVersion = execFileSync(destNodePath, ["--version"], { encoding: "utf8" }).trim();
+    bundledNode = {
+      fileName: destName,
+      version: nodeVersion,
+      bytes: statSync(destNodePath).size + extraLibBytes,
+      portable,
+      nonSystemDepsCount: nonSystemDeps.length,
+      copiedRpathLibs,
+    };
+    smokeNodePath = destNodePath;
+  }
+
+  const smoke = runStrippedColdBootSmoke(outDir, smokeNodePath);
+  const manifest = {
+    schema_version: 1,
+    target,
+    stagedAt: new Date().toISOString(),
+    playwrightStripped: true,
+    strippedEntries: stripped,
+    payloadBytes,
+    nodeModulesBytes,
+    nodeModulesPackages: prodModules.packages,
+    budgetBytes: MAX_JS_PAYLOAD_BYTES,
+    ...(bundledNode
+      ? {
+          bundledNode,
+          totalStagedBytes: payloadBytes + nodeModulesBytes + bundledNode.bytes,
+        }
+      : {
+          totalStagedBytes: payloadBytes + nodeModulesBytes,
+        }),
+    smoke,
+  };
+  writeFileSync(resolve(outDir, "stage-manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
+  return manifest;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const targetIdx = args.indexOf("--target");
+  const outIdx = args.indexOf("--out-dir");
+  const nodeBinIdx = args.indexOf("--node-bin");
+  const target = targetIdx >= 0 ? args[targetIdx + 1] : `${process.platform}-${process.arch}`;
+  const outDir = outIdx >= 0 ? resolve(args[outIdx + 1]) : resolve(ROOT, "desktop/src-tauri/staged-sidecar");
+  const assertBudget = args.includes("--assert-budget") || !args.includes("--no-budget");
+  const bundleNode = args.includes("--bundle-node") || nodeBinIdx >= 0;
+  const strictStandaloneNode = args.includes("--strict-standalone-node");
+  const nodeBinaryPath = nodeBinIdx >= 0 ? resolve(args[nodeBinIdx + 1]) : null;
+  const dryRun = args.includes("--dry-run");
+  const result = stageDesktopSidecar({
+    target,
+    outDir,
+    assertBudget,
+    bundleNode,
+    strictStandaloneNode,
+    nodeBinaryPath,
+    dryRun,
+  });
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+}

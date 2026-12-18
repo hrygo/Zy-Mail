@@ -1,0 +1,281 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Execution scope for manual runs
+        required: true
+        type: choice
+        default: full
+        options:
+          - full
+          - auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick-check:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      docs_only: ${{ steps.plan.outputs.docs_only }}
+      webui: ${{ steps.plan.outputs.webui }}
+      node_contracts: ${{ steps.plan.outputs.node_contracts }}
+      node_full: ${{ steps.plan.outputs.node_full }}
+      knowledge_v2: ${{ steps.plan.outputs.knowledge_v2 }}
+      probes: ${{ steps.plan.outputs.probes }}
+      min_node: ${{ steps.plan.outputs.min_node }}
+      windows: ${{ steps.plan.outputs.windows }}
+      changed_count: ${{ steps.plan.outputs.changed_count }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          cache: npm
+
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Plan CI scope
+        id: plan
+        timeout-minutes: 1
+        env:
+          GITHUB_CI_MODE: ${{ inputs.mode || 'auto' }}
+        run: node scripts/github-ci.mjs plan
+
+      - name: Audit production dependencies
+        id: audit
+        timeout-minutes: 1
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Verify source, contracts and docs build
+        id: contracts
+        timeout-minutes: 2
+        run: |
+          npm run check:imports
+          npm run typecheck
+          node scripts/generate-command-reference.js --check
+          npm run validate:skill
+          npm run verify:upgrade-window
+          node scripts/validate-schema-boundary.js
+          node scripts/validate-release-closure.js
+          npm run scan:sensitive
+          npm run behavior:eval
+          npm run docs:build
+
+      - name: Test doc and release consistency
+        id: docs_tests
+        if: steps.plan.outputs.docs_only == 'true'
+        timeout-minutes: 1
+        run: >
+          node --test
+          test/release-version-consistency.test.js
+          test/skill-reference-integrity.test.js
+          test/sensitive-scan.test.js
+
+      - name: Test CLI and release workflow contracts
+        id: node_contracts
+        if: steps.plan.outputs.node_contracts == 'true' && steps.plan.outputs.node_full != 'true'
+        timeout-minutes: 2
+        run: >
+          node --test
+          test/cli-compatibility.test.js
+          test/cli-strict-input.test.js
+          test/cli-envelope-single-shape.test.js
+          test/release-gateways.test.js
+          test/release-workflow.test.js
+          test/github-release-latest.test.js
+          test/release-version-consistency.test.js
+          test/sensitive-scan.test.js
+          test/sync-github-snapshot.test.js
+          test/github-ci-routing.test.js
+
+      - name: Publish CI plan summary
+        if: always() && steps.plan.outcome == 'success'
+        timeout-minutes: 1
+        env:
+          CI_SCOPE: ${{ steps.plan.outputs.scope }}
+          CI_CHANGED_COUNT: ${{ steps.plan.outputs.changed_count }}
+          CI_OUTCOME_AUDIT: ${{ steps.audit.outcome }}
+          CI_OUTCOME_CONTRACTS: ${{ steps.contracts.outcome }}
+          CI_OUTCOME_DOCS_TESTS: ${{ steps.docs_tests.outcome }}
+          CI_OUTCOME_NODE_CONTRACTS: ${{ steps.node_contracts.outcome }}
+          CI_PLAN_WEBUI: ${{ steps.plan.outputs.webui }}
+          CI_PLAN_MIN_NODE: ${{ steps.plan.outputs.min_node }}
+          CI_PLAN_KNOWLEDGE_V2: ${{ steps.plan.outputs.knowledge_v2 }}
+          CI_PLAN_PROBES: ${{ steps.plan.outputs.probes }}
+          CI_PLAN_NODE_FULL: ${{ steps.plan.outputs.node_full }}
+          CI_PLAN_WINDOWS: ${{ steps.plan.outputs.windows }}
+        run: node scripts/github-ci.mjs summary
+
+  webui-and-compat:
+    needs: quick-check
+    if: needs.quick-check.outputs.webui == 'true' || needs.quick-check.outputs.min_node == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          cache: npm
+
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test WebUI
+        if: needs.quick-check.outputs.webui == 'true'
+        timeout-minutes: 3
+        run: npm run test:webui
+
+      - name: Build WebUI
+        if: needs.quick-check.outputs.webui == 'true'
+        timeout-minutes: 2
+        run: npm run webui:build
+
+      - name: Setup minimum Node.js 22.16.0
+        if: needs.quick-check.outputs.min_node == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22.16.0"
+          package-manager-cache: false
+
+      - name: Verify SQLite and CLI on minimum Node.js
+        if: needs.quick-check.outputs.min_node == 'true'
+        timeout-minutes: 2
+        run: |
+          node scripts/knowledge-v2/validate.js
+          node --test test/cli-strict-input.test.js test/cli-envelope-single-shape.test.js
+
+  knowledge-and-probes:
+    needs: quick-check
+    if: needs.quick-check.outputs.knowledge_v2 == 'true' || needs.quick-check.outputs.probes == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          cache: npm
+
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test Knowledge V2 acceptance
+        if: needs.quick-check.outputs.knowledge_v2 == 'true'
+        timeout-minutes: 5
+        env:
+          ZYMAIL_KNOWLEDGE_TEST_WORKERS: "2"
+        run: npm run test:knowledge-v2
+
+      - name: Run Agent entry acceptance probes
+        if: needs.quick-check.outputs.probes == 'true'
+        timeout-minutes: 4
+        env:
+          ZYMAIL_PROBE_WORKERS: "2"
+        run: npm run probes
+
+  node-suite:
+    needs: quick-check
+    if: needs.quick-check.outputs.node_full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          cache: npm
+
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test cloud-eligible Node suite (shard ${{ matrix.shard }}/4)
+        timeout-minutes: 8
+        env:
+          ZYMAIL_TEST_WORKERS: "2"
+          ZYMAIL_TEST_TASK_TIMEOUT_MS: "420000"
+        run: node scripts/github-ci.mjs node-suite --shard ${{ matrix.shard }} --total-shards 4
+
+  windows-smoke:
+    needs: quick-check
+    if: needs.quick-check.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Configure Windows Git line endings
+        timeout-minutes: 1
+        run: git config --global core.autocrlf false
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          cache: npm
+
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Verify and dry-run all Windows scripts (PowerShell 5.1 / 7 / cmd / COM / Junction)
+        timeout-minutes: 3
+        run: node scripts/verify-windows-scripts.mjs
+
+      - name: Run isolated Windows smoke test suite
+        timeout-minutes: 12
+        env:
+          ZYMAIL_TEST_WORKERS: "2"
+          ZYMAIL_TEST_TASK_TIMEOUT_MS: "600000"
+        run: node scripts/github-ci.mjs windows-suite

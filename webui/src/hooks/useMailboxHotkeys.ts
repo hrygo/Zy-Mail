@@ -1,0 +1,162 @@
+import { useEffect, useRef } from "react";
+import { isGlobalSearchShortcut } from "../search-state";
+
+export type MailboxHotkeysHandlers = {
+  /** Whether a non-help modal is currently blocking keyboard shortcuts. */
+  disabled?: boolean;
+  /** Whether the hotkeys help modal is currently open. */
+  helpOpen?: boolean;
+  /** Whether a mailbox or search mail list is currently active (`j/k/x/u/e/r/a/f`). */
+  mailboxActive: boolean;
+  onMoveSelection: (delta: 1 | -1) => void;
+  onExtendSelection?: (delta: 1 | -1) => void;
+  onToggleSelect: () => void;
+  onSelectAllPage?: () => void;
+  onClearSelection?: () => void;
+  onToggleRead: () => void;
+  onToggleHandled: () => void;
+  onCompose: (mode: "reply" | "reply_all" | "forward") => void;
+  onFocusSearch: () => void;
+  onToggleHelp: () => void;
+};
+
+const NON_TEXT_INPUT_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset"]);
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tagName = target.tagName.toLowerCase();
+  if (tagName === "input") {
+    const inputType = ((target as HTMLInputElement).type || "text").toLowerCase();
+    return !NON_TEXT_INPUT_TYPES.has(inputType);
+  }
+  if (tagName === "textarea" || tagName === "select") return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"], [role="textbox"], [role="combobox"]'));
+}
+
+function isInsideDialog(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest('[role="dialog"]'));
+}
+
+function isInsideDetailPane(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest(".detail-pane, .search-view__detail-pane"));
+}
+
+export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
+  const latestRef = useRef(handlers);
+  latestRef.current = handlers;
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const current = latestRef.current;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (current.disabled) return;
+
+      if (current.helpOpen && event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        current.onToggleHelp();
+        return;
+      }
+
+      if (isGlobalSearchShortcut(event)) {
+        if (current.helpOpen) return;
+        event.preventDefault();
+        current.onFocusSearch();
+        return;
+      }
+
+      if (isEditableElement(event.target)) return;
+
+      if (
+        current.mailboxActive
+        && !current.helpOpen
+        && !isInsideDialog(event.target)
+        && !isInsideDetailPane(event.target)
+        && (event.metaKey || event.ctrlKey)
+        && !event.altKey
+        && !event.shiftKey
+        && event.key.toLowerCase() === "a"
+        && current.onSelectAllPage
+      ) {
+        event.preventDefault();
+        current.onSelectAllPage();
+        return;
+      }
+
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (event.key === "?") {
+        event.preventDefault();
+        current.onToggleHelp();
+        return;
+      }
+
+      if (current.helpOpen || isInsideDialog(event.target)) return;
+
+      if (event.key === "/" && !event.shiftKey) {
+        event.preventDefault();
+        current.onFocusSearch();
+        return;
+      }
+
+      if (!current.mailboxActive) return;
+
+      if (event.key === "Escape" && !event.shiftKey) {
+        current.onClearSelection?.();
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (event.shiftKey) {
+        if (key === "j") {
+          event.preventDefault();
+          current.onExtendSelection?.(1);
+        } else if (key === "k") {
+          event.preventDefault();
+          current.onExtendSelection?.(-1);
+        }
+        return;
+      }
+
+      switch (key) {
+        case "j":
+          event.preventDefault();
+          current.onMoveSelection(1);
+          break;
+        case "k":
+          event.preventDefault();
+          current.onMoveSelection(-1);
+          break;
+        case "x":
+          event.preventDefault();
+          current.onToggleSelect();
+          break;
+        case "u":
+          event.preventDefault();
+          current.onToggleRead();
+          break;
+        case "e":
+          event.preventDefault();
+          current.onToggleHandled();
+          break;
+        case "r":
+          event.preventDefault();
+          current.onCompose("reply");
+          break;
+        case "a":
+          event.preventDefault();
+          current.onCompose("reply_all");
+          break;
+        case "f":
+          event.preventDefault();
+          current.onCompose("forward");
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+}

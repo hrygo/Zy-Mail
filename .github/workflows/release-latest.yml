@@ -1,0 +1,43 @@
+name: Reconcile GitHub Release Latest
+
+on:
+  release:
+    types: [published, unpublished, created, edited, deleted, prereleased, released]
+  workflow_dispatch:
+  schedule:
+    - cron: '37 2 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-latest.yml'
+      - 'scripts/reconcile-github-release-latest.mjs'
+
+concurrency:
+  group: github-release-latest
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  reconcile:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout policy from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+
+      - name: Reconcile and verify Latest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/reconcile-github-release-latest.mjs

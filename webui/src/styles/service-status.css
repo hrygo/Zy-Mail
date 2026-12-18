@@ -1,0 +1,579 @@
+/* ── Service Status Page (First-Class Workspace View) ── */
+
+.service-status-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--native-pane-bg);
+  border: var(--border-width) solid var(--native-pane-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-shell);
+  overflow: hidden;
+}
+
+.service-status-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
+  background: var(--native-chrome-bg);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.service-status-header-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.service-status-eyebrow {
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wider);
+  text-transform: uppercase;
+  color: var(--accent-blue);
+}
+
+.service-status-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+.service-status-title {
+  margin: 0;
+  font-size: var(--shell-page-title-size);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  line-height: var(--leading-tight);
+}
+
+.service-status-subtitle {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+}
+
+.service-status-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.service-status-header-actions .btn-secondary {
+  background: var(--native-toolbar-btn-bg);
+  border-color: var(--native-toolbar-btn-border);
+  box-shadow: none;
+  color: var(--native-toolbar-btn-fg);
+}
+
+.service-status-header-actions .btn-secondary:hover:not(:disabled) {
+  background: var(--native-toolbar-btn-hover-bg);
+  border-color: var(--native-toolbar-btn-hover-border);
+  color: var(--native-toolbar-btn-hover-fg);
+  box-shadow: none;
+}
+
+.service-status-checked-at {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  padding-right: var(--space-1);
+}
+
+.service-status-overall-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-0-5) var(--space-2-5);
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  border: var(--border-width) solid var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+}
+
+.service-status-overall-dot {
+  width: var(--indicator-sm);
+  height: var(--indicator-sm);
+  border-radius: var(--radius-full);
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.service-status-overall-pill.is-healthy {
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+  border-color: var(--status-success-border);
+}
+
+.service-status-overall-pill.is-needs_action {
+  background: var(--status-attention-bg);
+  color: var(--status-attention-fg);
+  border-color: var(--status-attention-border);
+}
+
+.service-status-overall-pill.is-failed {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+  border-color: var(--status-danger-border);
+}
+
+.service-status-overall-pill.is-stale {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  border-color: var(--status-warning-border);
+}
+
+.service-status-overall-pill.is-unknown {
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+  border-color: var(--status-neutral-border);
+}
+
+/* ── Scrollable Content Body ── */
+
+.service-status-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  background: var(--surface-subtle);
+}
+
+.service-status-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--status-danger-bg);
+  border: var(--border-width) solid var(--status-danger-border);
+  border-radius: var(--radius-md);
+  color: var(--status-danger-fg);
+  font-size: var(--font-base);
+}
+
+.service-status-error-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.service-status-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-12) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--font-base);
+}
+
+.service-status-spin {
+  animation: service-status-rotate 900ms linear infinite;
+}
+
+@keyframes service-status-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Tier 1: KPI Summary Strip ── */
+
+.service-status-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.service-status-kpi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.service-status-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.service-status-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--font-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+}
+
+.service-status-kpi-value-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.service-status-kpi-value {
+  font-size: var(--font-xl);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.service-status-kpi-value.is-healthy {
+  color: var(--status-success-fg);
+}
+
+.service-status-kpi-value.is-needs_action {
+  color: var(--status-attention-fg);
+}
+
+.service-status-kpi-value.is-failed {
+  color: var(--status-danger-fg);
+}
+
+.service-status-kpi-value.is-stale {
+  color: var(--status-warning-fg);
+}
+
+.service-status-kpi-sub {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Sections ── */
+
+.service-status-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.service-status-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.service-status-section-title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.service-status-section-title {
+  margin: 0;
+  font-size: var(--shell-section-title-size);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.service-status-section-count {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-card);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.service-status-section-hint {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+/* ── Tier 2: Component Monitor Cards (2-Column Grid) ── */
+
+.service-status-comp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.service-status-comp-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  padding: var(--space-4);
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-card);
+  border-left-width: 3px;
+  border-left-color: var(--status-neutral-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.service-status-comp-card:hover {
+  box-shadow: var(--shadow-sm);
+}
+
+.service-status-comp-card.is-healthy {
+  border-left-color: var(--accent-emerald);
+}
+
+.service-status-comp-card.is-needs_action {
+  border-left-color: var(--accent-rose);
+}
+
+.service-status-comp-card.is-failed {
+  border-left-color: var(--accent-rose);
+}
+
+.service-status-comp-card.is-stale {
+  border-left-color: var(--accent-amber);
+}
+
+.service-status-comp-card.is-not_started {
+  border-left-color: var(--accent-blue);
+}
+
+.service-status-comp-card.is-disabled,
+.service-status-comp-card.is-unknown {
+  border-left-color: var(--color-slate-400);
+}
+
+.service-status-comp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.service-status-comp-identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.service-status-comp-name {
+  font-size: var(--font-base);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  line-height: var(--leading-snug);
+}
+
+.service-status-comp-id {
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.service-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  border: var(--border-width) solid var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.service-status-badge.is-healthy {
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+  border-color: var(--status-success-border);
+}
+
+.service-status-badge.is-needs_action {
+  background: var(--status-attention-bg);
+  color: var(--status-attention-fg);
+  border-color: var(--status-attention-border);
+}
+
+.service-status-badge.is-failed {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+  border-color: var(--status-danger-border);
+}
+
+.service-status-badge.is-stale {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  border-color: var(--status-warning-border);
+}
+
+.service-status-badge.is-not_started {
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+  border-color: var(--status-info-border);
+}
+
+.service-status-badge.is-disabled,
+.service-status-badge.is-unknown {
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+  border-color: var(--status-neutral-border);
+}
+
+.service-status-comp-message {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  line-height: var(--leading-normal);
+}
+
+.service-status-comp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5) var(--space-4);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--border-subtle);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.service-status-comp-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.service-status-comp-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding-top: var(--space-1);
+}
+
+/* ── Tier 3: Data Flow & Privacy Boundary Table ── */
+
+.service-status-table-card {
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+  overflow-x: auto;
+}
+
+.service-status-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-sm);
+}
+
+.service-status-table thead tr {
+  background: var(--surface-subtle);
+  border-bottom: var(--border-width) solid var(--border-card);
+}
+
+.service-status-table th {
+  padding: var(--space-2-5) var(--space-4);
+  text-align: left;
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.service-status-table tbody tr {
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+.service-status-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.service-status-table td {
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-secondary);
+  vertical-align: middle;
+}
+
+.service-status-table-category {
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.service-status-flow-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  border: var(--border-width) solid var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+}
+
+.service-status-flow-pill.is-enabled {
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+  border-color: var(--status-success-border);
+}
+
+.service-status-flow-pill.is-disabled {
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+  border-color: var(--border-card);
+}
+
+/* ── Responsive Breakpoints ── */
+
+@media (max-width: 960px) {
+  .service-status-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  .service-status-header {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .service-status-body {
+    padding: var(--space-4);
+  }
+
+  .service-status-comp-grid {
+    grid-template-columns: 1fr;
+  }
+}

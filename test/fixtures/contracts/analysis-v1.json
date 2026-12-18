@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "pipeline": "daily",
+  "run_id": "compat-daily-2026-08-27",
+  "counts": {
+    "total": 2,
+    "p0": 1,
+    "p1": 1,
+    "p2": 0
+  },
+  "summary": "今天有一封需要当天确认的风控材料，以及一项平台变更提醒。",
+  "messages": [
+    {
+      "message_id": "<compat-11@example.test>",
+      "facts": ["发件人要求今天确认风控材料。"],
+      "interpretation": "这是一项有明确时限的确认工作。",
+      "action_state": "required"
+    },
+    {
+      "message_id": "<compat-12@example.test>",
+      "facts": ["平台团队通知今晚存在变更窗口。"],
+      "interpretation": "需要结合值班安排确认影响。",
+      "action_state": "optional"
+    }
+  ],
+  "connections": [],
+  "actions": [
+    {
+      "message_id": "<compat-11@example.test>",
+      "description": "在今天确认季度风控材料并回复风险团队",
+      "deadline": "2026-08-27",
+      "priority": "high"
+    }
+  ]
+}

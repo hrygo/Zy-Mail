@@ -1,0 +1,126 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/patch.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "claim": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 2000
+    },
+    "document": {
+      "$ref": "https://zymail.local/knowledge-v2/document.schema.json"
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "$ref": "https://zymail.local/knowledge-v2/citation-input.schema.json"
+      },
+      "minItems": 0,
+      "maxItems": 100
+    },
+    "kind": {
+      "enum": [
+        "analysis",
+        "fact",
+        "decision",
+        "constraint",
+        "rule",
+        "lesson",
+        "relationship",
+        "recipient_group"
+      ]
+    },
+    "identity_key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256
+    },
+    "sensitivity": {
+      "enum": [
+        "normal",
+        "sensitive",
+        "restricted"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "minItems": 0,
+      "maxItems": 20
+    },
+    "review_due_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "valid_until": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "recipient_group": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "confirmed_by_user": {
+          "const": true
+        },
+        "confirmation_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        },
+        "recipient_candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "contact_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "role": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "email"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "confirmed_by_user",
+        "confirmation_ref",
+        "recipient_candidates"
+      ]
+    }
+  },
+  "required": [],
+  "minProperties": 1
+}

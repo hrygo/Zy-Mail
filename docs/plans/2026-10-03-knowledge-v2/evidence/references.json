@@ -1,0 +1,47 @@
+{
+  "accessed_date": "2026-10-03",
+  "references": [
+    {
+      "id": "W1",
+      "title": "SQLite Foreign Key Support",
+      "url": "https://www.sqlite.org/foreignkeys.html",
+      "used_for": "组合外键、延迟外键和每连接开启外键"
+    },
+    {
+      "id": "W2",
+      "title": "SQLite FTS5 Data Structures",
+      "url": "https://www.sqlite.org/fts5.html",
+      "used_for": "FTS5会创建3至5张真实shadow tables；不以隐藏它们达成表数"
+    },
+    {
+      "id": "W3",
+      "title": "SQLite Online Backup API",
+      "url": "https://www.sqlite.org/backup.html",
+      "used_for": "一致数据库备份与快照"
+    },
+    {
+      "id": "W4",
+      "title": "SQLite VACUUM",
+      "url": "https://www.sqlite.org/lang_vacuum.html",
+      "used_for": "VACUUM可能改变没有显式INTEGER PRIMARY KEY表的ROWID"
+    },
+    {
+      "id": "W5",
+      "title": "SQLite WAL",
+      "url": "https://www.sqlite.org/wal.html",
+      "used_for": "WAL相关一致性与单writer约束"
+    },
+    {
+      "id": "W6",
+      "title": "MCP Tools specification",
+      "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/tools",
+      "used_for": "structuredContent/outputSchema/isError；使用锁定SDK实际支持的部分"
+    },
+    {
+      "id": "W7",
+      "title": "Node SQLite",
+      "url": "https://nodejs.org/api/sqlite.html",
+      "used_for": "backup API参考；实际Node22.16可用性已单独测试"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "commands": [
+    {
+      "request_id": "req_demo_20261003_001",
+      "scope_id": "personal",
+      "action": "create",
+      "kind": "rule",
+      "sensitivity": "normal",
+      "title": "示例：变更前确认审批范围",
+      "claim": "变更应先确认实际适用的审批范围。",
+      "document": {
+        "schema_version": 1,
+        "blocks": [
+          {
+            "id": "block_demo_001",
+            "kind": "paragraph",
+            "text": "这是合成测试知识，不是真实企业规则。",
+            "citation_ids": [
+              "cite_demo_001"
+            ]
+          }
+        ]
+      },
+      "citations": [
+        {
+          "id": "cite_demo_001",
+          "source_ref": {
+            "source_kind": "email",
+            "locator": {
+              "account_key": "fixture-account",
+              "api_mid": "fixture-mail-001"
+            }
+          },
+          "excerpt": "这是合成测试知识，不是真实企业规则。"
+        }
+      ],
+      "capture_context": {
+        "mode": "explicit_agent"
+      }
+    }
+  ],
+  "authorization_ref": "grant_fixture_001"
+}

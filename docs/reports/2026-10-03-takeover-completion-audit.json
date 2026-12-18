@@ -1,0 +1,246 @@
+{
+  "checked_at": "2026-10-03T17:26:56.154356+00:00",
+  "source_revision": "3fe460017c6ab52e964194d3fcbcfa43e3311487",
+  "version": "1.17.14",
+  "macos_node22": {
+    "exit_code": 0,
+    "node_summary": {
+      "tests": 2301,
+      "pass": 2301,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "webui_summary": {
+      "passed": 583,
+      "total": 583
+    },
+    "log_sha256": "04fdf69b862792de43d31507f986b5fce4c5fec43cef23286721478be2d141c8"
+  },
+  "linux_docker": [
+    {
+      "arch": "arm64",
+      "node_major": "22",
+      "source_revision": "3fe460017c6ab52e964194d3fcbcfa43e3311487",
+      "archive_sha256": "1747953b0984cdea86ec8ea9778dd1e616837dc8d3cb08b8088fcd842bfc26a5",
+      "exit_code": 0,
+      "attach_exit_code": 0,
+      "node_summary": {
+        "tests": 2301,
+        "pass": 2300,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1
+      },
+      "webui_summary": {
+        "passed": 583,
+        "total": 583
+      },
+      "gate_passed": false,
+      "checks_passed": 0,
+      "gate_steps_passed": [],
+      "skipped_tests": [
+        "ok 1011 - macOS keepalive install waits for launchd bootout to finish # SKIP"
+      ],
+      "network": "none",
+      "host_mounts": false,
+      "elapsed_seconds": 247.43,
+      "log_sha256": "f69e842a4dbbab3f0652c9f5cfe466ab419d2c44991dc275312155cd3e5385a4"
+    },
+    {
+      "arch": "arm64",
+      "node_major": "24",
+      "source_revision": "3fe460017c6ab52e964194d3fcbcfa43e3311487",
+      "archive_sha256": "1747953b0984cdea86ec8ea9778dd1e616837dc8d3cb08b8088fcd842bfc26a5",
+      "exit_code": 0,
+      "attach_exit_code": 0,
+      "node_summary": {
+        "tests": 2301,
+        "pass": 2300,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1
+      },
+      "webui_summary": {
+        "passed": 583,
+        "total": 583
+      },
+      "gate_passed": true,
+      "checks_passed": 13,
+      "gate_steps_passed": [
+        "Module imports check",
+        "Type check (tsc --noEmit)",
+        "Generated Skill command reference",
+        "Skill and contract release gate",
+        "Upgrade boundary freshness",
+        "Release source closure",
+        "Behavior safety evaluation",
+        "Agent entry acceptance probes",
+        "Full test suite (Node + WebUI)",
+        "WebUI production build",
+        "Documentation static site build",
+        "Release package build",
+        "Release package verification"
+      ],
+      "skipped_tests": [
+        "﹣ macOS keepalive install waits for launchd bootout to finish (0.062335ms) # SKIP"
+      ],
+      "network": "none",
+      "host_mounts": false,
+      "elapsed_seconds": 265.08,
+      "log_sha256": "94f62f03c4c65cd790b33e4b2826a9124b6463e08501cd0066e8a7ce86fdcc68"
+    },
+    {
+      "arch": "amd64",
+      "node_major": "22",
+      "source_revision": "3fe460017c6ab52e964194d3fcbcfa43e3311487",
+      "archive_sha256": "1747953b0984cdea86ec8ea9778dd1e616837dc8d3cb08b8088fcd842bfc26a5",
+      "exit_code": 0,
+      "attach_exit_code": 0,
+      "node_summary": {
+        "tests": 2301,
+        "pass": 2300,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1
+      },
+      "webui_summary": {
+        "passed": 583,
+        "total": 583
+      },
+      "gate_passed": false,
+      "checks_passed": 0,
+      "gate_steps_passed": [],
+      "skipped_tests": [
+        "ok 1011 - macOS keepalive install waits for launchd bootout to finish # SKIP"
+      ],
+      "network": "none",
+      "host_mounts": false,
+      "elapsed_seconds": 1134.49,
+      "log_sha256": "f02df1c73c6f4a8a9b1ac3f23b89b5e980641a663905a1b198b85006ef73e126"
+    },
+    {
+      "arch": "amd64",
+      "node_major": "24",
+      "source_revision": "3fe460017c6ab52e964194d3fcbcfa43e3311487",
+      "archive_sha256": "1747953b0984cdea86ec8ea9778dd1e616837dc8d3cb08b8088fcd842bfc26a5",
+      "exit_code": 0,
+      "attach_exit_code": 0,
+      "node_summary": {
+        "tests": 2301,
+        "pass": 2300,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1
+      },
+      "webui_summary": {
+        "passed": 583,
+        "total": 583
+      },
+      "gate_passed": true,
+      "checks_passed": 13,
+      "gate_steps_passed": [
+        "Module imports check",
+        "Type check (tsc --noEmit)",
+        "Generated Skill command reference",
+        "Skill and contract release gate",
+        "Upgrade boundary freshness",
+        "Release source closure",
+        "Behavior safety evaluation",
+        "Agent entry acceptance probes",
+        "Full test suite (Node + WebUI)",
+        "WebUI production build",
+        "Documentation static site build",
+        "Release package build",
+        "Release package verification"
+      ],
+      "skipped_tests": [
+        "﹣ macOS keepalive install waits for launchd bootout to finish (0.231971ms) # SKIP"
+      ],
+      "network": "none",
+      "host_mounts": false,
+      "elapsed_seconds": 1462.58,
+      "log_sha256": "69e7d54841a059ba2fd94097d67eb5d8f793a201a42fd5e9a8e506586eb72dcd"
+    }
+  ],
+  "historical_evidence": {
+    "original_exists": false,
+    "metadata_files_examined": 22181,
+    "archive_count": 11,
+    "runs_json_candidates": 0,
+    "trash_access": "unavailable",
+    "conclusion": "unresolved; no deletion inferred and no substitute batch created"
+  },
+  "automation": {
+    "mutated": false,
+    "daily_status": "ACTIVE",
+    "daily_time": "09:00 weekdays",
+    "patrol_status": "PAUSED",
+    "patrol_times": "10,12,14,16,18,20,22 weekdays",
+    "decision": "pending; existing settings preserved",
+    "observed_at": "2026-10-03T17:05:44.970865+00:00"
+  },
+  "cleanup": {
+    "checked_at": "2026-10-03T17:27:14.148464+00:00",
+    "removed_containers": [
+      "zymail-completion-arm64-node24-20261003",
+      "zymail-completion-arm64-node22-20261003",
+      "zymail-completion-amd64-node24-20261003",
+      "zymail-completion-amd64-node22-20261003"
+    ],
+    "remaining_test_containers": [],
+    "stop_exit_code": 0,
+    "profile_status": "Stopped",
+    "vm_stopped": true,
+    "default_context": "desktop-linux",
+    "images_retained": true
+  },
+  "instrument_note": "The initial in-memory aggregator expected zero platform skips and counted nested success lines as gate steps. Raw logs and container exits are preserved; this independent validator checks the one named macOS skip and the thirteen exact gate step names without rerunning tests.",
+  "overall_goal": "incomplete",
+  "evidence_root": "~/.local/state/zy-mail/acceptance/takeover-completion-audit-20261003T164501Z",
+  "managed_snapshot_followup": {
+    "checked_at": "2026-10-03T17:42:26.079492+00:00",
+    "snapshots": [
+      {
+        "checked_at": "2026-10-03T17:35:59.724680+00:00",
+        "root": "~/.codex/worktrees/takeover-public-acceptance/Zy-Mail",
+        "revision": "19551f7ee4b1d9bba2a78b8a3cd58b8a5ab5c4e0",
+        "file_count": 1170,
+        "candidates": [
+          "docs/plans/2026-09-30-agent-entry-architecture-luna-guide.md"
+        ],
+        "errors": [],
+        "dirty": []
+      },
+      {
+        "checked_at": "2026-10-03T17:39:17.088647+00:00",
+        "root": "~/.codex/worktrees/ui-approval-acceptance/Zy-Mail",
+        "revision": "19551f7ee4b1d9bba2a78b8a3cd58b8a5ab5c4e0",
+        "file_count": 1170,
+        "candidates": [
+          "docs/plans/2026-09-30-agent-entry-architecture-luna-guide.md"
+        ],
+        "errors": [],
+        "dirty": []
+      }
+    ],
+    "result": "No original batch files located in either snapshot; only the implementation document matched.",
+    "rearchived": true,
+    "worktree_count": 1,
+    "pin_state_restored": true,
+    "ui_diff_sha256": "9ff3edd3d1268b7b3790d73618171b907e6af65a1e603aa96760990383d21822",
+    "git_history_input_check": {
+      "checked_at": "2026-10-03T17:44:27.410712+00:00",
+      "scope": "git rev-list --objects --all --reflog; metadata only, no blob read",
+      "object_rows": 12251,
+      "historical_candidates": [],
+      "matching_history_rows": [],
+      "history_pathspecs": [
+        ".superpowers/sdd/2026-09-30-agent-entry-architecture-luna-guide/runs",
+        ":(glob)**/runs.json",
+        ":(glob)**/ledger.jsonl",
+        ":(glob)**/traces/**"
+      ]
+    }
+  }
+}

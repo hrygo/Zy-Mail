@@ -1,0 +1,268 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/read-result.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "const": "document"
+              },
+              "summary": {
+                "$ref": "https://zymail.local/knowledge-v2/summary.schema.json"
+              },
+              "document": {
+                "$ref": "https://zymail.local/knowledge-v2/document.schema.json"
+              },
+              "citations": {
+                "type": "array",
+                "items": {
+                  "$ref": "https://zymail.local/knowledge-v2/citation-stored.schema.json"
+                },
+                "minItems": 0,
+                "maxItems": 100
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 4096
+              },
+              "content_hash": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "minItems": 0,
+                "maxItems": 20
+              },
+              "state": {
+                "$ref": "https://zymail.local/knowledge-v2/state.schema.json"
+              },
+              "current_revision_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+              }
+            },
+            "required": [
+              "view",
+              "summary",
+              "document",
+              "citations",
+              "truncated",
+              "next_cursor",
+              "content_hash",
+              "warnings",
+              "state",
+              "current_revision_id"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "const": "summary"
+              },
+              "summary": {
+                "$ref": "https://zymail.local/knowledge-v2/summary.schema.json"
+              }
+            },
+            "required": [
+              "view",
+              "summary"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "const": "history"
+              },
+              "entry_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+              },
+              "revisions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "revision_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+                    },
+                    "revision_no": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "action": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "created_by": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "revision_id",
+                    "revision_no",
+                    "action",
+                    "created_at",
+                    "created_by",
+                    "title"
+                  ]
+                },
+                "minItems": 0,
+                "maxItems": 20
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "view",
+              "entry_id",
+              "revisions",
+              "next_cursor"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "const": "source"
+              },
+              "source_version_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+              },
+              "source_kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "verification": {
+                "enum": [
+                  "captured",
+                  "reference_verified",
+                  "unverifiable",
+                  "missing"
+                ]
+              },
+              "display_name": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 512
+              },
+              "text": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 60000
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 4096
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "minItems": 0,
+                "maxItems": 20
+              }
+            },
+            "required": [
+              "view",
+              "source_version_id",
+              "source_kind",
+              "verification",
+              "display_name",
+              "text",
+              "truncated",
+              "next_cursor",
+              "warnings"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "const": "error"
+              },
+              "error": {
+                "$ref": "https://zymail.local/knowledge-v2/error.schema.json"
+              }
+            },
+            "required": [
+              "view",
+              "error"
+            ]
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    "returned_chars": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60000
+    }
+  },
+  "required": [
+    "schema_version",
+    "items",
+    "returned_chars"
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/provenance.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "origin_kind": {
+      "enum": [
+        "capture",
+        "reference",
+        "migration",
+        "human"
+      ]
+    },
+    "legacy_source_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "legacy_version_no": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "legacy_evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 128
+      },
+      "maxItems": 100
+    },
+    "parser": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "parser_version": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "transform_config_hash": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "source_row_hash": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "migration_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+    },
+    "archive_source_version_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+    }
+  },
+  "required": [
+    "schema_version",
+    "origin_kind"
+  ]
+}

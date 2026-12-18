@@ -1,0 +1,525 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="840" height="1188" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">
+  <defs>
+    <!-- Canvas Backdrop -->
+    <linearGradient id="canvasGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ECEFF4"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+
+    <!-- Hero Wash -->
+    <linearGradient id="heroGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="52%" stop-color="#F6F9FF"/>
+      <stop offset="100%" stop-color="#EDF2FF"/>
+    </linearGradient>
+
+    <!-- Hero Ambient Aura -->
+    <radialGradient id="heroGlow" cx="86%" cy="22%" r="52%">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.13"/>
+      <stop offset="50%" stop-color="#3B82F6" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Hero Subtle Divider Fade -->
+    <linearGradient id="dividerFade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.4"/>
+      <stop offset="50%" stop-color="#CBD5E1" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#E2E8F0" stop-opacity="0.4"/>
+    </linearGradient>
+
+    <!-- Precision Dot Grid -->
+    <pattern id="dotGrid" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.85" fill="#6366F1" fill-opacity="0.15"/>
+    </pattern>
+
+    <!-- Brand Mark Gradient -->
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="45%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#4338CA"/>
+    </linearGradient>
+
+    <!-- Primary Install Card Header Gradient -->
+    <linearGradient id="installHeadGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#EEF2FF"/>
+      <stop offset="100%" stop-color="#F5F7FF"/>
+    </linearGradient>
+
+    <!-- Sheet Elevation -->
+    <filter id="sheetShadow" x="-5%" y="-5%" width="110%" height="110%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#0F172A" flood-opacity="0.08"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.04"/>
+    </filter>
+
+    <!-- Featured Card Elevation -->
+    <filter id="featuredShadow" x="-5%" y="-6%" width="110%" height="116%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#4338CA" flood-opacity="0.06"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.03"/>
+    </filter>
+
+    <!-- Standard Card Elevation -->
+    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="116%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.035"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#0F172A" flood-opacity="0.02"/>
+    </filter>
+
+    <!-- UI Component Mock Elevation -->
+    <filter id="uiShadow" x="-8%" y="-10%" width="116%" height="126%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#1E293B" flood-opacity="0.08"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#1E293B" flood-opacity="0.04"/>
+    </filter>
+
+    <!-- Seamless Clip Paths -->
+    <clipPath id="sheetClip">
+      <rect x="24" y="24" width="792" height="1140" rx="14"/>
+    </clipPath>
+    <clipPath id="primaryInstallClip">
+      <rect width="744" height="124" rx="11"/>
+    </clipPath>
+    <clipPath id="dshStripClip">
+      <rect width="744" height="54" rx="10"/>
+    </clipPath>
+    <clipPath id="safetyBarClip">
+      <rect width="744" height="48" rx="9"/>
+    </clipPath>
+  </defs>
+
+  <style type="text/css"><![CDATA[
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+    text {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      text-rendering: geometricPrecision;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .h1 { font-size: 21px; font-weight: 800; fill: #0F172A; letter-spacing: -0.5px; }
+    .h1-sub { font-size: 12px; font-weight: 500; fill: #334155; }
+    .sec-num { font-size: 10px; font-weight: 800; fill: #FFFFFF; letter-spacing: 0.4px; }
+    .sec-title { font-size: 14px; font-weight: 700; fill: #0F172A; letter-spacing: -0.25px; }
+    .sec-hint { font-size: 10.8px; font-weight: 500; fill: #475569; }
+    .card-h { font-size: 12.8px; font-weight: 700; fill: #0F172A; }
+    .body { font-size: 11.5px; font-weight: 400; fill: #1E293B; }
+    .body-b { font-size: 11.5px; font-weight: 700; fill: #0F172A; }
+    .muted { font-size: 10.8px; font-weight: 500; fill: #475569; }
+    .step-n { font-size: 9.8px; font-weight: 800; }
+    .pill { font-size: 10.2px; font-weight: 700; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace; font-size: 10.8px; font-weight: 600; }
+    .mono-sm { font-family: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace; font-size: 10.2px; font-weight: 600; }
+    .kbd { font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace; font-size: 9.5px; font-weight: 700; fill: #0F172A; }
+    .footer { font-size: 10.4px; font-weight: 500; fill: #475569; }
+
+    .slate { fill: #1E293B; }
+    .blue { fill: #1E40AF; }
+    .indigo { fill: #3730A3; }
+    .emerald { fill: #065F46; }
+    .amber { fill: #92400E; }
+    .red { fill: #991B1B; }
+    .red-sub { font-size: 10.8px; font-weight: 500; fill: #7F1D1D; }
+  ]]></style>
+
+  <!-- Desk Backdrop -->
+  <rect width="840" height="1188" fill="url(#canvasGrad)"/>
+
+  <!-- Main A4 Sheet and Clipped Hero -->
+  <rect x="24" y="24" width="792" height="1140" rx="14" fill="#FFFFFF" filter="url(#sheetShadow)"/>
+  <g clip-path="url(#sheetClip)">
+    <rect x="24" y="24" width="792" height="94" fill="url(#heroGrad)"/>
+    <rect x="440" y="24" width="376" height="94" fill="url(#dotGrid)"/>
+    <rect x="24" y="24" width="792" height="94" fill="url(#heroGlow)"/>
+    <!-- Subtle Geometric Arc Accents in Hero Top-Right -->
+    <circle cx="772" cy="48" r="56" fill="none" stroke="#4F46E5" stroke-opacity="0.06" stroke-width="1"/>
+    <circle cx="772" cy="48" r="90" fill="none" stroke="#4F46E5" stroke-opacity="0.04" stroke-width="1"/>
+    <line x1="24" y1="118" x2="816" y2="118" stroke="url(#dividerFade)" stroke-width="1"/>
+  </g>
+  <rect x="24" y="24" width="792" height="1140" rx="14" fill="none" stroke="#CBD5E1" stroke-width="0.9"/>
+
+  <!-- ==================== HEADER ==================== -->
+  <g transform="translate(48, 46)">
+    <!-- Dimensional Brand Mark -->
+    <g filter="url(#uiShadow)">
+      <rect width="48" height="48" rx="12" fill="url(#brandGrad)"/>
+      <rect x="0.7" y="0.7" width="46.6" height="46.6" rx="11.3" fill="none" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1"/>
+      <rect x="11" y="14" width="26" height="20" rx="3.2" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="1.9"/>
+      <path d="M11 17L24 26L37 17" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="36" cy="14" r="3.6" fill="#10B981" stroke="#FFFFFF" stroke-width="1.5"/>
+    </g>
+
+    <!-- Title and User-First Subtitle -->
+    <text x="62" y="21" class="h1">Zy-Mail 快速上手指南</text>
+    <text x="62" y="42" class="h1-sub">本机运行，数据不离机 —— 读重点、搜历史、拟回复，安全可控</text>
+
+    <!-- Status Badges -->
+    <g transform="translate(514, 4)">
+      <rect width="102" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+      <circle cx="13" cy="11" r="3" fill="#2563EB"/>
+      <text x="58" y="14.5" class="pill slate" text-anchor="middle">Coremail XT5</text>
+
+      <rect x="110" y="0" width="120" height="22" rx="11" fill="#4F46E5"/>
+      <circle cx="123" cy="11" r="3" fill="#A5B4FC"/>
+      <text x="176" y="14.5" class="pill" fill="#FFFFFF" text-anchor="middle">适配 DSH 助手</text>
+    </g>
+  </g>
+
+  <!-- ==================== 01 选择安装方式 ==================== -->
+  <g transform="translate(48, 138)">
+    <rect x="0" y="1" width="22" height="18" rx="5" fill="#0F172A"/>
+    <text x="11" y="13.5" class="sec-num" text-anchor="middle">01</text>
+    <text x="30" y="15" class="sec-title">选择安装方式</text>
+    <text x="744" y="14" class="sec-hint" text-anchor="end">无论哪种方式，最终功能与数据安全完全一致</text>
+
+    <!-- Primary Card: Standalone Online Installer (744 x 124) -->
+    <g transform="translate(0, 26)">
+      <rect width="744" height="124" rx="11" fill="#FFFFFF" filter="url(#featuredShadow)"/>
+      <g clip-path="url(#primaryInstallClip)">
+        <rect width="744" height="124" fill="#FFFFFF"/>
+        <rect x="0" y="0" width="744" height="34" fill="url(#installHeadGrad)"/>
+        <line x1="0" y1="34" x2="744" y2="34" stroke="#E0E7FF" stroke-width="1"/>
+      </g>
+      <rect width="744" height="124" rx="11" fill="none" stroke="#A5B4FC" stroke-width="1.2"/>
+
+      <!-- Header Band -->
+      <rect x="16" y="7" width="68" height="20" rx="5" fill="#4F46E5"/>
+      <text x="50" y="20.5" class="pill" fill="#FFFFFF" text-anchor="middle">推荐 · 通用</text>
+      <text x="94" y="21.5" class="card-h">在线一键安装</text>
+      <text x="728" y="21" class="sec-hint" text-anchor="end">全平台通用 · 自动准备环境、匿名取包并验签 · 自动接入本机 AI 助手</text>
+
+      <!-- User Instruction Row -->
+      <text x="16" y="52" class="body">将《Zy-Mail 安装步骤》与「Zy-Mail 根证书.pem」放同一文件夹，在该目录打开终端执行对应命令：</text>
+      <text x="728" y="52" class="muted" text-anchor="end">中断后可重跑同一命令续装</text>
+
+      <!-- Unified Command Panel -->
+      <rect x="16" y="61" width="712" height="52" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <line x1="24" y1="87" x2="720" y2="87" stroke="#E2E8F0" stroke-width="0.8"/>
+
+      <!-- Row 1: Windows PowerShell -->
+      <rect x="24" y="65" width="146" height="18" rx="4.5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="0.7"/>
+      <g transform="translate(31.5, 70)" fill="#2563EB">
+        <rect x="0" y="0" width="3.5" height="3.5" rx="0.5"/>
+        <rect x="4.5" y="0" width="3.5" height="3.5" rx="0.5"/>
+        <rect x="0" y="4.5" width="3.5" height="3.5" rx="0.5"/>
+        <rect x="4.5" y="4.5" width="3.5" height="3.5" rx="0.5"/>
+      </g>
+      <text x="45" y="77.5" class="pill blue">Windows · PowerShell</text>
+      <path d="M178 71.2l3 2.8-3 2.8" fill="none" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="188" y="77.5" class="mono indigo">按《Zy-Mail 安装步骤》复制 Windows 命令，在当前文件夹 PowerShell 执行</text>
+
+      <!-- Row 2: macOS / Linux -->
+      <rect x="24" y="91" width="146" height="18" rx="4.5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.7"/>
+      <g transform="translate(31, 96)" stroke="#4F46E5" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M0.5 1.5l3 2.5-3 2.5M4.8 6.5h3.5"/>
+      </g>
+      <text x="45" y="103.5" class="pill indigo">macOS / Linux</text>
+      <path d="M178 97.2l3 2.8-3 2.8" fill="none" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="188" y="103.5" class="mono indigo">按《Zy-Mail 安装步骤》复制 macOS / Linux 命令，在当前文件夹终端执行</text>
+    </g>
+
+    <!-- Secondary Card: DSH Marketplace (Intranet Only, 744 x 54) -->
+    <g transform="translate(0, 160)">
+      <rect width="744" height="54" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+      <g clip-path="url(#dshStripClip)">
+        <rect width="744" height="54" fill="#FFFFFF"/>
+        <rect x="0" y="0" width="4" height="54" fill="#6366F1"/>
+        <rect x="4" y="0" width="130" height="54" fill="#F8FAFC"/>
+        <line x1="134" y1="0" x2="134" y2="54" stroke="#E2E8F0" stroke-width="0.9"/>
+      </g>
+      <rect width="744" height="54" rx="10" fill="none" stroke="#CBD5E1" stroke-width="1"/>
+
+      <!-- Left Identity and Intranet-Only Scope Zone -->
+      <g transform="translate(18, 12)" stroke="#4F46E5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <rect x="0.5" y="0.5" width="4.2" height="4.2" rx="1"/>
+        <rect x="6.3" y="0.5" width="4.2" height="4.2" rx="1"/>
+        <rect x="0.5" y="6.3" width="4.2" height="4.2" rx="1"/>
+        <rect x="6.3" y="6.3" width="4.2" height="4.2" rx="1"/>
+      </g>
+      <text x="34" y="21" class="body-b indigo">DSH 插件市场</text>
+      <rect x="18" y="29" width="102" height="17" rx="4.5" fill="#FEF3C7" stroke="#FCD34D" stroke-width="0.8"/>
+      <circle cx="28" cy="37.5" r="2.3" fill="#D97706"/>
+      <text x="74" y="40.8" font-size="9.6px" font-weight="700" fill="#92400E" text-anchor="middle">目前仅内网支持</text>
+
+      <!-- Right Action Flow and Fallback Hint Zone -->
+      <circle cx="158" cy="18" r="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.8"/>
+      <text x="158" y="21.4" class="step-n indigo" text-anchor="middle">1</text>
+      <text x="172" y="21.5" class="body">在 DSH 插件市场搜索并安装 <tspan class="mono indigo">dsh-coremail</tspan></text>
+
+      <path d="M419 18h10M426 15l3 3-3 3" fill="none" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <circle cx="454" cy="18" r="8" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.8"/>
+      <text x="454" y="21.4" class="step-n indigo" text-anchor="middle">2</text>
+      <text x="468" y="21.5" class="body">点聊天框左下角 <tspan class="body-b indigo">「邮件」</tspan>，按提示填姓名与邮箱</text>
+
+      <text x="150" y="42" class="muted">内网免装环境、免敲命令，安装后自动启用；非内网环境请使用上方单文件脚本（同样自动接入 DSH）</text>
+    </g>
+  </g>
+
+  <!-- ==================== 02 首次登录只需 2 步 ==================== -->
+  <g transform="translate(48, 376)">
+    <rect x="0" y="1" width="22" height="18" rx="5" fill="#0F172A"/>
+    <text x="11" y="13.5" class="sec-num" text-anchor="middle">02</text>
+    <text x="30" y="15" class="sec-title">首次登录：仅需本人配合 2 步</text>
+    <text x="744" y="14" class="sec-hint" text-anchor="end">密码与验证码绝不进入聊天记录、日志或插件服务端</text>
+
+    <g transform="translate(0, 26)">
+      <rect width="744" height="72" rx="11" fill="#FFFDF5" stroke="#FDE68A" stroke-width="1" filter="url(#cardShadow)"/>
+
+      <!-- Step 1 -->
+      <g transform="translate(20, 14)">
+        <circle cx="18" cy="22" r="16" fill="#FEF3C7" stroke="#FCD34D" stroke-width="0.8"/>
+        <g transform="translate(10, 15)" stroke="#B45309" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <circle cx="5.5" cy="7" r="3.2"/>
+          <path d="M8.5 7H16v2.5M13.2 7v2.2"/>
+        </g>
+        <text x="46" y="18" class="body-b amber">第 1 步 · 设置身份</text>
+        <text x="46" y="37" class="muted">向导将密码存系统钥匙串（DSH 仅填姓名与邮箱）</text>
+      </g>
+
+      <!-- Precision Arrow Connector -->
+      <circle cx="368" cy="36" r="2.2" fill="#F59E0B"/>
+      <path d="M370 36h18M383 31l5 5-5 5" stroke="#D97706" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+      <!-- Step 2 -->
+      <g transform="translate(406, 14)">
+        <circle cx="18" cy="22" r="16" fill="#FEF3C7" stroke="#FCD34D" stroke-width="0.8"/>
+        <g transform="translate(10, 15)" stroke="#B45309" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <rect x="0.5" y="1" width="15" height="12" rx="2.5"/>
+          <path d="M0.5 5h15M5.5 9.2l2 2 3.5-3.5"/>
+        </g>
+        <text x="46" y="18" class="body-b amber">第 2 步 · 在弹出浏览器登录与 2FA</text>
+        <text x="46" y="37" class="muted">在独立安全浏览器完成登录验证，完成后自动保持在线</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== 03 在 DeepSeek Harness 中日常使用 ==================== -->
+  <g transform="translate(48, 498)">
+    <rect x="0" y="1" width="22" height="18" rx="5" fill="#4F46E5"/>
+    <text x="11" y="13.5" class="sec-num" text-anchor="middle">03</text>
+    <text x="30" y="15" class="sec-title">在 DeepSeek Harness 中使用「邮件」工作台</text>
+    <text x="744" y="14" class="sec-hint" text-anchor="end">直接自然语言对话，无需记忆任何命令</text>
+
+    <rect x="0" y="26" width="744" height="198" rx="11" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" filter="url(#cardShadow)"/>
+
+    <!-- Left Column: High-Fidelity DSH Chat Composer Mockup -->
+    <g transform="translate(18, 42)">
+      <text x="0" y="11" class="muted">聊天输入框左下角 · 分体式邮件胶囊</text>
+
+      <!-- Elevated Composer Card -->
+      <rect x="0" y="20" width="334" height="96" rx="11" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1" filter="url(#uiShadow)"/>
+      <text x="14" y="43" class="muted">想查哪封邮件、整理今日待办或起草回复，直接告诉我…</text>
+      <line x1="12" y1="60" x2="322" y2="60" stroke="#E2E8F0" stroke-width="0.9"/>
+
+      <!-- Composer Bottom Toolbar -->
+      <rect x="12" y="70" width="72" height="28" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+      <text x="48" y="88" class="muted" text-anchor="middle">权限控制 ▾</text>
+
+      <!-- Realistic Split Mail Capsule (with Vector Flame and Pencil Icons) -->
+      <g filter="url(#cardShadow)">
+        <rect x="91" y="69" width="202" height="30" rx="15" fill="#FFFFFF" stroke="#6366F1" stroke-width="1.4"/>
+        <!-- Inner top highlight -->
+        <rect x="92" y="70" width="200" height="28" rx="14" fill="none" stroke="#EEF2FF" stroke-width="0.8"/>
+
+        <!-- Envelope SVG -->
+        <g transform="translate(103, 78.5)" stroke="#4338CA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <rect x="0" y="0" width="13" height="10" rx="2"/>
+          <path d="M0.5 1.5l6 4.2 6-4.2"/>
+        </g>
+        <text x="121" y="88" font-size="11.8px" font-weight="700" fill="#1E1B4B">邮件</text>
+
+        <!-- Urgent Unread Badge with Vector Flame -->
+        <rect x="150" y="75" width="34" height="18" rx="9" fill="#FEF3C7"/>
+        <g transform="translate(155.5, 79)" stroke="#EA580C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <path d="M4.5 0.5c0.8 1.6 2.3 2.6 2.3 4.6a2.3 2.3 0 1 1-4.6 0c0-1.1 0.6-2 1.2-2.7 0.2 0.7 0.6 1.1 1.1 1.2-0.1-0.8-0.2-1.9 0-3.1Z"/>
+        </g>
+        <text x="174.5" y="87.5" font-size="10.2px" font-weight="700" fill="#9A3412" text-anchor="middle">2</text>
+
+        <!-- Pending Draft Badge with Vector Pencil -->
+        <rect x="188" y="75" width="34" height="18" rx="9" fill="#EDE9FE"/>
+        <g transform="translate(193.5, 79.5)" stroke="#7C3AED" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <path d="M5 8.5h3.5M6.8 1.2a1 1 0 0 1 1.4 1.4L3 7.8l-1.8 0.4 0.4-1.8Z"/>
+        </g>
+        <text x="212.5" y="87.5" font-size="10.2px" font-weight="700" fill="#5B21B6" text-anchor="middle">1</text>
+
+        <!-- Live Status Dot -->
+        <circle cx="235" cy="84" r="3.6" fill="#10B981"/>
+        <line x1="248" y1="75" x2="248" y2="93" stroke="#E0E7FF" stroke-width="1"/>
+        <!-- Subtle circular hover disc behind launch arrow -->
+        <circle cx="268" cy="84" r="10.5" fill="#F5F7FF"/>
+        <path d="M264.5 87.5l7-7M266.5 80.5h5v5" stroke="#4338CA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </g>
+
+      <!-- Send Button -->
+      <circle cx="310" cy="84" r="13" fill="#4F46E5"/>
+      <path d="M310 89v-10M306 83l4-4 4 4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+      <!-- Precision Anchor Callout Lines -->
+      <circle cx="154" cy="99" r="2.3" fill="#4338CA"/>
+      <path d="M154 101.3v16.7" stroke="#4338CA" stroke-width="1" stroke-dasharray="2.5 2"/>
+      <text x="154" y="132" font-size="10.5px" font-weight="700" fill="#3730A3" text-anchor="middle">点「邮件」展开面板</text>
+
+      <circle cx="268" cy="99" r="2.3" fill="#047857"/>
+      <path d="M268 101.3v16.7" stroke="#047857" stroke-width="1" stroke-dasharray="2.5 2"/>
+      <text x="268" y="132" font-size="10.5px" font-weight="700" fill="#065F46" text-anchor="middle">点「↗」直达网页</text>
+
+      <!-- Status Dot Legend -->
+      <g transform="translate(0, 152)">
+        <circle cx="6" cy="5" r="3.5" fill="#10B981"/>
+        <text x="15" y="9" class="muted">已就绪</text>
+        <circle cx="70" cy="5" r="3.5" fill="#F59E0B"/>
+        <text x="79" y="9" class="muted">待登录或填身份</text>
+        <circle cx="178" cy="5" r="3.5" fill="#94A3B8"/>
+        <text x="187" y="9" class="muted">点面板「准备并启动」</text>
+      </g>
+    </g>
+
+    <!-- Vertical Divider -->
+    <line x1="370" y1="42" x2="370" y2="208" stroke="#E2E8F0" stroke-width="1"/>
+
+    <!-- Right Column: 3 Refined Workflow Cards -->
+    <g transform="translate(388, 42)">
+      <!-- Row 1 -->
+      <rect x="0" y="0" width="338" height="51" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.7"/>
+      <rect x="10" y="13.5" width="24" height="24" rx="6" fill="#EEF2FF"/>
+      <g transform="translate(15.5, 19)" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h8A1.5 1.5 0 0 1 12 2.5v5A1.5 1.5 0 0 1 10.5 9H5.5L2 11.5V9h0.5A1.5 1.5 0 0 1 1 7.5Z"/>
+      </g>
+      <text x="42" y="21.5" class="body-b">直接提问，或点面板一键发起</text>
+      <text x="42" y="39.5" class="muted">“今天有哪些重要邮件？”、“搜上周合同”、“起草回复给…”</text>
+
+      <!-- Row 2: Focus Preview and Quick Triage -->
+      <rect x="0" y="58.5" width="338" height="51" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.7"/>
+      <rect x="10" y="72" width="24" height="24" rx="6" fill="#EEF2FF"/>
+      <g transform="translate(15.5, 77.5)" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M1 2h11L7.8 7v3.8l-2.6 1.2V7Z"/>
+      </g>
+      <text x="42" y="80" class="body-b">重点邮件预览与实时筛选</text>
+      <text x="42" y="98" class="muted">置顶未读高优邮件，支持按时间、高优或含附件筛选</text>
+
+      <!-- Row 3: Panel Shortcuts -->
+      <rect x="0" y="117" width="338" height="51" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.7"/>
+      <rect x="10" y="130.5" width="24" height="24" rx="6" fill="#ECFDF5"/>
+      <g transform="translate(15.5, 136)" stroke="#059669" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M7 1L2 7.5h4.5L5.5 12l5.5-6.5H6.5Z"/>
+      </g>
+      <text x="42" y="138" class="body-b">面板展开/悬停时单键直达</text>
+
+      <!-- 3D Micro Keycaps -->
+      <g transform="translate(42, 146)">
+        <rect x="0" y="1" width="26" height="15" rx="3.5" fill="#94A3B8"/>
+        <rect x="0" y="0" width="26" height="14" rx="3.5" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.9"/>
+        <text x="13" y="10.2" class="kbd" text-anchor="middle">1-5</text>
+        <text x="30" y="10.5" class="muted">指令</text>
+
+        <rect x="57" y="1" width="16" height="15" rx="3.5" fill="#94A3B8"/>
+        <rect x="57" y="0" width="16" height="14" rx="3.5" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.9"/>
+        <text x="65" y="10.2" class="kbd" text-anchor="middle">O</text>
+        <text x="77" y="10.5" class="muted">今日</text>
+
+        <rect x="104" y="1" width="16" height="15" rx="3.5" fill="#94A3B8"/>
+        <rect x="104" y="0" width="16" height="14" rx="3.5" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.9"/>
+        <text x="112" y="10.2" class="kbd" text-anchor="middle">C</text>
+        <text x="124" y="10.5" class="muted">写信</text>
+
+        <rect x="151" y="1" width="16" height="15" rx="3.5" fill="#94A3B8"/>
+        <rect x="151" y="0" width="16" height="14" rx="3.5" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.9"/>
+        <text x="159" y="10.2" class="kbd" text-anchor="middle">D</text>
+        <text x="171" y="10.5" class="muted">草稿</text>
+
+        <rect x="198" y="1" width="26" height="15" rx="3.5" fill="#94A3B8"/>
+        <rect x="198" y="0" width="26" height="14" rx="3.5" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.9"/>
+        <text x="211" y="10.2" class="kbd" text-anchor="middle">A/K</text>
+        <text x="228" y="10.5" class="muted">待办/知识</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== 04 网页工作台、终端工具与安全边界 ==================== -->
+  <g transform="translate(48, 746)">
+    <rect x="0" y="1" width="22" height="18" rx="5" fill="#0F172A"/>
+    <text x="11" y="13.5" class="sec-num" text-anchor="middle">04</text>
+    <text x="30" y="15" class="sec-title">本地网页工作台、终端工具与安全发信边界</text>
+
+    <!-- Left Card: WebUI -->
+    <g transform="translate(0, 26)">
+      <rect width="362" height="124" rx="11" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" filter="url(#cardShadow)"/>
+      <rect x="18" y="14" width="66" height="20" rx="5" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="0.8"/>
+      <text x="51" y="27.5" class="pill emerald" text-anchor="middle">网页工作台</text>
+      <text x="94" y="28" class="mono emerald">http://127.0.0.1:12345</text>
+
+      <circle cx="22" cy="54" r="2.5" fill="#059669"/>
+      <text x="33" y="58" class="body"><tspan class="body-b">今日聚焦三区</tspan>：理清「今日决策 / 看一眼 / 持续跟踪」</text>
+      <circle cx="22" cy="79" r="2.5" fill="#059669"/>
+      <text x="33" y="83" class="body"><tspan class="body-b">⌘K 全局搜索</tspan>：覆盖收发正文与附件，老邮件也能搜出</text>
+      <circle cx="22" cy="104" r="2.5" fill="#059669"/>
+      <text x="33" y="108" class="body"><tspan class="body-b">写草彻底分离</tspan>：「写邮件」自己直发 · 「草稿箱」审 AI 代拟</text>
+    </g>
+
+    <!-- Right Card: CLI and Enhancements -->
+    <g transform="translate(382, 26)">
+      <rect width="362" height="124" rx="11" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" filter="url(#cardShadow)"/>
+      <rect x="18" y="14" width="70" height="20" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="0.8"/>
+      <text x="53" y="27.5" class="pill blue" text-anchor="middle">终端助手</text>
+      <text x="98" y="28" class="card-h">体检与通知联动（AI 助手亦可自动调用）</text>
+
+      <rect x="18" y="45" width="326" height="50" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="28" y="63.5" class="mono-sm blue">zy-mail doctor --online</text>
+      <text x="234" y="63.5" class="muted">核验服务与邮箱连通</text>
+      <text x="28" y="83.5" class="mono-sm blue">zy-mail onboard --enhancements</text>
+      <text x="234" y="83.5" class="muted">开启飞书与笔记联动</text>
+
+      <text x="18" y="111.5" class="muted">所有操作均严格校验参数，不猜意图、不静默误改数据</text>
+    </g>
+
+    <!-- Red Safety Rule Bar -->
+    <g transform="translate(0, 162)">
+      <g clip-path="url(#safetyBarClip)">
+        <rect width="744" height="48" fill="#FEF2F2"/>
+        <rect x="0" y="0" width="4.5" height="48" fill="#DC2626"/>
+      </g>
+      <rect width="744" height="48" rx="9" fill="none" stroke="#FECACA" stroke-width="1"/>
+      <g transform="translate(18, 16)" stroke="#B91C1C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M8 1.5L14.5 13H1.5Z"/>
+        <path d="M8 6v3M8 11.2h0.01"/>
+      </g>
+      <text x="42" y="21" class="body-b red">安全发信铁律：AI 起草并请求批准 → 你本人在网页点「批准由 Agent 发送」→ 正式投递</text>
+      <text x="42" y="38" class="red-sub">在聊天中回复“确认发送”不会真正发信；若提示投递结果未知，请先查发件箱核对，切勿重发</text>
+    </g>
+  </g>
+
+  <!-- ==================== 05 实用小贴士（极简三卡） ==================== -->
+  <g transform="translate(48, 980)">
+    <rect x="0" y="1" width="22" height="18" rx="5" fill="#0F172A"/>
+    <text x="11" y="13.5" class="sec-num" text-anchor="middle">05</text>
+    <text x="30" y="15" class="sec-title">使用贴士</text>
+
+    <!-- 3 Crisp Equal-Width Tip Cards (236 * 3 + 18 * 2 = 744) -->
+    <g transform="translate(0, 26)">
+      <!-- Tip 1 -->
+      <rect x="0" y="0" width="236" height="78" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+      <rect x="14" y="13" width="64" height="19" rx="4.5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.7"/>
+      <text x="46" y="26" class="pill indigo" text-anchor="middle">DSH 更新</text>
+      <text x="14" y="50" class="body">升级后如无变化，请<tspan class="body-b">彻底重启 DSH</tspan></text>
+      <text x="14" y="66" class="muted">仅刷新页面不会重载插件与技能</text>
+
+      <!-- Tip 2 -->
+      <rect x="254" y="0" width="236" height="78" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+      <rect x="268" y="13" width="68" height="19" rx="4.5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="0.7"/>
+      <text x="302" y="26" class="pill blue" text-anchor="middle">终端与路径</text>
+      <text x="268" y="50" class="body">找不到命令请重开终端窗口</text>
+      <text x="268" y="66" class="muted">Windows 请在本机磁盘运行脚本</text>
+
+      <!-- Tip 3 -->
+      <rect x="508" y="0" width="236" height="78" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.9"/>
+      <rect x="522" y="13" width="68" height="19" rx="4.5" fill="#FEF3C7" stroke="#FCD34D" stroke-width="0.7"/>
+      <text x="556" y="26" class="pill amber" text-anchor="middle">日报与笔记</text>
+      <text x="522" y="50" class="body">日报默认只在对话与飞书汇总</text>
+      <text x="522" y="66" class="muted">防刷屏笔记库；需要时可在配置开启</text>
+    </g>
+  </g>
+
+  <!-- ==================== FOOTER ==================== -->
+  <g transform="translate(48, 1108)">
+    <line x1="0" y1="0" x2="744" y2="0" stroke="url(#dividerFade)" stroke-width="1"/>
+    <text x="0" y="24" class="footer">Zy-Mail · Coremail XT5 本机邮件助手 · 适配 DeepSeek Harness</text>
+    <text x="744" y="24" class="footer" text-anchor="end">完整说明见 docs/USER_GUIDE.md</text>
+  </g>
+</svg>

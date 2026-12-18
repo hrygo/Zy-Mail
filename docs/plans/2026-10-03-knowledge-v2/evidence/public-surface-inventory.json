@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "workspace_routes": [
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 358,
+      "method": "GET",
+      "path": "/api/workspace/situations",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 385,
+      "method": "GET",
+      "path": "/api/workspace/situations/:situation_id/history",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 396,
+      "method": "GET",
+      "path": "/api/workspace/situations/:situation_id",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 408,
+      "method": "POST",
+      "path": "/api/workspace/situations",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 422,
+      "method": "PATCH",
+      "path": "/api/workspace/situations/:situation_id",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 436,
+      "method": "POST",
+      "path": "/api/workspace/situations/:situation_id/emails",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 450,
+      "method": "POST",
+      "path": "/api/workspace/situations/:situation_id/threads",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 464,
+      "method": "POST",
+      "path": "/api/workspace/situations/:situation_id/review",
+      "disposition": "retain_rewire",
+      "target": "Existing situation contract; shared operations/read policy only"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 482,
+      "method": "GET",
+      "path": "/api/workspace/overview",
+      "disposition": "retain_rewire",
+      "target": "Existing resource/overview/audit function, new store and policy, update consumer schema"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 495,
+      "method": "GET",
+      "path": "/api/workspace/review",
+      "disposition": "retire",
+      "target": "Draft knowledge + explicit lifecycle actions; archive legacy decisions"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 520,
+      "method": "GET",
+      "path": "/api/workspace/search",
+      "disposition": "replace",
+      "target": "knowledge_search for current knowledge; native mail search/resource browsing for source discovery; independent unreferenced evidence full-text product is explicitly retired per design section 06.7"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 570,
+      "method": "GET",
+      "path": "/api/workspace/projections",
+      "disposition": "replace",
+      "target": "Explicit export/projection operations with file hash protection"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 593,
+      "method": "POST",
+      "path": "/api/workspace/projections/:projection_id/decision",
+      "disposition": "replace",
+      "target": "Explicit export/projection operations with file hash protection"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 617,
+      "method": "POST",
+      "path": "/api/workspace/candidates/:candidate_id/shadow",
+      "disposition": "retire",
+      "target": "Draft knowledge + explicit lifecycle actions; archive legacy decisions"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 633,
+      "method": "GET",
+      "path": "/api/workspace/candidates/:candidate_id/shadow",
+      "disposition": "retire",
+      "target": "Draft knowledge + explicit lifecycle actions; archive legacy decisions"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 646,
+      "method": "GET",
+      "path": "/api/workspace/resources",
+      "disposition": "retain_rewire",
+      "target": "Existing resource/overview/audit function, new store and policy, update consumer schema"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 669,
+      "method": "GET",
+      "path": "/api/workspace/resources/:resource_id",
+      "disposition": "retain_rewire",
+      "target": "Existing resource/overview/audit function, new store and policy, update consumer schema"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 680,
+      "method": "PATCH",
+      "path": "/api/workspace/resources/:resource_id/lifecycle",
+      "disposition": "retain_rewire",
+      "target": "Existing resource/overview/audit function, new store and policy, update consumer schema"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 704,
+      "method": "POST",
+      "path": "/api/workspace/sensitivity-decisions",
+      "disposition": "replace",
+      "target": "Raise-only V2 policy; downgrade endpoint retired in V2 first release"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 731,
+      "method": "POST",
+      "path": "/api/workspace/exports",
+      "disposition": "replace",
+      "target": "Explicit export API using workspace_operations/resources"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 760,
+      "method": "GET",
+      "path": "/api/workspace/exports",
+      "disposition": "replace",
+      "target": "Explicit export API using workspace_operations/resources"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 784,
+      "method": "GET",
+      "path": "/api/workspace/exports/:export_id",
+      "disposition": "replace",
+      "target": "Explicit export API using workspace_operations/resources"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 796,
+      "method": "GET",
+      "path": "/api/workspace/resources/:resource_id/content",
+      "disposition": "retain_rewire",
+      "target": "Existing resource/overview/audit function, new store and policy, update consumer schema"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 824,
+      "method": "GET",
+      "path": "/api/workspace/evidence/:evidence_id",
+      "disposition": "replace",
+      "target": "knowledge_read(view=source) with source_version_id"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 836,
+      "method": "GET",
+      "path": "/api/workspace/candidates/:candidate_id",
+      "disposition": "retire",
+      "target": "Draft knowledge + explicit lifecycle actions; archive legacy decisions"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 848,
+      "method": "POST",
+      "path": "/api/workspace/candidates/:candidate_id/decision",
+      "disposition": "retire",
+      "target": "Draft knowledge + explicit lifecycle actions; archive legacy decisions"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 872,
+      "method": "GET",
+      "path": "/api/workspace/knowledge",
+      "disposition": "replace",
+      "target": "/api/knowledge/search|read|write, no legacy aliases"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 897,
+      "method": "POST",
+      "path": "/api/workspace/knowledge/analysis",
+      "disposition": "replace",
+      "target": "/api/knowledge/search|read|write, no legacy aliases"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 911,
+      "method": "POST",
+      "path": "/api/workspace/knowledge/:entry_id/analysis-revisions",
+      "disposition": "replace",
+      "target": "/api/knowledge/search|read|write, no legacy aliases"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 926,
+      "method": "GET",
+      "path": "/api/workspace/knowledge/revisions/:revision_id",
+      "disposition": "replace",
+      "target": "/api/knowledge/search|read|write, no legacy aliases"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 939,
+      "method": "GET",
+      "path": "/api/workspace/knowledge/:entry_id",
+      "disposition": "replace",
+      "target": "/api/knowledge/search|read|write, no legacy aliases"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 951,
+      "method": "GET",
+      "path": "/api/workspace/knowledge/:entry_id/revisions",
+      "disposition": "replace",
+      "target": "/api/knowledge/search|read|write, no legacy aliases"
+    },
+    {
+      "source_path": "src/webui/routes/workspace.js",
+      "line": 976,
+      "method": "GET",
+      "path": "/api/workspace/audit",
+      "disposition": "retain_rewire",
+      "target": "Existing resource/overview/audit function, new store and policy, update consumer schema"
+    }
+  ],
+  "scope_note": "Actual workspace route inventory. CLI/MCP and indirect frontend registrations must additionally be verified by T13-T15/T27."
+}

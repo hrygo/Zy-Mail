@@ -1,0 +1,177 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zymail.local/knowledge-v2/citation-input.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "text_quote",
+                "line_range",
+                "whole"
+              ]
+            },
+            "start_line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "end_line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "prefix": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            },
+            "suffix": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "source_version_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        }
+      },
+      "required": [
+        "id",
+        "excerpt",
+        "source_version_id"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "text_quote",
+                "line_range",
+                "whole"
+              ]
+            },
+            "start_line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "end_line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "prefix": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            },
+            "suffix": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "source_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source_kind": {
+              "enum": [
+                "email",
+                "attachment",
+                "file",
+                "derived",
+                "user_assertion"
+              ]
+            },
+            "locator": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "account_key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "api_mid": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "remote_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "relative_path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "assertion_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+                },
+                "parent_source_version_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{2,127}$"
+                }
+              },
+              "required": []
+            },
+            "expected_fingerprint": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "source_kind",
+            "locator"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "excerpt",
+        "source_ref"
+      ]
+    }
+  ]
+}

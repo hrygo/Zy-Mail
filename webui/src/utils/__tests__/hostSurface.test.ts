@@ -1,0 +1,159 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  completeNativeLogin,
+  confirmLegacyCliTakeover,
+  exportDesktopDiagnostics,
+  fallbackRuntimeSurface,
+  fetchDesktopRuntimeStatus,
+  harvestNativeLoginFromAuthWindow,
+  loadRuntimeSurface,
+  normalizeRuntimeSurface,
+  openCoremailLoginWebview,
+  resetRuntimeSurfaceCacheForTests,
+  updateDesktopPreference,
+} from "../hostSurface";
+import { resetEmbedModeCacheForTests } from "../../embed-mode";
+
+describe("hostSurface", () => {
+  afterEach(() => {
+    resetRuntimeSurfaceCacheForTests();
+    resetEmbedModeCacheForTests();
+    window.history.replaceState({}, "", "/");
+    delete (window as unknown as Record<string, unknown>).__TAURI__;
+  });
+
+  it("normalizes standalone-desktop capabilities from /api/runtime/surface", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        surface: "standalone-desktop",
+        holder: "coremail-standalone",
+        desktopCapabilities: {
+          tray: true,
+          autostart: true,
+          nativeNotifications: true,
+          diagnosticExport: true,
+        },
+        playwrightDisabled: true,
+      }),
+    });
+
+    const info = await loadRuntimeSurface({ fetchImpl: fetchMock as unknown as typeof fetch, force: true });
+    expect(info.surface).toBe("standalone-desktop");
+    expect(info.holder).toBe("coremail-standalone");
+    expect(info.desktopCapabilities.tray).toBe(true);
+    expect(info.desktopCapabilities.autostart).toBe(true);
+  });
+
+  it("strips desktop capabilities when surface is embed-dsh even if server sends true", () => {
+    const info = normalizeRuntimeSurface({
+      surface: "embed-dsh",
+      holder: "dsh-work",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+    expect(info.surface).toBe("embed-dsh");
+    expect(info.desktopCapabilities.tray).toBe(false);
+    expect(info.desktopCapabilities.autostart).toBe(false);
+    expect(info.desktopCapabilities.nativeNotifications).toBe(false);
+  });
+
+  it("falls back safely to embed-dsh or browser-cli on fetch failure (never standalone-desktop)", async () => {
+    window.history.replaceState({}, "", "/?embed=dsh");
+    resetEmbedModeCacheForTests();
+    expect(fallbackRuntimeSurface().surface).toBe("embed-dsh");
+
+    const fetchFail = vi.fn().mockRejectedValue(new Error("network down"));
+    const info = await loadRuntimeSurface({ fetchImpl: fetchFail as unknown as typeof fetch, force: true });
+    expect(info.surface).toBe("embed-dsh");
+    expect(info.desktopCapabilities.tray).toBe(false);
+  });
+
+  it("invokes Tauri desktop commands ONLY on standalone-desktop and blocks embed-dsh/browser-cli", async () => {
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => ({ cmd, args }));
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const embedSurface = normalizeRuntimeSurface({ surface: "embed-dsh", holder: "dsh-work" });
+    expect(await fetchDesktopRuntimeStatus(embedSurface)).toBeNull();
+    expect(await confirmLegacyCliTakeover(true, embedSurface)).toBeNull();
+    expect(await updateDesktopPreference("autostart", true, embedSurface)).toBeNull();
+    expect(await exportDesktopDiagnostics(embedSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+
+    await fetchDesktopRuntimeStatus(standaloneSurface);
+    await confirmLegacyCliTakeover(true, standaloneSurface);
+    await updateDesktopPreference("autostart", true, standaloneSurface);
+    await exportDesktopDiagnostics(standaloneSurface);
+
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "get_desktop_runtime_status", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "confirm_legacy_cli_takeover", { confirm: true });
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "set_autostart_enabled", { enabled: true });
+    expect(invokeMock).toHaveBeenNthCalledWith(4, "export_sanitized_diagnostics", undefined);
+  });
+
+  it("gates openCoremailLoginWebview and completeNativeLogin strictly to standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => ({ cmd, args }));
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const origin = ["https", "mail.example.com"].join("://");
+    const loginPayload = {
+      canonicalAccountEmail: "alice@example.com",
+      expectedCoremailUrl: `${origin}/coremail/index.jsp`,
+      sid: "SID-123",
+      cookieString: "Coremail.sid=SID-123",
+      auth: null,
+      finalUrl: `${origin}/coremail/XT5/index.jsp?sid=SID-123`,
+    };
+
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    expect(await openCoremailLoginWebview(origin, browserSurface)).toBeNull();
+    expect(await completeNativeLogin(loginPayload, browserSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+    await openCoremailLoginWebview(origin, standaloneSurface);
+    await completeNativeLogin(loginPayload, standaloneSurface);
+
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "open_coremail_login_webview", {
+      coremailUrl: origin,
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "complete_native_login", {
+      payload: loginPayload,
+    });
+
+    const harvestPayload = {
+      canonicalAccountEmail: "alice@example.com",
+      expectedCoremailUrl: `${origin}/coremail/index.jsp`,
+      auth: null,
+    };
+    expect(await harvestNativeLoginFromAuthWindow(harvestPayload, browserSurface)).toBeNull();
+    await harvestNativeLoginFromAuthWindow(harvestPayload, standaloneSurface);
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "harvest_native_login_from_auth_window", {
+      payload: harvestPayload,
+    });
+  });
+});

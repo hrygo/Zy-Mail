@@ -1,0 +1,106 @@
+#
+# Personal configuration — created by ./install.sh or .\setup.ps1
+#
+# Full docs: docs/USER_GUIDE.md — 配置文件
+#
+
+[user]
+name = "你的中文名"                    # P0 classify + Agent prompt
+email = "youremail@example.invalid"      # Keychain account + P0 classify
+feishu_open_id = ""                    # optional — leave empty to skip Feishu
+
+#[credentials]
+# method = "auto"                       # auto | env | file (default: auto)
+# account = ""                          # advanced legacy override; default: user.email
+# path = ""                             # plaintext password file (only when method="file")
+
+ # Legacy: [keychain] section still works — mapped to method="auto" with same keys.
+
+[watched]
+senders = []                           # optional — people/addresses to prioritize
+keywords = []                          # optional — business topics to prioritize
+
+# ── Optional — uncomment to enable. If omitted, features are skipped silently. ──
+
+#[webui]
+# port = 12345                          # WebUI server port (default: 12345)
+# open_browser = true                   # Auto open browser on start
+# background_sync = true                # resident session heartbeat + mailbox cache sync
+# heartbeat_seconds = 60
+# inbox_sync_seconds = 120
+# sent_sync_seconds = 300
+# sync_lookback_hours = 72
+# contact_sync_hours = 6                # enterprise address book (OAB) full sync interval; 0 disables it
+# contact_sync_initial_minutes = 30     # first OAB sync delay after the resident service starts
+
+#[browser]
+# headless = true                       # auto-refresh (keepalive/pipeline) only; zy-mail login is always headed
+# slow_mo = 100                         # delay between actions (ms)
+# viewport_width = 1440
+# viewport_height = 900
+
+#[compose]
+# draft_ttl_days = 30                     # substantive human compose draft time-to-live in days (default: 30)
+# trivial_draft_ttl_days = 3              # short / fragment draft time-to-live in days (default: 3)
+# ephemeral_draft_ttl_hours = 24          # zero-value / ghost draft time-to-live in hours (default: 24)
+
+#[obsidian]
+# vault_path = "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/your-vault"
+# daily_digest = false                   # optional; default false. true = daily run writes the email digest note into the Vault
+# email_dir = "3-Resources/邮件"
+# person_dir = "2-Areas/.../员工档案"
+# system_dir = "2-Areas/.../系统档案"
+# daily_notes_dir = ""                    # optional; empty disables Daily Note mail section
+
+#[feishu]
+# as = "user"                          # user | bot (default: user; bot sends to chat_id or user-id)
+# chat_id = ""                          # bot mode: group chat oc_xxx; omit to DM user
+# task_creation_enabled = false       # new Feishu tasks are opt-in; set true to create them
+
+#[automation]
+# enabled = false                        # user choice; Agent writes verified receipt after enabling
+
+#[daily-delivery]
+# obsidian = false                       # also requires obsidian.daily_digest and a Vault
+# local_actions = false                  # add only admitted tasks from the current daily run
+# archive_mail = false                   # archive processed mail in the local cache
+# feishu_card = false                    # requires the configured Feishu identity and target
+# feishu_tasks = false                   # also requires local_actions and feishu.task_creation_enabled
+# knowledge = false                      # apply eligible, deduplicated personal knowledge decisions
+
+#[search]
+# Keyword search ranking. Every key is optional; anything omitted keeps the
+# tuned default. Out-of-range values are clamped, so a typo degrades to the
+# default rather than breaking search. Takes effect on the next query.
+#
+# Field weights — how much a hit in each field is worth. Default order is
+# sender > subject > attachment name > body > attachment summary.
+# rank_field_sender = 3.0
+# rank_field_subject = 2.5
+# rank_field_body = 1.0
+# rank_field_attachment_names = 1.5
+# rank_field_attachment_summaries = 0.5
+#
+# rank_tf_saturation = 1.2               # higher = a term repeated many times
+#                                       # counts for less (1.2 is the BM25 value)
+# rank_recency_half_life_days = 45       # days for the time factor to reach the floor
+# rank_recency_floor = 0.35              # 0..1; how much an old match is still
+#                                       # worth. Raise to 1.0 to ignore time entirely.
+
+# 可选 Hindsight：复用现成邮件专用 bank；缺配置零请求，本地功能完整可用。
+# localhost 服务的下游仍可能访问模型提供方；开启前确认数据范围。
+[hindsight]
+mode = "auto"
+endpoint = ""
+bank_id = ""
+scopes = ["personal"]
+allow_remote = false
+allow_write = false
+retain_mode = "knowledge"  # evidence 尚未启用
+recall_timeout_ms = 3000
+recall_max_tokens = 1500
+recall_max_items = 3
+sync_max_documents_per_day = 10
+# 可选系统凭据引用，不能填写明文 API key
+credential_service = ""
+credential_account = ""

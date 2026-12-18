@@ -1,0 +1,94 @@
+{
+  "generated_at": "2026-09-28T12:45:16.505Z",
+  "node": "v26.9.0",
+  "iterations": 15,
+  "baseline": {
+    "label": "baseline-0ad3835",
+    "commit": "0ad3835"
+  },
+  "current": {
+    "label": "current-fd90555",
+    "commit": "fd90555"
+  },
+  "note": "Same script, corpus, case set and clock for both checkouts; package.json is identical between the two commits. Only cases that exist in both versions are compared.",
+  "rows": [
+    {
+      "size": 10000,
+      "case": "fts_phrase",
+      "mode_baseline": "fts",
+      "mode_current": "fts",
+      "baseline_p50_ms": 1.947,
+      "baseline_p95_ms": 2.191,
+      "current_p50_ms": 2.443,
+      "current_p95_ms": 2.702,
+      "p95_delta_pct": 23.3,
+      "counts_match_baseline": true,
+      "counts_match_current": true
+    },
+    {
+      "size": 10000,
+      "case": "like_short_keyword",
+      "mode_baseline": "like",
+      "mode_current": "like",
+      "baseline_p50_ms": 68.911,
+      "baseline_p95_ms": 69.865,
+      "current_p50_ms": 72.297,
+      "current_p95_ms": 74.866,
+      "p95_delta_pct": 7.2,
+      "counts_match_baseline": null,
+      "counts_match_current": null
+    },
+    {
+      "size": 10000,
+      "case": "phrase_like_control",
+      "mode_baseline": "like",
+      "mode_current": "like",
+      "baseline_p50_ms": 69.263,
+      "baseline_p95_ms": 70.113,
+      "current_p50_ms": 69.536,
+      "current_p95_ms": 77.559,
+      "p95_delta_pct": 10.6,
+      "counts_match_baseline": true,
+      "counts_match_current": true
+    },
+    {
+      "size": 50000,
+      "case": "fts_phrase",
+      "mode_baseline": "fts",
+      "mode_current": "fts",
+      "baseline_p50_ms": 7.898,
+      "baseline_p95_ms": 8.359,
+      "current_p50_ms": 8.54,
+      "current_p95_ms": 9.473,
+      "p95_delta_pct": 13.3,
+      "counts_match_baseline": true,
+      "counts_match_current": true
+    },
+    {
+      "size": 50000,
+      "case": "like_short_keyword",
+      "mode_baseline": "like",
+      "mode_current": "like",
+      "baseline_p50_ms": 356.096,
+      "baseline_p95_ms": 368.266,
+      "current_p50_ms": 359.568,
+      "current_p95_ms": 377.549,
+      "p95_delta_pct": 2.5,
+      "counts_match_baseline": null,
+      "counts_match_current": null
+    },
+    {
+      "size": 50000,
+      "case": "phrase_like_control",
+      "mode_baseline": "like",
+      "mode_current": "like",
+      "baseline_p50_ms": 357.782,
+      "baseline_p95_ms": 360.333,
+      "current_p50_ms": 361.049,
+      "current_p95_ms": 364.023,
+      "p95_delta_pct": 1,
+      "counts_match_baseline": true,
+      "counts_match_current": true
+    }
+  ]
+}

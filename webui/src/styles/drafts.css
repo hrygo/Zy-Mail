@@ -1,0 +1,561 @@
+/* Compose and Drafts share the mail-workspace semantic roles in tokens.css. */
+.mail-drafts-filter-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  gap: 2px;
+  padding: var(--space-1);
+  background: var(--native-segmented-track-bg);
+  border: var(--border-width) solid var(--native-segmented-track-border);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  scrollbar-width: none;
+  user-select: none;
+}
+
+.mail-drafts-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.mail-drafts-filter-chip {
+  position: relative;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  height: var(--button-height-xs);
+  min-height: var(--button-height-xs);
+  padding: 0 var(--space-1);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-none);
+  border-radius: var(--radius-sm);
+  background: var(--color-transparent);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--color-transparent);
+  overflow: hidden;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
+}
+
+.mail-drafts-filter-chip:hover {
+  background: var(--surface-segmented-hover);
+  color: var(--text-primary);
+  border-color: var(--color-transparent);
+}
+
+.mail-drafts-filter-chip.active {
+  background: var(--native-segmented-thumb-bg);
+  color: var(--mail-workspace-selected-fg);
+  border-color: var(--native-segmented-thumb-border);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-segmented-active);
+}
+
+.mail-drafts-scope {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--mail-workspace-meta-size);
+  line-height: var(--leading-normal);
+}
+
+.mail-draft-handoff-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--mail-workspace-border);
+  border-radius: var(--radius-md);
+  background: var(--mail-workspace-subtle);
+  color: var(--text-secondary);
+  font-size: var(--mail-workspace-meta-size);
+  line-height: var(--leading-normal);
+}
+
+.mail-draft-handoff-note--blocked {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+
+.mail-drafts-list-scroll {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-2);
+  background: var(--mail-workspace-surface);
+}
+
+.mail-drafts-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+}
+
+.mail-draft-item {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--row-border-rest);
+  border-bottom-color: var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--row-bg-rest);
+  color: var(--text-primary);
+  box-shadow: none;
+  min-height: var(--control-md);
+  box-sizing: border-box;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.mail-draft-item:hover {
+  border-color: var(--row-border-hover);
+  background: var(--row-bg-hover);
+}
+
+.mail-draft-item[aria-pressed="true"],
+.mail-draft-item.active {
+  border: var(--border-width) solid var(--row-border-selected);
+  border-left: 3px solid var(--action-primary-border);
+  padding: var(--space-3);
+  padding-left: calc(var(--space-3) - 2px);
+  background: var(--row-bg-selected);
+  box-shadow: none;
+}
+
+.mail-draft-item[aria-pressed="true"]:hover,
+.mail-draft-item.active:hover {
+  border-color: var(--action-primary-border);
+  border-left-color: var(--action-primary-border);
+  background: var(--status-info-bg);
+}
+
+.mail-draft-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.mail-draft-item-subject {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-base);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mail-draft-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  font-size: var(--mail-workspace-meta-size);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
+.mail-draft-item-sub {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--mail-workspace-meta-size);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
+.mail-draft-item-date {
+  flex-shrink: 0;
+  font-size: var(--mail-workspace-meta-size);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-draft-item-signals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.mail-draft-item-expiry {
+  font-size: var(--mail-workspace-meta-size);
+  line-height: var(--leading-normal);
+  margin-top: 0;
+}
+
+.mail-drafts-load-error {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--mail-workspace-padding);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--status-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+  font-size: var(--mail-workspace-body-size);
+  line-height: var(--leading-normal);
+}
+
+.mail-drafts-ephemeral-banner {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  border: var(--border-width) solid var(--status-warning-border);
+  border-radius: var(--radius-md);
+  font-size: var(--mail-workspace-meta-size);
+}
+
+/* Detail Header & Clean Metadata */
+.mail-draft-detail-toolbar-right {
+  gap: var(--space-2);
+}
+
+.mail-draft-detail-body {
+  gap: var(--space-4);
+}
+
+.mail-draft-email-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width) solid var(--mail-workspace-divider);
+}
+
+.mail-draft-meta-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 0 var(--space-3);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--mail-workspace-divider);
+  border-radius: 0;
+  background: var(--color-transparent);
+}
+
+.mail-draft-meta--clean {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-transparent);
+  gap: var(--space-2);
+}
+
+.mail-draft-copy-recipients-btn {
+  flex-shrink: 0;
+}
+
+.mail-draft-meta--clean .mail-draft-recipient-row,
+.mail-draft-meta .mail-draft-recipient-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.mail-draft-recipient-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border-card);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mail-draft-recipient-badge--to {
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+  border-color: var(--status-info-border);
+}
+
+.mail-draft-recipient-badge--cc {
+  background: var(--surface-recipient-cc);
+  color: var(--text-recipient-cc);
+  border-color: var(--border-recipient-cc);
+}
+
+.mail-draft-chips-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mail-draft-chip--contact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border-card);
+  background: var(--surface-default);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  line-height: var(--leading-snug);
+  box-shadow: var(--shadow-contact-chip);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.mail-draft-chip--contact:hover {
+  border-color: var(--mail-workspace-selected-border);
+  background: var(--bg-surface-hover);
+}
+
+.mail-draft-chip--contact:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.mail-draft-chip--copied {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+}
+
+.mail-draft-chip__avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  color: var(--action-primary-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-extrabold);
+  flex-shrink: 0;
+}
+
+.mail-draft-chip__name {
+  color: var(--text-primary);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mail-draft-chip__email {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.mail-draft-chip__copied {
+  color: var(--status-success-fg);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mail-draft-thread-anchor {
+  border-style: solid;
+  border-color: var(--mail-workspace-selected-border);
+  border-radius: var(--radius-md);
+}
+
+.mail-draft-tabs-nav {
+  gap: var(--space-1);
+  border-bottom-color: var(--mail-workspace-divider);
+}
+
+.mail-draft-tab-content--review {
+  gap: var(--space-4);
+}
+
+/* Compact 2-Column Editor Form Rows */
+.mail-draft-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.mail-draft-form-row--subject {
+  grid-template-columns: minmax(0, 1fr) 160px;
+}
+
+@container (max-width: 640px) {
+  .mail-draft-form-row,
+  .mail-draft-form-row--subject {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mail-draft-action-dock {
+  background: var(--mail-workspace-surface);
+  border-top-color: var(--mail-workspace-border);
+  padding: var(--space-3) var(--mail-workspace-padding);
+  min-height: calc(var(--button-height-md) + var(--space-4));
+}
+
+/* Collapsible Non-Body Disclosures */
+.mail-draft-section-disclosure,
+.mail-draft-meta-disclosure {
+  border: var(--border-width) solid var(--mail-workspace-border);
+  border-radius: var(--radius-md);
+  background: var(--mail-workspace-subtle);
+  padding: 0;
+  overflow: hidden;
+}
+
+.mail-draft-section-disclosure > summary,
+.mail-draft-meta-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--mail-workspace-meta-size);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+  list-style: none;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.mail-draft-section-disclosure > summary::-webkit-details-marker,
+.mail-draft-meta-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mail-draft-section-disclosure > summary::before,
+.mail-draft-meta-disclosure > summary::before {
+  content: "▸";
+  flex-shrink: 0;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  transition: transform var(--transition-fast);
+  margin-right: 4px;
+}
+
+.mail-draft-section-disclosure > summary > span:first-child,
+.mail-draft-meta-disclosure > summary > span:first-child {
+  flex-shrink: 0;
+}
+
+.mail-draft-section-disclosure[open] > summary::before,
+.mail-draft-meta-disclosure[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.mail-draft-section-disclosure > summary:hover,
+.mail-draft-meta-disclosure > summary:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.mail-draft-section-disclosure > summary:focus-visible,
+.mail-draft-meta-disclosure > summary:focus-visible,
+.mail-draft-thread-anchor > summary:focus-visible,
+.mail-draft-advanced-fields > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.mail-draft-section-disclosure[open] > summary,
+.mail-draft-meta-disclosure[open] > summary {
+  border-bottom: var(--border-width) solid var(--mail-workspace-divider);
+}
+
+.mail-draft-meta-disclosure-count {
+  margin-left: auto;
+  min-width: 0;
+  font-weight: var(--weight-regular);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-draft-section-disclosure-body,
+.mail-draft-meta-disclosure > .mail-draft-meta-card,
+.mail-draft-meta-disclosure > .mail-draft-meta,
+.mail-draft-meta-disclosure > .mail-draft-preview-banner,
+.mail-draft-meta-disclosure > .mail-draft-content,
+.mail-draft-section-disclosure > .mail-draft-content,
+.mail-draft-section-disclosure > .mail-draft-attachments,
+.mail-draft-section-disclosure > .mail-draft-approval-attachments,
+.mail-draft-section-disclosure > .mail-draft-thread-context-banner,
+.mail-draft-section-disclosure > .mail-draft-muted {
+  padding: var(--space-3);
+  background: var(--bg-surface);
+}
+
+.mail-draft-meta-disclosure > .mail-draft-meta-card {
+  border-bottom: 0;
+}
+
+.mail-draft-meta-disclosure > .mail-draft-meta {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.mail-draft-meta-disclosure > .mail-draft-preview-banner {
+  margin: 0;
+  border: 0;
+  border-bottom: var(--border-width) solid var(--mail-workspace-divider);
+  border-radius: 0;
+}
+
+.mail-draft-section-disclosure > .mail-draft-content,
+.mail-draft-meta-disclosure > .mail-draft-content {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.mail-draft-section-disclosure > .mail-draft-approval-attachments {
+  margin-top: 0;
+}
+
+.mail-draft-section-disclosure > .mail-draft-thread-context-banner {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.mail-draft-section-disclosure > .mail-draft-muted {
+  margin: 0;
+}

@@ -1,0 +1,1578 @@
+{
+  "schema_version": 1,
+  "seed": 20261004,
+  "corpus_entries": 10000,
+  "target_body_bytes": 4096,
+  "recall_reader_clearance": "normal",
+  "labels": {
+    "expect": "entry indices that must appear in the top 10",
+    "must_absent": "entry indices that must not appear anywhere in the result"
+  },
+  "queries": [
+    {
+      "id": "q001",
+      "kind": "pair",
+      "category": "zh",
+      "query": "组织 槽位",
+      "topic": "组织",
+      "subtopic": "槽位"
+    },
+    {
+      "id": "q002",
+      "kind": "pair",
+      "category": "zh",
+      "query": "熔断 阈值",
+      "topic": "熔断",
+      "subtopic": "阈值"
+    },
+    {
+      "id": "q003",
+      "kind": "pair",
+      "category": "zh",
+      "query": "规范 候选",
+      "topic": "规范",
+      "subtopic": "候选"
+    },
+    {
+      "id": "q004",
+      "kind": "pair",
+      "category": "zh",
+      "query": "成员 延迟",
+      "topic": "成员",
+      "subtopic": "延迟"
+    },
+    {
+      "id": "q005",
+      "kind": "pair",
+      "category": "zh",
+      "query": "需求 后台",
+      "topic": "需求",
+      "subtopic": "后台"
+    },
+    {
+      "id": "q006",
+      "kind": "pair",
+      "category": "zh",
+      "query": "项目 正文",
+      "topic": "项目",
+      "subtopic": "正文"
+    },
+    {
+      "id": "q007",
+      "kind": "pair",
+      "category": "zh",
+      "query": "锁 主键",
+      "topic": "锁",
+      "subtopic": "主键"
+    },
+    {
+      "id": "q008",
+      "kind": "pair",
+      "category": "zh",
+      "query": "事件 流程",
+      "topic": "事件",
+      "subtopic": "流程"
+    },
+    {
+      "id": "q009",
+      "kind": "pair",
+      "category": "zh",
+      "query": "排序 回滚",
+      "topic": "排序",
+      "subtopic": "回滚"
+    },
+    {
+      "id": "q010",
+      "kind": "pair",
+      "category": "zh",
+      "query": "角色 权限",
+      "topic": "角色",
+      "subtopic": "权限"
+    },
+    {
+      "id": "q011",
+      "kind": "pair",
+      "category": "zh",
+      "query": "结论 引用",
+      "topic": "结论",
+      "subtopic": "引用"
+    },
+    {
+      "id": "q012",
+      "kind": "pair",
+      "category": "zh",
+      "query": "召回 状态",
+      "topic": "召回",
+      "subtopic": "状态"
+    },
+    {
+      "id": "q013",
+      "kind": "pair",
+      "category": "zh",
+      "query": "门禁 地址",
+      "topic": "门禁",
+      "subtopic": "地址"
+    },
+    {
+      "id": "q014",
+      "kind": "pair",
+      "category": "zh",
+      "query": "供应商 日志",
+      "topic": "供应商",
+      "subtopic": "日志"
+    },
+    {
+      "id": "q015",
+      "kind": "pair",
+      "category": "zh",
+      "query": "保留 兜底",
+      "topic": "保留",
+      "subtopic": "兜底"
+    },
+    {
+      "id": "q016",
+      "kind": "pair",
+      "category": "zh",
+      "query": "摘要 转换",
+      "topic": "摘要",
+      "subtopic": "转换"
+    },
+    {
+      "id": "q017",
+      "kind": "pair",
+      "category": "zh",
+      "query": "归一化 前台",
+      "topic": "归一化",
+      "subtopic": "前台"
+    },
+    {
+      "id": "q018",
+      "kind": "pair",
+      "category": "zh",
+      "query": "租约 草稿",
+      "topic": "租约",
+      "subtopic": "草稿"
+    },
+    {
+      "id": "q019",
+      "kind": "pair",
+      "category": "zh",
+      "query": "权限 联系人",
+      "topic": "权限",
+      "subtopic": "联系人"
+    },
+    {
+      "id": "q020",
+      "kind": "pair",
+      "category": "zh",
+      "query": "会话 版本号",
+      "topic": "会话",
+      "subtopic": "版本号"
+    },
+    {
+      "id": "q021",
+      "kind": "pair",
+      "category": "zh",
+      "query": "并发 依据",
+      "topic": "并发",
+      "subtopic": "依据"
+    },
+    {
+      "id": "q022",
+      "kind": "pair",
+      "category": "zh",
+      "query": "报表 范围",
+      "topic": "报表",
+      "subtopic": "范围"
+    },
+    {
+      "id": "q023",
+      "kind": "pair",
+      "category": "zh",
+      "query": "过期 迁移",
+      "topic": "过期",
+      "subtopic": "迁移"
+    },
+    {
+      "id": "q024",
+      "kind": "pair",
+      "category": "zh",
+      "query": "同义 引用",
+      "topic": "同义",
+      "subtopic": "引用"
+    },
+    {
+      "id": "q025",
+      "kind": "pair",
+      "category": "zh",
+      "query": "兜底 后台",
+      "topic": "兜底",
+      "subtopic": "后台"
+    },
+    {
+      "id": "q026",
+      "kind": "pair",
+      "category": "zh",
+      "query": "地址 文件名",
+      "topic": "地址",
+      "subtopic": "文件名"
+    },
+    {
+      "id": "q027",
+      "kind": "pair",
+      "category": "zh",
+      "query": "设计 会话",
+      "topic": "设计",
+      "subtopic": "会话"
+    },
+    {
+      "id": "q028",
+      "kind": "pair",
+      "category": "zh",
+      "query": "前台 权限",
+      "topic": "前台",
+      "subtopic": "权限"
+    },
+    {
+      "id": "q029",
+      "kind": "pair",
+      "category": "zh",
+      "query": "引用 优先级",
+      "topic": "引用",
+      "subtopic": "优先级"
+    },
+    {
+      "id": "q030",
+      "kind": "pair",
+      "category": "zh",
+      "query": "通知 分类",
+      "topic": "通知",
+      "subtopic": "分类"
+    },
+    {
+      "id": "q031",
+      "kind": "pair",
+      "category": "zh",
+      "query": "保留 表结构",
+      "topic": "保留",
+      "subtopic": "表结构"
+    },
+    {
+      "id": "q032",
+      "kind": "pair",
+      "category": "zh",
+      "query": "对照组 工单",
+      "topic": "对照组",
+      "subtopic": "工单"
+    },
+    {
+      "id": "q033",
+      "kind": "pair",
+      "category": "zh",
+      "query": "存储 容量",
+      "topic": "存储",
+      "subtopic": "容量"
+    },
+    {
+      "id": "q034",
+      "kind": "pair",
+      "category": "zh",
+      "query": "部门 日报",
+      "topic": "部门",
+      "subtopic": "日报"
+    },
+    {
+      "id": "q035",
+      "kind": "pair",
+      "category": "zh",
+      "query": "截止 续期",
+      "topic": "截止",
+      "subtopic": "续期"
+    },
+    {
+      "id": "q036",
+      "kind": "pair",
+      "category": "zh",
+      "query": "指纹 对账",
+      "topic": "指纹",
+      "subtopic": "对账"
+    },
+    {
+      "id": "q037",
+      "kind": "pair",
+      "category": "zh",
+      "query": "约定 线程",
+      "topic": "约定",
+      "subtopic": "线程"
+    },
+    {
+      "id": "q038",
+      "kind": "pair",
+      "category": "zh",
+      "query": "假设 标准",
+      "topic": "假设",
+      "subtopic": "标准"
+    },
+    {
+      "id": "q039",
+      "kind": "pair",
+      "category": "zh",
+      "query": "小组 经验",
+      "topic": "小组",
+      "subtopic": "经验"
+    },
+    {
+      "id": "q040",
+      "kind": "pair",
+      "category": "zh",
+      "query": "预算 截止",
+      "topic": "预算",
+      "subtopic": "截止"
+    },
+    {
+      "id": "q041",
+      "kind": "pair",
+      "category": "zh",
+      "query": "对接人 归档",
+      "topic": "对接人",
+      "subtopic": "归档"
+    },
+    {
+      "id": "q042",
+      "kind": "pair",
+      "category": "zh",
+      "query": "版本号 校验和",
+      "topic": "版本号",
+      "subtopic": "校验和"
+    },
+    {
+      "id": "q043",
+      "kind": "pair",
+      "category": "zh",
+      "query": "敏感 对照组",
+      "topic": "敏感",
+      "subtopic": "对照组"
+    },
+    {
+      "id": "q044",
+      "kind": "pair",
+      "category": "zh",
+      "query": "校验 分类",
+      "topic": "校验",
+      "subtopic": "分类"
+    },
+    {
+      "id": "q045",
+      "kind": "pair",
+      "category": "zh",
+      "query": "验收 数据集",
+      "topic": "验收",
+      "subtopic": "数据集"
+    },
+    {
+      "id": "q046",
+      "kind": "pair",
+      "category": "zh",
+      "query": "看板 根目录",
+      "topic": "看板",
+      "subtopic": "根目录"
+    },
+    {
+      "id": "q047",
+      "kind": "pair",
+      "category": "zh",
+      "query": "同义 凭据",
+      "topic": "同义",
+      "subtopic": "凭据"
+    },
+    {
+      "id": "q048",
+      "kind": "pair",
+      "category": "zh",
+      "query": "称谓 引用",
+      "topic": "称谓",
+      "subtopic": "引用"
+    },
+    {
+      "id": "q049",
+      "kind": "pair",
+      "category": "zh",
+      "query": "附件 服务",
+      "topic": "附件",
+      "subtopic": "服务"
+    },
+    {
+      "id": "q050",
+      "kind": "pair",
+      "category": "zh",
+      "query": "跟进 经验",
+      "topic": "跟进",
+      "subtopic": "经验"
+    },
+    {
+      "id": "q051",
+      "kind": "pair",
+      "category": "zh",
+      "query": "路径 隔离",
+      "topic": "路径",
+      "subtopic": "隔离"
+    },
+    {
+      "id": "q052",
+      "kind": "pair",
+      "category": "zh",
+      "query": "统计 登录",
+      "topic": "统计",
+      "subtopic": "登录"
+    },
+    {
+      "id": "q053",
+      "kind": "pair",
+      "category": "zh",
+      "query": "页面 通知",
+      "topic": "页面",
+      "subtopic": "通知"
+    },
+    {
+      "id": "q054",
+      "kind": "pair",
+      "category": "zh",
+      "query": "组织 索引",
+      "topic": "组织",
+      "subtopic": "索引"
+    },
+    {
+      "id": "q055",
+      "kind": "pair",
+      "category": "zh",
+      "query": "同义 门禁",
+      "topic": "同义",
+      "subtopic": "门禁"
+    },
+    {
+      "id": "q056",
+      "kind": "pair",
+      "category": "zh",
+      "query": "结论项 复核",
+      "topic": "结论项",
+      "subtopic": "复核"
+    },
+    {
+      "id": "q057",
+      "kind": "pair",
+      "category": "zh",
+      "query": "实现 标注",
+      "topic": "实现",
+      "subtopic": "标注"
+    },
+    {
+      "id": "q058",
+      "kind": "pair",
+      "category": "zh",
+      "query": "合同 通知",
+      "topic": "合同",
+      "subtopic": "通知"
+    },
+    {
+      "id": "q059",
+      "kind": "pair",
+      "category": "zh",
+      "query": "待办 开关",
+      "topic": "待办",
+      "subtopic": "开关"
+    },
+    {
+      "id": "q060",
+      "kind": "pair",
+      "category": "zh",
+      "query": "事务 排期",
+      "topic": "事务",
+      "subtopic": "排期"
+    },
+    {
+      "id": "q061",
+      "kind": "pair",
+      "category": "en",
+      "query": "index alias",
+      "topic": "index",
+      "subtopic": "alias"
+    },
+    {
+      "id": "q062",
+      "kind": "pair",
+      "category": "en",
+      "query": "convention percentile",
+      "topic": "convention",
+      "subtopic": "percentile"
+    },
+    {
+      "id": "q063",
+      "kind": "pair",
+      "category": "en",
+      "query": "schema recovery",
+      "topic": "schema",
+      "subtopic": "recovery"
+    },
+    {
+      "id": "q064",
+      "kind": "pair",
+      "category": "en",
+      "query": "approval document",
+      "topic": "approval",
+      "subtopic": "document"
+    },
+    {
+      "id": "q065",
+      "kind": "pair",
+      "category": "en",
+      "query": "rule dataset",
+      "topic": "rule",
+      "subtopic": "dataset"
+    },
+    {
+      "id": "q066",
+      "kind": "pair",
+      "category": "en",
+      "query": "entry health",
+      "topic": "entry",
+      "subtopic": "health"
+    },
+    {
+      "id": "q067",
+      "kind": "pair",
+      "category": "en",
+      "query": "dataset circuit",
+      "topic": "dataset",
+      "subtopic": "circuit"
+    },
+    {
+      "id": "q068",
+      "kind": "pair",
+      "category": "en",
+      "query": "status draft",
+      "topic": "status",
+      "subtopic": "draft"
+    },
+    {
+      "id": "q069",
+      "kind": "pair",
+      "category": "en",
+      "query": "database hypothesis",
+      "topic": "database",
+      "subtopic": "hypothesis"
+    },
+    {
+      "id": "q070",
+      "kind": "pair",
+      "category": "en",
+      "query": "library decision",
+      "topic": "library",
+      "subtopic": "decision"
+    },
+    {
+      "id": "q071",
+      "kind": "pair",
+      "category": "en",
+      "query": "transaction training",
+      "topic": "transaction",
+      "subtopic": "training"
+    },
+    {
+      "id": "q072",
+      "kind": "pair",
+      "category": "en",
+      "query": "authorization fallback",
+      "topic": "authorization",
+      "subtopic": "fallback"
+    },
+    {
+      "id": "q073",
+      "kind": "pair",
+      "category": "en",
+      "query": "drill renew",
+      "topic": "drill",
+      "subtopic": "renew"
+    },
+    {
+      "id": "q074",
+      "kind": "pair",
+      "category": "en",
+      "query": "gate memo",
+      "topic": "gate",
+      "subtopic": "memo"
+    },
+    {
+      "id": "q075",
+      "kind": "pair",
+      "category": "en",
+      "query": "review evidence",
+      "topic": "review",
+      "subtopic": "evidence"
+    },
+    {
+      "id": "q076",
+      "kind": "pair",
+      "category": "en",
+      "query": "runbook library",
+      "topic": "runbook",
+      "subtopic": "library"
+    },
+    {
+      "id": "q077",
+      "kind": "pair",
+      "category": "en",
+      "query": "recovery backup",
+      "topic": "recovery",
+      "subtopic": "backup"
+    },
+    {
+      "id": "q078",
+      "kind": "pair",
+      "category": "en",
+      "query": "group lock",
+      "topic": "group",
+      "subtopic": "lock"
+    },
+    {
+      "id": "q079",
+      "kind": "pair",
+      "category": "en",
+      "query": "strategy validation",
+      "topic": "strategy",
+      "subtopic": "validation"
+    },
+    {
+      "id": "q080",
+      "kind": "pair",
+      "category": "en",
+      "query": "action owner",
+      "topic": "action",
+      "subtopic": "owner"
+    },
+    {
+      "id": "q081",
+      "kind": "pair",
+      "category": "en",
+      "query": "liaison confidential",
+      "topic": "liaison",
+      "subtopic": "confidential"
+    },
+    {
+      "id": "q082",
+      "kind": "pair",
+      "category": "en",
+      "query": "schema batch",
+      "topic": "schema",
+      "subtopic": "batch"
+    },
+    {
+      "id": "q083",
+      "kind": "pair",
+      "category": "en",
+      "query": "mean reconcile",
+      "topic": "mean",
+      "subtopic": "reconcile"
+    },
+    {
+      "id": "q084",
+      "kind": "pair",
+      "category": "en",
+      "query": "scope lock",
+      "topic": "scope",
+      "subtopic": "lock"
+    },
+    {
+      "id": "q085",
+      "kind": "pair",
+      "category": "en",
+      "query": "change diagnostic",
+      "topic": "change",
+      "subtopic": "diagnostic"
+    },
+    {
+      "id": "q086",
+      "kind": "pair",
+      "category": "en",
+      "query": "patrol recipient",
+      "topic": "patrol",
+      "subtopic": "recipient"
+    },
+    {
+      "id": "q087",
+      "kind": "pair",
+      "category": "en",
+      "query": "requirement conflict",
+      "topic": "requirement",
+      "subtopic": "conflict"
+    },
+    {
+      "id": "q088",
+      "kind": "pair",
+      "category": "en",
+      "query": "drill precision",
+      "topic": "drill",
+      "subtopic": "precision"
+    },
+    {
+      "id": "q089",
+      "kind": "pair",
+      "category": "en",
+      "query": "database form",
+      "topic": "database",
+      "subtopic": "form"
+    },
+    {
+      "id": "q090",
+      "kind": "pair",
+      "category": "en",
+      "query": "health lesson",
+      "topic": "health",
+      "subtopic": "lesson"
+    },
+    {
+      "id": "q091",
+      "kind": "email",
+      "category": "email",
+      "query": "user173@example.com",
+      "email": "user173@example.com"
+    },
+    {
+      "id": "q092",
+      "kind": "email",
+      "category": "email",
+      "query": "user071@example.com",
+      "email": "user071@example.com"
+    },
+    {
+      "id": "q093",
+      "kind": "email",
+      "category": "email",
+      "query": "user002@example.com",
+      "email": "user002@example.com"
+    },
+    {
+      "id": "q094",
+      "kind": "email",
+      "category": "email",
+      "query": "user178@example.com",
+      "email": "user178@example.com"
+    },
+    {
+      "id": "q095",
+      "kind": "email",
+      "category": "email",
+      "query": "user033@example.com",
+      "email": "user033@example.com"
+    },
+    {
+      "id": "q096",
+      "kind": "email",
+      "category": "email",
+      "query": "user031@example.com",
+      "email": "user031@example.com"
+    },
+    {
+      "id": "q097",
+      "kind": "email",
+      "category": "email",
+      "query": "user085@example.com",
+      "email": "user085@example.com"
+    },
+    {
+      "id": "q098",
+      "kind": "email",
+      "category": "email",
+      "query": "user012@example.com",
+      "email": "user012@example.com"
+    },
+    {
+      "id": "q099",
+      "kind": "email",
+      "category": "email",
+      "query": "user084@example.com",
+      "email": "user084@example.com"
+    },
+    {
+      "id": "q100",
+      "kind": "email",
+      "category": "email",
+      "query": "user099@example.com",
+      "email": "user099@example.com"
+    },
+    {
+      "id": "q101",
+      "kind": "email",
+      "category": "email",
+      "query": "user010@example.com",
+      "email": "user010@example.com"
+    },
+    {
+      "id": "q102",
+      "kind": "email",
+      "category": "email",
+      "query": "user065@example.com",
+      "email": "user065@example.com"
+    },
+    {
+      "id": "q103",
+      "kind": "email",
+      "category": "email",
+      "query": "user146@example.com",
+      "email": "user146@example.com"
+    },
+    {
+      "id": "q104",
+      "kind": "email",
+      "category": "email",
+      "query": "user089@example.com",
+      "email": "user089@example.com"
+    },
+    {
+      "id": "q105",
+      "kind": "email",
+      "category": "email",
+      "query": "user092@example.com",
+      "email": "user092@example.com"
+    },
+    {
+      "id": "q106",
+      "kind": "email",
+      "category": "email",
+      "query": "user034@example.com",
+      "email": "user034@example.com"
+    },
+    {
+      "id": "q107",
+      "kind": "email",
+      "category": "email",
+      "query": "user112@example.com",
+      "email": "user112@example.com"
+    },
+    {
+      "id": "q108",
+      "kind": "email",
+      "category": "email",
+      "query": "user041@example.com",
+      "email": "user041@example.com"
+    },
+    {
+      "id": "q109",
+      "kind": "email",
+      "category": "email",
+      "query": "user130@example.com",
+      "email": "user130@example.com"
+    },
+    {
+      "id": "q110",
+      "kind": "email",
+      "category": "email",
+      "query": "user104@example.com",
+      "email": "user104@example.com"
+    },
+    {
+      "id": "q111",
+      "kind": "email",
+      "category": "email",
+      "query": "user152@example.com",
+      "email": "user152@example.com"
+    },
+    {
+      "id": "q112",
+      "kind": "email",
+      "category": "email",
+      "query": "user088@example.com",
+      "email": "user088@example.com"
+    },
+    {
+      "id": "q113",
+      "kind": "email",
+      "category": "email",
+      "query": "user073@example.com",
+      "email": "user073@example.com"
+    },
+    {
+      "id": "q114",
+      "kind": "email",
+      "category": "email",
+      "query": "user038@example.com",
+      "email": "user038@example.com"
+    },
+    {
+      "id": "q115",
+      "kind": "email",
+      "category": "email",
+      "query": "user103@example.com",
+      "email": "user103@example.com"
+    },
+    {
+      "id": "q116",
+      "kind": "alias",
+      "category": "alias",
+      "query": "复盘主持人-6",
+      "alias": "复盘主持人-6"
+    },
+    {
+      "id": "q117",
+      "kind": "alias",
+      "category": "alias",
+      "query": "安全接口人-486",
+      "alias": "安全接口人-486"
+    },
+    {
+      "id": "q118",
+      "kind": "alias",
+      "category": "alias",
+      "query": "法务接口人-986",
+      "alias": "法务接口人-986"
+    },
+    {
+      "id": "q119",
+      "kind": "alias",
+      "category": "alias",
+      "query": "数据组-1486",
+      "alias": "数据组-1486"
+    },
+    {
+      "id": "q120",
+      "kind": "alias",
+      "category": "alias",
+      "query": "项目组-1986",
+      "alias": "项目组-1986"
+    },
+    {
+      "id": "q121",
+      "kind": "alias",
+      "category": "alias",
+      "query": "客服组长-2466",
+      "alias": "客服组长-2466"
+    },
+    {
+      "id": "q122",
+      "kind": "alias",
+      "category": "alias",
+      "query": "复盘主持人-2976",
+      "alias": "复盘主持人-2976"
+    },
+    {
+      "id": "q123",
+      "kind": "alias",
+      "category": "alias",
+      "query": "法务接口人-3466",
+      "alias": "法务接口人-3466"
+    },
+    {
+      "id": "q124",
+      "kind": "alias",
+      "category": "alias",
+      "query": "架构组-3976",
+      "alias": "架构组-3976"
+    },
+    {
+      "id": "q125",
+      "kind": "alias",
+      "category": "alias",
+      "query": "培训讲师-4456",
+      "alias": "培训讲师-4456"
+    },
+    {
+      "id": "q126",
+      "kind": "alias",
+      "category": "alias",
+      "query": "法务接口人-4966",
+      "alias": "法务接口人-4966"
+    },
+    {
+      "id": "q127",
+      "kind": "alias",
+      "category": "alias",
+      "query": "培训讲师-5446",
+      "alias": "培训讲师-5446"
+    },
+    {
+      "id": "q128",
+      "kind": "alias",
+      "category": "alias",
+      "query": "培训讲师-5966",
+      "alias": "培训讲师-5966"
+    },
+    {
+      "id": "q129",
+      "kind": "alias",
+      "category": "alias",
+      "query": "产品同学-6436",
+      "alias": "产品同学-6436"
+    },
+    {
+      "id": "q130",
+      "kind": "alias",
+      "category": "alias",
+      "query": "架构组-6936",
+      "alias": "架构组-6936"
+    },
+    {
+      "id": "q131",
+      "kind": "alias",
+      "category": "alias",
+      "query": "数据组-7426",
+      "alias": "数据组-7426"
+    },
+    {
+      "id": "q132",
+      "kind": "alias",
+      "category": "alias",
+      "query": "项目组-7936",
+      "alias": "项目组-7936"
+    },
+    {
+      "id": "q133",
+      "kind": "alias",
+      "category": "alias",
+      "query": "架构组-8416",
+      "alias": "架构组-8416"
+    },
+    {
+      "id": "q134",
+      "kind": "alias",
+      "category": "alias",
+      "query": "各位组长-8926",
+      "alias": "各位组长-8926"
+    },
+    {
+      "id": "q135",
+      "kind": "alias",
+      "category": "alias",
+      "query": "法务接口人-9416",
+      "alias": "法务接口人-9416"
+    },
+    {
+      "id": "q136",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "正文 哈希",
+      "duplicate_group": "dup-0"
+    },
+    {
+      "id": "q137",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "峰值 查全率",
+      "duplicate_group": "dup-51"
+    },
+    {
+      "id": "q138",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "合同 假设",
+      "duplicate_group": "dup-100"
+    },
+    {
+      "id": "q139",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "里程碑 解析",
+      "duplicate_group": "dup-150"
+    },
+    {
+      "id": "q140",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "指标 失效",
+      "duplicate_group": "dup-199"
+    },
+    {
+      "id": "q141",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "约束 指标",
+      "duplicate_group": "dup-249"
+    },
+    {
+      "id": "q142",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "地址 隔离",
+      "duplicate_group": "dup-301"
+    },
+    {
+      "id": "q143",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "设计 看板",
+      "duplicate_group": "dup-349"
+    },
+    {
+      "id": "q144",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "冲突 纪要",
+      "duplicate_group": "dup-398"
+    },
+    {
+      "id": "q145",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "根目录 地址",
+      "duplicate_group": "dup-446"
+    },
+    {
+      "id": "q146",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "记录 事故",
+      "duplicate_group": "dup-498"
+    },
+    {
+      "id": "q147",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "简称 过期",
+      "duplicate_group": "dup-546"
+    },
+    {
+      "id": "q148",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "版本号 经验",
+      "duplicate_group": "dup-597"
+    },
+    {
+      "id": "q149",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "索引 排序",
+      "duplicate_group": "dup-645"
+    },
+    {
+      "id": "q150",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "基线 项目",
+      "duplicate_group": "dup-695"
+    },
+    {
+      "id": "q151",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "排期 通讯录",
+      "duplicate_group": "dup-744"
+    },
+    {
+      "id": "q152",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "收件人 文件名",
+      "duplicate_group": "dup-793"
+    },
+    {
+      "id": "q153",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "版本 供应商",
+      "duplicate_group": "dup-842"
+    },
+    {
+      "id": "q154",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "规则 口径",
+      "duplicate_group": "dup-893"
+    },
+    {
+      "id": "q155",
+      "kind": "duplicate",
+      "category": "duplicate",
+      "query": "密送 数据库",
+      "duplicate_group": "dup-941"
+    },
+    {
+      "id": "q156",
+      "kind": "expired",
+      "category": "expired",
+      "query": "答疑 续期",
+      "topic": "答疑",
+      "subtopic": "续期",
+      "must_absent_index": 5
+    },
+    {
+      "id": "q157",
+      "kind": "expired",
+      "category": "expired",
+      "query": "发布单 召回",
+      "topic": "发布单",
+      "subtopic": "召回",
+      "must_absent_index": 25
+    },
+    {
+      "id": "q158",
+      "kind": "expired",
+      "category": "expired",
+      "query": "对账 授权",
+      "topic": "对账",
+      "subtopic": "授权",
+      "must_absent_index": 45
+    },
+    {
+      "id": "q159",
+      "kind": "expired",
+      "category": "expired",
+      "query": "投递 表单",
+      "topic": "投递",
+      "subtopic": "表单",
+      "must_absent_index": 65
+    },
+    {
+      "id": "q160",
+      "kind": "expired",
+      "category": "expired",
+      "query": "同义 联系人",
+      "topic": "同义",
+      "subtopic": "联系人",
+      "must_absent_index": 85
+    },
+    {
+      "id": "q161",
+      "kind": "expired",
+      "category": "expired",
+      "query": "表单 召回",
+      "topic": "表单",
+      "subtopic": "召回",
+      "must_absent_index": 105
+    },
+    {
+      "id": "q162",
+      "kind": "expired",
+      "category": "expired",
+      "query": "别名 评审",
+      "topic": "别名",
+      "subtopic": "评审",
+      "must_absent_index": 125
+    },
+    {
+      "id": "q163",
+      "kind": "expired",
+      "category": "expired",
+      "query": "峰值 开关",
+      "topic": "峰值",
+      "subtopic": "开关",
+      "must_absent_index": 145
+    },
+    {
+      "id": "q164",
+      "kind": "expired",
+      "category": "expired",
+      "query": "标注 规范",
+      "topic": "标注",
+      "subtopic": "规范",
+      "must_absent_index": 165
+    },
+    {
+      "id": "q165",
+      "kind": "expired",
+      "category": "expired",
+      "query": "日报 段落",
+      "topic": "日报",
+      "subtopic": "段落",
+      "must_absent_index": 178
+    },
+    {
+      "id": "q166",
+      "kind": "expired",
+      "category": "expired",
+      "query": "词表 对账",
+      "topic": "词表",
+      "subtopic": "对账",
+      "must_absent_index": 205
+    },
+    {
+      "id": "q167",
+      "kind": "expired",
+      "category": "expired",
+      "query": "门禁 边界",
+      "topic": "门禁",
+      "subtopic": "边界",
+      "must_absent_index": 225
+    },
+    {
+      "id": "q168",
+      "kind": "expired",
+      "category": "expired",
+      "query": "复核 地址",
+      "topic": "复核",
+      "subtopic": "地址",
+      "must_absent_index": 245
+    },
+    {
+      "id": "q169",
+      "kind": "expired",
+      "category": "expired",
+      "query": "实验 小组",
+      "topic": "实验",
+      "subtopic": "小组",
+      "must_absent_index": 265
+    },
+    {
+      "id": "q170",
+      "kind": "expired",
+      "category": "expired",
+      "query": "续期 演练",
+      "topic": "续期",
+      "subtopic": "演练",
+      "must_absent_index": 267
+    },
+    {
+      "id": "q171",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword19",
+      "obsolete_token": "obsoleteword19",
+      "must_absent_index": 19
+    },
+    {
+      "id": "q172",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword39",
+      "obsolete_token": "obsoleteword39",
+      "must_absent_index": 39
+    },
+    {
+      "id": "q173",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword59",
+      "obsolete_token": "obsoleteword59",
+      "must_absent_index": 59
+    },
+    {
+      "id": "q174",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword79",
+      "obsolete_token": "obsoleteword79",
+      "must_absent_index": 79
+    },
+    {
+      "id": "q175",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword99",
+      "obsolete_token": "obsoleteword99",
+      "must_absent_index": 99
+    },
+    {
+      "id": "q176",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword119",
+      "obsolete_token": "obsoleteword119",
+      "must_absent_index": 119
+    },
+    {
+      "id": "q177",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword139",
+      "obsolete_token": "obsoleteword139",
+      "must_absent_index": 139
+    },
+    {
+      "id": "q178",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword159",
+      "obsolete_token": "obsoleteword159",
+      "must_absent_index": 159
+    },
+    {
+      "id": "q179",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword179",
+      "obsolete_token": "obsoleteword179",
+      "must_absent_index": 179
+    },
+    {
+      "id": "q180",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword199",
+      "obsolete_token": "obsoleteword199",
+      "must_absent_index": 199
+    },
+    {
+      "id": "q181",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword219",
+      "obsolete_token": "obsoleteword219",
+      "must_absent_index": 219
+    },
+    {
+      "id": "q182",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword239",
+      "obsolete_token": "obsoleteword239",
+      "must_absent_index": 239
+    },
+    {
+      "id": "q183",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword279",
+      "obsolete_token": "obsoleteword279",
+      "must_absent_index": 279
+    },
+    {
+      "id": "q184",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword299",
+      "obsolete_token": "obsoleteword299",
+      "must_absent_index": 299
+    },
+    {
+      "id": "q185",
+      "kind": "history",
+      "category": "history",
+      "query": "obsoleteword319",
+      "obsolete_token": "obsoleteword319",
+      "must_absent_index": 319
+    },
+    {
+      "id": "q186",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "范围 数据集",
+      "topic": "范围",
+      "subtopic": "数据集",
+      "must_absent_index": 9
+    },
+    {
+      "id": "q187",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "校验和 标注",
+      "topic": "校验和",
+      "subtopic": "标注",
+      "must_absent_index": 29
+    },
+    {
+      "id": "q188",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "决策 分词",
+      "topic": "决策",
+      "subtopic": "分词",
+      "must_absent_index": 49
+    },
+    {
+      "id": "q189",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "归一化 联系人",
+      "topic": "归一化",
+      "subtopic": "联系人",
+      "must_absent_index": 69
+    },
+    {
+      "id": "q190",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "存储 抄送",
+      "topic": "存储",
+      "subtopic": "抄送",
+      "must_absent_index": 97
+    },
+    {
+      "id": "q191",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "日志 证据",
+      "topic": "日志",
+      "subtopic": "证据",
+      "must_absent_index": 109
+    },
+    {
+      "id": "q192",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "主键 行动项",
+      "topic": "主键",
+      "subtopic": "行动项",
+      "must_absent_index": 129
+    },
+    {
+      "id": "q193",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "开关 校验",
+      "topic": "开关",
+      "subtopic": "校验",
+      "must_absent_index": 149
+    },
+    {
+      "id": "q194",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "转发 口径",
+      "topic": "转发",
+      "subtopic": "口径",
+      "must_absent_index": 169
+    },
+    {
+      "id": "q195",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "哈希 增量",
+      "topic": "哈希",
+      "subtopic": "增量",
+      "must_absent_index": 189
+    },
+    {
+      "id": "q196",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "baseline oncall",
+      "topic": "baseline",
+      "subtopic": "oncall",
+      "must_absent_index": 194
+    },
+    {
+      "id": "q197",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "边界 证据",
+      "topic": "边界",
+      "subtopic": "证据",
+      "must_absent_index": 209
+    },
+    {
+      "id": "q198",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "界面 阈值",
+      "topic": "界面",
+      "subtopic": "阈值",
+      "must_absent_index": 229
+    },
+    {
+      "id": "q199",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "日志 项目",
+      "topic": "日志",
+      "subtopic": "项目",
+      "must_absent_index": 249
+    },
+    {
+      "id": "q200",
+      "kind": "sensitive",
+      "category": "sensitive",
+      "query": "里程碑 隔离",
+      "topic": "里程碑",
+      "subtopic": "隔离",
+      "must_absent_index": 269
+    }
+  ]
+}

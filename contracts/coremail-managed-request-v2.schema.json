@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-managed-request-v2.schema.json",
+  "title": "Coremail managed request v2",
+  "description": "Validate against the command-line action in $defs. An active installation is required for operational grants.",
+  "anyOf": [
+    {"$ref": "#/$defs/prepare"},
+    {"$ref": "#/$defs/probe"},
+    {"$ref": "#/$defs/begin_setup"},
+    {"$ref": "#/$defs/upgrade"},
+    {"$ref": "#/$defs/activate"},
+    {"$ref": "#/$defs/deactivate"},
+    {"$ref": "#/$defs/status"}
+  ],
+  "$defs": {
+    "protocol": {"const": "coremail-managed-v2"},
+    "sha256": {"type": "string","pattern": "^[a-f0-9]{64}$"},
+    "id": {"type": "string","pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$"
+    },
+    "timeout": {"type": "integer","minimum": 100,"maximum": 10000,"default": 6000},
+    "startup_timeout": {"type": "integer","minimum": 100,"maximum": 120000,"default": 30000},
+    "lease_ms": {"type": "integer","minimum": 1000,"maximum": 120000},
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version","install_id"],
+      "properties": {"version": {"$ref": "#/$defs/version"},"install_id": {"$ref": "#/$defs/sha256"}}
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host_installation_id","profile_id","session_id","generation"],
+      "properties": {
+        "host_installation_id": {"$ref": "#/$defs/id"},
+        "profile_id": {"$ref": "#/$defs/id"},
+        "session_id": {"$ref": "#/$defs/id"},
+        "generation": {"type": "integer","minimum": 1,"maximum": 9007199254740991}
+      }
+    },
+    "identity_hint": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "name": {"type": "string","minLength": 1,"maxLength": 120,"pattern": "^[^\\u0000-\\u001f\\u007f]*\\S[^\\u0000-\\u001f\\u007f]*$"},
+        "email": {"type": "string","minLength": 3,"maxLength": 254,"pattern": "^[^\\s@\\u0000-\\u001f\\u007f]+@[^\\s@\\u0000-\\u001f\\u007f]+\\.[^\\s@\\u0000-\\u001f\\u007f]+$"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "oneOf": [{"required": ["active_install"]},{"required": ["candidate_install"]}]
+    },
+    "prepare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol","materials_dir"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"type": "integer","minimum": 100,"maximum": 900000,"default": 120000},
+        "materials_dir": {"type": "string","maxLength": 4096,"pattern": "^(?:/|[A-Za-z]:[/\\\\])[^\\u0000]*$"}
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol","owner"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"$ref": "#/$defs/timeout"},
+        "owner": {"$ref": "#/$defs/owner"},
+        "active_install": {"$ref": "#/$defs/install"},
+        "candidate_install": {"$ref": "#/$defs/install"}
+      },
+      "allOf": [{"$ref": "#/$defs/target"}]
+    },
+    "begin_setup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol","owner","request_id","proof"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"type": "integer","minimum": 100,"maximum": 300000},
+        "owner": {"$ref": "#/$defs/owner"},
+        "request_id": {"$ref": "#/$defs/id"},
+        "proof": {"$ref": "#/$defs/sha256"},
+        "active_install": {"$ref": "#/$defs/install"},
+        "candidate_install": {"$ref": "#/$defs/install"},
+        "identity_hint": {"$ref": "#/$defs/identity_hint"},
+        "mode": {"enum": ["web","native"]}
+      },
+      "allOf": [
+        {"$ref": "#/$defs/target"},
+        {
+          "if": {"properties": {"mode": {"const": "native"}},"required": ["mode"]},
+          "then": {"properties": {"timeout_ms": {"type": "integer","maximum": 300000}}},
+          "else": {"properties": {"timeout_ms": {"type": "integer","maximum": 120000}}}
+        }
+      ]
+    },
+    "activate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol","active_install","owner","request_id","proof","lease_ms"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"$ref": "#/$defs/startup_timeout"},
+        "owner": {"$ref": "#/$defs/owner"},
+        "request_id": {"$ref": "#/$defs/id"},
+        "proof": {"$ref": "#/$defs/sha256"},
+        "active_install": {"$ref": "#/$defs/install"},
+        "lease_ms": {"$ref": "#/$defs/lease_ms"},
+        "renew_grant": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol","active_install","candidate_install","owner","proof"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"type": "integer","minimum": 100,"maximum": 900000,"default": 120000},
+        "active_install": {"$ref": "#/$defs/install"},
+        "candidate_install": {"$ref": "#/$defs/install"},
+        "owner": {"$ref": "#/$defs/owner"},
+        "proof": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "deactivate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol","owner"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"$ref": "#/$defs/timeout"},
+        "owner": {"$ref": "#/$defs/owner"},
+        "active_install": {"$ref": "#/$defs/install"},
+        "candidate_install": {"$ref": "#/$defs/install"},
+        "activation_request_id": {"$ref": "#/$defs/id"},
+        "setup_request_id": {"$ref": "#/$defs/id"},
+        "disconnect": {"const": true}
+      },
+      "dependentRequired": {"disconnect": ["active_install","activation_request_id"]},
+      "allOf": [{"$ref": "#/$defs/target"}],
+      "oneOf": [
+        {
+          "required": ["active_install","activation_request_id"],
+          "not": {"required": ["setup_request_id"]}
+        },
+        {"required": ["setup_request_id"],"not": {"required": ["activation_request_id"]}}
+      ]
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol"],
+      "properties": {
+        "protocol": {"$ref": "#/$defs/protocol"},
+        "timeout_ms": {"$ref": "#/$defs/timeout"},
+        "owner": {"$ref": "#/$defs/owner"},
+        "active_install": {"$ref": "#/$defs/install"},
+        "candidate_install": {"$ref": "#/$defs/install"},
+        "activation_request_id": {"$ref": "#/$defs/id"},
+        "setup_request_id": {"$ref": "#/$defs/id"}
+      },
+      "dependentRequired": {"activation_request_id": ["active_install","owner"],"setup_request_id": ["owner"]},
+      "allOf": [
+        {"not": {"required": ["active_install","candidate_install"]}},
+        {"not": {"required": ["activation_request_id","setup_request_id"]}},
+        {"if": {"required": ["setup_request_id"]},"then": {"$ref": "#/$defs/target"}}
+      ]
+    }
+  }
+}

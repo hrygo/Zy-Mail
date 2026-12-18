@@ -1,0 +1,182 @@
+   165	      kind="error"
+   166	      title={conflict ? "知识已被其他操作更新" : "保存分析失败"}
+   167	      detail={error.message}
+   168	      requestId={error instanceof WorkspaceApiError ? error.requestId : null}
+   169	    />
+   170	  );
+   171	}
+   172	
+   173	export function KnowledgeLibrary({ api: providedApi, openEntryId = null }: KnowledgeLibraryProps) {
+   174	  const api = useMemo(() => providedApi || createWorkspaceApi(), [providedApi]);
+   175	  const load = useCallback((signal: AbortSignal) => api.knowledge(null, signal), [api]);
+   176	  const [reloadToken, setReloadToken] = useState(0);
+   177	  const { data, loading, error } = useWorkspaceData(load, [load, reloadToken]);
+   178	  const [selectedId, setSelectedId] = useState<string | null>(null);
+   179	  const [selectedEntryOverride, setSelectedEntryOverride] = useState<KnowledgeEntry | null>(null);
+   180	  const [openEntryError, setOpenEntryError] = useState<Error | null>(null);
+   181	  const [openingEntry, setOpeningEntry] = useState(false);
+   182	  const openEntryControllerRef = useRef<AbortController | null>(null);
+   183	  const initialDataLoadedRef = useRef(false);
+   184	  const lastLoadedDataRef = useRef<typeof data>(null);
+   185	  const [query, setQuery] = useState("");
+   186	  const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
+   187	  const [searchError, setSearchError] = useState<Error | null>(null);
+   188	  const [searching, setSearching] = useState(false);
+   189	  const searchControllerRef = useRef<AbortController | null>(null);
+   190	  const searchSequenceRef = useRef(0);
+   191	  const [editor, setEditor] = useState<EditorState | null>(null);
+   192	  const [saving, setSaving] = useState(false);
+   193	  const [pendingExactRead, setPendingExactRead] = useState<PendingExactRead | null>(null);
+   194	  const [saveError, setSaveError] = useState<Error | null>(null);
+   195	  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+   196	
+   197	  useEffect(() => {
+   198	    if (data) lastLoadedDataRef.current = data;
+   199	  }, [data]);
+   200	
+   201	  const listData = data || lastLoadedDataRef.current;
+   202	  const items = useMemo(() => (searchResults ? searchResults.map(toDisplayResult) : (listData?.data || []).map(toDisplayEntry)), [listData, searchResults]);
+   203	  useEffect(() => {
+   204	    if (searchResults) {
+   205	      if (selectedId && !items.some((item) => item.id === selectedId)) {
+   206	        setSelectedId(null);
+   207	        setSelectedEntryOverride(null);
+   208	      }
+   209	      return;
+   210	    }
+   211	    if (!listData) return;
+   212	    if (!initialDataLoadedRef.current) {
+   213	      initialDataLoadedRef.current = true;
+   214	      if (!selectedId && items.length) setSelectedId(items[0].id);
+   215	      return;
+   216	    }
+   217	    if (selectedEntryOverride && selectedEntryOverride.entry_id === selectedId) {
+   218	      const listEntry = items.find((item) => item.id === selectedId)?.entry;
+   219	      if (listEntry?.current_revision && isAtLeastAsFresh(listEntry, selectedEntryOverride) && listEntry !== selectedEntryOverride) {
+   220	        setSelectedEntryOverride(listEntry);
+   221	      }
+   222	      return;
+   223	    }
+   224	    if (selectedId && items.some((item) => item.id === selectedId)) return;
+   225	    if (selectedId) {
+   226	      setSelectedId(null);
+   227	      setSelectedEntryOverride(null);
+   228	    }
+   229	  }, [items, listData, searchResults, selectedEntryOverride, selectedId]);
+   230	
+   231	  useEffect(() => {
+   232	    if (!selectedId) return undefined;
+   233	    if (selectedEntryOverride && selectedEntryOverride.entry_id === selectedId) return undefined;
+   234	    const directItem = items.find((item) => item.id === selectedId);
+   235	    if (directItem?.entry) {
+   236	      setSelectedEntryOverride(directItem.entry);
+   237	      return undefined;
+   238	    }
+   239	    const controller = new AbortController();
+   240	    void api.knowledgeEntry(selectedId, controller.signal)
+   241	      .then((entry) => {
+   242	        if (!controller.signal.aborted) {
+   243	          setSelectedEntryOverride(entry);
+   244	        }
+   245	      })
+   305	    searchSequenceRef.current = sequence;
+   306	    searchControllerRef.current?.abort();
+   307	    const controller = new AbortController();
+   308	    searchControllerRef.current = controller;
+   309	    setSearching(true);
+   310	    setSearchError(null);
+   311	    try {
+   312	      const response = await api.search(normalized, {}, controller.signal);
+   313	      if (searchSequenceRef.current !== sequence || controller.signal.aborted) return;
+   314	      setSearchResults(response.data);
+   315	    } catch (caught) {
+   316	      if (searchSequenceRef.current !== sequence || controller.signal.aborted) return;
+   317	      setSearchError(caught instanceof Error ? caught : new Error("检索失败"));
+   318	    } finally {
+   319	      if (searchSequenceRef.current === sequence) {
+   320	        searchControllerRef.current = null;
+   321	        setSearching(false);
+   322	      }
+   323	    }
+   324	  };
+   325	
+   326	  const startEdit = (entry: KnowledgeEntry) => {
+   327	    if (pendingExactRead) return;
+   328	    if (entry.kind !== "analysis" || !entry.current_revision || !entry.current_revision_id) return;
+   329	    setSaveError(null);
+   330	    setSaveMessage(null);
+   331	    setEditor({
+   332	      mode: "edit",
+   333	      entryId: entry.entry_id,
+   334	      expectedRevisionId: entry.current_revision_id,
+   335	      minimumSensitivity: entry.sensitivity,
+   336	      title: entry.current_revision.title,
+   337	      bodyMarkdown: entry.current_revision.body_markdown || "",
+   338	      sensitivity: entry.sensitivity,
+   339	    });
+   340	  };
+   341	
+   342	  const completeSavedEntry = (refreshedEntry: KnowledgeEntry) => {
+   343	    setPendingExactRead(null);
+   344	    setEditor(null);
+   345	    setSelectedEntryOverride(refreshedEntry);
+   346	    setSelectedId(refreshedEntry.entry_id);
+   347	    setSaveMessage("修订已保存，知识库正在后台刷新");
+   348	    setReloadToken((current) => current + 1);
+   349	  };
+   350	
+   351	  const retryPendingExactRead = async () => {
+   352	    if (!pendingExactRead || saving) return;
+   353	    const pending = pendingExactRead;
+   354	    setSaving(true);
+   355	    setSaveError(null);
+   356	    setSaveMessage(null);
+   357	    try {
+   358	      const refreshedEntry = await api.knowledgeEntry(pending.entryId);
+   359	      completeSavedEntry(refreshedEntry);
+   360	    } catch (caught) {
+   361	      setSaveError(exactReadError(caught));
+   362	    } finally {
+   363	      setSaving(false);
+   364	    }
+   365	  };
+   366	
+   367	  const submitEditor = async (event: FormEvent) => {
+   368	    event.preventDefault();
+   369	    if (!editor || saving || pendingExactRead) return;
+   370	    if (!editor.title.trim() || !editor.bodyMarkdown.trim()) {
+   371	      setSaveError(new Error("标题和正文不能为空"));
+   372	      return;
+   373	    }
+   374	    setSaving(true);
+   375	    setSaveError(null);
+   376	    setSaveMessage(null);
+   377	    try {
+   378	      const draft = { title: editor.title.trim(), body_markdown: editor.bodyMarkdown, sensitivity: editor.sensitivity };
+   379	      const result = await api.reviseDirectKnowledge(editor.entryId, { expected_revision_id: editor.expectedRevisionId, ...draft });
+   380	      const pending: PendingExactRead = { entryId: result.entry_id };
+   381	      setPendingExactRead(pending);
+   382	      let refreshedEntry: KnowledgeEntry;
+   383	      try {
+   384	        refreshedEntry = await api.knowledgeEntry(pending.entryId);
+   385	      } catch (caught) {
+   386	        setSaveError(exactReadError(caught));
+   387	        return;
+   388	      }
+   389	      completeSavedEntry(refreshedEntry);
+   390	    } catch (caught) {
+   391	      const error = caught instanceof Error ? caught : new Error("保存分析失败");
+   392	      setSaveError(error);
+   393	    } finally {
+   394	      setSaving(false);
+   395	    }
+   396	  };
+   397	
+   398	  if (loading && !listData) return <WorkspaceState kind="loading" title="正在加载已保存知识" />;
+   399	  if (error && !listData) return <WorkspaceState kind="error" title="无法加载知识库" detail={error.message} requestId={error instanceof WorkspaceApiError ? error.requestId : null} />;
+   400	
+   401	  const selectedItem = items.find((item) => item.id === selectedId) || null;
+   402	  const hasSelectedEntryOverride = selectedEntryOverride?.entry_id === selectedId;
+   403	  const selected = hasSelectedEntryOverride ? toDisplayEntry(selectedEntryOverride!) : selectedItem;
+   404	  const selectedEntry = hasSelectedEntryOverride ? selectedEntryOverride : selectedItem?.entry || null;
+   405	  const selectedRevision = selectedEntry?.current_revision || null;

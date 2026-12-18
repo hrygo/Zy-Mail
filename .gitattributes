@@ -1,0 +1,42 @@
+# Release tarball exclusions (git archive --format=tar.gz)
+# These files are kept in the repo but excluded from distribution.
+
+# Repo metadata
+.gitattributes              export-ignore
+.gitignore                  export-ignore
+
+# Planning / development-only docs
+docs/specs/                 export-ignore
+
+# Generated / non-essential docs
+docs/*.pdf                  export-ignore
+skill/references/command-reference.md text eol=lf
+
+# Enforce LF line endings across platforms so Windows checkouts do not
+# corrupt upgrade policy/schema hashes or skill/workflow contract checks.
+*.js                        text eol=lf
+*.mjs                       text eol=lf
+*.cjs                       text eol=lf
+*.ts                        text eol=lf
+*.tsx                       text eol=lf
+*.json                      text eol=lf
+*.md                        text eol=lf
+*.yml                       text eol=lf
+*.yaml                      text eol=lf
+*.sh                        text eol=lf
+*.ps1                       text eol=lf
+*.css                       text eol=lf
+*.html                      text eol=lf
+*.sql                       text eol=lf
+*.toml                      text eol=lf
+*.cmd                       text eol=crlf
+*.bat                       text eol=crlf
+
+# Issues tracking (internal)
+issues/                     export-ignore
+
+# Development scripts (not runtime)
+scripts/fix-p2-notes.js     export-ignore
+scripts/generate-pdf.js     export-ignore
+scripts/screenshot-page.js  export-ignore
+scripts/test-bulk.sh        export-ignore

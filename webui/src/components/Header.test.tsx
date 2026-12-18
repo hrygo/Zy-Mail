@@ -1,0 +1,261 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import packageJson from "../../../package.json";
+import { Header } from "./Header";
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+});
+
+describe("Header", () => {
+  it("renders the global mail search slot without moving system actions into it", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          syncRunning={false}
+          search={{
+            value: "",
+            recentQueries: [],
+            onChange: () => {},
+            onSubmit: () => {},
+          }}
+        />
+      );
+    });
+
+    expect(container.querySelector('[role="search"]')).not.toBeNull();
+    expect(container.querySelector('input[aria-label="全局邮件搜索"]')).not.toBeNull();
+    expect(container.querySelector('[role="search"]')?.querySelector(".sync-popover")).toBeNull();
+  });
+
+  it("shows the current application version beside the brand", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          syncRunning={false}
+        />
+      );
+    });
+
+    const versionBadge = container.querySelector(".brand-banner-silver__version");
+    expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
+    expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+  });
+
+  it("keeps service health, sync popover, and jobs log out of the top header", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          syncRunning={false}
+        />
+      );
+    });
+
+    const header = container.querySelector("header");
+    expect(header?.classList.contains("zymail-header")).toBe(true);
+    expect(header?.getAttribute("style")).toBeNull();
+    expect(header?.querySelector(".zymail-health-pill")).toBeNull();
+    expect(header?.querySelector('button[title="点击查看收发同步详情"]')).toBeNull();
+    expect(header?.querySelector(".zymail-header__btn--jobs")).toBeNull();
+  });
+
+  it("uses the displayed version as the permanent software update button", async () => {
+    const onOpenStatus = vi.fn();
+    const onOpenUpdate = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={{}}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "available", version: "1.20.0", attentionId: "candidate" }}
+        />
+      );
+    });
+
+    const banner = container.querySelector<HTMLElement>(".brand-banner-silver");
+    const versionButton = container.querySelector<HTMLButtonElement>(".brand-banner-silver button#software-update-trigger");
+    expect(banner?.dataset.updateState).toBe("available");
+    expect(banner?.dataset.updateOpen).toBeUndefined();
+    expect(versionButton?.dataset.open).toBeUndefined();
+    expect(versionButton?.getAttribute("aria-expanded")).toBe("false");
+    expect(versionButton?.textContent).toContain(`v${packageJson.version}`);
+    expect(versionButton?.textContent).toContain("有新版");
+    expect(versionButton?.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(versionButton?.getAttribute("aria-label")).toContain("有新版本 v1.20.0");
+    await act(async () => versionButton?.click());
+    expect(onOpenUpdate).toHaveBeenCalledTimes(1);
+    expect(onOpenStatus).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "checking" }}
+          updateOpen={true}
+        />
+      );
+    });
+    expect(banner?.dataset.updateState).toBe("checking");
+    expect(banner?.dataset.updateOpen).toBe("true");
+    expect(versionButton?.dataset.updateState).toBe("checking");
+    expect(versionButton?.dataset.open).toBe("true");
+    expect(versionButton?.getAttribute("aria-expanded")).toBe("true");
+    expect(versionButton?.textContent).toContain("检查中");
+    expect(versionButton?.getAttribute("aria-label")).toContain("正在检查更新");
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "running", version: "1.20.0", statusLabel: "下载 40%", progressPercent: 40 }}
+        />
+      );
+    });
+    expect(container.querySelector("#software-update-trigger")).toBe(versionButton);
+    expect(versionButton?.textContent).toContain("下载 40%");
+    expect(versionButton?.getAttribute("aria-label")).toContain("更新中 v1.20.0");
+    const progressBar = versionButton?.querySelector<HTMLProgressElement>(".version-update-trigger__progress");
+    expect(progressBar?.value).toBe(40);
+    expect(progressBar?.max).toBe(100);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "resumable", version: "1.20.0" }}
+        />
+      );
+    });
+    expect(versionButton?.textContent).toContain("待继续");
+    expect(versionButton?.getAttribute("aria-label")).toContain("待继续 v1.20.0");
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "ready", version: "1.20.0" }}
+        />
+      );
+    });
+    expect(versionButton?.textContent).toContain("待刷新");
+    expect(versionButton?.getAttribute("aria-label")).toContain("待刷新 v1.20.0");
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "migration", version: "1.20.0" }}
+        />
+      );
+    });
+    expect(versionButton?.dataset.updateState).toBe("migration");
+    expect(versionButton?.textContent).toContain("待迁移");
+    expect(versionButton?.getAttribute("aria-label")).toContain("目标版本待迁移 v1.20.0");
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          onOpenStatus={onOpenStatus}
+          onOpenUpdate={onOpenUpdate}
+          syncRunning={false}
+          updateBadge={{ kind: "needs_support" }}
+        />
+      );
+    });
+    expect(versionButton?.dataset.updateState).toBe("needs_support");
+    expect(versionButton?.textContent).toContain("需协助");
+    expect(versionButton?.getAttribute("aria-label")).toContain("需协助");
+
+    await act(async () => root?.render(
+      <Header health={null} error={null} dashboard={null} onSync={() => {}} onOpenJobs={() => {}}
+        onOpenUpdate={onOpenUpdate} syncRunning={false} />
+    ));
+    expect(banner?.dataset.updateState).toBeUndefined();
+    expect(versionButton?.textContent).toBe(`v${packageJson.version}`);
+    expect(versionButton?.getAttribute("aria-label")).toBe(`软件更新，当前版本 v${packageJson.version}`);
+  });
+});

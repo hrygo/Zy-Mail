@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "bank-office",
+  "name": "日常正式办公",
+  "description": "适合日常沟通、事项确认、资料提交和一般性工作汇报。",
+  "version": "1.0.0",
+  "modes": ["direct", "reply", "threaded-forward"]
+}

@@ -1,0 +1,313 @@
+import React, { useEffect, useState } from "react";
+import {
+  confirmLegacyCliTakeover,
+  exportDesktopDiagnostics,
+  fetchDesktopRuntimeStatus,
+  harvestNativeLoginFromAuthWindow,
+  openCoremailLoginWebview,
+  useRuntimeSurface,
+  type DesktopRuntimeSnapshot,
+  type RuntimeSurfaceInfo,
+} from "../utils/hostSurface";
+
+export interface StandaloneDesktopStatusBannerProps {
+  surfaceOverride?: RuntimeSurfaceInfo | null;
+}
+
+/**
+ * Displays standalone-desktop-only runtime banners:
+ * - Decision D5: Legacy 1.29.0 CLI LaunchAgent / Scheduled Task takeover confirmation (zero-copy in-place).
+ * - Decision D3 (Scheme B): Native OS WebView Coremail login trigger + HttpOnly cookie harvest.
+ * - OS Keychain permission degraded warning (`sessionKey = null` memory-only mode).
+ *
+ * Strictly renders `null` and issues zero IPC calls in `embed-dsh` and `browser-cli`.
+ */
+export function StandaloneDesktopStatusBanner({
+  surfaceOverride,
+}: StandaloneDesktopStatusBannerProps) {
+  const { surfaceInfo, loading } = useRuntimeSurface(surfaceOverride);
+  const isStandalone = !loading && surfaceInfo?.surface === "standalone-desktop";
+  const [snapshot, setSnapshot] = useState<DesktopRuntimeSnapshot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [coremailUrl, setCoremailUrl] = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [loginWindowOpened, setLoginWindowOpened] = useState(false);
+
+  useEffect(() => {
+    if (!isStandalone || !surfaceInfo) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const poll = () => {
+      void fetchDesktopRuntimeStatus(surfaceInfo)
+        .then((res) => {
+          if (cancelled || !res) return;
+          setSnapshot(res);
+          if (res.savedCoremailUrl) {
+            setCoremailUrl((prev) => prev || res.savedCoremailUrl || "");
+          }
+          if (res.canonicalAccountEmail) {
+            setAccountEmail((prev) => prev || res.canonicalAccountEmail || "");
+          }
+          if (
+            (res.phase === "ready" || res.phase === "attached_to_existing")
+            && res.webuiOrigin
+            && typeof window !== "undefined"
+            && window.location?.protocol === "tauri:"
+          ) {
+            window.location.replace(res.webuiOrigin);
+            return;
+          }
+          if (res.phase === "initializing" || res.phase === "starting_sidecar") {
+            timer = setTimeout(poll, 500);
+          }
+        })
+        .catch(() => {});
+    };
+
+    poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [isStandalone, surfaceInfo]);
+
+  if (!isStandalone || !snapshot) return null;
+
+  const isTauriShellOrigin = typeof window !== "undefined" && window.location?.protocol === "tauri:";
+  const isBooting = isTauriShellOrigin && (snapshot.phase === "initializing" || snapshot.phase === "starting_sidecar");
+  const needsMigration = snapshot.phase === "needs_legacy_migration" && Boolean(snapshot.legacyService);
+  const needsLogin = snapshot.phase === "needs_login";
+  const hasError = snapshot.phase === "error";
+  const showKeychainWarning = snapshot.keychainDegraded;
+  if (!isBooting && !needsMigration && !needsLogin && !hasError && !showKeychainWarning) return null;
+
+  const handleMigrationDecision = async (confirm: boolean) => {
+    if (!surfaceInfo || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await confirmLegacyCliTakeover(confirm, surfaceInfo);
+      if (res?.runtime) {
+        setSnapshot(res.runtime);
+      }
+      setFeedback(confirm ? "已停止旧版后台服务并原地接管本地邮件数据。" : "已保留旧版后台服务，未做变更。");
+    } catch {
+      setFeedback("接管操作失败，请检查系统权限或重试。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenNativeLogin = async () => {
+    if (!surfaceInfo || busy) return;
+    const trimmedUrl = coremailUrl.trim();
+    if (!trimmedUrl) {
+      setFeedback("请先输入企业 Coremail 邮箱登录地址。");
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await openCoremailLoginWebview(trimmedUrl, surfaceInfo);
+      setLoginWindowOpened(true);
+      setFeedback("已打开系统原生登录窗口，完成登录进入邮箱主页后点击“已完成登录，启动邮箱”。");
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "无法打开原生登录窗口，请检查邮箱地址格式。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleHarvestNativeLogin = async () => {
+    if (!surfaceInfo || busy) return;
+    const trimmedUrl = coremailUrl.trim();
+    const trimmedEmail = accountEmail.trim();
+    if (!trimmedUrl || !trimmedEmail) {
+      setFeedback("请填写 Coremail 邮箱地址与完整邮箱账号。");
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const next = await harvestNativeLoginFromAuthWindow(
+        {
+          canonicalAccountEmail: trimmedEmail,
+          expectedCoremailUrl: trimmedUrl,
+          auth: null,
+        },
+        surfaceInfo,
+      );
+      if (next) {
+        setSnapshot(next);
+        setLoginWindowOpened(false);
+      }
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "读取原生会话失败，请确认已在登录窗口完成登录。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportDiagnostics = async () => {
+    if (!surfaceInfo || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const exportedPath = await exportDesktopDiagnostics(surfaceInfo);
+      setFeedback(
+        exportedPath
+          ? `已导出脱敏诊断日志：${exportedPath}`
+          : "导出诊断日志失败，请重试。",
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "导出诊断日志失败，请重试。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div data-testid="standalone-desktop-status-banner" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {isBooting && (
+        <div className="onboarding-callout" data-testid="standalone-desktop-booting-banner">
+          <div>
+            <h4 className="onboarding-callout-title">正在启动 Zy-Mail 本地引擎…</h4>
+            <p className="onboarding-callout-text">
+              正在检查本地会话与数据目录，完成后将自动进入邮箱工作台。
+            </p>
+          </div>
+        </div>
+      )}
+      {hasError && (
+        <div className="onboarding-callout" data-testid="standalone-desktop-error-banner">
+          <div style={{ width: "100%" }}>
+            <h4 className="onboarding-callout-title">本地邮件引擎异常停止</h4>
+            <p className="onboarding-callout-text">
+              {snapshot.lastError || "Sidecar 进程多次重启失败。您可以导出脱敏诊断日志以便排查。"}
+            </p>
+            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+              <button
+                type="button"
+                className="onboarding-btn-primary"
+                data-testid="standalone-export-diagnostics-btn"
+                disabled={busy}
+                onClick={() => void handleExportDiagnostics()}
+              >
+                导出脱敏诊断日志
+              </button>
+            </div>
+            {feedback && (
+              <p className="onboarding-callout-text" data-testid="standalone-error-feedback" style={{ marginTop: 6 }}>
+                {feedback}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      {needsMigration && snapshot.legacyService && (
+        <div className="onboarding-callout" data-testid="legacy-cli-migration-banner">
+          <div style={{ width: "100%" }}>
+            <h4 className="onboarding-callout-title">检测到旧版 Zy-Mail 1.29.0 后台服务</h4>
+            <p className="onboarding-callout-text">
+              发现旧版服务（{snapshot.legacyService.descriptor}）。确认后将停止旧服务并<strong>原地零拷贝复用</strong>现有本地邮件目录（不复制、不删除数据）。
+            </p>
+            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+              <button
+                type="button"
+                className="onboarding-btn-primary"
+                data-testid="legacy-migration-confirm"
+                disabled={busy}
+                onClick={() => void handleMigrationDecision(true)}
+              >
+                停止旧服务并原地接管
+              </button>
+              <button
+                type="button"
+                className="onboarding-btn-secondary"
+                data-testid="legacy-migration-cancel"
+                disabled={busy}
+                onClick={() => void handleMigrationDecision(false)}
+              >
+                暂不接管
+              </button>
+            </div>
+            {feedback && (
+              <p className="onboarding-callout-text" data-testid="legacy-migration-feedback" style={{ marginTop: 6 }}>
+                {feedback}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {needsLogin && (
+        <div className="onboarding-callout" data-testid="standalone-native-login-banner">
+          <div style={{ width: "100%" }}>
+            <h4 className="onboarding-callout-title">使用系统原生窗口登录 Coremail 邮箱</h4>
+            <p className="onboarding-callout-text">
+              独立桌面版不依赖外部浏览器。打开原生登录窗口完成认证后，将直接从系统 WebView 凭证库读取会话并启动本地引擎。
+            </p>
+            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+              <input
+                type="url"
+                className="onboarding-input"
+                data-testid="native-login-url-input"
+                placeholder="Coremail 登录地址（含协议头）"
+                value={coremailUrl}
+                onChange={(e) => setCoremailUrl(e.target.value)}
+                disabled={busy}
+              />
+              <input
+                type="email"
+                className="onboarding-input"
+                data-testid="native-login-email-input"
+                placeholder="完整邮箱账号（如 user@example.com）"
+                value={accountEmail}
+                onChange={(e) => setAccountEmail(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+              <button
+                type="button"
+                className="onboarding-btn-primary"
+                data-testid="native-login-open-btn"
+                disabled={busy}
+                onClick={() => void handleOpenNativeLogin()}
+              >
+                打开 Coremail 登录窗口
+              </button>
+              <button
+                type="button"
+                className="onboarding-btn-secondary"
+                data-testid="native-login-harvest-btn"
+                disabled={busy || !loginWindowOpened}
+                onClick={() => void handleHarvestNativeLogin()}
+              >
+                已完成登录，启动邮箱
+              </button>
+            </div>
+            {feedback && (
+              <p className="onboarding-callout-text" data-testid="native-login-feedback" style={{ marginTop: 6 }}>
+                {feedback}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showKeychainWarning && (
+        <div className="onboarding-callout" data-testid="keychain-degraded-banner">
+          <div style={{ width: "100%" }}>
+            <h4 className="onboarding-callout-title">系统钥匙串权限受限（仅内存会话模式）</h4>
+            <p className="onboarding-callout-text">
+              当前系统钥匙串拒绝了加密密钥访问，登录会话仅保存在内存中，重启应用后需重新登录。请在系统钥匙串授权 Zy-Mail 访问权限。
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

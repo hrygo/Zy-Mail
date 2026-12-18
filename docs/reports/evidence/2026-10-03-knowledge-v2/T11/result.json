@@ -1,0 +1,23 @@
+{
+  "task_id": "T11",
+  "source_sha": "e0e2660ea4d256690873c086c99f27b957c25be2",
+  "source_fingerprint": "sha256:7e59f15a73583a78f60a16aed6d078c855d9fb03fc9e69617aa8d1765aed9222",
+  "reference_kit_fingerprint": "sha256:2173f92771eddaddb8e91282afe1c51a56820a06167b601c24e14e67f697d379",
+  "branch": "codex/knowledge-v2",
+  "command": "node --test --test-concurrency=1 --test-reporter=tap test/knowledge-v2/T00.test.js test/knowledge-v2/T01.test.js test/knowledge-v2/T02.test.js test/knowledge-v2/T03.test.js test/knowledge-v2/T04.test.js test/knowledge-v2/T05.test.js test/knowledge-v2/T06.test.js test/knowledge-v2/T07.test.js test/knowledge-v2/T08.test.js test/knowledge-v2/T09.test.js test/knowledge-v2/T10.test.js test/knowledge-v2/T11.test.js",
+  "started_at": "2026-10-03T22:30:25.055Z",
+  "finished_at": "2026-10-03T22:30:28.054Z",
+  "exit_code": 0,
+  "assertions": {
+    "tests": 334,
+    "pass": 334,
+    "fail": 0,
+    "skip": 0
+  },
+  "zYMAIL_HOME": "/var/folders/f7/cfvjdwts7w92czcyy1vwf56r0000gn/T/zymail-knowledge-v2-Mx5nPt",
+  "real_user_data_root_touched": false,
+  "artifact_hashes": {
+    "test.log": "sha256:19f597b6b7cc0e65377073d6426ebeecb319a7fae104cbcd645f7cf45fc406af"
+  },
+  "remaining": []
+}

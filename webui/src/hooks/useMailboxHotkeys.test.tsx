@@ -1,0 +1,198 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { useMailboxHotkeys, type MailboxHotkeysHandlers } from "./useMailboxHotkeys";
+
+function Harness(props: MailboxHotkeysHandlers) {
+  useMailboxHotkeys(props);
+  return (
+    <div>
+      <button type="button" data-testid="neutral-btn">btn</button>
+      <input data-testid="text-input" />
+      <textarea data-testid="textarea" />
+      <select data-testid="select"><option value="1">1</option></select>
+      <div data-testid="editable" contentEditable suppressContentEditableWarning />
+      <div className="detail-pane">
+        <div data-testid="detail-body">detail body</div>
+      </div>
+      <div role="dialog"><button type="button" data-testid="dialog-btn">dlg</button></div>
+    </div>
+  );
+}
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+});
+
+function createHandlers(overrides: Partial<MailboxHotkeysHandlers> = {}): MailboxHotkeysHandlers {
+  return {
+    mailboxActive: true,
+    disabled: false,
+    helpOpen: false,
+    onMoveSelection: vi.fn(),
+    onExtendSelection: vi.fn(),
+    onToggleSelect: vi.fn(),
+    onSelectAllPage: vi.fn(),
+    onClearSelection: vi.fn(),
+    onToggleRead: vi.fn(),
+    onToggleHandled: vi.fn(),
+    onCompose: vi.fn(),
+    onFocusSearch: vi.fn(),
+    onToggleHelp: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderHarness(handlers: MailboxHotkeysHandlers) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() => {
+    root?.render(<Harness {...handlers} />);
+  });
+}
+
+describe("useMailboxHotkeys", () => {
+  test("dispatches navigation, triage, compose, search, and help shortcuts cleanly", () => {
+    const handlers = createHandlers();
+    renderHarness(handlers);
+
+    const fire = (key: string, init: KeyboardEventInit = {}) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+    };
+
+    fire("j");
+    fire("k");
+    fire("x");
+    fire("u");
+    fire("e");
+    fire("r");
+    fire("a");
+    fire("f");
+    fire("/");
+    fire("k", { metaKey: true });
+    fire("?", { shiftKey: true });
+
+    expect(handlers.onMoveSelection).toHaveBeenNthCalledWith(1, 1);
+    expect(handlers.onMoveSelection).toHaveBeenNthCalledWith(2, -1);
+    expect(handlers.onToggleSelect).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleRead).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleHandled).toHaveBeenCalledTimes(1);
+    expect(handlers.onCompose).toHaveBeenNthCalledWith(1, "reply");
+    expect(handlers.onCompose).toHaveBeenNthCalledWith(2, "reply_all");
+    expect(handlers.onCompose).toHaveBeenNthCalledWith(3, "forward");
+    expect(handlers.onFocusSearch).toHaveBeenCalledTimes(2);
+    expect(handlers.onToggleHelp).toHaveBeenCalledTimes(1);
+  });
+
+  test("ignores shortcuts inside editable controls, modifiers, dialogs, and disabled states", () => {
+    const handlers = createHandlers();
+    renderHarness(handlers);
+
+    for (const testId of ["text-input", "textarea", "select", "editable", "dialog-btn"]) {
+      const target = container!.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+      for (const key of ["j", "k", "x", "u", "e", "r", "a", "f", "/"]) {
+        target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      }
+    }
+
+    // Modifier keys must not trigger single-letter shortcuts
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }] as const) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true, ...mod }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true, ...mod }));
+    }
+
+    expect(handlers.onMoveSelection).not.toHaveBeenCalled();
+    expect(handlers.onToggleSelect).not.toHaveBeenCalled();
+    expect(handlers.onToggleRead).not.toHaveBeenCalled();
+    expect(handlers.onToggleHandled).not.toHaveBeenCalled();
+    expect(handlers.onCompose).not.toHaveBeenCalled();
+    expect(handlers.onFocusSearch).not.toHaveBeenCalled();
+  });
+
+  test("respects mailboxActive=false and disabled=true", () => {
+    const handlers = createHandlers({ mailboxActive: false, disabled: false });
+    renderHarness(handlers);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+
+    expect(handlers.onMoveSelection).not.toHaveBeenCalled();
+    expect(handlers.onToggleSelect).not.toHaveBeenCalled();
+    expect(handlers.onFocusSearch).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleHelp).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root?.render(<Harness {...handlers} disabled />);
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onFocusSearch).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleHelp).toHaveBeenCalledTimes(1);
+  });
+
+  test("allows hotkeys when focus is on row checkbox and closes help on Escape", () => {
+    const handlers = createHandlers();
+    renderHarness(handlers);
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    container!.append(checkbox);
+
+    for (const key of ["j", "u", "e", "/"]) {
+      checkbox.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    }
+    expect(handlers.onMoveSelection).toHaveBeenCalledWith(1);
+    expect(handlers.onToggleRead).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleHandled).toHaveBeenCalledTimes(1);
+    expect(handlers.onFocusSearch).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root?.render(<Harness {...handlers} helpOpen />);
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(handlers.onToggleHelp).toHaveBeenCalledTimes(1);
+  });
+
+  test("supports Shift+J/K range selection, Cmd/Ctrl+A select all, and Escape clear while protecting inputs", () => {
+    const handlers = createHandlers();
+    renderHarness(handlers);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "J", shiftKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "K", shiftKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+    expect(handlers.onExtendSelection).toHaveBeenNthCalledWith(1, 1);
+    expect(handlers.onExtendSelection).toHaveBeenNthCalledWith(2, -1);
+    expect(handlers.onSelectAllPage).toHaveBeenCalledTimes(2);
+    expect(handlers.onClearSelection).toHaveBeenCalledTimes(1);
+    expect(handlers.onCompose).not.toHaveBeenCalled();
+
+    const textInput = container!.querySelector<HTMLInputElement>('[data-testid="text-input"]')!;
+    textInput.dispatchEvent(new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onSelectAllPage).toHaveBeenCalledTimes(2);
+
+    const detailBody = container!.querySelector<HTMLElement>('[data-testid="detail-body"]')!;
+    const detailSelectAllEvent = new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true, cancelable: true });
+    detailBody.dispatchEvent(detailSelectAllEvent);
+    expect(detailSelectAllEvent.defaultPrevented).toBe(false);
+    expect(handlers.onSelectAllPage).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      root?.render(<Harness {...handlers} onSelectAllPage={undefined} />);
+    });
+    const noHandlerEvent = new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(noHandlerEvent);
+    expect(noHandlerEvent.defaultPrevented).toBe(false);
+  });
+});

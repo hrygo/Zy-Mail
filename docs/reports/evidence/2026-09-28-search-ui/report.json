@@ -1,0 +1,159 @@
+{
+  "base": "http://127.0.0.1:12346",
+  "viewports": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 0,
+      "listVisible": true,
+      "detailVisible": true,
+      "listWidth": 456.0625,
+      "rows": 12,
+      "marks": 12,
+      "label": "1440",
+      "uiUpdateMs": 15.657
+    },
+    {
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 0,
+      "listVisible": true,
+      "detailVisible": true,
+      "listWidth": 394.953125,
+      "rows": 12,
+      "marks": 12,
+      "label": "1280",
+      "uiUpdateMs": 14.099
+    },
+    {
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 0,
+      "listVisible": true,
+      "detailVisible": true,
+      "listWidth": 348.34375,
+      "rows": 12,
+      "marks": 12,
+      "label": "1024",
+      "uiUpdateMs": 13.592
+    },
+    {
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 0,
+      "listVisible": true,
+      "detailVisible": false,
+      "listWidth": 664,
+      "rows": 12,
+      "marks": 12,
+      "label": "768",
+      "uiUpdateMs": 15.275
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 0,
+      "listVisible": true,
+      "detailVisible": false,
+      "listWidth": 286,
+      "rows": 12,
+      "marks": 12,
+      "label": "390",
+      "uiUpdateMs": 9.705
+    },
+    {
+      "viewport": {
+        "width": 320,
+        "height": 760
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 44,
+      "listVisible": true,
+      "detailVisible": false,
+      "listWidth": 216,
+      "rows": 12,
+      "marks": 12,
+      "label": "320",
+      "uiUpdateMs": 14.563
+    },
+    {
+      "viewport": {
+        "width": 640,
+        "height": 720
+      },
+      "pageOverflowX": 0,
+      "searchOverflowX": 0,
+      "listVisible": true,
+      "detailVisible": false,
+      "listWidth": 536,
+      "rows": 12,
+      "marks": 12,
+      "label": "1280-at-200pct",
+      "uiUpdateMs": 11.164
+    }
+  ],
+  "consoleErrors": [],
+  "checks": {
+    "desktopFilter": {
+      "role": "group",
+      "withinViewport": true,
+      "position": "absolute"
+    },
+    "desktopFilterFocusRestored": true,
+    "wideLayoutStable": {
+      "before": 456.0625,
+      "after": 456.0625,
+      "delta": 0.0
+    },
+    "detailReturnFocus": {
+      "focusedMailId": "36",
+      "firstMailId": "36"
+    },
+    "scrollReturn": {
+      "before": 220,
+      "after": 220,
+      "focusedMailId": "63"
+    },
+    "mobileFilter": {
+      "role": "dialog",
+      "ariaModal": "true",
+      "backdrop": true,
+      "bottomAnchored": true,
+      "actionsVisible": true,
+      "pageOverflowX": 0
+    },
+    "mobileReturnFocus": true,
+    "scopeDescription": "· 全部邮件（不含垃圾邮件）",
+    "scopeDescriptionWithFilter": "· 全部邮件（不含垃圾邮件）",
+    "clearFiltersHint": {
+      "title": "清除筛选条件，保留关键词和邮件范围",
+      "described": "清除筛选条件，保留关键词和邮件范围"
+    },
+    "moreMenu": {
+      "label": "更多搜索操作",
+      "items": [
+        "重置搜索"
+      ]
+    },
+    "moreMenuClosed": true,
+    "emptyStateWidening": {
+      "hasNoResult": true,
+      "widenLabel": "改搜全部邮件"
+    }
+  }
+}

@@ -1,0 +1,501 @@
+/* Onboarding Tour Modal Styles - Financial & Executive Grade (WCAG 2.1 AAA Compliant) */
+
+.onboarding-overlay {
+  position: fixed;
+  inset: var(--space-0, 0);
+  z-index: var(--layer-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--native-dialog-scrim);
+  backdrop-filter: blur(var(--native-dialog-blur));
+  -webkit-backdrop-filter: blur(var(--native-dialog-blur));
+  animation: onboarding-fade-in var(--native-transition-fast);
+}
+
+@keyframes onboarding-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.onboarding-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  max-height: 90vh;
+  background: var(--native-dialog-bg);
+  border: var(--border-width) solid var(--native-dialog-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-native-dialog);
+  overflow: hidden;
+  animation: onboarding-pop-up var(--native-transition-normal);
+}
+
+@keyframes onboarding-pop-up {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Header with Sapphire & Platinum Ambient Header */
+.onboarding-header {
+  position: relative;
+  flex-shrink: 0;
+  padding: var(--space-4) var(--space-6) var(--space-3);
+  background: var(--gradient-onboarding-header);
+  border-bottom: var(--border-width) solid var(--border-card);
+  overflow: hidden;
+}
+
+.onboarding-header__top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.onboarding-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-bold);
+  color: var(--color-blue-800);
+  background: var(--onboarding-badge-bg);
+  border: var(--border-width) solid var(--color-blue-200);
+  border-radius: var(--radius-full);
+  letter-spacing: var(--tracking-wider);
+}
+
+/* Interactive Stepper with Capsule Badges */
+.onboarding-stepper {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-2);
+}
+
+.onboarding-step-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: var(--button-height-md);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-transparent);
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  outline: none;
+  text-align: left;
+  transition: all var(--transition-fast);
+}
+
+.onboarding-step-tab:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.onboarding-step-tab__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-none);
+}
+
+.onboarding-step-tab--active .onboarding-step-tab__label {
+  color: var(--color-blue-700);
+  font-weight: var(--weight-bold);
+}
+
+.onboarding-step-tab--done .onboarding-step-tab__label {
+  color: var(--color-emerald-700);
+}
+
+.onboarding-step-tab__track {
+  width: 100%;
+  height: 5px;
+  background: var(--color-slate-200);
+  border-radius: var(--radius-full);
+  transition: all var(--transition-normal);
+}
+
+.onboarding-step-tab:hover .onboarding-step-tab__track {
+  background: var(--color-slate-300);
+}
+
+.onboarding-step-tab--active .onboarding-step-tab__track {
+  height: 6px;
+  background: var(--color-blue-600);
+  box-shadow: var(--shadow-onboarding-step-active);
+}
+
+.onboarding-step-tab--done .onboarding-step-tab__track {
+  background: var(--color-emerald-600);
+}
+
+/* Body Content - Optimized Contrast & Readability */
+.onboarding-body {
+  position: relative;
+  min-height: 0;
+  padding: var(--space-6) var(--space-6) var(--space-5);
+  overflow-y: auto;
+  color: var(--color-slate-700);
+  font-size: var(--font-base);
+  line-height: var(--leading-normal);
+}
+
+.onboarding-step-title {
+  margin: var(--space-0) var(--space-0) var(--space-1);
+  font-size: var(--font-xl);
+  font-weight: var(--weight-bold);
+  color: var(--color-slate-900);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-snug);
+}
+
+.onboarding-step-subtitle {
+  margin: var(--space-0) var(--space-0) var(--space-4);
+  font-size: var(--font-base);
+  color: var(--text-secondary);
+  line-height: var(--leading-normal);
+}
+
+/* Feature Grid Cards */
+.onboarding-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.onboarding-feature-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-slate-50);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  transition: border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
+}
+
+.onboarding-feature-item:hover {
+  border-color: var(--native-control-border);
+  box-shadow: var(--shadow-native-control-hover);
+}
+
+.onboarding-feature-item--highlight {
+  background: var(--color-emerald-50);
+  border-color: var(--color-emerald-200);
+}
+
+.onboarding-feature-item--accent {
+  background: var(--color-blue-50);
+  border-color: var(--color-blue-200);
+}
+
+.onboarding-feature-item--amber {
+  background: var(--color-amber-50);
+  border-color: var(--color-amber-200);
+}
+
+.onboarding-feature-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  color: var(--color-blue-600);
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.onboarding-feature-icon--green {
+  color: var(--color-emerald-700);
+  border-color: var(--color-emerald-200);
+}
+
+.onboarding-feature-icon--amber {
+  color: var(--color-amber-700);
+  border-color: var(--color-amber-200);
+}
+
+.onboarding-feature-icon--indigo {
+  color: var(--color-indigo-600);
+  border-color: var(--color-indigo-200);
+}
+
+.onboarding-feature-title {
+  margin: var(--space-0) var(--space-0) 3px;
+  font-size: var(--font-md);
+  font-weight: var(--weight-bold);
+  color: var(--color-slate-900);
+}
+
+.onboarding-feature-desc {
+  margin: var(--space-0);
+  font-size: var(--font-sm);
+  color: var(--color-slate-700);
+  line-height: var(--leading-normal);
+}
+
+.onboarding-feature-desc strong {
+  color: var(--color-slate-900);
+  font-weight: var(--weight-bold);
+}
+
+/* Today Pipeline Kanban Rows */
+.onboarding-diagram-container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-slate-50);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-4);
+}
+
+.onboarding-diagram-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--transition-fast);
+}
+
+.onboarding-diagram-row:hover {
+  border-color: var(--color-slate-300);
+}
+
+.onboarding-diagram-tag {
+  padding: 3px var(--space-2);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-bold);
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
+  line-height: var(--leading-tight);
+}
+
+.onboarding-diagram-tag--today {
+  color: var(--color-blue-800);
+  background: var(--color-blue-50);
+  border: var(--border-width) solid var(--color-blue-200);
+}
+
+.onboarding-diagram-tag--review {
+  color: var(--color-amber-800);
+  background: var(--color-amber-50);
+  border: var(--border-width) solid var(--color-amber-200);
+}
+
+.onboarding-diagram-tag--tracking {
+  color: var(--color-slate-700);
+  background: var(--color-slate-100);
+  border: var(--border-width) solid var(--border-card);
+}
+
+.onboarding-diagram-text {
+  font-size: var(--font-sm);
+  color: var(--color-slate-700);
+  line-height: var(--leading-normal);
+}
+
+.onboarding-diagram-text strong {
+  color: var(--color-slate-900);
+}
+
+/* Gestures 2-col Grid */
+.onboarding-gesture-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-2);
+}
+
+@media (max-width: 620px) {
+  .onboarding-gesture-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.onboarding-gesture-card {
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.onboarding-gesture-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-base);
+  font-weight: var(--weight-bold);
+  color: var(--color-slate-900);
+  margin-bottom: 2px;
+}
+
+.onboarding-gesture-detail {
+  margin: var(--space-0);
+  font-size: var(--font-sm);
+  color: var(--color-slate-700);
+  line-height: var(--leading-normal);
+}
+
+.onboarding-gesture-detail strong {
+  color: var(--color-slate-900);
+}
+
+/* Callout Note Box */
+.onboarding-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-blue-50);
+  border: var(--border-width) solid var(--color-blue-200);
+  border-radius: var(--radius-md);
+  margin-top: var(--space-3);
+}
+
+.onboarding-callout-icon {
+  font-size: var(--font-xl);
+  line-height: var(--leading-none);
+  flex-shrink: 0;
+}
+
+.onboarding-callout-title {
+  font-size: var(--font-base);
+  font-weight: var(--weight-bold);
+  color: var(--color-blue-900);
+  margin: var(--space-0) var(--space-0) 2px;
+}
+
+.onboarding-callout-text {
+  margin: var(--space-0);
+  font-size: var(--font-sm);
+  color: var(--color-slate-700);
+  line-height: var(--leading-normal);
+}
+
+/* Footer & Actions - Executive & High Tactile Touch */
+.onboarding-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  background: var(--color-slate-50);
+  border-top: var(--border-width) solid var(--border-card);
+}
+
+.onboarding-footer-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.onboarding-footer-step-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-base);
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.onboarding-footer-skip-btn {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.onboarding-body .daily-schedule {
+  margin-block: var(--space-3) var(--space-4);
+}
+
+
+.onboarding-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.onboarding-btn-group .btn-primary {
+  min-width: 148px;
+  background: var(--action-primary-bg);
+  color: var(--action-primary-fg);
+  border-color: var(--action-primary-border);
+  box-shadow: var(--shadow-onboarding-primary);
+}
+
+.onboarding-btn-group .btn-primary:hover:not(:disabled) {
+  background: var(--action-primary-hover-bg);
+  border-color: var(--action-primary-hover-border);
+  box-shadow: var(--shadow-onboarding-primary-hover);
+}
+
+.onboarding-btn-group .btn-secondary {
+  min-width: 96px;
+  background: var(--bg-surface);
+  color: var(--color-slate-700);
+  border-color: var(--native-control-border);
+}
+
+.onboarding-btn-group .btn-secondary:hover:not(:disabled) {
+  background: var(--color-slate-50);
+  color: var(--color-slate-900);
+  border-color: var(--control-border-hover);
+}
+
+
+@media (pointer: coarse) {
+  .onboarding-step-tab {
+    min-width: var(--button-target-coarse);
+    min-height: var(--button-target-coarse);
+  }
+}
+
+@media (max-width: 520px) {
+  .onboarding-header, .onboarding-footer, .onboarding-body {
+    padding-inline: var(--space-3);
+  }
+
+  .onboarding-step-tab {
+    padding-inline: var(--space-0);
+  }
+
+  .onboarding-footer-step-text {
+    white-space: nowrap;
+  }
+
+  .onboarding-btn-group .btn-primary {
+    min-width: var(--button-height-lg);
+  }
+}

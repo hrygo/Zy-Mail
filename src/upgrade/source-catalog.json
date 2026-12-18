@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "releases": [
+    {
+      "version": "1.28.0",
+      "revision": "88828388507eaa8fe22f45f8144ba2b260c6044d",
+      "tag": "v1.28.0",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:88828388507eaa8fe22f45f8144ba2b260c6044d:package.json",
+        "tag:v1.28.0"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    }
+  ],
+  "profiles": [
+    {
+      "id": "epoch-2-f9d55734d40ea146",
+      "epoch": 2,
+      "core_schema_hash": "sha256:855576276e79178ddf3ba092e3541bc27c11a7da7d29206efd53231ac0f12e8c",
+      "migrations": [
+        {
+          "id": "epoch-2-knowledge-v2",
+          "checksum": "sha256:cddea00a3a6066b6f61b82becc3389160af1260516b669c6227190fbc12db355"
+        },
+        {
+          "id": "v2-001-daily-capture-quota",
+          "checksum": "sha256:71e977efda797841bc9cbc08db0576dd1a7a4c6541e4548181f9a3bb3b1e44a2"
+        },
+        {
+          "id": "v2-002-action-admission-identity",
+          "checksum": "sha256:17e4dcab574d0cb8a5615e3e41e3ed1c3540d0c95ad272ca2900e2f3fad58c10"
+        },
+        {
+          "id": "v2-003-daily-reports",
+          "checksum": "sha256:66486dd7243520628c0a4d4dceeedf7e685205e9853968b004d55a50f309a014"
+        },
+        {
+          "id": "v2-004-classifications-effective-index",
+          "checksum": "sha256:9b5f2c4e8a1d7c3f6e0b4a9d2f7c1e8b5a3d6f9c2e4b7a1d8f3c6e9b2a5d4f1c"
+        },
+        {
+          "id": "v2-005-priority-rule-history",
+          "checksum": "sha256:3aca0979beb05562cc9e19832460d7d963a5a9ac2c91384ec52ec38675ef0317"
+        }
+      ],
+      "tables": [
+        "action_item_events",
+        "action_items",
+        "agent_query_generation",
+        "attachments",
+        "classification_feedback",
+        "classification_suggestions",
+        "classifications",
+        "contact_bindings",
+        "context_audit_events",
+        "context_events",
+        "context_knowledge",
+        "context_situations",
+        "daily_report_emails",
+        "daily_reports",
+        "email_entities",
+        "email_triage",
+        "emails",
+        "entities",
+        "human_compose_attachments",
+        "human_compose_events",
+        "human_compose_send_attempts",
+        "human_compose_sessions",
+        "knowledge_entries",
+        "knowledge_revisions",
+        "knowledge_sources",
+        "knowledge_terms",
+        "mail_approval_requests",
+        "mail_delivery_attempts",
+        "mail_draft_events",
+        "mail_draft_revision_attachments",
+        "mail_draft_revisions",
+        "mail_drafts",
+        "mail_recall_approval_requests",
+        "office_contexts",
+        "pipeline_cursors",
+        "pipeline_run_events",
+        "pipeline_runs",
+        "priority_rule_history_receipts",
+        "runs",
+        "schema_migrations",
+        "senders",
+        "situation_emails",
+        "situation_status_history",
+        "situation_threads",
+        "situations",
+        "spam_stats",
+        "spam_tokens",
+        "webui_jobs",
+        "webui_meta",
+        "webui_sync_failures",
+        "webui_sync_state",
+        "workspace_events",
+        "workspace_operations",
+        "workspace_resources"
+      ],
+      "optional_tables": [
+        "emails_fts*",
+        "knowledge_fts*",
+        "evidence_fts*",
+        "oab_contacts"
+      ],
+      "fixture_recipes": [
+        "frozen-source-small-v1"
+      ],
+      "checksum_aliases": {},
+      "checksum_alias_evidence": []
+    }
+  ]
+}

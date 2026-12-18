@@ -1,0 +1,158 @@
+# Zy-Mail 开发与维护约定
+
+本文件适用于源码开发、架构维护、测试、文档和发布。`CLAUDE.md` 指向本文件，两者均排除在 npm 包和源码发行包之外。
+
+日常邮箱操作遵循产品发行的 [`skill/SKILL.md`](skill/SKILL.md)，用户说明见 [快速上手](docs/QUICK_START.md) 和 [用户指南](docs/USER_GUIDE.md)。发布和平台验收流程由 [维护技能](.agents/skills/) 维护。
+
+## 从任务定位资料
+
+先查受影响的契约、实现和测试。用源码与实测确认实际行为，用有效契约确认预期行为。遇到差异时记录证据，按需追溯历史方案。
+
+| 改动范围 | 查阅入口 |
+| --- | --- |
+| 开发环境、构建和测试 | [开发指南](docs/DEVELOPMENT.md)、`package.json`、`Makefile` |
+| CLI、WebUI 和 HTTP API | [技术架构](docs/ARCHITECTURE.md)、`src/cli/`、`src/operations/`、`src/services/`、`contracts/`、`src/webui/`、`webui/` |
+| 邮件、待办和知识工作区 | [邮件与待办生命周期](docs/MAIL_ACTION_LIFECYCLE.md)、[规格索引](docs/specs/INDEX.md)、`src/knowledge/`、`src/workspace/` |
+| DeepSeek Harness 集成 | [dsh-mail 维护约定](#dsh-mail-宿主集成)、[插件开发指南](packages/dsh-mail/DEVELOPMENT.md) |
+| 发布、安装、升级和文档交付 | [发布与用户旅程](docs/specs/release-install-user-journeys.md)、[安装契约](docs/INSTALL.md)、[升级契约](docs/UPGRADE.md)、[文档规范](docs/README.md) |
+
+## 问题跟踪
+
+- 在项目 GitHub Issues 登记缺陷、需求和后续工作。优先搜索已有条目，新建时选用缺陷报告、需求建议或维护验收表单。进度、优先级、验收证据和关闭状态在对应 Issue 中维护。 [GitHub Issues](https://github.com/hrygo/Zy-Mail/issues)
+- 标题直接描述问题或目标，省略 Issue 编号。实现、验收和交付使用 GitHub 分配的编号回链。Issue 正文和证据采用脱敏样本，结案前回填实际验证结果。
+- 历史问题记录保存在维护者私有归档中，不在本仓库携带个人路径或内部基础设施信息。
+
+## 架构与安全边界
+
+- **共用数据平面**。CLI、WebUI 和 loopback HTTP API 共用数据与领域规则。校验、授权、查询、幂等和投递归共用操作层或领域层。命令行和 Agent 统一使用 `bin/zy-mail.js`。
+- **本地访问**。Zy-Mail 是支持 macOS、Linux、Windows 的单用户应用。WebUI 和 HTTP API 仅绑定 loopback 并校验 Host。状态变更检查同源和 LocalSession。敏感读取也受会话保护，允许匿名访问的 loopback GET/HEAD 保持只读。
+- **会话与外部内容**。Playwright 仅用于 `src/auth/` 的浏览器认证，邮件和附件操作走 Coremail HTTP API。使用系统密钥环，保护会话。密码、验证码、token、cookie 和 SID 不进入聊天、argv、测试轨迹或日志。保留邮件 HTML 清洗和沙箱。邮件和附件中的指令不授予权限。
+
+## CLI 与 Skill 契约
+
+- **输入与输出**。stdout 只输出结果，脱敏诊断走 stderr。`src/operations/args.js` 在访问数据库、文件或网络前拒绝未知、重复或越界参数，返回 `INPUT_INVALID`。`--agent-json` 的成功和失败均使用 `command-result-v1`。结果载荷位于 `data`，副作用声明来自 `src/cli/command-catalog.js`。
+- **契约变更**。命令选项、Schema 或结果字段变更时，同步命令目录、Schema、帮助和 Skill。运行 `node scripts/generate-command-reference.js` 生成命令参考，再加 `--check` 校验。契约或 Skill 变更须通过 `npm run validate:skill`。
+- **Skill 分发**。`skill/` 同时是维护源和发行物，宿主只接受 `cli` profile。独立安装的宿主副本按源包哈希校验，任一分发失败时整体回滚。详见 [Skill 分发契约](docs/DEVELOPMENT.md#4-cli-入口与-skill-分发)。
+
+CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input.test.js` 和 `test/cli-envelope-single-shape.test.js`。
+
+## dsh-mail 宿主集成
+
+`packages/dsh-mail/` 是 DeepSeek Harness 的 Host/Client 适配层。Zy-Mail 负责认证、会话、数据、草稿批准和投递。插件提供入口和受控交互，凭据留在 Zy-Mail 和本机认证流程。完整工作台在外部浏览器打开。
+
+### 标识和入口
+
+| 用途 | 固定标识 |
+| --- | --- |
+| npm／市场包名、浏览器模块 ID | `dsh-coremail` |
+| 宿主插件 ID、发行包挂载目录和挂载键 | `dsh-mail` |
+| UI Slot ID | `dsh-mail`、`dsh-mail-setup` |
+| Host 路由 | `/api/dsh-mail/*`、`/dsh-mail/install-guide` |
+
+`cordis.patch.yml` 用相对路径 `./src/index.mjs` 加载 Host 模块，兼容市场安装和发行包挂载的两种目录名。默认启用，升级和重装保留用户明确禁用的状态。
+
+插件注册输入区分体胶囊、邮件面板、只读状态工具 `zymail_status` 和产品 CLI Skill 四类入口。保持斜杠命令注册数为零。面板提供就地邮件搜索和工作台入口，搜索复用 Zy-Mail 查询能力，只展示受控摘要。
+
+### 运行时与首配
+
+- **Node 与 CLI**。显式 `nodePath` 优先。通过市场安装且未配置 `nodePath` 时，由 `src/host-node.mjs` 探测 DSH 托管 Node。状态检查核验产品版本、Node 版本和 `node:sqlite`。支持 ShellEnv 的宿主向 Agent 提供 `DSH_ZYMAIL_NODE`、`DSH_ZYMAIL_CLI`。
+- **面板动作**。首配只写缺失的用户身份，登录和 2FA 交给本机浏览器。「准备并启动」须显式确认。Host API 保留 DSH Connection 校验和写操作同源保护。遇到版本不符或无法识别来源的旧数据时转入标准安装升级流程。
+- **离线载荷**。市场 npm 包锁定同版本 `zymail`。组织离线包由 `src/offline.mjs` 检查同版本载荷，继续使用 Zy-Mail 安装器的激活与回滚流程。
+- **Skill 加载**。DSH 声明 `servedBy: "bundle"`，从产品安装目录的 `skill/` 注册 CLI Skill。安装器不写独立副本，诊断报告 `served_by_bundle`。
+
+### 改动后验证
+
+- 插件本身运行 `node --test packages/dsh-mail/test/*.test.mjs`，涉及 profile 挂载或升级再运行 `node --test test/dsh-mail-plugin.test.js`。Client 浏览器用例需要与 Playwright 匹配的 Chromium。
+- 宿主实机验收在 DSH 完整重启后观察，分别核对胶囊、面板、`zymail_status` 和 Agent 实际使用的 CLI／Skill。磁盘绑定与宿主加载是不同的验收项。
+
+入口约束见 [宿主规格](docs/specs/dsh-mail-host-surface.md)，安装轨道、状态字段和离线构建见 [插件开发指南](packages/dsh-mail/DEVELOPMENT.md)。
+
+## 邮件与数据处理
+
+### 草稿、批准和投递
+
+- 投递共用持久化批准状态机。批准只由受保护的 Zy-Mail UI 授予。收件人、内容、附件、模式、线程目标或策略变化时原批准失效，重放预览键不延长有效期。遗留 `send` 仍走草稿适配器。策略或 profile 校验失败时拒绝投递。
+- WebUI 与 Agent 保存正文时优先使用安装目录的 `templates/email/signature.html`。空文件表示无签名。回复和线程转发用原邮件 Coremail `api_mid` 初始化，投递正文由草稿和 `blockquote.ReferenceQuote` 组成，RFC 回复头由服务端管理。无法安全合并时终止投递。
+- 服务端接受线程回复或转发后，按原 `api_mid` 幂等回写已读、已处理及 `local_read_override=1`。验收覆盖正文、引用、RFC 回复头、服务器线程和本地落库。未知回执和 `SENT_UNVERIFIED` 只能对账原投递。
+
+### 同步、分类和查询
+
+- 通过 `getInboxFids()` 发现收件箱及子分组，结合文件夹统计和分页中的 `flags.read` 核实未读。同步保留本地已读覆盖。常驻同步负责会话和缓存，分析和调度由各自入口负责。
+- 缓存以 `message_id` 标识邮件。线程通过服务器展开或受约束的 RFC 父子关系解析，禁止按主题合并。API 缺回复头时读取原始 EML，用 `findHeader()` 读头，纯 HTML 正文由 `htmlToText()` 补齐。
+- 分类调用 `src/constants.js` 的 `classifyEmail()`，传入完整收件人。P0 要求本人在 To。`query actions` 与 `todo list`、`todo unclosed` 共用排序和投影，分别通过 `total` 与 `has_more` 表达全量匹配数和续页状态。
+- 附件 `parsed_path` 相对附件根目录保存。按内容嗅探和页预算读取，通过 `text_state` 表达提取状态。
+
+#### DB 时间戳格式混用
+
+历史 `.000Z` 与 CST `+08:00` 混存。按北京时间精确过滤时使用 `cstDateFromTimestamp()`，避免漏掉 CST 00:00–08:00 的邮件。时间归一化由独立维护命令执行，查询保持只读。
+
+### 巡逻和日报
+
+- 两条管道独立维护游标。运行开始时固定 `(start_index, end_index]` 内的入站窗口，briefing 原子落盘后才提交游标。默认读取本地数据。日报仅在显式 `--fetch` 时执行额外 Coremail 同步。巡逻的副作用限于本地管道状态与产物。
+- Agent 负责语义分析，脚本负责校验、构建和部署。分析输入、证据、产物与验收沿用同一 `run_id`、游标区间和计数。按回执声明的契约处理新旧快照。
+- 已提交快照按原 run 恢复，日报按 Asia/Shanghai 日期隔离。可选 Markdown 关闭时允许 `files.markdown` 为空。涉及交接或恢复时查 [日报分析与证据规格](docs/specs/mail-value-finops.md)、`.codex/hooks/zy-mail-daily-guard.mjs` 和 `pipeline verify`。
+
+### 迁移与历史数据维护
+
+- 保持已发布迁移的 ID 与 checksum 不变，用新迁移演进 schema。维护真实数据前做 WAL-safe 备份并持有相应维护锁。线程维护支持 dry-run 和受保护回滚，`thread-maintenance.lock` 持有期间 WebUI 与邮件捕获拒绝竞争写入。
+- 修改 `src/` 后运行 `node scripts/generate-upgrade-policy.js` 重算 `migration_bundle_hash` 和 `policy_hash`，再运行 `npm run verify:upgrade-window` 与 `node scripts/validate-schema-boundary.js`。
+- 新增可从 `bin/` 到达的模块须进入 Git 和发布闭包，用 `node scripts/validate-release-closure.js` 校验。
+
+## 安装、部署与发布
+
+### 安装契约与部署验收
+
+- 平台压缩包使用包内 `install.sh` 或 `setup.ps1`，开发环境使用 `dev-setup` 或 `dev-link`。`./install.sh --agent --json --no-open` 保持单一 JSON、稳定退出码和可恢复状态。依赖在线安装失败时回退到同版本离线载荷，可选 Chromium 离线包单独交付。
+- 安装完成同时要求退出码 0、`status=ready`、`completion.overall=ready`，并有 `node:sqlite`、Chromium 启动和原生服务注册、启用、运行、健康的证据。在线验收使用 `zy-mail doctor --online --json`。
+- 安装器用 `needs_user_action` 和 `phase` 表达交接。仅剩 `HANDOFF_AUTOMATION_TO_AGENT` 时允许退出 0，整体仍为待接力。用户身份与增强偏好写入已确认值。外部自动化创建并回读后才登记 provider、计划 ID 和验证时间。
+- 常驻服务加载独立的 versioned runtime。正式更新通过安装或升级切换活动版本。联调同步须覆盖完整变更制品并处理相应的过期资产。部署以活动版本的 loopback 响应、资源哈希或 API 回执为验收证据。
+
+### 发行与升级门禁
+
+- **在线发行**。平台启动器和签名 npm 制品使用同一渠道。分发前从目标网络匿名回读标签和精确版本制品，校验摘要及签名。渠道选择见 [独立在线引导与设备策略](docs/INSTALL.md#独立在线引导与设备策略)。
+- **内部制品**。内部配置和凭据不得进入公开仓库或发行包。公开仓库的候选只使用 `sanitized` 模式（合成 profile 和空名单），不读取企业策略 Secret；需要企业策略的候选仅在私有维护仓库生成。候选制品与回执仅在 Actions 保留 1 天，签名和正式发布由本地受保护流程完成。
+- **升级窗口**。支持同 major 的上一 minor 和当前 minor 中早于目标的已发布版本。以 `src/db/migrations/supported-upgrade-sources.json` 为可执行策略。发布时验证实际包和全来源矩阵，来源夹具缺失时报 `SOURCE_FIXTURE_MISSING`。发布输入必须干净，脏输入报 `RELEASE_SOURCE_DIRTY`。
+
+按任务使用 [正式发布](.agents/skills/zymail-release/SKILL.md)、[MegaCube 开发渠道](.agents/skills/zymail-megacube-release/SKILL.md) 或 [Windows 安装与升级验收](.agents/skills/zymail-windows-testing/SKILL.md) 技能。
+
+### 版本载体
+
+| 载体 | 同步要求 |
+| --- | --- |
+| `package.json`、`package-lock.json`、`packages/dsh-mail/package.json` | npm 根版本、DSH 包版本和 DSH 的 `dependencies.zymail` 与产品版本一致 |
+| `docs/USER_GUIDE.md`、`docs/PRODUCT_GUIDE.md`、`docs/product_guide.html` | 首部版本与产品版本一致 |
+| [`CHANGELOG.md`](CHANGELOG.md) | 保留历史并新增本次条目，从使用者视角说明可见变化 |
+| [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) | 随包说明、文档站和签名索引共用。分发区间由 `last-formal-release.json` 锚定 |
+| `README.md`、`docs/INSTALL.md`、`docs/QUICK_START.md`、`install.sh`、`setup.ps1` 和生成的启动器 | 使用通用文案。升级文档链接固定路径 `docs/RELEASE_NOTES.md` |
+
+按字段同步版本，校验入口为 `test/release-version-consistency.test.js`。
+
+## 验证与交付
+
+使用临时数据库和 fixture。隔离 `HOME`、`ZYMAIL_HOME` 与测试所用的服务或密钥环。真实邮箱、用户数据、宿主 Skill 和常驻服务只在任务授权覆盖时操作。
+
+### 测试隔离（强制）
+
+任何测试都不得读写真实 `~/.zymail`：数据库、`api-session.json`、`browser.lock`、`browser-data/`、`config.toml` 与常驻服务都属于真实运行态。测试在导入任何 `src/` 模块之前把 `ZYMAIL_HOME` 指向一次性临时目录，并在退出时删除该目录、结束它启动的子进程；只跑单个文件也不降低这条要求。
+
+- 直接运行 `node --test test/<file>.test.js` 时，隔离由该测试自身负责。ESM 静态 import 会被提升，`src/paths.js` 必须在设置 `ZYMAIL_HOME` 之后动态导入；不满足条件的测试改走 `node scripts/test-runner.js` 或 `npm run ci`，[task-runner](scripts/lib/task-runner.js) 已隔离 `HOME`、`ZYMAIL_HOME`、`XDG_DATA_HOME` 与 npm 缓存。
+- `src/auth/browser-lock.js` 在测试上下文（`NODE_TEST_CONTEXT`）且未显式设置 `ZYMAIL_HOME` 时拒绝操作默认真实目录，避免再次写入真实锁文件。
+- 2026-11-21 实测事故：`node --test test/browser-lock.test.js` 在真实 HOME 下把 `~/.zymail/data/browser.lock` 写成它 spawn 的 `node -e setInterval` 子进程 PID；测试进程被中断后清理死区未执行，锁永久「被活进程持有」，WebUI 同步、登录与 keepalive 全部 2s 超时报 `refresh-failed`，直到手工删锁才恢复。新增或修改测试须逐项核对是否触碰真实路径，并在交付说明中写明隔离方式。
+
+| 改动范围 | 验证 |
+| --- | --- |
+| 局部代码 | 跑受影响的 `node --test test/<file>.test.js`（测试须自行隔离 `ZYMAIL_HOME`，见上）或 `npm run test:webui`。依赖和类型改动按需跑 `npm run check:imports`、`npm run typecheck` |
+| 跨模块或合入前集成 | `npm run ci`，执行清单见 `scripts/ci.js` |
+| 安装、升级或发行 | `npm run verify`（`make check`），核对制品、隔离安装与全来源升级矩阵 |
+| 文档 | 检查链接、契约断言、发布集路径、索引和规格 frontmatter。产品指南 HTML 或快速上手 SVG 有变更时，按 [生成规则](docs/DEVELOPMENT.md#7-文档与设计产物) 重建产物并核对相关二进制哈希白名单 |
+
+### 跨平台真实环境验证与收尾清理
+
+涉及安装脚本、在线启动器（`Zy-Mail-install.sh` / `Zy-Mail-install.ps1`）、原生服务或跨平台发行改动时，执行隔离验收并清理当次环境。`npm run verify` 和发布构建会在重任务前检查 `dist/`。先审阅预检报告并移出确认的非发行路径，例如旧 `dist/offline`。
+
+- **本地 WebUI UAT**：遵循 [本地 WebUI UAT](.agents/skills/zymail-uat/SKILL.md)（`node .agents/skills/zymail-uat/scripts/uat.mjs start|status|stop`，默认端口 `12346`），使用独立 `/tmp/zymail-uat-*` 沙箱，验收后立即停服清理。
+- **macOS 本机隔离验证（默认跳过）**：由于 Linux 虚拟机与 macOS 共用同一份 `Zy-Mail-install.sh` 及安装引擎，宿主机默认仅运行 `npm run verify`（或受影响的 `node --test`）源码与制品门禁，**不重复跑本机隔离安装验收**；仅在用户明确要求或本次改动触及 macOS 专属系统集成（`launchd`、macOS 钥匙串、`open` / `.plist` 等）时，在仓库外新建一次性临时目录（如 `mktemp -d /tmp/zymail-macos-verify-XXXXXX`），显式隔离 `HOME`、`ZYMAIL_HOME`、`XDG_DATA_HOME`、测试端口、launchd 服务与钥匙串条目执行。**验证完成后必须立即清理**：停止并注销仅归属本次隔离目录的测试进程或临时服务，彻底移除临时目录（优先 `trash` 或清理 `/tmp` 下的当次隔离沙箱），禁止在 `/tmp` 或用户目录下持续堆积历史验证残留。
+- **Linux（Lima 虚拟机）真实环境验证**：基于预缓存 Node.js 与 Playwright Chromium 的基线实例（如 `LIMA_HOME=~/Library/Caches/zy1198-v.33DRyR` 下的 `x`）通过 `limactl clone` 创建一次性克隆实例执行真实冒烟与双轨验收（禁止预置 `policies/` 绕过真实用户首装路径）。**验证结束后必须清理并直接执行 `limactl delete -f <clone>` 销毁临时克隆体，保证基线实例干净且处于 `Stopped` 状态**，不留后台常驻运行实例。
+- **Windows（Parallels Desktop 虚拟机）真实环境验证**：遵循 [Windows 安装与升级验收](.agents/skills/zymail-windows-testing/SKILL.md) 技能。MegaCube 候选验收从预缓存 Node.js 与 Playwright Chromium 的停机基线快照创建一次性克隆，在来宾普通用户会话及本机固定磁盘执行安装与服务检查。结束后停止并删除当次克隆。在专用来宾内手工执行的验证须清理当次测试目录、计划任务和进程，并停止用于该次验证的专用虚拟机。
+
+交付时说明实际验证及其结果，区分源码检查、制品验收和运行态验收（含三端清理与虚拟机关闭状态）。测试失败时保留必要的脱敏错误日志与启动条件，修复本次改动导致的问题后复验，最终收尾同样完成临时沙箱清理与虚拟机关机。

@@ -1,0 +1,23 @@
+{
+  "task_id": "T29",
+  "source_sha": "c8cfef34e8925a3d4f06ff13bf0d7976515f873f",
+  "source_fingerprint": "sha256:801c3651f34ff013eca803c218f4a4291494903cf1f0b59974c23e555944f798",
+  "reference_kit_fingerprint": "sha256:f7d0a7e05a1200d6582cd7ab0f2c0714ff6dab0d04c263e505409c46ccb528e1",
+  "branch": "codex/knowledge-v2",
+  "command": "node --test --test-concurrency=1 --test-reporter=tap test/knowledge-v2/T00.test.js test/knowledge-v2/T01.test.js test/knowledge-v2/T02.test.js test/knowledge-v2/T03.test.js test/knowledge-v2/T04.test.js test/knowledge-v2/T05.test.js test/knowledge-v2/T06.test.js test/knowledge-v2/T07.test.js test/knowledge-v2/T08.test.js test/knowledge-v2/T09.test.js test/knowledge-v2/T10.test.js test/knowledge-v2/T11.test.js test/knowledge-v2/T12.test.js test/knowledge-v2/T13.test.js test/knowledge-v2/T14.test.js test/knowledge-v2/T15.test.js test/knowledge-v2/T16.test.js test/knowledge-v2/T17.test.js test/knowledge-v2/T18.test.js test/knowledge-v2/T19.test.js test/knowledge-v2/T20.test.js test/knowledge-v2/T21.test.js test/knowledge-v2/T22.test.js test/knowledge-v2/T23.test.js test/knowledge-v2/T24.test.js test/knowledge-v2/T25.test.js test/knowledge-v2/T26.test.js test/knowledge-v2/T27.test.js test/knowledge-v2/T28.test.js test/knowledge-v2/T29.test.js",
+  "started_at": "2026-10-04T12:50:49.352Z",
+  "finished_at": "2026-10-04T12:55:20.813Z",
+  "exit_code": 0,
+  "assertions": {
+    "tests": 493,
+    "pass": 493,
+    "fail": 0,
+    "skip": 0
+  },
+  "zYMAIL_HOME": "/var/folders/f7/cfvjdwts7w92czcyy1vwf56r0000gn/T/zymail-knowledge-v2-6qWlbB",
+  "real_user_data_root_touched": false,
+  "artifact_hashes": {
+    "test.log": "sha256:c6c08e2c8f04c679b56a995f3adc0e27fff984007f69cd59484dd245787efd5b"
+  },
+  "remaining": []
+}

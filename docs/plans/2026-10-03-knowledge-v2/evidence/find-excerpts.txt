@@ -1,0 +1,166 @@
+     1	/**
+     2	 * Recall existing knowledge entries for a candidate claim.
+     3	 *
+     4	 * Extracted from `scripts/pipeline/knowledge.js` so the CLI and the MCP
+     5	 * `zymail_find_knowledge` tool score candidates with exactly the same rules.
+     6	 * A second copy of this ranking would let the two entry points disagree about
+     7	 * whether an entry already exists, which is the one question this lookup
+     8	 * exists to answer.
+     9	 *
+    10	 * Read-only by construction: it scores rows already in the database and never
+    11	 * writes, re-indexes, or contacts a remote service.
+    12	 */
+    13	import { compactSearchText } from "./search-normalize.js";
+    14	
+    15	function tokenize(value) {
+    16	  if (!value) return [];
+    17	  const compact = compactSearchText(value).toLowerCase();
+    18	  const tokens = new Set();
+    19	  const words = compact.match(/[A-Za-z0-9_.-]{3,}/g) || [];
+    20	  for (const word of words) tokens.add(word);
+    21	  // CJK has no spaces to split on, so bigrams stand in for words.
+    22	  const cjk = compact.replace(/[^一-龥]/g, "");
+    23	  for (let index = 0; index < cjk.length - 1; index += 1) {
+    24	    tokens.add(cjk.slice(index, index + 2));
+    25	  }
+    26	  return Array.from(tokens);
+    27	}
+    28	
+    29	export const DEFAULT_FIND_LIMIT = 5;
+    30	export const MAX_FIND_LIMIT = 50;
+    31	
+    32	export function findKnowledgeCandidates(db, input = {}, limit = DEFAULT_FIND_LIMIT) {
+    33	  const boundedLimit = Math.max(1, Math.min(Number(limit) || DEFAULT_FIND_LIMIT, MAX_FIND_LIMIT));
+    34	  const targetTitle = String(input.title || "").trim();
+    35	  const targetClaim = String(input.claim || "").trim();
+    36	  const targetBody = String(input.body_markdown || input.query || "").trim();
+    37	
+    38	  const rows = db.prepare(`
+    39	    SELECT e.entry_id, e.status, e.updated_at,
+    40	           r.revision_id, r.title, r.claim, r.body_markdown
+    41	    FROM knowledge_entries e
+    42	    JOIN knowledge_revisions r ON e.current_revision_id = r.revision_id
+    43	    WHERE e.status = 'active'
+    44	    ORDER BY e.updated_at DESC
+    45	  `).all();
+    46	
+    47	  const totalEntries = rows.length;
+    48	  if (!targetTitle && !targetClaim && !targetBody) {
+    49	    return {
+    50	      candidates: [],
+    51	      candidate_limit: boundedLimit,
+    52	      total_entries: totalEntries,
+    53	      advisory: true,
+    54	    };
+    55	  }
+    56	
+    57	  const queryTokens = new Set([
+    58	    ...tokenize(targetTitle),
+    59	    ...tokenize(targetClaim),
+    60	  ]);
+    61	  // `query` and `body_markdown` are published as interchangeable selectors
+    62	  // alongside `title` and `claim`, and they used to be accepted and then
+    63	  // ignored: the token set above was built from the title and claim alone, so
+    64	  // a caller who searched by the only field they had -- a name -- got a
+    65	  // well-formed empty result. That is the worst shape this can fail in,
+    66	  // because on the recipient ladder an empty result reads as "this machine
+    67	  // has no record of that group", and the caller moves down a rung or asks the
+    68	  // user rather than retrying with a different field.
+    69	  //
+    70	  // Kept out of `queryTokens` deliberately. Title and claim are short, curated
+    71	  // fields where a hit is real evidence; a body is a page of prose where a
+    72	  // shared bigram is close to chance, so it is scored separately and lower.
+    73	  const bodyTokens = new Set(tokenize(targetBody));
+    74	  const compactTargetTitle = compactSearchText(targetTitle).toLowerCase();
+    75	
+    76	  const scored = [];
+    77	  for (const row of rows) {
+    78	    const rowTitle = (row.title || "").trim();
+    79	    const compactRowTitle = compactSearchText(rowTitle).toLowerCase();
+    80	    const rowClaim = (row.claim || "").trim();
+    81	    const compactRowClaim = compactSearchText(rowClaim).toLowerCase();
+    82	    const compactRowBody = compactSearchText(row.body_markdown || "").toLowerCase();
+    83	
+    84	    let score = 0;
+    85	    const matchedFields = [];
+    86	    let exactTitleMatch = false;
+    87	
+    88	    if (compactTargetTitle && compactRowTitle && compactTargetTitle === compactRowTitle) {
+    89	      score += 100;
+    90	      matchedFields.push("title");
+    91	      exactTitleMatch = true;
+    92	    } else if (
+    93	      compactTargetTitle
+    94	      && compactRowTitle
+    95	      && (compactRowTitle.includes(compactTargetTitle) || compactTargetTitle.includes(compactRowTitle))
+    96	    ) {
+    97	      score += 50;
+    98	      matchedFields.push("title");
+    99	    }
+   100	
+   101	    let titleHits = 0;
+   102	    let claimHits = 0;
+   103	    for (const token of queryTokens) {
+   104	      if (compactRowTitle.includes(token)) titleHits += 1;
+   105	      if (compactRowClaim.includes(token)) claimHits += 1;
+   106	    }
+   107	
+   108	    if (titleHits > 0) {
+   109	      score += titleHits * 10;
+   110	      if (!matchedFields.includes("title")) matchedFields.push("title");
+   111	    }
+   112	    if (claimHits > 0) {
+   113	      score += claimHits * 5;
+   114	      if (!matchedFields.includes("claim")) matchedFields.push("claim");
+   115	    }
+   116	
+   117	    // Capped, because a long query tokenises into thousands of bigrams and an
+   118	    // uncapped count would let any paragraph of prose outrank an exact title
+   119	    // match. Five distinct hits is already strong evidence for a shared key.
+   120	    let bodyHits = 0;
+   121	    if (bodyTokens.size > 0 && compactRowBody) {
+   122	      for (const token of bodyTokens) {
+   123	        if (compactRowBody.includes(token)) bodyHits += 1;
+   124	      }
+   125	    }
+   126	    if (bodyHits > 0) {
+   127	      score += Math.min(bodyHits, 5) * 2;
+   128	      if (!matchedFields.includes("body")) matchedFields.push("body");
+   129	    }
+   130	
+   131	    if (score <= 0) continue;
+   132	
+   133	    let excerpt = "";
+   134	    if (exactTitleMatch) {
+   135	      excerpt = `精确标题匹配: "${rowTitle}"`;
+   136	    } else if (rowClaim) {
+   137	      excerpt = rowClaim.length > 100 ? `${rowClaim.slice(0, 97)}...` : rowClaim;
+   138	    } else {
+   139	      excerpt = rowTitle;
+   140	    }
+   141	
+   142	    scored.push({
+   143	      entry_id: row.entry_id,
+   144	      revision_id: row.revision_id,
+   145	      title: rowTitle,
+   146	      claim: rowClaim,
+   147	      matched_fields: matchedFields,
+   148	      match_excerpt: excerpt,
+   149	      exact_title_match: exactTitleMatch,
+   150	      score,
+   151	      updated_at: row.updated_at,
+   152	    });
+   153	  }
+   154	
+   155	  scored.sort((left, right) => right.score - left.score
+   156	    || (right.updated_at > left.updated_at ? -1 : 1));
+   157	
+   158	  return {
+   159	    // The score is dropped from the response: it is a ranking artifact, and
+   160	    // publishing it invites a model to treat a heuristic number as a verdict.
+   161	    candidates: scored.slice(0, boundedLimit).map(({ score: _score, ...rest }) => rest),
+   162	    candidate_limit: boundedLimit,
+   163	    total_entries: totalEntries,
+   164	    advisory: true,
+   165	  };
+   166	}

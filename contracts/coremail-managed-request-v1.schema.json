@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/coremail/coremail-managed-request-v1.schema.json",
+  "title": "Coremail managed request v1",
+  "description": "The command-line action selects the matching definition in $defs. Standard input carries one UTF-8 JSON document of at most 16384 bytes. A status request with an activation key has the same fields as deactivate.",
+  "anyOf": [
+    { "$ref": "#/$defs/prepare" },
+    { "$ref": "#/$defs/probe" },
+    { "$ref": "#/$defs/activate" },
+    { "$ref": "#/$defs/deactivate" },
+    { "$ref": "#/$defs/status" }
+  ],
+  "$defs": {
+    "protocol": { "const": "coremail-managed-v1" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$" },
+    "version": { "type": "string", "pattern": "^(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})$" },
+    "timeout": { "type": "integer", "minimum": 100, "maximum": 10000, "default": 6000 },
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "install_id"],
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "install_id": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile_id", "session_id", "generation"],
+      "properties": {
+        "profile_id": { "$ref": "#/$defs/id" },
+        "session_id": { "$ref": "#/$defs/id" },
+        "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "prepare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "materials_dir"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "materials_dir": {
+          "description": "Absolute path on the receiving platform. Coremail validates ownership and directory safety.",
+          "type": "string",
+          "maxLength": 4096,
+          "pattern": "^(?:/|[A-Za-z]:[/\\\\]|\\\\)[^\\u0000]*$"
+        },
+        "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 900000, "default": 120000 }
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "install", "owner"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "install": { "$ref": "#/$defs/install" },
+        "owner": { "$ref": "#/$defs/owner" },
+        "timeout_ms": { "$ref": "#/$defs/timeout" }
+      }
+    },
+    "activate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "install", "owner", "request_id", "proof", "lease_ms"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "install": { "$ref": "#/$defs/install" },
+        "owner": { "$ref": "#/$defs/owner" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "proof": { "$ref": "#/$defs/sha256" },
+        "lease_ms": { "type": "integer", "minimum": 1000, "maximum": 120000 },
+        "renew_grant": { "$ref": "#/$defs/sha256" },
+        "timeout_ms": { "$ref": "#/$defs/timeout" }
+      }
+    },
+    "deactivate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "install", "owner", "activation_request_id"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "install": { "$ref": "#/$defs/install" },
+        "owner": { "$ref": "#/$defs/owner" },
+        "activation_request_id": { "$ref": "#/$defs/id" },
+        "timeout_ms": { "$ref": "#/$defs/timeout" }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol"],
+      "dependentRequired": {
+        "owner": ["activation_request_id", "install"],
+        "activation_request_id": ["owner", "install"]
+      },
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "install": { "$ref": "#/$defs/install" },
+        "owner": { "$ref": "#/$defs/owner" },
+        "activation_request_id": { "$ref": "#/$defs/id" },
+        "timeout_ms": { "$ref": "#/$defs/timeout" }
+      }
+    }
+  }
+}

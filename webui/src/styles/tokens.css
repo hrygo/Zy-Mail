@@ -1,0 +1,643 @@
+:root {
+  /* Typography Scale (CJK-friendly desktop density; 4 reliable cross-OS weights) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Micro Hei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-2xs: 10px;
+  --font-xs: 11px;
+  --font-sm: 12px;
+  --font-base: 13px;
+  --font-md: 14px;
+  --font-lg: 16px;
+  --font-xl: 18px;
+  --font-2xl: 22px;
+  --font-3xl: 36px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-extrabold: 700;
+
+  --leading-none: 1;
+  --leading-tight: 1.25;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+  --leading-loose: 1.75;
+
+  --tracking-tighter: -0.025em;
+  --tracking-tight: -0.015em;
+  --tracking-ui: -0.011em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.02em;
+  --tracking-wider: 0.04em;
+  --tracking-widest: 0.08em;
+
+  /* Semantic Typography Roles */
+  --type-page-title-size: var(--font-lg);
+  --type-section-title-size: var(--font-md);
+  --type-card-title-size: var(--font-base);
+  --type-body-size: var(--font-base);
+  --type-body-compact-size: var(--font-sm);
+  --type-reading-size: var(--font-md);
+  --type-meta-size: var(--font-xs);
+  --type-badge-size: var(--font-2xs);
+  --type-kbd-size: var(--font-2xs);
+
+  /* Slate Neutral Color Palette */
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+
+  /* Primary Brand (Blue) Scale */
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
+  --color-blue-200: #bfdbfe;
+  --color-blue-300: #93c5fd;
+  --color-blue-400: #60a5fa;
+  --color-blue-500: #3b82f6;
+  --color-blue-600: #2563eb;
+  --color-blue-700: #1d4ed8;
+  --color-blue-800: #1e40af;
+  --color-blue-900: #1e3a8a;
+  --color-blue-950: #172554;
+
+  /* Functional Semantic Scales */
+  --color-emerald-50: #ecfdf5;
+  --color-emerald-100: #d1fae5;
+  --color-emerald-200: #a7f3d0;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #047857;
+  --color-emerald-800: #065f46;
+  --color-emerald-900: #064e3b;
+  --color-emerald-950: #022c22;
+
+  --color-amber-50: #fffbeb;
+  --color-amber-100: #fef3c7;
+  --color-amber-200: #fde68a;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-amber-800: #92400e;
+  --color-amber-900: #78350f;
+  --color-amber-950: #451a03;
+
+  --color-rose-50: #fff1f2;
+  --color-rose-100: #ffe4e6;
+  --color-rose-200: #fecdd3;
+  --color-rose-300: #fda4af;
+  --color-rose-400: #fb7185;
+  --color-rose-500: #f43f5e;
+  --color-rose-600: #e11d48;
+  --color-rose-700: #be123c;
+  --color-rose-800: #9f1239;
+  --color-rose-900: #881337;
+  --color-rose-950: #4c0519;
+  --color-red-500: var(--color-rose-500);
+
+  /* Extended Utility & Auxiliary Scales */
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #0369a1;
+
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+  --color-indigo-800: #3730a3;
+  --color-indigo-900: #312e81;
+
+  --color-violet-50: #f5f3ff;
+  --color-violet-200: #ddd6fe;
+  --color-violet-600: #7c3aed;
+  --color-violet-700: #6d28d9;
+
+  --color-purple-50: #faf5ff;
+  --color-purple-100: #f3e8ff;
+  --color-purple-200: #e9d5ff;
+  --color-purple-300: #d8b4fe;
+  --color-purple-500: #a855f7;
+  --color-purple-600: #9333ea;
+  --color-purple-700: #7e22ce;
+  --color-purple-800: #6b21a8;
+
+  --color-teal-50: #f0fdfa;
+  --color-teal-200: #99f6e4;
+  --color-teal-700: #0f766e;
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-transparent: transparent;
+
+  /* System Functional Aliases */
+  --bg-app: var(--surface-app);
+  --bg-surface: var(--surface-default);
+  --bg-surface-hover: var(--surface-hover);
+  --bg-card: var(--surface-default);
+  --surface-secondary: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --border-card: var(--color-slate-200);
+  --border-subtle: var(--color-slate-100);
+  --border-hairline: rgba(15, 23, 42, 0.11);
+  --border-divider: rgba(15, 23, 42, 0.08);
+  --text-primary: var(--color-slate-900);
+  --text-secondary: var(--color-slate-700);
+  --text-muted: var(--color-slate-600);
+  --text-placeholder: var(--color-slate-500);
+  --text-disabled: var(--color-slate-400);
+
+  --accent-blue: var(--color-blue-600);
+  --accent-emerald: var(--color-emerald-600);
+  --accent-amber: var(--color-amber-600);
+  --accent-rose: var(--color-rose-600);
+  --accent-sky: var(--color-sky-500);
+  --accent-indigo: var(--color-indigo-600);
+
+  /* Radius Tokens */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* Transition & Shadow Tokens */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-normal: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px -4px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.06), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 2px 10px -2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.02);
+  --shadow-panel: 0 8px 24px -8px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.03);
+  --shadow-modal: 0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.08);
+
+  /* High Contrast Email Body Paper & Dark Canvas Tokens (WCAG 2.1 AAA Compliant) */
+  --body-paper-bg: #ffffff;
+  --body-paper-text: var(--color-slate-900);
+  --body-paper-border: var(--color-slate-300);
+  --body-paper-link: var(--color-blue-700);
+  --body-dark-bg: var(--color-slate-900);
+  --body-dark-text: var(--color-slate-50);
+  --body-dark-border: rgba(255, 255, 255, 0.15);
+  --body-dark-link: #38bdf8;
+
+  --space-0: 0;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --control-sm: 30px;
+  --control-md: 36px;
+  --control-2xs: 14px;
+  --border-width: 1px;
+  --layout-list-width: var(--shell-list-width);
+  --layout-decision-width: 280px;
+  --layout-content-max: 1280px;
+  --layout-search-max-width: 560px;
+  --layout-search-slot-basis: 360px;
+  --layout-search-slot-compact-basis: 220px;
+  --layout-search-list-min-width: 320px;
+  --layout-search-list-track: clamp(300px, 32%, 384px);
+  --layout-search-detail-track: minmax(0, 1fr);
+  --layout-search-list-compact-track: 1fr;
+  --layout-search-detail-compact-track: 1.618fr;
+  --layout-search-detail-min-width: 460px;
+  --layout-search-list-compact-min-width: 240px;
+  --layout-search-detail-compact-min-width: 300px;
+  --layout-search-header-padding: var(--space-3) var(--space-4);
+  --layout-search-body-gap: var(--space-2);
+  --layout-search-body-padding: var(--space-2);
+  --layout-search-menu-min-width: 160px;
+  --search-filter-backdrop-scrim: rgba(15, 23, 42, 0.38);
+  --layout-sync-popover-width: 320px;
+  --layout-compose-max: 960px;
+  --compose-editor-min-height: 280px;
+  --compose-label-width: 72px;
+  --compose-recipient-input-basis: 12rem;
+  --compose-recipient-input-min: 8rem;
+  --compose-eyebrow-spacing: 0.08em;
+
+  /* Canonical workspace shell, content canvas & interactive row tokens */
+  --shell-surface: var(--surface-default);
+  --shell-border: var(--border-hairline);
+  --shell-divider: var(--border-divider);
+  --shell-padding: var(--space-3);
+  --shell-header-padding: var(--space-2-5) var(--space-3);
+  --shell-gap: var(--space-2-5);
+  --canvas-padding-x: var(--space-4);
+  --canvas-padding-y: var(--space-3);
+  --canvas-section-gap: var(--space-2);
+  --mail-detail-padding-x: var(--canvas-padding-x);
+  --mail-detail-padding-y: var(--canvas-padding-y);
+  --mail-detail-section-gap: var(--canvas-section-gap);
+  --row-bg-rest: var(--color-transparent);
+  --row-bg-hover: var(--surface-subtle);
+  --row-bg-selected: var(--status-info-bg);
+  --row-border-rest: var(--color-transparent);
+  --row-border-hover: var(--border-hairline);
+  --row-border-selected: var(--status-info-border);
+  --row-border-selected-hover: var(--status-info-hover-border);
+  --row-padding: var(--space-2-5) var(--space-3);
+  --shell-sidebar-width: 168px;
+  --shell-sidebar-collapsed-width: 52px;
+  --shell-list-width: clamp(284px, 22.8vw, 348px);
+  --shell-list-width-lg: clamp(272px, 24vw, 324px);
+  --shell-list-width-md: clamp(264px, 27vw, 312px);
+  --shell-split-rail: var(--shell-list-width);
+  --shell-drawer-width: min(460px, 100%);
+  --shell-drawer-wide-width: min(760px, 92vw);
+  --shell-form-max-width: 760px;
+  --shell-prose-max-width: 72ch;
+  --shell-page-title-size: var(--font-lg);
+  --shell-section-title-size: var(--font-md);
+  --shadow-shell: var(--shadow-sm);
+
+  /* Compose and drafts share one workspace language. These aliases inherit the
+     global scale; email HTML/template content never consumes application tokens. */
+  --mail-workspace-surface: var(--shell-surface);
+  --mail-workspace-subtle: var(--surface-subtle);
+  --mail-workspace-border: var(--shell-border);
+  --mail-workspace-divider: var(--shell-divider);
+  --mail-workspace-gap: var(--shell-gap);
+  --mail-workspace-padding: var(--shell-padding);
+  --mail-workspace-title-size: var(--shell-page-title-size);
+  --mail-workspace-body-size: var(--font-base);
+  --mail-workspace-meta-size: var(--font-sm);
+  --mail-workspace-control-height: var(--button-height-md);
+  --mail-workspace-list-width: var(--shell-list-width);
+  --mail-workspace-list-min-width: 260px;
+  --mail-workspace-detail-min-height: 360px;
+  --shadow-mail-workspace: var(--shadow-shell);
+  --mail-workspace-selected-bg: var(--status-info-bg);
+  --mail-workspace-selected-fg: var(--status-info-fg);
+  --mail-workspace-selected-border: var(--status-info-border);
+
+  /* Compose UI translucent colors and tracks */
+  --compose-kbd-hint-fg: rgba(255, 255, 255, 0.9);
+  --compose-kbd-hint-bg: rgba(255, 255, 255, 0.22);
+  --compose-kbd-hint-border: rgba(255, 255, 255, 0.3);
+  --compose-send-spinner-track: rgba(255, 255, 255, 0.3);
+  --compose-dropzone-overlay-bg: rgba(248, 250, 252, 0.92);
+  --compose-undo-bar-bg: rgba(15, 23, 42, 0.92);
+  --compose-undo-bar-border: rgba(255, 255, 255, 0.12);
+  --compose-undo-button-bg: rgba(255, 255, 255, 0.16);
+  --compose-undo-button-hover-bg: rgba(255, 255, 255, 0.28);
+  --compose-undo-button-border: rgba(255, 255, 255, 0.24);
+  --compose-undo-kbd-bg: rgba(0, 0, 0, 0.3);
+  --compose-undo-spinner-track: rgba(255, 255, 255, 0.35);
+
+  /* Office email template gallery and paper previews */
+  --email-template-brand: #003584;
+  --email-template-accent: #195e99;
+  --email-template-soft: #eef4fb;
+  --email-template-border: #b8d2e7;
+  --email-template-ink: #172b4d;
+  --email-template-card-accent: var(--email-template-brand);
+  --email-template-scrim: rgba(15, 23, 42, 0.42);
+
+  /* Compose UI elevations; retain the established visual weights */
+  --shadow-compose-sent-banner: 0 4px 14px rgba(0, 0, 0, 0.06);
+  --shadow-compose-verified-banner: 0 6px 20px -2px rgba(5, 150, 105, 0.18), 0 2px 6px -1px rgba(0, 0, 0, 0.06);
+  --shadow-compose-verified-icon: 0 2px 8px rgba(5, 150, 105, 0.3);
+  --shadow-compose-verified-action: 0 2px 6px rgba(5, 150, 105, 0.25);
+  --shadow-compose-sending-banner: 0 6px 20px -2px rgba(37, 99, 235, 0.14);
+  --shadow-compose-unverified-banner: 0 6px 20px -2px rgba(217, 119, 6, 0.14);
+  --shadow-compose-recipient-avatar: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-compose-dedup-action: 0 1px 2px rgba(217, 119, 6, 0.08);
+  --shadow-compose-send-action: 0 1px 2px rgba(37, 99, 235, 0.2);
+  --shadow-compose-status-badge: 0 1px 3px rgba(5, 150, 105, 0.1);
+  --shadow-compose-status-badge-active: 0 2px 8px rgba(5, 150, 105, 0.25);
+  --shadow-compose-view-sent-action: 0 2px 8px rgba(5, 150, 105, 0.25);
+  --shadow-compose-dropzone-icon: 0 4px 16px rgba(37, 99, 235, 0.15);
+  --shadow-compose-kbd: 0 1px 0 rgba(0, 0, 0, 0.04);
+  --shadow-compose-action-bar: 0 -4px 16px rgba(0, 0, 0, 0.04);
+  --shadow-compose-undo-bar: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.12);
+  --shadow-compose-undo-pulse-rest: 0 0 0 0 rgba(56, 189, 248, 0.6);
+  --shadow-compose-undo-pulse-start: 0 0 0 0 rgba(56, 189, 248, 0.7);
+  --shadow-compose-undo-pulse-expand: 0 0 0 8px rgba(56, 189, 248, 0);
+  --shadow-compose-undo-pulse-end: 0 0 0 0 rgba(56, 189, 248, 0);
+
+  /* Onboarding UI overlays, badges, and action elevations */
+  --onboarding-overlay-scrim: rgba(15, 23, 42, 0.65);
+  --onboarding-badge-bg: rgba(239, 246, 255, 0.95);
+  --shadow-onboarding-card: var(--shadow-panel), 0 30px 60px -15px rgba(15, 23, 42, 0.3);
+  --shadow-onboarding-step-active: 0 0 10px rgba(37, 99, 235, 0.45);
+  --shadow-onboarding-primary: 0 2px 8px rgba(37, 99, 235, 0.28);
+  --shadow-onboarding-primary-hover: 0 4px 14px rgba(37, 99, 235, 0.38);
+
+  --indicator-sm: 7px;
+  --indicator-xs: 6px;
+  --indicator-ring: 0 0 0 1px var(--color-blue-200);
+  --layer-base: 0;
+  --layer-raised: 2;
+  --layer-dropdown: 50;
+  --layer-header: 100;
+  --layer-popover: 120;
+  --layer-modal: 1000;
+  --layer-toast: 1100;
+  --focus-ring: 0 0 0 2px var(--focus-color);
+  --status-info-bg: var(--color-blue-50);
+  --status-info-fg: var(--color-blue-700);
+  --status-info-hover-bg: var(--color-blue-100);
+  --status-info-hover-fg: var(--color-blue-800);
+  --status-info-hover-border: var(--color-blue-300);
+  --status-success-bg: var(--color-emerald-50);
+  --status-success-fg: var(--color-emerald-700);
+  --status-success-hover-bg: var(--color-emerald-100);
+  --status-success-hover-fg: var(--color-emerald-900);
+  --status-success-hover-border: var(--color-emerald-300);
+  --status-warning-bg: var(--color-amber-50);
+  --status-warning-fg: var(--color-amber-700);
+  --status-warning-border: var(--color-amber-200);
+  --status-warning-hover-bg: var(--color-amber-100);
+  --status-warning-hover-fg: var(--color-amber-900);
+  --status-warning-hover-border: var(--color-amber-300);
+  --status-danger-bg: var(--color-rose-50);
+  --status-danger-fg: var(--color-rose-700);
+  --status-danger-border: var(--color-rose-200);
+  --status-danger-hover-bg: var(--color-rose-100);
+  --status-danger-hover-fg: var(--color-rose-800);
+  --status-danger-hover-border: var(--color-rose-300);
+  --status-info-border: var(--color-blue-200);
+  --status-success-border: var(--color-emerald-200);
+  /* Attention: work is waiting on the operator, but nothing has failed yet. */
+  --status-attention-bg: var(--color-rose-50);
+  --status-attention-fg: var(--color-rose-800);
+  --status-attention-border: var(--color-rose-200);
+  /* Neutral status: not enabled, stale, or unknown/external. */
+  --status-neutral-bg: var(--color-slate-50);
+  --status-neutral-fg: var(--color-slate-600);
+  --status-neutral-border: var(--color-slate-300);
+  /* Deterministic contact-avatar palettes: *-700 initials on *-50 surfaces (contrast-tested). */
+  --avatar-blue-bg: var(--color-blue-50);
+  --avatar-blue-fg: var(--color-blue-700);
+  --avatar-blue-border: var(--color-blue-200);
+  --avatar-emerald-bg: var(--color-emerald-50);
+  --avatar-emerald-fg: var(--color-emerald-700);
+  --avatar-emerald-border: var(--color-emerald-200);
+  --avatar-amber-bg: var(--color-amber-50);
+  --avatar-amber-fg: var(--color-amber-700);
+  --avatar-amber-border: var(--color-amber-200);
+  --avatar-violet-bg: var(--color-violet-50);
+  --avatar-violet-fg: var(--color-violet-700);
+  --avatar-violet-border: var(--color-violet-200);
+  --avatar-rose-bg: var(--color-rose-50);
+  --avatar-rose-fg: var(--color-rose-700);
+  --avatar-rose-border: var(--color-rose-200);
+  --avatar-sky-bg: var(--color-sky-50);
+  --avatar-sky-fg: var(--color-sky-700);
+  --avatar-sky-border: var(--color-sky-200);
+  --avatar-purple-bg: var(--color-purple-50);
+  --avatar-purple-fg: var(--color-purple-700);
+  --avatar-purple-border: var(--color-purple-200);
+  --avatar-indigo-bg: var(--color-indigo-50);
+  --avatar-indigo-fg: var(--color-indigo-700);
+  --avatar-indigo-border: var(--color-indigo-200);
+
+  /* Status indicator halos and selection elevation */
+  --shadow-status-danger-indicator: 0 0 0 3px rgba(244, 63, 94, 0.18);
+  --shadow-status-warning-indicator: 0 0 0 3px rgba(245, 158, 11, 0.18);
+  --shadow-status-success-indicator: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  --shadow-today-selected-row: 0 0 0 1px var(--color-blue-400), 0 4px 16px -2px rgba(37, 99, 235, 0.08);
+  --overlay-scrim: rgba(15, 23, 42, 0.48);
+
+  /* Semantic surface, text, boundary, and focus roles */
+  --surface-app: var(--color-slate-100);
+  --surface-default: var(--color-white);
+  --surface-subtle: var(--color-slate-50);
+  --surface-hover: var(--color-slate-100);
+  --surface-thread-highlight: #f8fbff;
+  --surface-thread-category: #f8faff;
+  --surface-recipient-cc: var(--color-purple-100);
+  --surface-today-item-hover: #fafafa;
+  --surface-segmented-hover: rgba(255, 255, 255, 0.6);
+  --surface-sync-toast: rgba(255, 255, 255, 0.95);
+  --surface-sync-toast-running: rgba(239, 246, 255, 0.96);
+  --surface-sync-toast-success: rgba(236, 253, 245, 0.96);
+  --surface-sync-toast-danger: rgba(254, 242, 242, 0.96);
+  --surface-filter-chip-count-active: rgba(255, 255, 255, 0.16);
+  --surface-mail-draft-thread-anchor: rgba(37, 99, 235, 0.08);
+  --border-recipient-cc: var(--color-purple-200);
+  --border-dark-surface: rgba(255, 255, 255, 0.15);
+  --text-recipient-cc: var(--color-purple-800);
+  --text-thread-category: var(--color-indigo-900);
+  --brand-banner-border: rgba(147, 197, 253, 0.72);
+  --brand-banner-border-hover: rgba(96, 165, 250, 0.9);
+  --brand-banner-icon-border: rgba(30, 64, 175, 0.55);
+  --brand-banner-divider: rgba(148, 163, 184, 0.35);
+  --brand-banner-version-border: rgba(203, 213, 225, 0.85);
+  --brand-banner-version-bg: rgba(248, 250, 252, 0.92);
+  --link-color: var(--color-blue-600);
+  --control-border: var(--color-slate-500);
+  --control-border-muted: #7b8794;
+  --control-border-hover: var(--color-slate-600);
+  --focus-color: var(--color-blue-600);
+
+  /* Shared control geometry */
+  --button-height-xs: 24px;
+  --button-height-sm: 30px;
+  --button-height-md: 36px;
+  --button-height-lg: 44px;
+  --button-icon-size: 30px;
+  --button-target-coarse: 44px;
+
+  /* Action colors: gradient stops are tested at both endpoints */
+  --action-primary-fg: var(--color-white);
+  --action-primary-bg: linear-gradient(180deg, var(--color-blue-600) 0%, var(--color-blue-700) 100%);
+  --action-primary-hover-bg: linear-gradient(180deg, var(--color-blue-700) 0%, var(--color-blue-800) 100%);
+  --action-primary-pressed-bg: var(--color-blue-800);
+  --action-primary-border: var(--color-blue-700);
+  --action-primary-hover-border: var(--color-blue-800);
+  --action-primary-pressed-border: var(--color-blue-800);
+  --action-primary-divider: rgba(255, 255, 255, 0.3);
+
+  --action-danger-fg: var(--color-white);
+  --action-danger-bg: var(--color-rose-700);
+  --action-danger-hover-bg: var(--color-rose-800);
+  --action-danger-pressed-bg: var(--color-rose-800);
+  --action-danger-border: var(--color-rose-700);
+  --action-danger-hover-border: var(--color-rose-800);
+  --action-danger-pressed-border: var(--color-rose-800);
+
+  --action-disabled-fg: var(--color-slate-700);
+  --action-disabled-bg: var(--color-slate-200);
+  --action-disabled-border: var(--color-slate-400);
+  --toast-success-bg: var(--status-success-fg);
+  --toast-danger-bg: var(--action-danger-bg);
+  --action-agent-fg: var(--color-white);
+  --action-agent-border: var(--color-indigo-800);
+  --action-agent-copied-bg: var(--status-success-fg);
+  --action-agent-copied-border: var(--status-success-fg);
+
+  /* Deliberate gradients with centralized color stops */
+  --gradient-brand-banner-default: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.92) 35%, rgba(239, 246, 255, 0.72) 70%, rgba(248, 250, 252, 0.85) 100%);
+  --gradient-brand-banner-hover: linear-gradient(135deg, rgba(255, 255, 255, 0.99) 0%, rgba(248, 250, 252, 0.95) 35%, rgba(239, 246, 255, 0.85) 70%, rgba(248, 250, 252, 0.92) 100%);
+  --gradient-brand-banner-waves-mask: linear-gradient(to right, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.75) 65%, rgba(0, 0, 0, 0.2) 100%);
+  --gradient-brand-banner-shimmer: linear-gradient(60deg, var(--color-transparent) 38%, rgba(255, 255, 255, 0.42) 50%, var(--color-transparent) 62%);
+  --gradient-workspace-app: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-slate-200) 100%);
+  --gradient-agent-action: linear-gradient(135deg, var(--color-indigo-600) 0%, var(--color-indigo-700) 100%);
+  --gradient-brand-icon: linear-gradient(135deg, var(--color-blue-500) 0%, var(--color-blue-600) 35%, var(--color-blue-700) 70%, var(--color-blue-900) 100%);
+  --gradient-brand-title: linear-gradient(125deg, var(--color-slate-900) 0%, var(--color-blue-900) 25%, var(--color-blue-600) 50%, var(--color-blue-600) 65%, var(--color-blue-600) 78%, var(--color-blue-900) 90%, var(--color-slate-900) 100%);
+  --gradient-jobs-status-current: linear-gradient(135deg, var(--color-blue-50), var(--bg-surface));
+  --gradient-surface-fade: linear-gradient(180deg, var(--color-slate-50) 0%, var(--color-slate-100) 100%);
+  --gradient-skeleton-sheen: linear-gradient(90deg, var(--color-white) 0%, var(--color-slate-100) 50%, var(--color-white) 100%);
+  --gradient-search-skeleton-sheen: linear-gradient(90deg, var(--color-slate-50) 0%, var(--color-slate-100) 50%, var(--color-slate-50) 100%);
+  --gradient-thread-tab-hero: linear-gradient(180deg, var(--surface-thread-highlight) 0%, var(--color-blue-50) 100%);
+  --gradient-priority-new-rule: linear-gradient(135deg, var(--color-blue-50), var(--priority-rules-surface));
+  --gradient-today-progress: linear-gradient(90deg, var(--color-blue-500) 0%, var(--status-success-fg) 100%);
+  --gradient-compose-surface-success: linear-gradient(135deg, var(--color-emerald-50), var(--bg-card));
+  --gradient-compose-surface-info: linear-gradient(135deg, var(--color-blue-50), var(--bg-card));
+  --gradient-compose-surface-warning: linear-gradient(135deg, var(--color-amber-50), var(--bg-card));
+  --gradient-compose-action-bar-sent: linear-gradient(180deg, var(--color-transparent), var(--color-emerald-50));
+  --gradient-onboarding-header: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-blue-50) 100%);
+  --gradient-avatar-emerald: linear-gradient(135deg, var(--color-emerald-500) 0%, var(--color-emerald-600) 100%);
+  --gradient-avatar-sky: linear-gradient(135deg, var(--color-sky-600) 0%, var(--color-sky-700) 100%);
+  --gradient-avatar-indigo: linear-gradient(135deg, var(--color-indigo-500) 0%, var(--color-indigo-700) 100%);
+  --gradient-avatar-purple: linear-gradient(135deg, var(--color-purple-500) 0%, var(--color-purple-700) 100%);
+  --gradient-avatar-rose: linear-gradient(135deg, var(--color-rose-500) 0%, var(--color-rose-700) 100%);
+  --gradient-avatar-amber: linear-gradient(135deg, var(--color-amber-600) 0%, var(--color-amber-700) 100%);
+  --overlay-lightbox-scrim: rgba(15, 23, 42, 0.82);
+  --surface-lightbox-control: rgba(248, 250, 252, 0.94);
+  --border-lightbox-control: rgba(255, 255, 255, 0.75);
+
+  /* Shared elevations for app chrome not covered by the neutral scale */
+  --shadow-action-primary: 0 1px 2px rgba(37, 99, 235, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow-action-primary-hover: 0 3px 8px rgba(37, 99, 235, 0.32);
+  --shadow-action-primary-hover-soft: 0 3px 8px rgba(37, 99, 235, 0.28);
+  --shadow-action-primary-pressed: 0 1px 2px rgba(37, 99, 235, 0.2);
+  --shadow-agent-action: 0 1px 3px rgba(79, 70, 229, 0.25);
+  --shadow-status-tooltip: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --shadow-floating-detail: 0 1px 3px rgba(15, 23, 42, 0.03);
+  --shadow-image-lightbox: 0 18px 48px rgba(0, 0, 0, 0.38);
+  --shadow-image-lightbox-control: 0 12px 32px rgba(0, 0, 0, 0.24);
+  --shadow-contact-chip: 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-detail-popover: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-control-inset: inset 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-segmented-active: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-brand-banner: 0 2px 8px rgba(37, 99, 235, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-brand-banner-hover: 0 4px 14px rgba(37, 99, 235, 0.08), 0 0 14px rgba(219, 234, 254, 0.6), inset 0 1px 0 rgba(255, 255, 255, 1);
+  --shadow-brand-banner-icon: 0 2px 6px rgba(29, 78, 216, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1.5px rgba(15, 23, 42, 0.35);
+  --shadow-brand-banner-title: 0 1px 1px rgba(255, 255, 255, 0.95);
+  --shadow-success-toast: 0 4px 12px rgba(5, 150, 105, 0.25);
+  --shadow-mailbox-switch-thumb: 0 1px 3px rgba(15, 23, 42, 0.1);
+  --shadow-thread-message: 0 1px 2px rgba(15, 23, 42, 0.025);
+  --shadow-thread-message-hover: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --shadow-thread-timeline-node: 0 0 0 2px var(--color-slate-300);
+  --shadow-thread-inbound-node: 0 0 0 2px rgba(37, 99, 235, 0.25);
+  --shadow-thread-outbound-node: 0 0 0 2px rgba(5, 150, 105, 0.25);
+  --shadow-thread-current: 0 0 0 3px rgba(37, 99, 235, 0.4);
+  --shadow-thread-pulse-start: 0 0 0 0 rgba(37, 99, 235, 0.4);
+  --shadow-thread-pulse-expand: 0 0 0 6px rgba(37, 99, 235, 0);
+  --shadow-thread-pulse-end: 0 0 0 0 rgba(37, 99, 235, 0);
+  --shadow-sync-toast: 0 10px 30px -5px rgba(15, 23, 42, 0.12), 0 4px 6px -2px rgba(15, 23, 42, 0.05);
+  --shadow-filter-chip: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-filter-chip-hover: 0 2px 5px rgba(0, 0, 0, 0.06);
+  --shadow-filter-chip-active: 0 2px 6px rgba(29, 78, 216, 0.35), 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-filter-chip-active-hover: 0 3px 8px rgba(29, 78, 216, 0.42);
+  --shadow-filter-chip-active-pressed: 0 1px 3px rgba(29, 78, 216, 0.25);
+  --shadow-today-item: 0 1px 2px rgba(15, 23, 42, 0.02);
+  --shadow-today-item-hover: 0 3px 10px rgba(15, 23, 42, 0.06);
+  --workspace-mail-list-width: var(--shell-list-width);
+  --workspace-mail-list-compact-width: 288px;
+  --workspace-mail-list-dsh-width: clamp(260px, 25vw, 328px);
+  --workspace-mail-list-dsh-compact-width: clamp(248px, 32vw, 300px);
+  --shell-outer-padding: 8px;
+  --shell-outer-gap: 6px;
+  --shell-dsh-outer-padding: 6px;
+  --shell-dsh-outer-gap: 6px;
+  --shell-desktop-outer-padding: 8px;
+  --shell-desktop-outer-gap: 8px;
+  --sync-toast-base-offset: 68px;
+  --sync-toast-dsh-offset: 16px;
+  --embed-top-clearance: 0px;
+  --desktop-traffic-light-left-clearance: 78px;
+  --desktop-caption-right-clearance: 138px;
+
+  /* ==========================================================================
+     Native Desktop Chrome & Interaction Tokens (macOS HIG / Linear / Mimestream)
+     ========================================================================== */
+  /* 1. Hairline Pane & Integrated Chrome Surfaces */
+  --native-pane-bg: var(--shell-surface);
+  --native-pane-border: var(--shell-border);
+  --native-chrome-bg: var(--surface-subtle);
+  --native-chrome-border: var(--border-divider);
+  --native-chrome-padding-x: var(--canvas-padding-x);
+  --native-chrome-padding-y: var(--space-3);
+
+  /* 2. Quiet Borderless Toolbar Controls (macOS-style ghost chrome) */
+  --native-toolbar-btn-bg: var(--color-transparent);
+  --native-toolbar-btn-border: var(--color-transparent);
+  --native-toolbar-btn-fg: var(--text-secondary);
+  --native-toolbar-btn-hover-bg: var(--surface-hover);
+  --native-toolbar-btn-hover-border: var(--border-card);
+  --native-toolbar-btn-hover-fg: var(--text-primary);
+  --native-toolbar-btn-active-bg: var(--color-slate-200);
+
+  /* 3. Refined Desktop Control Borders & Micro-Elevation (crisp, non-bouncing) */
+  --native-control-border: var(--color-slate-300);
+  --native-control-border-hover: var(--color-slate-400);
+  --shadow-native-control: 0 1px 1px rgba(15, 23, 42, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --shadow-native-control-hover: 0 1px 2px rgba(15, 23, 42, 0.06);
+
+  /* 4. Native Segmented Control Track & Thumb */
+  --native-segmented-track-bg: var(--color-slate-100);
+  --native-segmented-track-border: var(--border-divider);
+  --native-segmented-thumb-bg: var(--surface-default);
+  --native-segmented-thumb-border: var(--border-hairline);
+  --native-segmented-thumb-fg: var(--text-primary);
+
+  /* 5. Native Micro-Motion & Tactile Timing */
+  --native-ease: cubic-bezier(0.2, 0, 0, 1);
+  --native-duration-instant: 90ms;
+  --native-duration-fast: 130ms;
+  --native-duration-normal: 180ms;
+  --native-transition-fast: var(--native-duration-fast) var(--native-ease);
+  --native-transition-normal: var(--native-duration-normal) var(--native-ease);
+
+  /* 6. Native Floating Surfaces: Menus, Popovers, Dialogs & Drawers */
+  --native-popover-bg: rgba(255, 255, 255, 0.96);
+  --native-popover-border: var(--border-hairline);
+  --native-popover-blur: 14px;
+  --shadow-native-popover: 0 10px 30px -6px rgba(15, 23, 42, 0.14), 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.05);
+  --native-dialog-bg: var(--surface-default);
+  --native-dialog-border: var(--border-hairline);
+  --native-dialog-scrim: rgba(15, 23, 42, 0.36);
+  --native-dialog-blur: 6px;
+  --shadow-native-dialog: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --native-drawer-bg: var(--surface-default);
+  --native-drawer-border: var(--border-hairline);
+  --shadow-native-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.14), -2px 0 8px -2px rgba(15, 23, 42, 0.06);
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/briefing-v2.schema.json",
+  "title": "Zy-Mail Briefing v2",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "pipeline", "source", "run_id", "cursor", "emails"],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "pipeline": { "enum": ["patrol", "daily"] },
+    "source": { "const": "local-db" },
+    "run_id": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    "cursor": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["start_exclusive", "end_inclusive", "committed"],
+      "properties": {
+        "start_exclusive": { "type": "integer", "minimum": 0 },
+        "end_inclusive": { "type": "integer", "minimum": 0 },
+        "committed": { "const": true }
+      }
+    },
+    "generated_at": { "type": "string", "minLength": 1 },
+    "new_count": { "type": "integer", "minimum": 0 },
+    "emails": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["mail_index", "message_id", "level"],
+        "properties": {
+          "mail_index": { "type": "integer", "minimum": 0 },
+          "message_id": { "type": "string", "minLength": 1 },
+          "level": { "enum": ["P0", "P1", "P2"] },
+          "subject": { "type": "string" },
+          "from": { "type": "string" },
+          "date": { "type": "string" },
+          "text": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/zymail/recipient-policy.schema.json",
+  "title": "Zy-Mail recipient policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schema_version", "policy_version", "protected_recipients"],
+  "properties": {
+    "kind": { "const": "zymail-recipient-policy" },
+    "schema_version": { "const": 1 },
+    "policy_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$" },
+    "match_mode": { "const": "exact_email" },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "protected_recipients": {
+      "type": "array",
+      "maxItems": 10000,
+      "uniqueItems": true,
+      "items": { "type": "string", "format": "email", "maxLength": 320 }
+    }
+  }
+}

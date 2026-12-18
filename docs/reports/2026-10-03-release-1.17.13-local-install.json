@@ -1,0 +1,500 @@
+{
+  "verified_at": "2026-10-03T15:23:10.823806+00:00",
+  "version": "1.17.13",
+  "local_release_only": true,
+  "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+  "local_tag": "v1.17.13",
+  "build": {
+    "build_id": "sha256:ab903297b025d1ddb878149c70b8df55",
+    "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+    "schema_max": "031-cli-ui-approval",
+    "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+  },
+  "evidence_directory": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z",
+  "verification": {
+    "full_release_gate": "13/13",
+    "node_runtime": "v24.21.0",
+    "node_tests": {
+      "passed": 2292,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "webui_tests": {
+      "passed": 583,
+      "failed": 0
+    },
+    "elapsed_seconds": 401.65,
+    "production_vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "docker_focused_regressions": [
+      {
+        "arch": "arm64",
+        "node_major": "24",
+        "image_id": "sha256:44b2bec6c91658552c6c5b80914a6792ee9156469abbec659a5078386b3f3f99",
+        "container": "zymail-release-1-17-13-arm64-node24-isolated",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "source_archive_sha256": "380a33ec3740d76d964c68b88322267559a5ef56bfbaa6daafe25715bfa555b6",
+        "exit_code": 0,
+        "attach_exit_code": 0,
+        "elapsed_seconds": 15.58,
+        "summary": {
+          "tests": 64,
+          "pass": 64,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "log_sha256": "b27b60597dbba4e924b76a3e7c6c6ce167d9b498924b4b7577e9e4c0e0eb912d",
+        "network": "none",
+        "host_mounts": false,
+        "user": "node"
+      },
+      {
+        "arch": "arm64",
+        "node_major": "22",
+        "image_id": "sha256:79c4f4cc913beaf6750e1f0554321c3cd4a6665938e6efd4b6cdaab3b85c02af",
+        "container": "zymail-release-1-17-13-arm64-node22-isolated",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "source_archive_sha256": "380a33ec3740d76d964c68b88322267559a5ef56bfbaa6daafe25715bfa555b6",
+        "exit_code": 0,
+        "attach_exit_code": 0,
+        "elapsed_seconds": 15.58,
+        "summary": {
+          "tests": 64,
+          "pass": 64,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "log_sha256": "2ebf3117e7d12e4f3bf67a1f1af10bfca3762f329e8e7fc9161fe806606260e1",
+        "network": "none",
+        "host_mounts": false,
+        "user": "node"
+      },
+      {
+        "arch": "amd64",
+        "node_major": "24",
+        "image_id": "sha256:51f754a1f1efa8360c08cbc5825975e9c6ec751e903fae7d58c4ca6cb56f4b1c",
+        "container": "zymail-release-1-17-13-amd64-node24-isolated",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "source_archive_sha256": "380a33ec3740d76d964c68b88322267559a5ef56bfbaa6daafe25715bfa555b6",
+        "exit_code": 0,
+        "attach_exit_code": 0,
+        "elapsed_seconds": 99.56,
+        "summary": {
+          "tests": 64,
+          "pass": 64,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "log_sha256": "5f2c1c0a55c470ada23106d544e8fc0cf5eedcabd3d3f2e0cb300dda9a24d122",
+        "network": "none",
+        "host_mounts": false,
+        "user": "node"
+      },
+      {
+        "arch": "amd64",
+        "node_major": "22",
+        "image_id": "sha256:a7363fb4c2c7a9ecf5db638f0ac9ab45670917c14ab58f6a83d7e0dec966b52f",
+        "container": "zymail-release-1-17-13-amd64-node22-isolated",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "source_archive_sha256": "380a33ec3740d76d964c68b88322267559a5ef56bfbaa6daafe25715bfa555b6",
+        "exit_code": 0,
+        "attach_exit_code": 0,
+        "elapsed_seconds": 85.24,
+        "summary": {
+          "tests": 64,
+          "pass": 64,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "log_sha256": "da2be9f75be2ba95bb3b038b5e2be17fb962dc1e8f25676850b566f7d50fbfe2",
+        "network": "none",
+        "host_mounts": false,
+        "user": "node"
+      }
+    ]
+  },
+  "artifacts": {
+    "verified_at": "2026-10-03T14:59:36.574500+00:00",
+    "version": "1.17.13",
+    "build": {
+      "build_id": "sha256:ab903297b025d1ddb878149c70b8df55",
+      "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+      "schema_max": "031-cli-ui-approval",
+      "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+    },
+    "checksums": [
+      {
+        "file": "zymail-1.17.13.tgz",
+        "sha256": "7b56a892971ca79a0d6074e55e95863398aced08ce63589db93ea9d3df21386b"
+      },
+      {
+        "file": "zymail-1.17.13-macos-linux.tar.gz",
+        "sha256": "518eca09be938d3d0982f6eed1e784e7daaed210feae60f03aed8c13d05dcb88"
+      },
+      {
+        "file": "zymail-1.17.13-windows.zip",
+        "sha256": "2123604ddee9ce29c8d955c051958c271686bf9bf4afb2d3dbe48a33a4e20218"
+      },
+      {
+        "file": "zymail-1.17.13-source.tar.gz",
+        "sha256": "2ae538a6a4ead216c94957d65ab7d86afd7353906ad020e5ecca0a559233b369"
+      },
+      {
+        "file": "release-manifest.json",
+        "sha256": "198da509b21336612f7d1a50cb7a3af8d46d376e9783695a9d576ca72a5d1c3e"
+      }
+    ],
+    "embedded_identities": [
+      {
+        "artifact": "unix",
+        "schema_version": 1,
+        "product": "zy-mail",
+        "version": "1.17.13",
+        "build_id": "sha256:ab903297b025d1ddb878149c70b8df55",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184",
+        "build_kind": "user"
+      },
+      {
+        "artifact": "windows",
+        "schema_version": 1,
+        "product": "zy-mail",
+        "version": "1.17.13",
+        "build_id": "sha256:ab903297b025d1ddb878149c70b8df55",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184",
+        "build_kind": "user"
+      },
+      {
+        "artifact": "source",
+        "schema_version": 1,
+        "product": "zy-mail",
+        "version": "1.17.13",
+        "build_id": "sha256:ab903297b025d1ddb878149c70b8df55",
+        "source_revision": "77c3af5ac3bf635375446a28c023bd2557b959cb",
+        "schema_max": "031-cli-ui-approval",
+        "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184",
+        "build_kind": "source"
+      }
+    ],
+    "source_included_tracked_files_byte_matched": 1023,
+    "source_excluded_tracked_paths": 211,
+    "production_package_files": 423,
+    "production_tracked_files_byte_matched": 419,
+    "two_user_bundle_npm_packages_identical": true,
+    "production_packages_exclude_agent_eval": true,
+    "source_retains_agent_eval": true,
+    "public_packages_exclude_private_policy": true,
+    "unix_entry_mode": "0755",
+    "source_status": "",
+    "overall": "passed"
+  },
+  "installation": {
+    "exit_code": 0,
+    "status": "needs_user_action",
+    "phase": "enhancements",
+    "error_code": null,
+    "installation_version": "1.17.13",
+    "installation_status": "installed",
+    "completion_overall": "needs_action",
+    "core_ready": true,
+    "mailbox_status": "ready",
+    "next_action_codes": [],
+    "elapsed_seconds": 8.99,
+    "completed_at": "2026-10-03T15:07:42.652015+00:00"
+  },
+  "installed_runtime": {
+    "checked_at": "2026-10-03T15:10:17.527040+00:00",
+    "installed_version": "1.17.13",
+    "current": "~/.local/share/zy-mail/versions/1.17.13",
+    "previous": "~/.local/share/zy-mail/versions/1.17.12",
+    "installed_package_files_byte_matched": 423,
+    "runtime_identity_hashes_match": true,
+    "skill_hosts": [
+      {
+        "host": ".agents",
+        "profile": "cli",
+        "independent_copy": true,
+        "file_count": 20,
+        "package_bytes_match": true
+      },
+      {
+        "host": ".codex",
+        "profile": "cli",
+        "independent_copy": true,
+        "file_count": 20,
+        "package_bytes_match": true
+      },
+      {
+        "host": ".claude",
+        "profile": "cli",
+        "independent_copy": true,
+        "file_count": 20,
+        "package_bytes_match": true
+      }
+    ],
+    "persistent_node_preserved": true,
+    "command_verification": {
+      "cli-version": {
+        "exit_code": 0
+      },
+      "service": {
+        "exit_code": 0,
+        "status": "ready",
+        "code": "WEBUI_STATUS_READY"
+      },
+      "migration": {
+        "exit_code": 0,
+        "status": "ready",
+        "code": "MIGRATION_PREFLIGHT_READY"
+      },
+      "doctor": {
+        "exit_code": 1,
+        "overall": "needs_action",
+        "core_ready": true,
+        "mailbox_status": "ready",
+        "policy_ready": true,
+        "send_ready": true,
+        "enhancements": [
+          {
+            "id": "classification",
+            "status": "ready"
+          },
+          {
+            "id": "obsidian",
+            "status": "ready"
+          },
+          {
+            "id": "feishu",
+            "status": "ready"
+          },
+          {
+            "id": "automation",
+            "status": "needs_action"
+          }
+        ]
+      },
+      "installer_service": {
+        "registered": true,
+        "enabled": true,
+        "active": true,
+        "healthy": true,
+        "manager": "launchd"
+      }
+    }
+  },
+  "mcp": {
+    "checked_at": "2026-10-03T15:18:04.925575+00:00",
+    "installed_version": "1.17.13",
+    "isolated_homes": true,
+    "host_profile_not_changed": true,
+    "profiles": [
+      {
+        "profile": "read-only",
+        "tools": 14,
+        "tools_schema_sha256": "3406a61fd748e3fce5995c231261d3b05376b1060f96ffe00509748cf8cd5cc0",
+        "capabilities_callable": true,
+        "sending_tool_exposed": false,
+        "read_only_sending_call_denied": true,
+        "no_agent_approval_tool": true,
+        "discovery_creates_no_state_files": true,
+        "capabilities_state_files_created": 0,
+        "capabilities_cold_initialization": false,
+        "empty_directories_may_be_created": true,
+        "stdout_protocol_valid": true
+      },
+      {
+        "profile": "full",
+        "tools": 26,
+        "tools_schema_sha256": "bcfb9efe74d9aba3318e5a343abf9c924eed2ca9f681543b58b286c3b765c857",
+        "capabilities_callable": true,
+        "sending_tool_exposed": true,
+        "read_only_sending_call_denied": null,
+        "no_agent_approval_tool": true,
+        "discovery_creates_no_state_files": true,
+        "capabilities_state_files_created": 5,
+        "capabilities_cold_initialization": true,
+        "empty_directories_may_be_created": true,
+        "stdout_protocol_valid": true
+      }
+    ]
+  },
+  "final_online": {
+    "exit_code": 1,
+    "checked_at": "2026-10-03T15:23:10.823806+00:00",
+    "overall": "needs_action",
+    "core_ready": true,
+    "mailbox_status": "ready",
+    "profile_ready": true,
+    "policy_ready": true,
+    "send_ready": true,
+    "enhancements": [
+      {
+        "id": "classification",
+        "status": "ready"
+      },
+      {
+        "id": "obsidian",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "status": "ready"
+      },
+      {
+        "id": "automation",
+        "status": "needs_action"
+      }
+    ],
+    "next_action_codes": []
+  },
+  "backup": {
+    "created_at": "2026-10-03T15:05:10.659238+00:00",
+    "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/pre-upgrade-backup",
+    "application_files": 3158,
+    "symlinks": 0,
+    "database_count": 32,
+    "table_count": 1048,
+    "database_integrity": "ok",
+    "wal_safe_method": "sqlite_backup_api",
+    "database_logical_data_match": true,
+    "other_file_hash_and_permissions_match": true,
+    "old_runtime": "~/.local/share/zy-mail/versions/1.17.12",
+    "service_stopped": true
+  },
+  "data_preservation": {
+    "checked_at": "2026-10-03T15:19:34.700622+00:00",
+    "databases": 32,
+    "tables_before": 1048,
+    "changed_tables": [
+      {
+        "database": "data/mail.db",
+        "table": "sqlite_sequence",
+        "before_rows": 11,
+        "after_rows": 11
+      },
+      {
+        "database": "data/mail.db",
+        "table": "webui_jobs",
+        "before_rows": 50,
+        "after_rows": 50
+      },
+      {
+        "database": "data/mail.db",
+        "table": "webui_sync_state",
+        "before_rows": 3,
+        "after_rows": 3
+      }
+    ],
+    "business_tables_unchanged": true,
+    "database_integrity": "ok",
+    "missing_existing_files": 0,
+    "unchanged_existing_non_database_files": 3124,
+    "changed_existing_non_database_files": 2,
+    "personal_config_preserved": true,
+    "old_runtime_backup_files_byte_matched": 7768,
+    "production_test_writes": false,
+    "data_restoration_needed": false,
+    "data_restoration_reason": "All application tests used synthetic homes; preserved mail.db business tables match pre-upgrade snapshot. Operational sync state is retained."
+  },
+  "formal_distribution_version_unchanged": "1.17.6",
+  "remaining_items": [
+    "External automation schedules not verified",
+    "Native Windows install/upgrade",
+    "Native Linux systemd/Secret Service",
+    "Human UI/Coremail delivery acceptance",
+    "Historical model trace inputs not located",
+    "Budget-controlled model experiments"
+  ],
+  "observations": [
+    "tools/list created no application state files for both MCP profiles; empty directories can be initialized.",
+    "read-only capabilities and denied sending call created no state files.",
+    "full-profile capabilities on a cold synthetic home initialized SQLite and migration backup; this is distinct from discovery and must not be reported as a no-write probe."
+  ],
+  "evidence": [
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/verification-result.json",
+      "sha256": "0dce70c16d9cb10897a8a2c6834b8b9544ef1141a2d3f2f688ff61de034ff052"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/artifact-inspection.json",
+      "sha256": "ebe85b0e79bcf18322747f7da0c06bc42ce594e68745782a4c1bdeea11331d6d"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/docker-results.json",
+      "sha256": "f62b20a448cc9730a61fe804f9cd3c8f3beeabdfbb5921cde58919c67c212fa7"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/install-summary.json",
+      "sha256": "5d263da00d57a57e77af99dbe1a8ca61c3b9d1cb5d1e76669d67dd814549bc74"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/installed-package-inspection.json",
+      "sha256": "8e2afdbdb498d985a1e0095ce398db58faf853d14693d399afd39b0a9aff4ed0"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/installed-mcp-verification.json",
+      "sha256": "5efce5ec8d6b101b073cfa31aaaa84a76071e9637c720ea6433809d6bd709285"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/backup-verification.json",
+      "sha256": "e4cd681e805220721e3e73e3672f5f201de0c6c65c63e7c4aa0e5ff37b8fae95"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/data-preservation.json",
+      "sha256": "19efc8224661bfb3ece5fef03f564a0718079a320244f0c0cb6ccc1a329f4060"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/final-online-verification.json",
+      "sha256": "e7a463e06e87fc1248da3fe3234acfbb6680ce1c288c981248382f8c5cfcec83"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/production-audit.json",
+      "sha256": "ec60c3ef63b0efddc19c56799ea423e13ace1290f5b051319d4b12fda8675a62"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/verify.log",
+      "sha256": "c8336a0f541d03abcb7ca1fb7072f613c286dca7f88d2b00d9b9c0a1cc32b33a"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/docker-arm64-node24.log",
+      "sha256": "b27b60597dbba4e924b76a3e7c6c6ce167d9b498924b4b7577e9e4c0e0eb912d"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/docker-arm64-node22.log",
+      "sha256": "2ebf3117e7d12e4f3bf67a1f1af10bfca3762f329e8e7fc9161fe806606260e1"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/docker-amd64-node24.log",
+      "sha256": "5f2c1c0a55c470ada23106d544e8fc0cf5eedcabd3d3f2e0cb300dda9a24d122"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/docker-amd64-node22.log",
+      "sha256": "da2be9f75be2ba95bb3b038b5e2be17fb962dc1e8f25676850b566f7d50fbfe2"
+    },
+    {
+      "path": "~/.local/state/zy-mail/releases/1.17.13-20261003T143546Z/cleanup-result.json",
+      "sha256": "45e560108da7e02326f2c9d7647e3deda911682c2bd689252dbf17ef25c6e524"
+    }
+  ],
+  "cleanup": {
+    "temporary_containers_removed": 12,
+    "original_images_retained": true,
+    "acceptance_vm_stopped": true,
+    "default_context_preserved": "desktop-linux",
+    "logs_and_backups_retained": true
+  }
+}

@@ -1,0 +1,142 @@
+.daily-schedule {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--native-pane-border);
+  border-radius: var(--radius-lg);
+  background: var(--native-pane-bg);
+  box-shadow: var(--shadow-shell);
+  color: var(--text-secondary);
+  text-align: start;
+  font-size: var(--font-base);
+  line-height: var(--leading-relaxed);
+}
+
+.daily-schedule h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-lg);
+  line-height: var(--leading-snug);
+}
+
+.daily-schedule p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.daily-schedule__message:empty {
+  position: absolute;
+}
+
+.daily-schedule__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.daily-schedule__fields label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.daily-schedule__fields :is(input, select),
+.daily-schedule__manual-copy textarea {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: var(--weight-regular);
+}
+
+.daily-schedule :is(button, input, select, textarea):focus-visible {
+  outline: var(--border-width) solid var(--focus-color);
+  box-shadow: var(--focus-ring);
+}
+
+.daily-schedule__summary {
+  grid-column: 1 / -1;
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.daily-schedule__steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.daily-schedule__steps li::marker {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.daily-schedule__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.daily-schedule__prompt,
+.daily-schedule__manual-copy,
+.daily-schedule__disclosure,
+.daily-schedule__help {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.daily-schedule__prompt,
+.daily-schedule__manual-copy,
+.daily-schedule__disclosure {
+  width: 100%;
+}
+
+.daily-schedule__disclosure {
+  justify-items: start;
+  padding-block-start: var(--space-2);
+  border-block-start: var(--border-width) solid var(--border-card);
+}
+
+.daily-schedule__disclosure .btn-ghost {
+  justify-self: start;
+}
+
+.daily-schedule__help {
+  width: 100%;
+  padding-block-end: var(--space-1);
+}
+
+.daily-schedule__source {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.daily-schedule__manual-copy textarea {
+  min-height: 7em;
+  resize: vertical;
+}
+
+.daily-schedule__actions .btn[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+@media (max-width: 520px) {
+  .daily-schedule__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

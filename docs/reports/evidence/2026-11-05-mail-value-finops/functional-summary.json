@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-11-05T04:41:12.981756+00:00",
+  "source_commit": "a6272d9",
+  "scope": "C1-C4/B1-B5/H1-H3",
+  "h4": "not_implemented_disabled",
+  "runner": "scripts/lib/task-runner.js",
+  "isolated": true,
+  "concurrency": 2,
+  "functional": {
+    "files": 41,
+    "tests": 255,
+    "failures": 0,
+    "results": [
+      {
+        "file": "test/knowledge-search-completeness.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/knowledge-runtime.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-source-context.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-attachment-evidence.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-analysis-shards.test.js",
+        "tests": 1,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-analysis-context.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/analysis-v2-admission.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-analysis-submit.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-analysis-pack.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/artifact-builders.test.js",
+        "tests": 3,
+        "failures": 0
+      },
+      {
+        "file": "test/artifact-consistency.test.js",
+        "tests": 3,
+        "failures": 0
+      },
+      {
+        "file": "test/build-artifacts.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-knowledge-eligibility.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/knowledge-trust-policy.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-capture-quota.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-capture-binding.test.js",
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-write-authorization.test.js",
+        "tests": 1,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-run-isolation.test.js",
+        "tests": 13,
+        "failures": 0
+      },
+      {
+        "file": "test/daily-verification.test.js",
+        "tests": 1,
+        "failures": 0
+      },
+      {
+        "file": "test/mail-value-local-flow.test.js",
+        "tests": 3,
+        "failures": 0
+      },
+      {
+        "file": "test/hindsight-provider.test.js",
+        "tests": 11,
+        "failures": 0
+      },
+      {
+        "file": "test/hindsight-recall.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/hindsight-sync.test.js",
+        "tests": 7,
+        "failures": 0
+      },
+      {
+        "file": "test/hindsight-sync-worker.test.js",
+        "tests": 1,
+        "failures": 0
+      },
+      {
+        "file": "test/mcp-runtime-read-boundary.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/mcp-tools.test.js",
+        "tests": 25,
+        "failures": 0
+      },
+      {
+        "file": "test/mcp-cli-parity.test.js",
+        "tests": 11,
+        "failures": 0
+      },
+      {
+        "file": "test/mcp-handler-schema-drift.test.js",
+        "tests": 1,
+        "failures": 0
+      },
+      {
+        "file": "test/input-contracts.test.js",
+        "tests": 8,
+        "failures": 0
+      },
+      {
+        "file": "test/skill-validator.test.js",
+        "tests": 18,
+        "failures": 0
+      },
+      {
+        "file": "test/skill-authorization-consistency.test.js",
+        "tests": 12,
+        "failures": 0
+      },
+      {
+        "file": "test/skill-reference-integrity.test.js",
+        "tests": 5,
+        "failures": 0
+      },
+      {
+        "file": "test/skill-routing.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/upgrade-v2.test.js",
+        "tests": 8,
+        "failures": 0
+      },
+      {
+        "file": "test/action-admission-identity.test.js",
+        "tests": 1,
+        "failures": 0
+      },
+      {
+        "file": "test/action-item-service.test.js",
+        "tests": 20,
+        "failures": 0
+      },
+      {
+        "file": "test/webui-action-items.test.js",
+        "tests": 11,
+        "failures": 0
+      },
+      {
+        "file": "test/deployment-step-errors.test.js",
+        "tests": 3,
+        "failures": 0
+      },
+      {
+        "file": "test/knowledge-v2/T06.test.js",
+        "tests": 36,
+        "failures": 0
+      },
+      {
+        "file": "test/knowledge-v2/T15.test.js",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "file": "test/knowledge-v2/T16.test.js",
+        "tests": 4,
+        "failures": 0
+      }
+    ]
+  },
+  "ui": {
+    "files": 3,
+    "tests": 13,
+    "failures": 0,
+    "files_selected": [
+      "webui/src/components/ActionItemsPanel.test.tsx",
+      "webui/src/workspace/KnowledgePolicySettings.test.tsx",
+      "webui/src/workspace/KnowledgeWorkbench.test.tsx"
+    ]
+  },
+  "checks": {
+    "typecheck": "passed",
+    "imports": "passed",
+    "skill_profiles": "passed",
+    "skill_validation": "passed",
+    "docs": "passed",
+    "docs_files": [
+      "test/docs-structure.test.js",
+      "test/docs-build.test.js",
+      "test/install-docs.test.js"
+    ]
+  },
+  "review": {
+    "initial_p1": 0,
+    "initial_p2": 5,
+    "resolved_p2": 5,
+    "remaining_p1_p2": 0,
+    "readonly_followup": "passed"
+  },
+  "code_graph": {
+    "generation": "2026-10-01T23:36:31Z",
+    "checked_paths": 97,
+    "paths_returned": 97,
+    "freshness": {
+      "missing": 49,
+      "metadata_match": 14,
+      "metadata_changed": 22,
+      "not_tracked": 12
+    },
+    "authority": "worktree_source_and_isolated_tests",
+    "reindex": false
+  },
+  "boundaries": {
+    "real_coremail": "not_accessed",
+    "real_feishu": "not_accessed",
+    "real_mail_hindsight_bank": "not_accessed",
+    "production_migration": "not_run",
+    "installed_runtime": "unchanged",
+    "strict_benchmark": "not_run",
+    "paid_llm_evaluation": "not_run"
+  }
+}

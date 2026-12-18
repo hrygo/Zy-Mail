@@ -1,0 +1,121 @@
+/* Shared UI primitives across the application.
+   Every value resolves through a token declared in styles/tokens.css; this file
+   introduces no palette, radius or shadow of its own. */
+
+.zy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: var(--border-width) solid var(--status-neutral-border);
+  border-radius: var(--radius-sm);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+  font-size: var(--font-sm);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-normal);
+  white-space: nowrap;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast);
+}
+
+.zy-badge--neutral {
+  border-color: var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+}
+
+.zy-badge--info {
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+}
+
+.zy-badge--success {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+}
+
+.zy-badge--warning {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+
+.zy-badge--danger {
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+}
+
+.zy-count {
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.16em;
+  margin-inline-end: var(--space-1);
+}
+
+.ui-icon:only-child {
+  margin-inline-end: 0;
+}
+
+.btn > .ui-icon,
+.today-filter-chip__label > .ui-icon,
+.controlled-files__entry-name > .ui-icon,
+.mail-draft-actor-chip > .ui-icon,
+.mail-draft-item-expiry > .ui-icon,
+.mail-draft-item-warning > .ui-icon,
+.mail-draft-item-attachment > .ui-icon,
+.mail-draft-dock-status-text > .ui-icon,
+.today-wait-chip > .ui-icon,
+.sync-popover__card-title > .ui-icon,
+.compose-mode-badge > .ui-icon,
+.compose-draft-badge > .ui-icon,
+.compose-participant-context__tag > .ui-icon,
+.mail-row__reply-status > .ui-icon,
+.knowledge-detail-meta__item > .ui-icon,
+.knowledge-item-card__source-count > .ui-icon,
+.action-item-card__source > .ui-icon,
+.thread-tab-hero__meta-item > .ui-icon,
+.thread-tab-hero__eyebrow > span > .ui-icon {
+  margin-inline-end: 0;
+}
+
+.today-filter-chip__label,
+.mail-draft-item-expiry,
+.mail-draft-item-warning,
+.mail-draft-item-attachment,
+.mail-draft-dock-status-text,
+.today-wait-chip,
+.sync-popover__card-title,
+.compose-mode-badge,
+.compose-draft-badge,
+.compose-participant-context__tag,
+.mail-row__reply-status,
+.knowledge-detail-meta__item,
+.knowledge-item-card__source-count,
+.thread-tab-hero__meta-item,
+.thread-tab-hero__eyebrow > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ui-icon--priority-p0 {
+  color: var(--status-danger-fg);
+}
+
+.ui-icon--priority-p1 {
+  color: var(--status-warning-fg);
+}
+
+.ui-icon--priority-p2 {
+  color: var(--status-info-fg);
+}

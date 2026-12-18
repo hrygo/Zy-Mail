@@ -1,0 +1,4 @@
+# Local validation output; keep reference inputs and reproducible tools in Git.
+/evidence/*.log
+/evidence/*-results.json
+/evidence/kit-validation.json

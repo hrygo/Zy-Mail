@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "scope": "local automated acceptance; no real Coremail delivery or distribution",
+  "source_revision": "a66ecf92a28ead8181305d1bffff45bb2b528b3e",
+  "verification": {
+    "source_revision": "a66ecf92a28ead8181305d1bffff45bb2b528b3e",
+    "exit_code": 0,
+    "duration_seconds": 328.94,
+    "started_at_epoch": 1790999085.334543,
+    "completed_at_epoch": 1790999414.276672,
+    "log_path": "/tmp/zymail-ui-full-verify-current.log",
+    "isolated_home": true
+  },
+  "tests": {
+    "node": {
+      "pass": 2267,
+      "fail": 0,
+      "skipped": 0
+    },
+    "webui": {
+      "files": 57,
+      "pass": 573
+    },
+    "entry_probe_files": 19,
+    "contract_targeted_pass": 48
+  },
+  "environment": {
+    "platform": "macOS",
+    "node": "v26.9.0"
+  },
+  "package_evidence": {
+    "verified_at": "2026-10-03T03:50:59.569956+00:00",
+    "version": "1.17.10",
+    "build": {
+      "build_id": "sha256:862ceab9ee484a83f5e19ebf2ee294b8",
+      "source_revision": "a66ecf92a28ead8181305d1bffff45bb2b528b3e",
+      "schema_max": "031-cli-ui-approval",
+      "schema_fingerprint": "sha256:7a9567ce4ddea885328f996f114bd422993ce1d0ff3340da30db9ca5013a2184"
+    },
+    "embedded_identities": 3,
+    "source_files_byte_verified_against_commit": 970,
+    "npm_eval_excluded": true,
+    "source_eval_retained": true,
+    "embedded_npm_bytes_identical": true,
+    "unix_launcher_mode": "0755",
+    "artifact_checksums_verified": 5,
+    "dist_dir": "dist/"
+  },
+  "limitations": [
+    "No Linux/Windows physical-host installation",
+    "No Node22/24 physical-host validation",
+    "No human UI click or real Coremail delivery",
+    "Four pending test requests in actual mail.db remain unchanged pending separate authorization",
+    "No push, tag or release"
+  ],
+  "actual_database_incident_readonly_recheck": {
+    "verified_at": "2026-10-03T03:54:52.665019+00:00",
+    "access": "SQLite mode=ro; query_only=ON",
+    "target_requests": 4,
+    "states": {
+      "pending": 4
+    },
+    "delivery_attempts": 0,
+    "quick_check": "ok",
+    "foreign_key_errors": 0,
+    "mutation_performed": false
+  }
+}

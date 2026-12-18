@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.invalid/zymail/product-profile.schema.json",
+  "title": "Zy-Mail product profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schema_version", "profile_id", "webmail_url", "coremail_api_base", "credential_service", "service_name"],
+  "properties": {
+    "kind": { "const": "zymail-product-profile" },
+    "schema_version": { "const": 1 },
+    "profile_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
+    "webmail_url": { "type": "string", "format": "uri", "pattern": "^https://" },
+    "coremail_api_base": { "type": "string", "format": "uri", "pattern": "^https://" },
+    "credential_service": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]{1,127}$" },
+    "service_name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]{1,127}$" },
+    "automation": { "type": "object", "additionalProperties": true }
+  }
+}

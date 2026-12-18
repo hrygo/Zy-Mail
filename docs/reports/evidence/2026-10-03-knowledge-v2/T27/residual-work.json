@@ -1,0 +1,351 @@
+{
+  "schema_version": 1,
+  "task_id": "T27",
+  "recorded_at": "2026-10-04T10:51:10Z",
+  "note": "T27's own acceptance is enforced by test/knowledge-v2/T27.test.js and is green. `npm run test:node` is a different gate and now reports the epoch-1 test files that were written against the modules T27 deleted. Plan 01 §203 allows removing tests only for explicitly retired behaviour and requires retained behaviour (knowledge, evidence, explicit export, human editing, daily capture, context/situation references, attachment resources, draft resource refs, delivery state and idempotency, doctor/status/overview) to be rewired instead. This file records the split so the follow-up does not silently drop retained coverage.",
+  "suite_state": {
+    "command": "ZYMAIL_HOME=<isolated> node --test --test-concurrency=1 --experimental-test-module-mocks test/*.test.js",
+    "exit_code": 1,
+    "tests": 2147,
+    "pass": 2041,
+    "fail": 106,
+    "failing_files": 18
+  },
+  "classification": {
+    "retire": {
+      "reason": "the only subject was a service or table epoch 2 deleted",
+      "files": [
+        "test/source-snapshot.test.js",
+        "test/workspace-auto-apply-shadow.test.js",
+        "test/workspace-candidates.test.js",
+        "test/workspace-capability-switch.test.js",
+        "test/workspace-catalog.test.js",
+        "test/workspace-evidence.test.js",
+        "test/workspace-jobs.test.js",
+        "test/workspace-migration.test.js",
+        "test/workspace-overview.test.js",
+        "test/workspace-projection.test.js",
+        "test/workspace-search.test.js",
+        "test/workspace-source-reference-resolver.test.js"
+      ]
+    },
+    "rewrite": {
+      "reason": "the capability is retained by the plan and only the implementation changed; coverage must move to the V2 service",
+      "files": [
+        "test/agent-context.test.js",
+        "test/agent-request-id-contract.test.js",
+        "test/workspace-delivery.test.js",
+        "test/workspace-knowledge.test.js",
+        "test/workspace-primitives.test.js",
+        "test/workspace-routes.test.js"
+      ]
+    }
+  },
+  "details": [
+    {
+      "file": "test/agent-context.test.js",
+      "dead_imports": [
+        "../src/workspace/source-reference-resolver.js"
+      ]
+    },
+    {
+      "file": "test/agent-request-id-contract.test.js",
+      "dead_imports": [
+        "../src/workspace/knowledge.js",
+        "../src/workspace/projection.js"
+      ]
+    },
+    {
+      "file": "test/source-snapshot.test.js",
+      "dead_imports": [
+        "../src/workspace/catalog.js",
+        "../src/workspace/source-reference-resolver.js",
+        "../src/workspace/source-snapshot.js"
+      ]
+    },
+    {
+      "file": "test/workspace-auto-apply-shadow.test.js",
+      "dead_imports": [
+        "../src/workspace/auto-apply-shadow.js",
+        "../src/workspace/candidates.js",
+        "../src/workspace/catalog.js",
+        "../src/workspace/evidence.js",
+        "../src/workspace/jobs.js",
+        "../src/workspace/knowledge.js",
+        "../src/workspace/search.js"
+      ]
+    },
+    {
+      "file": "test/workspace-candidates.test.js",
+      "dead_imports": [
+        "../src/workspace/candidates.js",
+        "../src/workspace/catalog.js",
+        "../src/workspace/evidence.js",
+        "../src/workspace/jobs.js"
+      ]
+    },
+    {
+      "file": "test/workspace-capability-switch.test.js",
+      "dead_imports": [
+        "../src/workspace/jobs.js",
+        "../src/workspace/migration-control.js"
+      ]
+    },
+    {
+      "file": "test/workspace-catalog.test.js",
+      "dead_imports": [
+        "../src/workspace/catalog.js"
+      ]
+    },
+    {
+      "file": "test/workspace-delivery.test.js",
+      "dead_imports": [
+        "../src/workspace/jobs.js"
+      ]
+    },
+    {
+      "file": "test/workspace-evidence.test.js",
+      "dead_imports": [
+        "../src/workspace/catalog.js",
+        "../src/workspace/evidence.js"
+      ]
+    },
+    {
+      "file": "test/workspace-jobs.test.js",
+      "dead_imports": [
+        "../src/workspace/idempotency.js",
+        "../src/workspace/jobs.js"
+      ]
+    },
+    {
+      "file": "test/workspace-knowledge.test.js",
+      "dead_imports": [
+        "../src/workspace/candidates.js",
+        "../src/workspace/catalog.js",
+        "../src/workspace/evidence.js",
+        "../src/workspace/jobs.js",
+        "../src/workspace/knowledge.js"
+      ]
+    },
+    {
+      "file": "test/workspace-migration.test.js",
+      "dead_imports": [
+        "../src/workspace/migration-control.js"
+      ]
+    },
+    {
+      "file": "test/workspace-overview.test.js",
+      "dead_imports": [
+        "../src/workspace/overview.js"
+      ]
+    },
+    {
+      "file": "test/workspace-primitives.test.js",
+      "dead_imports": [
+        "../src/workspace/capabilities.js"
+      ]
+    },
+    {
+      "file": "test/workspace-projection.test.js",
+      "dead_imports": [
+        "../src/workspace/catalog.js",
+        "../src/workspace/evidence.js",
+        "../src/workspace/jobs.js",
+        "../src/workspace/knowledge.js",
+        "../src/workspace/projection.js"
+      ]
+    },
+    {
+      "file": "test/workspace-routes.test.js",
+      "dead_imports": [
+        "../src/workspace/candidates.js",
+        "../src/workspace/catalog.js",
+        "../src/workspace/evidence.js",
+        "../src/workspace/jobs.js",
+        "../src/workspace/knowledge.js",
+        "../src/workspace/projection.js",
+        "../src/workspace/search.js"
+      ]
+    },
+    {
+      "file": "test/workspace-search.test.js",
+      "dead_imports": [
+        "../src/workspace/search.js"
+      ]
+    },
+    {
+      "file": "test/workspace-source-reference-resolver.test.js",
+      "dead_imports": [
+        "../src/workspace/source-reference-resolver.js"
+      ]
+    }
+  ],
+  "resolved_at": "2026-10-04T13:00:00Z",
+  "resolved_by": "T30 (full CI and release verification)",
+  "resolutions": {
+    "retired_removed": {
+      "note": "git rm; the file's only subject was a service or table epoch 2 deleted. Route/table retirement itself is asserted by test/knowledge-v2/T27.test.js (route dispositions, retired table names, retired contract fixtures).",
+      "files": [
+        "test/source-snapshot.test.js",
+        "test/workspace-auto-apply-shadow.test.js",
+        "test/workspace-candidates.test.js",
+        "test/workspace-capability-switch.test.js",
+        "test/workspace-catalog.test.js",
+        "test/workspace-evidence.test.js",
+        "test/workspace-jobs.test.js",
+        "test/workspace-migration.test.js",
+        "test/workspace-overview.test.js",
+        "test/workspace-projection.test.js",
+        "test/workspace-search.test.js",
+        "test/workspace-source-reference-resolver.test.js"
+      ]
+    },
+    "rewritten": [
+      {
+        "file": "test/agent-context.test.js",
+        "note": "rewired to src/knowledge/source-resolver.js and src/workspace/agent-context.js; source_ref asserted in the epoch-2 shape",
+        "status": "green"
+      },
+      {
+        "file": "test/agent-request-id-contract.test.js",
+        "note": "rewired to src/services/knowledge-requests.js prevalidation; kept the UUID-shaped req_ contract",
+        "status": "green"
+      },
+      {
+        "file": "test/workspace-delivery.test.js",
+        "note": "rewired from workspace_jobs/workspace_delivery_runs/workspace_delivery_receipts to workspace_operations (one parent delivery operation plus one receipt child per attempted channel)",
+        "status": "green"
+      },
+      {
+        "file": "test/workspace-primitives.test.js",
+        "note": "dropped the retired capability-switch case; epoch 2 expresses availability through the schema epoch",
+        "status": "green"
+      },
+      {
+        "file": "test/workspace-routes.test.js",
+        "note": "rewritten to the surviving workspace surface (the eight /api/workspace/situations routes) with the same session, same-origin, cursor and snapshot guarantees; route-level retirement is asserted by T27 instead of a 410 shim that no longer exists",
+        "status": "green"
+      }
+    ],
+    "removed_after_rewire": [
+      {
+        "file": "test/workspace-knowledge.test.js",
+        "note": "The only subject was src/workspace/knowledge.js plus the retired candidate/evidence/job graph. Every retained capability it covered is exercised by the epoch-2 suites, so the file was removed rather than kept as a second, dead opinion about writing knowledge.",
+        "anchors": [
+          {
+            "epoch1_case": "accept creates one immutable revision while reject and defer create none",
+            "v2_coverage": "test/knowledge-v2/T09.test.js (write creates one revision), T13.test.js (refusals), T10.test.js (history is append-only)"
+          },
+          {
+            "epoch1_case": "replaying a decision is idempotent and stale expected versions fail",
+            "v2_coverage": "test/knowledge-v2/T07.test.js (ledger replay/conflict), T09.test.js and T17.test.js (REVISION_CONFLICT)"
+          },
+          {
+            "epoch1_case": "direct Analysis entries persist safe source references and immutable revisions",
+            "v2_coverage": "test/knowledge-v2/T06.test.js, T09.test.js, T13.test.js, T16.test.js"
+          },
+          {
+            "epoch1_case": "direct source snapshots are selective, preserve order, and persist only public source version ids",
+            "v2_coverage": "test/knowledge-v2/T06.test.js (resolveAll pairing, ordering, repeat collapsing)"
+          },
+          {
+            "epoch1_case": "direct snapshots require an expected fingerprint; conflicts fail before capture",
+            "v2_coverage": "test/knowledge-v2/T06.test.js (fingerprint match/mismatch, no forged snapshot)"
+          },
+          {
+            "epoch1_case": "direct append omission inherits a fixed source and explicit empty refs clear it",
+            "v2_coverage": "test/knowledge-v2/T17.test.js (a title-only revise leaves claim, body and citations alone), T01.test.js and T03.test.js (omission vs explicit null vs empty array)"
+          },
+          {
+            "epoch1_case": "snapshot capture occurs before the final CAS check and a conflict leaves no extra revision",
+            "v2_coverage": "test/knowledge-v2/T06.test.js (failed write leaves no versions), T09.test.js and T17.test.js (two windows, the loser is told)"
+          },
+          {
+            "epoch1_case": "direct idempotency includes expected source fingerprints and rejects malformed fields",
+            "v2_coverage": "test/knowledge-v2/T07.test.js (fingerprint covers the whole request), T13.test.js (malformed and oversized bodies refused)"
+          },
+          {
+            "epoch1_case": "source resolution preserves cardinality, order, and identity before writing",
+            "v2_coverage": "test/knowledge-v2/T06.test.js"
+          },
+          {
+            "epoch1_case": "source_refs, paragraphs, and paragraph source_indexes reject sparse arrays",
+            "v2_coverage": "obsolete in epoch 2: documents and citations cross every entry point as JSON, so an array hole cannot arrive; the surviving shape checks are in test/knowledge-v2/T09.test.js (document/citation validation) and T13.test.js (schema refusal)"
+          },
+          {
+            "epoch1_case": "merge and split candidates remain manual and cannot create a revision",
+            "v2_coverage": "retired product behaviour (plan 01 section 9); asserted as retired by test/knowledge-v2/T27.test.js"
+          },
+          {
+            "epoch1_case": "a projection job is registered only after its capability enters shadow",
+            "v2_coverage": "retired product behaviour (plan 01 section 9); asserted as retired by test/knowledge-v2/T27.test.js"
+          },
+          {
+            "epoch1_case": "legacy revision paths reject direct analysis entries with a stable domain error",
+            "v2_coverage": "retired product behaviour (plan 01 section 9); the old revision routes are recorded retired in artifacts/knowledge-v2/T27/route-dispositions.json and asserted by test/knowledge-v2/T27.test.js"
+          }
+        ]
+      }
+    ]
+  },
+  "t30_rewires": {
+    "note": "Suites T27's list did not name, caught by the same `npm run test:node` gate. Each subject moved to the epoch-2 mechanism that now carries it; none was dropped, and two product regressions the rewrites exposed were fixed.",
+    "items": [
+      {
+        "file": "test/db-migrations.test.js",
+        "subject": "V1 chain checksums and transactional rollback",
+        "now": "driven through `initLegacySchema`/`runMigrationsUnlocked`; the epoch-2 boundary itself is asserted by test/knowledge-v2/T02.test.js"
+      },
+      {
+        "file": "test/migrate-cli.test.js",
+        "subject": "`zy-mail migrate --repair` on a fresh install",
+        "now": "a fresh install is built as epoch 2, reports applied/local_write, and is a read-only no-op afterwards"
+      },
+      {
+        "file": "test/migration-service.test.js",
+        "subject": "database migration service",
+        "now": "builds epoch 2 exactly once; the WAL-safe backup is covered by test/db-migration-rollback.test.js and T21"
+      },
+      {
+        "file": "test/human-compose-migration.test.js",
+        "subject": "human compose durability",
+        "now": "epoch-2 baseline marker plus the same tables, columns and immutability triggers"
+      },
+      {
+        "file": "test/readonly-operation-boundary.test.js",
+        "subject": "a not-ready schema refuses reads",
+        "now": "a genuine V1 database (`migration_required`) instead of deleting a V1-chain row that no longer decides readiness"
+      },
+      {
+        "file": "test/doctor-agent-json.test.js",
+        "subject": "doctor knowledge checks",
+        "now": "knowledge.store / knowledge.index / workspace.operations"
+      },
+      {
+        "file": "test/workspace-control-integration.test.js",
+        "subject": "doctor migration-control check",
+        "now": "the epoch-2 knowledge.store check plus the shared upgrade matrix through the installer preflight"
+      },
+      {
+        "file": "test/webui-status.test.js",
+        "subject": "status components",
+        "now": "knowledge.store / knowledge.index / workspace.operations"
+      },
+      {
+        "file": "test/webui-jobs.test.js",
+        "subject": "initSchema reclaiming pre-lease ownerless running rows",
+        "now": "the WebUI lease reconciliation reclaims them instead (product fix in src/webui/routes/jobs.js: an ownerless row is never a live lease and would block every future sync)"
+      },
+      {
+        "file": "test/search-index-cli.test.js",
+        "subject": "`search-index workspace` subcommand",
+        "now": "asserted as refused; the mail FTS index is unchanged"
+      }
+    ],
+    "product_regressions_fixed_by_this_gate": [
+      "src/db/index.js bumpWebuiDataVersion used a bare UPDATE against a row the V1 chain seeded and the epoch-2 baseline does not, so the WebUI data version never moved on a fresh install. Now an upsert.",
+      "src/webui/routes/jobs.js skipped ownerless running rows during lease reconciliation, so a pre-lease row would block every future sync through the single-running unique index forever. Now reclaimed.",
+      "src/db/migrations/runner.js reported a freshly created epoch-2 database as applied_ids=[] , so `zy-mail migrate --repair` answered MIGRATION_CURRENT with local_write=false after building the schema."
+    ]
+  }
+}

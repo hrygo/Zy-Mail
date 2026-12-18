@@ -1,0 +1,23 @@
+{
+  "task_id": "T14",
+  "source_sha": "99045022e6fc088443c055d994d9d6bd9f346c5e",
+  "source_fingerprint": "sha256:512fcd597585559af0a013191a27876e346c22e5dc139723167f223ca9765f15",
+  "reference_kit_fingerprint": "sha256:39e48ea1ba2009e048af17189efc06b5b26054edc7c6ab59faf5c71f0dc20a25",
+  "branch": "codex/knowledge-v2",
+  "command": "node --test --test-concurrency=1 --test-reporter=tap test/knowledge-v2/T00.test.js test/knowledge-v2/T01.test.js test/knowledge-v2/T02.test.js test/knowledge-v2/T03.test.js test/knowledge-v2/T04.test.js test/knowledge-v2/T05.test.js test/knowledge-v2/T06.test.js test/knowledge-v2/T07.test.js test/knowledge-v2/T08.test.js test/knowledge-v2/T09.test.js test/knowledge-v2/T10.test.js test/knowledge-v2/T11.test.js test/knowledge-v2/T12.test.js test/knowledge-v2/T13.test.js test/knowledge-v2/T14.test.js test/knowledge-v2/T15.test.js",
+  "started_at": "2026-10-04T03:41:19.381Z",
+  "finished_at": "2026-10-04T03:41:29.222Z",
+  "exit_code": 0,
+  "assertions": {
+    "tests": 390,
+    "pass": 390,
+    "fail": 0,
+    "skip": 0
+  },
+  "zYMAIL_HOME": "/var/folders/f7/cfvjdwts7w92czcyy1vwf56r0000gn/T/zymail-knowledge-v2-9MkACd",
+  "real_user_data_root_touched": false,
+  "artifact_hashes": {
+    "test.log": "sha256:5edd5e11cddd331b542b43060917b0048b139abfbb70af1ec3c3f665a86b37df"
+  },
+  "remaining": []
+}

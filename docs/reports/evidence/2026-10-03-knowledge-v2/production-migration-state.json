@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "production_migration_observation",
+  "recorded_at": "2026-10-04T14:46:16Z",
+  "recorded_at_cst": "2026-10-04T22:46:16+08:00",
+  "target": "操作者真实数据根（$HOME/.zymail/data/mail.db），不是测试 fixture",
+  "command": "node --input-type=module -e 'const { createDatabase } = await import(\"./src/db/driver.js\"); const { readSchemaState } = await import(\"./src/db/schema-v2.js\"); const db = createDatabase(process.argv[1], { readonly: true }); process.stdout.write(JSON.stringify(readSchemaState(db))); db.close();' \"$HOME/.zymail/data/mail.db\"",
+  "observed_stdout": "{\"epoch\":1,\"state\":\"v1\",\"user_version\":0}",
+  "observed_schema_state": "v1",
+  "observed_epoch": 1,
+  "observed_user_version": 0,
+  "database_bytes": 57655296,
+  "migration_performed": false,
+  "migration_authorized": false,
+  "write_operations": "无：探针以 readonly 打开数据库，只读取 PRAGMA user_version",
+  "rollback_boundary": "尚未切换。一旦 V2 写入开始，禁止用旧备份盲回滚；先按 04-离线迁移与切换Runbook.md 保存 V2 快照与增量，再依据迁移日志回滚（T25 已演练）。",
+  "note": "工程完成与用户数据切换是两个独立状态。本文件记录的是本次发布检查时真实用户库的只读观测值；它由操作者运行上面的命令写成，任何一次重跑都会覆盖为当时的实际状态。",
+  "recheck_command": "node scripts/knowledge-v2/acceptance.js"
+}

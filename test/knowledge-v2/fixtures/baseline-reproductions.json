@@ -1,0 +1,151 @@
+{
+  "source_root": "/mnt/data/zymail-source",
+  "tests": [
+    {
+      "id": "R01-idempotency-claim",
+      "reproduced": true,
+      "expected": "IDEMPOTENCY_CONFLICT",
+      "actual": "claim A"
+    },
+    {
+      "id": "R02-edit-omitted-fields",
+      "reproduced": true,
+      "before": {
+        "claim": "curated claim",
+        "paragraphs": 1
+      },
+      "after": {
+        "claim": "edited title",
+        "paragraphs": 0
+      }
+    },
+    {
+      "id": "R03-index-sensitivity",
+      "reproduced": true,
+      "entry_sensitivity": "restricted",
+      "index": {
+        "sensitivity": "normal",
+        "title": "sensitive audit marker updated"
+      },
+      "search": [
+        {
+          "type": "knowledge",
+          "status": "active",
+          "valid_until": null,
+          "matched_fields": [
+            "title",
+            "claim",
+            "body"
+          ],
+          "supporting_evidence_count": 0,
+          "entities": [],
+          "dates": [],
+          "why_matched": "Matched title, claim, body",
+          "semantic_reranked": false,
+          "id": "kn_towesdd5fqye4grocednbzdxma",
+          "entry_id": "kn_towesdd5fqye4grocednbzdxma",
+          "revision_id": "kr_hsaja43zghtiv4d4ltablsom2q",
+          "title": "sensitive audit marker updated",
+          "claim": "sensitive audit marker updated",
+          "sensitivity": "normal",
+          "match_excerpt": "sensitive audit marker updated"
+        }
+      ]
+    },
+    {
+      "id": "R04-find-sensitivity",
+      "reproduced": true,
+      "actual": [
+        {
+          "entry_id": "kn_towesdd5fqye4grocednbzdxma",
+          "revision_id": "kr_hsaja43zghtiv4d4ltablsom2q",
+          "title": "sensitive audit marker updated",
+          "claim": "sensitive audit marker updated",
+          "matched_fields": [
+            "title",
+            "claim"
+          ],
+          "match_excerpt": "精确标题匹配: \"sensitive audit marker updated\"",
+          "exact_title_match": true,
+          "updated_at": "2026-10-03T13:36:14.528Z"
+        }
+      ]
+    },
+    {
+      "id": "R05-stale-index",
+      "reproduced": true,
+      "index_rows": 2,
+      "current_revision_id": "kr_hnyuubn34gurixqwofd6od6n5u",
+      "hits": [
+        {
+          "type": "knowledge",
+          "status": "active",
+          "valid_until": null,
+          "matched_fields": [
+            "title",
+            "claim",
+            "body"
+          ],
+          "supporting_evidence_count": 0,
+          "entities": [],
+          "dates": [],
+          "why_matched": "Matched title, claim, body",
+          "semantic_reranked": false,
+          "id": "kn_67huf6p2rxwpk5e7kpoustj7qq",
+          "entry_id": "kn_67huf6p2rxwpk5e7kpoustj7qq",
+          "revision_id": "kr_hnyuubn34gurixqwofd6od6n5u",
+          "title": "replacementword sharedkeyword",
+          "claim": "replacementword sharedkeyword",
+          "sensitivity": "normal",
+          "match_excerpt": "replacementword sharedkeyword"
+        },
+        {
+          "type": "knowledge",
+          "status": "active",
+          "valid_until": null,
+          "matched_fields": [
+            "title",
+            "claim",
+            "body"
+          ],
+          "supporting_evidence_count": 0,
+          "entities": [],
+          "dates": [],
+          "why_matched": "Matched title, claim, body",
+          "semantic_reranked": false,
+          "id": "kn_67huf6p2rxwpk5e7kpoustj7qq",
+          "entry_id": "kn_67huf6p2rxwpk5e7kpoustj7qq",
+          "revision_id": "kr_pdoyc7xudx5gyguxwg35ripvku",
+          "title": "obsoleteword sharedkeyword",
+          "claim": "obsoleteword sharedkeyword",
+          "sensitivity": "normal",
+          "match_excerpt": "obsoleteword sharedkeyword"
+        }
+      ]
+    },
+    {
+      "id": "R06-summary-n-plus-one",
+      "reproduced": true,
+      "entries": 4,
+      "query_count": 10,
+      "body_reads": 4,
+      "queries": [
+        "SELECT entry_id, version, kind, identity_key, sensitivity, status, current_revision_id, created_at, updated_at FROM knowledge_entries WHERE status = 'active' AND kind = 'analysis' ORDER BY entry_id LIMIT ?",
+        "SELECT revision_id, entry_id, revision_no, content_hash, title, claim, context, implications_json, facts_json, created_by, created_at, body_markdown, paragraphs_json FROM knowledge_revisions WHERE revision_id = ?",
+        "SELECT source_type, stable_id, fingerprint, excerpt, source_state, source_version_id\n      FROM knowledge_revision_sources WHERE revision_id = ? ORDER BY rowid",
+        "SELECT revision_id, entry_id, revision_no, content_hash, title, claim, context, implications_json, facts_json, created_by, created_at, body_markdown, paragraphs_json FROM knowledge_revisions WHERE revision_id = ?",
+        "SELECT source_type, stable_id, fingerprint, excerpt, source_state, source_version_id\n      FROM knowledge_revision_sources WHERE revision_id = ? ORDER BY rowid",
+        "SELECT revision_id, entry_id, revision_no, content_hash, title, claim, context, implications_json, facts_json, created_by, created_at, body_markdown, paragraphs_json FROM knowledge_revisions WHERE revision_id = ?",
+        "SELECT source_type, stable_id, fingerprint, excerpt, source_state, source_version_id\n      FROM knowledge_revision_sources WHERE revision_id = ? ORDER BY rowid",
+        "SELECT revision_id, entry_id, revision_no, content_hash, title, claim, context, implications_json, facts_json, created_by, created_at, body_markdown, paragraphs_json FROM knowledge_revisions WHERE revision_id = ?",
+        "SELECT source_type, stable_id, fingerprint, excerpt, source_state, source_version_id\n      FROM knowledge_revision_sources WHERE revision_id = ? ORDER BY rowid",
+        "SELECT value FROM workspace_meta WHERE key = 'knowledge_generation'"
+      ]
+    },
+    {
+      "id": "R07-find-fullscan",
+      "reproduced": true,
+      "query": "\n    SELECT e.entry_id, e.status, e.updated_at,\n           r.revision_id, r.title, r.claim, r.body_markdown\n    FROM knowledge_entries e\n    JOIN knowledge_revisions r ON e.current_revision_id = r.revision_id\n    WHERE e.status = 'active'\n    ORDER BY e.updated_at DESC\n  "
+    }
+  ]
+}

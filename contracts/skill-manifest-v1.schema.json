@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/skill-manifest-v1.schema.json",
+  "title": "Zy-Mail Skill Manifest v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "product", "cli_version", "skill_version", "contract_version", "minimum_cli_version", "files"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "product": { "const": "zy-mail" },
+    "cli_version": { "type": "string", "minLength": 1 },
+    "skill_version": { "type": "string", "minLength": 1 },
+    "contract_version": { "type": "string", "minLength": 1 },
+    "minimum_cli_version": { "type": "string", "minLength": 1 },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "bytes", "sha256"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))[A-Za-z0-9._~!$&'()+,;=@%/-]+$" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    }
+  }
+}

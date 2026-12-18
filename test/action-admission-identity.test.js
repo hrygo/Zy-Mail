@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createDatabase } from '../src/db/driver.js';
+import { createSchemaV2 } from '../src/db/schema-v2.js';
+import { runV2Migrations } from '../src/upgrade/v2.js';
+import { ACTION_ADMISSION_IDENTITY_SQL,actionAdmissionIdentityMigration } from '../src/db/migrations/action-admission-identity.js';
+test('action identity migration preserves old tasks and separates full v2 outcomes without weakening legacy uniqueness',t=>{
+  const db=createDatabase(':memory:');t.after(()=>db.close());createSchemaV2(db);
+  db.prepare("INSERT INTO emails(id,message_id,subject,from_addr,date,direction)VALUES(1,'m','fixture','sender@example.test','2026-11-05','inbound')").run();
+  db.prepare("INSERT INTO action_items(id,email_id,description,status,version,deadline,feishu_task_id)VALUES(1,1,?,'done',5,'2026-12-01','task-original')").run('长'.repeat(100)+'旧');
+  const before={...db.prepare('SELECT id,email_id,description,status,version,deadline,feishu_task_id FROM action_items').get()};
+  runV2Migrations(db);assert.deepEqual({...db.prepare('SELECT id,email_id,description,status,version,deadline,feishu_task_id FROM action_items WHERE id=1').get()},before);
+  const key=value=>'sha256:'+createHash('sha256').update(value).digest('hex');
+  for(const outcome of ['甲','乙']) db.prepare('INSERT INTO action_items(email_id,description,admission_key,outcome)VALUES(1,?,?,?)').run('长'.repeat(100)+outcome,key(outcome),outcome);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM action_items').get().n,3);
+  assert.throws(()=>db.prepare('INSERT INTO action_items(email_id,description)VALUES(1,?)').run('长'.repeat(100)+'冲突'));
+  assert.throws(()=>db.prepare('UPDATE action_items SET admission_key=? WHERE admission_key IS NOT NULL').run(key('changed')));
+  assert.equal(actionAdmissionIdentityMigration.verify(db).ok,true);assert.equal(runV2Migrations(db).applied_ids.length,0);
+  assert.equal(actionAdmissionIdentityMigration.checksum,'sha256:'+createHash('sha256').update(ACTION_ADMISSION_IDENTITY_SQL).digest('hex'));
+});

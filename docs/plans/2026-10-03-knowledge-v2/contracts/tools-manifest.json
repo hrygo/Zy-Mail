@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "tools": [
+    {
+      "name": "knowledge_search",
+      "inputSchema": {
+        "$ref": "https://zymail.local/knowledge-v2/search.schema.json"
+      },
+      "outputSchema": {
+        "oneOf": [
+          {
+            "$ref": "https://zymail.local/knowledge-v2/search-result.schema.json"
+          },
+          {
+            "$ref": "https://zymail.local/knowledge-v2/tool-error.schema.json"
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "default_write_scope": "local_only"
+    },
+    {
+      "name": "knowledge_read",
+      "inputSchema": {
+        "$ref": "https://zymail.local/knowledge-v2/read.schema.json"
+      },
+      "outputSchema": {
+        "oneOf": [
+          {
+            "$ref": "https://zymail.local/knowledge-v2/read-result.schema.json"
+          },
+          {
+            "$ref": "https://zymail.local/knowledge-v2/tool-error.schema.json"
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "default_write_scope": "local_only"
+    },
+    {
+      "name": "knowledge_write",
+      "inputSchema": {
+        "$ref": "https://zymail.local/knowledge-v2/write.schema.json"
+      },
+      "outputSchema": {
+        "oneOf": [
+          {
+            "$ref": "https://zymail.local/knowledge-v2/write-result.schema.json"
+          },
+          {
+            "$ref": "https://zymail.local/knowledge-v2/tool-error.schema.json"
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      },
+      "default_write_scope": "local_only"
+    },
+    {
+      "name": "knowledge_operation",
+      "inputSchema": {
+        "$ref": "https://zymail.local/knowledge-v2/operation.schema.json"
+      },
+      "outputSchema": {
+        "oneOf": [
+          {
+            "$ref": "https://zymail.local/knowledge-v2/operation-result.schema.json"
+          },
+          {
+            "$ref": "https://zymail.local/knowledge-v2/tool-error.schema.json"
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "default_write_scope": "local_only"
+    }
+  ]
+}

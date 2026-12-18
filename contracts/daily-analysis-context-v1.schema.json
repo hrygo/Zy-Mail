@@ -1,0 +1,16 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://zy-mail.local/contracts/daily-analysis-context-v1.schema.json",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","kind","pipeline","run_id","run_fingerprint","scope_id","as_of","tasks","local_knowledge","hindsight","coverage","diagnostics","fingerprint","next_refs","seal"],
+  "properties":{
+    "schema_version":{"const":1},"kind":{"const":"daily-analysis-context"},"pipeline":{"const":"daily"},
+    "run_id":{"type":"string","minLength":1},"run_fingerprint":{"type":"string"},"scope_id":{"const":"personal"},
+    "as_of":{"type":["string","null"]},"tasks":{"type":"array","maxItems":12,"items":{"type":"object"}},
+    "local_knowledge":{"type":"array","maxItems":6,"items":{"type":"object"}},"hindsight":{"type":"array","maxItems":3,"items":{"type":"object"}},
+    "coverage":{"type":"object","required":["tasks","local_knowledge","hindsight"],"additionalProperties":{"$ref":"#/$defs/coverage"}},
+    "diagnostics":{"type":"object"},"fingerprint":{"type":"string"},"seal":{"type":"string"},"next_refs":{"type":"object"}
+    ,"knowledge_policy":{"type":"object","required":["state","version","matches"],"properties":{"state":{"enum":["available","unavailable"]},"version":{"type":["integer","null"]},"matches":{"type":"array","items":{"type":"object"}}}}
+  },
+  "$defs":{"coverage":{"type":"object","required":["state"],"properties":{"state":{"enum":["complete","truncated","unavailable","disabled"]},"reason":{"type":["string","null"]}}}}
+}

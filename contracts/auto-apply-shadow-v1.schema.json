@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zy-mail.local/contracts/auto-apply-shadow-v1.schema.json",
+  "title": "Zy-Mail Auto-Apply Shadow v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "shadow_run_id", "candidate_id", "shadow_eligible", "would_apply", "reason_codes", "fact_path", "old_value_hash", "new_value_hash", "scope_hash", "registry_version", "extractor_id", "extractor_version", "renderer_id", "renderer_version", "retrieval_authoritative", "created_at"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "shadow_run_id": { "type": "string", "pattern": "^sh_[a-z2-7]{26}$" },
+    "candidate_id": { "type": "string", "pattern": "^kc_[a-z2-7]{26}$" },
+    "shadow_eligible": { "type": "boolean" },
+    "would_apply": { "type": "boolean" },
+    "reason_codes": { "type": "array", "maxItems": 50, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" } },
+    "fact_path": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$" },
+    "old_value_hash": { "$ref": "#/$defs/nullable_hash" },
+    "new_value_hash": { "$ref": "#/$defs/nullable_hash" },
+    "scope_hash": { "$ref": "#/$defs/nullable_hash" },
+    "registry_version": { "type": "integer", "minimum": 1 },
+    "extractor_id": { "type": ["string", "null"], "maxLength": 128 },
+    "extractor_version": { "type": ["string", "null"], "maxLength": 64 },
+    "renderer_id": { "type": ["string", "null"], "maxLength": 128 },
+    "renderer_version": { "type": ["string", "null"], "maxLength": 64 },
+    "render_hash": { "$ref": "#/$defs/nullable_hash" },
+    "retrieval_authoritative": { "type": "boolean" },
+    "created_at": { "$ref": "#/$defs/timestamp" }
+  },
+  "$defs": {
+    "nullable_hash": { "type": ["string", "null"], "pattern": "^sha256:[a-f0-9]{64}$" },
+    "timestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+  }
+}
