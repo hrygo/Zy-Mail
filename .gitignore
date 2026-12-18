@@ -27,6 +27,9 @@ packages/dsh-mail/offline/
 packages/dsh-mail/bootstrap/
 *.tsbuildinfo
 
+# ═══ Git worktrees ═══
+/.worktrees/
+
 # ═══ Data — all runtime output ═══
 data/*
 !data/.gitkeep
