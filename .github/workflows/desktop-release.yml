@@ -152,7 +152,13 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg
+          set -euo pipefail
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg,app
+          else
+            echo "::notice::APPLE_SIGNING_IDENTITY not configured; building an unsigned macOS DMG."
+            npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg,app --no-sign
+          fi
       - name: Verify macOS bundle signature & notarization (when signed)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
