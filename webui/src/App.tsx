@@ -21,6 +21,13 @@ import {
 import { Header, type HeaderUpdateBadge } from "./components/Header";
 import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
 import {
+  fetchDesktopRuntimeStatus,
+  getCachedRuntimeSurface,
+  hasTauriBridge,
+  openCoremailLoginWebview,
+  type RuntimeSurfaceInfo,
+} from "./utils/hostSurface";
+import {
   getEmbedMode,
   installDshSyncListener,
   postToDshParent,
@@ -1929,6 +1936,40 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const handleLoginInstruction = () => {
+    const cached = getCachedRuntimeSurface();
+    if (cached?.surface === "standalone-desktop" || hasTauriBridge()) {
+      const surface: RuntimeSurfaceInfo = cached?.surface === "standalone-desktop"
+        ? cached
+        : {
+            surface: "standalone-desktop",
+            holder: "coremail-standalone",
+            desktopCapabilities: {
+              tray: true,
+              autostart: true,
+              nativeNotifications: true,
+              diagnosticExport: true,
+            },
+            playwrightDisabled: true,
+          };
+      setSyncMsg("正在打开原生 Coremail 登录窗口…");
+      void (async () => {
+        try {
+          const snap = await fetchDesktopRuntimeStatus(surface);
+          const url = snap?.savedCoremailUrl?.trim() || "";
+          const email = snap?.canonicalAccountEmail?.trim() || null;
+          if (!url) {
+            setSyncMsg("未找到 Coremail 登录地址，请返回启动页重新填写后重试。");
+            return;
+          }
+          await openCoremailLoginWebview(url, surface, email);
+          setSyncMsg("已打开原生 Coremail 登录窗口，完成登录后将自动同步会话。");
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err ?? "");
+          setSyncMsg(detail ? `打开登录窗口失败：${detail}` : "打开登录窗口失败");
+        }
+      })();
+      return;
+    }
     const command = "zy-mail login";
     setSyncMsg(`请在终端运行：${command}`);
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {

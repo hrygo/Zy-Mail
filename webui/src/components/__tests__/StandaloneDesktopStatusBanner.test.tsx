@@ -163,6 +163,7 @@ describe("StandaloneDesktopStatusBanner", () => {
     });
     expect(invokeMock).toHaveBeenCalledWith("open_coremail_login_webview", {
       coremailUrl: targetUrl,
+      accountEmail: "alice@example.com",
     });
 
     await act(async () => {

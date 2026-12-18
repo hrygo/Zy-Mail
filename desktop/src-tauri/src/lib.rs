@@ -154,6 +154,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(InteractiveAuthGate::default())
+        .manage(commands::AuthWindowWatchState::default())
         .manage(DesktopRuntimeManager::new(local_dir.clone()))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,

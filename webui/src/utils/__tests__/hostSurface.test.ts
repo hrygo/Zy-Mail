@@ -7,6 +7,8 @@ import {
   fallbackRuntimeSurface,
   fetchDesktopRuntimeStatus,
   harvestNativeLoginFromAuthWindow,
+  isTauriBootstrapOrigin,
+  isTauriShellOrigin,
   loadRuntimeSurface,
   normalizeRuntimeSurface,
   openCoremailLoginWebview,
@@ -178,5 +180,24 @@ describe("hostSurface", () => {
     expect(invokeMock).toHaveBeenNthCalledWith(3, "harvest_native_login_from_auth_window", {
       payload: harvestPayload,
     });
+  });
+  it("recognizes Tauri WebView origins on macOS/Linux and Windows", () => {
+    const loc = (protocol: string, hostname: string) =>
+      ({ protocol, hostname }) as Pick<Location, "protocol" | "hostname">;
+
+    expect(isTauriShellOrigin(loc("tauri:", "localhost"))).toBe(true);
+    expect(isTauriShellOrigin(loc("http:", "tauri.localhost"))).toBe(true);
+    expect(isTauriShellOrigin(loc("https:", "tauri.localhost"))).toBe(true);
+    expect(isTauriShellOrigin(loc("http:", "127.0.0.1"))).toBe(false);
+    expect(isTauriShellOrigin(loc("https:", "tauri.localhost.evil.example"))).toBe(false);
+    expect(isTauriShellOrigin(null)).toBe(false);
+
+    // The bootstrap origin additionally requires the Tauri IPC bridge.
+    expect(isTauriBootstrapOrigin(loc("http:", "tauri.localhost"))).toBe(false);
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: vi.fn() } };
+    expect(isTauriBootstrapOrigin(loc("http:", "tauri.localhost"))).toBe(true);
+    expect(isTauriBootstrapOrigin(loc("https:", "tauri.localhost"))).toBe(true);
+    expect(isTauriBootstrapOrigin(loc("tauri:", "localhost"))).toBe(true);
+    expect(isTauriBootstrapOrigin(loc("http:", "127.0.0.1"))).toBe(false);
   });
 });

@@ -34,7 +34,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const MAX_JS_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15 MB uncompressed (excluding Node binary)
 const STATIC_PLAYWRIGHT_IMPORT_RE = /^\s*import\s+[^'"]*?\s+from\s+["']playwright-core(?:\/[^"']*)?["']/m;
 
-const STAGE_COPY_DIRS = ["bin", "src", "contracts", "packages/dsh-mail", "skill", "templates", "schemas"];
+const STAGE_COPY_DIRS = ["bin", "src", "contracts", "packages/dsh-mail", "skill", "templates", "schemas", "scripts/pipeline"];
 const STAGE_OPTIONAL_DIRS = ["webui/dist", "config"];
 const STAGE_COPY_FILES = ["package.json"];
 const STAGE_HELPER_FILES = ["scripts/check-node.js"];

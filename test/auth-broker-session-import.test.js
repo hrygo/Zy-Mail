@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, afterEach, describe, it } from "node:test";
+import Fastify from "fastify";
 
 const isolatedRoot = realpathSync(mkdtempSync(join(tmpdir(), "zymail-auth-broker-test-")));
 Object.assign(process.env, {
@@ -36,6 +37,7 @@ const {
 } = await import("../src/auth/session-store.js");
 const { createRoute } = await import("../src/managed/dsh-host.js");
 const { buildWebuiServer } = await import("../src/webui/server.js");
+const { authSessionImportRoutes } = await import("../src/webui/routes/auth-session-import.js");
 
 const rnd = () => randomBytes(8).toString("hex");
 
@@ -238,6 +240,52 @@ describe("DSH Host /api/dsh-mail/app proxy & hardening", () => {
     assert.equal(reqOpts.headers.cookie, "zymail_local_session=keep-me");
     assert.equal(reqOpts.headers["x-coremail-proxy-prefix"], "/api/dsh-mail/app");
     assert.equal(reqOpts.headers["x-coremail-proxy-token"], mountTok);
+  });
+
+  it("injects the upstream local API token server-side and never trusts a client value", async () => {
+    const captured = [];
+    const route = createRoute({
+      mount: { mount_id: "a".repeat(48), header: "x-dsh-mail-mount" },
+      root: ".",
+      call: async () => ({}),
+      live: () => true,
+      getConnection: () => ({ requestRejection: () => null }),
+      proxyToken: rnd(),
+      getUpstreamPort: () => 18080,
+      getUpstreamLocalApiToken: async () => "holder-local-token",
+      requestImpl: (options, onRes) => {
+        captured.push(options);
+        const upstreamReq = new EventEmitter();
+        upstreamReq.write = () => {};
+        upstreamReq.destroy = () => {};
+        upstreamReq.end = () => {
+          const upstreamRes = new EventEmitter();
+          upstreamRes.statusCode = 200;
+          upstreamRes.headers = { "content-type": "application/json" };
+          onRes(upstreamRes);
+          upstreamRes.emit("data", Buffer.from(JSON.stringify({ ok: true })));
+          upstreamRes.emit("end");
+        };
+        return upstreamReq;
+      },
+    });
+
+    for (const forged of [undefined, "forged-local-token"]) {
+      captured.length = 0;
+      const res = mockRes();
+      await route({
+        url: "/api/dsh-mail/app/api/health",
+        method: "GET",
+        readableEnded: true,
+        headers: {
+          host: "127.0.0.1:3000",
+          ...(forged === undefined ? {} : { "x-coremail-local-token": forged }),
+        },
+      }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(captured.length, 1);
+      assert.equal(captured[0].headers["x-coremail-local-token"], "holder-local-token");
+    }
   });
 });
 
@@ -486,6 +534,53 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
       });
       assert.equal(okProxy.statusCode, 200);
       assert.match(String(okProxy.headers["set-cookie"]), /Path=\/api\/dsh-mail\/app/);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("POST /api/auth/session-import clears a stale session failure", () => {
+  it("resets webui_sync_state session failures after a verified import", async () => {
+    const db = new Database(":memory:");
+    db.exec(`CREATE TABLE webui_sync_state (
+      kind TEXT PRIMARY KEY, last_attempt_at TEXT, last_success_at TEXT, next_run_at TEXT,
+      consecutive_failures INTEGER DEFAULT 0, last_error TEXT, last_inserted_count INTEGER DEFAULT 0, updated_at TEXT
+    )`);
+    db.prepare(`INSERT INTO webui_sync_state (kind, last_attempt_at, consecutive_failures, last_error, updated_at)
+      VALUES ('session', ?, 3, 'session expired', ?)`).run(new Date(Date.now() - 60_000).toISOString(), new Date().toISOString());
+    const app = Fastify({ logger: false });
+    let persisted = null;
+    let selected = false;
+    await app.register(authSessionImportRoutes, {
+      sessionService: { validateHost: () => ({ ok: true }) },
+      sessionImportToken: "import-token",
+      canonicalAccountEmail: "alice@example.com",
+      db,
+      cookieUrlChecker: () => {},
+      persistSessionImpl: async (payload) => { persisted = payload; return payload; },
+      selectBrowserAuthImpl: () => { selected = true; },
+    });
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/auth/session-import",
+        headers: { host: "127.0.0.1:12345", "x-coremail-session-import-token": "import-token" },
+        payload: {
+          sid: "s1",
+          cookieString: "Coremail=c1",
+          finalUrl: "https://mail.example.com/coremail/",
+          verifiedAccount: "alice@example.com",
+        },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(selected, true);
+      assert.ok(persisted);
+      const row = db.prepare("SELECT * FROM webui_sync_state WHERE kind = 'session'").get();
+      assert.equal(row.consecutive_failures, 0);
+      assert.equal(row.last_error, null);
+      assert.ok(row.last_success_at);
     } finally {
       await app.close();
       db.close();

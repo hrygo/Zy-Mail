@@ -4,7 +4,7 @@ import { App } from "./App";
 import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
 import { initEmbedMode } from "./embed-mode";
 import { installLocalSessionRecovery } from "./local-session";
-import { hasTauriBridge } from "./utils/hostSurface";
+import { isTauriBootstrapOrigin } from "./utils/hostSurface";
 import "./styles/tokens.css";
 import "./index.css";
 import "./styles/workbench.css";
@@ -139,10 +139,7 @@ function DesktopBootstrapShell() {
   );
 }
 
-const isTauriBootstrapOrigin =
-  typeof window !== "undefined"
-  && window.location?.protocol === "tauri:"
-  && hasTauriBridge();
+const tauriBootstrapOrigin = isTauriBootstrapOrigin();
 
 // Keeps every request inside the LocalSession lifecycle: the first one waits for the startup
 // nonce exchange, and a request rejected because the resident service restarted is retried once
@@ -153,7 +150,7 @@ installLocalSessionRecovery();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppErrorBoundary>
-      {isTauriBootstrapOrigin ? <DesktopBootstrapShell /> : <App />}
+      {tauriBootstrapOrigin ? <DesktopBootstrapShell /> : <App />}
     </AppErrorBoundary>
   </StrictMode>,
 );

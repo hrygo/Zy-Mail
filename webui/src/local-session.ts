@@ -1,4 +1,5 @@
 import { resolveAppPath } from "./embed-mode";
+import { isTauriShellOrigin as isTauriWebviewOrigin } from "./utils/hostSurface";
 
 type LocalSessionResponse = {
   authenticated: boolean;
@@ -271,8 +272,7 @@ export function installLocalSessionRecovery(
         : input.url;
     return /^(?:ipc:|tauri:|https?:\/\/ipc\.localhost\b)/i.test(rawUrl);
   };
-  const isTauriCustomSchemeOrigin = (): boolean =>
-    typeof window !== "undefined" && window.location?.protocol === "tauri:";
+  const isTauriCustomSchemeOrigin = (): boolean => isTauriWebviewOrigin();
 
   target.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (isTauriIpcRequest(input) || isTauriCustomSchemeOrigin()) {

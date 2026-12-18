@@ -10,7 +10,18 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
-    "notification:default"
+    "notification:default",
+    "allow-get-desktop-runtime-status",
+    "allow-enter-desktop-webui",
+    "allow-confirm-legacy-cli-takeover",
+    "allow-open-coremail-login-webview",
+    "allow-complete-native-login",
+    "allow-harvest-native-login-from-auth-window",
+    "allow-get-desktop-preferences",
+    "allow-set-tray-enabled",
+    "allow-set-autostart-enabled",
+    "allow-set-notifications-enabled",
+    "allow-export-sanitized-diagnostics"
   ],
   "remote": {
     "urls": [

@@ -216,10 +216,12 @@ export async function buildWebuiServer({
   });
   const draftService = mailDraftService || createMailDraftService({ db: appDb });
   const effectiveLocalApiToken = localApiToken ?? getRuntimeHandshake()?.localApiToken ?? null;
+  const effectiveProxyToken = proxyToken ?? getRuntimeHandshake()?.proxyToken ?? null;
   const expectedDesktopCookie = effectiveLocalApiToken ? desktopCookieValue(effectiveLocalApiToken) : null;
   const sessionService = localSessionService || createLocalSessionService({
     allowedHosts: localSessionHosts,
-    proxyToken,
+    proxyToken: effectiveProxyToken,
+    localApiToken: effectiveLocalApiToken,
   });
   const {
     paths: updatePaths = resolveUpdateInstallPaths(),
@@ -348,6 +350,7 @@ export async function buildWebuiServer({
         clientKind: request.headers["x-zymail-ui"] === "1" ? "local" : undefined,
         proxyPrefix: request.headers["x-coremail-proxy-prefix"],
         proxyToken: request.headers["x-coremail-proxy-token"],
+        localApiToken: request.headers["x-coremail-local-token"],
       });
       return reply
         .code(200)
@@ -481,7 +484,7 @@ export async function buildWebuiServer({
   });
   await app.register(healthRoutes, { db: appDb, runtimeIdentity: RUNNING_RUNTIME_IDENTITY });
   await app.register(runtimeSurfaceRoutes);
-  await app.register(authSessionImportRoutes, { sessionService, sessionImportToken, canonicalAccountEmail });
+  await app.register(authSessionImportRoutes, { sessionService, sessionImportToken, canonicalAccountEmail, db: appDb });
   if (sharedChannel) {
     await app.register(coremailConnectionRoutes, { channel: sharedChannel, readAuthorization: readSharedAuthorization, sessionService });
   }
@@ -803,14 +806,19 @@ export async function startWebui({
   sharedAuthorizationOptions,
   sharedDispatch,
   stdinHandshake = false,
+  localApiToken,
+  proxyToken,
 } = {}) {
+  let handshake = null;
   if (stdinHandshake) {
-    const handshake = await readRuntimeStdinHandshake(process.stdin);
+    handshake = await readRuntimeStdinHandshake(process.stdin);
     if (!handshake) {
       throw new Error("MANAGED_STDIN_HANDSHAKE_REQUIRED: --stdin-handshake requires a valid JSON handshake on stdin");
     }
   }
-  const installation = readInstallation();
+  // Standalone desktop shells own the single-instance lock and run their bundled sidecar
+  // from the app bundle rather than the legacy CLI packageRoot.
+  const installation = handshake?.shellId === "coremail-standalone" ? null : readInstallation();
   const readAuthorizationOptions = async caller => {
     const timeout = AbortSignal.timeout(30_000);
     const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
@@ -862,6 +870,8 @@ export async function startWebui({
       sharedAuthorization: control?.authorization,
       readSharedAuthorization: control?.readAuthorization,
       setupOnly: onDemand,
+      localApiToken,
+      proxyToken,
     });
     if (releaseUnbound) app.addHook("onClose", async () => {
       closeDb();
