@@ -1,19 +1,23 @@
-/* Zy-Mail Standalone Desktop Brand & Native Bridge Surface
- * Visually distinct from XiaoYuan Work (Royal Cobalt #1D4ED8 -> Deep Teal #0D9488).
- * Strictly scoped to `.zm-desktop-*` so embed-dsh and browser-cli remain unaffected.
+/* Zy-Mail Standalone Desktop — AI-Native Brand & Native Bridge Surface
+ * Palette: Obsidian Midnight (#0B1020 / #1E1B4B) + Electric Cyan (#22D3EE) + Royal Violet (#6366F1).
+ * Strictly scoped to `.zm-desktop-*` so embedded and browser surfaces remain unaffected.
  */
 
 :root {
-  --zm-brand-cobalt: #1d4ed8;
-  --zm-brand-teal: #0d9488;
+  --zm-brand-obsidian: #0b1020;
+  --zm-brand-midnight: #1e1b4b;
+  --zm-brand-cyan: #0891b2;
+  --zm-brand-cyan-bright: #22d3ee;
+  --zm-brand-violet: #6366f1;
   --zm-brand-indigo: #4338ca;
-  --zm-brand-gradient: linear-gradient(135deg, #1d4ed8 0%, #0284c7 48%, #0d9488 100%);
-  --zm-brand-glow: rgba(13, 148, 136, 0.22);
-  --zm-brand-ring: rgba(29, 78, 216, 0.22);
+  --zm-brand-gradient: linear-gradient(135deg, #0b1020 0%, #1e1b4b 58%, #312e81 100%);
+  --zm-brand-accent: linear-gradient(135deg, #22d3ee 0%, #6366f1 100%);
+  --zm-brand-glow: rgba(34, 211, 238, 0.24);
+  --zm-brand-ring: rgba(99, 102, 241, 0.22);
   --zm-surface-bg:
-    radial-gradient(640px 420px at 14% 12%, rgba(29, 78, 216, 0.09), transparent 62%),
-    radial-gradient(560px 380px at 88% 86%, rgba(13, 148, 136, 0.10), transparent 60%),
-    #f6f9fc;
+    radial-gradient(680px 440px at 14% 10%, rgba(99, 102, 241, 0.12), transparent 62%),
+    radial-gradient(560px 380px at 88% 88%, rgba(34, 211, 238, 0.12), transparent 60%),
+    #f5f7fb;
 }
 
 .zm-desktop-shell {
@@ -35,17 +39,18 @@
 }
 
 .zm-desktop-logo {
-  width: 48px;
-  height: 48px;
-  border-radius: 13px;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
   background: var(--zm-brand-gradient);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border: 1px solid rgba(165, 180, 252, 0.28);
   box-shadow:
-    0 8px 20px -6px rgba(29, 78, 216, 0.42),
-    0 2px 6px -2px rgba(13, 148, 136, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    0 10px 24px -8px rgba(11, 16, 32, 0.5),
+    0 0 0 1px rgba(34, 211, 238, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
   flex-shrink: 0;
 }
 
@@ -63,23 +68,22 @@
 
 .zm-desktop-brand-title {
   margin: 0;
-  font-size: 21px;
+  font-size: 22px;
   line-height: 1.15;
   font-weight: 700;
-  letter-spacing: -0.025em;
-  color: #0f172a;
+  letter-spacing: -0.028em;
+  color: #0b1020;
 }
 
 .zm-desktop-brand-badge {
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  color: #0f766e;
-  background: rgba(13, 148, 136, 0.11);
-  border: 1px solid rgba(13, 148, 136, 0.24);
+  color: #eef2ff;
+  background: linear-gradient(135deg, #1e1b4b 0%, #4338ca 55%, #0891b2 100%);
+  box-shadow: 0 2px 8px -2px rgba(67, 56, 202, 0.4);
 }
 
 .zm-desktop-brand-subtitle {
@@ -106,23 +110,23 @@
   gap: 14px;
   padding: 18px 20px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(15, 23, 42, 0.09);
   box-shadow:
-    0 12px 28px -10px rgba(15, 23, 42, 0.1),
+    0 14px 32px -12px rgba(15, 23, 42, 0.12),
     0 2px 6px -2px rgba(15, 23, 42, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
   transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .zm-desktop-card--boot {
-  border-left: 3px solid var(--zm-brand-teal);
+  border-left: 3px solid var(--zm-brand-cyan);
 }
 
 .zm-desktop-card--login {
-  border-left: 3px solid var(--zm-brand-cobalt);
+  border-left: 3px solid var(--zm-brand-violet);
 }
 
 .zm-desktop-card--migration {
@@ -131,13 +135,13 @@
 
 .zm-desktop-card--warn {
   border-left: 3px solid #d97706;
-  background: rgba(255, 251, 235, 0.94);
+  background: rgba(255, 251, 235, 0.95);
   border-color: rgba(217, 119, 6, 0.24);
 }
 
 .zm-desktop-card--error {
   border-left: 3px solid #e11d48;
-  background: rgba(255, 241, 242, 0.94);
+  background: rgba(255, 241, 242, 0.95);
   border-color: rgba(225, 29, 72, 0.22);
 }
 
@@ -153,18 +157,18 @@
 }
 
 .zm-desktop-card-icon--boot {
-  color: #0f766e;
-  background: rgba(13, 148, 136, 0.11);
+  color: #0e7490;
+  background: rgba(34, 211, 238, 0.14);
 }
 
 .zm-desktop-card-icon--login {
-  color: #1d4ed8;
-  background: rgba(29, 78, 216, 0.1);
+  color: #4f46e5;
+  background: rgba(99, 102, 241, 0.12);
 }
 
 .zm-desktop-card-icon--migration {
   color: #4338ca;
-  background: rgba(67, 56, 202, 0.1);
+  background: rgba(67, 56, 202, 0.11);
 }
 
 .zm-desktop-card-icon--warn {
@@ -187,7 +191,7 @@
   font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.012em;
-  color: #0f172a;
+  color: #0b1020;
 }
 
 .zm-desktop-card-text {
@@ -210,15 +214,15 @@
 .zm-desktop-progress-bar {
   position: absolute;
   inset: 0;
-  width: 42%;
+  width: 44%;
   border-radius: 999px;
-  background: var(--zm-brand-gradient);
-  animation: zm-desktop-indeterminate 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background: var(--zm-brand-accent);
+  animation: zm-desktop-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 @keyframes zm-desktop-indeterminate {
   0% { transform: translateX(-110%); }
-  100% { transform: translateX(260%); }
+  100% { transform: translateX(250%); }
 }
 
 .zm-desktop-steps {
@@ -238,7 +242,7 @@
 }
 
 .zm-desktop-step--active {
-  color: #0f172a;
+  color: #0b1020;
   font-weight: 600;
 }
 
@@ -256,12 +260,12 @@
 }
 
 .zm-desktop-step--active .zm-desktop-step-num {
-  background: var(--zm-brand-cobalt);
+  background: var(--zm-brand-violet);
   color: #ffffff;
 }
 
 .zm-desktop-step--done .zm-desktop-step-num {
-  background: var(--zm-brand-teal);
+  background: var(--zm-brand-cyan);
   color: #ffffff;
 }
 
@@ -280,15 +284,15 @@
   border-radius: 9px;
   border: 1px solid rgba(15, 23, 42, 0.16);
   background: #ffffff;
-  color: #0f172a;
+  color: #0b1020;
   font-size: 12.5px;
   outline: none;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .zm-desktop-input:focus {
-  border-color: var(--zm-brand-teal);
-  box-shadow: 0 0 0 3px var(--zm-brand-glow);
+  border-color: var(--zm-brand-violet);
+  box-shadow: 0 0 0 3px var(--zm-brand-ring);
 }
 
 .zm-desktop-actions {
@@ -303,18 +307,18 @@
   height: 34px;
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid transparent;
-  background: var(--zm-brand-gradient);
+  border: 1px solid rgba(165, 180, 252, 0.25);
+  background: linear-gradient(135deg, #1e1b4b 0%, #4f46e5 55%, #0891b2 100%);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 3px 10px -2px rgba(29, 78, 216, 0.36);
+  box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.42);
   transition: transform 90ms ease, filter 120ms ease, opacity 120ms ease;
 }
 
 .zm-desktop-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.08);
 }
 
 .zm-desktop-btn-primary:active:not(:disabled) {

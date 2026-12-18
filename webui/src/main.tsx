@@ -19,18 +19,22 @@ import "./styles/desktop-bridge.css";
 function ZyMailBrandMark() {
   return (
     <span className="zm-desktop-logo" aria-hidden="true">
-      <svg width="30" height="30" viewBox="0 0 32 32" fill="none">
-        <rect x="4" y="7" width="24" height="18" rx="3.2" fill="rgba(255,255,255,0.22)" />
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+        <defs>
+          <linearGradient id="zm-prism" x1="4" y1="6" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#22D3EE" />
+            <stop offset="52%" stopColor="#818CF8" />
+            <stop offset="100%" stopColor="#F8FAFC" />
+          </linearGradient>
+        </defs>
+        <rect x="4" y="7" width="24" height="18" rx="3.4" fill="rgba(129,140,248,0.18)" stroke="rgba(165,180,252,0.45)" strokeWidth="0.8" />
         <path
           d="M6.5 9.5H25.5L13.2 19.2L25.5 22.5H6.5L18.8 12.8L6.5 9.5Z"
-          fill="#FFFFFF"
+          fill="url(#zm-prism)"
         />
         <path
-          d="M6.5 9.5L16 16.5L25.5 9.5"
-          stroke="rgba(29,78,216,0.28)"
-          strokeWidth="1.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M16 12.6L16.75 15.1L19.25 15.85L16.75 16.6L16 19.1L15.25 16.6L12.75 15.85L15.25 15.1L16 12.6Z"
+          fill="#FFFFFF"
         />
       </svg>
     </span>
@@ -55,8 +59,11 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
           <div className="zm-desktop-brand">
             <ZyMailBrandMark />
             <div className="zm-desktop-brand-text">
-              <h1 className="zm-desktop-brand-title">Zy-Mail</h1>
-              <span className="zm-desktop-brand-subtitle">本地优先邮件客户端</span>
+              <div className="zm-desktop-brand-row">
+                <h1 className="zm-desktop-brand-title">Zy-Mail</h1>
+                <span className="zm-desktop-brand-badge">AI-Native</span>
+              </div>
+              <span className="zm-desktop-brand-subtitle">本地优先智能邮件客户端</span>
             </div>
           </div>
           <div className="zm-desktop-container">
@@ -101,9 +108,9 @@ function DesktopBootstrapShell() {
         <div className="zm-desktop-brand-text">
           <div className="zm-desktop-brand-row">
             <h1 className="zm-desktop-brand-title">Zy-Mail</h1>
-            <span className="zm-desktop-brand-badge">Desktop</span>
+            <span className="zm-desktop-brand-badge">AI-Native</span>
           </div>
-          <span className="zm-desktop-brand-subtitle">本地优先 · 独立原生邮件工作台</span>
+          <span className="zm-desktop-brand-subtitle">本地优先 · 智能原生邮件工作台</span>
         </div>
       </div>
       <div className="zm-desktop-container">
