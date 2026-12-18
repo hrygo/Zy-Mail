@@ -286,7 +286,10 @@ pub fn redact_sensitive_log_lines(raw: &str) -> String {
     for line in raw.lines() {
         let mut out = line.to_string();
         for key in [
-            "sid=",
+            "?sid=",
+            "&sid=",
+            "#sid=",
+            " sid=",
             "cookieString",
             "Coremail.sid",
             "brokerToken",
@@ -354,7 +357,11 @@ pub fn open_coremail_login_webview(
     runtime: State<'_, DesktopRuntimeManager>,
     auth_gate: State<'_, InteractiveAuthGate>,
 ) -> Result<(), String> {
-    let trimmed_url = coremail_url.trim().to_string();
+    let trimmed_url = if coremail_url.trim().is_empty() {
+        crate::bootstrap::baked_coremail_url().unwrap_or_default()
+    } else {
+        coremail_url.trim().to_string()
+    };
     let parsed = Url::parse(&trimmed_url).map_err(|e| format!("Invalid Coremail URL: {e}"))?;
     if parsed.scheme() != "https" && parsed.scheme() != "http" {
         return Err("Coremail login URL must use http or https".to_string());
@@ -425,7 +432,15 @@ pub fn open_coremail_login_webview(
     );
 
     let known_email = account_email
-        .map(|s| s.trim().to_string())
+        .map(|s| {
+            let trimmed = s.trim().to_string();
+            if !trimmed.is_empty() && !trimmed.contains('@') {
+                if let Some(domain) = crate::bootstrap::baked_email_domain() {
+                    return format!("{trimmed}@{domain}");
+                }
+            }
+            trimmed
+        })
         .filter(|s| !s.is_empty())
         .or_else(|| {
             runtime

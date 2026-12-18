@@ -54,11 +54,19 @@ export function StandaloneDesktopStatusBanner({
         .then((res) => {
           if (cancelled || !res) return;
           setSnapshot(res);
-          if (res.savedCoremailUrl) {
-            setCoremailUrl((prev) => prev || res.savedCoremailUrl || "");
+          const defaultUrl = res.bakedCoremailUrl || res.savedCoremailUrl;
+          if (defaultUrl) {
+            setCoremailUrl((prev) => prev || defaultUrl || "");
           }
           if (res.canonicalAccountEmail) {
-            setAccountEmail((prev) => prev || res.canonicalAccountEmail || "");
+            setAccountEmail((prev) => {
+              if (prev) return prev;
+              const email = res.canonicalAccountEmail || "";
+              if (res.bakedEmailDomain && email.endsWith(`@${res.bakedEmailDomain}`)) {
+                return email.slice(0, -(res.bakedEmailDomain.length + 1));
+              }
+              return email;
+            });
           }
           if (
             (res.phase === "ready" || res.phase === "attached_to_existing")
@@ -143,7 +151,16 @@ export function StandaloneDesktopStatusBanner({
   const needsLogin = snapshot.phase === "needs_login";
   const hasError = snapshot.phase === "error";
   const showKeychainWarning = snapshot.keychainDegraded;
-  const isReturningUser = Boolean(snapshot.canonicalAccountEmail || snapshot.savedCoremailUrl);
+  const isReturningUser = Boolean(snapshot.canonicalAccountEmail);
+  const bakedUrl = snapshot.bakedCoremailUrl?.trim() || "";
+  const bakedDomain = snapshot.bakedEmailDomain?.trim().replace(/^@/, "") || "";
+  const resolveFullEmail = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (trimmed.includes("@")) return trimmed;
+    return bakedDomain ? `${trimmed}@${bakedDomain}` : trimmed;
+  };
+  const resolveTargetUrl = () => bakedUrl || coremailUrl.trim();
   if (!isBooting && !needsMigration && !needsLogin && !hasError && !showKeychainWarning) return null;
 
   const handleMigrationDecision = async (confirm: boolean) => {
@@ -165,7 +182,7 @@ export function StandaloneDesktopStatusBanner({
 
   const handleOpenNativeLogin = async () => {
     if (!surfaceInfo || busy) return;
-    const trimmedUrl = coremailUrl.trim();
+    const trimmedUrl = resolveTargetUrl();
     if (!trimmedUrl) {
       setFeedback("请先输入企业 Coremail 邮箱登录地址。");
       return;
@@ -173,7 +190,7 @@ export function StandaloneDesktopStatusBanner({
     setBusy(true);
     setFeedback(null);
     try {
-      await openCoremailLoginWebview(trimmedUrl, surfaceInfo, accountEmail.trim() || null);
+      await openCoremailLoginWebview(trimmedUrl, surfaceInfo, resolveFullEmail(accountEmail) || null);
       setLoginWindowOpened(true);
       setAuthFlowStage("waiting");
       setFeedback(
@@ -190,8 +207,8 @@ export function StandaloneDesktopStatusBanner({
 
   const handleHarvestNativeLogin = async () => {
     if (!surfaceInfo || busy) return;
-    const trimmedUrl = coremailUrl.trim();
-    const trimmedEmail = accountEmail.trim();
+    const trimmedUrl = resolveTargetUrl();
+    const trimmedEmail = resolveFullEmail(accountEmail);
     if (!trimmedUrl || !trimmedEmail) {
       setFeedback("请填写 Coremail 邮箱地址与完整邮箱账号。");
       emailInputRef.current?.focus();
@@ -394,25 +411,38 @@ export function StandaloneDesktopStatusBanner({
               </span>
             </div>
             <div className="zm-desktop-fields">
-              <input
-                type="url"
-                className="onboarding-input zm-desktop-input"
-                data-testid="native-login-url-input"
-                placeholder="Coremail 登录地址（含协议头）"
-                value={coremailUrl}
-                onChange={(e) => setCoremailUrl(e.target.value)}
-                disabled={busy}
-              />
-              <input
-                ref={emailInputRef}
-                type="email"
-                className="onboarding-input zm-desktop-input"
-                data-testid="native-login-email-input"
-                placeholder="完整邮箱账号（如 user@example.com）"
-                value={accountEmail}
-                onChange={(e) => setAccountEmail(e.target.value)}
-                disabled={busy}
-              />
+              {!bakedUrl && (
+                <input
+                  type="url"
+                  className="onboarding-input zm-desktop-input"
+                  data-testid="native-login-url-input"
+                  placeholder="Coremail 登录地址（含协议头）"
+                  value={coremailUrl}
+                  onChange={(e) => setCoremailUrl(e.target.value)}
+                  disabled={busy}
+                />
+              )}
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input
+                  ref={emailInputRef}
+                  type={bakedDomain ? "text" : "email"}
+                  className="onboarding-input zm-desktop-input"
+                  data-testid="native-login-email-input"
+                  placeholder={bakedDomain ? "邮箱账号前缀" : "完整邮箱账号（如 user@example.com）"}
+                  value={accountEmail}
+                  onChange={(e) => setAccountEmail(e.target.value)}
+                  disabled={busy}
+                  style={{ flex: 1 }}
+                />
+                {bakedDomain && (
+                  <span
+                    className="zm-desktop-brand-badge"
+                    data-testid="native-login-baked-domain"
+                  >
+                    @{bakedDomain}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="zm-desktop-actions">
               <button

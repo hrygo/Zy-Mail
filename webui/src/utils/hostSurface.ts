@@ -172,6 +172,8 @@ export interface DesktopRuntimeSnapshot {
   webuiOrigin: string | null;
   canonicalAccountEmail: string | null;
   savedCoremailUrl?: string | null;
+  bakedCoremailUrl?: string | null;
+  bakedEmailDomain?: string | null;
   keychainDegraded: boolean;
   keychainRotated: boolean;
   legacyService: LegacyServiceDetection | null;

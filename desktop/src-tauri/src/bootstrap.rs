@@ -114,6 +114,19 @@ pub enum DesktopPhase {
     Error,
 }
 
+pub fn baked_coremail_url() -> Option<String> {
+    option_env!("ZYMAIL_COREMAIL_URL")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+pub fn baked_email_domain() -> Option<String> {
+    option_env!("ZYMAIL_EMAIL_DOMAIN")
+        .map(|s| s.trim().trim_start_matches('@').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopRuntimeSnapshot {
@@ -125,6 +138,10 @@ pub struct DesktopRuntimeSnapshot {
     pub canonical_account_email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_coremail_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baked_coremail_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baked_email_domain: Option<String>,
     pub keychain_degraded: bool,
     pub keychain_rotated: bool,
     pub legacy_service: Option<LegacyServiceDetection>,
@@ -204,7 +221,9 @@ impl DesktopRuntimeManager {
                     webui_port: None,
                     webui_origin: None,
                     canonical_account_email: None,
-                    saved_coremail_url: None,
+                    saved_coremail_url: baked_coremail_url(),
+                    baked_coremail_url: baked_coremail_url(),
+                    baked_email_domain: baked_email_domain(),
                     keychain_degraded: false,
                     keychain_rotated: false,
                     legacy_service: None,
@@ -412,7 +431,7 @@ impl DesktopRuntimeManager {
         guard.snapshot.webui_origin = Some(origin);
         if let Some(profile) = saved_profile {
             guard.snapshot.canonical_account_email = Some(profile.canonical_account_email);
-            guard.snapshot.saved_coremail_url = profile.coremail_url;
+            guard.snapshot.saved_coremail_url = profile.coremail_url.or_else(baked_coremail_url);
         }
         guard.snapshot.keychain_degraded = kek.degraded_permission_denied;
         guard.snapshot.keychain_rotated = kek.rotated_after_corruption;

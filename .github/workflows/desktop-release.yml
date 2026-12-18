@@ -151,6 +151,8 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ZYMAIL_COREMAIL_URL: ${{ secrets.ZYMAIL_COREMAIL_URL }}
+          ZYMAIL_EMAIL_DOMAIN: ${{ secrets.ZYMAIL_EMAIL_DOMAIN }}
         run: |
           set -euo pipefail
           if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
@@ -243,6 +245,9 @@ jobs:
         shell: pwsh
         run: cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Build unsigned Windows NSIS currentUser installer (Decision D4)
+        env:
+          ZYMAIL_COREMAIL_URL: ${{ secrets.ZYMAIL_COREMAIL_URL }}
+          ZYMAIL_EMAIL_DOMAIN: ${{ secrets.ZYMAIL_EMAIL_DOMAIN }}
         shell: pwsh
         run: |
           npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json ${{ matrix.extra_config }} --bundles nsis

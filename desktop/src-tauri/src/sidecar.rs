@@ -25,7 +25,7 @@ pub const ENV_COREMAIL_LOCAL_DIR: &str = "COREMAIL_LOCAL_DIR";
 pub const FLAG_USE_SYSTEM_CA: &str = "--use-system-ca";
 pub const MAX_RESTART_ATTEMPTS: u32 = 3;
 pub const BACKOFF_DELAYS_MS: [u64; 3] = [1_000, 2_000, 4_000];
-pub const HEALTH_READY_TIMEOUT_MS: u64 = 10_000;
+pub const HEALTH_READY_TIMEOUT_MS: u64 = 25_000;
 pub const SHUTDOWN_GRACE_MS: u64 = 3_000;
 const LOOPBACK_IPV4: &str = "127.0.0.1";
 
@@ -304,14 +304,18 @@ impl ManagedSidecar {
             });
         }
         if let Some(stderr) = child.stderr.take() {
+            let log_dir = spec.data_dir.join("logs");
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stderr).lines();
+                let _ = std::fs::create_dir_all(&log_dir);
+                let log_path = log_dir.join("desktop-sidecar.log");
                 while let Ok(Some(line)) = reader.next_line().await {
-                    tracing::warn!(
-                        target: "sidecar::stderr",
-                        "{}",
-                        crate::commands::redact_sensitive_log_lines(&line)
-                    );
+                    let safe = crate::commands::redact_sensitive_log_lines(&line);
+                    tracing::warn!(target: "sidecar::stderr", "{}", safe);
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+                        use std::io::Write;
+                        let _ = writeln!(f, "[stderr] {safe}");
+                    }
                 }
             });
         }
