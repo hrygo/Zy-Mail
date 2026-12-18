@@ -728,13 +728,16 @@ export async function startWebui({
   sharedDispatch,
   stdinHandshake = false,
 } = {}) {
+  let handshake = null;
   if (stdinHandshake) {
-    const handshake = await readRuntimeStdinHandshake(process.stdin);
+    handshake = await readRuntimeStdinHandshake(process.stdin);
     if (!handshake) {
       throw new Error("MANAGED_STDIN_HANDSHAKE_REQUIRED: --stdin-handshake requires a valid JSON handshake on stdin");
     }
   }
-  const installation = readInstallation();
+  // Standalone desktop shells own the single-instance lock and run their bundled sidecar
+  // from the app bundle rather than the legacy CLI packageRoot.
+  const installation = handshake?.shellId === "coremail-standalone" ? null : readInstallation();
   const readAuthorizationOptions = async caller => {
     const timeout = AbortSignal.timeout(30_000);
     const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
