@@ -28,6 +28,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // supposed to use, so an address on one is a placeholder, not a leak.
 const RESERVED_DOMAIN = /^(example\.(com|org|net)|localhost|test|invalid|.*\.(test|invalid|example|local))$/iu;
 const EMAIL = /[a-z0-9._%+-]+@([a-z0-9.-]+\.[a-z]{2,})/giu;
+// A Retina image path such as `128x128@2x.png` is not an email address. Keep
+// this exemption aligned with `src/release/sensitive-scan.js`.
+const RETINA_ASSET_DOMAIN = /^[234]x\.(?:png|jpe?g|webp|gif|svg)$/iu;
 const SECRET_PATTERNS = [
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/gu],
   ["aws-access-key", /\bAKIA[0-9A-Z]{16}\b/gu],
@@ -65,6 +68,7 @@ for (const path of published) {
   text.split("\n").forEach((line, index) => {
     const where = { file: path, line: index + 1 };
     for (const match of line.matchAll(EMAIL)) {
+      if (RETINA_ASSET_DOMAIN.test(match[1])) continue;
       if (!RESERVED_DOMAIN.test(match[1])) {
         findings.push({ ...where, rule: "organization-identifier", match: match[0] });
       }
