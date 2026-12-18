@@ -12,7 +12,9 @@ use cli_migration::OsLegacyServiceController;
 use commands::{DesktopPreferencesState, AUTH_WINDOW_LABEL};
 use keychain::OsKeyringBackend;
 use std::path::PathBuf;
-use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
+#[cfg(target_os = "macos")]
+use tauri::menu::{PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
