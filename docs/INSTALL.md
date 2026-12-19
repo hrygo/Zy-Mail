@@ -18,7 +18,7 @@ completion.overall=ready
 
 运行时推荐 **Node.js 24 LTS**，最低版本为 `22.16.0`。预检须通过真实的 `node:sqlite` 内存数据库探针。解压发行包的安装器通过用户环境的 npm registry/proxy 安装 `packages/zymail-<version>.tgz` 的生产依赖。npm 不可用或安装失败时，安装器使用 `packages/zymail-<version>-offline.tgz` 内的同版本完整依赖。浏览器自动化仅使用随包 `playwright-core` 绑定的 Chromium，安装器优先验证匹配的本机缓存。 [浏览器获取顺序](#chromium-可选离线包)
 
-> **独立原生桌面端说明**：面向终端用户的独立桌面安装器（macOS 签名公证 `.dmg`、Windows NSIS `currentUser` 常规/离线双 SKU `.exe`，首期 Windows 未签名需按 SmartScreen「更多信息 → 仍要运行」放行）内嵌无 Playwright 裁剪载荷（`ZYMAIL_DISABLE_PLAYWRIGHT=1`）并通过原生 WebView 完成 Coremail 登录，完整架构与验证契约见 [specs/design/2026-12-18-native-desktop-first-install-design.md](specs/design/2026-12-18-native-desktop-first-install-design.md)。以下章节继续作为无头 CLI、Agent 自动化安装与运维受管交付的执行契约。
+> **独立原生桌面端说明**：面向终端用户的独立桌面安装器（macOS 签名公证 `.dmg`、Windows NSIS `currentUser` 常规 `Zy-Mail-x64-setup.exe` / 离线 `Zy-Mail-x64-offline-setup.exe`，首期 Windows 未签名需按 SmartScreen「更多信息 → 仍要运行」放行）内嵌无 Playwright 裁剪载荷（`ZYMAIL_DISABLE_PLAYWRIGHT=1`）并通过原生 WebView 完成 Coremail 登录，完整架构与验证契约见 [specs/design/2026-12-18-native-desktop-first-install-design.md](specs/design/2026-12-18-native-desktop-first-install-design.md)。以下章节继续作为无头 CLI、Agent 自动化安装与运维受管交付的执行契约。
 
 ## 受管在线安装
 

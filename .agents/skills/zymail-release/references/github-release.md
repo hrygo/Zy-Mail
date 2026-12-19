@@ -6,6 +6,10 @@
 - 从已验签索引或线下发布清单读取 `source_revision`。核对目标版本、`build_id`、受众和资产列表。GitHub 同步 MegaCube `latest` 时，从用户网络回读该版本及五包指针，再核对与归档输入一致。
 - 使用已验签的五件 npm 制品和两份正式安装脚本原件，附对应的 `SHA256SUMS`。需要其他交付材料时按本次授权和仓库受众选择。说明使用同一源码提交里的 `docs/RELEASE_NOTES.md`，链接固定到版本标签，并说明实际安装入口及已知待验项。
 
+标准 `vX.Y.Z` 正式 Release 还必须包含 `Desktop Release (Zy-Mail Standalone)` 从同一标签生成的四件原生安装包：`Zy-Mail-aarch64.dmg`、`Zy-Mail-x64.dmg`、`Zy-Mail-x64-setup.exe`、`Zy-Mail-x64-offline-setup.exe`。该工作流把原生包附加到同一个标准 Release，不创建 `desktop-v*` 独立 Release。统一 `SHA256SUMS` 必须覆盖除自身外的全部 11 项资产；下游消费者 `verifyPublisherChecksums` 会拒绝缺少任何一条摘要的 Release。
+
+标准标签的正常原生发布要求 Apple 签名、公证凭据齐全。只有经明确授权补发已发布版本时，才使用 `workflow_dispatch` 的 `allow_published_upload=true`；是否允许未签名 macOS 构建还必须单独显式选择 `allow_unsigned_macos=true`，不得作为默认发布路径。
+
 版本标签 `vX.Y.Z` 指向已验签的 `source_revision`。先核对远端同名标签。已指向固定提交时复用，有其他目标时保留原标签并对账。需要把只存在于本机的发布提交送到 GitHub 时，精确推送一个版本标签。
 
 ```sh
@@ -40,6 +44,18 @@ gh api --paginate "repos/$github_repo/releases?per_page=100" \
 
 用完整列表核对待发版本高于所有已发布稳定版本后，发布并设置 Latest。
 
+发布草稿前，等待 `Desktop Release (Zy-Mail Standalone)` 的 `Attest & Verify Standard Release Assets` 作业成功，或对已授权的已发布补发执行并等待同一门禁。它核对 12 项资产和统一 `SHA256SUMS`；该工作流不修改 Release 标题、正文或发布状态。
+
+```sh
+gh workflow run desktop-release.yml --ref main \
+  -f release_tag=vX.Y.Z \
+  -f allow_published_upload=false \
+  -f allow_unsigned_macos=false
+gh run list --workflow desktop-release.yml --limit 5
+```
+
+仅在补发已发布版本且获得明确授权时，将 `allow_published_upload=true`；若该次授权还明确允许未签名 macOS 包，才同时传 `allow_unsigned_macos=true`。
+
 ```sh
 gh release edit "$tag" --repo "$github_repo" --draft=false --prerelease=false --latest
 ```
@@ -50,7 +66,7 @@ gh release edit "$tag" --repo "$github_repo" --draft=false --prerelease=false --
 gh release edit "$tag" --repo "$github_repo" --draft=false --prerelease=false --latest=false
 ```
 
-按标签校验实际发布状态，下载八项资产并逐一核对。
+按标签校验实际发布状态，下载 12 项资产并逐一核对统一 `SHA256SUMS`。
 
 ```sh
 gh api "repos/$github_repo/releases/tags/$tag" --jq '{id, tag_name, draft, prerelease, published_at, html_url}'
