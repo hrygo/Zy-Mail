@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   completeNativeLogin,
   confirmLegacyCliTakeover,
+  enterDesktopWebui,
   exportDesktopDiagnostics,
   fallbackRuntimeSurface,
   fetchDesktopRuntimeStatus,
   harvestNativeLoginFromAuthWindow,
+  isTauriBootstrapOrigin,
+  isTauriShellOrigin,
   loadRuntimeSurface,
   normalizeRuntimeSurface,
   openCoremailLoginWebview,
@@ -106,6 +109,28 @@ describe("hostSurface", () => {
     expect(invokeMock).toHaveBeenNthCalledWith(4, "export_sanitized_diagnostics", undefined);
   });
 
+  it("asks the native shell to enter the desktop WebUI bootstrap entry only on standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => cmd === "enter_desktop_webui");
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const embedSurface = normalizeRuntimeSurface({ surface: "embed-dsh", holder: "dsh-work" });
+    expect(await enterDesktopWebui(embedSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+    expect(await enterDesktopWebui(standaloneSurface)).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("enter_desktop_webui", undefined);
+  });
+
   it("gates openCoremailLoginWebview and completeNativeLogin strictly to standalone-desktop", async () => {
     const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => ({ cmd, args }));
     (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
@@ -155,5 +180,24 @@ describe("hostSurface", () => {
     expect(invokeMock).toHaveBeenNthCalledWith(3, "harvest_native_login_from_auth_window", {
       payload: harvestPayload,
     });
+  });
+  it("recognizes Tauri WebView origins on macOS/Linux and Windows", () => {
+    const loc = (protocol: string, hostname: string) =>
+      ({ protocol, hostname }) as Pick<Location, "protocol" | "hostname">;
+
+    expect(isTauriShellOrigin(loc("tauri:", "localhost"))).toBe(true);
+    expect(isTauriShellOrigin(loc("http:", "tauri.localhost"))).toBe(true);
+    expect(isTauriShellOrigin(loc("https:", "tauri.localhost"))).toBe(true);
+    expect(isTauriShellOrigin(loc("http:", "127.0.0.1"))).toBe(false);
+    expect(isTauriShellOrigin(loc("https:", "tauri.localhost.evil.example"))).toBe(false);
+    expect(isTauriShellOrigin(null)).toBe(false);
+
+    // The bootstrap origin additionally requires the Tauri IPC bridge.
+    expect(isTauriBootstrapOrigin(loc("http:", "tauri.localhost"))).toBe(false);
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: vi.fn() } };
+    expect(isTauriBootstrapOrigin(loc("http:", "tauri.localhost"))).toBe(true);
+    expect(isTauriBootstrapOrigin(loc("https:", "tauri.localhost"))).toBe(true);
+    expect(isTauriBootstrapOrigin(loc("tauri:", "localhost"))).toBe(true);
+    expect(isTauriBootstrapOrigin(loc("http:", "127.0.0.1"))).toBe(false);
   });
 });

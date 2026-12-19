@@ -18,7 +18,6 @@ use tauri::menu::{PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
-use url::Url;
 
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -155,9 +154,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(InteractiveAuthGate::default())
+        .manage(commands::AuthWindowWatchState::default())
         .manage(DesktopRuntimeManager::new(local_dir.clone()))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
+            commands::enter_desktop_webui,
             commands::confirm_legacy_cli_takeover,
             commands::open_coremail_login_webview,
             commands::complete_native_login,
@@ -228,15 +229,9 @@ pub fn run() {
                         if matches!(
                             effective_snap.phase,
                             DesktopPhase::AttachedToExisting | DesktopPhase::Ready
-                        ) {
-                            if let (Some(origin), Some(main_win)) = (
-                                &effective_snap.webui_origin,
-                                app_handle.get_webview_window("main"),
-                            ) {
-                                if let Ok(url) = Url::parse(origin) {
-                                    let _ = main_win.navigate(url);
-                                }
-                            }
+                        ) && commands::navigate_main_to_webui(&app_handle, &runtime)
+                        {
+                            tracing::info!("Navigated main window to the desktop WebUI bootstrap entry");
                         }
                     }
                     Err(err) => {

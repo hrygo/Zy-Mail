@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const MACOS_LEGACY_PLIST_NAME: &str = "com.zymail.webui.plist";
+pub const MACOS_LEGACY_LAUNCH_AGENT_LABEL: &str = "com.zymail.webui";
 pub const WINDOWS_LEGACY_TASK_NAME: &str = "Zy-Mail WebUI";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,7 +83,17 @@ impl LegacyServiceController for OsLegacyServiceController {
         #[cfg(target_os = "macos")]
         {
             let plist = self.macos_plist_path();
-            if plist.exists() {
+            // `stop_and_disable` unloads and disables the LaunchAgent but leaves
+            // the plist in place as a reversible record. Only an actually loaded
+            // service needs the takeover prompt on the next launch.
+            let loaded = std::process::Command::new("launchctl")
+                .args(["list", MACOS_LEGACY_LAUNCH_AGENT_LABEL])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+            if plist.exists() && loaded {
                 return Some(LegacyServiceDetection {
                     kind: LegacyServiceKind::MacosLaunchAgent,
                     descriptor: plist.display().to_string(),

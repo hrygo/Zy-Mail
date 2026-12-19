@@ -8,6 +8,7 @@ import {
   persistAndVerifySession,
 } from "../../auth/session-verification.js";
 import { configuredEmail } from "../../auth/credentials.js";
+import { recordVerifiedSessionState } from "../../db/index.js";
 
 function extractAccountFromAuth(auth) {
   if (!auth || typeof auth !== "object") return null;
@@ -26,6 +27,7 @@ export async function authSessionImportRoutes(
     sessionService,
     sessionImportToken,
     canonicalAccountEmail,
+    db = null,
     cookieUrlChecker = coremailBrowserCookieUrl,
     persistSessionImpl = persistAndVerifySession,
     selectBrowserAuthImpl = selectBrowserAuth,
@@ -110,6 +112,7 @@ export async function authSessionImportRoutes(
         ...(effectiveAccount ? { verified_account: effectiveAccount } : {}),
       });
       selectBrowserAuthImpl();
+      if (db) recordVerifiedSessionState(db);
     } catch (error) {
       const code = error?.code;
       if (code === "AUTH_SESSION_ORIGIN_MISMATCH") {

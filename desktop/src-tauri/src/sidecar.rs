@@ -6,7 +6,7 @@
 //! - Writes single-line `RuntimeStdinHandshake` JSON to child stdin and closes stdin immediately.
 //! - Spawns dedicated async drain tasks for child stdout/stderr into rolling logs to prevent pipe
 //!   buffer deadlocks.
-//! - Polls `GET /api/health` for readiness (timeout 10 s) and supports `POST /api/auth/session-import`.
+//! - Polls `GET /api/health` for readiness (timeout 25 s) and supports `POST /api/auth/session-import`.
 //! - Exponential backoff restart policy (max 3 retries: 1s / 2s / 4s) and graceful shutdown.
 
 use crate::ipc_server::{AuthBrokerDescriptor, SHELL_ID_STANDALONE};
@@ -25,7 +25,7 @@ pub const ENV_COREMAIL_LOCAL_DIR: &str = "COREMAIL_LOCAL_DIR";
 pub const FLAG_USE_SYSTEM_CA: &str = "--use-system-ca";
 pub const MAX_RESTART_ATTEMPTS: u32 = 3;
 pub const BACKOFF_DELAYS_MS: [u64; 3] = [1_000, 2_000, 4_000];
-pub const HEALTH_READY_TIMEOUT_MS: u64 = 10_000;
+pub const HEALTH_READY_TIMEOUT_MS: u64 = 25_000;
 pub const SHUTDOWN_GRACE_MS: u64 = 3_000;
 const LOOPBACK_IPV4: &str = "127.0.0.1";
 
@@ -267,6 +267,11 @@ pub struct ManagedSidecar {
 }
 
 impl ManagedSidecar {
+    #[cfg(all(test, unix))]
+    pub(crate) fn from_test_child(child: Child) -> Self {
+        Self { child }
+    }
+
     pub async fn spawn(spec: &SidecarLaunchSpec) -> Result<Self, SidecarError> {
         let handshake_line = serialize_handshake_line(&spec.handshake)?;
         let args = build_sidecar_args(spec);

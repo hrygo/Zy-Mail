@@ -64,6 +64,9 @@ export function validateRuntimeHandshake(raw) {
   if (raw.localApiToken !== undefined && (typeof raw.localApiToken !== "string" || !raw.localApiToken)) {
     throw new TypeError("localApiToken must be a non-empty string when provided");
   }
+  if (raw.proxyToken !== undefined && (typeof raw.proxyToken !== "string" || !raw.proxyToken)) {
+    throw new TypeError("proxyToken must be a non-empty string when provided");
+  }
 
   let sessionKeyBuffer = null;
   if (raw.sessionKey !== null && raw.sessionKey !== undefined) {
@@ -88,6 +91,7 @@ export function validateRuntimeHandshake(raw) {
     }),
     sessionImportToken: raw.sessionImportToken,
     ...(raw.localApiToken ? { localApiToken: raw.localApiToken } : {}),
+    ...(raw.proxyToken ? { proxyToken: raw.proxyToken } : {}),
     sessionKey: raw.sessionKey ?? null,
     sessionKeyBuffer,
   });

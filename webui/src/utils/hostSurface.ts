@@ -29,6 +29,30 @@ const VALID_SURFACES = new Set<HostSurfaceKind>(["standalone-desktop", "embed-ds
 let cachedSurface: RuntimeSurfaceInfo | null = null;
 let inflightSurface: Promise<RuntimeSurfaceInfo> | null = null;
 
+const TAURI_SHELL_HOSTS = new Set(["tauri.localhost"]);
+
+/**
+ * True when the page is served from a Tauri WebView origin: `tauri://localhost` on
+ * macOS/Linux, or `http(s)://tauri.localhost` on Windows (Tauri 2). The IPC bridge is
+ * checked separately because a failed script injection must not disguise the origin.
+ */
+export function isTauriShellOrigin(
+  location: Pick<Location, "protocol" | "hostname"> | null | undefined =
+    typeof window !== "undefined" ? window.location : null,
+): boolean {
+  if (!location) return false;
+  if (location.protocol === "tauri:") return true;
+  return (location.protocol === "http:" || location.protocol === "https:")
+    && TAURI_SHELL_HOSTS.has(location.hostname);
+}
+
+/** True only when both a Tauri WebView origin and the Tauri IPC bridge are present. */
+export function isTauriBootstrapOrigin(
+  location?: Pick<Location, "protocol" | "hostname"> | null,
+): boolean {
+  return isTauriShellOrigin(location) && hasTauriBridge();
+}
+
 export function hasTauriBridge(): boolean {
   if (typeof window === "undefined") return false;
   const w = window as unknown as {
@@ -119,11 +143,7 @@ export async function loadRuntimeSurface({
   const url = `${resolveAppPath("/api/runtime/surface")}${query}`;
 
   const task = (async (): Promise<RuntimeSurfaceInfo> => {
-    if (
-      typeof window !== "undefined"
-      && window.location?.protocol === "tauri:"
-      && hasTauriBridge()
-    ) {
+    if (isTauriBootstrapOrigin()) {
       return fallbackRuntimeSurface();
     }
     try {
@@ -233,6 +253,21 @@ export async function fetchDesktopRuntimeStatus(
   );
 }
 
+/**
+ * Ask the native shell to navigate the main WebView through the sidecar's
+ * bootstrap entry. The ephemeral local API token stays in Rust and is
+ * exchanged for an HttpOnly host-only cookie, so it never reaches page JS.
+ */
+export async function enterDesktopWebui(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<boolean | null> {
+  return invokeDesktopCommand<boolean>(
+    "enter_desktop_webui",
+    undefined,
+    surfaceOverride,
+  );
+}
+
 export async function confirmLegacyCliTakeover(
   confirm: boolean,
   surfaceOverride?: RuntimeSurfaceInfo | null,
@@ -278,15 +313,75 @@ export async function exportDesktopDiagnostics(
   );
 }
 
+export type AuthWindowStateEvt =
+  | "opened"
+  | "detected"
+  | "awaiting_email"
+  | "completed"
+  | "closed"
+  | "timeout"
+  | "error";
+
+/** Lifecycle payload emitted by the native shell; credentials never ride in it. */
+export interface AuthWindowStateEvent {
+  state: AuthWindowStateEvt;
+  message?: string | null;
+  snapshot?: DesktopRuntimeSnapshot | null;
+}
+
 export async function openCoremailLoginWebview(
   coremailUrl: string,
   surfaceOverride?: RuntimeSurfaceInfo | null,
+  accountEmail?: string | null,
 ): Promise<void | null> {
+  const args: Record<string, unknown> = { coremailUrl };
+  if (accountEmail && accountEmail.trim()) {
+    args.accountEmail = accountEmail.trim();
+  }
   return invokeDesktopCommand<void>(
     "open_coremail_login_webview",
-    { coremailUrl },
+    args,
     surfaceOverride,
   );
+}
+
+/**
+ * Subscribe to native auth-window lifecycle events. The Tauri event API is read
+ * lazily from `window.__TAURI__` so unit tests and non-Tauri surfaces stay inert.
+ */
+export function subscribeAuthWindowState(
+  handler: (event: AuthWindowStateEvent) => void,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): () => void {
+  if (surfaceOverride && surfaceOverride.surface !== "standalone-desktop") {
+    return () => {};
+  }
+  if (typeof window === "undefined") return () => {};
+  const listen = (window as unknown as {
+    __TAURI__?: {
+      event?: {
+        listen?: (
+          name: string,
+          cb: (e: { payload?: AuthWindowStateEvent }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }).__TAURI__?.event?.listen;
+  if (typeof listen !== "function") return () => {};
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen("zymail://auth-window-state", (e) => {
+    if (!disposed && e?.payload) handler(e.payload);
+  })
+    .then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    if (unlisten) unlisten();
+  };
 }
 
 export async function completeNativeLogin(

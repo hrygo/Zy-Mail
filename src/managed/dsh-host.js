@@ -177,7 +177,7 @@ function filterZymailCookie(cookieHeader) {
   return kept.join("; ");
 }
 
-function buildUpstreamHeaders(rawHeaders, targetPort, proxyToken) {
+function buildUpstreamHeaders(rawHeaders, targetPort, proxyToken, localApiToken = null) {
   const headers = {};
   for (const [key, value] of Object.entries(rawHeaders ?? {})) {
     if (value === undefined) continue;
@@ -200,6 +200,12 @@ function buildUpstreamHeaders(rawHeaders, targetPort, proxyToken) {
   }
   headers["x-coremail-proxy-prefix"] = APP_ROUTE_PREFIX;
   headers["x-coremail-proxy-token"] = proxyToken;
+  // Only the Host may hold the upstream sidecar's ephemeral local API token.
+  // The browser never sees it: forged client headers are stripped above and
+  // the value is injected here on the server side.
+  if (typeof localApiToken === "string" && localApiToken.length > 0) {
+    headers["x-coremail-local-token"] = localApiToken;
+  }
   return headers;
 }
 
@@ -217,7 +223,7 @@ function isBlockedSessionImportPath(pathname) {
   return normalized === "/api/auth/session-import" || normalized.startsWith("/api/auth/session-import/");
 }
 
-async function proxyAppRequest(req, res, url, { targetPort, proxyToken, live, lifetimeSignal, requestImpl = http.request }) {
+async function proxyAppRequest(req, res, url, { targetPort, proxyToken, localApiToken = null, live, lifetimeSignal, requestImpl = http.request }) {
   if (!ALLOWED_APP_METHODS.has(req.method)) {
     errorResponse(res, 405, "MAIL_METHOD_NOT_ALLOWED");
     return;
@@ -243,7 +249,7 @@ async function proxyAppRequest(req, res, url, { targetPort, proxyToken, live, li
   }
 
   const upstreamPath = `${upstreamPathname}${url.search}`;
-  const upstreamHeaders = buildUpstreamHeaders(req.headers, targetPort, proxyToken);
+  const upstreamHeaders = buildUpstreamHeaders(req.headers, targetPort, proxyToken, localApiToken);
 
   await new Promise((resolveDone) => {
     let settled = false;
@@ -360,7 +366,7 @@ async function proxyAppRequest(req, res, url, { targetPort, proxyToken, live, li
   });
 }
 
-export function createRoute({ mount, clientSha256, root, call, live, getConnection, proxyToken, getUpstreamPort, lifetimeSignal, requestImpl }) {
+export function createRoute({ mount, clientSha256, root, call, live, getConnection, proxyToken, getUpstreamPort, getUpstreamLocalApiToken, lifetimeSignal, requestImpl }) {
   return async function route(req, res) {
     const rejected = connectionStatus(req, getConnection);
     if (rejected) {
@@ -383,7 +389,8 @@ export function createRoute({ mount, clientSha256, root, call, live, getConnecti
       }
       if (url.pathname === APP_ROUTE_PREFIX || url.pathname.startsWith(`${APP_ROUTE_PREFIX}/`)) {
         const targetPort = typeof getUpstreamPort === "function" ? getUpstreamPort() : null;
-        await proxyAppRequest(req, res, url, { targetPort, proxyToken, live, lifetimeSignal, requestImpl });
+        const localApiToken = typeof getUpstreamLocalApiToken === "function" ? await getUpstreamLocalApiToken() : null;
+        await proxyAppRequest(req, res, url, { targetPort, proxyToken, localApiToken, live, lifetimeSignal, requestImpl });
         return;
       }
       if (req.method !== "GET") {

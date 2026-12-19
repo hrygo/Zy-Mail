@@ -91,6 +91,35 @@ describe("Standalone desktop staged Sidecar E2E boot", () => {
       }
       assert.equal(healthOk, true, `Sidecar failed to reach /api/health. stderr=${stderr}`);
 
+      const denied = await fetch(`${base}/api/emails`);
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).code, "INVALID_LOCAL_TOKEN");
+
+      // The Tauri main window navigates through this bootstrap entry: the
+      // ephemeral handshake token becomes a host-only HttpOnly cookie and the
+      // WebView lands on `/` without keeping the token in its URL.
+      const bootstrapRes = await fetch(`${base}/__zymail/desktop-bootstrap?token=${localApiToken}`, {
+        redirect: "manual",
+      });
+      assert.equal(bootstrapRes.status, 303);
+      assert.equal(bootstrapRes.headers.get("location"), "/");
+      assert.equal(bootstrapRes.headers.get("cache-control"), "no-store");
+      assert.equal(bootstrapRes.headers.get("referrer-policy"), "no-referrer");
+      const desktopSetCookie = bootstrapRes.headers.get("set-cookie") || "";
+      assert.match(desktopSetCookie, /^zymail_desktop_token=[^;]+; HttpOnly; SameSite=Lax; Path=\//);
+      const desktopCookie = desktopSetCookie.split(";", 1)[0];
+
+      const emailsRes = await fetch(`${base}/api/emails`, {
+        headers: { cookie: desktopCookie },
+      });
+      assert.equal(emailsRes.status, 200);
+
+      // Sandboxed Chromium iframes drop SameSite=Strict cookies on media
+      // subresources; the loopback Host check still admits these reads.
+      const mediaRes = await fetch(`${base}/api/proxy/image`);
+      assert.equal(mediaRes.status, 400);
+      assert.equal((await mediaRes.json()).code, "MISSING_URL");
+
       const surfRes = await fetch(`${base}/api/runtime/surface`, {
         headers: { "x-coremail-local-token": localApiToken },
       });

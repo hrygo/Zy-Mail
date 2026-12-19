@@ -65,6 +65,7 @@ export function createLocalSessionService({
   allowedHosts = [],
   secure = false,
   proxyToken = null,
+  localApiToken = null,
 } = {}) {
   if (!Number.isSafeInteger(idleMs) || idleMs <= 0 || !Number.isSafeInteger(absoluteMs) || absoluteMs < idleMs) {
     throw new TypeError("Invalid LocalSession lifetime");
@@ -137,6 +138,7 @@ export function createLocalSessionService({
     clientKind,
     proxyPrefix,
     proxyToken: providedProxyToken,
+    localApiToken: providedLocalToken,
   } = {}) {
     const boundHost = requireHost(host);
     const now = clock();
@@ -152,7 +154,22 @@ export function createLocalSessionService({
 
     let cookiePath = "/";
     if (proxyPrefix !== undefined) {
-      if (proxyPrefix !== "/api/dsh-mail/app" || !proxyToken || !constantTimeEqualToken(providedProxyToken, proxyToken)) {
+      if (proxyPrefix !== "/api/dsh-mail/app") {
+        fail("INVALID_PROXY_TOKEN", "Proxy token or prefix is invalid", { status: 403 });
+      }
+      // The proxy token is authoritative whenever this service is configured
+      // for one; a valid localApiToken never substitutes for a mismatched
+      // proxy token. A service that only knows its own local API token (for
+      // example a standalone desktop sidecar reached through a host proxy)
+      // must prove that token instead. A tokenless loopback service relies on
+      // strict Host validation plus the one-time bootstrap nonce.
+      const hasProxyToken = typeof proxyToken === "string" && proxyToken.length > 0;
+      const hasLocalToken = typeof localApiToken === "string" && localApiToken.length > 0;
+      if (hasProxyToken) {
+        if (!constantTimeEqualToken(providedProxyToken, proxyToken)) {
+          fail("INVALID_PROXY_TOKEN", "Proxy token or prefix is invalid", { status: 403 });
+        }
+      } else if (hasLocalToken && !constantTimeEqualToken(providedLocalToken, localApiToken)) {
         fail("INVALID_PROXY_TOKEN", "Proxy token or prefix is invalid", { status: 403 });
       }
       cookiePath = "/api/dsh-mail/app";

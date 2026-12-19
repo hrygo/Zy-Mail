@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   confirmLegacyCliTakeover,
+  enterDesktopWebui,
   exportDesktopDiagnostics,
   fetchDesktopRuntimeStatus,
   harvestNativeLoginFromAuthWindow,
+  isTauriShellOrigin,
   openCoremailLoginWebview,
+  subscribeAuthWindowState,
   useRuntimeSurface,
   type DesktopRuntimeSnapshot,
   type RuntimeSurfaceInfo,
@@ -33,11 +36,18 @@ export function StandaloneDesktopStatusBanner({
   const [coremailUrl, setCoremailUrl] = useState("");
   const [accountEmail, setAccountEmail] = useState("");
   const [loginWindowOpened, setLoginWindowOpened] = useState(false);
+  const [authFlowStage, setAuthFlowStage] = useState<
+    "idle" | "waiting" | "awaiting_email" | "starting"
+  >("idle");
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const loginWindowOpenedRef = useRef(false);
+  loginWindowOpenedRef.current = loginWindowOpened;
 
   useEffect(() => {
     if (!isStandalone || !surfaceInfo) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let enteringWebui = false;
 
     const poll = () => {
       void fetchDesktopRuntimeStatus(surfaceInfo)
@@ -53,10 +63,25 @@ export function StandaloneDesktopStatusBanner({
           if (
             (res.phase === "ready" || res.phase === "attached_to_existing")
             && res.webuiOrigin
-            && typeof window !== "undefined"
-            && window.location?.protocol === "tauri:"
+            && isTauriShellOrigin()
           ) {
-            window.location.replace(res.webuiOrigin);
+            // The raw sidecar origin rejects requests without the ephemeral
+            // local API token. Ask the native shell to navigate through the
+            // bootstrap entry, which exchanges it for an HttpOnly cookie.
+            if (!enteringWebui) {
+              enteringWebui = true;
+              void enterDesktopWebui(surfaceInfo)
+                .then((entered) => {
+                  if (cancelled || entered) return;
+                  enteringWebui = false;
+                  timer = setTimeout(poll, 500);
+                })
+                .catch(() => {
+                  if (cancelled) return;
+                  enteringWebui = false;
+                  timer = setTimeout(poll, 500);
+                });
+            }
             return;
           }
           if (res.phase === "initializing" || res.phase === "starting_sidecar") {
@@ -73,14 +98,58 @@ export function StandaloneDesktopStatusBanner({
     };
   }, [isStandalone, surfaceInfo]);
 
+  useEffect(() => {
+    if (!isStandalone || !surfaceInfo) return;
+    return subscribeAuthWindowState((evt) => {
+      if (evt.state === "opened") {
+        setLoginWindowOpened(true);
+        setAuthFlowStage("waiting");
+        setFeedback("已打开系统原生登录窗口，完成登录后会自动关闭并启动本地引擎。");
+      } else if (evt.state === "detected") {
+        setAuthFlowStage("starting");
+        setBusy(true);
+        setFeedback(evt.message || "已检测到登录成功，正在保存会话并启动本地引擎…");
+      } else if (evt.state === "awaiting_email") {
+        setAuthFlowStage("awaiting_email");
+        setBusy(false);
+        setFeedback(evt.message || "已检测到登录成功，请补充完整邮箱账号后点击“已完成登录，启动邮箱”。");
+        setTimeout(() => emailInputRef.current?.focus(), 0);
+      } else if (evt.state === "completed") {
+        setLoginWindowOpened(false);
+        setAuthFlowStage("idle");
+        setBusy(false);
+        if (evt.snapshot) setSnapshot(evt.snapshot);
+      } else if (evt.state === "closed") {
+        setLoginWindowOpened(false);
+        setAuthFlowStage((prev) => (prev === "starting" ? prev : "idle"));
+        setBusy(false);
+        setFeedback((prev) =>
+          prev && prev.includes("自动检测")
+            ? prev
+            : "登录窗口已关闭，如需继续请重新打开登录窗口。",
+        );
+      } else if (evt.state === "timeout") {
+        setLoginWindowOpened(false);
+        setAuthFlowStage("idle");
+        setBusy(false);
+        setFeedback(evt.message || "登录等待超时，请重新打开原生登录窗口重试。");
+      } else if (evt.state === "error") {
+        setAuthFlowStage("idle");
+        setBusy(false);
+        setFeedback(evt.message || "自动读取会话失败，可手动点击启动或导出诊断日志排查。");
+      }
+    }, surfaceInfo);
+  }, [isStandalone, surfaceInfo]);
+
   if (!isStandalone || !snapshot) return null;
 
-  const isTauriShellOrigin = typeof window !== "undefined" && window.location?.protocol === "tauri:";
-  const isBooting = isTauriShellOrigin && (snapshot.phase === "initializing" || snapshot.phase === "starting_sidecar");
+  const tauriShellOrigin = isTauriShellOrigin();
+  const isBooting = tauriShellOrigin && (snapshot.phase === "initializing" || snapshot.phase === "starting_sidecar");
   const needsMigration = snapshot.phase === "needs_legacy_migration" && Boolean(snapshot.legacyService);
   const needsLogin = snapshot.phase === "needs_login";
   const hasError = snapshot.phase === "error";
   const showKeychainWarning = snapshot.keychainDegraded;
+  const isReturningUser = Boolean(snapshot.canonicalAccountEmail || snapshot.savedCoremailUrl);
   if (!isBooting && !needsMigration && !needsLogin && !hasError && !showKeychainWarning) return null;
 
   const handleMigrationDecision = async (confirm: boolean) => {
@@ -110,11 +179,17 @@ export function StandaloneDesktopStatusBanner({
     setBusy(true);
     setFeedback(null);
     try {
-      await openCoremailLoginWebview(trimmedUrl, surfaceInfo);
+      await openCoremailLoginWebview(trimmedUrl, surfaceInfo, accountEmail.trim() || null);
       setLoginWindowOpened(true);
-      setFeedback("已打开系统原生登录窗口，完成登录进入邮箱主页后点击“已完成登录，启动邮箱”。");
+      setAuthFlowStage("waiting");
+      setFeedback(
+        accountEmail.trim()
+          ? "已打开系统原生登录窗口，完成登录后会自动关闭并进入邮箱工作台。"
+          : "已打开系统原生登录窗口，完成登录后会自动检测；如未自动启动请填写账号后点击“已完成登录，启动邮箱”。",
+      );
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "无法打开原生登录窗口，请检查邮箱地址格式。");
+      const detail = err instanceof Error ? err.message : String(err ?? "");
+      setFeedback(detail ? `无法打开原生登录窗口：${detail}` : "无法打开原生登录窗口，请检查邮箱地址格式。");
     } finally {
       setBusy(false);
     }
@@ -126,10 +201,12 @@ export function StandaloneDesktopStatusBanner({
     const trimmedEmail = accountEmail.trim();
     if (!trimmedUrl || !trimmedEmail) {
       setFeedback("请填写 Coremail 邮箱地址与完整邮箱账号。");
+      emailInputRef.current?.focus();
       return;
     }
     setBusy(true);
-    setFeedback(null);
+    setAuthFlowStage("starting");
+    setFeedback("正在读取原生会话并启动本地引擎…");
     try {
       const next = await harvestNativeLoginFromAuthWindow(
         {
@@ -142,8 +219,10 @@ export function StandaloneDesktopStatusBanner({
       if (next) {
         setSnapshot(next);
         setLoginWindowOpened(false);
+        setAuthFlowStage("idle");
       }
     } catch (err) {
+      setAuthFlowStage("waiting");
       setFeedback(err instanceof Error ? err.message : "读取原生会话失败，请确认已在登录窗口完成登录。");
     } finally {
       setBusy(false);
@@ -284,19 +363,23 @@ export function StandaloneDesktopStatusBanner({
             </svg>
           </span>
           <div className="zm-desktop-card-body">
-            <h4 className="onboarding-callout-title zm-desktop-card-title">使用系统原生窗口登录 Coremail 邮箱</h4>
+            <h4 className="onboarding-callout-title zm-desktop-card-title">
+              {isReturningUser ? "会话已过期，重新登录 Coremail" : "使用系统原生窗口登录 Coremail 邮箱"}
+            </h4>
             <p className="onboarding-callout-text zm-desktop-card-text">
-              独立桌面版不依赖外部浏览器。打开原生登录窗口完成认证后，将直接从系统 WebView 凭证库读取会话并启动本地引擎。
+              {isReturningUser
+                ? "您的本地历史邮件已保留。完成重新登录后将自动关闭登录窗口并恢复工作台。"
+                : "独立桌面版不依赖外部浏览器。完成登录后会自动从系统 WebView 凭证库读取会话并启动本地引擎。"}
             </p>
             <div className="zm-desktop-steps" aria-label="登录步骤">
-              <span className={`zm-desktop-step ${loginWindowOpened ? "zm-desktop-step--done" : "zm-desktop-step--active"}`}>
-                <span className="zm-desktop-step-num">{loginWindowOpened ? "✓" : "1"}</span>
-                打开原生窗口并登录
+              <span className={`zm-desktop-step ${loginWindowOpened || authFlowStage !== "idle" ? "zm-desktop-step--done" : "zm-desktop-step--active"}`}>
+                <span className="zm-desktop-step-num">{loginWindowOpened || authFlowStage !== "idle" ? "✓" : "1"}</span>
+                打开窗口并登录
               </span>
               <span aria-hidden="true">→</span>
-              <span className={`zm-desktop-step ${loginWindowOpened ? "zm-desktop-step--active" : ""}`}>
-                <span className="zm-desktop-step-num">2</span>
-                返回确认并启动邮箱
+              <span className={`zm-desktop-step ${authFlowStage === "starting" ? "zm-desktop-step--done" : loginWindowOpened ? "zm-desktop-step--active" : ""}`}>
+                <span className="zm-desktop-step-num">{authFlowStage === "starting" ? "✓" : "2"}</span>
+                自动关窗并启动
               </span>
             </div>
             <div className="zm-desktop-fields">
@@ -310,6 +393,7 @@ export function StandaloneDesktopStatusBanner({
                 disabled={busy}
               />
               <input
+                ref={emailInputRef}
                 type="email"
                 className="onboarding-input zm-desktop-input"
                 data-testid="native-login-email-input"
@@ -327,7 +411,7 @@ export function StandaloneDesktopStatusBanner({
                 disabled={busy}
                 onClick={() => void handleOpenNativeLogin()}
               >
-                打开 Coremail 登录窗口
+                {loginWindowOpened ? "聚焦登录窗口" : isReturningUser ? "重新打开登录窗口" : "打开 Coremail 登录窗口"}
               </button>
               <button
                 type="button"
@@ -336,7 +420,7 @@ export function StandaloneDesktopStatusBanner({
                 disabled={busy || !loginWindowOpened}
                 onClick={() => void handleHarvestNativeLogin()}
               >
-                已完成登录，启动邮箱
+                {authFlowStage === "starting" ? "正在启动邮箱…" : "已完成登录，启动邮箱"}
               </button>
             </div>
             {feedback && (

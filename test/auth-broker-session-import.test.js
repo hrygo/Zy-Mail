@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, afterEach, describe, it } from "node:test";
+import Fastify from "fastify";
 
 const isolatedRoot = realpathSync(mkdtempSync(join(tmpdir(), "zymail-auth-broker-test-")));
 Object.assign(process.env, {
@@ -36,6 +37,7 @@ const {
 } = await import("../src/auth/session-store.js");
 const { createRoute } = await import("../src/managed/dsh-host.js");
 const { buildWebuiServer } = await import("../src/webui/server.js");
+const { authSessionImportRoutes } = await import("../src/webui/routes/auth-session-import.js");
 
 const rnd = () => randomBytes(8).toString("hex");
 
@@ -239,6 +241,52 @@ describe("DSH Host /api/dsh-mail/app proxy & hardening", () => {
     assert.equal(reqOpts.headers["x-coremail-proxy-prefix"], "/api/dsh-mail/app");
     assert.equal(reqOpts.headers["x-coremail-proxy-token"], mountTok);
   });
+
+  it("injects the upstream local API token server-side and never trusts a client value", async () => {
+    const captured = [];
+    const route = createRoute({
+      mount: { mount_id: "a".repeat(48), header: "x-dsh-mail-mount" },
+      root: ".",
+      call: async () => ({}),
+      live: () => true,
+      getConnection: () => ({ requestRejection: () => null }),
+      proxyToken: rnd(),
+      getUpstreamPort: () => 18080,
+      getUpstreamLocalApiToken: async () => "holder-local-token",
+      requestImpl: (options, onRes) => {
+        captured.push(options);
+        const upstreamReq = new EventEmitter();
+        upstreamReq.write = () => {};
+        upstreamReq.destroy = () => {};
+        upstreamReq.end = () => {
+          const upstreamRes = new EventEmitter();
+          upstreamRes.statusCode = 200;
+          upstreamRes.headers = { "content-type": "application/json" };
+          onRes(upstreamRes);
+          upstreamRes.emit("data", Buffer.from(JSON.stringify({ ok: true })));
+          upstreamRes.emit("end");
+        };
+        return upstreamReq;
+      },
+    });
+
+    for (const forged of [undefined, "forged-local-token"]) {
+      captured.length = 0;
+      const res = mockRes();
+      await route({
+        url: "/api/dsh-mail/app/api/health",
+        method: "GET",
+        readableEnded: true,
+        headers: {
+          host: "127.0.0.1:3000",
+          ...(forged === undefined ? {} : { "x-coremail-local-token": forged }),
+        },
+      }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(captured.length, 1);
+      assert.equal(captured[0].headers["x-coremail-local-token"], "holder-local-token");
+    }
+  });
 });
 
 describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
@@ -334,6 +382,98 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
     }
   });
 
+  it("boots the standalone desktop WebView with a host-only local API cookie", async () => {
+    const localTok = rnd();
+    const { app, db } = await createTestServer({
+      localApiToken: localTok,
+      canonicalAccountEmail: "alice@example.com",
+    });
+    try {
+      const rejected = await app.inject({
+        method: "GET",
+        url: "/__zymail/desktop-bootstrap?token=wrong",
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(rejected.statusCode, 403);
+      assert.equal(rejected.json().code, "INVALID_LOCAL_TOKEN");
+
+      const bootstrap = await app.inject({
+        method: "GET",
+        url: `/__zymail/desktop-bootstrap?token=${localTok}`,
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(bootstrap.statusCode, 303);
+      assert.equal(bootstrap.headers.location, "/");
+      assert.equal(bootstrap.headers["cache-control"], "no-store");
+      assert.equal(bootstrap.headers["referrer-policy"], "no-referrer");
+      const setCookie = String(bootstrap.headers["set-cookie"]);
+      assert.match(setCookie, /^zymail_desktop_token=/);
+      assert.match(setCookie, /HttpOnly/);
+      assert.match(setCookie, /SameSite=Lax/);
+      assert.match(setCookie, /Path=\//);
+      const desktopCookie = setCookie.split(";", 1)[0];
+
+      const root = await app.inject({
+        method: "GET",
+        url: "/",
+        headers: { host: "127.0.0.1:12345", cookie: desktopCookie },
+      });
+      assert.equal(root.statusCode, 200);
+      const nonce = /<meta name="zymail-bootstrap-nonce" content="([^"]+)"/.exec(root.body)?.[1];
+      assert.ok(nonce);
+
+      const session = await app.inject({
+        method: "POST",
+        url: "/api/local-session/bootstrap",
+        headers: {
+          host: "127.0.0.1:12345",
+          origin: "http://127.0.0.1:12345",
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+          "x-zymail-ui": "1",
+          cookie: desktopCookie,
+        },
+        payload: { nonce },
+      });
+      assert.equal(session.statusCode, 200);
+      assert.match(String(session.headers["set-cookie"]), /zymail_local_session=/);
+
+      const health = await app.inject({
+        method: "GET",
+        url: "/api/health",
+        headers: { host: "127.0.0.1:12345", cookie: desktopCookie },
+      });
+      assert.equal(health.statusCode, 200);
+
+      // Chromium does not attach SameSite cookies to requests initiated from a
+      // sandboxed email body or attachment-preview iframe. These read-only media
+      // routes must stay loopback-readable without weakening other API routes.
+      const proxyImage = await app.inject({
+        method: "GET",
+        url: "/api/proxy/image",
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(proxyImage.statusCode, 400);
+      assert.equal(proxyImage.json().code, "MISSING_URL");
+
+      for (const url of [
+        "/api/emails/1/attachments/2/image",
+        "/api/emails/1/cid/2/image",
+        "/api/attachments/2/content",
+      ]) {
+        const response = await app.inject({
+          method: "GET",
+          url,
+          headers: { host: "127.0.0.1:12345" },
+        });
+        assert.notEqual(response.json()?.code, "INVALID_LOCAL_TOKEN", url);
+      }
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("validates proxyToken on bootstrap and scopes cookie Path=/api/dsh-mail/app", async () => {
     const localTok = rnd();
     const proxyTok = rnd();
@@ -394,6 +534,53 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
       });
       assert.equal(okProxy.statusCode, 200);
       assert.match(String(okProxy.headers["set-cookie"]), /Path=\/api\/dsh-mail\/app/);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("POST /api/auth/session-import clears a stale session failure", () => {
+  it("resets webui_sync_state session failures after a verified import", async () => {
+    const db = new Database(":memory:");
+    db.exec(`CREATE TABLE webui_sync_state (
+      kind TEXT PRIMARY KEY, last_attempt_at TEXT, last_success_at TEXT, next_run_at TEXT,
+      consecutive_failures INTEGER DEFAULT 0, last_error TEXT, last_inserted_count INTEGER DEFAULT 0, updated_at TEXT
+    )`);
+    db.prepare(`INSERT INTO webui_sync_state (kind, last_attempt_at, consecutive_failures, last_error, updated_at)
+      VALUES ('session', ?, 3, 'session expired', ?)`).run(new Date(Date.now() - 60_000).toISOString(), new Date().toISOString());
+    const app = Fastify({ logger: false });
+    let persisted = null;
+    let selected = false;
+    await app.register(authSessionImportRoutes, {
+      sessionService: { validateHost: () => ({ ok: true }) },
+      sessionImportToken: "import-token",
+      canonicalAccountEmail: "alice@example.com",
+      db,
+      cookieUrlChecker: () => {},
+      persistSessionImpl: async (payload) => { persisted = payload; return payload; },
+      selectBrowserAuthImpl: () => { selected = true; },
+    });
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/auth/session-import",
+        headers: { host: "127.0.0.1:12345", "x-coremail-session-import-token": "import-token" },
+        payload: {
+          sid: "s1",
+          cookieString: "Coremail=c1",
+          finalUrl: "https://mail.example.com/coremail/",
+          verifiedAccount: "alice@example.com",
+        },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(selected, true);
+      assert.ok(persisted);
+      const row = db.prepare("SELECT * FROM webui_sync_state WHERE kind = 'session'").get();
+      assert.equal(row.consecutive_failures, 0);
+      assert.equal(row.last_error, null);
+      assert.ok(row.last_success_at);
     } finally {
       await app.close();
       db.close();

@@ -139,6 +139,14 @@ pub fn extract_sid_from_url(url_str: &str) -> Option<String> {
             return Some(v.into_owned());
         }
     }
+    if let Some(frag) = parsed.fragment() {
+        let query_part = frag.split_once('?').map(|(_, q)| q).unwrap_or(frag);
+        for (k, v) in url::form_urlencoded::parse(query_part.as_bytes()) {
+            if k == "sid" && !v.trim().is_empty() {
+                return Some(v.into_owned());
+            }
+        }
+    }
     None
 }
 
@@ -335,6 +343,10 @@ mod tests {
         assert_eq!(
             extract_sid_from_url("https://mail.corp.example/coremail/XT5/index.jsp?sid=BAx123#mail"),
             Some("BAx123".to_string())
+        );
+        assert_eq!(
+            extract_sid_from_url("https://mail.corp.example/coremail/XT5/index.jsp#/mail?sid=FRAG456"),
+            Some("FRAG456".to_string())
         );
     }
 
