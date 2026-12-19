@@ -157,9 +157,9 @@ export function Header({
                   <stop offset="100%" stopColor="#1e40af" stopOpacity="0.15" />
                 </linearGradient>
               </defs>
-              <circle cx="29" cy="29" r="9" className="silver-ripple-ring-1" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
-              <circle cx="29" cy="29" r="14" className="silver-ripple-ring-2" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
-              <circle cx="29" cy="29" r="19" className="silver-ripple-ring-3" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
+              <circle cx="29" cy="29" r="28" className="silver-ripple-ring-1" vectorEffect="non-scaling-stroke" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
+              <circle cx="29" cy="29" r="28" className="silver-ripple-ring-2" vectorEffect="non-scaling-stroke" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
+              <circle cx="29" cy="29" r="28" className="silver-ripple-ring-3" vectorEffect="non-scaling-stroke" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
             </svg>
             <div className="silver-shimmer-sweep" />
             <img

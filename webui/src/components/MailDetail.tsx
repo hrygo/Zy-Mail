@@ -650,6 +650,7 @@ export function MailDetail({
       box-shadow: 0 5px 16px rgba(15, 23, 42, 0.28);
       font: 700 12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
       cursor: pointer;
+      -webkit-backdrop-filter: blur(6px);
       backdrop-filter: blur(6px);
     }
     #zymail-image-preview-trigger:hover { background: #1d4ed8; }

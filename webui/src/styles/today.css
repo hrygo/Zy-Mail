@@ -687,8 +687,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
@@ -1545,8 +1545,8 @@
   right: 0;
   min-width: 210px;
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
@@ -1813,8 +1813,8 @@
   flex-wrap: wrap;
   padding: var(--space-3) var(--space-4);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   color: var(--text-primary);
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
@@ -2187,8 +2187,8 @@
   left: 0;
   min-width: 190px;
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
@@ -2397,8 +2397,8 @@
   position: fixed;
   inset: 0;
   background: var(--native-dialog-scrim);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(var(--native-dialog-blur));
-  -webkit-backdrop-filter: blur(var(--native-dialog-blur));
   display: flex;
   justify-content: flex-end;
   z-index: var(--layer-modal);
@@ -2741,8 +2741,8 @@
   min-width: 210px;
   padding: 6px;
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);

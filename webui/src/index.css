@@ -494,18 +494,28 @@ time, .tabular-nums, [data-tabular="true"] {
   pointer-events: none;
 }
 
-.silver-ripple-ring-1 {
+.silver-ripple-ring-1,
+.silver-ripple-ring-2,
+.silver-ripple-ring-3 {
+  transform-box: fill-box;
   transform-origin: center;
+  transform: scale(var(--ripple-rest-scale));
+  opacity: 0.55;
+  stroke-width: 1.25px;
+}
+
+.silver-ripple-ring-1 {
+  --ripple-rest-scale: 0.3214;
   animation: silverRipplePulse 4.2s ease-in-out infinite;
 }
 
 .silver-ripple-ring-2 {
-  transform-origin: center;
+  --ripple-rest-scale: 0.5;
   animation: silverRipplePulse 4.2s ease-in-out infinite 1.4s;
 }
 
 .silver-ripple-ring-3 {
-  transform-origin: center;
+  --ripple-rest-scale: 0.6786;
   animation: silverRipplePulse 4.2s ease-in-out infinite 2.8s;
 }
 
@@ -534,19 +544,16 @@ time, .tabular-nums, [data-tabular="true"] {
 
 @keyframes silverRipplePulse {
   0% {
-    r: 6;
+    transform: scale(0.2143);
     opacity: 0.95;
-    stroke-width: 1.8;
   }
   50% {
-    r: 18;
+    transform: scale(0.6429);
     opacity: 0.45;
-    stroke-width: 1.2;
   }
   100% {
-    r: 28;
+    transform: scale(1);
     opacity: 0;
-    stroke-width: 0.4;
   }
 }
 
@@ -2114,8 +2121,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   left: 0;
   margin-top: var(--space-1);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
@@ -2395,8 +2402,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   min-width: 156px;
   padding: var(--space-1);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
@@ -4570,8 +4577,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   padding: 10px 14px;
   border-radius: var(--radius-lg);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   box-shadow: var(--shadow-native-popover);
   font-size: var(--font-base);
@@ -4656,8 +4663,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-xl);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   padding: var(--space-4);
   display: flex;
@@ -7725,8 +7732,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   min-height: 62px;
   box-sizing: border-box;
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border-top: var(--border-width) solid var(--native-chrome-border);
   box-shadow: var(--shadow-compose-action-bar);
   z-index: 20;
@@ -8869,8 +8876,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   user-select: none;
   display: flex;
@@ -9063,8 +9070,8 @@ html[data-embed="desktop"] [data-window-drag] select {
 .modal-backdrop,
 .status-modal-backdrop {
   animation: shellBackdropFadeIn var(--native-transition-fast);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(var(--native-dialog-blur));
-  -webkit-backdrop-filter: blur(var(--native-dialog-blur));
 }
 
 .confirm-modal,

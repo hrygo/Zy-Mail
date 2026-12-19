@@ -455,6 +455,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
         padding: "24px 32px",
         boxSizing: "border-box",
         background: "var(--overlay-lightbox-scrim)",
+        WebkitBackdropFilter: "blur(6px)",
         backdropFilter: "blur(var(--native-dialog-blur))",
       }}
     >
@@ -503,6 +504,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
             transformOrigin: "center",
             borderRadius: "var(--radius-md)",
             boxShadow: "var(--shadow-image-lightbox)",
+            WebkitUserSelect: "none",
             userSelect: "none",
             touchAction: "none",
             cursor: canPan ? (dragging ? "grabbing" : "grab") : "zoom-in",
@@ -526,6 +528,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
           borderRadius: "var(--radius-xl)",
           background: "var(--surface-lightbox-control)",
           boxShadow: "var(--shadow-image-lightbox-control)",
+          WebkitBackdropFilter: "blur(14px)",
           backdropFilter: "blur(var(--native-popover-blur))",
         }}
       >

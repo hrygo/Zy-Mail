@@ -628,8 +628,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   animation: slideUpDrawer var(--native-transition-fast);
   user-select: none;
@@ -795,8 +795,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   user-select: none;
 }
@@ -973,8 +973,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-lg);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
 }
 
@@ -1396,8 +1396,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
     padding: 0;
     border: 0;
     background: var(--native-dialog-scrim);
+    -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(var(--native-dialog-blur));
-    -webkit-backdrop-filter: blur(var(--native-dialog-blur));
     cursor: default;
   }
 
@@ -1706,8 +1706,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   animation: searchDropdownIn var(--native-transition-fast);
 }

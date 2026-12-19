@@ -64,6 +64,7 @@ export function ConfirmModal({
         inset: 0,
         zIndex: 1000,
         background: "var(--native-dialog-scrim)",
+        WebkitBackdropFilter: "blur(6px)",
         backdropFilter: "blur(var(--native-dialog-blur))",
         display: "flex",
         alignItems: "center",

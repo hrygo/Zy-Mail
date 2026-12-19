@@ -274,8 +274,8 @@
   min-width: 136px;
   padding: var(--space-1);
   background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
-  -webkit-backdrop-filter: blur(var(--native-popover-blur));
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
