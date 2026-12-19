@@ -204,7 +204,7 @@ if (historical) {
           assert.equal(db.prepare("SELECT count(*) AS n FROM knowledge_entries").get().n, 3);
           assert.equal(db.prepare("SELECT count(*) AS n FROM knowledge_entries WHERE sensitivity = 'restricted'").get().n, 1);
           assert.equal(db.prepare("SELECT count(*) AS n FROM mail_drafts").get().n, 1);
-          assert.equal(seed.approval_chain, profile.epoch === 2);
+          assert.equal(seed.approval_chain, profile.tables.includes("mail_approval_requests"));
           assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
           assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
           assert.equal(profile.epoch, release.version.startsWith("1.17.") ? 1 : 2);
