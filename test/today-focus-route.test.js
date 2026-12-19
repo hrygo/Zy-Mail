@@ -217,6 +217,70 @@ test("GET /api/today/work-summary exposes attention pulse metrics", async () => 
   assert.equal(typeof body.session_needs_action, "boolean");
 });
 
+test("work-summary clears resolved sync failures and keeps active failures per sync type", async () => {
+  const insertJob = db.prepare(`
+    INSERT INTO webui_jobs (type, status, started_at, finished_at, error)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  // The older inbound incident includes both failed and interrupted rows.
+  insertJob.run("fetch", "failed", "2026-08-25T10:00:00+08:00", "2026-08-25T10:01:00+08:00", "inbound failed");
+  insertJob.run("fetch", "interrupted", "2026-08-25T10:02:00+08:00", "2026-08-25T10:03:00+08:00", "inbound interrupted");
+  insertJob.run("fetch", "succeeded", "2026-08-25T03:05:00Z", "2026-08-25T03:06:00Z", null);
+  // Outbound is still failing: 03:00Z is 11:00+08, later than the inbound failures.
+  insertJob.run("fetchSent", "failed", "2026-08-25T03:00:00Z", "2026-08-25T03:01:00Z", "outbound failed");
+
+  app = await buildWebuiServer({ db, backgroundSync: false });
+
+  let summary = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+  assert.equal(summary.statusCode, 200);
+  assert.equal(summary.json().failed_jobs_count, 1);
+
+  let today = await app.inject({ method: "GET", url: "/api/today" });
+  assert.equal(today.statusCode, 200);
+  assert.equal(today.json().failures.total, 1);
+  assert.equal(today.json().failures.items[0].component, "sync.outbound");
+
+  // A later outbound success retires the last alert while keeping history rows.
+  insertJob.run("fetchSent", "succeeded", "2026-08-25T03:10:00Z", "2026-08-25T03:11:00Z", null);
+  summary = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+  assert.equal(summary.json().failed_jobs_count, 0);
+  today = await app.inject({ method: "GET", url: "/api/today" });
+  assert.equal(today.json().failures.total, 0);
+  assert.deepEqual(today.json().failures.items, []);
+
+  // A failure after a successful run starts a new incident and must surface.
+  insertJob.run("fetchSent", "failed", "2026-08-25T03:15:00Z", "2026-08-25T03:16:00Z", "outbound failed again");
+  summary = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+  assert.equal(summary.json().failed_jobs_count, 1);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM webui_jobs WHERE status IN ('failed', 'interrupted')").get().count,
+    4,
+    "resolved failure rows remain available for diagnosis",
+  );
+});
+
+test("work-summary treats a newer sync-state success as recovery for an interrupted job", async () => {
+  db.prepare(`
+    INSERT INTO webui_jobs (type, status, started_at, finished_at, error)
+    VALUES ('fetch', 'interrupted', '2026-08-25T03:25:03.832Z', '2026-08-25T03:25:11.916Z', 'WebUI lease heartbeat expired')
+  `).run();
+  db.prepare(`
+    INSERT INTO webui_sync_state (kind, last_attempt_at, last_success_at, consecutive_failures, updated_at)
+    VALUES ('inbound', ?, ?, 0, ?)
+  `).run("2026-08-25T03:25:04.214Z", "2026-08-25T03:25:04.401Z", "2026-08-25T03:25:04.214Z");
+
+  app = await buildWebuiServer({ db, backgroundSync: false });
+
+  const recovered = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+  assert.equal(recovered.statusCode, 200);
+  assert.equal(recovered.json().failed_jobs_count, 0);
+
+  // A failure that starts after the recorded success is still active.
+  db.prepare("UPDATE webui_jobs SET started_at = ? WHERE type = 'fetch'").run("2026-08-25T03:30:00Z");
+  const active = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+  assert.equal(active.json().failed_jobs_count, 1);
+});
+
 test("GET /api/today/waiting-candidates, /api/emails/by-mid/:mid thread_id, and work-summary unverified target", async () => {
   const nowIso = new Date().toISOString();
   db.prepare(`

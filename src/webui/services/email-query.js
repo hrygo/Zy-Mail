@@ -808,6 +808,37 @@ function readLatestDeployReport({
   }
 }
 
+// A failed or interrupted sync job stays actionable until a later job of the
+// same type succeeds, or webui_sync_state records a newer successful cycle
+// (e.g. the process exited after the sync completed but before the job row was
+// finalized). History rows remain in webui_jobs for diagnosis, but the Today
+// attention strip must clear once sync has recovered.
+const UNRESOLVED_SYNC_FAILURE_SQL = `
+  failed.status IN ('failed', 'interrupted')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM webui_jobs AS recovered
+    WHERE recovered.type = failed.type
+      AND recovered.status = 'succeeded'
+      AND (
+        COALESCE(julianday(recovered.started_at), 0) > COALESCE(julianday(failed.started_at), 0)
+        OR (
+          COALESCE(julianday(recovered.started_at), 0) = COALESCE(julianday(failed.started_at), 0)
+          AND recovered.id > failed.id
+        )
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM webui_sync_state AS recovered_state
+    WHERE recovered_state.kind = CASE failed.type
+        WHEN 'fetchSent' THEN 'outbound'
+        ELSE 'inbound'
+      END
+      AND COALESCE(julianday(recovered_state.last_success_at), 0) > COALESCE(julianday(failed.started_at), 0)
+  )
+`;
+
 export function getTodayWorkAlerts(db, {
   deployStatePath = paths.deployState,
   obsidianOut = paths.obsidianOut,
@@ -816,8 +847,8 @@ export function getTodayWorkAlerts(db, {
   const approvalCounts = getDraftApprovalCounts(db);
   const failedJobTotal = Number(
     db.prepare(`
-      SELECT COUNT(*) AS count FROM webui_jobs
-      WHERE status = 'failed' OR status = 'interrupted'
+      SELECT COUNT(*) AS count FROM webui_jobs AS failed
+      WHERE ${UNRESOLVED_SYNC_FAILURE_SQL}
     `).get()?.count || 0,
   );
   const latestReport = getLatestDailyReportSummary(db, {
@@ -875,13 +906,14 @@ export function getTodaySummary(db, {
 
   // 4. Failures
   const failedJobTotal = db.prepare(`
-    SELECT COUNT(*) AS count FROM webui_jobs
-    WHERE status = 'failed' OR status = 'interrupted'
+    SELECT COUNT(*) AS count FROM webui_jobs AS failed
+    WHERE ${UNRESOLVED_SYNC_FAILURE_SQL}
   `).get().count;
   const failedJobs = db.prepare(`
-    SELECT id, type, status, started_at, error FROM webui_jobs
-    WHERE status = 'failed' OR status = 'interrupted'
-    ORDER BY started_at DESC LIMIT 5
+    SELECT failed.id, failed.type, failed.status, failed.started_at, failed.error
+    FROM webui_jobs AS failed
+    WHERE ${UNRESOLVED_SYNC_FAILURE_SQL}
+    ORDER BY julianday(failed.started_at) DESC, failed.id DESC LIMIT 5
   `).all().map((job) => ({
     id: job.id,
     component: job.type === "fetchSent" ? "sync.outbound" : "sync.inbound",
