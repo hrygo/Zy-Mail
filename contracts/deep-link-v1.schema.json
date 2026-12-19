@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zymail.local/contracts/deep-link-v1.schema.json",
+  "title": "DeepLinkRouteV1",
+  "description": "Navigation-only whitelist for the fixed zy-mail:// deep link scheme. Deep links MUST NEVER carry credentials, mail bodies, or grant approval/send authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "scheme",
+    "action"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "scheme": {
+      "const": "zy-mail"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "open",
+        "mail",
+        "draft-approve",
+        "auth-login"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$",
+      "description": "Opaque message_id (for action=mail) or draft_id (for action=draft-approve)."
+    },
+    "requestId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,96}$",
+      "description": "Optional correlation ID for CLI / dsh-mail / Forge caller tracking."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": [
+              "mail",
+              "draft-approve"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "targetId"
+        ]
+      }
+    }
+  ]
+}

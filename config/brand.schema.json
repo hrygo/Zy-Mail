@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zymail.local/schemas/brand-v1.schema.json",
+  "title": "BrandConfigV1",
+  "description": "Display-only branding configuration. Technical identifiers (bundle ID, keychain service, CLI name, data root, legacy service labels, URL scheme) are intentionally excluded and remain immutable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "displayName",
+    "shortName",
+    "description",
+    "publisher"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "User-facing product name for app bundle display, window title, menus, tray, and About dialog."
+    },
+    "shortName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Compact display name for tight UI chrome and tray tooltips."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "publisher": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "iconSet": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Optional build-time icon set identifier resolved outside tracked public source."
+    }
+  }
+}
