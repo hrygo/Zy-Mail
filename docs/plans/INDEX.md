@@ -19,7 +19,7 @@
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
-| [2026-12-19-mail-brand-architecture-convergence-plan.md](2026-12-19-mail-brand-architecture-convergence-plan.md) | 【品牌化 Mail】架构收敛与重建实施方案 | 复用现有 Tauri、AuthBroker、单实例与侧车能力；旧线在 MegaCube dev 私服冻结，新版本经新渠道发布并一次性校验、继承旧数据、移除旧常驻服务，随后在新线内清理旧实现。 |
+| [2026-12-19-mail-brand-architecture-convergence-plan.md](2026-12-19-mail-brand-architecture-convergence-plan.md) | 【品牌化 Mail】架构收敛与全面优化实施方案 | 退役独立常驻 WebUI 服务与 Forge 内置融合运行时，全权收回 `dsh-mail` 控制权；旧线冻结由新线一次性接管，按 Clean Architecture/DRY/SOLID 分四阶段实施全面优化，并与 Forge 保持轻量安装引导与原生互动。 |
 | [2026-12-07-daily-system-performance.md](2026-12-07-daily-system-performance.md) | Zy-Mail 邮件日报系统性提速实施方案 | 宿主分段计时、程序接管日报续步、紧凑分析契约、附件证据及真实宿主配对验收。 |
 | [2026-12-02-coremail-unified-installation.md](2026-12-02-coremail-unified-installation.md) | Coremail 单一安装与数据源落地方案 | 已有独立安装原地接入，Forge 首装复用标准安装，统一邮箱数据根、授权和升级，记录双 profile、撤回、故障恢复和原生平台验收。 |
 | [2026-12-02-daily-schedule-onboarding.md](2026-12-02-daily-schedule-onboarding.md) | 晨间日报首次引导 | 首装交接、工作台设置、宿主回读及隔离验证。 |
