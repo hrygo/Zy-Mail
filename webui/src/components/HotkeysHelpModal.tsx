@@ -69,6 +69,7 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
         position: "fixed",
         inset: 0,
         backgroundColor: "var(--native-dialog-scrim)",
+        WebkitBackdropFilter: "blur(6px)",
         backdropFilter: "blur(var(--native-dialog-blur))",
         display: "flex",
         alignItems: "center",

@@ -2988,8 +2988,8 @@
   position: absolute;
   inset: 0;
   background: var(--native-dialog-scrim);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(var(--native-dialog-blur));
-  -webkit-backdrop-filter: blur(var(--native-dialog-blur));
 }
 
 .workspace-modal-container {
@@ -3344,8 +3344,8 @@
   position: absolute;
   inset: 0;
   background: var(--native-dialog-scrim);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(var(--native-dialog-blur));
-  -webkit-backdrop-filter: blur(var(--native-dialog-blur));
 }
 
 .workspace-drawer-container {

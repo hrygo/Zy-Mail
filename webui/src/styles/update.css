@@ -224,8 +224,8 @@
 
 .software-update::backdrop {
   background: var(--native-dialog-scrim);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(var(--native-dialog-blur));
-  -webkit-backdrop-filter: blur(var(--native-dialog-blur));
 }
 
 .software-update__header,
