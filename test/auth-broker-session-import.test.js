@@ -409,7 +409,7 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
       const setCookie = String(bootstrap.headers["set-cookie"]);
       assert.match(setCookie, /^zymail_desktop_token=/);
       assert.match(setCookie, /HttpOnly/);
-      assert.match(setCookie, /SameSite=Strict/);
+      assert.match(setCookie, /SameSite=Lax/);
       assert.match(setCookie, /Path=\//);
       const desktopCookie = setCookie.split(";", 1)[0];
 

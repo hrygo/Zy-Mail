@@ -200,7 +200,7 @@ pub fn get_desktop_runtime_status(
 
 /// Navigates the main window to the sidecar's desktop bootstrap entry.
 /// The ephemeral local API token only rides in the native navigation URL; the
-/// sidecar exchanges it for an HttpOnly, SameSite=Strict cookie and redirects
+/// sidecar exchanges it for an HttpOnly, SameSite=Lax cookie and redirects
 /// to `/`, so page JavaScript never receives the token.
 pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) -> bool {
     let Some(main_win) = app.get_webview_window("main") else {

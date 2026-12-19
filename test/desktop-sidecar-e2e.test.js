@@ -106,7 +106,7 @@ describe("Standalone desktop staged Sidecar E2E boot", () => {
       assert.equal(bootstrapRes.headers.get("cache-control"), "no-store");
       assert.equal(bootstrapRes.headers.get("referrer-policy"), "no-referrer");
       const desktopSetCookie = bootstrapRes.headers.get("set-cookie") || "";
-      assert.match(desktopSetCookie, /^zymail_desktop_token=[^;]+; HttpOnly; SameSite=Strict; Path=\//);
+      assert.match(desktopSetCookie, /^zymail_desktop_token=[^;]+; HttpOnly; SameSite=Lax; Path=\//);
       const desktopCookie = desktopSetCookie.split(";", 1)[0];
 
       const emailsRes = await fetch(`${base}/api/emails`, {

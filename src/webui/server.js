@@ -369,7 +369,10 @@ export async function buildWebuiServer({
     // The native Tauri shell cannot attach custom headers to the first WebView
     // navigation. It hands the ephemeral local API token to this bootstrap entry
     // point, which exchanges it for a host-only HttpOnly cookie and redirects
-    // to the WebUI without leaving the token in the address bar.
+    // to the WebUI without leaving the token in the address bar. The navigation
+    // starts on the tauri:// origin, so the cookie must be SameSite=Lax: WKWebView
+    // stores a Strict cookie from this cross-site 303 but does not send it on the
+    // immediate redirect to `/`, leaving the WebView on an INVALID_LOCAL_TOKEN page.
     app.get(DESKTOP_BOOTSTRAP_PATH, async (request, reply) => {
       const hostResult = sessionService.validateHost(request.headers.host);
       if (!hostResult.ok) {
@@ -396,7 +399,7 @@ export async function buildWebuiServer({
         .header("Location", "/")
         .header("Cache-Control", "no-store")
         .header("Referrer-Policy", "no-referrer")
-        .header("Set-Cookie", `${DESKTOP_COOKIE_NAME}=${expectedDesktopCookie}; HttpOnly; SameSite=Strict; Path=/`)
+        .header("Set-Cookie", `${DESKTOP_COOKIE_NAME}=${expectedDesktopCookie}; HttpOnly; SameSite=Lax; Path=/`)
         .send();
     });
   }
