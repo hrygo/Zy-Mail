@@ -19,7 +19,7 @@
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
-| [2026-12-19-xiaoyuan-mail-architecture-convergence-plan.md](2026-12-19-xiaoyuan-mail-architecture-convergence-plan.md) | 【小原 Mail】架构收敛与整洁重构实施方案 | 确立【小原 Mail】品牌单一真相源，彻底退役独立常驻 WebUI Server 与 Playwright，按 Clean Architecture/DRY/SOLID 重构为原生 App + `dsh-mail` 插件 + Agent CLI & Skills 三端闭环，附文件级删拆合清单、静态门禁与四阶段 PR 路线。 |
+| [2026-12-19-mail-brand-architecture-convergence-plan.md](2026-12-19-mail-brand-architecture-convergence-plan.md) | 【品牌化 Mail】架构收敛与重建实施方案 | 复用现有 Tauri、AuthBroker、单实例与侧车能力，以受保护配置注入统一展示品牌；先固定数据根、写所有权和协议，再切换消费者并退役独立常驻服务，保留无头/Linux 与升级回退窗口。 |
 | [2026-12-07-daily-system-performance.md](2026-12-07-daily-system-performance.md) | Zy-Mail 邮件日报系统性提速实施方案 | 宿主分段计时、程序接管日报续步、紧凑分析契约、附件证据及真实宿主配对验收。 |
 | [2026-12-02-coremail-unified-installation.md](2026-12-02-coremail-unified-installation.md) | Coremail 单一安装与数据源落地方案 | 已有独立安装原地接入，Forge 首装复用标准安装，统一邮箱数据根、授权和升级，记录双 profile、撤回、故障恢复和原生平台验收。 |
 | [2026-12-02-daily-schedule-onboarding.md](2026-12-02-daily-schedule-onboarding.md) | 晨间日报首次引导 | 首装交接、工作台设置、宿主回读及隔离验证。 |
