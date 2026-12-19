@@ -13,7 +13,7 @@
 1. **品牌单一真相源**：展示品牌由受保护构建配置统一注入并保持全端一致；公开仓库零组织标识硬编码，技术标识与用户数据保持兼容。
 2. **彻底退役两类历史包袱**：
    - 退役**独立常驻 WebUI 服务**（不再注册 `launchd` / `systemd` / Windows 计划任务）。
-   - 退役 **Forge 内置 `zy-mail`（`dsh-work` 融合态与 `coremail-managed` 受管宿主协议）**：原生 App（`coremail-standalone`）成为唯一桌面端引擎 holder，彻底消除双桌面宿主竞争与脑裂。
+   - 退役 **Forge 内置 `zy-mail`（`dsh-work` 融合态与 `coremail-managed` 受管宿主协议）**：Forge 侧已彻底回退内置融合态，原生 App（`coremail-standalone`）成为唯一桌面端引擎 holder，本仓库清理无跨仓阻塞。
 3. **`dsh-mail` 控制权全权归属本项目**：`packages/dsh-mail/`（npm `dsh-coremail`、插件 ID `dsh-mail`）由本项目端到端控制协议、能力演进与发布，保持薄插件形态，全面对接本项目原生 App 与 CLI。
 4. **Forge 轻量协同（推广引导 + 原生互动）**：Forge 不内置邮件运行时、不直接触碰 SQLite 与凭据，仅在合适入口引导用户安装本项目原生 App 及集成 `dsh-mail` 插件，并通过稳定公开的 `zy-mail://` Deep Link 与受控本地 IPC 与原生 App 做原生互动。
 
@@ -36,9 +36,9 @@
 | 原生壳 | `desktop/src-tauri/` 已有 Tauri 2、`bootstrap.rs`、`auth_webview.rs`、`ipc_server.rs`、`sidecar.rs`、`keychain.rs`、`cli_migration.rs`、`commands.rs`；`lib.rs` 硬编码 `"Zy-Mail"`；`Cargo.toml` 缺 `tauri-plugin-deep-link` 与 `tauri-plugin-single-instance` | 复用核心底座，按 SRP 拆分 `bootstrap.rs`/`commands.rs`，补 Deep Link 与单实例唤起，收敛安全面并接入品牌注入 |
 | 本地控制面 | `instance-lock.json` v2 + OS 排他锁 + `/control/attach-info` + `/internal/coremail-auth` 已实现；`src/auth/desktop-attach.js` 当前读取 `~/.coremail-local` 且 `VALID_HOLDERS` 含 `dsh-work` | 复用动态 UDS/Named Pipe 与锁协议；**随 `dsh-work` 退役，桌面 holder 收敛为唯一 `coremail-standalone`**，协调根统一迁至 `ZYMAIL_HOME/run/`（一次性探测旧 `~/.coremail-local`） |
 | 桌面 Loader | `scripts/stage-desktop-sidecar.mjs` 剥离 Playwright 并执行冷启动冒烟；`MAX_JS_PAYLOAD_BYTES = 15 MiB` 仅统计源码与静态资源（不含 `node_modules` 与 Node 二进制） | 保留为零 Playwright 门禁，验收报告分四项（JS/静态载荷、`node_modules`、Node 24 二进制、安装包）独立记账 |
-| 原生登录与会话 | `auth_webview.rs` + `desktop-attach.js` + `auth-broker-client.js` + `runtime-handshake.js` + `auth-session-import.js` 已跑通；`session-store.js` 按 `shellId` 分文件，受管模式 AES-256-GCM 加密、`sessionKey: null` 降级为纯内存 `memoryOnly: true` | 保持方案 B 与不可变握手契约；按 SRP 拆分 `src/auth/api-session.js` 并抽象 `AuthBrokerPort`；明确旧明文 `api-session.json` 接管策略（§3.4 / §12 Q4） |
+| 原生登录与会话 | `auth_webview.rs` + `desktop-attach.js` + `auth-broker-client.js` + `runtime-handshake.js` + `auth-session-import.js` 已跑通；`session-store.js` 按 `shellId` 分文件，受管模式 AES-256-GCM 加密、`sessionKey: null` 降级为纯内存 `memoryOnly: true` | 保持方案 B 与不可变握手契约；按 SRP 拆分 `src/auth/api-session.js` 并抽象 `AuthBrokerPort`；明确旧明文 `api-session.json` 接管策略（§3.4 / §11 Q4） |
 | 数据根与安装锚点 | `src/paths.js` 经 `store-location.js` 读取 `coremail-installation-v1.json`，未绑定时默认 `ZYMAIL_HOME=~/.zymail`；`src/managed/shared-webui.js` 在锚点与运行目录不符时抛 `MANAGED_INSTALLATION_CONFLICT`；`sidecar.rs` 当前未透传 `ZYMAIL_HOME` | 统一持久化根与协调根至 `ZYMAIL_HOME`；`sidecar.rs` 透传 `ZYMAIL_HOME`；接管期显式归档清理旧 CLI 锚点并最终退役 `shared-webui.js` |
-| Forge 受管层 | `src/managed/`（23 文件）承担 `dsh-work` 融合态、`coremail-managed-v1/v2`、`shared-*` 与 `lease.js`；`src/webui/routes/runtime-surface.js` 含 `embed-dsh` 分支 | **全面退役清理（Phase 2）**：移除 `dsh-work` 融合画布与全部 Forge 受管协议代码，改由公开 Deep Link + 轻量 IPC 与 Forge 原生互动 |
+| Forge 受管层 | `src/managed/`（23 文件）承担 `dsh-work` 融合态、`coremail-managed-v1/v2`、`shared-*` 与 `lease.js`；`src/webui/routes/runtime-surface.js` 含 `embed-dsh` 分支 | **全面退役清理（Phase 2）**：Forge 侧已彻底回退，本仓库直接移除 `dsh-work` 融合画布与全部 Forge 受管协议代码，改由公开 Deep Link + 轻量 IPC 与 Forge 原生互动 |
 | 标准 `dsh-mail` 插件 | `packages/dsh-mail/` 为独立 npm 包（包名 `dsh-coremail`，插件 ID `dsh-mail`，`cordis.patch.yml` 相对加载 `./src/index.mjs`） | **全权由本项目控制**：保持 0 斜杠命令、胶囊、面板、`zymail_status` 与 `servedBy: "bundle"` Skill；全面切为对接原生 App（Deep Link + IPC）与 CLI |
 | 业务与 CLI 上帝文件 | `bin/zy-mail.js`（68.5 KB）、`src/auth/api-session.js`（75 KB）、`src/webui/server.js`（40.7 KB）、`src/services/`（105 扁平文件）、`desktop/src-tauri/src/bootstrap.rs`（43 KB）/`commands.rs`（38 KB） | **Phase 3 全面 Clean Architecture 拆分**：建立 `src/{domain,application,infrastructure,adapters}/` 四层结构与跨层依赖静态门禁 |
 
@@ -123,11 +123,11 @@
 - `config/brand.public.json` 仅存公开中性默认值，`config/brand.schema.json` 校验覆盖字段；所有受保护展示覆盖、内部图标、Tauri overlay、Rust `include!`、Vite define 均生成到仓库外临时目录或被忽略的构建目录，不入 Git，确保 `npm run scan:sensitive`（含 `rejectUnreviewedBinaries: true`）与 `scan:published` 零告警。
 - **新客首装 `product-profile.json` 来源**：
   1. **公开默认构建**：不内置组织 URL/域名；首装引导收集用户输入的 Webmail URL 与邮箱并校验落盘 `policies/product-profile.json`，不再触发未捕获的 `PROFILE_UNAVAILABLE`。
-  2. **受保护内部构建**：按 §12 Q2 选定载体在构建期注入内部 `product-profile.json` 与品牌覆盖，发行回执记录配置摘要与签名。
+  2. **受保护内部构建**：按 §11 Q2 选定载体在构建期注入内部 `product-profile.json` 与品牌覆盖，发行回执记录配置摘要与签名。
 
 ### 3.3 ADR-03：唯一数据根、单一桌面 Holder 与新版接管
 
-- **持久化数据根与协调根统一**：持久化数据根为 `ZYMAIL_HOME`（默认 `~/.zymail`，数据库 `data/mail.db`）；**由于 Forge 彻底放弃内置 `zy-mail`（`dsh-work` 退役），桌面端 holder 唯一收敛为 `coremail-standalone`**，协调根直接统一至 `ZYMAIL_HOME/run/`（保存 `instance.lock`、`instance-lock.json` v2、控制端点发现信息与 `desktop-profile.json`）。`sidecar.rs` 启动 Sidecar 时同步透传 `ZYMAIL_HOME`。
+- **持久化数据根与协调根统一**：持久化数据根为 `ZYMAIL_HOME`（默认 `~/.zymail`，数据库 `data/mail.db`）；**由于 Forge 彻底放弃并回退内置 `zy-mail`（`dsh-work` 退役），桌面端 holder 唯一收敛为 `coremail-standalone`**，协调根直接统一至 `ZYMAIL_HOME/run/`（保存 `instance.lock`、`instance-lock.json` v2、控制端点发现信息与 `desktop-profile.json`）。`sidecar.rs` 启动 Sidecar 时同步透传 `ZYMAIL_HOME`。
 - **老版本目录与安装锚点接管**：仅在首次接管时只读探测 `~/.coremail-local` / `COREMAIL_LOCAL_DIR` 与 `coremail-installation-v1.json` 锚点：
   - 若旧 CLI 锚点存在，接管前校验 `store_id`、所有权与 Windows ACL，接管时归档并解除旧 CLI runtime 绑定、保留 `data_home` 原地不动；不再保留 `shared-webui.js` 的 `packageRoot` 冲突拦截。
 - **接管执行者按平台划分**：
@@ -153,7 +153,7 @@
 | 后台同步、续期、搜索回填、迁移 | 唯一 leader（首选原生 App） | OS 排他锁单飞；维护/升级持排他写门禁 |
 | 管道游标与报告提交 | CLI / 流水线 / App 经同一用例 | 幂等事务提交 |
 
-- **会话存储**：钥匙串仅存 32B KEK；受管桌面模式 AES-256-GCM 密文写入 `api-session.coremail-standalone.json`；Keychain 拒绝访问时严格保持纯内存 `memoryOnly: true`（不落盘明文）并明确提示重启需重登；旧 CLI 明文 `api-session.json` 接管策略见 §12 Q4。
+- **会话存储**：钥匙串仅存 32B KEK；受管桌面模式 AES-256-GCM 密文写入 `api-session.coremail-standalone.json`；Keychain 拒绝访问时严格保持纯内存 `memoryOnly: true`（不落盘明文）并明确提示重启需重登；旧 CLI 明文 `api-session.json` 接管策略见 §11 Q4。
 
 ### 3.5 ADR-05：Forge 退出内置与 `dsh-mail` 单主控权
 
@@ -163,7 +163,7 @@
   - 面板内点击“打开工作台 / 去登录 / 审批发送”统一经由 `zy-mail://` Deep Link + 本地控制 IPC 唤起原生 App；未安装原生 App 时展示下载安装引导。
 - **Forge 轻量协同契约（推广引导 + 原生互动）**：
   - **推广与引导**：Forge 在合适入口展示原生 App 安装入口与 `dsh-mail` 插件一键启用/集成引导（通过公开安装探测接口或只读健康状态判断是否已安装/就绪）。
-  - **原生互动**：Forge 可通过稳定公开的 `zy-mail://` Deep Link 唤起小原 Mail（打开主界面、定位邮件、审阅草稿、唤起登录），或通过受控本地控制面（仅只读状态/未读概览与焦点唤起，无凭据、无写库、无自动发送）实现原生级联动。
+  - **原生互动**：Forge 可通过稳定公开的 `zy-mail://` Deep Link 唤起原生 App（打开主界面、定位邮件、审阅草稿、唤起登录），或通过受控本地控制面（仅只读状态/未读概览与焦点唤起，无凭据、无写库、无自动发送）实现原生级联动。
 
 ### 3.6 ADR-06：平台与无头认证边界
 
@@ -186,13 +186,13 @@
 ### 4.2 版本化新增契约（落盘 `contracts/`）
 
 1. **`contracts/desktop-ipc.schema.json`**：定义本地控制面版本、能力协商、动作枚举（状态查询、只读概览、请求同步、请求登录、打开草稿审阅、聚焦窗口、取消）、权限主体、幂等键、超时与稳定错误码；供 CLI、`dsh-mail` 与 Forge 原生互动共用。
-2. **`contracts/deep-link.schema.json`**：固定 scheme `zy-mail://`，仅允许白名单只读导航路由：
+2. **`contracts/deep-link-v1.schema.json`**：固定 scheme `zy-mail://`，仅允许白名单只读导航路由：
    - `zy-mail://open`
    - `zy-mail://mail/<message_id>`
    - `zy-mail://draft/<draft_id>/approve`（只打开受保护审阅页，不自动批准/发送）
    - `zy-mail://auth/login`
    - 禁止 URL 携带凭据、正文或授权参数；配合 `tauri-plugin-deep-link` + `tauri-plugin-single-instance`（及 macOS `CFBundleURLTypes` / Windows `HKCU` 非提权注册）统一处理冷/热启动、聚焦与畸形路由拦截。
-3. **`contracts/forge-integration.schema.json`**：定义 Forge 侧安装探测、插件集成引导与原生互动（Deep Link + 只读状态查询）的稳定公开边界，明确零内置运行时、零凭据接触、零审批授权。
+3. **`contracts/forge-integration-v1.schema.json`**：定义 Forge 侧安装探测、插件集成引导与原生互动（Deep Link + 只读状态查询）的稳定公开边界，明确零内置运行时、零凭据接触、零审批授权。
 
 ---
 
@@ -243,7 +243,7 @@
 
 ## 8. 分阶段全面优化路线（4 个可独立合入与回滚的 Phase）
 
-### 8.0 新线发布与渠道切换前置定稿（见 §12 Q1）
+### 8.0 新线发布与渠道切换前置定稿（见 §11 Q1）
 
 在 Phase 1 发版前敲定：新线起始版本号、新发行渠道/Tag/Tauri 更新端点、`dsh-coremail` npm dist-tag、`desktop-release-assets.mjs` 脱离旧 12 资产清单的新资产集合，以及 `supported-upgrade-sources.json` 对冻结旧版本的接管记录。
 
@@ -252,7 +252,7 @@
 - 修复 §1.1 全部源码漂移（`sidecar.rs` 优雅退出/Job Object/`ZYMAIL_HOME`、`resolve_uid_hint`、`body.auth` 契约、硬编码 `"Zy-Mail"`、`cli_migration.rs` 显式确认/`bootout`/删除/`schema_migrations` 与未来 epoch 校验、停服失败重试与诊断导出）。
 - 收敛桌面壳安全面（`capabilities/default.json` `remote.urls`、`tauri.conf.json` CSP、`Cargo.toml` release 关闭 `devtools`）。
 - 落地 `config/brand.schema.json`、`config/brand.public.json` 与构建期生成脚本（输出到仓库外/构建目录）；补齐公开构建新客首装 `product-profile.json` 引导。
-- 固化 `contracts/{desktop-ipc,deep-link,forge-integration}.schema.json`，在 Tauri 中接入 `tauri-plugin-deep-link`、`tauri-plugin-single-instance` 与 `zy-mail://` 路由。
+- 固化 `contracts/{desktop-ipc,deep-link-v1,forge-integration-v1}.schema.json`，在 Tauri 中接入 `tauri-plugin-deep-link`、`tauri-plugin-single-instance` 与 `zy-mail://` 路由。
 - 实现 App 内置 `zy-mail` CLI wrapper 原子安装/升级/卸载（不假设 Windows 符号链接权限，不静默覆盖已有独立 CLI）。
 - 退出条件：三类旧服务（macOS/Windows 由 App、Linux 由 CLI）与旧数据/锚点夹具接管实测通过；`cargo test`、`cargo clippy`、`npm run ci`、`scan:sensitive` 全绿。
 
@@ -323,7 +323,7 @@
 
 ## 11. 待拍板决策（Open Decisions）
 
-原 Q3（`dsh-work` 协调根双宿主切换）已随 **Forge 彻底放弃内置 `zy-mail`** 而关闭。剩余 3 项须在对应 Phase 发版前拍板：
+原 Q3（`dsh-work` 协调根双宿主切换）已随 **Forge 彻底放弃并回退内置 `zy-mail`** 而关闭。剩余 3 项须在对应 Phase 发版前拍板：
 
 | 编号 | 议题 | 备选方案 | 阻塞阶段 |
 | --- | --- | --- | --- |
