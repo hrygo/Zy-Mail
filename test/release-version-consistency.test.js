@@ -35,6 +35,13 @@ test("every released version string agrees with package.json", () => {
   assert.match(read("docs/PRODUCT_GUIDE.md"), new RegExp(`^> v${versionEscaped} `, "m"));
   assert.match(read("docs/product_guide.html"), new RegExp(`\\bv${versionEscaped} ·`, "m"));
 
+  if (existsSync(resolve(ROOT, "desktop/src-tauri/tauri.conf.json"))) {
+    const desktop = JSON.parse(read("desktop/src-tauri/tauri.conf.json"));
+    assert.equal(desktop.version, version, "desktop/src-tauri/tauri.conf.json version");
+    assert.match(read("desktop/src-tauri/Cargo.toml"),
+      new RegExp(`^version = "${versionEscaped}"$`, "m"), "desktop/src-tauri/Cargo.toml version");
+  }
+
   // DSH 宿主 bundle 在 import 时锁住自己的版本，只驱动同版本的 Zy-Mail（VERSION_MISMATCH）。
   // 这个载体漏更新时，产品照常安装成功，直到宿主加载插件才失败——1.18.15 就是这样把邮件入口
   // 发成了不可用，而且没有任何门禁覆盖它。

@@ -2,13 +2,13 @@
   "schema_version": 1,
   "releases": [
     {
-      "version": "1.28.0",
-      "revision": "88828388507eaa8fe22f45f8144ba2b260c6044d",
-      "tag": "v1.28.0",
+      "version": "1.29.0",
+      "revision": "0c57f9796edf0d9fae7f0dc7475bd7734a3f9b48",
+      "tag": "v1.29.0",
       "profile_id": "epoch-2-f9d55734d40ea146",
       "evidence": [
-        "git:88828388507eaa8fe22f45f8144ba2b260c6044d:package.json",
-        "tag:v1.28.0"
+        "git:0c57f9796edf0d9fae7f0dc7475bd7734a3f9b48:package.json",
+        "tag:v1.29.0"
       ],
       "migrated_fixture_revision": null,
       "migrated_profile_id": null

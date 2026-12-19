@@ -14,7 +14,7 @@ const currentMinor = `${major}.${minor}`;
 // Fixed published history includes the untagged releases. Neither the
 // catalog nor the production policy defines the test denominator.
 const previousMinorPatchCounts = { "1.17": 15, "1.18": 29, "1.19": 11, "1.20": 5, "1.21": 5 };
-// 1.23.1 is the only distributed 1.23 release; 1.24.0-1.24.4, 1.25.0, 1.26.0, 1.27.0, 1.27.1 and 1.28.0 were distributed.
+// 1.23.1 is the only distributed 1.23 release; 1.24.0-1.24.4, 1.25.0, 1.26.0, 1.27.0, 1.27.1, 1.28.0 and 1.29.0 were distributed.
 const previousMinorVersions = {
   "1.23": ["1.23.1"],
   "1.24": ["1.24.0", "1.24.1", "1.24.2", "1.24.3", "1.24.4"],
@@ -22,6 +22,7 @@ const previousMinorVersions = {
   "1.26": ["1.26.0"],
   "1.27": ["1.27.0", "1.27.1"],
   "1.28": ["1.28.0"],
+  "1.29": ["1.29.0"],
 };
 const expectedVersions = [
   ...(previousMinorVersions[previousMinor]

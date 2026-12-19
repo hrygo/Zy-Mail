@@ -260,7 +260,7 @@ node scripts/build-delivery.js         # 用户交付目录 → 主工作树 del
 - **`scan-sensitive` 的二进制白名单按内容哈希登记**。重新生成 `docs/quick-start-4k.png` 后，必须用 `shasum -a 256 docs/quick-start-4k.png` 取新哈希并更新 `scripts/scan-sensitive.js` 的 `binaryAllowlist`，否则 `npm run scan:sensitive` 会以 `unreviewed-binary` 失败。
 - **有测试断言的文档字符串不要随手改**。`test/install-docs.test.js`、`test/release-version-consistency.test.js` 与 `test/docs-build.test.js` 对安装/快速上手/升级/版本载体的具体措辞、章节顺序与版本号落点有硬断言。改文档前先读这三个测试；改不动断言就改文档，不要改测试去迁就文档。
 - **无版本载体使用通用文案**。`docs/INSTALL.md`、`docs/QUICK_START.md`、`README.md`、`install.sh` 和 `setup.ps1` 由 `test/release-version-consistency.test.js` 校验。`docs/UPGRADE.md` 使用 `RELEASE_NOTES.md` 的稳定链接。
-- **有版本载体必须落版本**。`docs/USER_GUIDE.md`、`docs/PRODUCT_GUIDE.md` 与 `docs/product_guide.html` 各有固定格式的版本行，由同一测试强制。
+- **有版本载体必须落版本**。`docs/USER_GUIDE.md`、`docs/PRODUCT_GUIDE.md` 与 `docs/product_guide.html` 各有固定格式的版本行；`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/tauri.conf.json` 的桌面端版本也由同一测试强制。
 
 ---
 

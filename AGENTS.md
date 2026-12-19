@@ -126,6 +126,7 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 | --- | --- |
 | `package.json`、`package-lock.json`、`packages/dsh-mail/package.json` | npm 根版本、DSH 包版本和 DSH 的 `dependencies.zymail` 与产品版本一致 |
 | `docs/USER_GUIDE.md`、`docs/PRODUCT_GUIDE.md`、`docs/product_guide.html` | 首部版本与产品版本一致 |
+| `desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/tauri.conf.json` | 独立原生桌面端包版本与产品版本一致 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 保留历史并新增本次条目，从使用者视角说明可见变化 |
 | [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) | 随包说明、文档站和签名索引共用。分发区间由 `last-formal-release.json` 锚定 |
 | `README.md`、`docs/INSTALL.md`、`docs/QUICK_START.md`、`install.sh`、`setup.ps1` 和生成的启动器 | 使用通用文案。升级文档链接固定路径 `docs/RELEASE_NOTES.md` |

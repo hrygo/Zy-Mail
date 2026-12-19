@@ -171,6 +171,17 @@ function main() {
       data.dependencies.zymail = version;
     }
   });
+  if (existsSync(resolve(ROOT, "desktop/src-tauri/tauri.conf.json"))) {
+    updateJson("desktop/src-tauri/tauri.conf.json", (data) => {
+      data.version = version;
+    });
+    replaceOnce(
+      "desktop/src-tauri/Cargo.toml",
+      /^version = "\d+\.\d+\.\d+"$/m,
+      `version = "${version}"`,
+      "desktop Cargo package version",
+    );
+  }
 
   replaceOnce(
     "docs/USER_GUIDE.md",

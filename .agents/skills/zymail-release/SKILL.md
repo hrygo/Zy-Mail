@@ -66,7 +66,7 @@ npm run release:preflight -- --allow-dirty
 
 发布新版本前，必须同步以下载体（若不同步，`test/release-version-consistency.test.js` 将一票否决发布）：
 
-**A. 严格相等载体（版本号必须与 `package.json` 完全一致，共 7 个文件）**
+**A. 严格相等载体（版本号必须与 `package.json` 完全一致，共 9 个文件）**
 
 1. `package.json` (`"version": "X.Y.Z"`)
 2. `package-lock.json` (`"version": "X.Y.Z"` 以及 `packages[""].version`)
@@ -75,6 +75,8 @@ npm run release:preflight -- --allow-dirty
 5. `docs/PRODUCT_GUIDE.md`（首部及相关示例版本号）
 6. `docs/product_guide.html`（HTML 内部展示与标题版本号）
 7. `packages/dsh-mail/package.json`（`"version"` 与 `dependencies.zymail` 都必须等于产品版本）。该 bundle 在宿主 import 时锁住这个版本，只驱动同版本的 Zy-Mail；漏更新时安装照常成功，直到宿主加载插件才报 `VERSION_MISMATCH`，用户看到的是邮件入口不可用。`scripts/build-release.js` 打包后会解出该文件复核，不一致直接构建失败。
+8. `desktop/src-tauri/Cargo.toml`（`[package]` 的 `version`）
+9. `desktop/src-tauri/tauri.conf.json`（顶层 `version`，用于原生安装包和应用内版本显示）
 
 **B. 更新说明**
 
