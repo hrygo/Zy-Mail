@@ -14,42 +14,102 @@ on:
       - "src/auth/desktop-browser-guard.js"
       - "scripts/stage-desktop-sidecar.mjs"
       - "scripts/desktop-local-build.mjs"
+      - "scripts/desktop-release-assets.mjs"
       - "scripts/setup-desktop-toolchain.sh"
       - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. desktop-v1.30.0)"
-        required: false
-        default: "dev"
-      draft_release:
-        description: "Create GitHub Release as draft for manual review"
+        description: "Existing standard release tag (vX.Y.Z)"
+        required: true
+        type: string
+      allow_published_upload:
+        description: "Authorize additive native-asset upload to an already published Release (backfill only)"
         type: boolean
         required: false
-        default: true
+        default: false
+      allow_unsigned_macos:
+        description: "Authorize an explicitly approved unsigned macOS build (never used by normal tag releases)"
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
-      - "desktop-v*"
+      - "v*"
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: desktop-release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: "24"
   MAX_INSTALLER_BYTES: "68157440" # 65 MiB budget
 
 jobs:
+  release-context:
+    name: Validate Standard Release Context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release_tag: ${{ steps.context.outputs.release_tag }}
+      source_revision: ${{ steps.context.outputs.source_revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          persist-credentials: false
+      - name: Validate stable tag and matching desktop version
+        id: context
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+            echo "source_revision=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$REQUESTED_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          node --input-type=module - "$TAG" <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const tag = process.argv[2] || "";
+          if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(tag)) {
+            throw new Error(`standard release tag required, got ${tag || "<empty>"}`);
+          }
+          const version = tag.slice(1);
+          const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+          const tauri = JSON.parse(readFileSync("desktop/src-tauri/tauri.conf.json", "utf8"));
+          const cargo = readFileSync("desktop/src-tauri/Cargo.toml", "utf8")
+            .match(/^version = "([^"]+)"$/mu)?.[1];
+          if (pkg.version !== version || tauri.version !== version || cargo !== version) {
+            throw new Error(
+              `version mismatch for ${tag}: package=${pkg.version} tauri=${tauri.version} cargo=${cargo}`,
+            );
+          }
+          NODE
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "source_revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   verify-rust-and-js:
     name: Static Gate, Unit Tests & WebUI Build
+    needs: release-context
     runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -88,9 +148,17 @@ jobs:
 
   build-macos:
     name: macOS DMG (${{ matrix.sidecar_arch }})
-    needs: verify-rust-and-js
+    needs: [release-context, verify-rust-and-js]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     strategy:
       fail-fast: false
       matrix:
@@ -106,6 +174,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -126,12 +195,21 @@ jobs:
           path: webui/dist
       - name: Stage zero-Playwright sidecar
         run: node scripts/stage-desktop-sidecar.mjs --target darwin-${{ matrix.sidecar_arch }} --bundle-node --assert-budget
+      - name: Require signed and notarized release macOS build
+        if: ${{ github.event_name != 'pull_request' && inputs.allow_unsigned_macos != true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is required for a standard macOS release build"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
       - name: Import Apple signing certificate into temporary keychain (when configured)
         if: ${{ env.APPLE_CERTIFICATE != '' && env.APPLE_CERTIFICATE_PASSWORD != '' }}
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
           set -euo pipefail
           CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
@@ -147,21 +225,20 @@ jobs:
           rm -f "$CERT_PATH"
       - name: Build Tauri macOS DMG (signed, notarized & stapled when secrets configured)
         env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          ALLOW_UNSIGNED_MACOS: ${{ inputs.allow_unsigned_macos || false }}
         run: |
           set -euo pipefail
           if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
             npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg,app
-          else
+          elif [ "$EVENT_NAME" = "pull_request" ] || [ "$ALLOW_UNSIGNED_MACOS" = "true" ]; then
             echo "::notice::APPLE_SIGNING_IDENTITY not configured; building an unsigned macOS DMG."
             npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target ${{ matrix.target }} --bundles dmg,app --no-sign
+          else
+            echo "::error::Refusing to build an unsigned macOS release without allow_unsigned_macos=true"
+            exit 1
           fi
       - name: Verify macOS bundle signature & notarization (when signed)
-        env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
           APP_BUNDLE=$(find "desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name "*.app" | head -n 1)
@@ -171,7 +248,7 @@ jobs:
           else
             echo "::warning::APPLE_SIGNING_IDENTITY not configured; built unsigned macOS DMG."
           fi
-      - name: Assert compressed DMG <= 65 MiB & compute SHA-256
+      - name: Normalize DMG, assert <= 65 MiB & compute SHA-256
         run: |
           set -euo pipefail
           DMG=$(find "desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg" -maxdepth 1 -name "*.dmg" | head -n 1)
@@ -179,8 +256,14 @@ jobs:
           SIZE=$(stat -f%z "$DMG")
           echo "DMG: $DMG ($SIZE bytes)"
           test "$SIZE" -le "$MAX_INSTALLER_BYTES"
-          (cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")") > "SHA256SUMS-macos-${{ matrix.sidecar_arch }}.txt"
-          cat "SHA256SUMS-macos-${{ matrix.sidecar_arch }}.txt"
+          case "${{ matrix.sidecar_arch }}" in
+            arm64) ASSET_NAME="Zy-Mail-aarch64.dmg" ;;
+            x64) ASSET_NAME="Zy-Mail-x64.dmg" ;;
+            *) echo "::error::Unsupported macOS sidecar architecture"; exit 1 ;;
+          esac
+          mkdir -p release-assets
+          cp "$DMG" "release-assets/$ASSET_NAME"
+          (cd release-assets && shasum -a 256 "$ASSET_NAME")
       - name: Cleanup temporary keychain
         if: always()
         run: |
@@ -191,17 +274,14 @@ jobs:
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zymail-macos-${{ matrix.sidecar_arch }}-dmg
-          path: |
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-            desktop/src-tauri/staged-sidecar/stage-manifest.json
-            SHA256SUMS-macos-${{ matrix.sidecar_arch }}.txt
+          name: zymail-release-macos-${{ matrix.sidecar_arch }}
+          path: release-assets/*.dmg
           if-no-files-found: error
           retention-days: 14
 
   build-windows:
     name: Windows NSIS (${{ matrix.sku }} — Unsigned V1)
-    needs: verify-rust-and-js
+    needs: [release-context, verify-rust-and-js]
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
@@ -217,6 +297,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -246,7 +327,7 @@ jobs:
         shell: pwsh
         run: |
           npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json ${{ matrix.extra_config }} --bundles nsis
-      - name: Assert Evergreen NSIS <= 65 MiB & compute SHA-256
+      - name: Normalize NSIS, assert Evergreen <= 65 MiB & compute SHA-256
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -256,48 +337,57 @@ jobs:
           if ("${{ matrix.enforce_budget }}" -eq "true" -and $exe.Length -gt [int64]$env:MAX_INSTALLER_BYTES) {
             throw "Evergreen NSIS exceeds 65 MiB budget"
           }
-          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($exe.Name)" | Out-File -FilePath "SHA256SUMS-windows-${{ matrix.sku }}.txt" -Encoding ascii
-          Get-Content "SHA256SUMS-windows-${{ matrix.sku }}.txt"
+          $assetName = if ("${{ matrix.sku }}" -eq "offline") { "Zy-Mail-x64-offline-setup.exe" } else { "Zy-Mail-x64-setup.exe" }
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $assetPath = Join-Path release-assets $assetName
+          Copy-Item -Path $exe.FullName -Destination $assetPath -Force
+          $hash = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLower()
+          Write-Host "$hash  $assetName"
       - name: Upload Windows NSIS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zymail-windows-${{ matrix.sku }}-nsis
-          path: |
-            desktop/src-tauri/target/release/bundle/nsis/*.exe
-            desktop/src-tauri/staged-sidecar/stage-manifest.json
-            SHA256SUMS-windows-${{ matrix.sku }}.txt
+          name: zymail-release-windows-${{ matrix.sku }}
+          path: release-assets/*.exe
           if-no-files-found: error
           retention-days: 14
 
-  publish-release:
-    name: Attest & Publish GitHub Release
-    needs: [build-macos, build-windows]
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+  complete-release:
+    name: Attest & Verify Standard Release Assets
+    needs: [release-context, build-macos, build-windows]
+    if: ${{ needs.release-context.outputs.release_tag != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
     steps:
-      - name: Download all platform artifacts
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download normalized native release artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: zymail-release-*
           path: release-artifacts
           merge-multiple: true
-      - name: Validate expected installers & generate unified SHA256SUMS.txt
+      - name: Validate exact native installer set
+        shell: bash
         run: |
           set -euo pipefail
           cd release-artifacts
-          DMG_COUNT=$(find . -maxdepth 1 -name "*.dmg" | wc -l | tr -d ' ')
-          EXE_COUNT=$(find . -maxdepth 1 -name "*.exe" | wc -l | tr -d ' ')
-          echo "Found ${DMG_COUNT} DMG(s) and ${EXE_COUNT} EXE(s)"
-          test "$DMG_COUNT" -eq 2
-          test "$EXE_COUNT" -eq 2
-          rm -f SHA256SUMS-*.txt SHA256SUMS.txt
-          sha256sum *.dmg *.exe | sort -k2 > SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
+          expected=(
+            Zy-Mail-aarch64.dmg
+            Zy-Mail-x64-offline-setup.exe
+            Zy-Mail-x64-setup.exe
+            Zy-Mail-x64.dmg
+          )
+          actual=($(find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort))
+          test "${#actual[@]}" -eq "${#expected[@]}"
+          for index in "${!expected[@]}"; do
+            test "${actual[$index]}" = "${expected[$index]}"
+          done
           ls -lh
       - name: Generate SLSA Build Provenance Attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -305,14 +395,22 @@ jobs:
           subject-path: |
             release-artifacts/*.dmg
             release-artifacts/*.exe
-            release-artifacts/SHA256SUMS.txt
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Attach native assets to the existing standard Release and verify 12-asset completeness
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.release-context.outputs.release_tag }}
+          SOURCE_REVISION: ${{ needs.release-context.outputs.source_revision }}
+          ALLOW_PUBLISHED_UPLOAD: ${{ inputs.allow_published_upload || 'false' }}
+        run: |
+          node scripts/desktop-release-assets.mjs \
+            --artifact-dir release-artifacts \
+            --wait-seconds 1200 \
+            --receipt desktop-release-receipt.json
+      - name: Upload desktop release receipt
+        uses: actions/upload-artifact@v4
         with:
-          draft: ${{ github.event.inputs.draft_release || 'true' }}
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          files: |
-            release-artifacts/*.dmg
-            release-artifacts/*.exe
-            release-artifacts/SHA256SUMS.txt
+          name: desktop-release-receipt
+          path: desktop-release-receipt.json
+          if-no-files-found: error
+          retention-days: 14
