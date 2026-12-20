@@ -7,7 +7,8 @@ import { getDb, initSchema, closeDb } from "../../src/db/index.js";
 import { createMailDraftService } from "../../src/services/mail-draft-service.js";
 import { createMailDraftWorkflow } from "../../src/services/mail-draft-workflow.js";
 import { prepareDraft, derivedRequestId } from "../../src/services/draft-preparation.js";
-import { draftReviewPath, draftReviewUrl } from "../../src/cli/webui-url.js";
+import { draftReviewPath, draftReviewUrl } from "../../src/cli/approval-links.js";
+import { draftApprovalDeepLink } from "../../src/cli/native-app.js";
 import { draftApprovalHandoff } from "../../src/cli/draft-approval-handoff.js";
 import { createObjectStore } from "../../src/workspace/object-store.js";
 import { newPublicId, isIdempotencyKey } from "../../src/workspace/ids.js";
@@ -124,6 +125,8 @@ async function main() {
     });
     data.review_path = draftReviewPath(data.draft_id, data.approval_request_id);
     data.review_url = draftReviewUrl(data.draft_id, data.approval_request_id);
+    const deepLink = draftApprovalDeepLink(data.draft_id);
+    if (deepLink) data.deep_link = deepLink;
     const handoff = draftApprovalHandoff(data, { pendingCode: "APPROVAL_PENDING" });
     writeAgentResult(createAgentResult({
       command: "send", status: handoff.code === "DRAFT_DELIVERY_ALREADY_ATTEMPTED" ? "blocked" : "needs_user_action",

@@ -2036,7 +2036,7 @@
           <tr><td><code>zy-mail doctor --online</code></td><td>排查网络连接、登录会话或组件状态时执行全量在线诊断（纯只读检查，不修改数据亦不发信）</td></tr>
           <tr><td><code>zy-mail login</code></td><td>会话过期需要重新认证时，直接唤起独立认证浏览器窗口完成密码输入与双因素验证</td></tr>
           <tr><td><code>zy-mail backfill --days 7</code></td><td>初次部署或长假归来后，按指定天数增量回补最近 7 天的历史邮件至本地数据库</td></tr>
-          <tr><td><code>zy-mail webui stop</code></td><td>临时停止本机后台常驻的 WebUI 工作台服务（不影响或删除任何本地已存邮件数据）</td></tr>
+          <tr><td><code>zy-mail mail preflight --agent-json</code></td><td>查看原生 Zy-Mail App 是否在运行、审批入口与登录 Deep Link；默认审批界面为原生 App，无头环境可用 <code>zy-mail webui</code> 启动一次性受保护审批页</td></tr>
         </tbody>
       </table>
     </div>

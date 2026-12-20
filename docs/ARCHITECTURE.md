@@ -8,7 +8,7 @@
 
 ## 0. 一张图
 
-Zy-Mail 不是一个"邮件 CLI"，而是**一个本地邮件数据平面**加上**三个面**：CLI、WebUI 与 loopback HTTP API。三个面共享同一套领域服务、同一份操作契约、同一条审批与投递链路；它们只是不同的适配器。`skill/` 不是第四个面：它是宿主 Agent 按需加载的编排说明，所有动作最终都落回 `zy-mail` 命令。
+Zy-Mail 不是一个"邮件 CLI"，而是**一个本地邮件数据平面**加上**三个面**：CLI、人类界面与 loopback HTTP API。人类界面默认是原生 Zy-Mail App（通过桌面 IPC 与 `zy-mail://` Deep Link 接入）；无头/Linux 环境可用 `zy-mail webui` 前台启动一次性受保护审批页（`webui/` + `src/webui/`）作为兼容路径。所有面共享同一套领域服务、同一份操作契约、同一条审批与投递链路；它们只是不同的适配器。`skill/` 不是第四个面：它是宿主 Agent 按需加载的编排说明，所有动作最终都落回 `zy-mail` 命令。
 
 ```
 ┌────────────────┐  ┌────────────────┐  ┌────────────────┐
@@ -115,7 +115,7 @@ Zy-Mail 不是一个"邮件 CLI"，而是**一个本地邮件数据平面**加�
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  WebUI 常驻服务 (launchd / systemd / Task Scheduler)        │
+│  常驻后台同步服务 (launchd / systemd / Task Scheduler)       │
 │  60s session 心跳 + 120s 收件 + 300s 发件增量同步            │
 │  过期时持锁 headless 刷新；网络故障不误触发浏览器            │
 │  同步只写本地缓存并下载新附件，不标记已读、不触发分析或通知    │
@@ -171,10 +171,10 @@ Zy-Mail 不是一个"邮件 CLI"，而是**一个本地邮件数据平面**加�
 
 | 通道 | 授权动作发生在哪里 | 凭据形态 |
 |---|---|---|
-| Agent 起草（`draft`） | Zy-Mail WebUI 上的**人类点击** | 持久化的 `mail_approval_requests` 记录；`draft preview` 只创建请求与真实预览，`draft send` 只消费已批准的请求 |
-| 人类直写（WebUI「写邮件」） | WebUI 内的提交动作 | `human_compose_sessions` 家族表，不产生审批凭据 |
+| Agent 起草（`draft`） | 原生 Zy-Mail App 或 WebUI 一次性受保护审批页上的**人类点击** | 持久化的 `mail_approval_requests` 记录；`draft preview` 只创建请求与真实预览，`draft send` 只消费已批准的请求 |
+| 人类直写（原生 App / WebUI「写邮件」） | 原生 App（或 WebUI）内的提交动作 | `human_compose_sessions` 家族表，不产生审批凭据 |
 
-CLI 没有任何授予发送权限的动词。`draft preview` 不签发 token 或 handle；`draft send` 在请求未获 UI 批准时以 `DRAFT_DELIVERY_APPROVAL_REQUIRED`（409）失败、无任何副作用，批准过期则是 `DRAFT_DELIVERY_APPROVAL_EXPIRED`；旧 token / handle / `--confirm` / `--force` 路径一律拒绝。审批边界由"哪些入口能写这张表"强制——表只由 WebUI 写，发送命令只能读与消费。
+CLI 没有任何授予发送权限的动词。`draft preview` 不签发 token 或 handle，并返回 `data.deep_link`（`zy-mail://draft/<dr_id>/approve`）与 `review_url`；`draft send` 在请求未获 UI 批准时以 `DRAFT_DELIVERY_APPROVAL_REQUIRED`（409）失败、无任何副作用，批准过期则是 `DRAFT_DELIVERY_APPROVAL_EXPIRED`；旧 token / handle / `--confirm` / `--force` 路径一律拒绝。审批边界由"哪些入口能写这张表"强制——表只由原生 App 或 WebUI 审批页写，发送命令只能读与消费。
 
 无论哪条通道，四条不变量相同：
 
@@ -265,7 +265,7 @@ score = Σ(字段权重 × 词频饱和 × idf) × 时间系数
 
 ### 6.2 FTS5 与降级
 
-虚拟表 `emails_fts` 使用 `tokenize='trigram'`，按发件人、主题、正文、附件名称和最多 500 字附件摘要建派生索引；`emails` 与 `attachments` 仍是唯一事实源。`initSchema()` 不同步执行全量回填——WebUI 后台服务在同步任务空闲时调用 `zy-mail search-index rebuild` 完成迁移与回填。
+虚拟表 `emails_fts` 使用 `tokenize='trigram'`，按发件人、主题、正文、附件名称和最多 500 字附件摘要建派生索引；`emails` 与 `attachments` 仍是唯一事实源。`initSchema()` 不同步执行全量回填——后台同步服务在同步任务空闲时调用 `zy-mail search-index rebuild` 完成迁移与回填。
 
 任一条件不满足时降级为参数化多字段 `LIKE`：SQLite 不支持 FTS5/Trigram、索引未就绪/损坏/被禁用，或**任一查询词短于 3 个字符**（`FTS_MIN_TOKEN_LENGTH = 3`）。两个字的中文词（"方案""评审""会议"）因此整条查询降级——实测最坏约 286 ms，比 FTS5 路径慢 20–30 倍。降级路径与 FTS 保持相同的字段范围、优先级与去重语义。
 
@@ -353,7 +353,7 @@ score = Σ(字段权重 × 词频饱和 × idf) × 时间系数
 | 目录 | 职责 |
 |---|---|
 | `bin/` | `zy-mail.js`（唯一 CLI 入口） |
-| `src/cli/` | 命令目录、命令 Schema、Agent 结果信封、WebUI 服务子命令 |
+| `src/cli/` | 命令目录、命令 Schema、Agent 结果信封、原生 App 桥接与审批链接（`native-app.js`、`approval-links.js`） |
 | `src/operations/` | 严格 argv 契约、查询契约单一来源 |
 | `src/services/` | 领域服务：查询、草稿、审批、投递、受控资源、分类、线程、待办、知识 |
 | `src/db/` | 连接、只读连接、迁移定义与执行、完整性校验 |
@@ -362,7 +362,7 @@ score = Σ(字段权重 × 词频饱和 × idf) × 时间系数
 | `src/install/` | 安装状态机、结果封装、脱敏 |
 | `src/platform/skills/` | 宿主发现、Skill 分发、宿主入口 profile 声明 |
 | `src/workspace/` | 受控工作区：对象存储、Agent 上下文服务、目录 |
-| `webui/` | React 前端（Today-first 工作台） |
+| `webui/` | React 前端（Today-first 工作台；`zy-mail webui` 一次性受保护审批页） |
 | `skill/` | 既是维护源也是发行物：Agent 编排入口与按需引用 |
 | `packages/dsh-mail/` | DSH 宿主薄层（npm 与前端模块 ID：`dsh-coremail`；宿主插件 ID 与路由：`dsh-mail`）：分体胶囊、设置面板、状态工具 `zymail_status` 与运行时 Skill 注册 |
 | `contracts/` | 版本化 JSON Schema / OpenAPI |

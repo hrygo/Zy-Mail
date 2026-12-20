@@ -75,6 +75,16 @@ function scannedFiles() {
 test("the Forge managed layer and its contracts are gone", () => {
   assert.equal(existsSync(join(root, "src/managed")), false);
   for (const file of [
+    "config/com.zymail.webui.plist",
+    "scripts/install-service.js",
+    "src/cli/webui-service.js",
+    "src/cli/webui-url.js",
+    "src/webui/routes/install-setup-page.js",
+    "test/webui-service-cli.test.js",
+  ]) {
+    assert.equal(existsSync(join(root, file)), false, `${file} must stay retired`);
+  }
+  for (const file of [
     "scripts/coremail-forge-release.js",
     "scripts/coremail-managed.js",
     "scripts/coremail-managed-profile.js",

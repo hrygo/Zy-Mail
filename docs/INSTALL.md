@@ -155,7 +155,7 @@ stdout 始终只有一个 JSON 对象，诊断写 stderr。CLI 命令面向 Agen
 副本前校验清单，并为 versioned runtime 记录 package/CLI entry 身份；升级失败时按 receipt
 回滚，保留配置、数据库、附件、线程、游标和外部自动化回执。
 
-核心与增强项分别读取：`completion.core_ready` 只代表 CLI、Skill、Playwright、在线 Session 和持久 WebUI 系统服务；`completion.enhancements_ready` 代表用户选择的增强项。核心就绪但增强项待处理时，继续完成已选增强项，不得把核心重新描述为失败。
+核心与增强项分别读取：`completion.core_ready` 只代表 CLI、Skill、Playwright、在线 Session 和持久后台同步服务；`completion.enhancements_ready` 代表用户选择的增强项。核心就绪但增强项待处理时，继续完成已选增强项，不得把核心重新描述为失败。
 
 稳定退出码：
 
@@ -292,7 +292,7 @@ zy-mail policy status
 
 ## 卸载
 
-- 卸载后台服务、保留用户数据：`zy-mail webui uninstall`（Windows 亦可用 `.\setup.ps1 -UninstallWebui`）。
+- 独立 WebUI 后台服务命令（`zy-mail webui start|stop|status|uninstall`）与 Windows 的 `-InstallWebui` / `-UninstallWebui` 已退役，调用返回 `WEBUI_SERVICE_RETIRED` 并引导至原生 Zy-Mail App。原生 App 是默认审批界面；`zy-mail webui` 仅保留无头/Linux 环境用的一次性受保护审批页。
 - 程序本体位于版本目录（macOS/Linux `~/.local/share/zy-mail/versions/`，Windows `%LOCALAPPDATA%\ZyMail\app\versions\`），稳定入口为 `~/.local/bin/zy-mail`；旧版本目录可按需清理，`current` 与 `previous` 链接由安装器维护。
 - `~/.zymail/` 保存配置、Session、邮件数据库与附件。删除它等于删除全部本地数据，必须先备份并由用户明确确认，安装器与 Agent 都不得代为执行。
 
@@ -309,7 +309,7 @@ Agent 根据 `phase` 执行最小接力：
 - `enhancements` 中出现 `HANDOFF_AUTOMATION_TO_AGENT` 时，沿用本次安装回执与已确认身份，先核对同一安装和邮箱的现有计划。没有原计划时，Agent 可建议每周一至周五 08:00（`Asia/Shanghai`），并询问「现在设置／稍后」。已获设置授权且节奏确定时直接接续。 [晨间日报自动化接力](../skill/references/automation-handoff.md)
 - `verification` 且网络状态 `unknown`：保持现场，稍后重试 `zy-mail doctor --online --json`，不自动打开浏览器。
 
-每次接力后只重跑同一 Agent 安装入口。人工模式中，`zy-mail login` 成功只代表邮箱 Session 已完成，不代表 WebUI 服务已经注册；必须让安装器继续完成服务与 `/api/health` 验证。不要循环猜测，不要把 `needs_user_action` 误报为安装失败。
+每次接力后只重跑同一 Agent 安装入口。人工模式中，`zy-mail login` 成功只代表邮箱 Session 已完成，不代表后台同步服务已经注册；必须让安装器继续完成服务与 `/api/health` 验证。不要循环猜测，不要把 `needs_user_action` 误报为安装失败。
 
 本地数据库首次启动会执行版本化、checksum 保护的迁移。升级安装器先把发行包放入隔离的
 versioned runtime，记录 package/CLI entry 身份，并让待安装的候选 runtime 自己执行只读
@@ -339,7 +339,7 @@ fingerprint 由有预算的后台 job 在独立门禁后执行。遇到容量、
 - 分类：至少一个真实关注发件人或关键词即启用；空数组为 `disabled`。
 - Obsidian：使用用户确认的现有 Vault；验收其目录存在、可读写且输出路径位于 Vault 内。
 - 飞书：配置用户确认的 `open_id` 与身份模式，自动发现 `lark-cli`；未发现时只提供组织批准来源的安装引导，不猜路径或软件源；用户完成 `lark-cli auth login`，安装期间执行有界只读 auth status。
-- 晨间日报由宿主 Agent 调度器运行。WebUI 负责 Session 心跳与本地缓存同步。
+- 晨间日报由宿主 Agent 调度器运行。后台同步服务负责 Session 心跳与本地缓存同步。
 
 用户选择晨间日报自动化后，Agent 按[随包接力流程](../skill/references/automation-handoff.md)复用或创建计划，回读实际计划并通过 `zy-mail configure --stdin-json --agent-json` 登记，然后复验。计划尚未启用或无法回读时，保持待接力状态。用户关闭自动化时，按同一流程停用原计划并清空日报登记。
 
@@ -353,7 +353,7 @@ fingerprint 由有预算的后台 job 在独立门禁后执行。遇到容量、
 node scripts/install-skill.js    # 或 make install-skill
 ```
 
-安装器把安装目录的 `skill/` 分发到已识别的宿主（Claude Code、Codex 等），任何一步校验失败都整体回滚。宿主 Agent 之后通过执行 `zy-mail` 命令读邮件、汇总日报与起草回复；**发送一律由你在受保护的 WebUI 里点击批准**，命令行没有任何自我批准路径。
+安装器把安装目录的 `skill/` 分发到已识别的宿主（Claude Code、Codex 等），任何一步校验失败都整体回滚。宿主 Agent 之后通过执行 `zy-mail` 命令读邮件、汇总日报与起草回复；**发送一律由你在原生 Zy-Mail App 或一次性受保护审批页里点击批准**，命令行没有任何自我批准路径。
 
 入口 profile 归属宿主，且只有一种：`src/platform/skills/hosts.js` 为每个宿主声明 `cli`，`--profile` 只接受 `cli`，其他值直接失败——不存在第二套能力面。DSH 同样声明为 `cli`，但由 bundle 提供（`servedBy: "bundle"`）：它的 Skill 由 `dsh-mail` 插件在运行时从安装目录的 `skill/` 注册，安装器不向 DSH 写副本。
 
@@ -473,10 +473,9 @@ Windows `setup.ps1` 会在检查 `node`/`npm` 前合并当前进程、用户和�
 zy-mail login
 .\setup.ps1 -NoOpen
 zy-mail doctor --online
-zy-mail webui status
 ```
 
-安装完整就绪时，安装器和 `zy-mail webui start` 会尝试打开本机 WebUI。`--no-open` 可关闭这一行为。指定端口的安装使用实际工作台地址，可通过 `zy-mail webui status` 核对。服务可用 `zy-mail webui start|stop|status|uninstall` 管理，`uninstall` 移除后台服务并保留 `%USERPROFILE%\.zymail` 的配置、Session、邮件数据库和附件。若 npm 原始输出为 `tarball corrupted`，Windows 安装器会同时给出路径检查和 `SHA256SUMS` 校验建议。
+安装完整就绪时，安装器会引导打开原生 Zy-Mail App，可用 `zy-mail mail preflight --agent-json` 查看 `data.webui.deep_links`。无头/Linux 环境可运行 `zy-mail webui` 前台启动一次性受保护审批页（`--no-open` 可关闭自动打开浏览器）。`zy-mail webui start|stop|status|uninstall` 等独立后台服务命令已退役；`zy-mail webui uninstall` 不再移除服务。若 npm 原始输出为 `tarball corrupted`，Windows 安装器会同时给出路径检查和 `SHA256SUMS` 校验建议。
 
 在线 doctor 必须返回 `overall=ready` 且进程退出码为 `0`。CLI 文件、服务定义或 Session 文件存在都只是中间证据；只有在线验收单与最新安装结果一致时才结束。
 

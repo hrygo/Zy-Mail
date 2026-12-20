@@ -123,13 +123,7 @@ if (-not $node -or (-not $npm -and -not $Package -and -not $hasOfflinePayload)) 
 }
 
 if ($InstallWebui -or $UninstallWebui) {
-    $serviceScript = Join-Path $PSScriptRoot 'install-service.js'
-    $serviceArgs = @($serviceScript)
-    if ($UninstallWebui) { $serviceArgs += '--remove' }
-    if ($Json -or $Agent) { $serviceArgs += '--json' }
-    if ($NoOpen -or $Agent) { $serviceArgs += '--no-open' }
-    & $node.Source @serviceArgs
-    exit $LASTEXITCODE
+    Stop-Install -Phase 'preflight' -Code 'WEBUI_SERVICE_RETIRED' -Message 'Standalone WebUI service registration is retired. Install the native Zy-Mail app and use its private Sidecar.' -HumanMessage '独立 WebUI 后台服务已退役。请安装 Zy-Mail 原生 App；登录、草稿审阅与批准都在 App 内完成。' -ExitCode 20
 }
 
 $checkOutput = & $node.Source (Join-Path $PSScriptRoot 'check-node.js') '--check' 2>&1 | Out-String

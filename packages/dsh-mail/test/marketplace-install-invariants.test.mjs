@@ -271,7 +271,7 @@ function buildIsolatedProductFiles() {
     files,
     (relPath, name) => relPath.includes("/scripts/agent-eval") || name.endsWith(".py") || name === "run-agent-trace-eval.js",
   );
-  for (const configFile of ["config/com.zymail.webui.plist", "config/user.example.toml"]) {
+  for (const configFile of ["config/user.example.toml"]) {
     copyRepoFile(configFile);
   }
   const webuiIndex = resolve(REPO_ROOT, "webui", "dist", "index.html");

@@ -524,7 +524,7 @@ const schemas = {
     },
     preview: {
       group: "data",
-      description: "生成安全预览与持久化 UI 批准请求；用户须在 Zy-Mail UI 批准，不签发发送凭据",
+      description: "生成安全预览与持久化审批请求；返回 review_url（一次性受保护审批页）与 deep_link（zy-mail://draft/<id>/approve）。用户须在原生 App 或受保护审批页批准，不签发发送凭据",
       input: {
         type: "object",
         additionalProperties: false,
@@ -659,7 +659,7 @@ const schemas = {
   recall: {
     create: {
       group: "data",
-      description: "recall --preview --input <request.json> 的本地已发邮件选择器。用户须在返回的 review_url 批准，执行参数见 recall --help。",
+      description: "recall --preview --input <request.json> 的本地已发邮件选择器。用户须在返回的 review_url（原生 App 或受保护审批页）批准，执行参数见 recall --help。",
       input: {
         type: "object",
         additionalProperties: false,

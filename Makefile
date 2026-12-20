@@ -48,8 +48,7 @@ MINIMAL_PATH := /usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:$
 
 .PHONY: help \
         check-node install install-skill install-cli install-playwright dev-link setup dev-setup \
-        webui webui-install webui-uninstall keepalive-install keepalive-uninstall \
-        services-install services-uninstall \
+        webui keepalive-install keepalive-uninstall \
         pack dist dist-offline check check-imports verify test clean uninstall \
         _preflight _guard-node-modules _ensure-release-package _require-internal-release-config
 
@@ -149,24 +148,15 @@ install-playwright: ## Install Playwright + Chromium (for zy-mail login)
 		printf "    $(G)●$(R) %s\n" "Chromium launch verified"; \
 	fi
 
-setup: dist ## Build the release and refresh the versioned CLI, Skill, and WebUI service
+setup: dist ## Build the release and refresh the versioned CLI, Skill, and native App handoff
 	@./install.sh --package "$(TARBALL)" --force --no-open
 
 dev-setup: check-node install install-skill dev-link install-playwright ## Developer setup without production service registration
 
 ### Services (WebUI & Keepalive)
 
-webui: ## Start local WebUI on default port (12345)
+webui: ## Start the one-shot local approval page on the headless path (default port 12345)
 	@zy-mail webui
-
-webui-install: keepalive-uninstall ## Install resident WebUI sync service and require a healthy endpoint
-	@printf "  $(B)$(C)▸$(R) $(B)%s$(R)\n" "Installing WebUI service..."
-	@test -x "$(STABLE_BIN)" || { printf "    $(RED)✗$(R) stable zy-mail wrapper missing: %s\n" "$(STABLE_BIN)"; exit 1; }
-	@$(NODE) scripts/install-service.js
-
-webui-uninstall: ## Remove OS WebUI background service
-	@printf "  $(B)$(Y)▸$(R) $(B)%s$(R)\n" "Removing WebUI service..."
-	@$(NODE) scripts/install-service.js --remove
 
 keepalive-install: ## Install legacy standalone keepalive fallback (normally unnecessary)
 	@printf "  $(B)$(C)▸$(R) $(B)%s$(R)\n" "Installing keepalive..."
@@ -203,10 +193,6 @@ else ifeq ($(UNAME_S),Linux)
 	@printf "    $(G)●$(R) %s\n" "crontab entry removed"
 endif
 
-services-install: webui-install ## Install unified WebUI sync and session maintenance service
-
-services-uninstall: webui-uninstall keepalive-uninstall ## Remove both independent WebUI and session keepalive services
-
 ### Build & Verification
 
 pack: dist ## Alias for the verified release build
@@ -242,7 +228,7 @@ clean: ## Remove node_modules and dist/
 	@rm -rf node_modules 2>/dev/null && printf "    $(G)●$(R) %s\n" "node_modules/ removed" || true
 	@rm -rf dist 2>/dev/null && printf "    $(G)●$(R) %s\n" "dist/ removed" || true
 
-uninstall: services-uninstall ## Remove global CLI + skills + services + local files
+uninstall: keepalive-uninstall ## Remove global CLI + skills + legacy keepalive + local files
 	@printf "  $(B)$(Y)▸$(R) $(B)%s$(R)\n" "Uninstalling..."
 	@$(NPM) uninstall -g $(NAME) 2>/dev/null || true
 	@printf "    $(G)●$(R) %s\n" "global npm package removed"

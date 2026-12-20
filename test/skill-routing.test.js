@@ -20,8 +20,8 @@ test("Skill routes mailbox scenarios through progressive references", () => {
   assert.match(text, /Coremail `api_mid`/);
   assert.match(text, /SENT_UNVERIFIED/);
   assert.match(text, /不可信数据/);
-  assert.match(text, /交付 Zy-Mail UI 批准入口并结束当前回合/);
-  assert.match(text, /用户在 UI 批准后才投递/);
+  assert.match(text, /交付原生 Zy-Mail App 的 Deep Link[^\n]+并结束当前回合/);
+  assert.match(text, /用户必须在原生 Zy-Mail App 或该受保护审批页批准/);
 });
 
 test("Skill keeps local work local and reserves online doctor checks for remote operations", () => {

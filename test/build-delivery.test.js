@@ -74,7 +74,7 @@ test("the instruction sheet states the three steps and the auto-update handover"
     assert.ok(sheet.includes("/zymail-install/development/latest/Zy-Mail-install.sh"));
     assert.ok(sheet.includes("zy-mail onboard"));
     assert.ok(sheet.includes("zy-mail update check"));
-    assert.ok(sheet.includes("zy-mail webui status"));
+    assert.ok(sheet.includes("原生 Zy-Mail App"));
     assert.ok(sheet.includes("export HTTPS_PROXY="));
     assert.ok(sheet.includes('$env:HTTPS_PROXY='));
     assert.ok(!sheet.includes("制品"));

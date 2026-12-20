@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 
 import { ApiSession } from "../../src/auth/api-session.js";
 import { createAgentResult, writeAgentResult } from "../../src/cli/agent-result.js";
-import { recallReviewUrl } from "../../src/cli/webui-url.js";
+import { recallReviewUrl } from "../../src/cli/approval-links.js";
 import { closeDb, getDb } from "../../src/db/index.js";
 import { assertCurrentSchema, openReadOnlyDb } from "../../src/db/read-only.js";
 import { parseStrictArgs } from "../../src/operations/args.js";

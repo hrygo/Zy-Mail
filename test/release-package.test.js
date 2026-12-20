@@ -182,11 +182,10 @@ test("release builder emits standard npm, user, Windows, source and checksum art
   assert.equal(Object.keys(windowsFiles).some((file) => file.startsWith("scripts/agent-eval/")), false);
   assert.deepEqual(Buffer.from(windowsFiles[embeddedNpmName]), readFileSync(result.npmPackage),
     "Windows installer must embed the same eval-free npm package");
-  const bundledService = Buffer.from(windowsFiles["scripts/install-service.js"] || []).toString("utf8");
-  assert.ok(bundledService, "Windows bundle must include a standalone service entrypoint");
-  assert.match(bundledService, /Register-ScheduledTask/);
-  assert.match(bundledService, /SERVICE_UNINSTALL_FAILED/);
-  assert.doesNotMatch(bundledService, /from ["']\.\.\/src\//);
+  for (const retired of ["scripts/install-service.js", "config/com.zymail.webui.plist"]) {
+    assert.equal(Object.hasOwn(windowsFiles, retired), false, `Windows bundle must not include retired ${retired}`);
+    assert.equal(userFiles.includes(retired), false, `Unix bundle must not include retired ${retired}`);
+  }
   const bundledInstaller = Buffer.from(windowsFiles["scripts/install.js"] || []).toString("utf8");
   assert.ok(bundledInstaller, "Windows bundle must include a standalone installer entrypoint");
   assert.match(bundledInstaller, /INSTALL_IN_PROGRESS/);

@@ -106,12 +106,13 @@ function validInstanceLock(meta) {
  * found there, legacy `COREMAIL_LOCAL_DIR` / `~/.coremail-local` locations are
  * probed read-only for an older standalone holder.
  */
-export async function discoverDesktopAttach({
+async function discoverAttached({
   env = process.env,
   dataDir,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   readFile = readFileSync,
   requestImpl = http.request,
+  includeControl = false,
 } = {}) {
   if (env.ZYMAIL_DISABLE_DESKTOP_ATTACH === "1") return null;
   const candidates = dataDir === undefined
@@ -122,13 +123,31 @@ export async function discoverDesktopAttach({
     if (!validInstanceLock(meta)) continue;
     const info = await requestAttachInfo(meta.controlSocketPath, meta.controlToken, { timeoutMs, requestImpl });
     if (!info || info.ok !== true) continue;
-    return {
+    const attached = {
       holder: info.holder || meta.holder,
       port: info.port ?? null,
       origin: info.origin ?? null,
       localApiToken: info.localApiToken ?? null,
       authBroker: info.authBroker ?? null,
     };
+    if (includeControl) {
+      attached.controlSocketPath = meta.controlSocketPath;
+      attached.controlToken = meta.controlToken;
+    }
+    return attached;
   }
   return null;
+}
+
+export async function discoverDesktopAttach(options = {}) {
+  return discoverAttached(options);
+}
+
+/**
+ * Same discovery as discoverDesktopAttach, plus the control-socket channel
+ * needed for desktop-ipc-v1 actions. Only returned after attach-info proved
+ * the recorded holder is live.
+ */
+export async function discoverDesktopControl(options = {}) {
+  return discoverAttached({ ...options, includeControl: true });
 }

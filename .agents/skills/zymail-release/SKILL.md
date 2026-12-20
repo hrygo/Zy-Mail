@@ -212,7 +212,7 @@ MegaCube 开发制品使用开发签名，随离线载荷交付获准的组织 p
    python3 -m zipfile -l dist/zymail-X.Y.Z-windows.zip | head -n 25
    ```
    > 注：macOS 自带旧版 `unzip -l` 会将 ZIP 内的 UTF-8 中文文件名显示为乱码，请使用 `python3 -m zipfile -l` 或 `bsdtar -tf` 查验。
-   - **macOS / Linux 包**：安装入口为可执行的 `install.sh`，同时包含 `config/com.zymail.webui.plist`、`docs/QUICK_START.md`、`docs/RELEASE_NOTES.md`、`packages/`、`policies/` 与 `build-info.json`。
+   - **macOS / Linux 包**：安装入口为可执行的 `install.sh`，同时包含 `docs/QUICK_START.md`、`docs/RELEASE_NOTES.md`、`packages/`、`policies/` 与 `build-info.json`。独立 WebUI 服务文件（`config/com.zymail.webui.plist`、`scripts/install-service.js`）已退役，不应出现在包内。
    - **Windows 包**：安装入口为 `setup.ps1`，同时包含 `scripts/setup.ps1`、`scripts/windows-runtime-smoke.js`、`docs/QUICK_START.md`、`docs/RELEASE_NOTES.md`、`packages/`、`policies/` 与 `build-info.json`。
 
 5. **核对构建身份（必做，不得跳过）**：

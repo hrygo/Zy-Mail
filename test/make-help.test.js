@@ -23,12 +23,8 @@ const groups = [
     heading: 'Services (WebUI & Keepalive)',
     targets: [
       'webui',
-      'webui-install',
-      'webui-uninstall',
       'keepalive-install',
       'keepalive-uninstall',
-      'services-install',
-      'services-uninstall',
     ],
   },
   {

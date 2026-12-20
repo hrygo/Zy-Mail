@@ -109,7 +109,7 @@ try {
     foreach ($winFile in @('setup.ps1', 'scripts\setup.ps1', 'scripts\windows-runtime-smoke.js')) {
         Assert-Condition (Test-Path -LiteralPath (Join-Path $extractRoot $winFile) -PathType Leaf) "Windows release bundle missing $winFile"
     }
-    foreach ($unixFile in @('install.sh', '一键安装或更新.command', 'config\com.zymail.webui.plist')) {
+    foreach ($unixFile in @('install.sh', '一键安装或更新.command')) {
         Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $extractRoot $unixFile))) "Windows release bundle must not include Unix file $unixFile"
     }
     $expectedVersion = (Get-Content -LiteralPath (Join-Path $extractRoot 'package.json') -Raw | ConvertFrom-Json).version
@@ -264,13 +264,10 @@ try {
     Assert-Condition ($runtimeSmoke.Json.ok -eq $true) 'Windows runtime smoke failed'
     Assert-Condition ($runtimeSmoke.Json.credential_manager -eq 'roundtrip-removed') 'Credential Manager roundtrip was not verified'
 
-    $serviceScript = Join-Path $extractRoot 'scripts\install-service.js'
-    $serviceResult = Invoke-JsonCommand -FilePath $nodePath -Arguments @($serviceScript, '--json') -StderrPath (Join-Path $stderrRoot 'service-install.log') -AllowedExitCodes @(0)
-    Assert-Condition ($serviceResult.Json.ok -eq $true) 'Task Scheduler service did not become healthy'
-    Assert-Condition ($serviceResult.Json.registered -eq $true) 'Task Scheduler service was not registered'
-    Assert-Condition ($serviceResult.Json.enabled -eq $true) 'Task Scheduler service was not enabled'
-    Assert-Condition ($serviceResult.Json.active -eq $true) 'Task Scheduler service was not active'
-    Assert-Condition ($serviceResult.Json.healthy -eq $true) 'WebUI health check did not pass'
+    # The standalone registration entry is retired; the app's background
+    # sync is provisioned by setup.ps1 and must not ship these old files.
+    Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $extractRoot 'scripts\install-service.js') -PathType Leaf)) 'Retired install-service.js must not be present in the bundle'
+    Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $extractRoot 'config\com.zymail.webui.plist') -PathType Leaf)) 'Retired WebUI launchd plist must not be present in the bundle'
 
     $taskName = Get-ZyMailTaskName
     $scheduledTask = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
@@ -287,18 +284,6 @@ try {
     Assert-Condition ($null -ne $logonTrigger) 'Task Scheduler logon trigger is missing'
     Assert-Condition ((Resolve-AccountSid $logonTrigger.UserId) -eq $currentSid) 'Task Scheduler logon trigger is not scoped to the current user'
 
-    $removeResult = Invoke-JsonCommand -FilePath $nodePath -Arguments @($serviceScript, '--remove', '--json') -StderrPath (Join-Path $stderrRoot 'service-remove.log') -AllowedExitCodes @(0)
-    Assert-Condition ($removeResult.Json.ok -eq $true) 'Task Scheduler service removal failed'
-    $remainingTask = Get-ScheduledTask -TaskName (Get-ZyMailTaskName) -ErrorAction SilentlyContinue
-    Assert-Condition (-not $remainingTask) 'Task Scheduler task remained after verified removal'
-    $remainingListener = $null
-    for ($attempt = 0; $attempt -lt 50; $attempt++) {
-        $remainingListener = Get-NetTCPConnection -LocalPort 12345 -State Listen -ErrorAction SilentlyContinue
-        if (-not $remainingListener) { break }
-        Start-Sleep -Milliseconds 100
-    }
-    Assert-Condition (-not $remainingListener) 'WebUI remained listening after service removal'
-
     if ($ReceiptPath) {
         # setup.ps1 already runs the installed bundle's node:sqlite preflight.
         $receipt = [ordered]@{
@@ -309,12 +294,12 @@ try {
             skill = 'ready'
             payload_source = $payload.source
             payload_fallback = ($payload.fallback -eq $true)
-            task_scheduler = 'healthy-removed'
+            task_scheduler = 'healthy'
             credential_manager = $runtimeSmoke.Json.credential_manager
         }
         [System.IO.File]::WriteAllText($ReceiptPath, ($receipt | ConvertTo-Json -Compress))
     }
-    Write-Host "Windows release smoke passed: Chromium, paths, Skill junction migration, DSH plugin integration, literal .cmd args, Doctor, Credential Manager, Task Scheduler, health, and removal."
+    Write-Host "Windows release smoke passed: Chromium, paths, Skill junction migration, DSH plugin integration, literal .cmd args, Doctor, Credential Manager, Task Scheduler health, and retired entrypoint absence."
 } catch {
     Write-Host "--- Windows release smoke diagnostics ---"
     Write-Host "FATAL ERROR: $($_.Exception.Message)"
