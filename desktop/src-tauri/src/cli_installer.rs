@@ -233,6 +233,8 @@ fn random_token() -> String {
 }
 
 fn write_atomic(target: &Path, bytes: &[u8], unix_mode: Option<u32>) -> Result<(), CliWrapperError> {
+    #[cfg(not(unix))]
+    let _ = unix_mode;
     let parent = target.parent().ok_or_else(|| {
         CliWrapperError::new("CLI_WRAPPER_WRITE_FAILED", "invalid CLI wrapper path")
     })?;
@@ -568,6 +570,7 @@ pub fn uninstall_cli_wrapper(context: &CliInstallContext) -> Result<CliWrapperSt
     }
 }
 
+#[cfg(not(windows))]
 fn profile_block(bin_dir: &Path) -> String {
     let quoted = shell_single_quote(&bin_dir.to_string_lossy());
     format!(
@@ -579,6 +582,7 @@ fn profile_block(bin_dir: &Path) -> String {
     )
 }
 
+#[cfg(not(windows))]
 fn unix_profile_paths(home: &Path, shell: Option<&str>) -> Vec<PathBuf> {
     let name = shell
         .and_then(|value| Path::new(value).file_name())
@@ -598,6 +602,7 @@ fn unix_profile_paths(home: &Path, shell: Option<&str>) -> Vec<PathBuf> {
     }
 }
 
+#[cfg(not(windows))]
 fn ensure_unix_profiles(
     home: &Path,
     shell: Option<&str>,
@@ -716,10 +721,9 @@ pub fn ensure_cli_path(
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf();
-    let already_in_path = wrapper_dir_in_path(&bin_dir);
-
     #[cfg(windows)]
     {
+        let _ = (home, shell);
         let changed = ensure_windows_user_path(&bin_dir)?;
         return Ok(CliPathOutcome {
             in_path: true,
@@ -731,6 +735,7 @@ pub fn ensure_cli_path(
     }
     #[cfg(not(windows))]
     {
+        let already_in_path = wrapper_dir_in_path(&bin_dir);
         let profiles = ensure_unix_profiles(home, shell, &bin_dir)?;
         Ok(CliPathOutcome {
             in_path: already_in_path || !profiles.is_empty(),
@@ -908,6 +913,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn unix_profiles_receive_the_path_block_once() {
         let root = temp_dir("profiles");

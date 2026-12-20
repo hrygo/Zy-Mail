@@ -42,7 +42,6 @@ fn export_diagnostics_from_tray() {
     }
 }
 
-#[cfg(target_os = "macos")]
 /// Install the app-owned zy-mail CLI wrapper from an explicit native menu
 /// click. Never forces over an independent CLI install: a conflict is logged
 /// and reported to the WebUI via the status event.
@@ -57,6 +56,7 @@ fn handle_cli_wrapper_menu_install(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     let about_metadata = tauri::menu::AboutMetadata {
         name: Some(brand::DISPLAY_NAME.to_string()),
