@@ -17,7 +17,7 @@ Zy-Mail 2.0 新线正式发布：新增 macOS / Windows 独立原生桌面端，
 
 - 原生 WebView 使用仅宿主可访问的本机 API Cookie 完成登录，并收紧三端会话导入与鉴权边界。
 - 修复 macOS 系统菜单条件编译与未配置签名身份时的构建路径；桌面 staging 载荷断言零 Playwright，并报告四项体积指标（JS 静态 ≤ 15 MiB）。
-- 新增零遗留静态门禁，防止已退役的 `src/managed/`、`embed-dsh` 与独立 WebUI 服务注册回归。
+- 新增零遗留静态门禁，防止已退役的旧受管层、旧 DSH 内嵌模式与独立 WebUI 服务注册回归。
 
 ## 安装和升级
 
