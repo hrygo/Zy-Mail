@@ -1,20 +1,25 @@
+pub mod auth_flow;
 pub mod auth_webview;
-pub mod bootstrap;
 pub mod brand;
 pub mod cli_installer;
 pub mod cli_migration;
 pub mod commands;
 pub mod deep_link;
+pub mod desktop_preferences;
+pub mod diagnostics;
 pub mod ipc_server;
 pub mod keychain;
 pub mod onboarding;
 pub mod sidecar;
+pub mod state_machine;
+pub mod webui_navigation;
 
+use auth_flow::{AuthWindowWatchState, AUTH_WINDOW_LABEL};
 use auth_webview::InteractiveAuthGate;
-use bootstrap::{DesktopPhase, DesktopRuntimeManager};
 use cli_migration::{LegacyTakeoverPaths, OsLegacyServiceController};
-use commands::{DesktopPreferencesState, AUTH_WINDOW_LABEL};
+use desktop_preferences::DesktopPreferencesState;
 use keychain::OsKeyringBackend;
+use state_machine::{DesktopPhase, DesktopRuntimeManager};
 use std::path::PathBuf;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 #[cfg(target_os = "macos")]
@@ -212,7 +217,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(InteractiveAuthGate::default())
-        .manage(commands::AuthWindowWatchState::default())
+        .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())
         .manage(DesktopRuntimeManager::with_legacy_paths(
             local_dir.clone(),
@@ -267,7 +272,7 @@ pub fn run() {
                 let keyring = OsKeyringBackend::default();
                 let runtime = app_handle.state::<DesktopRuntimeManager>();
                 let _ = runtime.set_auth_handler(std::sync::Arc::new(
-                    commands::TauriAuthBrokerHandler::new(app_handle.clone()),
+                    auth_flow::TauriAuthBrokerHandler::new(app_handle.clone()),
                 ));
                 match runtime.initialize_shell(&legacy_ctrl, &keyring).await {
                     Ok(snap) => {
@@ -306,11 +311,9 @@ pub fn run() {
                                 "Delivered queued zy-mail:// deep link after the desktop runtime became ready"
                             );
                         }
-                        if matches!(
-                            effective_snap.phase,
-                            DesktopPhase::AttachedToExisting | DesktopPhase::Ready
-                        ) && flushed == 0
-                            && commands::navigate_main_to_webui(&app_handle, &runtime)
+                        if effective_snap.phase.is_webui_ready()
+                            && flushed == 0
+                            && webui_navigation::navigate_main_to_webui(&app_handle, &runtime)
                         {
                             tracing::info!("Navigated main window to the desktop WebUI bootstrap entry");
                         }

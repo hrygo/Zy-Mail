@@ -1128,7 +1128,7 @@ pub fn record_takeover_failure(data_dir: &Path, message: &str) {
     if fs::create_dir_all(&log_dir).is_err() {
         return;
     }
-    let safe = crate::commands::redact_sensitive_log_lines(message);
+    let safe = crate::diagnostics::redact_sensitive_log_lines(message);
     let path = log_dir.join(TAKEOVER_LOG_FILE_NAME);
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "[{}] legacy takeover failed: {safe}", now_epoch_ms());
