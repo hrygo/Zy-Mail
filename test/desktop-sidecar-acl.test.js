@@ -10,6 +10,7 @@ const read = (rel) => readFileSync(resolve(ROOT, rel), "utf8");
 const DESIGN = "docs/specs/design/2026-12-18-native-desktop-first-install-design.md";
 const PRIVILEGED_COMMANDS = [
   "allow-get-desktop-runtime-status",
+  "allow-save-public-product-profile",
   "allow-enter-desktop-webui",
   "allow-confirm-legacy-cli-takeover",
   "allow-open-coremail-login-webview",
@@ -27,7 +28,7 @@ const PRIVILEGED_COMMANDS = [
 ];
 
 describe("desktop shell ACL and reference-doc contracts", () => {
-  it("grants the 15 privileged commands only to the local capability, with no remote wildcard", () => {
+  it("grants the privileged desktop commands only to the local capability, with no remote wildcard", () => {
     const raw = read("desktop/src-tauri/capabilities/default.json");
     const capability = JSON.parse(raw);
     assert.equal(Object.hasOwn(capability, "remote"), false, "static default capability must stay local-only");
@@ -40,6 +41,28 @@ describe("desktop shell ACL and reference-doc contracts", () => {
     }
     const allowList = capability.permissions.filter((p) => p.startsWith("allow-"));
     assert.deepEqual([...allowList].sort(), [...PRIVILEGED_COMMANDS].sort());
+  });
+
+  it("allows every command registered in build.rs through both the local and loopback capabilities", () => {
+    const build = read("desktop/src-tauri/build.rs");
+    const manifest = build.match(/AppManifest::new\(\)\.commands\(&\[([\s\S]*?)\]\)/);
+    assert.ok(manifest, "build.rs must declare the Tauri command manifest");
+    const registered = [...manifest[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+    const expected = registered.map((command) => `allow-${command.replaceAll("_", "-")}`).sort();
+    assert.deepEqual(expected, [...PRIVILEGED_COMMANDS].sort(), "ACL expectation list must mirror build.rs");
+
+    const capability = JSON.parse(read("desktop/src-tauri/capabilities/default.json"));
+    const localAllowlist = capability.permissions.filter((p) => p.startsWith("allow-")).sort();
+    assert.deepEqual(localAllowlist, expected, "capabilities/default.json must allow every registered command");
+
+    const navigation = read("desktop/src-tauri/src/webui_navigation.rs");
+    const remoteBlock = navigation.match(/WEBUI_REMOTE_PERMISSIONS: &\[&str\] = &\[([\s\S]*?)\];/);
+    assert.ok(remoteBlock, "webui_navigation.rs must declare the loopback remote allowlist");
+    const remoteAllowlist = [...remoteBlock[1].matchAll(/"([^"]+)"/g)]
+      .map((match) => match[1])
+      .filter((permission) => permission.startsWith("allow-"))
+      .sort();
+    assert.deepEqual(remoteAllowlist, expected, "the loopback remote capability must allow every registered command");
   });
 
   it("registers a runtime capability for only the exact loopback origin and gates navigation on it", () => {
