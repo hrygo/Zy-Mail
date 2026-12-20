@@ -6,12 +6,15 @@
  * the wider classification flow.
  */
 
+import { PRIORITY_RULE_VERSION } from "../domain/mail/priority-rule-version.js";
+
+export { PRIORITY_RULE_VERSION };
+
 export const PRIORITY_LEVELS = Object.freeze(["P0", "P1", "P2"]);
 export const PRIORITY_RULE_MODES = Object.freeze(["fixed", "watch"]);
 export const PRIORITY_RULE_TYPES = Object.freeze(["sender", "keyword"]);
 export const PRIORITY_RULE_MATCHES = Object.freeze(["exact", "contains"]);
 export const PRIORITY_RULE_SOURCES = Object.freeze(["user", "legacy"]);
-export const PRIORITY_RULE_VERSION = "priority-v2";
 
 // Keep local rule configuration bounded at the validation boundary.  Sender
 // patterns allow legacy display-name text, while keyword patterns are shorter

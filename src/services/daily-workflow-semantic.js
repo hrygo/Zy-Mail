@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { assertContract } from '../contracts/index.js';
+import {
+  COORDINATE_LIMITS, SEMANTIC_DECISION_CONTRACT, SEMANTIC_PACKET_CONTRACT, SEMANTIC_PACKET_VERSION,
+} from '../domain/pipeline/daily-limits.js';
 
 /**
  * Coordinator-side shape rules and programmatic pre-processing for the compact
@@ -13,22 +16,10 @@ import { assertContract } from '../contracts/index.js';
  * assessment) are filled deterministically here before the existing seal.
  */
 
-export const SEMANTIC_PACKET_CONTRACT = 'daily-semantic-packet-v1';
-export const SEMANTIC_DECISION_CONTRACT = 'daily-semantic-decision-v1';
 // Bump whenever packet preprocessing or cache interpretation changes so an
 // in-flight run cannot keep serving a cached packet shaped by older rules.
-export const SEMANTIC_PACKET_VERSION = 2;
-export const COORDINATE_LIMITS = Object.freeze({
-  defaultPacketBytes: 32768,
-  maxPacketBytes: 65536,
-  evidenceItemsPerRound: 12,
-  evidenceRounds: 2,
-  evidenceResponseBytes: 65536,
-  evidenceChars: 8000,
-  singlePassMaxMails: 12,
-  mapBatchMaxMails: 10,
-  mapBatchMaxChars: 16000,
-});
+// Single source of truth: src/domain/pipeline/daily-limits.js.
+export { COORDINATE_LIMITS, SEMANTIC_DECISION_CONTRACT, SEMANTIC_PACKET_CONTRACT, SEMANTIC_PACKET_VERSION };
 export const PACKET_ID_PATTERN = /^dpkt_[a-f0-9]{32}$/;
 const CORRELATION_PATTERN = /^dc_[A-Za-z0-9_-]{8,64}$/;
 const DEFAULT_KNOWLEDGE_ASSESSMENT = Object.freeze({ decision: 'not_reusable', reason: '未发现可复用知识' });

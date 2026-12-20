@@ -16,6 +16,26 @@ import {
   COORDINATE_LIMITS, SEMANTIC_PACKET_CONTRACT, SEMANTIC_PACKET_VERSION, assertSemanticPacket, buildSemanticPacket,
   evidenceRoundState, isValidCorrelationId, isValidPacketId, normalizeDecision, packetDigest, validateEvidenceRequest,
 } from './daily-workflow-semantic.js';
+import {
+  DAILY_HANDOFF_PAGE_BYTES, DAILY_SEALED_STATES,
+} from '../domain/pipeline/daily-limits.js';
+import {
+  continueAction, coordinateBatchAction, coordinatedRecovery, deliveryHints, knowledgeReviewRestartAction,
+  pageBytes, reportReadRecoveryAction, retryStepAction, sameRunAction, stepAction, terminalContinuation,
+  wantsConfiguredDelivery, zeroCounts,
+} from '../domain/pipeline/daily-actions.js';
+import {
+  compactTerminalMetadata, compactTerminalVerification, dropEmptyTerminalHints, pickReportDetails,
+  publicBlockedPage, REPORT_DETAIL_KEYS, PUBLIC_BLOCKED_KEYS, stripReportDetails,
+} from '../domain/pipeline/daily-projection.js';
+import {
+  analyzeResponse, createSemanticPacketPager, wirePacket,
+} from '../application/pipeline/daily/semantic-step.js';
+
+const { packetResponse: packetResponseImpl } = createSemanticPacketPager({ fail });
+function packetResponse(packet, options) {
+  return packetResponseImpl(packet, options);
+}
 
 /**
  * Coordinated entry for the daily report.
@@ -29,26 +49,14 @@ import {
  * report.
  */
 
-const HANDOFF_PAGE_BYTES = 32768;
+const HANDOFF_PAGE_BYTES = DAILY_HANDOFF_PAGE_BYTES;
 const COLLECT_BYTES = COORDINATE_LIMITS.maxPacketBytes;
-const SETTLED_STATES = new Set(['analysis_ready', 'finishing', 'reconcile', 'finished']);
+const SETTLED_STATES = new Set(DAILY_SEALED_STATES);
 const MAX_HANDOFF_PAGES = 64;
 const MAX_ATTACHMENT_PAGES = 16;
 const MAX_TASK_PAGES = 16;
 const MIN_ITEM_BUDGET_BYTES = 1536;
 const ENVELOPE_SAFETY_BYTES = 256;
-const REPORT_DETAIL_KEYS = Object.freeze([
-  'report', 'report_records', 'report_has_more', 'report_next_offset', 'report_next_action',
-  'presentation_hints', 'presentation_hints_omitted',
-]);
-const PUBLIC_BLOCKED_KEYS = Object.freeze([
-  'run_id', 'report_date', 'state', 'counts', 'cursor', 'reason_code', 'delivery_block',
-  'remaining_inbound', 'analysis_capacity', 'after_run_id', 'recovery', 'verification',
-  'delivery_verification', 'effects', 'allowed_delivery', 'delivery_targets',
-  'delivery_authorization_hash', 'analysis_hash', 'knowledge_screening',
-  'knowledge_decisions_required', 'last_validation_issue', 'report_sync_pending',
-  ...REPORT_DETAIL_KEYS, 'next_batch_action', 'next_action',
-]);
 
 function fail(code, message, details = {}) {
   throw dailyWorkflowError(code, message, details);
@@ -56,115 +64,6 @@ function fail(code, message, details = {}) {
 
 function defaultMeasure(data) {
   return Buffer.byteLength(`${JSON.stringify(data)}\n`);
-}
-
-function pageBytes(input) {
-  const requested = input.max_bytes;
-  return Number.isSafeInteger(requested) && requested >= 512
-    ? Math.min(requested, COORDINATE_LIMITS.maxPacketBytes) : HANDOFF_PAGE_BYTES;
-}
-
-function zeroCounts() {
-  return { total: 0, p0: 0, p1: 0, p2: 0 };
-}
-
-function stepAction(runId, packetId) {
-  return { action: 'coordinate', args: { operation: 'step', run_id: runId, packet_id: packetId } };
-}
-
-function retryStepAction(runId, packetId, limit) {
-  const nextLimit = Math.min(COORDINATE_LIMITS.maxPacketBytes, Math.max(limit * 2, 2048));
-  if (nextLimit <= limit) return null;
-  return { action: 'coordinate', args: {
-    operation: 'step', run_id: runId, packet_id: packetId,
-    max_bytes: nextLimit,
-  } };
-}
-
-function continueAction(runId) {
-  return { action: 'coordinate', args: { operation: 'resume', run_id: runId } };
-}
-
-function coordinateBatchAction(data, ctx) {
-  const afterRunId = data?.next_batch_action?.args?.after_run_id;
-  if (!afterRunId) return null;
-  return {
-    action: 'coordinate',
-    args: { operation: 'start', after_run_id: afterRunId, max_bytes: pageBytes(ctx.input) },
-  };
-}
-
-function sameRunAction(action, runId) {
-  if (!action || typeof action !== 'object' || Array.isArray(action) || typeof action.action !== 'string') return null;
-  const args = action.args && typeof action.args === 'object' ? action.args : {};
-  return args.run_id === runId || args.after_run_id === runId ? action : null;
-}
-
-function coordinatedRecovery(action, runId) {
-  const same = sameRunAction(action, runId);
-  if (!same) return null;
-  return same.action === 'begin' ? continueAction(runId) : same;
-}
-
-function terminalContinuation(data, runId, ctx, { batch = false, actions = null } = {}) {
-  const direct = coordinatedRecovery(data?.next_action, runId);
-  if (direct && (!actions || actions.includes(direct.action))) return direct;
-  const recovery = coordinatedRecovery(data?.recovery?.next_action, runId);
-  if (recovery && (!actions || actions.includes(recovery.action))) return recovery;
-  return batch && ctx ? coordinateBatchAction(data, ctx) : null;
-}
-
-function stripReportDetails(data) {
-  const result = { ...data };
-  for (const key of REPORT_DETAIL_KEYS) delete result[key];
-  return result;
-}
-
-function pickReportDetails(data) {
-  const result = {};
-  for (const key of REPORT_DETAIL_KEYS) {
-    if (Object.hasOwn(data, key)) result[key] = data[key];
-  }
-  return result;
-}
-
-function publicBlockedPage(data) {
-  const result = {};
-  for (const key of PUBLIC_BLOCKED_KEYS) {
-    if (Object.hasOwn(data ?? {}, key)) result[key] = data[key];
-  }
-  return result;
-}
-
-function dropEmptyTerminalHints(data) {
-  const result = { ...data };
-  if (Array.isArray(result.knowledge_screening) && !result.knowledge_screening.length) delete result.knowledge_screening;
-  return result;
-}
-
-function compactTerminalVerification(result, key) {
-  const verification = result[key];
-  if (!verification || typeof verification !== 'object' || !Array.isArray(verification.checks)) return;
-  const { checks, ...summary } = verification;
-  result[key] = {
-    ...summary,
-    checks_omitted: true,
-    checks_total: checks.length,
-  };
-}
-
-function compactTerminalMetadata(data) {
-  const result = dropEmptyTerminalHints(data);
-  compactTerminalVerification(result, 'verification');
-  compactTerminalVerification(result, 'delivery_verification');
-  return result;
-}
-
-function reportReadRecoveryAction(runId, limit) {
-  return { action: 'read', args: {
-    run_id: runId, section: 'report', offset: 0,
-    max_bytes: Math.min(COORDINATE_LIMITS.maxPacketBytes, Math.max(HANDOFF_PAGE_BYTES, limit * 2)),
-  } };
 }
 
 /**
@@ -223,48 +122,6 @@ async function boundedTerminalResponse(base, ctx, { presentation = null, runId =
   return omitted;
 }
 
-function wirePacket(packet, records, nextStart, pageStart, maxBytes, packetBytes,
-  { includePreprocessed = true, tasks = [], nextTaskStart = null, taskStart = 0 } = {}) {
-  const totalTasks = Array.isArray(packet.existing_tasks) ? packet.existing_tasks.length : 0;
-  const continues = nextStart !== null || nextTaskStart !== null;
-  const nextAction = continues
-    ? { action: 'coordinate', args: {
-      operation: 'read', run_id: packet.run_id, packet_id: packet.packet_id,
-      page_start: nextStart ?? packet.mails.length,
-      ...(totalTasks ? { task_page_start: nextTaskStart ?? totalTasks } : {}),
-      max_bytes: maxBytes,
-    } }
-    : stepAction(packet.run_id, packet.packet_id);
-  const taskContext = totalTasks || packet.task_context ? {
-    ...(packet.task_context ?? {}),
-    ...(totalTasks ? { total: totalTasks } : {}),
-    next_action: nextTaskStart !== null ? nextAction : null,
-  } : null;
-  return {
-    contract: SEMANTIC_PACKET_CONTRACT,
-    packet_id: packet.packet_id,
-    ...(packet.correlation_id ? { correlation_id: packet.correlation_id } : {}),
-    run_id: packet.run_id,
-    report_date: packet.report_date,
-    cursor: packet.cursor,
-    counts: packet.counts,
-    mails: records,
-    page: { page_start: pageStart, next_start: nextStart, has_more: continues,
-      max_bytes: maxBytes, packet_bytes: packetBytes },
-    analysis_plan: packet.analysis_plan,
-    ...(pageStart === 0 && taskStart === 0 && includePreprocessed && packet.preprocessed
-      ? { preprocessed: packet.preprocessed } : {}),
-    template: packet.template,
-    ...(tasks.length ? { existing_tasks: tasks } : {}),
-    ...(taskContext ? { task_context: taskContext } : {}),
-    next_action: nextAction,
-  };
-}
-
-function analyzeResponse(wire, extra = null) {
-  return { step: 'analyze', state: 'needs_analysis', ...wire, ...(extra ?? {}) };
-}
-
 /**
  * Page the merged material by the envelope budget using binary search (O(log N)
  * serializations instead of O(N^2)). The packet id stays identical across pages.
@@ -273,83 +130,6 @@ function analyzeResponse(wire, extra = null) {
  * OUTPUT_BUDGET_TOO_SMALL. Collected `existing_tasks` are material decisions
  * depend on, so they are never silently discarded.
  */
-function packetResponse(packet, { pageStart = 0, taskPageStart, maxBytes, measure, extra = null }) {
-  const tasks = Array.isArray(packet.existing_tasks) ? packet.existing_tasks : [];
-  const taskStart = Number.isSafeInteger(taskPageStart) ? taskPageStart : (pageStart === 0 ? 0 : tasks.length);
-  if (taskStart < 0 || taskStart > tasks.length)
-    fail('INVALID_ARGUMENT', 'task_page_start is outside this packet', { reason_code: 'PACKET_TASK_PAGE_OUT_OF_RANGE' });
-  if (!Number.isSafeInteger(pageStart) || pageStart < 0 || pageStart > packet.mails.length
-    || (pageStart === packet.mails.length && taskStart >= tasks.length))
-    fail('INVALID_ARGUMENT', 'page_start is outside this packet', { reason_code: 'PACKET_PAGE_OUT_OF_RANGE' });
-  const packetBytes = measure(analyzeResponse(wirePacket(
-    packet, packet.mails, null, 0, maxBytes, 0, { tasks, nextTaskStart: null, taskStart: 0 },
-  )));
-  const remainingMails = packet.mails.slice(pageStart);
-  const remainingTasks = tasks.slice(taskStart);
-  const build = (mailCount, taskCount, opts = {}) => {
-    const nextStart = mailCount < remainingMails.length ? pageStart + mailCount : null;
-    const nextTaskStart = taskCount < remainingTasks.length ? taskStart + taskCount : null;
-    return analyzeResponse(wirePacket(
-      packet, remainingMails.slice(0, mailCount), nextStart, pageStart, maxBytes, packetBytes,
-      { ...opts, tasks: remainingTasks.slice(0, taskCount), nextTaskStart, taskStart },
-    ), extra);
-  };
-
-  const tryLayout = (opts = {}) => {
-    if (!remainingTasks.length) {
-      if (!remainingMails.length) return null;
-      if (measure(build(remainingMails.length, 0, opts)) <= maxBytes) return build(remainingMails.length, 0, opts);
-      let lo = 1;
-      let hi = remainingMails.length - 1;
-      let best = 0;
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (measure(build(mid, 0, opts)) <= maxBytes) { best = mid; lo = mid + 1; }
-        else hi = mid - 1;
-      }
-      return best ? build(best, 0, opts) : null;
-    }
-    if (measure(build(remainingMails.length, remainingTasks.length, opts)) <= maxBytes)
-      return build(remainingMails.length, remainingTasks.length, opts);
-    if (measure(build(0, remainingTasks.length, opts)) <= maxBytes) {
-      let lo = 1;
-      let hi = remainingMails.length - 1;
-      let best = 0;
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (measure(build(mid, remainingTasks.length, opts)) <= maxBytes) { best = mid; lo = mid + 1; }
-        else hi = mid - 1;
-      }
-      return build(best, remainingTasks.length, opts);
-    }
-    let lo = 1;
-    let hi = remainingTasks.length - 1;
-    let best = 0;
-    while (lo <= hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (measure(build(0, mid, opts)) <= maxBytes) { best = mid; lo = mid + 1; }
-      else hi = mid - 1;
-    }
-    return best ? build(0, best, opts) : null;
-  };
-
-  const primary = tryLayout();
-  if (primary) return primary;
-  if (pageStart === 0 && taskStart === 0 && packet.preprocessed) {
-    const bare = tryLayout({ includePreprocessed: false });
-    if (bare) return bare;
-  }
-  const retryBytes = Math.min(COORDINATE_LIMITS.maxPacketBytes, Math.max(2048, maxBytes * 2));
-  fail('OUTPUT_BUDGET_TOO_SMALL', 'Byte budget cannot hold the next packet item', {
-    run_id: packet.run_id, packet_id: packet.packet_id, max_bytes_limit: COORDINATE_LIMITS.maxPacketBytes,
-    ...(retryBytes > maxBytes ? { next_action: { action: 'coordinate', args: {
-      operation: 'read', run_id: packet.run_id, packet_id: packet.packet_id, page_start: pageStart,
-      ...(tasks.length ? { task_page_start: taskStart } : {}), max_bytes: retryBytes,
-    } } } : {}),
-  });
-  return null;
-}
-
 function slotFor(runId, ctx, { required = true } = {}) {
   const date = workflowDateFromRun(runId);
   if (date === null) fail('INVALID_ARGUMENT', 'Invalid daily workflow run_id');
@@ -723,19 +503,6 @@ async function deliveryTerminal(page, runId, ctx) {
   });
 }
 
-function deliveryHints(source) {
-  if (!source || typeof source !== 'object') return {};
-  return {
-    ...(source.analysis_hash ? { analysis_hash: source.analysis_hash } : {}),
-    ...(Array.isArray(source.allowed_delivery) ? { allowed_delivery: source.allowed_delivery } : {}),
-    ...(source.delivery_targets && typeof source.delivery_targets === 'object' ? { delivery_targets: source.delivery_targets } : {}),
-    ...(source.delivery_authorization_hash ? { delivery_authorization_hash: source.delivery_authorization_hash } : {}),
-    ...(Array.isArray(source.knowledge_screening) ? { knowledge_screening: source.knowledge_screening } : {}),
-    ...(Array.isArray(source.knowledge_decisions_required)
-      ? { knowledge_decisions_required: source.knowledge_decisions_required } : {}),
-  };
-}
-
 async function finishLocal(runId, ctx, base = {}) {
   const data = await ctx.call({ action: 'finish', run_id: runId, mode: 'report_only', max_bytes: COLLECT_BYTES });
   const presentation = requireDailyPresentation(runId);
@@ -1032,11 +799,6 @@ async function evidenceStep(input, ctx, slot) {
   return buildResponse(evidence, rounds, left, partial);
 }
 
-function wantsConfiguredDelivery(input) {
-  return Array.isArray(input.approved_components) && input.approved_components.length > 0
-    && typeof input.delivery_authorization_hash === 'string' && input.delivery_authorization_hash.length > 0;
-}
-
 /**
  * Mandatory shard parts are reads the plan requires before any seal. They are
  * program-driven and batched: one step call collects up to a round of them
@@ -1112,12 +874,6 @@ async function mandatoryReadBatch(packet, coordination, ctx) {
 
 function knowledgeSnapshotId(serialized) {
   return `dks_${createHash('sha256').update(serialized).digest('hex').slice(0, 32)}`;
-}
-
-function knowledgeReviewRestartAction(runId, limit) {
-  return { action: 'coordinate', args: {
-    operation: 'read', run_id: runId, knowledge_offset: 0, max_bytes: limit,
-  } };
 }
 
 function knowledgeSnapshotChanged(runId, limit, expectedSnapshotId, actualSnapshotId) {

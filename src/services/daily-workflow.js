@@ -42,67 +42,60 @@ import {
 import { applyDailyKnowledge, readDailyKnowledgeCandidate } from './daily-workflow-knowledge.js';
 import { makeDailyWorkflowReport, pageDailyWorkflowReport, projectDailyWorkflowReport } from './daily-workflow-report.js';
 import { deriveDeliveryStatusFromEffects, resolveIndexedDailyWorkflowMarkdown, upsertDailyReport } from './daily-report-store.js';
+import { DAILY_PAGE_BYTES, DAILY_SEALED_STATES } from '../domain/pipeline/daily-limits.js';
+import {
+  addReportPageAction, knowledgeDecisionsRequired, next, nextKnowledgeRead, reportSyncProgress,
+  runAction, targetForNextRead,
+} from '../domain/pipeline/daily-actions.js';
+import { project, taskSummary } from '../domain/pipeline/daily-projection.js';
+import {
+  analysisStatus, canRetryPlan, hasReservedBatchCutoff, knownLegacyValidationIssue,
+  matchesBatchReservation, wasInputRejected, wasOversized,
+} from '../domain/pipeline/daily-state.js';
+import { createVerificationStep } from '../application/pipeline/daily/verification-step.js';
+import { createSemanticStep } from '../application/pipeline/daily/semantic-step.js';
+import { createReportStep } from '../application/pipeline/daily/report-step.js';
+import { createDeliveryStep } from '../application/pipeline/daily/delivery-step.js';
+import { dailyStatusCase } from '../application/pipeline/daily/orchestrator.js';
 
-const PAGE_BYTES = 16_384;
+const PAGE_BYTES = DAILY_PAGE_BYTES;
 const { windowMails: WINDOW_MAILS, maxMails: MAX_MAILS,
   maxReadChars: MAX_BODY_PAGE_CHARS, maxResponseBytes: MAX_PAGE_BYTES } = DAILY_WORKFLOW_INPUT_LIMITS;
 const BODY_CHARS = 2500;
 const INLINE_TASKS = 5;
 const BACKLOG_LIMIT = 5;
-const SEALED_STATES = new Set(['analysis_ready', 'finishing', 'reconcile', 'finished']);
+const SEALED_STATES = new Set(DAILY_SEALED_STATES);
 
-function next(action, args) {
-  return { action, args };
-}
-
-function project(slot, extra = {}) {
-  const { run_id, report_date, state, counts, cursor, reason_code, delivery_block,
-    remaining_inbound, analysis_capacity, after_run_id } = slot;
-  return { run_id, report_date, state, ...(counts ? { counts, cursor } : {}),
-    ...(after_run_id ? { after_run_id } : {}),
-    ...(remaining_inbound !== undefined ? { remaining_inbound } : {}),
-    ...(analysis_capacity ? { analysis_capacity } : {}),
-    ...(reason_code ? { reason_code } : {}), ...(delivery_block ? { delivery_block } : {}), next_action: null, ...extra };
-}
+// Domain/application step wiring (src/application/pipeline/daily/*).
+const {
+  requireOrderedMessages, requireOrderedShardSummaries, requireShardCoverage,
+  isUnreadEvidence, mayReplayRejection, rejectionMessage,
+} = createVerificationStep({
+  failure, invalidAnalysis, requiredShardSummaryCount: requiredDailyShardSummaryCount,
+  maxBodyPageChars: MAX_BODY_PAGE_CHARS, maxPageBytes: MAX_PAGE_BYTES,
+});
+const { assembleSemantic } = createSemanticStep({
+  assembleDailyAnalysis, requireOrderedMessages, requireOrderedShardSummaries, invalidAnalysis,
+});
+const {
+  reportView, readReportPage, blockedReportStatus, deliveryProgress,
+} = createReportStep({
+  failure, failOutputBudget, project, projectDailyWorkflowReport, pageDailyWorkflowReport,
+  batchContinuation, storedReport, dailyDeliveryAuthorization, approvedDailyComponents,
+  dailyDeliveryTargets, dailyDeliveryApprovalHash, sealedDailyDeliveryAuthorization, contentDigest,
+});
+const { readyForFinish, requireKnowledgeDecisions } = createDeliveryStep({
+  failure, project, reportView, storedReport, dailyDeliveryAuthorization,
+  approvedDailyComponents, dailyDeliveryTargets, dailyDeliveryApprovalHash, contentDigest,
+});
 
 function failure(code, message, details) {
   throw dailyWorkflowError(code, message, details);
 }
 
-function runAction(slot, action, args = {}) {
-  return next(action, { run_id: slot.run_id, ...args });
-}
-
 function isCommitted(db, slot) {
   const run = readPipelineRun(db, slot?.run_id);
   return run?.pipeline === 'daily' && ['ready', 'completed'].includes(run.status);
-}
-
-function wasOversized(slot) {
-  return (slot.state === 'blocked' && slot.reason_code === 'ANALYSIS_PLAN_TOO_LARGE')
-    || (slot.state === 'needs_analysis' && slot.counts?.total > MAX_MAILS);
-}
-
-function canRetryPlan(slot) {
-  return wasOversized(slot) && slot.cursor?.committed === true
-    && slot.counts?.total <= MAX_MAILS && !slot.analysis_capacity;
-}
-
-function analysisStatus(slot) {
-  const issue = slot.last_validation_issue ?? slot.last_rejection?.data?.validation_issues?.[0] ?? slot.validation_recovery?.validation_issue;
-  return { ...(issue ? { last_validation_issue: issue } : {}), next_action: runAction(slot, 'begin') };
-}
-
-function wasInputRejected(slot) {
-  return slot?.state === 'blocked' && slot.reason_code === 'ANALYSIS_INPUT_REJECTED';
-}
-
-function knownLegacyValidationIssue(slot) {
-  const issues = slot.last_rejection?.data?.validation_issues;
-  if (!Array.isArray(issues) || issues.length !== 1 || !issues[0]) return null;
-  const { path, reason } = issues[0];
-  return (path === '/analysis/shards' && reason === 'ORDERED_SHARDS_REQUIRED'
-    || path === '/analysis/messages' && reason === 'ORDERED_COVERAGE_REQUIRED') ? { path, reason } : null;
 }
 
 function rejectedRecoveryBlock(db, slot, runtime) {
@@ -292,15 +285,6 @@ function requireBatchCursor(db, previous) {
     });
 }
 
-function hasReservedBatchCutoff(previous) {
-  return Boolean(previous.next_batch_run_id) && Number.isSafeInteger(previous.catchup_end_index)
-    && previous.catchup_end_index > previous.cursor?.end_inclusive;
-}
-
-function matchesBatchReservation(previous, child) {
-  return child.after_run_id === previous.run_id && child.catchup_end_index === previous.catchup_end_index;
-}
-
 function mayStartReservedBatch(db, previous, child) {
   if (child && child.state !== 'starting') return false;
   const run = readPipelineRun(db, previous.next_batch_run_id);
@@ -469,12 +453,6 @@ function verifiedBundle(db, slot, runtime, account, { allowLegacyOversizedPlan =
     failure('DAILY_SNAPSHOT_MISMATCH', 'The daily snapshot or its context could not be verified',
       { reason_code: 'SNAPSHOT_MISMATCH', snapshot_component: component });
   }
-}
-
-function taskSummary({ action_id, version, status, description, deadline, email_id, match_rank }) {
-  const chars = Array.from(description ?? '');
-  return { action_id, version, status, deadline, mail_index: email_id, match: match_rank === 0 ? 'run_or_thread' : 'keyword',
-    description: chars.slice(0, 480).join(''), ...(chars.length > 480 ? { description_truncated: true } : {}) };
 }
 
 function failOutputBudget(slot, input, message, details = {}) {
@@ -666,61 +644,8 @@ function discardAttachmentEvidence(slot, bundle, attachmentId) {
   return project(slot, { attachment_id: attachmentId, discarded_receipts: count });
 }
 
-function targetForNextRead({ action: _action, ...input }) {
-  return input;
-}
-
 function invalidAnalysis(path, reason, details = {}) {
   failure('INVALID_ARGUMENT', 'Correct the semantic decisions for this run', { validation_issues: [{ path, reason, ...details }] });
-}
-
-function requireOrderedMessages(expected, actual) {
-  const sharedLength = Math.min(expected.length, actual.length);
-  let message_offset = actual.slice(0, sharedLength).findIndex((message, index) => message.mail_index !== expected[index].mail_index);
-  if (message_offset === -1) {
-    if (expected.length === actual.length) return;
-    message_offset = sharedLength;
-  }
-  invalidAnalysis('/analysis/messages', 'ORDERED_COVERAGE_REQUIRED', {
-    expected_count: expected.length, actual_count: actual.length, message_offset,
-    expected_mail_index: expected[message_offset]?.mail_index ?? null, actual_mail_index: actual[message_offset]?.mail_index ?? null,
-  });
-}
-
-function requireOrderedShardSummaries(plan, shards) {
-  const counts = { expected_count: requiredDailyShardSummaryCount(plan), actual_count: shards.length };
-  if (counts.actual_count !== counts.expected_count) {
-    invalidAnalysis('/analysis/shards', 'ORDERED_SHARDS_REQUIRED', { ...counts, rule: counts.expected_count === 0
-      ? 'UNEXPECTED_SHARD_SUMMARIES' : 'SHARD_SUMMARY_COUNT_MISMATCH' });
-  }
-  const actual_shard_indices = shards.map(({ shard_index }) => shard_index);
-  if (actual_shard_indices.some((index, position) => index !== position)) {
-    invalidAnalysis('/analysis/shards', 'ORDERED_SHARDS_REQUIRED', {
-      ...counts, rule: 'SHARD_SUMMARY_ORDER_MISMATCH', actual_shard_indices,
-      expected_shard_indices: Array.from({ length: counts.expected_count }, (_, index) => index),
-    });
-  }
-}
-
-function assembleSemantic({ slot, bundle, semantic }) {
-  const { briefing, context, plan } = bundle;
-  const { actions, shards = [], ...decision } = semantic;
-  const byIndex = new Map(briefing.emails.map(email => [email.mail_index, email]));
-  requireOrderedMessages(briefing.emails, decision.messages);
-  requireOrderedShardSummaries(plan, shards);
-  const shard_results = shards.map(({ summary }, index) => {
-    const shard = plan.shards[index];
-    return { summary, shard_id: shard.shard_id, input_hash: shard.content_hash,
-      message_ids: [...new Set(shard.parts.map(part => part.message_id))] };
-  });
-  const analysis = assembleDailyAnalysis({ briefing, context, semantic: { ...decision, context_fingerprint: context.fingerprint,
-    actions: actions.map(({ mail_index, ...action }, index) => {
-      const mail = byIndex.get(mail_index);
-      if (!mail) invalidAnalysis(`/analysis/actions/${index}/mail_index`, 'MAIL_NOT_IN_RUN');
-      return { priority: mail.level === 'P0' ? 'high' : 'normal', responsibility: null, outcome: null,
-        existing_action: null, deadline_sources: [], ...action, message_id: mail.message_id };
-    }) } });
-  return { analysis: shards.length ? { ...analysis, shard_summaries: shards } : analysis, shard_results };
 }
 
 function checkedSeal(slot, bundle) {
@@ -731,27 +656,6 @@ function checkedSeal(slot, bundle) {
   verifySubmittedEvidence({ ...bundle, analysis, evidence });
   validateAnalysisAgainstBriefing(analysis, bundle.briefing, { context: bundle.context, evidence });
   return { analysis, evidence };
-}
-
-function requireShardCoverage(slot, plan, evidence) {
-  if (plan.state !== 'sharded') return;
-  const rangesByRef = new Map(evidence.refs.map(ref => [ref.ref_id, [...ref.read_ranges].sort((a, b) => a.start - b.start)]));
-  function requireRead(part, offset, end) {
-    failure('DAILY_SHARD_READ_REQUIRED', 'Read the missing part of this shard before submitting', {
-      reason_code: 'SHARD_EVIDENCE_INCOMPLETE',
-      next_action: next('read', { run_id: slot.run_id, section: 'body', mail_index: part.mail_index,
-        offset, max_chars: Math.min(MAX_BODY_PAGE_CHARS, end - offset), max_bytes: MAX_PAGE_BYTES }),
-    });
-  }
-  for (const { parts } of plan.shards) for (const part of parts) {
-    let covered = part.start;
-    for (const range of rangesByRef.get(`mail:${part.mail_index}`) ?? []) {
-      if (covered >= part.end) break;
-      if (range.start > covered) requireRead(part, covered, Math.min(range.start, part.end));
-      covered = Math.max(covered, range.end);
-    }
-    if (covered < part.end) requireRead(part, covered, part.end);
-  }
 }
 
 function restoreSeal(slot, bundle) {
@@ -793,33 +697,7 @@ function rejectAnalysis(slot, data, rejection = null) {
     Object.assign(slot, rejection, { last_validation_issue: issue });
     saveDailyWorkflowSlot(slot);
   }
-  let message = '按校验回执修正这批日报的分析。';
-  if (issue?.rule === 'UNEXPECTED_SHARD_SUMMARIES')
-    message = `这批邮件不用分组。删除多填的 ${issue.actual_count} 条分组摘要，沿用原批次重新提交。日报尚未生成或发送。`;
-  if (issue?.rule === 'SHARD_SUMMARY_COUNT_MISMATCH')
-    message = `这批日报需要 ${issue.expected_count} 条分组摘要，收到 ${issue.actual_count} 条。请按末页模板调整数量。`;
-  if (issue?.rule === 'SHARD_SUMMARY_ORDER_MISMATCH')
-    message = `请按末页模板排列分组摘要。期望编号 ${issue.expected_shard_indices.join('、')}，实际收到 ${issue.actual_shard_indices.join('、')}。`;
-  if (issue?.reason === 'ORDERED_COVERAGE_REQUIRED' && Number.isInteger(issue.message_offset))
-    message = `本批共 ${issue.expected_count} 封邮件，收到 ${issue.actual_count} 条分析。请从第 ${issue.message_offset + 1} 条开始核对邮件编号和顺序。`;
-  if (issue?.reason === 'SHARD_SUMMARY_BUDGET_EXCEEDED')
-    message = `分组摘要序列化后共 ${issue.actual_chars} 个字符，上限 ${issue.limit}。请缩短摘要后按原编号提交。`;
-  if (issue?.reason === 'ANALYSIS_ACTION_PROVENANCE_FAILED')
-    message = '行动项只能引用本批的 P0 或 P1 邮件。请核对对应的 mail_index。';
-  if (issue?.reason === 'ACTION_EVIDENCE_WRONG_SOURCE')
-    message = '请将回执所指字段改为该行动所属邮件的已读引用。';
-  if (data.validation_issues?.some(isUnreadEvidence))
-    message = '请补读回执所指字段引用的本批证据，或更正引用，再提交同一批分析。';
-  failure('INVALID_ARGUMENT', message, data);
-}
-
-function isUnreadEvidence({ reason }) {
-  return reason === 'ACTION_EVIDENCE_UNREAD' || reason === 'KNOWLEDGE_EVIDENCE_UNREAD';
-}
-
-function mayReplayRejection({ validation_issues = [] }) {
-  return !validation_issues.some(issue => isUnreadEvidence(issue) || (issue.reason === 'ANALYSIS_IDENTITY_MISMATCH'
-    && /^\/analysis\/knowledge_proposals\/\d+$/.test(issue.path)));
+  failure('INVALID_ARGUMENT', rejectionMessage(data), data);
 }
 
 async function submitAnalysis(slot, bundle, semantic, options) {
@@ -878,90 +756,6 @@ async function submitAnalysis(slot, bundle, semantic, options) {
   if (!sealed) failure('DAILY_ANALYSIS_NOT_SEALED', 'Current daily analysis did not pass the seal check',
     { failure_stage: 'write', business_write_started: true });
   return submittedReport(slot, bundle, sealed.analysis, options);
-}
-
-function addReportPageAction(slot, data, maxBytes) {
-  return { ...data, report_next_action: data.report_has_more
-    ? runAction(slot, 'read', { section: 'report', offset: data.report_next_offset, max_bytes: maxBytes }) : null };
-}
-
-function reportView(slot, base, report, options) {
-  const { maxBytes, measure } = options;
-  const continuation = batchContinuation(slot, options);
-  if (!report) return { ...base, ...continuation };
-  const page = fields => ({ ...base, ...continuation, ...addReportPageAction(slot, fields, maxBytes) });
-  try {
-    return page(projectDailyWorkflowReport(report, {
-      maxBytes,
-      measure: fields => measure(page(fields)),
-      includePresentationHints: true,
-    }));
-  } catch (error) {
-    if (error.code !== 'OUTPUT_BUDGET_TOO_SMALL') throw error;
-    const retry = options.reportOnly ? { action: 'finish', mode: 'report_only' } : { action: 'status' };
-    failOutputBudget(slot, { ...retry, run_id: slot.run_id, max_bytes: maxBytes }, error.message, {
-      state: slot.state, ...(base.reason_code ? { reason_code: base.reason_code } : {}),
-      ...(base.verification ? { verification: base.verification } : {}),
-    });
-  }
-}
-
-function reportSyncProgress(slot) {
-  return slot.delivery?.report_sync_pending && slot.delivery.result?.verification?.scope === 'delivery'
-    ? { report_sync_pending: true, next_action: runAction(slot, 'reconcile') } : {};
-}
-
-function blockedReportStatus(slot, options, extra) {
-  const report = slot.reason_code === 'DAILY_DEPLOY_VERIFICATION_FAILED' ? storedReport(slot) : null;
-  const sync = reportSyncProgress(slot);
-  if (!report) return project(slot, { ...extra, ...sync });
-  return reportView(slot, project(slot, { ...extra, ...sync, allowed_delivery: [], effects: slot.delivery?.effects ?? {},
-    ...(sync.report_sync_pending ? { delivery_verification: slot.delivery.result.verification } : {}),
-    verification: { scope: 'report', ok: true } }), report, options);
-}
-
-function knowledgeDecisionsRequired(slot, delivery) {
-  return delivery.includes('knowledge')
-    ? (slot.knowledge_screening ?? []).filter(candidate => candidate.eligible).map(candidate => candidate.proposal_id)
-    : [];
-}
-
-function nextKnowledgeRead(slot, proposalIds) {
-  const unread = proposalIds.find(proposalId => !Object.hasOwn(slot.knowledge_seen ?? {}, proposalId));
-  return unread === undefined ? null : runAction(slot, 'read', { section: 'knowledge', proposal_id: unread });
-}
-
-function readyForFinish(slot, options, extra = {}, { includeReport = true } = {}) {
-  const authorization = dailyDeliveryAuthorization();
-  const delivery = options.historical || slot.delivery_block ? [] : approvedDailyComponents(authorization);
-  const report = storedReport(slot);
-  const required = knowledgeDecisionsRequired(slot, delivery);
-  const nextAction = nextKnowledgeRead(slot, required)
-    ?? (!report ? runAction(slot, 'finish', { mode: 'report_only' }) : null);
-  return reportView(slot, project(slot, { ...extra,
-    analysis_hash: slot.analysis_hash,
-    ...(report ? { verification: { scope: 'report', ok: true } } : {}),
-    knowledge_screening: options.historical ? [] : (slot.knowledge_screening ?? [])
-      .map(({ proposal_id, eligible, reasons }) => ({ proposal_id, eligible, reasons })),
-    ...(required.length ? { knowledge_decisions_required: required } : {}),
-    allowed_delivery: delivery,
-    ...(delivery.length ? { delivery_targets: dailyDeliveryTargets(authorization),
-      delivery_authorization_hash: dailyDeliveryApprovalHash(slot, contentDigest(authorization)) } : {}),
-    next_action: nextAction,
-  }), includeReport ? report : null, options);
-}
-
-function requireKnowledgeDecisions(slot, decisions, delivery) {
-  const required = knowledgeDecisionsRequired(slot, delivery);
-  const unread = nextKnowledgeRead(slot, required);
-  const submitted = new Map(decisions.map(decision => [decision.proposal_id, decision.decision]));
-  if (unread || submitted.size !== required.length || required.some(id =>
-    !submitted.has(id) || (slot.knowledge_seen?.[id] === null && submitted.get(id) !== 'skip'))) {
-    failure('DAILY_KNOWLEDGE_DECISIONS_REQUIRED', 'Read and decide every eligible knowledge candidate before starting delivery', {
-      knowledge_decisions_required: required,
-      next_action: unread,
-    });
-  }
 }
 
 function storedReport(slot) {
@@ -1026,47 +820,6 @@ function ensureLocalReport(slot, runtime, analysis, db = null, repairDelivery = 
     }
   }
   return report;
-}
-
-function readReportPage(slot, input, options) {
-  const { maxBytes, measure } = options;
-  const report = storedReport(slot);
-  if (!report) failure('DAILY_REPORT_NOT_READY', 'This run has no sealed local report');
-  const continuation = batchContinuation(slot, options);
-  const page = fields => project(slot, { ...continuation, ...addReportPageAction(slot, fields, maxBytes) });
-  try {
-    return page(pageDailyWorkflowReport(report, {
-      offset: input.offset,
-      maxBytes,
-      measure: fields => measure(page(fields)),
-      includePresentationHints: (input.offset ?? 0) === 0,
-    }));
-  } catch (error) {
-    if (error.code !== 'OUTPUT_BUDGET_TOO_SMALL') throw error;
-    failOutputBudget(slot, input, error.message, {
-      state: slot.state, ...(slot.reason_code ? { reason_code: slot.reason_code } : {}),
-      verification: { scope: 'report', ok: true },
-    });
-  }
-}
-
-function deliveryProgress(slot, options, extra = {}, report = storedReport(slot)) {
-  if (slot.state === 'finished')
-    return reportView(slot, project(slot, { ...slot.delivery.result, ...extra, ...reportSyncProgress(slot) }), report, options);
-  const mayReadBack = Object.values(slot.delivery?.effects ?? {}).some(effect => effect.status === 'sent_unverified');
-  const authorization = dailyDeliveryAuthorization();
-  const authorizationMatches = slot.delivery?.authorization_hash === contentDigest(authorization);
-  const canReadOriginal = authorizationMatches || sealedDailyDeliveryAuthorization(slot);
-  const mayReconcile = (canReadOriginal && (mayReadBack || (slot.state === 'finishing' && slot.delivery?.staged)))
-    || (authorizationMatches && !options.historical && slot.reason_code === 'DELIVERY_NOT_ATTEMPTED');
-  const nextAction = slot.state === 'finishing' && !options.historical && !slot.delivery_block && authorizationMatches
-    ? runAction(slot, 'finish', { mode: 'configured_delivery' })
-    : mayReconcile ? runAction(slot, 'reconcile') : null;
-  return reportView(slot, project(slot, { effects: slot.delivery?.effects ?? {}, ...extra,
-    ...(nextAction?.action === 'finish' ? { allowed_delivery: approvedDailyComponents(authorization),
-      delivery_targets: dailyDeliveryTargets(authorization),
-      delivery_authorization_hash: dailyDeliveryApprovalHash(slot, slot.delivery.authorization_hash) } : {}),
-    next_action: nextAction }), report, options);
 }
 
 async function finishReport(slot, bundle, input, observe, options) {
@@ -1147,24 +900,32 @@ export async function runDailyWorkflow(input, { measure, observe = () => {}, now
     const slot = initial();
     const backlog = !input.run_id ? workflowBacklog(today, account) : {};
     if (input.run_id && slot?.run_id !== input.run_id) failure('SOURCE_NOT_AVAILABLE', 'Daily run was not found');
-    if (!slot) return { state: 'not_started', report_date: date, next_action: null, ...backlog };
-    if (slot.state === 'starting' && historical) {
-      const db = existsSync(paths.db) ? openReadOnlyDb(paths.db) : null;
-      try {
-        return project(slot, (db && isCommitted(db, slot)) || slot.after_run_id
-          ? { next_action: runAction(slot, 'begin') }
-          : { reason_code: 'UNCOMMITTED_WINDOW_EXPIRED' });
-      } finally { db?.close(); }
+    switch (dailyStatusCase(slot, { historical })) {
+      case 'not_started':
+        return { state: 'not_started', report_date: date, next_action: null, ...backlog };
+      case 'historical_starting': {
+        const db = existsSync(paths.db) ? openReadOnlyDb(paths.db) : null;
+        try {
+          return project(slot, (db && isCommitted(db, slot)) || slot.after_run_id
+            ? { next_action: runAction(slot, 'begin') }
+            : { reason_code: 'UNCOMMITTED_WINDOW_EXPIRED' });
+        } finally { db?.close(); }
+      }
+      case 'retry_plan':
+        return project(slot, { ...backlog, state: 'starting', next_action: runAction(slot, 'begin') });
+      case 'oversized':
+        return capacityBlockedReceipt(slot, backlog);
+      case 'input_rejected':
+        return project(slot, { ...backlog, ...readRejectedAnalysisStatus(slot) });
+      case 'needs_analysis':
+        return project(slot, { ...backlog, ...analysisStatus(slot) });
+      case 'delivery_progress':
+        return deliveryProgress(slot, options, backlog);
+      case 'blocked':
+        return blockedReportStatus(slot, options, backlog);
+      default:
+        return readyForFinish(slot, options, backlog);
     }
-    if (canRetryPlan(slot))
-      return project(slot, { ...backlog, state: 'starting', next_action: runAction(slot, 'begin') });
-    if (wasOversized(slot)) return capacityBlockedReceipt(slot, backlog);
-    if (wasInputRejected(slot)) return project(slot, { ...backlog, ...readRejectedAnalysisStatus(slot) });
-    if (slot.state === 'needs_analysis' || slot.state === 'starting')
-      return project(slot, { ...backlog, ...analysisStatus(slot) });
-    if (['finishing', 'reconcile', 'finished'].includes(slot.state)) return deliveryProgress(slot, options, backlog);
-    if (slot.state !== 'analysis_ready') return blockedReportStatus(slot, options, backlog);
-    return readyForFinish(slot, options, backlog);
   }
   if (input.action === 'read' && input.section === 'report') {
     const slot = initial();
