@@ -262,9 +262,15 @@ function verifyProductTree(entries, version, embeddedPolicy = null) {
   if (!payload || !payload.content.toString("utf8").includes("--package")) {
     fail("the source product tree is stale: src/install/payload.js has no --package support, so the bundle could not install itself");
   }
+  // The install command moved out of the thin bin entry during the CLI
+  // refactor; accept the layout proof from either the entry or the command
+  // module that now performs `zy-mail install --payload-only`.
   const cli = entries.find((entry) => entry.name === "bin/zy-mail.js");
-  if (!cli || !/\bresolve(?:Current)?PlatformPaths\b/u.test(cli.content.toString("utf8"))) {
-    fail("the source product tree is stale: bin/zy-mail.js does not pass the install-path layout");
+  const cliInstallCommand = entries.find((entry) => entry.name === "src/adapters/cli/commands/system.js");
+  const hasInstallPathLayout = (entry) => Boolean(entry)
+    && /\bresolve(?:Current)?PlatformPaths\b/u.test(entry.content.toString("utf8"));
+  if (!hasInstallPathLayout(cli) && !hasInstallPathLayout(cliInstallCommand)) {
+    fail("the source product tree is stale: bin/zy-mail.js or its install command does not pass the install-path layout");
   }
   const sourceVersion = entries.find((entry) => entry.name === "package.json");
   if (JSON.parse(sourceVersion.content.toString("utf8")).version !== version) {
