@@ -64,7 +64,7 @@
 
 **目标**：在不修改 `release.json` v1 结构的前提下，让在线构建与本地验签稳定产出并校验标准市场包 `dsh-coremail-<version>.tgz`。
 
-1. **扩展产物路径定义**：[scripts/verify-online-release.js](../../scripts/verify-online-release.js)
+1. **扩展产物路径定义**：scripts/verify-online-release.js
    - `onlineArtifactPaths(directory, version)` 新增可选/标准字段 `dshPluginPath: join(directory, \`dsh-coremail-${version}.tgz\`)`。
    - 新增 `verifyDshPluginPackage({ pluginPath, expectedVersion })`：
      - 解包读取 `package/package.json` 与 `package/cordis.patch.yml`，并列出归档条目；
@@ -93,7 +93,7 @@
 2. **扩展环境解析与双配置支持**：[scripts/release-update-profile.js](../../scripts/release-update-profile.js)
    - 支持显式指定 `--env-file <path>`（为 Phase 4 统一入口 `release-private.js` 做准备），保留有效 `.env.enterprise` 优先，公网构建默认回退至 `latest`。开发自验启动器显式选择仓库外的受保护开发环境文件。
    - 新增公网个人配置模板（如 `config/update/.env.megacube-latest`），复用 MegaCube 公网 HTTPS 入口、CA、公钥与镜像，仅将 `INDEX_TAG=latest`。
-3. **启动器与交付命令适配**：scripts/build-online-bootstrap.js、[scripts/print-install-command.js](../../scripts/print-install-command.js)、[scripts/build-delivery.js](../../scripts/build-delivery.js)
+3. **启动器与交付命令适配**：scripts/build-online-bootstrap.js、scripts/print-install-command.js、scripts/build-delivery.js
    - 公网个人交付脚本路径按渠道与修订隔离（如 `/zymail-install/development/latest/` 继续作为公网个人启动器最新修订入口，构建启动器时内置 `INDEX_TAG=latest`）。
    - 交付文案 `Zy-Mail 安装步骤.md` 同时列出 Windows（PowerShell）、macOS / Linux（`sh`）一键命令及 DSH 插件市场安装指引（`dsh-coremail`）。
 4. **存量 `dev` 个人设备迁移路径**：
@@ -113,14 +113,14 @@
      - 派生公网配置：`access: $all`、`publish: $ZYMAIL_MEGACUBE_PUBLISHER_ACCOUNT`、`unpublish: ':deny:'`；
      - 受限基准配置：`access: $ZYMAIL_MEGACUBE_READER_ACCOUNT $ZYMAIL_MEGACUBE_PUBLISHER_ACCOUNT`、`publish: $ZYMAIL_MEGACUBE_PUBLISHER_ACCOUNT`、`unpublish: ':deny:'`。
    - 备份原配置后按维护者运维流程重新加载发布服务，从公网匿名验证未发布包查询不穿透上游 npmjs、已发布包可匿名下载。
-2. **升级发布脚本为五包模型**：[.agents/skills/zymail-megacube-release/scripts/publish.mjs](../../.agents/skills/zymail-megacube-release/scripts/publish.mjs)
+2. **升级发布脚本为五包模型**：.agents/skills/zymail-megacube-release/scripts/publish.mjs
    - `packagePaths` 新增 `["dsh-coremail", "dshPluginPath"]`；
    - `latestPackages` 新增 `"dsh-coremail"`（4 包 → 5 包）；
    - `stageArtifacts` 校验并暂存五包；本地预检除 `verifyApplicationManifest` 与 `verifyOnlineArtifacts` 外，调用 `verifyDshPluginPackage` 校验第 5 包；
    - `publishCandidate` 在 `stage` 阶段对五包执行缺失上传（`--tag=candidate`）与公网匿名精确版本回读，并在 `verify` 阶段复核回读的 `dsh-coremail-<v>.tgz` 摘要与 manifest；
    - `promoteLatest` 对五包执行原值读回（禁止降级）、逐包存在性检查（404 报 `MEGACUBE_LATEST_VERSION_MISSING`）、交付物核验、标签漂移复检、顺序推进五包 `latest`（建议先推进 `zymail` 与双平台包，再推进 `dsh-coremail`，最后推进 `@zymail-release/index` 指针，最大限度避免客户端或插件市场在窗口期看到索引/插件而找不到 `zymail`）与五包独立回读；
    - 回执兼容：`staged.json` 的 `artifacts` 数组包含 5 条记录；`latest.json` 的 `before`/`after` 映射包含 5 个包名；历史四包回执在 `--verify-only` 审计旧版时仍可清晰识别并按参数控制。
-3. **升级终端发布助手**：[.agents/skills/zymail-megacube-release/scripts/terminal-release.sh](../../.agents/skills/zymail-megacube-release/scripts/terminal-release.sh)
+3. **升级终端发布助手**：.agents/skills/zymail-megacube-release/scripts/terminal-release.sh
    - 适配五包 `staged.json` 与 `latest.json` 输出展示；在 `--mode latest` 完成后明确打印五包 `latest` 回读结果（含 `dsh-coremail`）。
 4. **单元测试**：
    - 扩展 MegaCube 发布脚本单测：覆盖五包 `stage`、五包 `promoteLatest`（含推进顺序、缺包 404、任一包回读失败报 `MEGACUBE_LATEST_READBACK_FAILED`、降级拦截 `MEGACUBE_LATEST_DOWNGRADE`）。
@@ -170,7 +170,7 @@
 
 1. **更新维护技能与交付文案**：
    - [.agents/skills/zymail-release/SKILL.md](../../.agents/skills/zymail-release/SKILL.md)：四包口径更新为五包（含 `dsh-coremail`），补齐公网 `latest` 个人交付与三端验收口径；
-   - [.agents/skills/zymail-megacube-release/SKILL.md](../../.agents/skills/zymail-megacube-release/SKILL.md)：同步五包暂存、回读、`dev` 自验与 `latest` 五包推进流程；
+   - .agents/skills/zymail-megacube-release/SKILL.md：同步五包暂存、回读、`dev` 自验与 `latest` 五包推进流程；
    - [docs/INSTALL.md](../../docs/INSTALL.md) 与 [docs/UPGRADE.md](../../docs/UPGRADE.md)：补充公网 `latest` 个人安装与 DSH 插件市场安装/升级指引。
 2. **全量门禁与原生验收**：执行 `npm run verify` 及下节验收矩阵。
 

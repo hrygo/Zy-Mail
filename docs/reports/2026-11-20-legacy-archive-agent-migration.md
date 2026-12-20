@@ -27,4 +27,4 @@
 
 隔离 launchd 服务已注册、启用并健康运行。实际执行 `zy-mail doctor --online --json`，退出码为 0，`overall=ready`、`migration_state.status=current`，邮箱状态为 `ready` 且 `checked_online=true`。在线探测使用本机 HTTPS 合成邮箱。
 
-验收结束后停止隔离服务和测试邮箱。原备份保留在原处，9 个文件的 SHA-256、大小、修改时间和 inode 均与迁移前一致，新版库的迁移前快照也保留。 [发布 Skill 与复制提示词](../../.agents/skills/zymail-megacube-release/references/legacy-archive-agent-migration.md#可复制的迁移提示词)
+验收结束后停止隔离服务和测试邮箱。原备份保留在原处，9 个文件的 SHA-256、大小、修改时间和 inode 均与迁移前一致，新版库的迁移前快照也保留。 发布 Skill 与复制提示词

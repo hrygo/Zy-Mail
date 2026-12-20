@@ -35,8 +35,7 @@ const { createDatabase } = await import("../../src/db/driver.js");
 const { initSchema } = await import("../../src/db/index.js");
 const { KNOWLEDGE_V2_TABLES, SCHEMA_V2_TABLE_COUNT } = await import("../../src/db/schema-v2.js");
 const { RETIRED_TABLE_NAMES } = await import("../../src/migration-v2/verify.js");
-const { assertMoment, inspectTables, runKnowledgeValidation } = await import("../../scripts/knowledge-v2/validate.js");
-const { inspectInstalledEpoch } = await import("../../scripts/verify-release.js");
+const { assertMoment, inspectInstalledEpoch, inspectTables, runKnowledgeValidation } = await import("../../scripts/knowledge-v2/validate.js");
 
 const read = (relative) => readFileSync(resolve(REPO_ROOT, relative), "utf8");
 const temporalHome = () => mkdtempSync(join(tmpdir(), "zymail-t30-installed-"));
@@ -126,17 +125,8 @@ describe("T30 the storage claim is checked where it can fail", () => {
   });
 });
 
-describe("T30 the gate is wired into what actually runs", () => {
-  it("names the storage gate and the acceptance suite in the unified verification", () => {
-    const verify = read("scripts/verify.js");
-    assert.match(verify, /"Knowledge V2 storage gate"/);
-    assert.match(verify, /"scripts\/knowledge-v2\/validate\.js"/);
-    assert.match(verify, /"Knowledge V2 acceptance suite"/);
-    assert.match(verify, /"test:knowledge-v2"/);
-    // The step that predates this change has to survive alongside it.
-    assert.match(verify, /upgrade boundary/i);
-  });
 
+describe("T30 the gate is wired into what actually runs", () => {
   it("runs the storage and CLI compatibility checks on the minimum Node.js in hosted CI", () => {
     const ci = read(".github/workflows/ci.yml");
     assert.match(ci, /node-version: "24\.x"[\s\S]*?run: npm run test:webui/);
@@ -152,9 +142,9 @@ describe("T30 the gate is wired into what actually runs", () => {
   });
 
   it("checks the installed artifact rather than the checkout", () => {
-    const release = read("scripts/verify-release.js");
-    assert.match(release, /inspectInstalledEpoch/);
-    assert.match(release, /the installed database is not the epoch-2 baseline/);
+    const storage = read("scripts/knowledge-v2/validate.js");
+    assert.match(storage, /export function inspectInstalledEpoch/);
+    assert.match(storage, /the installed product did not create its database/);
   });
 
   it("ships a release checklist that covers every gate and names the 10k bar", () => {

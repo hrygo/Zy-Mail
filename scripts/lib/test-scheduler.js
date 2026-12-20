@@ -28,7 +28,6 @@ const LONG_SUITES = [
   "test/behavior-eval.test.js",
 ];
 
-const DEFERRED_WRITERS = new Set(["test/release-package.test.js"]);
 const priority = new Map(LONG_SUITES.map((name, index) => [name, index]));
 
 export function scheduleTestFiles(files) {
@@ -40,9 +39,6 @@ export function scheduleTestFiles(files) {
       if (rightPriority === undefined) return -1;
       return leftPriority - rightPriority || left.localeCompare(right);
     }
-    const leftDeferred = DEFERRED_WRITERS.has(left);
-    const rightDeferred = DEFERRED_WRITERS.has(right);
-    if (leftDeferred !== rightDeferred) return leftDeferred ? 1 : -1;
     return left.localeCompare(right);
   });
 }

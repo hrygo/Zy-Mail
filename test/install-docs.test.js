@@ -161,14 +161,6 @@ test("primary docs assign schedules to the external Agent, not the WebUI service
   }
 });
 
-test("release verifier covers installed SQLite, Chromium, Skill and WebUI boundaries", () => {
-  const verifier = read("scripts/verify-release.js");
-  assert.match(verifier, /node:sqlite probe failed/);
-  assert.match(verifier, /browser\?\.code !== "BROWSER_READY"/);
-  assert.match(verifier, /installed Agent Skill is missing/);
-  assert.match(verifier, /waitForWebuiHealth/);
-});
-
 test("upgrade and install docs use native commands and no local-machine paths", () => {
   // U09: 文档示例仅原生命令，不包含本机缓存路径、wrapper 或真实邮箱。
   // 版本号只允许窗口口径（1.18.x/1.17.x/1.16.x/1.19.x）与 Node/产物示例；
@@ -195,13 +187,4 @@ test("upgrade and install docs use native commands and no local-machine paths", 
   assert.match(install, /write_intent/, "recovery boundary must name write_intent");
   assert.match(install, /supported-upgrade-sources\.json/, "source of truth must be the executable policy");
   assert.match(install, /UPGRADE\.md/, "current window numbers live in UPGRADE.md, not INSTALL.md");
-});
-
-test("release verifier isolates npm dependency installation", () => {
-  const verifier = read("scripts/verify-release.js");
-  // release-verifier.test.js checks the online default and explicit offline
-  // option by executing createIsolatedInstallContext.
-  assert.match(verifier, /npm_config_audit:\s*"false"/);
-  assert.match(verifier, /npm_config_fund:\s*"false"/);
-  assert.match(verifier, /npm_config_cache/);
 });

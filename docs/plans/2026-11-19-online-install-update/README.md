@@ -32,9 +32,9 @@
 | `@zymail-release/install-windows@V` | Windows 平台配套包 |
 | `@zymail-release/index@V` | 小型 npm 包，含原始 `release.json` 字节和分离的 Ed25519 签名 `release.sig` |
 
-每个配套 npm 包用外壳 `package.json` 加单个 `release-payload.tgz`。内层归档从相应平台的已校验发行目录生成，保留目录结构、UTF-8 文件名、执行权限、平台 `release-manifest.json`、`build-info.json`、`packages/SHA256SUMS`、脚本、预检数据、Skill 和授权范围内的策略材料。内层只省略标准应用包 `packages/zymail-V.tgz`。候选取回标准包后按原名放回，完整校验复原目录。平台内层清单用于安装。发布根的汇总清单用于制品验收。在线制品在独立输出目录生成和验证，沿用现有 `dist/` 目录门禁。 [平台发行目录](../../../scripts/build-release.js#L463) · [发行文件校验](../../../src/release/manifest.js#L80) · [发布输出约束](../../../src/release/artifacts.js)
+每个配套 npm 包用外壳 `package.json` 加单个 `release-payload.tgz`。内层归档从相应平台的已校验发行目录生成，保留目录结构、UTF-8 文件名、执行权限、平台 `release-manifest.json`、`build-info.json`、`packages/SHA256SUMS`、脚本、预检数据、Skill 和授权范围内的策略材料。内层只省略标准应用包 `packages/zymail-V.tgz`。候选取回标准包后按原名放回，完整校验复原目录。平台内层清单用于安装。发布根的汇总清单用于制品验收。在线制品在独立输出目录生成和验证，沿用现有 `dist/` 目录门禁。 平台发行目录 · [发行文件校验](../../../src/release/manifest.js#L80) · [发布输出约束](../../../src/release/artifacts.js)
 
-标准包以 npm 安装到独立版本目录。完整安装器也可使用验证通过的离线依赖载荷。发布构建把本次标准包显式传给 `buildOfflineBundle({ tarball })`。门禁逐项核对离线载荷内产品文件与标准包一致，并单独校验随包的组织配置和收件人策略。开发渠道在签名平台包的离线载荷内交付这两份文件，收件人名单为空。记录标准包摘要和实际采用的安装方式。 [离线载荷构建](../../../scripts/build-offline-bundle.mjs) · [运行时安装](../../../src/install/runtime.js#L97)
+标准包以 npm 安装到独立版本目录。完整安装器也可使用验证通过的离线依赖载荷。发布构建把本次标准包显式传给 `buildOfflineBundle({ tarball })`。门禁逐项核对离线载荷内产品文件与标准包一致，并单独校验随包的组织配置和收件人策略。开发渠道在签名平台包的离线载荷内交付这两份文件，收件人名单为空。记录标准包摘要和实际采用的安装方式。 离线载荷构建 · [运行时安装](../../../src/install/runtime.js#L97)
 
 #### 构建与离线验签
 
@@ -48,7 +48,7 @@ node scripts/verify-online-release.js --directory "$output_dir" --version "$vers
   --channel development --key-id "$key_id" --public-key "$public_key"
 ```
 
-离线验签重建两个平台的发行目录，核对清单和应用包字节，并核对离线依赖载荷里的 Zy-Mail 产品文件。发布回读沿用同一校验入口。 在线制品构建 · [在线制品验收](../../../scripts/verify-online-release.js)
+离线验签重建两个平台的发行目录，核对清单和应用包字节，并核对离线依赖载荷里的 Zy-Mail 产品文件。发布回读沿用同一校验入口。 在线制品构建 · 在线制品验收
 
 ### 2.2 签名和版本发现
 
@@ -71,7 +71,7 @@ node scripts/verify-online-release.js --directory "$output_dir" --version "$vers
 3. 从目标 HTTPS 源按版本读回四件制品，核对签名、SHA-256、平台复原目录和实际安装。发布者最后移动单个索引标签。开发源使用开发签名和空收件人策略。正式版本通过正式发布门禁后复用验收过的标准包原字节，正式配套材料及正式签名进入企业受控区。
 4. 开发试点用满足现有稳定 SemVer 策略的独立测试版本和合成数据库。正式渠道保留已验收的上一 minor 桥接包及其可读证据，存量超窗时提示受管桥接入口。每一段由其原有安装器核验，首期由用户逐段确认。
 
-MegaCube 开发发布由 [项目发布 Skill](../../../.agents/skills/zymail-megacube-release/SKILL.md) 执行。受管 runner 使用预置的发布身份上传，从用户入口匿名回读验签并晋级 `dev`。
+MegaCube 开发发布由 项目发布 Skill 执行。受管 runner 使用预置的发布身份上传，从用户入口匿名回读验签并晋级 `dev`。
 
 企业源使用批准的发布身份执行写入，并从用户所在网络匿名回读。以下命令作用于已验收产物，在批准发布窗口执行。
 
@@ -100,7 +100,7 @@ npm dist-tag add "@zymail-release/index@$version" "$approved_tag" \
 
 ### 3.2 启动与旧版接入
 
-签名构建从固定提交生成四件 npm 制品。两平台单文件启动器独立构建并按渠道归档，内嵌选定渠道和官方 Node.js 归档摘要。常规发版回读签名 npm 制品和归档的脚本原件，用同一原件试装候选，验收通过后切换 `dev`。分发新用户时仅交付其操作系统的脚本。 独立引导构建 · [MegaCube 发布 Skill](../../../.agents/skills/zymail-megacube-release/SKILL.md)
+签名构建从固定提交生成四件 npm 制品。两平台单文件启动器独立构建并按渠道归档，内嵌选定渠道和官方 Node.js 归档摘要。常规发版回读签名 npm 制品和归档的脚本原件，用同一原件试装候选，验收通过后切换 `dev`。分发新用户时仅交付其操作系统的脚本。 独立引导构建 · MegaCube 发布 Skill
 
 ```bash
 node scripts/build-online-bootstrap.js --output "$staging_dir/bootstrap-online.mjs" --launchers "$staging_dir/launchers"
@@ -108,7 +108,7 @@ node scripts/build-online-bootstrap.js --output "$staging_dir/bootstrap-online.m
 
 新用户运行 `Zy-Mail-install.sh` 或 `Zy-Mail-install.ps1`，从启动器内置源匿名首装。启动器核验并准备 Node.js、npm 和 SQLite，辨识活动安装和保留的作业。企业制品随包提供产品配置和收件人策略。设备策略覆盖内置配置，已下发策略的窗口内旧版直接升级，已识别的更早版本执行备份、安装与迁移交接。 [平台调用示例](../../INSTALL.md#受管在线安装)
 
-引导与 CLI 更新共享取包、验签、目录复原和回执验收。macOS/Linux 使用复原目录中的 `install.sh --agent --json --no-open --package <标准包绝对路径>`，Windows 使用 `setup.ps1 -Agent -Json -NoOpen -Package <标准包绝对路径>`。安装回执需要用户完成业务登录或管理员交接时，保留当次签名索引、目标制品和原作业，完成交接后重跑原入口。 平台入口 · [Windows 路径预检](../../../scripts/setup.ps1)
+引导与 CLI 更新共享取包、验签、目录复原和回执验收。macOS/Linux 使用复原目录中的 `install.sh --agent --json --no-open --package <标准包绝对路径>`，Windows 使用 `setup.ps1 -Agent -Json -NoOpen -Package <标准包绝对路径>`。安装回执需要用户完成业务登录或管理员交接时，保留当次签名索引、目标制品和原作业，完成交接后重跑原入口。 平台入口 · Windows 路径预检
 
 ### 3.3 超出升级窗口的旧版接入
 

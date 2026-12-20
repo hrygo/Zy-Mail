@@ -21,13 +21,10 @@ import { scheduleTestFiles } from "./lib/test-scheduler.js";
 export const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const CLOUD_EXCLUDED_NODE_TESTS = Object.freeze([
-  // Writes shared dist/ release bundles; covered by release-validation.yml and npm run verify.
-  "test/release-package.test.js",
-  // Launches real Playwright Chromium; covered by release-validation.yml and npm run ci.
+  // Launches real Playwright Chromium; covered by npm run ci.
   "packages/dsh-mail/test/client-shape.test.mjs",
   // Requires complete local Git history / historical release tags absent from shallow CI clones;
-  // covered locally by npm run ci and npm run verify.
-  "test/release-test-efficiency.test.js",
+  // covered locally by npm run ci.
   "test/upgrade-frozen-windows.test.js",
   "test/upgrade-legacy.test.js",
   "test/upgrade-policy.test.js",
@@ -102,8 +99,6 @@ const NODE_FULL_PREFIXES = [
   "templates/",
 ];
 const NODE_FULL_EXACT = new Set([
-  "install.sh",
-  "setup.ps1",
   "Makefile",
   "package.json",
   "package-lock.json",
@@ -147,7 +142,6 @@ const WINDOWS_SMOKE_PREFIXES = [
   "scripts/",
 ];
 const WINDOWS_SMOKE_EXACT = new Set([
-  "setup.ps1",
   "src/auth/browser-runtime.js",
   "package.json",
   "package-lock.json",
@@ -156,15 +150,13 @@ const WINDOWS_SMOKE_EXACT = new Set([
   "test/install-windows.test.js",
   "test/install-service.test.js",
   "test/online-update-apply.test.js",
-  "test/print-install-command.test.js",
-  "test/webui-update-status.test.js",
+ "test/webui-update-status.test.js",
 ]);
 
 export const WINDOWS_SMOKE_TESTS = Object.freeze([
   "test/install-windows.test.js",
   "test/install-service.test.js",
   "test/online-update-apply.test.js",
-  "test/print-install-command.test.js",
   "test/webui-update-status.test.js",
   "packages/dsh-mail/test/setup.test.mjs",
   "packages/dsh-mail/test/status.test.mjs",
@@ -685,7 +677,7 @@ export function renderStepSummary(env = process.env) {
     `| Windows scripts dry-run & smoke (\`windows-smoke\`, \`windows-2025\`) | ${formatScheduled(env.CI_PLAN_WINDOWS)} |`,
     `| Desktop Rust, WebUI & sidecar check (\`desktop-check\`, \`macos-15\`) | ${formatScheduled(env.CI_PLAN_DESKTOP)} |`,
     "",
-    `> Excluded from hosted \`ci.yml\` (${CLOUD_EXCLUDED_NODE_TESTS.length} files): 1 packaging writer (\`test/release-package.test.js\`), 1 real Chromium launch (\`packages/dsh-mail/test/client-shape.test.mjs\`), and 17 historical-git upgrade fixtures — covered by \`npm run ci\` / \`npm run verify\` and \`release-validation.yml\`.`,
+    `> Excluded from hosted \`ci.yml\` (${CLOUD_EXCLUDED_NODE_TESTS.length} files): 1 real Chromium launch (\`packages/dsh-mail/test/client-shape.test.mjs\`), and 6 historical-git upgrade fixtures — covered by \`npm run ci\`.`,
     "",
   ];
   return lines.join("\n");

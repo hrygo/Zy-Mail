@@ -69,6 +69,7 @@ const ERROR_MESSAGES = new Map([
   ["UPDATE_INDEX_INVALID", "发布版本清单格式无效，请联系软件分发方或管理员。"],
   ["UPDATE_DIGEST_MISMATCH", "下载的安装包未通过完整性校验（可能因网络波动受损），请重新运行安装脚本重试。"],
   ["UPDATE_PLATFORM_UNSUPPORTED", "当前操作系统或处理器架构暂无可用的在线安装包。"],
+  ["UPDATE_LEGACY_INSTALLER_RETIRED", "旧版 npm 发行渠道的安装器已退役，无法继续在线升级。请下载当前版本安装包重新安装。"],
 ]);
 
 export function reportUpdateFailure(error) {
@@ -744,12 +745,11 @@ export async function executeUpdateTransaction({
     statRegular(path, 16 * 1024);
     atomicWriteJson(path, facts);
   };
-  const installerEntry = join(prepared.releaseRoot, "scripts", "install.js");
-  const installer = statRegular(installerEntry, 16 * 1024 * 1024) ? readFileSync(installerEntry, "utf8") : "";
-  const supportsAuthorization = installer.includes("ZYMAIL_ONLINE_AUTHORIZATION_CONTEXT");
-  const supportsLocalOnly = supportsAuthorization && installer.includes("recovery_local_only");
-  const unsupportedRecovery = (recovery?.phase === "switched" || recovery?.phase === "completed" && localOnly) && !supportsLocalOnly
-    || recovery?.phase === "pre_cutover" && !(supportsAuthorization && installer.includes("pre_cutover"));
+  // The npm release pipeline (with its install.sh / setup.ps1 installer entry)
+  // is retired. No shipped installer can carry authorization or local-only
+  // recovery capabilities, so those context fields are never sent.
+  const unsupportedRecovery = recovery?.phase === "switched" || recovery?.phase === "completed" && localOnly
+    || recovery?.phase === "pre_cutover";
   if (unsupportedRecovery) {
     const facts = { ...installerFacts(record), phase: "recovery_required", error_code: "UPGRADE_RECOVERY_REQUIRED" };
     writeTransaction(directory, { ...record, state: facts.phase });
@@ -762,9 +762,6 @@ export async function executeUpdateTransaction({
     schema_version: 1, channel: record.channel, index_sha256: record.index_sha256,
     source: record.source, target: record.target, resume, job_id: record.job_id,
     ...(record.archive_old_data ? { archive_old_data: true } : {}),
-    ...(supportsAuthorization && record.authorization_sha256 && { authorization_sha256: record.authorization_sha256 }),
-    ...(supportsAuthorization && recovery && { local_recovery: true }),
-    ...(supportsLocalOnly && recovery && localOnly && { recovery_local_only: true }),
   });
 
   let child;
@@ -779,15 +776,17 @@ export async function executeUpdateTransaction({
       prepared, config, paths, contextPath, ...(onProgress ? { onProgress } : {}),
       ...(record.standalone && {
         standalone: true,
-        ...(supportsAuthorization && { standaloneAuthorization: true }),
         ...(recovery && { localRecovery: true }),
       }),
     });
-  } catch {
-    const facts = { ...installerFacts(record), phase: "recovery_required", error_code: "UPDATE_INSTALLER_INTERRUPTED" };
+  } catch (error) {
+    const retired = error?.code === "UPDATE_LEGACY_INSTALLER_RETIRED";
+    const facts = { ...installerFacts(record), phase: "recovery_required",
+      error_code: retired ? "UPDATE_LEGACY_INSTALLER_RETIRED" : "UPDATE_INSTALLER_INTERRUPTED" };
     writeTransaction(directory, { ...record, state: facts.phase });
     saveReceipt(facts);
-    return updateResult("failed", facts.error_code, "安装器未返回完整回执，已保留本次安装包和恢复记录。", facts);
+    return updateResult("failed", facts.error_code,
+      retired ? ERROR_MESSAGES.get(facts.error_code) : "安装器未返回完整回执，已保留本次安装包和恢复记录。", facts);
   }
   const { receipt, exitCode } = child;
   const facts = installerFacts(record, receipt);

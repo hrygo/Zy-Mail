@@ -19,18 +19,13 @@ const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_B
   ?? executable.split(/[/\\](?:chromium|chromium_headless_shell)-/)[0] };
 const task = file => ({ name: file, command: process.execPath, cwd: projectRoot,
   args: ["--test", "--test-reporter=tap", "--experimental-test-module-mocks", file] });
-// Packaging writes shared build output and requires committed release inputs.
-// It remains mandatory in test:node / verify, after all parallel readers.
-const packaging = scheduledTestFiles.filter(file => file === "test/release-package.test.js");
 const start = Date.now();
-const results = await runTasks(scheduledTestFiles.filter(file => !packaging.includes(file)).map(task),
+const results = await runTasks(scheduledTestFiles.map(task),
   { output: join(output, "functional"), concurrency, isolated: true, env });
-if (!local) results.push(...await runTasks(packaging.map(task),
-  { output: join(output, "packaging"), concurrency: 1, isolated: true, env }));
 const failures = results.filter(row => row.exit_code !== 0);
 writeFileSync(join(output, "results.json"), JSON.stringify({
   mode: local ? "local" : "full", duration_s: (Date.now() - start) / 1000,
-  release_only: local ? packaging : [], results,
+  results,
 }, null, 2));
 const evidence = failures.length ? `evidence: ${output}` : "evidence cleaned";
 console.log(`Node files: ${results.length - failures.length}/${results.length} passed; ${evidence}`);

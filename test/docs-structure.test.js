@@ -9,7 +9,7 @@ const docsDir = resolve(root, "docs");
 const specsDir = resolve(docsDir, "specs");
 
 // 与 docs/README.md「发布集：路径冻结」一节一致。这些路径被 package.json files、
-// build-release.js 用户包清单、build-docs.js、门禁测试与仓库外 release SOP skill 硬编码引用。
+// build-docs.js、门禁测试与仓库外 release SOP skill 硬编码引用。
 const PUBLISHED_DOCS = [
   "INSTALL.md",
   "QUICK_START.md",
@@ -207,8 +207,8 @@ test("INDEX 要点列不得是代码块或纯元信息", () => {
 });
 
 test("源码包排除验收报告，但保留规格与方案", () => {
-  const buildRelease = read("scripts/build-release.js");
-  assert.match(buildRelease, /"docs\/reports\//, "源码包应排除 docs/reports/");
-  assert.doesNotMatch(buildRelease, /^\s*"docs\/",$/m, "不得用裸 docs/ 前缀排除整个文档树");
-  assert.match(read("test/release-package.test.js"), /startsWith\("docs\/reports\/"\)/);
+  const pkg = JSON.parse(read("package.json"));
+  assert.ok(pkg.files.includes("docs/INSTALL.md"));
+  assert.ok(pkg.files.includes("docs/QUICK_START.md"));
+  assert.ok(!pkg.files.some((entry) => entry === "docs" || entry.startsWith("docs/reports")), "不得把验收报告打进源码包");
 });

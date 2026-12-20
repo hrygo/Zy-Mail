@@ -334,7 +334,7 @@ git tag vX.Y.Z
 
 HTTPS 正式发布（`latest` 或 `stable`）推进五包 `latest`，交付需通过三端命令和标准市场冒烟。HTTPS `dev`、`pilot` 保留隔离候选的市场验证，交付三端命令。受管 HTTP 仅推进签名渠道清单标签，五包仍按精确版本回读，可用于软件中心的签名离线交付。
 
-MegaCube 从候选入库即计算 DSH 市场包龄，按公网 `dsh-coremail`、`zymail` 的发布时间和受验宿主的有效 pnpm 等待时间取得放行回执。结合包龄与预计晋级时间，在 `dev` 阶段安排正式启动器验收及签名候选授权。常规切换后独立回读五标签、冒烟实际安装和默认市场。经明确授权的直接切换另行留证。 [正式发布作业](../.agents/skills/zymail-megacube-release/references/formal-release.md)
+MegaCube 从候选入库即计算 DSH 市场包龄，按公网 `dsh-coremail`、`zymail` 的发布时间和受验宿主的有效 pnpm 等待时间取得放行回执。结合包龄与预计晋级时间，在 `dev` 阶段安排正式启动器验收及签名候选授权。常规切换后独立回读五标签、冒烟实际安装和默认市场。经明确授权的直接切换另行留证。 正式发布作业
 
 离线软件中心通过 `node scripts/release-private-offline.js --directory <实际投放目录> --public-key <独立交付的公钥> --key-id <ID> --profile-id <ID>` 核验。同一命令加 `--print-install-receipt` 输出 `install_receipt`，由 IT 写为管理员保护的 `offline-install.json`，与停用在线检查的 `updates.json` 同目录。离线输入目录提供按平台和架构分组的 Node 官方归档、Chromium 归档及配套 `.sha256`。交付目录包含停用策略模板、三端平台包、同版离线插件和工具链。 [企业信任与交付](specs/release-install-user-journeys.md#4-folib-用户读取与-http-安全边界)
 
@@ -342,7 +342,7 @@ MegaCube 从候选入库即计算 DSH 市场包龄，按公网 `dsh-coremail`、
 
 `release-job.json` 保存环境指纹、源码身份、五包摘要、脚本修订、原标签和逐包对账。验收回执携带同一 `environment_fingerprint`、`source_revision`、`version`、`build_id`、`index_sha256`、`launcher_revision` 和 `artifacts`。在线候选验收还携带 `candidate_authorization_sha256`，HTTP 回执附 `channel_manifest`，离线回执附 `offline_manifest_sha256`。实际写权限由对应写入和写后回读证明。开入口前核对各平台的验收项目。 [原生验收矩阵](specs/release-install-user-journeys.md#6-实施清单和验收)
 
-`scripts/build-online-release.js` 同批次产出签名四包和标准市场包 `dsh-coremail`。包索引协议保留三个制品字段。市场包以独立摘要和 manifest 校验进入发布回执。MegaCube 开发自验可沿用终端助手。 [MegaCube 发布流程](../.agents/skills/zymail-megacube-release/SKILL.md#执行发布)
+`scripts/build-online-release.js` 同批次产出签名四包和标准市场包 `dsh-coremail`。包索引协议保留三个制品字段。市场包以独立摘要和 manifest 校验进入发布回执。MegaCube 开发自验可沿用终端助手。 MegaCube 发布流程
 
 ### 端到端发版与跨平台验收流程
 
@@ -363,9 +363,9 @@ flowchart TD
     K --> L["交付用户并登记正式分发基准"]
 ```
 
-图示为 MegaCube 常规正式路线。项目正式版本包含 GitHub Release，使用同版签名候选及正式启动器。直接切换和回退按正式作业参考处理。合入 `main` 与发布分支清理按对应授权执行。 [MegaCube 正式发布作业](../.agents/skills/zymail-megacube-release/references/formal-release.md) · [GitHub Release 与合入](../.agents/skills/zymail-release/references/github-release.md)
+图示为 MegaCube 常规正式路线。项目正式版本包含 GitHub Release，使用同版签名候选及正式启动器。直接切换和回退按正式作业参考处理。合入 `main` 与发布分支清理按对应授权执行。 MegaCube 正式发布作业 · [GitHub Release 与合入](../.agents/skills/zymail-release/references/github-release.md)
 
-跨平台验收使用隔离环境。MegaCube `dev` 启动器候选使用 Linux 和 Windows 克隆，同一阶段用 `latest` 正式启动器完成 Windows、macOS、Linux 原生验收。保留绑定正式候选授权的回执，清理本次验收资源。 [MegaCube 候选验收](../.agents/skills/zymail-megacube-release/SKILL.md#验收候选)
+跨平台验收使用隔离环境。MegaCube `dev` 启动器候选使用 Linux 和 Windows 克隆，同一阶段用 `latest` 正式启动器完成 Windows、macOS、Linux 原生验收。保留绑定正式候选授权的回执，清理本次验收资源。 MegaCube 候选验收
 
 - **macOS** 在仓库外隔离 `HOME`、`ZYMAIL_HOME`、`XDG_DATA_HOME`、测试端口、launchd 服务与钥匙串条目。完成后停止并注销本次进程与服务，移除沙箱。
 - **Linux** 从停机 Lima 基线克隆，验证 `Zy-Mail-install.sh`、`systemd --user` 和工作台。完成后清理本次克隆并确认基线停机。
