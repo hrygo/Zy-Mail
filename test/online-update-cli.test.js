@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { resolvePlatformPaths } from "../src/platform/paths.js";
@@ -34,13 +34,17 @@ function moduleUrl(source) {
 }
 
 function runCli(env, args, replacements, { input, tty = false } = {}) {
+  const targets = Object.entries(replacements).map(([path, source]) => [
+    pathToFileURL(resolve(root, "bin", path)).href, moduleUrl(source)]);
   const registration = moduleUrl(`
     import { registerHooks } from "node:module";
     if (${tty}) { process.stdin.isTTY = true; process.stdout.isTTY = true; }
-    const modules = new Map(${JSON.stringify(Object.entries(replacements).map(([path, source]) => [path, moduleUrl(source)]))});
+    const modules = new Map(${JSON.stringify(targets)});
     registerHooks({ resolve(specifier, context, next) {
-      const url = context.parentURL?.endsWith("/bin/zy-mail.js") && modules.get(specifier);
-      return url ? { url, shortCircuit: true } : next(specifier, context);
+      const result = next(specifier, context);
+      if (context.parentURL?.startsWith("data:")) return result;
+      const url = modules.get(result.url);
+      return url ? { url, shortCircuit: true } : result;
     } });
   `);
   const result = spawnSync(process.execPath, ["--import", registration, cliPath, ...args], {

@@ -8,11 +8,12 @@ import { resolve } from "node:path";
 import { homedir } from "node:os";
 
 import { COMMAND_CATALOG, getCommand } from "../command-catalog.js";
-import { agentJson, args, cmd, PKG_ROOT, PKG_VERSION, rawArgv } from "../context.js";
+import { C, agentJson, args, cmd, PKG_ROOT, PKG_VERSION, rawArgv } from "../context.js";
 import { invocationSideEffects } from "../side-effects.js";
-import { createAgentResult, errorAgentResult, writeAgentResult } from "../presenter.js";
+import { createAgentResult, errorAgentResult, safeErrorMessage, writeAgentResult } from "../presenter.js";
 import { help, showCommandHelp, showHelp } from "../help.js";
-import { paths } from "../../../paths.js";
+import { parseStrictArgs } from "../../../operations/args.js";
+import { paths, ZYMAIL_HOME_DIR } from "../../../paths.js";
 
 const WEBUI_SERVICE_OPERATIONS = Object.freeze(getCommand("webui").subcommands.map(({ name }) => name));
 const RETIRED_WEBUI_SERVICE_OPERATIONS = Object.freeze(["start", "stop", "status", "uninstall"]);

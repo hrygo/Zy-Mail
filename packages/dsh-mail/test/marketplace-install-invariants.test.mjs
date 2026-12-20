@@ -150,7 +150,7 @@ test("I18: browser-only login never resolves a password or waits on stdin", () =
   // compat adapter owns the Playwright fallback.
   const orchestration = read("src", "application", "auth", "interactive-login.js");
   const login = read("src", "infrastructure", "headless-compat", "playwright-browser.js");
-  const catalog = read("src", "cli", "command-catalog.js");
+  const catalog = read("src", "adapters", "cli", "command-catalog.js");
   assert.match(orchestration, /browserOnly = options\.browserOnly === true/u);
   assert.match(login, /never resolves or stores a password/u);
   assert.match(login, /AUTH_BROWSER_LOGIN_TIMEOUT/u);
