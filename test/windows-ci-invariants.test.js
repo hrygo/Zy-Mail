@@ -21,18 +21,26 @@ test(".gitattributes enforces LF line endings for source, JSON, and script files
   }
 });
 
-test("dsh-mail route timeout budget is at least WEBUI_TIMEOUT_MS to prevent timeout inversion (#43)", () => {
+test("dsh-mail state route timeout budget covers the longest status and setup probe (#43)", () => {
   const routes = read("packages/dsh-mail/src/email-routes.mjs");
   const status = read("packages/dsh-mail/src/status.mjs");
+  const setup = read("packages/dsh-mail/src/setup.mjs");
   const routeMatch = /AbortSignal\.timeout\(([0-9_]+)\)/.exec(routes);
-  const webuiMatch = /const WEBUI_TIMEOUT_MS\s*=\s*([0-9_]+)/.exec(status);
+  const versionMatch = /const VERSION_TIMEOUT_MS\s*=\s*([0-9_]+)/.exec(status);
+  const sessionMatch = /const SESSION_TIMEOUT_MS\s*=\s*([0-9_]+)/.exec(status);
+  const doctorMatch = /const DOCTOR_TIMEOUT_MS\s*=\s*([0-9_]+)/.exec(setup);
+  const queryMatch = /const QUERY_TIMEOUT_MS\s*=\s*([0-9_]+)/.exec(setup);
   assert.ok(routeMatch, "email-routes.mjs must declare an AbortSignal.timeout budget");
-  assert.ok(webuiMatch, "status.mjs must declare WEBUI_TIMEOUT_MS");
-  const routeMs = Number(routeMatch[1].replaceAll("_", ""));
-  const webuiMs = Number(webuiMatch[1].replaceAll("_", ""));
+  assert.ok(versionMatch, "status.mjs must declare VERSION_TIMEOUT_MS");
+  assert.ok(sessionMatch, "status.mjs must declare SESSION_TIMEOUT_MS");
+  assert.ok(doctorMatch, "setup.mjs must declare DOCTOR_TIMEOUT_MS");
+  assert.ok(queryMatch, "setup.mjs must declare QUERY_TIMEOUT_MS");
+  const toMs = (match) => Number(match[1].replaceAll("_", ""));
+  const routeMs = toMs(routeMatch);
+  const probeMs = Math.max(toMs(versionMatch), toMs(sessionMatch), toMs(doctorMatch), toMs(queryMatch));
   assert.ok(
-    routeMs >= webuiMs,
-    `GET /api/dsh-mail/email timeout (${routeMs}ms) must be >= WEBUI_TIMEOUT_MS (${webuiMs}ms)`,
+    routeMs >= probeMs,
+    `GET /api/dsh-mail/email timeout (${routeMs}ms) must be >= the longest probe budget (${probeMs}ms)`,
   );
 });
 

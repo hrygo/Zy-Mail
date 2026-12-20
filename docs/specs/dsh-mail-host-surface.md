@@ -1,87 +1,191 @@
 ---
-title: dsh-mail 宿主界面边界：不注册斜杠命令
-date: 2026-11-10
+title: dsh-mail 宿主界面边界：原生 App 控制与 Forge 只读协同
+date: 2026-12-20
 status: implemented
 ---
 
 # dsh-mail 宿主界面边界
 
-`dsh-mail` 把本机 Zy-Mail 接进 DeepSeek Harness，但它只是宿主适配层：不接收凭据、不代理正文、不内嵌 WebUI，也不维护第二套状态。
+`dsh-mail` 是 DeepSeek Harness 的 Host/Client 适配层。它不启动 WebUI、不启动或保活任何常驻服务、不打开外部浏览器工作台，也不接收或代理凭据。完整工作台、登录、草稿审阅与批准、投递全部留在 Zy-Mail 原生 App；插件只提供入口、受控摘要与固定导航动作。
 
-插件默认启用，优先使用显式 `nodePath`，否则从 DSH managed runtime 解析 Node。导入离线包后，用户在邮件面板填写身份，在本机浏览器完成登录和 2FA，再从面板启动工作台。支持 ShellEnv 的宿主向 Agent 提供插件选定的 Node 与 CLI。
-
-组织离线包携带首配所需的运行时和组织配置。若已存在同版本公版运行时，面板的浏览器登录可选用包内同版本 CLI 初始化组织配置，正常状态、Agent 和服务仍使用已装运行时。普通 npm 包依赖匹配版本的 `zymail`，组织配置由组织安装包或私有策略包提供。面板首配只写缺失的身份，版本不一致或存在无法辨别来源的旧数据时，使用 Zy-Mail 标准安装升级流程。
-
-**包名与插件 ID 约定**：该集成包在 npm 与插件市场中的包名及前端模块注册 ID（`client.js` 的 `window.__ModuleLoader__.load({ id })`）固定为 **`dsh-coremail`**；宿主插件实例 ID（`cordis.patch.yml` 的 `id`）、Cordis 插件名（`src/index.mjs`）、bundle 目录（`packages/dsh-mail/`）、Slot ID（`dsh-mail` / `dsh-mail-setup`）与 Host HTTP 路由前缀（`/api/dsh-mail/*`、`/dsh-mail/install-guide`）固定为 **`dsh-mail`**。两者有意解耦且受静态门禁保护，互不混用。
+**验收状态（2026-12-20）**：源码、契约与自动化测试通过；**DSH 宿主完整重启后的实机验收尚未执行**（胶囊、面板搜索、未安装 App 引导、已安装 App 唤起 `zy-mail://`、`zymail_status` 与 Agent Skill 的实机闭环见 [验收缺口](#九验收缺口)）。
 
 ## 一、边界：四类入口，零个命令
 
 | 入口 | 注册位置 | 作用 |
 | --- | --- | --- |
-| 分体胶囊 | `conversation.input.left`（id `dsh-mail`，order 25） | 左侧主热区开面板；右侧外链热区直达 WebUI；runtime 不可用时打开安装说明 |
-| 设置面板 | `shell.overlay`（id `dsh-mail-setup`） | 分项状态、身份配置、浏览器登录、准备并启动、快捷指令 |
-| 工具 `zymail_status` | `tools` | 给 Agent 的分项状态与下一步 |
-| 运行时 Skill | 注册产品自带的 `skill/`（CLI profile） | Agent 的邮件操作说明 |
+| 分体胶囊 | `conversation.input.left`（id `dsh-mail`，order 25） | 左侧主热区开面板；右侧 `↗` 外链热区仅在检测到原生 App 时出现，直达完整工作台；`⌘`/`Ctrl`+点击直达工作台 |
+| 邮件面板 | `shell.overlay`（id `dsh-mail-setup`，order 80） | 状态摘要、就地搜索、通知计数、待审阅草稿、安装引导与固定动作 |
+| 工具 `zymail_status` | `tools` | 分项状态与下一步，只读 |
+| 运行时 Skill | 注册产品自带 `skill/`（CLI profile） | Agent 的邮件操作说明 |
 
-宿主**不注册任何斜杠命令**，`inject` 也不再把 `commands` 服务列为依赖。
+宿主**不注册任何斜杠命令**，`inject` 也不再把 `commands` 服务列为依赖。面板的「今日邮件摘要」「梳理待办」「协助起草回复」把受控提示词填入 DSH 输入框，Agent 按 `zy-mail` Skill 通过版本化 CLI 继续处理。
 
-面板快捷指令把所选范围、邮件定位和任务填入会话输入框。Agent 按产品 `zy-mail` Skill 的任务路由处理查询、知识检索和草稿交接。
+## 二、包名与路由约定
 
-同名 Skill 由 DSH 按当前 Agent 与工作目录解析。用当前会话调用 `zymail_status`。`skill.effective` 表示获胜定义使用 CLI profile，`skill.in_sync` 核对该定义的入口与实际资源根中的参考、资产和 Agent 元数据是否与发行包一致。可观测的缺失或差异为 `false`，资源根不可观测为 `null`。安装器保留无归属回执的同名目录、内容已变的旧副本及符号链接。只有对照旧安装回执且哈希一致的目录才可迁到安装器备份区。已禁用的插件在升级和重装后保持禁用。
-
-面板的已批准草稿计数来自工作台汇总。用户从草稿箱核对状态后，回到发起原草稿预览的会话继续投递。原会话的用户确认和工作台批准均适用。
-
-在线和软件中心升级若暂存了目标版本，面板显示原迁移交接文件。再次打开面板时，Host 从持久记录核对原作业、来源和目标制品。用户可把交接文件提供给 Agent，由其使用文件中记录的目标运行时核验备份和迁移计划。原作业无法核实时，面板指引回到原升级入口。
-
-## 二、为什么不做命令面
-
-- **覆盖面与面板重叠**：命令只可能覆盖状态、打开、登录、服务首配四类，其中状态、打开、登录交接、首配在面板都已有等价入口。
-- **交互动作由实际界面承接。** 身份表单在邮件面板，登录与 2FA 在本机浏览器。终端入口保留完整诊断和服务管理。
-- **解释成本高于收益**：历史实现的语法提示用嵌套方括号列出视图（`open [today|inbox|…]`），被读成十一个平级动词；用户输入 `/zymail inbox` 只会拿到一段用法文本。两条路径（命令与面板）各写一份语法，还要各自测试与同步文档。
-
-## 三、能力去向
-
-| 能力 | 入口 |
+| 用途 | 固定标识 |
 | --- | --- |
-| 组件状态（运行时/会话/WebUI/Skill） | 胶囊每 10 秒轮询、面板分项、`zymail_status` |
-| 打开 WebUI | 胶囊右侧外链热区；视图切换用面板快捷键 `O`（今日）、`C`（写信）、`D`（草稿）、`A`（待办）、`K`（知识台） |
-| 首次配置与启动 | 面板「准备并启动」（`ensureWebui`，显式确认后才执行 payload） |
-| 登录 | 面板调用 `zy-mail login --browser-only`，Playwright 启动独立认证浏览器接收凭据并完成 2FA，不占用用户日常浏览器 |
-| 逐项深查（16 项） | 终端 `zy-mail doctor --agent-json` |
-| 停止常驻服务 | 终端 `zy-mail webui stop`（不卸载、不删数据） |
-| 邮件查询、草稿、撤回 | `zy-mail` CLI，按产品 Skill 的编排。DSH ShellEnv 提供 `DSH_ZYMAIL_NODE` 和 `DSH_ZYMAIL_CLI` |
+| npm／市场包名、浏览器模块注册 ID | `dsh-coremail` |
+| 宿主插件实例 ID、bundle 目录、挂载键 | `dsh-mail` |
+| UI Slot ID | `dsh-mail`、`dsh-mail-setup` |
+| Host 路由 | `/api/dsh-mail/email`、`/api/dsh-mail/email/action`、`/dsh-mail/install-guide`、`/dsh-mail/forge-probe`、`/dsh-mail/forge-integration` |
 
-## 四、守卫
+`cordis.patch.yml` 用相对路径 `./src/index.mjs` 加载 Host 模块，兼容市场安装和发行包挂载两种目录名。默认启用（`disabled: false`），升级与重装保留用户明确禁用的状态。Client 注册 ID 必须等于 `package.json` 的 `name`（`dsh-coremail`）。
+
+## 三、面板状态机
+
+`setup.state()` 的投影（Client `GET /api/dsh-mail/email` 直接返回，`schema_version: 2`）：
+
+```json
+{
+  "schema_version": 2,
+  "observed_at": "2026-12-20T00:00:00.000Z",
+  "runtime": { "state": "ready", "version": "1.18.6", "code": null, "running_version": "1.18.6", "disk_version": "1.18.6" },
+  "configuration": { "state": "ready" },
+  "session": { "state": "ready" },
+  "native_app": { "state": "running", "installed": true, "running": true, "holder": "coremail-standalone", "platform_supported": true, "deep_links": { "open": "zy-mail://open", "login": "zy-mail://auth/login" }, "download_url": "https://github.com/hrygo/Zy-Mail/releases/latest", "install_guide_url": "http://127.0.0.1:12345/dsh-mail/install-guide" },
+  "agent": { "config_issues": [], "skill_effective": true, "skill_shadowed": false, "skill_in_sync": true, "cli": { "state": "unverified", "host_path": "unknown" } },
+  "notifications": { "mail": 7, "priority_mail": 3, "draft": 2, "approved_draft": 1, "action": 3 },
+  "recent_mails": [],
+  "review_drafts": [],
+  "guide_url": "http://127.0.0.1:12345/dsh-mail/install-guide",
+  "download_url": "https://github.com/hrygo/Zy-Mail/releases/latest",
+  "next_action": { "code": "OPEN", "action": "open" }
+}
+```
+
+`next_action` 是**唯一主动作**，按固定顺序判定：
+
+1. `runtime.state !== "ready"` → `NODE_UNAVAILABLE`（宿主缺可用 Node）或 `RETRY`。该分支不调用 doctor / 查询。
+2. `native_app.state === "missing"` → `INSTALL_APP`（带 `download_url` / `install_guide_url`），面板展示安装引导。
+3. `native_app.state === "unknown"` → `RETRY`（探测失败，不臆断为未安装）。
+4. `configuration === "unknown"` 或 `session === "unknown"` → `RETRY`。
+5. `configuration === "required"` → `ONBOARD`（`action: "open"`，前往原生 App 完成配置）。
+6. `session !== "ready"` → `LOGIN`（`action: "login"`）。
+7. 其余 → `OPEN`（`action: "open"`）。
+
+数据来源：
+
+- `runtime` / `native_app` / `remote_session` / `skill` / `agent_cli` 来自 `status.snapshot()`（schema_version 3，见下文）。
+- `configuration` / `session` 来自 `zy-mail doctor --setup-status --agent-json` 的 `checks`：`configuration.file`、`configuration.identity`、`session.file`。`remote_session.state` 为 `ready` / `login_required` / `stale` 时，状态层以原生 App 的观测为准。
+- `notifications` / `recent_mails` / `review_drafts` 来自版本化 CLI（`query search/stats/actions/show`、`draft list`）。`notifications` 只有观测到数据时才非 `null`；未知一律 `null`，不伪造 0。`review_drafts` 最多 3 条，只含 `draft_id / subject / to（脱敏后的单地址）/ status / updated_at`。`recent_mails` 最多 8 条，字段为 `id / level / subject / sender / unread`（可选 `api_mid / has_attachment / date / pending_actions`），不含正文、完整地址或附件路径。
+
+## 四、面板动作（固定白名单）
+
+`POST /api/dsh-mail/email/action` 只接受四种动作，任何额外字段、未知动作、无效 id 都拒绝（`400 MAIL_ACTION_INVALID`）：
+
+| action | 请求体 | desktop-ipc | Deep Link 回退 |
+| --- | --- | --- | --- |
+| `open` | `{"action":"open"}` | `focus_window` | `zy-mail://open` |
+| `login` | `{"action":"login"}` | `login_request` | `zy-mail://auth/login` |
+| `review_draft` | `{"action":"review_draft","draft_id":"dr_…"}` | `draft_open_review`（`params.draft_id`） | `zy-mail://draft/{draftId}/approve` |
+| `open_mail` | `{"action":"open_mail","message_id":"42"}` | —（始终 Deep Link） | `zy-mail://mail/{messageId}` |
+
+- `draft_id` 必须匹配 `^dr_[A-Za-z0-9_-]{1,120}$`；`message_id` 必须匹配 `^[1-9][0-9]{0,17}$`（无前导零）。
+- 原生 App 未安装 → `state: "app_required"`, `code: "EMAIL_APP_NOT_INSTALLED"`（HTTP 409），附 `download_url` 与 `install_guide_url`。
+- `desktop-ipc` 优先：读本机 instance-lock 的 control channel（socket + control token）→ `desktopIpcClientFor` → `negotiate` 检查 capability → 发对应动作。发送前按能力门控；`desktop-ipc` 不可用、拒绝、超时或协议异常时**静默回退**到同一动作的 Deep Link。
+- 结果码：`EMAIL_ACTION_READY`（`state: "ready"`，`via: "desktop-ipc" | "deep-link"`，deep link 时附 `deep_link`）、`EMAIL_APP_NOT_INSTALLED`、`EMAIL_SETUP_BUSY`（同一时刻只允许一个动作，409）、`EMAIL_ACTION_INVALID`、`EMAIL_DRAFT_ID_INVALID`、`EMAIL_MESSAGE_ID_INVALID`、`EMAIL_DEEP_LINK_UNAVAILABLE`、`EMAIL_DEEP_LINK_OPEN_FAILED`、`EMAIL_ACTION_FAILED`。
+- HTTP：`ready` → 200；`app_required` 与 `EMAIL_SETUP_BUSY` → 409；无效 id / 动作 → 400；其余错误 → 502。
+
+**批准边界**：Deep Link 只做导航。`zy-mail://draft/…/approve` 只打开 Zy-Mail 原生 App 的受保护审阅界面；批准、发送、撤回只在原生 App 内由用户本人完成。DSH 不授予批准、不发送、不改写邮件，也不接收姓名/邮箱/密码/验证码/Cookie/令牌。
+
+### Deep Link 约束
+
+- 只有四条路径：`zy-mail://open`、`zy-mail://auth/login`、`zy-mail://mail/<id>`、`zy-mail://draft/<draftId>/approve`。
+- 不接受 query、fragment、端口、userinfo；id 经严格正则校验，不做字符串插值。
+- 打开方式由 `deepLinkOpenerArgv` 限定：macOS `/usr/bin/open <url>`、Windows `rundll32.exe url.dll,FileProtocolHandler <url>`、Linux `xdg-open <url>`；其它平台返回 `DEEP_LINK_UNSUPPORTED_PLATFORM`。
+- `contracts/deep-link-v1.schema.json` 约束 `deepLinkFor()` 生成的逻辑记录（`schema_version / scheme / action / targetId? / requestId?`）。`deepLinkMail` 的数字入参按字符串处理。
+
+### desktop-ipc-v1 契约
+
+- 协议 `desktop-ipc-v1` / `1.0`；`POST /control/desktop-ipc`；头 `x-coremail-control-token`（与 `/control/attach-info` 同一控制通道与令牌）。
+- 请求由 `buildDesktopIpcRequest` 生成并符合 `contracts/desktop-ipc-v1.schema.json`：8 个动作（`negotiate`、`status_query`、`unread_overview`、`sync_request`、`login_request`、`draft_open_review`、`focus_window`、`cancel`），`timeout_ms` 100–30000，`request_id` 与幂等键受约束；`sync_request` / `login_request` / `draft_open_review` / `focus_window` / `cancel` 必带幂等键；`forge` principal 只能做 `negotiate` / `status_query` / `unread_overview` / `focus_window`。
+- Host 客户端只调用其中三个导航动作。`negotiate` 返回的 `capabilities` 决定是否允许（缺失 → `UNSUPPORTED_CAPABILITY`）。
+- 响应严格校验：`kind: "response"`、`protocol_version`、`request_id` / `action` 必须匹配、`ok` 布尔、成功必须 `error: null` 且 `result` 为对象、失败必须 `result: null` 且 `error` 使用合约错误码。任何不合约的响应 → `DESKTOP_IPC_PROTOCOL_INVALID`。
+- **服务端状态**：本仓库目前**没有** `/control/desktop-ipc` 的服务端实现（`desktop/src-tauri` 未包含该路由）。在原生 App 实现它之前，所有动作都走 Deep Link 回退；这只影响“优先 IPC”的路径，不影响状态读取与 Deep Link 导航。
+
+## 五、Forge 轻量协同边界
+
+`FORGE_INTEGRATION` 与 `contracts/forge-integration-v1.schema.json` 完全一致，并冻结：
+
+```json
+{
+  "schema_version": 1,
+  "mode": "external-native-and-plugin",
+  "capabilities": { "installGuide": true, "dshMailPluginGuide": true, "deepLinkNavigation": true, "readonlyStatusProbe": true },
+  "restrictions": { "embeddedRuntimeAllowed": false, "directDatabaseAccessAllowed": false, "credentialAccessAllowed": false, "approvalGrantAllowed": false }
+}
+```
+
+两条 **exact**、公开（不受 DSH Connection 校验）、只读路由：
+
+| 路由 | 返回 |
+| --- | --- |
+| `GET /dsh-mail/forge-probe` | `{ schema_version: 1, observed_at, readonly: true, integration, plugin: { id: "dsh-mail", package, version, installed: true }, native_app: { state, installed, running, holder, download_url, install_guide_url }, deep_links: { open, login, mail_template, draft_review_template }, guides: { install, plugin_enable, host_surface } }` |
+| `GET /dsh-mail/forge-integration` | `{ schema_version: 1, integration, deep_links, guides: { install, plugin_enable }, probe_path: "/dsh-mail/forge-probe" }` |
+
+- 仅 `GET` / `HEAD`（HEAD 无 body）；其余 405 且 `Allow: GET, HEAD`。
+- probe 不可用或抛错 → `503 { error: { code: "FORGE_PROBE_UNAVAILABLE" } }`；静态 integration 文档仍 200。
+- 响应头：`content-type: application/json; charset=utf-8`、`cache-control: no-store`、`x-content-type-options: nosniff`、`referrer-policy: no-referrer`。
+- 不返回路径、控制令牌、邮件地址、邮件内容或控制 channel 的 attach origin；`plugin_enable` 是固定提示 `plugin_manager action=set_plugin target=include:dsh-mail enabled=true`。
+- 原生 App 探测失败按 `state: "unknown"` 降级，不抛出。
+
+## 六、HTTP 与安全边界
+
+- `/api/dsh-mail/*` 先过 DSH Connection 准入：优先 `connection.admit()`（DSH 0.3，`{ peer }` / `{ rejection }`），回退 `connection.requestRejection()`（旧宿主）。缺少两种契约、返回 Promise 或读取抛错 → `503 MAIL_CONNECTION_UNAVAILABLE`，且**不触达 setup**。
+- 只有 `GET /api/dsh-mail/email`（可带 `?q=`（裁到 80 字符）与 `?fresh=1`）和 `POST /api/dsh-mail/email/action`。其它方法 → `405 MAIL_METHOD_NOT_ALLOWED`，未知路径 → `404 MAIL_NOT_FOUND`。
+- GET 使用 `AbortSignal.timeout(25_000)`；状态构建失败 → `503 MAIL_STATE_FAILED`（不泄露错误文本）。
+- POST 必须同时满足：`x-dsh-mail-request: 1`、`content-type: application/json`、`sec-fetch-site` 为 `same-origin` / `none` 或缺省。否则 `403 MAIL_REQUEST_REJECTED`。JSON body 上限 8192 字节（超出 → `413 MAIL_BODY_TOO_LARGE`），必须是对象；非法 JSON → `400 MAIL_BODY_INVALID`。
+- 稳定错误码：`MAIL_CONNECTION_UNAVAILABLE`、`MAIL_REQUEST_REJECTED`、`MAIL_NOT_FOUND`、`MAIL_METHOD_NOT_ALLOWED`、`MAIL_BODY_INVALID`、`MAIL_BODY_TOO_LARGE`、`MAIL_STATE_FAILED`、`MAIL_ACTION_INVALID`、`MAIL_ACTION_FAILED`。错误文案不含 stderr、路径、邮箱或令牌。
+- `GET /dsh-mail/install-guide` 是公开静态 HTML：无脚本、无表单、无动态状态、无本地绝对路径；CSP 为 `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`，附 `nosniff` / `no-store` / `X-Frame-Options: DENY` / `no-referrer`；仅 GET/HEAD，其余 405。页内唯一外链是 GitHub Releases 下载地址。
+- `guide_url` 只来自 Host 的 `webServer` origin；无 `webServer` 的 headless 宿主没有 API 路由与说明页，但胶囊、`zymail_status` 与 Skill 仍可用。
+
+## 七、状态（`zymail_status`，schema_version 3）
+
+```json
+{
+  "schema_version": 3,
+  "observed_at": "2026-12-20T00:00:00.000Z",
+  "runtime": { "state": "ready", "product_version": "1.18.6", "node_sqlite": true, "root_source": "package", "node_source": "path", "node_version": "22.20.0", "node_supported": true },
+  "configuration_issues": [],
+  "agent_cli": { "state": "unverified", "host_path": "unverified", "guidance": "…" },
+  "remote_session": { "state": "login_required", "evidence": "native_app_api_status" },
+  "native_app": { "state": "running", "installed": true, "running": true, "holder": "coremail-standalone", "platform_supported": true, "download_url": "…", "install_guide_url": "…" },
+  "skill": { "entry_profile": "cli", "registered": true, "effective": true, "in_sync": true, "served_profile": "cli", "provider": "runtime", "shadowed": false },
+  "next_actions": ["OPEN_NATIVE_APP", "LOGIN_IN_NATIVE_APP"]
+}
+```
+
+- `runtime`：`--version` 与产品版本一致、Node 满足 `engines.node` 且能加载 `node:sqlite`；`root_source` / `node_source` 记录来源（含 market 轨自发现宿主 Node 的 `host-runtime`）。`NODE_UNAVAILABLE` / `NODE_VERSION_UNSUPPORTED` / `VERSION_MISMATCH` / `SETUP_INVALID` 映射为 `runtime.state: "invalid"`。
+- `native_app`：`running`（attach 通道发现）/ `installed` / `missing` / `unknown`；不包含 attach origin、token 或路径。
+- `remote_session`：`ready` / `login_required` / `stale` / `unknown`，证据为 `native_app_api_status`、`native_app_api_unavailable` 或 `native_app_unavailable`；仅当原生 App 运行且有 attach 时读取其 loopback `/api/status`（4s，256 KiB 上限）。
+- `next_actions` 词表：`CHECK_HOST_CONFIG`、`UPGRADE_DSH_HOST`、`SET_ZYMAIL_NODE`、`RUN_ZYMAIL_SETUP`、`CHECK_AGENT_CLI_PATH`、`CHECK_AGENT_CLI_RUNTIME`、`VERIFY_AGENT_CLI`、`INSTALL_NATIVE_APP`、`OPEN_NATIVE_APP`、`LOGIN_IN_NATIVE_APP`、`CHECK_SKILL_CONFLICT`、`UPDATE_SKILL_COPY`。
+- `skill.effective=false` → `CHECK_SKILL_CONFLICT`；`effective=true && in_sync=false` → `UPDATE_SKILL_COPY`；`effective=null` 表示读不到 Skill 视图，不产生冲突提示。插件不自行改动用户 Skill 文件。
+- 输出不含正文、邮件地址、绝对路径或原始日志。
+
+## 八、守卫
 
 | 门禁 | 断言 |
 | --- | --- |
-| `packages/dsh-mail/test/index.test.mjs` | `apply` 注册的斜杠命令数为 **0** |
-| `packages/dsh-mail/test/guide-route.test.mjs` | 安装指南不得出现 `/zymail`，且必须写明 `zy-mail doctor --agent-json` 与 `zy-mail webui stop` |
-| `packages/dsh-mail/test/package.test.mjs` | README 必须写明同样两条终端命令 |
+| `packages/dsh-mail/test/index.test.mjs` | 4 条路由（API prefix、guide、两条 Forge exact）、4 个 effect、0 个斜杠命令；`zymail` 服务只暴露 `resolveProduct / describe / setupState / performAction / nativeApp / forgeProbe` |
+| `packages/dsh-mail/test/email-routes.test.mjs` | 准入优先、固定动作白名单、body 上限、状态码映射、无旧 setup 路由 |
+| `packages/dsh-mail/test/setup.test.mjs` | 状态机顺序、CLI 摘要脱敏、desktop-ipc→deep-link 回退、拒绝非法 id、单飞锁 |
+| `packages/dsh-mail/test/native-app.test.mjs` | 四条 Deep Link、候选安装路径、probe 状态、withAttach 不进入公开 view |
+| `packages/dsh-mail/test/desktop-ipc.test.mjs` | 请求/响应对 `desktop-ipc-v1` 合约校验、超时钳制、能力门控、传输失败值为 `DESKTOP_IPC_UNAVAILABLE` |
+| `packages/dsh-mail/test/forge-integration.test.mjs` | 常量与 schema 深度一致、两条 Forge 路由 200/405/503、无泄露 |
+| `packages/dsh-mail/test/guide-route.test.mjs` | guide 静态、CSP、仅原生 App 文案；无旧 `zy-mail login/onboard` 终端流程 |
+| `packages/dsh-mail/test/client-shape.test.mjs`、`client-responsive-layout.test.mjs` | 胶囊/面板/搜索/引导/固定动作/响应式布局 |
+| `packages/dsh-mail/test/marketplace-install-invariants.test.mjs` | I17 固定动作白名单；旧安装器/离线载荷耦合已移除 |
 
-变异实验确认过守卫有效：在模块里重新插入一次 `ctx.commands.register` 会让 `index.test` 两项断言失败。
+## 九、验收缺口
 
-**恢复命令面前先改本规格**：说明为什么面板与终端路径不够、这个命令覆盖哪类不得不在会话内完成的动作，以及它如何避免上面的三种问题。只加回一次 `register` 调用不算完成，会让界面重新出现一条没有对应能力边界的入口。
+- **DSH 宿主完整重启实机验收未完成**（issue #17 验收清单第二项）：需在真实宿主核对胶囊、面板搜索、未安装 App 的安装引导、已安装 App 点击唤起 `zy-mail://`、`zymail_status` 与 Agent Skill 全部闭环。本仓库只有源码与自动化测试证据。
+- **`desktop-ipc` 原生服务端尚未实现**：`desktop/src-tauri` 没有 `/control/desktop-ipc` 路由；Host 客户端已按契约就绪，当前动作在 IPC 尝试后经 Deep Link 回退。`zy-mail://` 协议处理器是否已在原生 App 中注册属原生端验收范围。
+- Linux 当前发行不提供 Zy-Mail 原生 App：`platform_supported: false`、`native_app.state: "missing"`，面板只展示下载引导；依赖 Deep Link 的动作返回 `EMAIL_APP_NOT_INSTALLED`。
 
-## 五、Coremail 受管挂载
+## 十、相关
 
-Forge 在获准 profile 的 DSH scope 导入 `activate` 回执的 `dsh_mail.entry`，使用 `await apply(ctx, config, { signal, isActive })` 挂载。`config` 沿用受管安装与授予字段。第三个参数由 Forge 在进程内提供，整个参数及其两个成员均可省略。`apply(ctx, config)` 继续使用原有的 DSH owner 和 worker 授予校验。
-
-| 成员 | Forge 调用契约 |
-| --- | --- |
-| `signal` | 每次挂载使用一份 `AbortSignal`。会话切换、证明到期、当前授予撤回或宿主退出时立即触发，以结束挂载等待、取消在途请求并注销该挂载的资源。 |
-| `isActive` | 同步且无副作用的 `() => boolean`。仅当本次挂载绑定的 profile、会话、授予代次及证明仍有效时返回 `true`。适配器在登记 Host、HTTP、工具及 Skill 资源前，在执行请求和返回结果时复核。返回其他值或抛出异常均撤回该挂载。 |
-
-`isActive` 按上述时点读取，等待中的挂载和请求由 `signal` 主动唤醒。调用开始时已经撤回会返回 `MANAGED_GRANT_REQUIRED`。挂载期间退出会拒绝原 `apply`，错误码为 `MANAGED_DSH_MOUNT_FAILED`。成功返回的 `dispose()` 可以重复调用。撤回后，保存的工具引用拒绝执行，保留的 HTTP 处理器对有效 DSH Connection 返回 `403`。已注销的路由由 DSH 处理。客户端和工具结果只在授予有效时交付。
-
-Forge 在切换时先取消旧授予的挂载，再为新授予重新创建生命周期。每次挂载只注销自己的 DSH 资源。worker 持有权继续通过受管 CLI `deactivate` 协议归还。
-
-受管宿主与标准 `dsh-mail` 路由使用同一准入契约：优先 `connection.admit()`（DSH 0.3），并回退旧版 `connection.requestRejection()`；连接句柄从声明了 `connection.authentication` 的作用域读取。任一契约缺失、异步结果或读取异常都按 `503 MAIL_CONNECTION_UNAVAILABLE` fail-closed。
-
-独立原生桌面端（`coremail-standalone`，Tauri 2 外壳位于 `desktop/src-tauri/`）是唯一的桌面 holder，通过单一权威数据目录（默认 `~/.zymail`，支持 `ZYMAIL_HOME` 覆盖）下 `run/` 协调根的 `instance-lock.json` v2 + `POST /control/attach-info` 单实例附着互斥，杜绝同机双写 SQLite；旧 `~/.coremail-local` 与 `COREMAIL_LOCAL_DIR` 只在旧数据接管时只读探测。WebUI 通过只读端点 `GET /api/runtime/surface` 权威区分 `standalone-desktop` 与 `browser-cli`，非独立桌面端完全隐藏独立桌面托盘与自启开关，并继续保持 0 斜杠命令守卫不变。
-
-## 六、相关
-
-- 宿主实现：`packages/dsh-mail/src/index.mjs`
-- 早期宿主设计：[../plans/2026-11-04-dsh-mail-integration/README.md](../plans/2026-11-04-dsh-mail-integration/README.md)
-- 界面优化方案（其命令扩充条目已作废）：[../plans/2026-11-09-dsh-mail-pm-ux-optimization.md](../plans/2026-11-09-dsh-mail-pm-ux-optimization.md)
+- 宿主实现：`packages/dsh-mail/src/index.mjs`；`setup.mjs`、`status.mjs`、`native-app.mjs`、`desktop-ipc.mjs`、`forge.mjs`、`email-routes.mjs`、`guide-route.mjs`
+- 契约：`contracts/deep-link-v1.schema.json`、`contracts/desktop-ipc-v1.schema.json`、`contracts/forge-integration-v1.schema.json`
+- 插件开发指南：[../../packages/dsh-mail/DEVELOPMENT.md](../../packages/dsh-mail/DEVELOPMENT.md)
+- 收敛方案：[../plans/2026-12-19-mail-brand-architecture-convergence-plan.md](../plans/2026-12-19-mail-brand-architecture-convergence-plan.md)

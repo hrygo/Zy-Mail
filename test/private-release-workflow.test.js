@@ -255,8 +255,9 @@ test("the isolated registry lets npm resolve the exact signed market and product
   const pluginFiles = [
     "cordis.patch.yml", "client.js", "icon.svg", "README.md", "DEVELOPMENT.md", "assets/install-guide.html",
     "locale/en.json", "locale/zh.json",
-    ...["abortable", "coexistence-attach", "config", "email-routes", "guide-route", "host-node", "index",
-      "launch", "offline", "runner", "setup", "skill", "status", "url"].map((name) => "src/" + name + ".mjs"),
+    ...["abortable", "coexistence-attach", "config", "desktop-ipc", "email-routes", "forge", "guide-route",
+      "host-node", "index", "launch", "native-app", "offline", "runner", "setup", "skill", "status", "url"]
+      .map((name) => "src/" + name + ".mjs"),
   ];
   const plugin = await archiveFixture(paths.dshPluginPath, RELEASE_PACKAGES[3], version,
     await Promise.all(pluginFiles.map(async (path) => ({ path: "package/" + path, content: await readFile(join(pluginRoot, path)) }))),

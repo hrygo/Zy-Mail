@@ -18,6 +18,20 @@ const STDERR_MAX_BYTES = 32 * 1024;
 const DEFAULT_GRACE_MS = 3_000;
 /** Bounded stdin for the few commands that read a non-secret JSON document. */
 const STDIN_MAX_BYTES = 8 * 1024;
+const DEEP_LINK_TIMEOUT_MS = 8_000;
+const DEEP_LINK_URL = /^zy-mail:\/\/[A-Za-z0-9._~\-/]+$/u;
+
+/**
+ * The fixed per-platform launcher for a zy-mail:// URL. No shell is involved and
+ * the URL is passed as its own argv slot; none of these URLs carry query text.
+ */
+export function deepLinkOpenerArgv(platform, url) {
+  if (typeof url !== "string" || !DEEP_LINK_URL.test(url)) return null;
+  if (platform === "darwin") return ["/usr/bin/open", url];
+  if (platform === "win32") return ["rundll32.exe", "url.dll,FileProtocolHandler", url];
+  if (platform === "linux") return ["xdg-open", url];
+  return null;
+}
 
 function tryParse(text) {
   try {
@@ -57,6 +71,7 @@ export function createCliRunner(ctx, {
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxBytes = DEFAULT_MAX_BYTES,
   graceMs = DEFAULT_GRACE_MS,
+  platform = process.platform,
 } = {}) {
   function launchOrThrow() {
     const resolved = resolve();
@@ -143,6 +158,26 @@ export function createCliRunner(ctx, {
     async runNode(args, options = {}) {
       const launch = launchOrThrow();
       return runProgram([launch.executable, ...args], { cwd: launch.product.root, ...options });
+    },
+
+    /**
+     * Hand one fixed zy-mail:// deep link to the native app.
+     *
+     * This is the fallback when desktop-ipc is unavailable. It passes a URL
+     * component that the desktop parser accepts (no query, fragment or
+     * credentials), and reports a value instead of throwing so the panel can
+     * show the link failure.
+     */
+    async openDeepLink(url, { timeoutMs: budget = DEEP_LINK_TIMEOUT_MS } = {}) {
+      const argv = deepLinkOpenerArgv(platform, url);
+      if (argv === null) return { ok: false, code: DEEP_LINK_URL.test(String(url)) ? "DEEP_LINK_UNSUPPORTED_PLATFORM" : "DEEP_LINK_INVALID" };
+      try {
+        const result = await runProgram(argv, { timeoutMs: budget });
+        const ok = result.exitCode === 0 && result.timedOut !== true && result.aborted !== true;
+        return { ok, code: ok ? "DEEP_LINK_OPENED" : "DEEP_LINK_OPEN_FAILED", exitCode: result.exitCode ?? null };
+      } catch {
+        return { ok: false, code: "DEEP_LINK_OPEN_FAILED" };
+      }
     },
 
     /** The resolved product identity, or a LaunchError. */

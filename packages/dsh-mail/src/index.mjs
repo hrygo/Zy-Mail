@@ -12,11 +12,13 @@
  *   3. the runtime `zy-mail` Skill, fixed to the CLI profile.
  *
  * There is no slash command. The human surface is the toolbar capsule and its
- * setup panel. The panel starts interactive login in the local browser. Service
- * stop and deep diagnostics are available through the CLI.
+ * panel. Panel actions hand a fixed zy-mail:// deep link (or a desktop-ipc
+ * request) to the installed Zy-Mail native app; when the app is missing the
+ * panel shows installation guidance. The plugin starts no WebUI and no
+ * long-running service.
  *
  * It does not own mail storage, credentials, sessions, synchronization, keepalive,
- * approvals or delivery. Those stay in Zy-Mail and in the user's Zy-Mail UI, and
+ * approvals or delivery. Those stay in Zy-Mail and in the user's Zy-Mail app, and
  * a host that starts or stops this plugin does not start or stop them.
  */
 import { readFileSync } from "node:fs";
@@ -26,9 +28,10 @@ import { fileURLToPath } from "node:url";
 
 import { normalizeHostConfig, publicConfigView } from "./config.mjs";
 import { createEmailRoutes } from "./email-routes.mjs";
+import { createForgeProbe, createForgeRoutes } from "./forge.mjs";
 import { createGuideRoute, guideHtml, guideUrlFor } from "./guide-route.mjs";
 import { nodeContractViolation, resolveProduct } from "./launch.mjs";
-import { offlinePackagePath } from "./offline.mjs";
+import { createNativeAppService } from "./native-app.mjs";
 import { createCliRunner } from "./runner.mjs";
 import { agentSkillLookup, ENTRY_PROFILE, loadBundledSkill, registerBundledSkill } from "./skill.mjs";
 import { createSetupService } from "./setup.mjs";
@@ -47,8 +50,6 @@ export const inject = ["tools", "skills", "subprocess"];
 const PACKAGE_DIRECTORY = dirname(dirname(fileURLToPath(import.meta.url)));
 const MANIFEST = JSON.parse(readFileSync(join(PACKAGE_DIRECTORY, "package.json"), "utf8"));
 const OWN_VERSION = MANIFEST.version;
-const STANDALONE_BUNDLE = MANIFEST.dependencies?.zymail === undefined;
-const SOFTWARE_CENTER_DELIVERY = STANDALONE_BUNDLE && MANIFEST.zy_mail_software_center === true;
 /** The Skill this bundle serves: Zy-Mail's own generated CLI profile. */
 const SKILL_SUBDIRECTORY = join("skill");
 
@@ -58,7 +59,7 @@ const STATUS_TOOL = "zymail_status";
  * The status tool's description is intentionally one sentence: the model needs
  * to know when to call it and what it answers, not how each probe works.
  */
-const STATUS_DESCRIPTION = "报告 Zy-Mail 的运行时、会话、WebUI 和 Skill 状态，以及必要的下一步。";
+const STATUS_DESCRIPTION = "报告 Zy-Mail 的原生 App、运行时、会话和 Skill 状态，以及必要的下一步。";
 
 /**
  * Cordis plugin entry.
@@ -78,15 +79,6 @@ export function apply(ctx, rawConfig) {
   const resolve = () => resolveProduct(productOptions);
 
   const runner = createCliRunner(ctx, { resolve });
-  const loginRunner = STANDALONE_BUNDLE ? createCliRunner(ctx, {
-    resolve: () => resolveProduct({ ...productOptions, preferBootstrapForLogin: true }),
-  }) : runner;
-  const resolveMarketProduct = !STANDALONE_BUNDLE
-    ? () => resolveProduct({ ...productOptions, updateSource: "dependency" }) : undefined;
-  const marketRunner = resolveMarketProduct && createCliRunner(ctx, { resolve: resolveMarketProduct });
-  const resolveOfflineProduct = SOFTWARE_CENTER_DELIVERY
-    ? () => resolveProduct({ ...productOptions, updateSource: "bootstrap" }) : undefined;
-  const offlineRunner = resolveOfflineProduct && createCliRunner(ctx, { resolve: resolveOfflineProduct });
   let shellEntryAvailable = false;
   ctx.inject(["shellEnv"], (shellCtx) => {
     const shellEnv = shellCtx.shellEnv ?? shellCtx.get?.("shellEnv");
@@ -124,9 +116,24 @@ export function apply(ctx, rawConfig) {
   // one this probe needs; `agentSkillLookup` also tolerates its absence.
   const skillLookup = (agent, signal) => agentSkillLookup(ctx, agent, signal);
 
+  // `webServer` is optional and may be declared after this bundle applies. Do
+  // not capture it once at apply time: wait for its declaration and register
+  // every route in that service's fiber. A host without it stays headless.
+  let webServer = null;
+  const currentGuideUrl = () => (webServer === null ? null : guideUrlFor(webServer));
+  const home = homedir();
+
+  const nativeApp = createNativeAppService({
+    platform: process.platform,
+    home,
+    env: process.env,
+    guideUrl: currentGuideUrl,
+  });
+
   const status = createStatusService({
     resolve, runner, skill, skillLookup, configIssues: config.issues,
     hasDshShellEntry: () => shellEntryAvailable,
+    nativeApp,
   });
 
   ctx.tools.register({
@@ -142,41 +149,22 @@ export function apply(ctx, rawConfig) {
     },
   });
 
-  const home = homedir();
-  const wrapperPath = process.platform === "win32"
-    ? join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "npm", "zy-mail.cmd")
-    : join(home, ".local", "bin", "zy-mail");
-  // `webServer` is optional and may be declared after this bundle applies. Do
-  // not capture it once at apply time: wait for its declaration and register
-  // both routes in that service's fiber. A host without it stays headless.
-  let webServer = null;
-
   const setup = createSetupService({
     runner,
-    loginRunner,
-    marketRunner,
-    resolveMarketProduct,
-    offlineRunner,
-    resolveOfflineProduct,
     status,
     resolveProduct: resolve,
-    wrapperPath,
     platform: process.platform,
     home,
-    guideUrl: () => (webServer === null ? null : guideUrlFor(webServer)),
-    getOfflinePackage: () => offlinePackagePath({ packageDirectory: PACKAGE_DIRECTORY, version: OWN_VERSION }),
-    requireOfflinePackage: STANDALONE_BUNDLE,
-    getRegistry: async () => {
-      // DSH can register the plugin manager after this bundle has loaded.
-      const registries = await ctx.get?.("pluginManager")?.registries?.();
-      // DSH uses an explicitly configured registry before its profile's pnpm default.
-      const registry = [registries?.registry, registries?.resolved]
-        .find((value) => typeof value === "string" && value !== "");
-      const url = URL.parse(registry ?? "");
-      if (!url || !["http:", "https:"].includes(url.protocol)
-          || url.username || url.password || url.search || url.hash) return null;
-      return registry;
-    },
+    env: process.env,
+    nativeApp,
+    guideUrl: currentGuideUrl,
+    openDeepLink: (url) => runner.openDeepLink(url),
+  });
+
+  const forgeProbe = createForgeProbe({
+    nativeApp,
+    plugin: { packageName: MANIFEST.name, version: OWN_VERSION },
+    guideUrl: currentGuideUrl,
   });
 
   ctx.provide("zymail", Object.freeze({
@@ -193,7 +181,9 @@ export function apply(ctx, rawConfig) {
       };
     },
     setupState: (options) => setup.state(options),
-    ensureWebui: (options) => setup.ensureWebui(options),
+    performAction: (action, options) => setup.performAction(action, options),
+    nativeApp: (options) => nativeApp.probe(options),
+    forgeProbe: (options) => forgeProbe(options),
   }));
 
   ctx.inject(["webServer"], (webCtx) => {
@@ -213,6 +203,11 @@ export function apply(ctx, rawConfig) {
     });
     webCtx.effect(() => webServer.register({ kind: "prefix", path: "/api/dsh-mail", handler: route }));
     webCtx.effect(() => webServer.register(createGuideRoute({ html: guideHtml })));
+    // The Forge integration routes are read-only and deliberately unguarded:
+    // they only answer install/health guidance and never expose mail data.
+    for (const forgeRoute of createForgeRoutes({ probe: forgeProbe, guideUrl: currentGuideUrl })) {
+      webCtx.effect(() => webServer.register(forgeRoute));
+    }
   });
 
   ctx.logger.debug(

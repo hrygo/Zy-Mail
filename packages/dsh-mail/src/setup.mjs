@@ -1,70 +1,44 @@
 /**
- * The setup state machine behind the mail entry and its routes.
+ * The state machine behind the mail entry and its panel actions.
  *
- * This module does not install DSH plugins, read credentials, or start a
- * browser. It only answers two questions: what is missing, and what is the one
- * next action the user can take. Payload installation is deliberately gated on
- * a confirmed configuration and login: an unauthenticated service must never
- * be started as a side effect of opening a panel.
+ * The plugin no longer starts a WebUI or a long-running service and never opens
+ * an external browser workbench. It reports:
+ *   - is the native Zy-Mail app installed / running;
+ *   - is the plugin's own CLI runtime usable;
+ *   - what does the local mailbox summary look like (versioned CLI only);
+ *   - which single action should the user take next.
+ *
+ * Panel actions (open workbench, log in, review a draft) go to the native app
+ * through desktop-ipc first and fall back to the fixed zy-mail:// deep link.
+ * When the app is missing they return installation guidance instead. No action
+ * ever approves or sends a draft: the deep link only opens the protected review
+ * screen.
  */
-import { existsSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, normalize } from "node:path";
+import { homedir } from "node:os";
 
 import { abortable } from "./abortable.mjs";
-import { discoverStandaloneAttach } from "./coexistence-attach.mjs";
-import { validateLoopbackUrl } from "./url.mjs";
+import { discoverStandaloneAttach, readStandaloneControlChannel } from "./coexistence-attach.mjs";
+import { desktopIpcClientFor } from "./desktop-ipc.mjs";
+import {
+  NATIVE_APP_DOWNLOAD_URL,
+  createNativeAppService,
+  deepLinkDraftApprove,
+  deepLinkLogin,
+  deepLinkMail,
+  deepLinkOpen,
+} from "./native-app.mjs";
 
 const DOCTOR_TTL_MS = 10_000;
 const DOCTOR_TIMEOUT_MS = 10_000;
-const CONFIGURE_TIMEOUT_MS = 30_000;
-/** Allow the CLI's 15-minute download, 5-minute sign-in and cleanup budgets. */
-const LOGIN_TIMEOUT_MS = 23 * 60_000;
-const INSTALL_TIMEOUT_MS = 300_000;
-const MARKETPLACE_TIMEOUT_MS = 720_000;
-const MARKETPLACE_PENDING_TIMEOUT_MS = 8_000;
-const START_TIMEOUT_MS = 180_000;
-
-const NAME_MAX_LENGTH = 120;
-const EMAIL_MAX_LENGTH = 254;
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/u;
-const CANDIDATE_ID = /^[a-f0-9]{64}$/u;
-const MIGRATION_JOB_ID = /^up_[a-f0-9-]{1,64}$/u;
-const HANDOFF_ID = /^mh_[0-9TZ-]+_[a-f0-9]{8}_[a-f0-9]{8}$/u;
-const STABLE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
-const RECEIPT_CODE = /^[A-Z][A-Z0-9_]{1,79}$/u;
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-
-/**
- * Only the two identity fields the panel owns. Nothing secret and nothing
- * path-like is accepted here: `configure --stdin-json` writes non-secret TOML
- * and rejects unknown fields, so the panel cannot widen its own capability.
- */
-function normalizeIdentity({ name, email } = {}) {
-  if (typeof name !== "string" || typeof email !== "string") return null;
-  const cleanName = name.trim();
-  const cleanEmail = email.trim();
-  if (cleanName === "" || cleanName.length > NAME_MAX_LENGTH || CONTROL_CHARACTERS.test(cleanName)) return null;
-  if (cleanEmail === "" || cleanEmail.length > EMAIL_MAX_LENGTH || CONTROL_CHARACTERS.test(cleanEmail)) return null;
-  if (!EMAIL_SHAPE.test(cleanEmail)) return null;
-  return { name: cleanName, email: cleanEmail };
-}
+const QUERY_TIMEOUT_MS = 8_000;
+const QUERY_TTL_MS = 8_000;
+const REVIEW_DRAFT_LIMIT = 3;
+const DRAFT_LIST_LIMIT = 50;
+const DRAFT_ID = /^dr_[A-Za-z0-9_-]{1,120}$/u;
+const MAIL_ID = /^[1-9][0-9]{0,17}$/u;
 
 const RUNTIME_STATES = new Set(["ready", "setup_required", "invalid", "unknown"]);
-const WEBUI_STATES = new Set(["running", "degraded", "stopped", "not_installed", "unknown", "invalid"]);
 const INVALID_RUNTIME_CODES = new Set(["VERSION_MISMATCH", "SETUP_INVALID", "NODE_VERSION", "NODE_UNAVAILABLE"]);
-
-function result(state, code, message, extra = {}) {
-  return { state, code, message, ...extra };
-}
-
-function error(code, message, extra = {}) {
-  return result("error", code, message, extra);
-}
-
-function quoteArg(value, platform) {
-  if (platform === "win32") return `"${String(value).replaceAll('"', '""')}"`;
-  return `'${String(value).replaceAll("'", `'"'"'`)}'`;
-}
 
 function normalizeState(value, allowed) {
   return allowed.has(value) ? value : "unknown";
@@ -74,7 +48,7 @@ function statusOf(check) {
   return String(check?.status ?? "unknown");
 }
 
-function mapConfiguration(checks) {
+export function mapConfiguration(checks) {
   const file = checks.find((check) => check?.id === "configuration.file");
   const identity = checks.find((check) => check?.id === "configuration.identity");
   // Both checks are part of the configuration contract. A doctor that only
@@ -86,7 +60,7 @@ function mapConfiguration(checks) {
   return "unknown";
 }
 
-function mapSession(checks) {
+export function mapSession(checks) {
   const check = checks.find((item) => item?.id === "session.file");
   if (!check) return "unknown";
   switch (statusOf(check)) {
@@ -107,77 +81,171 @@ function runtimeView(snapshot) {
     state,
     version: typeof raw.product_version === "string" ? raw.product_version : null,
     code: typeof raw.code === "string" ? raw.code : null,
-    // On a locked-version failure the loaded plugin and the on-disk product
-    // differ: the panel has to show both instead of one opaque message.
     running_version: typeof raw.expected_version === "string" ? raw.expected_version : null,
     disk_version: typeof raw.product_version === "string" ? raw.product_version : null,
   };
 }
 
-function webuiView(snapshot, runtime) {
-  const raw = snapshot?.webui ?? {};
-  let state = normalizeState(raw.state, WEBUI_STATES);
-  let url = null;
-  if (state === "running") {
-    const checked = validateLoopbackUrl(raw.url);
-    if (!checked.ok) {
-      state = "invalid";
-    } else {
-      url = checked.href;
+const FALLBACK_NATIVE_APP = Object.freeze({
+  state: "unknown",
+  installed: false,
+  running: false,
+  holder: null,
+  platform_supported: false,
+  deep_links: { open: "zy-mail://open", login: "zy-mail://auth/login" },
+  download_url: NATIVE_APP_DOWNLOAD_URL,
+  install_guide_url: null,
+});
+
+function safeNativeApp(value) {
+  if (!value || typeof value !== "object" || typeof value.state !== "string") return { ...FALLBACK_NATIVE_APP };
+  return {
+    state: value.state,
+    installed: value.installed === true,
+    running: value.running === true,
+    holder: typeof value.holder === "string" ? value.holder : null,
+    platform_supported: value.platform_supported === true,
+    deep_links: { open: deepLinkOpen(), login: deepLinkLogin() },
+    download_url: typeof value.download_url === "string" ? value.download_url : NATIVE_APP_DOWNLOAD_URL,
+    install_guide_url: typeof value.install_guide_url === "string" ? value.install_guide_url : null,
+  };
+}
+
+function finiteCount(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function envelopeData(run) {
+  if (!run || run.exitCode !== 0 || run.timedOut === true) return null;
+  const envelope = run.envelope;
+  if (!envelope || envelope.schema_version !== 1 || envelope.status !== "ready") return null;
+  const data = envelope.data;
+  return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+}
+
+function truncateText(value, max) {
+  return String(value ?? "").replace(/\s+/gu, " ").trim().slice(0, max);
+}
+
+/**
+ * Reduce one CLI search/show row to the bounded summary fields the panel can
+ * render. This is the same whitelist the old HTTP implementation used: no
+ * recipient address, no body, no attachment path.
+ */
+export function sanitizeCandidateMail(item) {
+  const id = Number(item?.id);
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  const level = ["P0", "P1", "P2"].includes(item?.level) ? item.level : null;
+  const rawSubject = String(item?.subject ?? "").replace(/\s+/gu, " ").trim();
+  const subject = rawSubject !== "" ? rawSubject.slice(0, 72) : "（无主题）";
+  const rawFromName = String(item?.from_name ?? "").replace(/[<>"]/gu, "").trim();
+  const rawFromLocal = String(item?.from_addr ?? "").split("@")[0].replace(/[<>"]/gu, "").trim();
+  const sender = (rawFromName || rawFromLocal || "未知发件人").slice(0, 28);
+  const unread = item?.is_read === 0 || item?.is_read === false;
+  const rawApiMid = typeof item?.api_mid === "string" ? item.api_mid.trim() : "";
+  const api_mid = /^[A-Za-z0-9@._:+<>=-]{1,128}$/u.test(rawApiMid) ? rawApiMid : null;
+  const hasAttachment = item?.has_attachment === 1
+    || item?.has_attachment === true
+    || item?.has_attachments === 1
+    || item?.has_attachments === true
+    || (Number.isInteger(item?.attachment_count) && item.attachment_count > 0);
+  const rawDate = typeof item?.date === "string" ? item.date.trim() : "";
+  const date = rawDate !== "" && Number.isFinite(Date.parse(rawDate)) ? rawDate : null;
+  const rawPending = Number.isInteger(item?.pending_action_count) ? item.pending_action_count
+    : Number.isInteger(item?.action_count) ? item.action_count : 0;
+  const pendingActions = rawPending > 0 ? Math.min(rawPending, 99) : 0;
+  const out = { id, level, subject, sender, unread };
+  if (api_mid) out.api_mid = api_mid;
+  if (hasAttachment) out.has_attachment = true;
+  if (date) out.date = date;
+  if (pendingActions > 0) out.pending_actions = pendingActions;
+  return out;
+}
+
+function reviewDraftView(draft) {
+  if (!draft || typeof draft !== "object" || typeof draft.draft_id !== "string" || !DRAFT_ID.test(draft.draft_id)) return null;
+  const to = Array.isArray(draft.to) && draft.to.length > 0 ? draft.to[0] : null;
+  const recipient = typeof to === "string"
+    ? to
+    : to && typeof to === "object"
+      ? (to.address ?? to.email ?? to.addr ?? to.name ?? "")
+      : "";
+  const subject = truncateText(draft.subject, 72) || "（无主题）";
+  const toText = truncateText(recipient, 80);
+  return {
+    draft_id: draft.draft_id,
+    subject,
+    ...(toText === "" ? {} : { to: toText }),
+    status: typeof draft.status === "string" ? draft.status : null,
+    updated_at: typeof draft.updated_at === "string" ? draft.updated_at : null,
+  };
+}
+
+function draftCounts(draftsData) {
+  if (!draftsData || !Array.isArray(draftsData.drafts)) return { awaiting: null, approved: null, review: [] };
+  let awaiting = 0;
+  let approved = 0;
+  const review = [];
+  for (const draft of draftsData.drafts) {
+    if (!draft || typeof draft !== "object") continue;
+    const approvedAt = draft.approval_confirmed_at;
+    if (typeof approvedAt === "string" && approvedAt !== "") approved += 1;
+    else awaiting += 1;
+    if (!(typeof approvedAt === "string" && approvedAt !== "")) {
+      const view = reviewDraftView(draft);
+      if (view !== null) review.push(view);
     }
   }
-  if (state === "running" && raw.version && runtime?.version && raw.version !== runtime.version) {
-    return { state: "degraded", url: null, version: raw.version };
-  }
-  return { state, url };
+  review.sort((left, right) => {
+    const a = Date.parse(String(left.updated_at ?? ""));
+    const b = Date.parse(String(right.updated_at ?? ""));
+    return (Number.isFinite(b) ? b : 0) - (Number.isFinite(a) ? a : 0);
+  });
+  return { awaiting, approved, review: review.slice(0, REVIEW_DRAFT_LIMIT) };
 }
 
 /**
  * @param {object} options
- * @param {object} options.runner - Host CLI runner with `runAgentJson(argv, options)`.
- * @param {object} options.status - status service with `snapshot()` and `invalidate()`.
+ * @param {object} options.runner - Host CLI runner with runAgentJson(argv, options).
+ * @param {object} options.status - status service with snapshot() and invalidate().
  * @param {Function} options.resolveProduct - returns the current launch result.
- * @param {Function} [options.getRegistry] - optional internal npm registry.
- * @param {Function} [options.getOfflinePackage] - optional absolute path to an
- *   embedded, prebuilt offline runtime bundle; takes priority over the registry.
- * @param {string|Function} [options.guideUrl] - absolute URL, or a getter for it.
+ * @param {Function|string} [options.guideUrl] - absolute guide URL, or a getter.
  */
 export function createSetupService({
   runner,
-  resolveProduct,
-  loginRunner = runner,
-  marketRunner = runner,
-  resolveMarketProduct = resolveProduct,
-  offlineRunner,
-  resolveOfflineProduct,
   status,
-  getRegistry = async () => null,
-  getOfflinePackage = async () => null,
-  requireOfflinePackage = false,
+  resolveProduct,
   guideUrl = null,
-  wrapperPath = null,
   platform = process.platform,
-  home = process.env.HOME || process.env.USERPROFILE,
+  home = homedir(),
   env = process.env,
   now = Date.now,
-  discoverStandalone = discoverStandaloneAttach,
+  nativeApp = null,
+  discover = discoverStandaloneAttach,
+  readChannel = () => readStandaloneControlChannel({ env }),
+  ipcClientFor = (channel) => desktopIpcClientFor(channel),
+  openDeepLink = null,
+  queryTtlMs = QUERY_TTL_MS,
 } = {}) {
   if (!runner || typeof runner.runAgentJson !== "function") throw new TypeError("setup.runner is required");
   if (!status || typeof status.snapshot !== "function") throw new TypeError("setup.status is required");
 
+  const appService = nativeApp ?? createNativeAppService({ platform, home, env, guideUrl, discover });
+
   const doctorCache = { at: 0, value: null };
   let doctorInflight = null;
   let doctorGeneration = 0;
+  const queryCache = new Map();
+  const queryInflight = new Map();
   let pendingAction = null;
 
-  function runAction(kind, run) {
-    if (pendingAction !== null) {
-      if (pendingAction.kind === kind && kind !== "identity") return pendingAction.promise;
-      return Promise.resolve(error("EMAIL_SETUP_BUSY", "another setup action is in progress"));
-    }
-    const promise = run().finally(() => { pendingAction = null; });
-    pendingAction = { kind, promise };
-    return promise;
+  function clearCache() {
+    doctorGeneration += 1;
+    doctorCache.at = 0;
+    doctorCache.value = null;
+    doctorInflight = null;
+    queryCache.clear();
+    queryInflight.clear();
   }
 
   function guideLink() {
@@ -188,34 +256,6 @@ export function createSetupService({
       return null;
     }
     return typeof value === "string" && value !== "" ? value : null;
-  }
-
-  function clearCache() {
-    // Invalidate both the TTL cache and any probe that started before the
-    // identity/login/service change. Its late answer must not re-enter either.
-    doctorGeneration += 1;
-    doctorCache.at = 0;
-    doctorCache.value = null;
-    doctorInflight = null;
-  }
-
-  function absoluteCommand(action) {
-    try {
-      const resolved = resolveProduct?.();
-      if (resolved?.ok && resolved.executable && resolved.product?.cliPath) {
-        return [
-          quoteArg(resolved.executable, platform),
-          quoteArg(resolved.product.cliPath, platform),
-          action,
-        ].join(" ");
-      }
-    } catch {
-      // Fall through to the wrapper, if one was actually written.
-    }
-    if (typeof wrapperPath === "string" && wrapperPath !== "" && existsSync(wrapperPath)) {
-      return `${quoteArg(wrapperPath, platform)} ${action}`;
-    }
-    return null;
   }
 
   async function readDoctor({ signal, fresh = false } = {}) {
@@ -262,285 +302,161 @@ export function createSetupService({
     return { configuration: doctor.configuration, session };
   }
 
-  /**
-   * The one next step. `action` is what the panel executes; `command` and
-   * `absolute_command` are retained only for the diagnostics fold-out. Keeping
-   * them out of the primary path is what removes the copy-to-terminal handoff.
-   */
-  function nextAction({ runtime, configuration, session, webui, pending }) {
-    if (pending?.migration_handoff) return { code: "MIGRATION", action: "review_migration", command: null, absolute_command: null };
-    if (pending?.upstream_code === "UPDATE_MIGRATION_HANDOFF" || pending?.upstream_code === "UPDATE_MIGRATION_HANDOFF_UNVERIFIED") {
-      return { code: "MIGRATION_UNVERIFIED", action: "retry", command: null, absolute_command: null };
-    }
-    if (webui.attached_standalone === true && webui.state === "running") {
-      return { code: "OPEN", action: "open", command: null, absolute_command: null };
-    }
-    if (runtime.state !== "ready") {
-      if (pending?.candidate_id || packagedUpgrade(runtime)) {
-        return { code: "SETUP", action: "prepare", command: null, absolute_command: null };
-      }
-      if (runtime.code === "NODE_UNAVAILABLE") {
-        return { code: "NODE_UNAVAILABLE", action: "upgrade_host", command: null, absolute_command: null };
-      }
-      return { code: "RETRY", action: "retry", command: null, absolute_command: null };
-    }
-    if (configuration === "unknown" || session === "unknown") {
-      return { code: "RETRY", action: "retry", command: null, absolute_command: null };
-    }
-    if (configuration === "required") {
-      return {
-        code: "ONBOARD", action: "identity_form", fields: ["name", "email"],
-        command: "zy-mail onboard", absolute_command: absoluteCommand("onboard"),
-      };
-    }
-    if (session !== "ready") {
-      return {
-        code: "LOGIN", action: "browser_login",
-        command: "zy-mail login --browser-only", absolute_command: absoluteCommand("login --browser-only"),
-      };
-    }
-    if (pending && !pending.candidate_id) return { code: "RETRY", action: "retry", command: null, absolute_command: null };
-    if (pending?.candidate_id || ["stopped", "degraded", "not_installed"].includes(webui.state)) {
-      return { code: "SETUP", action: "prepare", command: null, absolute_command: null };
-    }
-    if (webui.state === "running") return { code: "OPEN", action: "open", command: null, absolute_command: null };
-    return { code: "RETRY", action: "retry", command: null, absolute_command: null };
-  }
-
-  async function readNotifications(webuiUrl, signal, localApiToken = null) {
-    if (!webuiUrl) return null;
+  async function runData(args) {
     try {
-      const base = new URL(webuiUrl);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error("timeout")), 1500);
-      const forward = () => controller.abort(signal?.reason ?? new Error("aborted"));
-      if (signal?.aborted) forward();
-      else signal?.addEventListener("abort", forward, { once: true });
-      const headers = {
-        accept: "application/json",
-        ...(typeof localApiToken === "string" && localApiToken ? { "x-coremail-local-token": localApiToken } : {}),
-      };
-      try {
-        const [dashRes, sumRes] = await Promise.all([
-          fetch(new URL("/api/dashboard", base).href, {
-            redirect: "error",
-            cache: "no-store",
-            signal: controller.signal,
-            headers,
-          }).catch(() => null),
-          fetch(new URL("/api/today/work-summary", base).href, {
-            redirect: "error",
-            cache: "no-store",
-            signal: controller.signal,
-            headers,
-          }).catch(() => null),
-        ]);
-        let unread = null;
-        let priorityMail = null;
-        let drafts = null;
-        let approvedDrafts = null;
-        let actions = null;
-        let hasData = false;
-
-        if (dashRes && dashRes.ok) {
-          const dash = await dashRes.json().catch(() => null);
-          if (dash && typeof dash === "object") {
-            hasData = true;
-            unread = Number.isInteger(dash.unreadTotal) ? Math.max(0, dash.unreadTotal) : null;
-            priorityMail = Number.isInteger(dash.priorityMail) ? Math.max(0, dash.priorityMail) : null;
-            drafts = Number.isInteger(dash.awaitingDraftsCount) ? Math.max(0, dash.awaitingDraftsCount) : null;
-            approvedDrafts = Number.isInteger(dash.approvedDraftsCount) ? Math.max(0, dash.approvedDraftsCount) : null;
-          }
-        }
-        if (sumRes && sumRes.ok) {
-          const sum = await sumRes.json().catch(() => null);
-          if (sum && typeof sum === "object") {
-            hasData = true;
-            actions = Number.isInteger(sum.pending_actions_total) ? Math.max(0, sum.pending_actions_total) : null;
-          }
-        }
-        if (!hasData) return null;
-        return {
-          mail: unread,
-          priority_mail: priorityMail,
-          action: actions,
-          draft: drafts,
-          approved_draft: approvedDrafts,
-        };
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
-      }
+      const run = await runner.runAgentJson(args, { timeoutMs: QUERY_TIMEOUT_MS });
+      return envelopeData(run);
     } catch {
       return null;
     }
   }
 
-  function sanitizeCandidateMail(item) {
-    const id = Number(item?.id);
-    if (!Number.isSafeInteger(id) || id < 1) return null;
-    const level = ["P0", "P1", "P2"].includes(item?.level) ? item.level : null;
-    const rawSubject = String(item?.subject ?? "").replace(/\s+/gu, " ").trim();
-    const subject = rawSubject !== "" ? rawSubject.slice(0, 72) : "（无主题）";
-    const rawFromName = String(item?.from_name ?? "").replace(/[<>"]/gu, "").trim();
-    const rawFromLocal = String(item?.from_addr ?? "").split("@")[0].replace(/[<>"]/gu, "").trim();
-    const sender = (rawFromName || rawFromLocal || "未知发件人").slice(0, 28);
-    const unread = item?.is_read === 0 || item?.is_read === false;
-    const rawApiMid = typeof item?.api_mid === "string" ? item.api_mid.trim() : "";
-    const api_mid = /^[A-Za-z0-9@._:+<>=-]{1,128}$/u.test(rawApiMid) ? rawApiMid : null;
-    const hasAttachment = item?.has_attachment === 1
-      || item?.has_attachment === true
-      || item?.has_attachments === 1
-      || item?.has_attachments === true
-      || (Number.isInteger(item?.attachment_count) && item.attachment_count > 0);
-    const rawDate = typeof item?.date === "string" ? item.date.trim() : "";
-    const date = rawDate !== "" && Number.isFinite(Date.parse(rawDate)) ? rawDate : null;
-    const pendingActions = Number.isInteger(item?.pending_action_count) && item.pending_action_count > 0
-      ? Math.min(item.pending_action_count, 99)
-      : 0;
-    const out = { id, level, subject, sender, unread };
-    if (api_mid) out.api_mid = api_mid;
-    if (hasAttachment) out.has_attachment = true;
-    if (date) out.date = date;
-    if (pendingActions > 0) out.pending_actions = pendingActions;
-    return out;
-  }
-
-  async function readRecentMails(webuiUrl, signal, query = "", localApiToken = null) {
-    if (!webuiUrl) return [];
-    try {
-      const base = new URL(webuiUrl);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error("timeout")), 1500);
-      const forward = () => controller.abort(signal?.reason ?? new Error("aborted"));
-      if (signal?.aborted) forward();
-      else signal?.addEventListener("abort", forward, { once: true });
-      const headers = {
-        accept: "application/json",
-        ...(typeof localApiToken === "string" && localApiToken ? { "x-coremail-local-token": localApiToken } : {}),
-      };
-      try {
-        const trimmedQuery = typeof query === "string" ? query.trim().slice(0, 80) : "";
-        if (trimmedQuery !== "") {
-          const idMatch = /^#?(\d+)$/u.exec(trimmedQuery);
-          const modeParam = /\s/u.test(trimmedQuery) ? "&keyword_mode=all_words" : "";
-          const searchUrl = new URL(`/api/emails?keyword=${encodeURIComponent(trimmedQuery)}${modeParam}&limit=8`, base).href;
-          const [idRes, searchRes] = await Promise.all([
-            idMatch
-              ? fetch(new URL(`/api/emails/${idMatch[1]}`, base).href, {
-                  redirect: "error",
-                  cache: "no-store",
-                  signal: controller.signal,
-                  headers,
-                }).catch(() => null)
-              : Promise.resolve(null),
-            fetch(searchUrl, {
-              redirect: "error",
-              cache: "no-store",
-              signal: controller.signal,
-              headers,
-            }).catch(() => null),
-          ]);
-          const rows = [];
-          if (idRes && idRes.ok) {
-            const idBody = await idRes.json().catch(() => null);
-            if (idBody?.email && typeof idBody.email === "object") {
-              const pendingActionCount = Array.isArray(idBody.actions)
-                ? idBody.actions.filter((a) => a?.status === "pending").length
-                : Number(idBody.email.pending_action_count) || 0;
-              rows.push({ ...idBody.email, pending_action_count: pendingActionCount });
-            }
-          }
-          if (searchRes && searchRes.ok) {
-            const body = await searchRes.json().catch(() => null);
-            if (Array.isArray(body?.results)) rows.push(...body.results);
-          }
-          const seenSearchIds = new Set();
-          const deduped = [];
-          for (const item of rows) {
-            const cleaned = sanitizeCandidateMail(item);
-            if (cleaned && !seenSearchIds.has(cleaned.id)) {
-              seenSearchIds.add(cleaned.id);
-              deduped.push(cleaned);
-            }
-          }
-          return deduped.slice(0, 8);
-        }
-        const [openRes, unreadRes] = await Promise.all([
-          fetch(new URL("/api/emails?direction=inbound&triage_state=open&sort=attention&limit=8", base).href, {
-            redirect: "error",
-            cache: "no-store",
-            signal: controller.signal,
-            headers,
-          }).catch(() => null),
-          fetch(new URL("/api/emails?direction=inbound&read_status=unread&sort=attention&limit=8", base).href, {
-            redirect: "error",
-            cache: "no-store",
-            signal: controller.signal,
-            headers,
-          }).catch(() => null),
-        ]);
-        let openRows = [];
-        if (openRes && openRes.ok) {
-          const body = await openRes.json().catch(() => null);
-          if (Array.isArray(body?.results)) openRows = body.results;
-        }
-        let unreadRows = [];
-        if (unreadRes && unreadRes.ok) {
-          const body = await unreadRes.json().catch(() => null);
-          if (Array.isArray(body?.results)) {
-            unreadRows = body.results.filter((r) => !["handled", "snoozed", "spam"].includes(r?.triage_state));
-          }
-        }
-        const seenIds = new Set();
-        const merged = [];
-        for (const row of [...openRows, ...unreadRows]) {
-          const id = Number(row?.id);
-          if (Number.isSafeInteger(id) && id > 0 && !seenIds.has(id)) {
-            seenIds.add(id);
-            merged.push(row);
-          }
-        }
-        const levelWeight = (lvl) => (lvl === "P0" ? 3 : lvl === "P1" ? 2 : lvl === "P2" ? 1 : 0);
-        merged.sort((a, b) => {
-          const lw = levelWeight(b?.level) - levelWeight(a?.level);
-          if (lw !== 0) return lw;
-          const ua = (a?.is_read === 0 || a?.is_read === false) ? 1 : 0;
-          const ub = (b?.is_read === 0 || b?.is_read === false) ? 1 : 0;
-          if (ub !== ua) return ub - ua;
-          const pa = Number(a?.pending_action_count) || 0;
-          const pb = Number(b?.pending_action_count) || 0;
-          if (pb !== pa) return pb - pa;
-          const ta = Date.parse(String(a?.date ?? ""));
-          const tb = Date.parse(String(b?.date ?? ""));
-          if (Number.isFinite(ta) && Number.isFinite(tb) && tb !== ta) return tb - ta;
-          return 0;
-        });
-        let rows = merged;
-        if (rows.length === 0) {
-          const fallbackUrl = new URL("/api/emails?direction=inbound&sort=attention&limit=8", base).href;
-          const fbRes = await fetch(fallbackUrl, {
-            redirect: "error",
-            cache: "no-store",
-            signal: controller.signal,
-            headers,
-          }).catch(() => null);
-          if (fbRes && fbRes.ok) {
-            const fbBody = await fbRes.json().catch(() => null);
-            if (Array.isArray(fbBody?.results)) rows = fbBody.results;
-          }
-        }
-        return rows.map(sanitizeCandidateMail).filter(Boolean).slice(0, 8);
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
-      }
-    } catch {
-      return [];
+  async function readQueryMails(trimmedQuery) {
+    const idMatch = /^#?(\d+)$/u.exec(trimmedQuery);
+    const searchArgs = ["query", "search", "--keyword", trimmedQuery, "--limit", "8", "--total"];
+    if (/\s/u.test(trimmedQuery)) searchArgs.push("--keyword-mode", "all_words");
+    const [show, search] = await Promise.all([
+      idMatch ? runData(["query", "show", idMatch[1]]) : null,
+      runData(searchArgs),
+    ]);
+    const rows = [];
+    if (show && show.email && typeof show.email === "object") {
+      const pendingActions = Array.isArray(show.actions)
+        ? show.actions.filter((action) => action?.status === "pending").length
+        : Number(show.email.action_count) || 0;
+      rows.push({ ...show.email, pending_action_count: pendingActions });
     }
+    if (search && Array.isArray(search.results)) rows.push(...search.results);
+    const seen = new Set();
+    const out = [];
+    for (const row of rows) {
+      const cleaned = sanitizeCandidateMail(row);
+      if (cleaned !== null && !seen.has(cleaned.id)) {
+        seen.add(cleaned.id);
+        out.push(cleaned);
+      }
+    }
+    return out.slice(0, 8);
   }
 
-  async function state({ signal, fresh = false, query = "" } = {}, marketplace) {
+  async function readDefaultMails() {
+    const [openData, unreadData] = await Promise.all([
+      runData(["query", "search", "--direction", "inbound", "--triage-state", "open", "--limit", "8"]),
+      runData(["query", "search", "--direction", "inbound", "--read-status", "unread", "--limit", "8"]),
+    ]);
+    const openRows = Array.isArray(openData?.results) ? openData.results : [];
+    const unreadRows = (Array.isArray(unreadData?.results) ? unreadData.results : [])
+      .filter((row) => !["handled", "snoozed", "spam"].includes(row?.triage_state));
+    const seen = new Set();
+    const merged = [];
+    for (const row of [...openRows, ...unreadRows]) {
+      const id = Number(row?.id);
+      if (Number.isSafeInteger(id) && id > 0 && !seen.has(id)) {
+        seen.add(id);
+        merged.push(row);
+      }
+    }
+    const levelWeight = (level) => (level === "P0" ? 3 : level === "P1" ? 2 : level === "P2" ? 1 : 0);
+    merged.sort((a, b) => {
+      const lw = levelWeight(b?.level) - levelWeight(a?.level);
+      if (lw !== 0) return lw;
+      const ua = (a?.is_read === 0 || a?.is_read === false) ? 1 : 0;
+      const ub = (b?.is_read === 0 || b?.is_read === false) ? 1 : 0;
+      if (ub !== ua) return ub - ua;
+      const pa = Number(a?.action_count ?? a?.pending_action_count) || 0;
+      const pb = Number(b?.action_count ?? b?.pending_action_count) || 0;
+      if (pb !== pa) return pb - pa;
+      const ta = Date.parse(String(a?.date ?? ""));
+      const tb = Date.parse(String(b?.date ?? ""));
+      if (Number.isFinite(ta) && Number.isFinite(tb) && tb !== ta) return tb - ta;
+      return 0;
+    });
+    let rows = merged;
+    if (rows.length === 0) {
+      const fallback = await runData(["query", "search", "--direction", "inbound", "--limit", "8"]);
+      if (Array.isArray(fallback?.results)) rows = fallback.results;
+    }
+    return rows.map(sanitizeCandidateMail).filter(Boolean).slice(0, 8);
+  }
+
+  async function readSummary() {
+    const [stats, actions, draftsData, p0, p1] = await Promise.all([
+      runData(["query", "stats"]),
+      runData(["query", "actions", "--status", "pending", "--limit", "1"]),
+      runData(["draft", "list", "--status", "awaiting_confirmation", "--limit", "50"]),
+      runData(["query", "search", "--direction", "inbound", "--read-status", "unread", "--level", "P0", "--total", "--limit", "1"]),
+      runData(["query", "search", "--direction", "inbound", "--read-status", "unread", "--level", "P1", "--total", "--limit", "1"]),
+    ]);
+    const byRead = Array.isArray(stats?.byReadState) ? stats.byReadState : null;
+    const unread = byRead === null ? null : byRead
+      .filter((row) => row?.direction === "inbound")
+      .reduce((sum, row) => sum + (Number.isFinite(Number(row?.unread)) ? Number(row.unread) : 0), 0);
+    const pendingActions = finiteCount(actions?.total);
+    const draft = draftCounts(draftsData);
+    const priority = Number.isInteger(p0?.total) && Number.isInteger(p1?.total) ? p0.total + p1.total : null;
+    const hasData = stats !== null || actions !== null || draftsData !== null || p0 !== null || p1 !== null;
+    if (!hasData) return { notifications: null, review_drafts: [] };
+    return {
+      notifications: {
+        mail: unread,
+        priority_mail: priority,
+        action: pendingActions,
+        draft: draft.awaiting,
+        approved_draft: draft.approved,
+      },
+      review_drafts: draft.review,
+    };
+  }
+
+  async function readCliView({ query = "", fresh = false } = {}) {
+    const trimmed = typeof query === "string" ? query.trim().slice(0, 80) : "";
+    const key = trimmed;
+    const cached = queryCache.get(key);
+    if (!fresh && cached && now() - cached.at < queryTtlMs) return cached.value;
+    if (!fresh && queryInflight.has(key)) return queryInflight.get(key);
+    const promise = (async () => {
+      try {
+        const [mails, summary] = await Promise.all([
+          trimmed !== "" ? readQueryMails(trimmed) : readDefaultMails(),
+          readSummary(),
+        ]);
+        return { recent_mails: mails, notifications: summary.notifications, review_drafts: summary.review_drafts };
+      } catch {
+        return { recent_mails: [], notifications: null, review_drafts: [] };
+      }
+    })().then((value) => {
+      if (queryInflight.get(key) === promise) queryInflight.delete(key);
+      queryCache.set(key, { at: now(), value });
+      return value;
+    });
+    queryInflight.set(key, promise);
+    return promise;
+  }
+
+  /** The one next step, in the native-app world. */
+  function nextAction({ runtime, configuration, session, native_app: app }) {
+    if (runtime.state !== "ready") {
+      if (runtime.code === "NODE_UNAVAILABLE") return { code: "NODE_UNAVAILABLE", action: "retry" };
+      return { code: "RETRY", action: "retry" };
+    }
+    if (app.state === "missing") {
+      return {
+        code: "INSTALL_APP",
+        action: "install_guide",
+        download_url: app.download_url,
+        install_guide_url: app.install_guide_url ?? guideLink(),
+      };
+    }
+    // An unknown app observation is a failed probe, not permission to assume the
+    // app is there (or that it must be installed): retry the read.
+    if (app.state === "unknown") return { code: "RETRY", action: "retry" };
+    if (configuration === "unknown" || session === "unknown") return { code: "RETRY", action: "retry" };
+    if (configuration === "required") return { code: "ONBOARD", action: "open" };
+    if (session !== "ready") return { code: "LOGIN", action: "login" };
+    return { code: "OPEN", action: "open" };
+  }
+
+  async function state({ signal, fresh = false, query = "" } = {}) {
     if (fresh) {
       status.invalidate?.();
       clearCache();
@@ -552,36 +468,23 @@ export function createSetupService({
       snapshot = null;
     }
     const runtime = runtimeView(snapshot);
-    let webui = webuiView(snapshot, runtime);
-    let attachedStandalone = null;
-    if (webui.state !== "running") {
-      attachedStandalone = await Promise.resolve().then(() => discoverStandalone()).catch(() => null);
-      if (attachedStandalone?.attached && attachedStandalone.origin) {
-        webui = {
-          state: "running",
-          url: attachedStandalone.origin,
-          attached_standalone: true,
-        };
+    let native = snapshot?.native_app ? safeNativeApp(snapshot.native_app) : null;
+    if (native === null) {
+      try {
+        native = safeNativeApp(await appService.probe());
+      } catch {
+        native = { ...FALLBACK_NATIVE_APP };
       }
     }
     // A runtime that cannot be resolved makes every later probe meaningless:
-    // do not ask doctor or expose a configuration/login command the subsequent
-    // setup could not execute.
+    // do not ask doctor or expose a CLI summary this host could not read.
     const { configuration, session } = runtime.state === "ready"
       ? await readConfigurationAndSession(snapshot, signal, fresh)
       : { configuration: "unknown", session: "unknown" };
-    const delivery = marketplace !== undefined ? marketplace
-      : requireOfflinePackage ? offlineMarketplace()
-        : webui.state === "running" || packagedUpgrade(runtime) ? await onlineMarketplace() : null;
-    const pending = delivery ? await readMarketplacePending(delivery, signal) : null;
-    const action = nextAction({ runtime, configuration, session, webui, pending });
-    const localApiToken = attachedStandalone?.localApiToken ?? null;
-    const [notifications, recentMails] = webui.state === "running"
-      ? await Promise.all([
-          readNotifications(webui.url, signal, localApiToken),
-          readRecentMails(webui.url, signal, query, localApiToken),
-        ])
-      : [null, []];
+    const action = nextAction({ runtime, configuration, session, native_app: native });
+    const cli = runtime.state === "ready"
+      ? await readCliView({ query, fresh })
+      : { notifications: null, recent_mails: [], review_drafts: [] };
     // The Skill winner and Agent command environment are separate observations.
     const agent = snapshot ? {
       config_issues: Array.isArray(snapshot.configuration_issues) ? snapshot.configuration_issues : [],
@@ -591,449 +494,120 @@ export function createSetupService({
       cli: snapshot.agent_cli ?? { state: "unverified", host_path: "unknown" },
     } : null;
     return {
-      schema_version: 1,
+      schema_version: 2,
       observed_at: new Date(now()).toISOString(),
       runtime,
       configuration: { state: configuration },
       session: { state: session },
-      webui,
+      native_app: native,
       agent,
-      notifications,
-      recent_mails: recentMails,
+      notifications: cli.notifications,
+      recent_mails: cli.recent_mails,
+      review_drafts: cli.review_drafts,
       guide_url: guideLink(),
+      download_url: native.download_url ?? NATIVE_APP_DOWNLOAD_URL,
       next_action: action,
-      ...(pending && { pending_install: pending }),
     };
   }
 
-  function actionResult(code, state, message, extra = {}) {
-    const command = code === "ONBOARD" ? "zy-mail onboard" : "zy-mail login --browser-only";
-    return result(state, `EMAIL_${code}_REQUIRED`, message, {
-      command,
-      absolute_command: absoluteCommand(code === "ONBOARD" ? "onboard" : "login --browser-only"),
-      ...extra,
-    });
+  function appNotInstalled(app) {
+    return {
+      state: "app_required",
+      code: "EMAIL_APP_NOT_INSTALLED",
+      message: "Zy-Mail native app is not installed",
+      download_url: app?.download_url ?? NATIVE_APP_DOWNLOAD_URL,
+      install_guide_url: app?.install_guide_url ?? guideLink(),
+    };
+  }
+
+  async function invokeNative(action, draftId = null) {
+    let app;
+    try {
+      app = await appService.probe();
+    } catch {
+      app = { ...FALLBACK_NATIVE_APP };
+    }
+    if (app.installed !== true) return appNotInstalled(app);
+    // desktop-ipc first: same control socket and token as attach-info.
+    let channel = null;
+    try {
+      channel = readChannel();
+    } catch {
+      channel = null;
+    }
+    if (action !== "open_mail" && channel !== null && channel !== undefined) {
+      const client = ipcClientFor(channel);
+      if (client && typeof client.invoke === "function") {
+        const ipcAction = action === "open" ? "focus_window"
+          : action === "login" ? "login_request" : "draft_open_review";
+        try {
+          const result = await client.invoke(ipcAction, action === "review_draft" ? { params: { draft_id: draftId } } : {});
+          if (result?.ok === true) {
+            return { state: "ready", code: "EMAIL_ACTION_READY", action, via: "desktop-ipc" };
+          }
+        } catch {
+          // Fall through to the deep link.
+        }
+      }
+    }
+    const link = action === "open" ? deepLinkOpen()
+      : action === "login" ? deepLinkLogin()
+      : action === "review_draft" ? deepLinkDraftApprove(draftId)
+      : deepLinkMail(draftId);
+    if (link === null) {
+      return action === "review_draft"
+        ? { state: "error", code: "EMAIL_DRAFT_ID_INVALID", message: "draft_id is invalid" }
+        : { state: "error", code: "EMAIL_MESSAGE_ID_INVALID", message: "message_id is invalid" };
+    }
+    if (typeof openDeepLink !== "function") {
+      return { state: "error", code: "EMAIL_DEEP_LINK_UNAVAILABLE", message: "no deep-link opener is configured", deep_link: link };
+    }
+    let opened = null;
+    try {
+      opened = await openDeepLink(link);
+    } catch {
+      opened = null;
+    }
+    if (opened === null || opened === undefined || (typeof opened === "object" && opened.ok === false)) {
+      return { state: "error", code: "EMAIL_DEEP_LINK_OPEN_FAILED", message: "could not open the native app", deep_link: link };
+    }
+    return { state: "ready", code: "EMAIL_ACTION_READY", action, via: "deep-link", deep_link: link };
+  }
+
+  async function runAction(action, options) {
+    if (action === "open") return invokeNative("open");
+    if (action === "login") return invokeNative("login");
+    if (action === "review_draft") {
+      const draftId = options?.draft_id;
+      if (typeof draftId !== "string" || !DRAFT_ID.test(draftId)) {
+        return { state: "error", code: "EMAIL_DRAFT_ID_INVALID", message: "draft_id is invalid" };
+      }
+      return invokeNative("review_draft", draftId);
+    }
+    if (action === "open_mail") {
+      const messageId = options?.message_id;
+      if (typeof messageId !== "string" || !MAIL_ID.test(messageId)) {
+        return { state: "error", code: "EMAIL_MESSAGE_ID_INVALID", message: "message_id is invalid" };
+      }
+      return invokeNative("open_mail", messageId);
+    }
+    return { state: "error", code: "EMAIL_ACTION_INVALID", message: "unknown action" };
   }
 
   /**
-   * Panel-first onboarding: write name/email through the CLI's non-secret
-   * `configure --stdin-json` channel. No credentials, paths, URLs or arbitrary
-   * fields cross this boundary, and the CLI re-validates the same document.
+   * Run one fixed panel action. Only one action may be in flight; every branch
+   * returns a value (never throws) so the HTTP route can map it to a status.
    */
-  async function runApplyIdentity({ name, email, signal } = {}) {
-    const identity = normalizeIdentity({ name, email });
-    if (identity === null) {
-      return error("EMAIL_IDENTITY_INVALID", "a valid name and email address are required");
+  function performAction(action, options = {}) {
+    if (pendingAction !== null) {
+      return Promise.resolve({ state: "error", code: "EMAIL_SETUP_BUSY", message: "another setup action is in progress" });
     }
-    let current;
-    try {
-      current = await state({ signal, fresh: true });
-    } catch {
-      return error("EMAIL_STATE_FAILED", "could not read the current setup state");
-    }
-    if (current.runtime.state !== "ready") {
-      return error("EMAIL_RUNTIME_INVALID", current.runtime.code === "NODE_UNAVAILABLE"
-        ? "the DSH host did not provide a usable Node"
-        : "the Zy-Mail runtime is not usable; repair it first");
-    }
-    if (current.configuration.state === "unknown") {
-      return error("EMAIL_STATE_UNKNOWN", "identity configuration could not be checked");
-    }
-    if (current.configuration.state === "ready") {
-      return error("EMAIL_IDENTITY_ALREADY_CONFIGURED", "Zy-Mail already has an identity");
-    }
-    let run;
-    try {
-      run = await runner.runAgentJson(["configure", "--stdin-json"], {
-        signal,
-        timeoutMs: CONFIGURE_TIMEOUT_MS,
-        stdinText: JSON.stringify(identity),
-      });
-    } catch {
-      return error("EMAIL_IDENTITY_FAILED", "could not write the identity configuration");
-    }
-    const code = String(run?.envelope?.code ?? "");
-    if (run?.exitCode !== 0 || run.envelope?.status !== "ready" || code !== "CONFIGURED") {
-      return error("EMAIL_IDENTITY_FAILED", "the identity configuration was not accepted", {
-        upstream_code: code || null,
-      });
-    }
-    status.invalidate?.();
-    clearCache();
-    return result("ready", "EMAIL_IDENTITY_SAVED", "Identity saved", { next_action: "LOGIN" });
+    const promise = runAction(action, options).catch(() => ({
+      state: "error", code: "EMAIL_ACTION_FAILED", message: "action failed",
+    })).finally(() => { pendingAction = null; });
+    pendingAction = promise;
+    return promise;
   }
 
-  /**
-   * Panel-first login: the CLI opens a headed browser and the user types the
-   * password and 2FA there. The plugin never sees either, never supplies a
-   * password, and never inherits the terminal's stdin for a "done" prompt.
-   */
-  async function runStartLogin({ signal } = {}) {
-    let current;
-    try {
-      current = await state({ signal, fresh: true });
-    } catch {
-      return error("EMAIL_STATE_FAILED", "could not read the current setup state");
-    }
-    if (current.runtime.state !== "ready") {
-      return error("EMAIL_RUNTIME_INVALID", "the Zy-Mail runtime is not usable; repair it first");
-    }
-    if (current.configuration.state === "unknown") {
-      return error("EMAIL_STATE_UNKNOWN", "identity configuration could not be checked; check again before logging in");
-    }
-    if (current.configuration.state === "required") {
-      return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required");
-    }
-    // Keep the headed login alive if the panel closes during 2FA.
-    const login = () => loginRunner.runAgentJson(["login", "--browser-only"], { timeoutMs: LOGIN_TIMEOUT_MS });
-    let run;
-    try {
-      run = await login();
-      if (run.envelope?.code === "PROFILE_UNAVAILABLE") {
-        const marketplace = await onlineMarketplace();
-        const prepared = marketplace && await runMarketplace(marketplace, ["--prepare-profile"]);
-        if (prepared?.status === "ready" && prepared.code === "MARKETPLACE_PROFILE_READY") run = await login();
-      }
-    } catch {
-      status.invalidate?.();
-      clearCache();
-      return error("EMAIL_LOGIN_FAILED", "the browser login did not complete");
-    }
-    status.invalidate?.();
-    clearCache();
-    const after = await state({ signal, fresh: true });
-    const code = String(run?.envelope?.code ?? "");
-    if (run?.exitCode === 0 && run.envelope?.status === "ready" && code === "LOGIN_READY" && after.session.state === "ready") {
-      return result("ready", "EMAIL_LOGIN_READY", "Zy-Mail login is ready", { next_action: "SETUP" });
-    }
-    if (code === "PROFILE_UNAVAILABLE" || code === "PROFILE_INVALID") {
-      return error("EMAIL_PROFILE_UNAVAILABLE", "the organization profile is missing or invalid; use your organization's Zy-Mail package");
-    }
-    if (code === "AUTH_BROWSER_INSTALL_FAILED") {
-      return error("EMAIL_BROWSER_INSTALL_FAILED", "Chromium could not be downloaded; check the network and retry");
-    }
-    return error("EMAIL_LOGIN_FAILED", "the browser login did not produce a usable session", {
-      upstream_code: code || null,
-      session_state: after.session.state,
-    });
-  }
-
-const PAYLOAD_ERRORS = Object.freeze({
-  OFFLINE_PACKAGE_MISSING: ["EMAIL_OFFLINE_BUNDLE_MISSING", "the embedded offline runtime bundle is missing; reinstall the plugin"],
-  OFFLINE_PACKAGE_INVALID: ["EMAIL_OFFLINE_BUNDLE_INVALID", "the embedded offline runtime bundle failed verification; reinstall the plugin"],
-  OFFLINE_PACKAGE_TOO_LARGE: ["EMAIL_OFFLINE_BUNDLE_INVALID", "the embedded offline runtime bundle exceeds the size limit; reinstall the plugin"],
-  OFFLINE_VERSION_MISMATCH: ["EMAIL_OFFLINE_VERSION_MISMATCH", "the offline runtime version does not match this plugin; update the plugin"],
-  PAYLOAD_UPGRADE_REQUIRED: ["EMAIL_UPGRADE_REQUIRED", "complete the standard Zy-Mail upgrade before preparing WebUI"],
-});
-
-function mapInstallCode(code) {
-  if (code === "INSTALL_IN_PROGRESS") return "EMAIL_SETUP_BUSY";
-  if (["VERSION_MISMATCH", "SETUP_INVALID", "NODE_VERSION", "NODE_UNAVAILABLE"].includes(code)) return "EMAIL_RUNTIME_INVALID";
-  if (Object.hasOwn(PAYLOAD_ERRORS, code)) return PAYLOAD_ERRORS[code][0];
-  return "EMAIL_PAYLOAD_FAILED";
-}
-
-  function marketplaceEntry(resolved, source, commandRunner) {
-    if (resolved?.ok !== true || resolved.rootSource !== source || typeof resolved.product?.root !== "string" ||
-        typeof commandRunner?.runNode !== "function") return null;
-    const entry = join(resolved.product.root, "src", "update", "marketplace.js");
-    return existsSync(entry) ? { entry, commandRunner, version: resolved.product.version, args: [] } : null;
-  }
-
-  function marketDelivery() {
-    return marketplaceEntry(resolveMarketProduct?.(), "dependency", marketRunner);
-  }
-
-  async function onlineMarketplace(marketplace = marketDelivery()) {
-    if (!marketplace) return null;
-    const registry = await Promise.resolve().then(getRegistry).catch(() => null);
-    return { ...marketplace, args: ["--registry", typeof registry === "string" ? registry : ""] };
-  }
-
-  function offlineMarketplace() {
-    const marketplace = marketplaceEntry(resolveOfflineProduct?.(), "bootstrap", offlineRunner);
-    return marketplace ? { ...marketplace, args: ["--offline-install"], offline: true } : null;
-  }
-
-  function packagedUpgrade(runtime) {
-    if (runtime.code !== "VERSION_MISMATCH" || !runtime.running_version || !runtime.disk_version) return null;
-    if (!STABLE_VERSION.test(runtime.running_version) || !STABLE_VERSION.test(runtime.disk_version)) return null;
-    const a = runtime.running_version.split(".").map(Number);
-    const b = runtime.disk_version.split(".").map(Number);
-    if (!a.every(Number.isSafeInteger) || !b.every(Number.isSafeInteger)) return null;
-    for (let index = 0; index < 3; index += 1) {
-      if (a[index] === b[index]) continue;
-      if (!(a[index] > b[index])) return null;
-      const market = requireOfflinePackage ? offlineMarketplace() : marketDelivery();
-      return market?.version === runtime.running_version ? market : null;
-    }
-    return null;
-  }
-
-  async function runMarketplace(marketplace, extraArgs = [], { signal, timeoutMs = MARKETPLACE_TIMEOUT_MS } = {}) {
-    try {
-      const run = await marketplace.commandRunner.runNode([marketplace.entry, ...marketplace.args, ...extraArgs], {
-        signal, timeoutMs,
-      });
-      const receipt = JSON.parse(run.stdout);
-      if (receipt?.status === "ready" && (run.exitCode !== 0 || receipt.data?.target_version !== marketplace.version ||
-          receipt.data?.migration_handoff)) return null;
-      return receipt && typeof receipt === "object" ? receipt : null;
-    } catch { return null; }
-  }
-
-  function marketplaceHandoff(receipt, marketplace) {
-    const data = receipt?.data;
-    if (data?.target_version !== marketplace.version || typeof data.candidate_id !== "string" ||
-        !CANDIDATE_ID.test(data.candidate_id)) return null;
-    const candidate = data.candidate_id;
-    const setup = typeof data.setup_url === "string" && data.setup_url.endsWith("/setup")
-      ? validateLoopbackUrl(data.setup_url.slice(0, -"/setup".length)) : null;
-    return {
-      candidate_id: candidate,
-      ...(setup?.ok && { setup_url: `${setup.href}setup` }),
-      ...(data.continue_command === `zy-mail update apply --candidate ${candidate}` && { continue_command: data.continue_command }),
-      next_actions: Array.isArray(data.next_actions) ? data.next_actions.slice(0, 12)
-        .filter(action => typeof action?.code === "string" && RECEIPT_CODE.test(action.code))
-        .map(action => ({ code: action.code, interactive: action.interactive === true })) : [],
-    };
-  }
-
-  function migrationHandoff(receipt, marketplace) {
-    if (receipt?.status !== "needs_user_action" || receipt.code !== "UPDATE_MIGRATION_HANDOFF") return null;
-    const data = receipt.data;
-    const handoff = data?.migration_handoff;
-    const safePath = value => typeof value === "string" && value.length <= 4096 &&
-      isAbsolute(value) && normalize(value) === value && !/\p{Cc}/u.test(value);
-    if ((!marketplace.offline && !CANDIDATE_ID.test(data?.candidate_id ?? "")) ||
-        !MIGRATION_JOB_ID.test(data?.job_id ?? "") || handoff?.status !== "pending" ||
-        !HANDOFF_ID.test(handoff.handoff_id ?? "") || data.target_version !== marketplace.version ||
-        handoff.target_version !== marketplace.version || !STABLE_VERSION.test(handoff.source_version) ||
-        handoff.source_version === marketplace.version || !safePath(handoff.handoff_path) ||
-        basename(handoff.handoff_path) !== "handoff.json" || basename(dirname(handoff.handoff_path)) !== handoff.handoff_id ||
-        !safePath(handoff.guide_path) || handoff.guide_path !== join(dirname(handoff.handoff_path), "MIGRATION_GUIDE.md") ||
-        !Array.isArray(data.next_actions) || !data.next_actions.some(action => action?.code === "HANDOFF_MIGRATION_TO_AGENT")) return null;
-    return {
-      ...(!marketplace.offline && CANDIDATE_ID.test(data.candidate_id ?? "") && { candidate_id: data.candidate_id }),
-      migration_handoff: {
-        status: handoff.status, job_id: data.job_id, handoff_id: handoff.handoff_id,
-        source_version: handoff.source_version, target_version: handoff.target_version,
-        handoff_path: handoff.handoff_path, guide_path: handoff.guide_path,
-      },
-      next_actions: [{ code: "HANDOFF_MIGRATION_TO_AGENT", interactive: false }],
-    };
-  }
-
-  function migrationResult(handoff) {
-    return result("migration_required", "EMAIL_MIGRATION_REQUIRED",
-      "Review the existing migration handoff and use its staged Zy-Mail runtime", handoff);
-  }
-
-  async function readMarketplacePending(marketplace, signal) {
-    const receipt = marketplace.offline
-      ? await runMarketplace({ ...marketplace, args: ["--offline-pending"] }, [], { signal, timeoutMs: MARKETPLACE_PENDING_TIMEOUT_MS })
-      : await runMarketplace(marketplace, ["--pending"], { signal, timeoutMs: MARKETPLACE_PENDING_TIMEOUT_MS });
-    if (receipt?.status === "ready" && receipt.code === "MARKETPLACE_NO_PENDING_INSTALL") return null;
-    const migration = migrationHandoff(receipt, marketplace);
-    if (migration) return migration;
-    if (receipt?.status === "needs_user_action" && receipt.code === "MARKETPLACE_INSTALL_PENDING") {
-      const handoff = marketplaceHandoff(receipt, marketplace);
-      if (handoff) return handoff;
-    }
-    return { upstream_code: typeof receipt?.code === "string" && RECEIPT_CODE.test(receipt.code) ? receipt.code : null };
-  }
-
-  async function finishMarketplace(marketplace, offline = false, candidate = null) {
-    const receipt = await runMarketplace(marketplace, candidate ? ["--continue", candidate] : []);
-    status.invalidate?.();
-    clearCache();
-    const url = validateLoopbackUrl(receipt?.data?.webui_url);
-    const matchingCandidate = candidate === null || receipt?.data?.candidate_id === candidate;
-    if (receipt?.status === "ready" && matchingCandidate && url.ok) {
-      return result("ready", "EMAIL_READY", "Zy-Mail WebUI is ready", { url: url.href });
-    }
-    const code = typeof receipt?.code === "string" && RECEIPT_CODE.test(receipt.code) ? receipt.code : null;
-    const migration = matchingCandidate ? migrationHandoff(receipt, marketplace) : null;
-    if (migration) return migrationResult(migration);
-    if (code === "UPDATE_MIGRATION_HANDOFF" || code === "UPDATE_MIGRATION_HANDOFF_UNVERIFIED") {
-      return error("EMAIL_MIGRATION_UNVERIFIED", "Review the original migration handoff from its installation entry", { upstream_code: code });
-    }
-    const handoff = matchingCandidate ? marketplaceHandoff(receipt, marketplace) : null;
-    if (receipt?.status === "needs_user_action" && handoff) {
-      const actions = handoff.next_actions.map(action => action.code);
-      if (actions.includes("CONFIG_REQUIRED") || actions.includes("STORE_CREDENTIALS")) {
-        return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required", handoff);
-      }
-      if (actions.includes("COMPLETE_2FA")) {
-        return actionResult("LOGIN", "login_required", "Zy-Mail login is required", handoff);
-      }
-    }
-    return error("EMAIL_UPGRADE_REQUIRED", offline
-      ? "Use the same software center delivery to continue the verified offline upgrade"
-      : "The marketplace installation did not finish; retry the same version or continue from Workbench",
-    { upstream_code: code, ...handoff });
-  }
-
-  async function runEnsureWebui({ signal } = {}) {
-    if (!status || typeof status.snapshot !== "function") {
-      return error("EMAIL_STATE_FAILED", "could not read the current setup state");
-    }
-    const attached = await Promise.resolve().then(() => discoverStandalone()).catch(() => null);
-    if (attached?.attached && attached.origin) {
-      return result("ready", "EMAIL_READY", "Zy-Mail WebUI is ready", {
-        url: attached.origin,
-        attached_standalone: true,
-      });
-    }
-    const marketplace = requireOfflinePackage ? offlineMarketplace() : await onlineMarketplace();
-    let current;
-    try {
-      current = await state({ signal, fresh: true }, marketplace);
-    } catch {
-      return error("EMAIL_STATE_FAILED", "could not read the current setup state");
-    }
-
-    const pending = current.pending_install;
-    if (pending?.migration_handoff) return migrationResult(pending);
-    if (pending?.upstream_code === "UPDATE_MIGRATION_HANDOFF" || pending?.upstream_code === "UPDATE_MIGRATION_HANDOFF_UNVERIFIED") {
-      return error("EMAIL_MIGRATION_UNVERIFIED", "Review the original migration handoff from its installation entry", pending);
-    }
-    if (pending && !pending.candidate_id) {
-      return error("EMAIL_UPGRADE_REQUIRED", "The pending marketplace installation could not be matched", pending);
-    }
-    if (current.runtime.state !== "ready") {
-      if (pending) return finishMarketplace(marketplace, false, pending.candidate_id);
-      const delivery = packagedUpgrade(current.runtime);
-      if (delivery) {
-        if (requireOfflinePackage) return finishMarketplace(delivery, true);
-        return finishMarketplace(marketplace);
-      }
-      return error("EMAIL_RUNTIME_INVALID", "the Zy-Mail runtime is not usable; repair the runtime first");
-    }
-    if (current.configuration.state === "unknown" || current.session.state === "unknown") {
-      return error("EMAIL_STATE_UNKNOWN", "configuration or login could not be checked; check again before installing");
-    }
-    if (current.configuration.state === "required") {
-      return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required", pending ?? {});
-    }
-    if (current.session.state !== "ready") {
-      return actionResult("LOGIN", "login_required", "Zy-Mail login is required", pending ?? {});
-    }
-    if (pending) return finishMarketplace(marketplace, false, pending.candidate_id);
-
-    if (current.webui.state === "running") {
-      return result("ready", "EMAIL_READY", "Zy-Mail WebUI is ready", { url: current.webui.url });
-    }
-    if (current.webui.state === "unknown") {
-      return error("EMAIL_STATE_UNKNOWN", "the WebUI state could not be determined; check again before installing");
-    }
-    if (current.webui.state === "invalid") {
-      return error("EMAIL_INVALID_URL", "the reported WebUI URL is not a loopback HTTP URL");
-    }
-
-    if (marketplace) return finishMarketplace(marketplace, marketplace.offline === true);
-
-    // An embedded bundle is complete and deterministic. Only packages delivered
-    // without one consult the registry.
-    const offline = await Promise.resolve().then(getOfflinePackage).catch(() => null);
-    const installArgs = ["install", "--payload-only"];
-    if (typeof offline === "string" && offline !== "") {
-      installArgs.push("--package", offline);
-    } else {
-      if (requireOfflinePackage || resolveProduct?.()?.rootSource === "bootstrap") {
-        return error(
-          "EMAIL_OFFLINE_BUNDLE_MISSING",
-          "this offline plugin package is missing its embedded runtime bundle; reinstall the complete plugin package",
-        );
-      }
-      const registry = await Promise.resolve().then(getRegistry).catch(() => null);
-      if (typeof registry === "string" && registry !== "") installArgs.push("--registry", registry);
-    }
-
-    let installed;
-    try {
-      installed = await runner.runAgentJson(installArgs, { signal, timeoutMs: INSTALL_TIMEOUT_MS });
-    } catch {
-      status.invalidate?.();
-      clearCache();
-      return error("EMAIL_PAYLOAD_FAILED", "runtime payload installation failed");
-    }
-    const installCode = String(installed?.envelope?.code ?? "");
-    const retainedUpgrade = installCode === "PAYLOAD_UPGRADE_REQUIRED" && installed.envelope?.data?.reason === "retained_update";
-    if (installed?.exitCode !== 0 || installed.envelope?.status !== "ready" || installCode !== "PAYLOAD_READY") {
-      status.invalidate?.();
-      clearCache();
-      const mapped = mapInstallCode(installCode);
-      const message = retainedUpgrade ? "continue the existing Zy-Mail installation from its original entry or Workbench"
-        : Object.hasOwn(PAYLOAD_ERRORS, installCode)
-        ? PAYLOAD_ERRORS[installCode][1]
-        : mapped === "EMAIL_RUNTIME_INVALID"
-          ? "the Zy-Mail runtime or host Node is not usable; repair it before preparing the payload"
-          : mapped === "EMAIL_SETUP_BUSY"
-            ? "another payload installation is already running"
-            : "runtime payload installation failed";
-      return error(mapped, message, { upstream_code: installCode || null });
-    }
-
-    status.invalidate?.();
-    clearCache();
-    let afterInstall;
-    try {
-      afterInstall = await state({ signal, fresh: true });
-    } catch {
-      return error("EMAIL_STATE_FAILED", "could not read state after installing the runtime");
-    }
-    if (afterInstall.runtime.state !== "ready") {
-      return error("EMAIL_RUNTIME_INVALID", "the runtime was installed but is not usable");
-    }
-    if (afterInstall.configuration.state === "unknown" || afterInstall.session.state === "unknown") {
-      return error("EMAIL_STATE_UNKNOWN", "configuration or login could not be checked after installing");
-    }
-    if (afterInstall.configuration.state === "required") {
-      return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required");
-    }
-    if (afterInstall.session.state !== "ready") {
-      return actionResult("LOGIN", "login_required", "Zy-Mail login is required");
-    }
-
-    let started;
-    try {
-      started = await runner.runAgentJson(["webui", "start", "--no-open"], { signal, timeoutMs: START_TIMEOUT_MS });
-    } catch {
-      status.invalidate?.();
-      clearCache();
-      return error("EMAIL_SERVICE_FAILED", "could not start the Zy-Mail WebUI");
-    }
-    if (started?.exitCode !== 0 || started.envelope?.status !== "ready" || started.envelope?.data?.state !== "running") {
-      status.invalidate?.();
-      clearCache();
-      return error("EMAIL_SERVICE_FAILED", "the Zy-Mail WebUI did not report a running state");
-    }
-
-    const checked = validateLoopbackUrl(started.envelope.data.url);
-    if (!checked.ok) {
-      status.invalidate?.();
-      clearCache();
-      return error("EMAIL_INVALID_URL", "the started WebUI URL is not a loopback HTTP URL");
-    }
-
-    status.invalidate?.();
-    clearCache();
-    return result("ready", "EMAIL_READY", "Zy-Mail WebUI is ready", { url: checked.href });
-  }
-
-  return {
-    state,
-    clearCache,
-    applyIdentity(options) {
-      return runAction("identity", () => runApplyIdentity(options));
-    },
-    startLogin(options) {
-      return runAction("login", () => runStartLogin(options));
-    },
-    ensureWebui({ confirmed, signal } = {}) {
-      if (confirmed !== true) return Promise.resolve(error("EMAIL_CONFIRM_REQUIRED", "setup requires explicit confirmation"));
-      return runAction("setup", () => runEnsureWebui({ signal }));
-    },
-  };
+  return { state, performAction, clearCache };
 }

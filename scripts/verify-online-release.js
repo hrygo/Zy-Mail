@@ -18,9 +18,8 @@ const dshPluginFiles = new Set([
   "package/README.md", "package/DEVELOPMENT.md", "package/assets/install-guide.html",
   "package/locale/en.json", "package/locale/zh.json",
   ...[
-    "abortable", "coexistence-attach", "config", "email-routes", "guide-route", "host-node", "index",
-    "launch", "offline",
-    "runner", "setup", "skill", "status", "url",
+    "abortable", "coexistence-attach", "config", "desktop-ipc", "email-routes", "forge", "guide-route", "host-node",
+    "index", "launch", "native-app", "offline", "runner", "setup", "skill", "status", "url",
   ].map((name) => `package/src/${name}.mjs`),
 ]);
 

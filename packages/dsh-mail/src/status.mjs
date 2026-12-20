@@ -2,24 +2,24 @@
  * Component status for Zy-Mail as seen from this host.
  *
  * The point of this module is to *not* synthesize one green light. Zy-Mail is
- * several independent things: a runtime the plugin can run, a remote Coremail
- * session, a WebUI service, and the Skill the agent is reading. Each has its
- * own evidence and its own failure mode, and a healthy WebUI says nothing
- * about whether the CLI still answers.
+ * several independent things: a runtime the plugin can run, the native desktop
+ * app (installed / running), a remote Coremail session, and the Skill the
+ * agent is reading. Each has its own evidence and its own failure mode, and a
+ * healthy native app says nothing about whether the CLI still answers.
  *
  * So: every component reports a state plus the evidence behind it, `unknown`
  * stays `unknown` when there is nothing to observe, and nothing here reads mail
- * content, credential files or absolute paths.
+ * content, credential files or absolute paths (and never a path, origin or
+ * control token).
  */
 import { abortable } from "./abortable.mjs";
 import { inspectHostCliPath, nodeContractViolation, satisfiesNodeRange } from "./launch.mjs";
+import { NATIVE_APP_DOWNLOAD_URL } from "./native-app.mjs";
 import { validateLoopbackUrl } from "./url.mjs";
 
-export const STATUS_SCHEMA_VERSION = 2;
+export const STATUS_SCHEMA_VERSION = 3;
 
 const RUNTIME_TTL_MS = 60_000;
-const WEBUI_TTL_MS = 10_000;
-const WEBUI_TIMEOUT_MS = 20_000;
 const VERSION_TIMEOUT_MS = 10_000;
 const SESSION_TIMEOUT_MS = 4_000;
 const SESSION_MAX_BYTES = 256 * 1024;
@@ -35,13 +35,6 @@ const SESSION_MAX_BYTES = 256 * 1024;
 // `node:sqlite`, and which Node is it. The version is printed first so the
 // answer survives either exit path.
 const SQLITE_PROBE = "import('node:sqlite').then((m)=>{process.stdout.write(process.versions.node);process.exit(typeof m.DatabaseSync==='function'?0:3)},()=>{process.stdout.write(process.versions.node);process.exit(2)})";
-
-const WEBUI_STATES = Object.freeze({
-  running: "running",
-  degraded: "degraded",
-  stopped: "stopped",
-  "not-installed": "not_installed",
-});
 
 const SESSION_STATES = Object.freeze({
   healthy: "ready",
@@ -127,12 +120,19 @@ export function createStatusService({
   // Turning this off is only for tests and for an explicit future rollback.
   requireHostNode = true,
   now = () => new Date(),
+  nativeApp = null,
 }) {
   const runtimeCache = { at: 0, key: "", value: null };
-  const webuiCache = { at: 0, value: null };
   let runtimeInflight = null;
-  let webuiInflight = null;
   let generation = 0;
+  const appService = nativeApp ?? {
+    probe: async () => ({
+      state: "unknown", installed: false, running: false, holder: null,
+      platform_supported: false,
+      deep_links: { open: "zy-mail://open", login: "zy-mail://auth/login" },
+      download_url: NATIVE_APP_DOWNLOAD_URL, install_guide_url: null,
+    }),
+  };
 
   function timeNow() {
     try {
@@ -263,58 +263,41 @@ export function createStatusService({
     return abortable(run, signal);
   }
 
-  async function readWebui(signal) {
-    if (webuiCache.value !== null && timeNow() - webuiCache.at < WEBUI_TTL_MS) {
-      return abortable(Promise.resolve(webuiCache.value), signal);
+  async function probeNative(signal) {
+    try {
+      const value = await appService.probe({ signal, withAttach: true });
+      const { attach: _attach, ...safe } = value && typeof value === "object" ? value : {};
+      return {
+        view: {
+          state: typeof safe.state === "string" ? safe.state : "unknown",
+          installed: safe.installed === true,
+          running: safe.running === true,
+          holder: typeof safe.holder === "string" ? safe.holder : null,
+          platform_supported: safe.platform_supported === true,
+          download_url: typeof safe.download_url === "string" ? safe.download_url : NATIVE_APP_DOWNLOAD_URL,
+          install_guide_url: typeof safe.install_guide_url === "string" ? safe.install_guide_url : null,
+        },
+        attach: _attach && typeof _attach.origin === "string" ? _attach : null,
+      };
+    } catch {
+      return {
+        view: { state: "unknown", installed: false, running: false, holder: null, platform_supported: false, download_url: NATIVE_APP_DOWNLOAD_URL, install_guide_url: null },
+        attach: null,
+      };
     }
-    if (webuiInflight !== null) return abortable(webuiInflight, signal);
-    const startedGeneration = generation;
-    const run = (async () => {
-      let value;
-      try {
-        const runResult = await runner.runAgentJson(["webui", "status"], { timeoutMs: WEBUI_TIMEOUT_MS });
-        const envelope = runResult.envelope;
-        if (envelope === null) {
-          value = { state: "unknown", code: "WEBUI_STATUS_UNAVAILABLE" };
-        } else {
-          const data = envelope.data ?? {};
-          const state = WEBUI_STATES[String(data.state ?? "")] ?? "unknown";
-          const liveVersion = data.health?.body?.version;
-          value = {
-            state,
-            version: typeof liveVersion === "string" && /^\d+\.\d+\.\d+$/u.test(liveVersion) ? liveVersion : null,
-            code: typeof envelope.code === "string" ? envelope.code : null,
-            url: typeof data.url === "string" ? data.url : null,
-          };
-        }
-      } catch (error) {
-        value = { state: "unknown", code: error?.code ?? "WEBUI_STATUS_FAILED" };
-      }
-      // A timeout or unreadable envelope is not evidence of a stable state;
-      // the next poll must probe again instead of serving "unknown" for 10s.
-      if (startedGeneration === generation && value.state !== "unknown") {
-        webuiCache.at = timeNow();
-        webuiCache.value = value;
-      }
-      return value;
-    })().finally(() => {
-      if (webuiInflight === run) webuiInflight = null;
-    });
-    webuiInflight = run;
-    return abortable(run, signal);
   }
 
-  async function readRemoteSession(webui, signal) {
-    if (webui.state !== "running" || typeof webui.url !== "string") {
-      return { state: "unknown", evidence: "webui_unavailable" };
+  async function readRemoteSession(attach, signal) {
+    if (!attach || typeof attach.origin !== "string") {
+      return { state: "unknown", evidence: "native_app_unavailable" };
     }
-    const fetched = await readLoopbackJson(webui.url, { signal });
-    if (!fetched.ok) return { state: "unknown", evidence: "webui_api_unavailable", code: fetched.code };
+    const fetched = await readLoopbackJson(attach.origin, { signal });
+    if (!fetched.ok) return { state: "unknown", evidence: "native_app_api_unavailable", code: fetched.code };
     const component = sessionComponent(fetched.body);
-    if (component === null) return { state: "unknown", evidence: "webui_api_status" };
+    if (component === null) return { state: "unknown", evidence: "native_app_api_status" };
     return {
       state: SESSION_STATES[String(component.state ?? "")] ?? "unknown",
-      evidence: "webui_api_status",
+      evidence: "native_app_api_status",
       last_attempt_at: typeof component.last_attempt_at === "string" ? component.last_attempt_at : null,
       last_success_at: typeof component.last_success_at === "string" ? component.last_success_at : null,
     };
@@ -347,9 +330,10 @@ export function createStatusService({
     async snapshot({ signal, agent } = {}) {
       const observedAt = nowIso(now);
       const runtime = await probeRuntime(signal);
-      const webui = await readWebui(signal);
+      const nativeProbe = await probeNative(signal);
+      const nativeAppView = nativeProbe.view;
       const [remoteSession, skillState] = await Promise.all([
-        readRemoteSession(webui, signal),
+        readRemoteSession(nativeProbe.attach, signal),
         skillView(agent, signal),
       ]);
       const nextActions = [];
@@ -375,9 +359,9 @@ export function createStatusService({
           else if (hostPath !== "matches_runtime") nextActions.push("VERIFY_AGENT_CLI");
         }
       }
-      if (remoteSession.state === "login_required" || remoteSession.state === "stale") nextActions.push("LOGIN_IN_DSH_PANEL");
-      if (webui.state === "running") nextActions.push("OPEN_WEBUI");
-      else if (webui.state !== "unknown") nextActions.push("OPEN_SERVICE_SETUP");
+      if (nativeAppView.state === "missing") nextActions.push("INSTALL_NATIVE_APP");
+      else if (nativeAppView.state === "running" || nativeAppView.state === "installed") nextActions.push("OPEN_NATIVE_APP");
+      if (remoteSession.state === "login_required" || remoteSession.state === "stale") nextActions.push("LOGIN_IN_NATIVE_APP");
       // Only a known-losing profile is a conflict; an unreadable catalog is
       // `unknown`, not a problem the user has to fix. A winning but older copy
       // is a refresh, not a conflict.
@@ -400,25 +384,19 @@ export function createStatusService({
             : "在宿主命令环境中核验 zy-mail 可运行且指向所选 Zy-Mail 运行时；必要时调整 PATH。",
         },
         remote_session: remoteSession,
-        webui: {
-          state: webui.state, url: webui.state === "running" ? webui.url : null,
-          ...(webui.version && { version: webui.version }),
-        },
+        native_app: nativeAppView,
         skill: skillState,
         next_actions: nextActions,
       };
     },
 
-    /** Drop runtime/webui TTL caches after an install, start or stop. */
+    /** Drop runtime TTL caches after a configuration or runtime change. */
     invalidate() {
       generation += 1;
       runtimeCache.at = 0;
       runtimeCache.key = "";
       runtimeCache.value = null;
-      webuiCache.at = 0;
-      webuiCache.value = null;
       runtimeInflight = null;
-      webuiInflight = null;
     },
   };
 }

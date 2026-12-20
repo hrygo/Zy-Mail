@@ -1,28 +1,29 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import plugin from "../src/index.mjs";
 
-function fakeContext({ webServer = null, connection = null, registry = null } = {}) {
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+function fakeContext({ webServer = null, connection = null } = {}) {
   const registrations = [];
   const provided = new Map();
   const effects = [];
   const services = new Map();
+  const tools = [];
   const commandDefinitions = [];
   const pendingInjections = [];
+  const skillRegistrations = [];
   if (webServer) services.set("webServer", webServer);
   if (connection) services.set("connection", connection);
-  if (registry) services.set("pluginManager", { registries: () => ({ registry }) });
   const ctx = {
     logger: { debug() {}, warn() {}, error() {} },
     commands: { register(definition) { commandDefinitions.push(definition); } },
-    tools: { register() {}, get() { return undefined; } },
+    tools: { register(definition) { tools.push(definition); return () => {}; }, get() { return undefined; } },
     skills: {
-      register() { return () => {}; },
+      register(definition) { skillRegistrations.push(definition); return () => {}; },
       get() { return null; },
       list() { return []; },
     },
@@ -39,7 +40,9 @@ function fakeContext({ webServer = null, connection = null, registry = null } = 
     registrations,
     provided,
     effects,
+    toolDefinitions: tools,
     commandDefinitions,
+    skillRegistrations,
     pendingInjections,
     deliver(name, value) {
       services.set(name, value);
@@ -51,199 +54,140 @@ function fakeContext({ webServer = null, connection = null, registry = null } = 
   return ctx;
 }
 
-test("apply registers the API prefix and the exact guide route when a web server exists", () => {
+function webServerStub() {
   const registrations = [];
-  const webServer = { register(definition) { registrations.push(definition); return () => {}; } };
-  const ctx = fakeContext({ webServer, connection: { requestRejection: () => null }, registry: "https://registry.example.com" });
-  plugin.apply(ctx, {});
+  return {
+    registrations,
+    register(definition) { registrations.push(definition); return () => {}; },
+    getOrigin() { return "http://127.0.0.1:12345/"; },
+  };
+}
 
-  assert.deepEqual(registrations.map(({ kind, path }) => ({ kind, path })), [
+test("apply registers the API prefix, guide and two Forge routes; no slash command, no old ensureWebui", () => {
+  const webServer = webServerStub();
+  const ctx = fakeContext({ webServer, connection: { requestRejection: () => null } });
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath });
+
+  assert.deepEqual(webServer.registrations.map(({ kind, path }) => ({ kind, path })), [
     { kind: "prefix", path: "/api/dsh-mail" },
     { kind: "exact", path: "/dsh-mail/install-guide" },
+    { kind: "exact", path: "/dsh-mail/forge-probe" },
+    { kind: "exact", path: "/dsh-mail/forge-integration" },
   ]);
-  assert.equal(typeof registrations[0].handler, "function");
-  assert.ok(registrations[1].resource);
-  assert.equal(ctx.effects.length, 2);
+  assert.equal(typeof webServer.registrations[0].handler, "function");
+  for (const route of webServer.registrations.slice(1)) assert.equal(typeof route.resource, "function");
+  assert.equal(ctx.effects.length, 4);
+  assert.equal(ctx.commandDefinitions.length, 0);
+  assert.equal(ctx.toolDefinitions.length, 1);
+  assert.equal(ctx.toolDefinitions[0].name, "zymail_status");
+  assert.match(ctx.toolDefinitions[0].description, /原生 App/u);
   assert.equal(ctx.provided.size, 1);
   const provider = ctx.provided.get("zymail");
   assert.equal(typeof provider.setupState, "function");
-  assert.equal(typeof provider.ensureWebui, "function");
-  // No slash command: the human surface is the capsule and its setup panel.
-  assert.equal(ctx.commandDefinitions.length, 0);
+  assert.equal(typeof provider.performAction, "function");
+  assert.equal(typeof provider.nativeApp, "function");
+  assert.equal(typeof provider.forgeProbe, "function");
+  assert.equal(typeof provider.resolveProduct, "function");
+  assert.equal(typeof provider.describe, "function");
+  assert.equal(provider.ensureWebui, undefined, "the browser workbench control is gone");
 });
 
 test("apply waits for a later web server declaration before registering routes", () => {
-  const registrations = [];
-  const webServer = { register(definition) { registrations.push(definition); return () => {}; } };
   const ctx = fakeContext();
-  plugin.apply(ctx, {});
-  assert.equal(registrations.length, 0);
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath });
   assert.equal(ctx.effects.length, 0);
+  assert.equal(ctx.provided.size, 1);
+  const webServer = webServerStub();
   ctx.deliver("webServer", webServer);
-  assert.deepEqual(registrations.map(({ kind, path }) => ({ kind, path })), [
+  assert.deepEqual(webServer.registrations.map(({ kind, path }) => ({ kind, path })), [
     { kind: "prefix", path: "/api/dsh-mail" },
     { kind: "exact", path: "/dsh-mail/install-guide" },
+    { kind: "exact", path: "/dsh-mail/forge-probe" },
+    { kind: "exact", path: "/dsh-mail/forge-integration" },
   ]);
-  assert.equal(ctx.effects.length, 2);
+  assert.equal(ctx.effects.length, 4);
 });
 
 test("apply keeps the API and guide unregistered without a web server", () => {
   const ctx = fakeContext();
-  plugin.apply(ctx, {});
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath });
   assert.equal(ctx.effects.length, 0);
   assert.equal(ctx.provided.size, 1);
   assert.equal(typeof ctx.provided.get("zymail").setupState, "function");
 });
 
 test("DSH shell commands receive the selected Node and CLI without needing PATH", () => {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const ctx = fakeContext();
   let contributor;
-  plugin.apply(ctx, { zyMailRoot: root, nodePath: process.execPath });
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath });
   ctx.deliver("shellEnv", { register(value) { contributor = value; } });
   assert.ok(contributor);
   assert.deepEqual(Object.keys(contributor.variables).sort(), ["DSH_ZYMAIL_CLI", "DSH_ZYMAIL_NODE"]);
   assert.deepEqual(contributor.resolve(), {
     DSH_ZYMAIL_NODE: process.execPath,
-    DSH_ZYMAIL_CLI: resolve(root, "bin", "zy-mail.js"),
+    DSH_ZYMAIL_CLI: resolve(ROOT, "bin", "zy-mail.js"),
   });
 
   const invalid = fakeContext();
-  plugin.apply(invalid, { zyMailRoot: resolve(root, "missing-runtime"), nodePath: process.execPath });
+  plugin.apply(invalid, { zyMailRoot: resolve(ROOT, "missing-runtime"), nodePath: process.execPath });
   invalid.deliver("shellEnv", { register(value) { contributor = value; } });
   assert.deepEqual(contributor.resolve(), {});
 });
 
 test("apply surfaces unsupported configuration without using it as a permission boundary", async () => {
   const ctx = fakeContext();
-  plugin.apply(ctx, { profile: "read-only" });
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath, profile: "read-only" });
   const state = await ctx.provided.get("zymail").setupState();
   assert.ok(state.agent.config_issues.includes("CONFIG_UNSUPPORTED_FIELDS"));
 });
 
-test("apply wires the selected runtime into a terminal login handoff", async () => {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-  const version = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
+test("the zymail provider exposes the native-app probe and read-only Forge probe", async () => {
   const ctx = fakeContext();
-  ctx.subprocess.spawn = ({ argv }) => {
-    const args = argv.slice(2);
-    let stdout;
-    if (argv[1] === "-e") stdout = process.versions.node;
-    else if (args.includes("--version")) stdout = `zy-mail v${version}`;
-    else if (args[0] === "webui") stdout = JSON.stringify({ data: { state: "stopped" } });
-    else if (args[0] === "doctor") stdout = JSON.stringify({ status: "ready", code: "SETUP_STATUS_READY", data: { checks: [
-      { id: "configuration.file", status: "healthy" },
-      { id: "configuration.identity", status: "healthy" },
-      { id: "session.file", status: "needs_action" },
-    ] } });
-    else throw new Error("unexpected subprocess");
-    const output = (text) => ({ readFrom: () => ({ text }) });
-    return { done: Promise.resolve({ exitCode: 0 }), collected: { stdout: output(stdout), stderr: output("") } };
-  };
-  plugin.apply(ctx, { zyMailRoot: root, nodePath: process.execPath });
-  const state = await ctx.provided.get("zymail").setupState();
-  assert.equal(state.next_action.code, "LOGIN");
-  assert.ok(state.next_action.absolute_command.includes("zy-mail.js"));
-  assert.ok(state.next_action.absolute_command.endsWith(" login --browser-only"));
-  assert.ok(state.next_action.absolute_command.includes(process.execPath));
-  assert.ok(state.next_action.absolute_command.includes(root));
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath });
+  const provider = ctx.provided.get("zymail");
+  const app = await provider.nativeApp();
+  assert.ok(["running", "installed", "missing"].includes(app.state));
+  assert.equal(typeof app.installed, "boolean");
+  assert.equal(app.download_url, "https://github.com/hrygo/Zy-Mail/releases/latest");
+  assert.deepEqual(app.deep_links, { open: "zy-mail://open", login: "zy-mail://auth/login" });
+  assert.equal(app.attach, undefined, "probe never leaks the attach socket");
+
+  const probe = await provider.forgeProbe();
+  assert.equal(probe.schema_version, 1);
+  assert.equal(probe.readonly, true);
+  assert.equal(probe.integration.mode, "external-native-and-plugin");
+  assert.equal(probe.integration.restrictions.approvalGrantAllowed, false);
+  assert.equal(probe.plugin.id, "dsh-mail");
+  assert.equal(probe.native_app.attach, undefined);
+  assert.equal(probe.deep_links.draft_review_template, "zy-mail://draft/{draftId}/approve");
 });
 
-test("marketplace confirmation passes the effective DSH registry to the coordinator", async (t) => {
-  const source = fileURLToPath(new URL("../", import.meta.url));
-  const stage = realpathSync(mkdtempSync(join(tmpdir(), "dsh-mail-market-registry-")));
-  t.after(() => rmSync(stage, { recursive: true, force: true }));
-  const bundle = join(stage, "node_modules", "dsh-coremail");
-  const product = join(stage, "node_modules", "zymail");
-  const entry = join(product, "src", "update", "marketplace.js");
-  const manifest = readFileSync(join(source, "package.json"), "utf8");
-  const { version } = JSON.parse(manifest);
-  mkdirSync(bundle, { recursive: true });
-  cpSync(join(source, "src"), join(bundle, "src"), { recursive: true });
-  cpSync(join(source, "assets"), join(bundle, "assets"), { recursive: true });
-  writeFileSync(join(bundle, "package.json"), manifest);
-  for (const directory of [join(product, "bin"), join(product, "skill"), dirname(entry)]) {
-    mkdirSync(directory, { recursive: true });
-  }
-  writeFileSync(join(product, "package.json"), JSON.stringify({ name: "zymail", version }));
-  writeFileSync(join(product, "bin", "zy-mail.js"), "");
-  writeFileSync(entry, "");
-  const { default: marketPlugin } = await import(pathToFileURL(join(bundle, "src", "index.mjs")).href);
-  const registry = "https://market.example/zymail/";
-  const registryWithUserInfo = new URL(registry);
-  registryWithUserInfo.username = "fixture-user";
-  const workbench = "http://127.0.0.1:12345/";
-  const cases = [
-    {
-      name: "async profile registry",
-      registries: async () => ({ registry: null, resolved: registry, fallbackRegistries: [] }),
-    },
-    {
-      name: "plugin manager becomes available after the mail plugin loads",
-      registries: async () => ({ registry: null, resolved: registry, fallbackRegistries: [] }),
-      latePluginManager: true,
-    },
-    {
-      name: "async configured registry",
-      registries: async () => ({ registry, resolved: "https://registry.example/", fallbackRegistries: [] }),
-    },
-    { name: "legacy synchronous registry", registries: () => ({ registry }) },
-    {
-      name: "profile registry with user info",
-      registries: async () => ({ registry: null, resolved: registryWithUserInfo.href, fallbackRegistries: [] }),
-      expectedRegistry: "",
-    },
-  ];
-  for (const { name, registries, expectedRegistry = registry, latePluginManager = false } of cases) {
-    await t.test(name, async () => {
-      const ctx = fakeContext();
-      if (!latePluginManager) ctx.deliver("pluginManager", { registries });
-      const calls = [];
-      ctx.subprocess.spawn = ({ argv: [, command, ...args] }) => {
-        let stdout;
-        let exitCode = 0;
-        if (command === entry) {
-          calls.push(args);
-          if (args.at(-1) === "--pending") {
-            stdout = JSON.stringify({ status: "ready", code: "MARKETPLACE_NO_PENDING_INSTALL", data: { target_version: version } });
-          } else if (args[1] === registry) {
-            stdout = JSON.stringify({ status: "ready", data: { target_version: version, webui_url: workbench } });
-          } else {
-            exitCode = 1;
-            stdout = JSON.stringify({ status: "failed", code: "UPDATE_POLICY_CHANGED" });
-          }
-        } else if (command === "-e") {
-          stdout = process.versions.node;
-        } else if (args[0] === "--version") {
-          stdout = `zy-mail v${version}`;
-        } else if (args[0] === "webui") {
-          stdout = JSON.stringify({ data: { state: "stopped" } });
-        } else if (args[0] === "doctor") {
-          const checks = ["configuration.file", "configuration.identity", "session.file"]
-            .map((id) => ({ id, status: "healthy" }));
-          stdout = JSON.stringify({ status: "ready", code: "SETUP_STATUS_READY", data: { checks } });
-        } else {
-          throw new Error("unexpected subprocess");
-        }
-        return {
-          done: Promise.resolve({ exitCode }),
-          collected: { stdout: { readFrom: () => ({ text: stdout }) } },
-        };
-      };
-      marketPlugin.apply(ctx, { nodePath: process.execPath });
-      if (latePluginManager) ctx.deliver("pluginManager", { registries });
-      const result = await ctx.provided.get("zymail").ensureWebui({ confirmed: true });
-      assert.deepEqual(calls, [
-        ["--registry", expectedRegistry, "--pending"],
-        ["--registry", expectedRegistry],
-      ]);
-      if (expectedRegistry === "") {
-        assert.equal(result.code, "EMAIL_UPGRADE_REQUIRED");
-        assert.equal(result.upstream_code, "UPDATE_POLICY_CHANGED");
-      } else {
-        assert.equal(result.code, "EMAIL_READY");
-        assert.equal(result.url, workbench);
-      }
-    });
-  }
+test("the Forge routes are read-only: GET 200, HEAD without a body, POST 405", async () => {
+  const webServer = webServerStub();
+  const ctx = fakeContext({ webServer, connection: { requestRejection: () => null } });
+  plugin.apply(ctx, { zyMailRoot: ROOT, nodePath: process.execPath });
+  const probeRoute = webServer.registrations.find((route) => route.path === "/dsh-mail/forge-probe");
+  const integrationRoute = webServer.registrations.find((route) => route.path === "/dsh-mail/forge-integration");
+
+  const get = await probeRoute.resource(new Request("http://127.0.0.1:12345/dsh-mail/forge-probe"));
+  assert.equal(get.status, 200);
+  assert.equal(get.headers.get("cache-control"), "no-store");
+  const body = await get.json();
+  assert.equal(body.readonly, true);
+  assert.equal(body.schema_version, 1);
+  assert.equal(JSON.stringify(body).includes("token"), false);
+
+  const head = await probeRoute.resource(new Request("http://127.0.0.1:12345/dsh-mail/forge-probe", { method: "HEAD" }));
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+
+  const post = await probeRoute.resource(new Request("http://127.0.0.1:12345/dsh-mail/forge-probe", { method: "POST" }));
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get("allow"), "GET, HEAD");
+
+  const integration = await integrationRoute.resource(new Request("http://127.0.0.1:12345/dsh-mail/forge-integration"));
+  assert.equal(integration.status, 200);
+  const doc = await integration.json();
+  assert.equal(doc.probe_path, "/dsh-mail/forge-probe");
+  assert.equal(doc.integration.capabilities.deepLinkNavigation, true);
 });

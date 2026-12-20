@@ -69,62 +69,72 @@ describe("DSH Standalone Coexistence Attach", () => {
     assert.equal(otherHolder, null);
   });
 
-  it("mounts running standalone Coremail Desktop in createSetupService without spawning second WebUI", async () => {
-    const seenHeaders = [];
+  it("createSetupService reports a running native app without starting a service or touching the network", async () => {
+    let fetchCalls = 0;
+    const opened = [];
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, init = {}) => {
-      seenHeaders.push({ url: String(url), token: init.headers?.["x-coremail-local-token"] });
-      return new Response(JSON.stringify({
-        unreadTotal: 3,
-        priorityMail: 1,
-        awaitingDraftsCount: 2,
-        approvedDraftsCount: 0,
-        pending_actions_total: 1,
-        results: [],
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    };
+    globalThis.fetch = async () => { fetchCalls += 1; throw new Error("setup must not call the network"); };
     try {
-      let runnerCalled = false;
+      const calls = [];
       const setup = createSetupService({
         runner: {
-          runAgentJson: async () => {
-            runnerCalled = true;
-            return { exitCode: 0, envelope: { status: "ready", code: "SETUP_STATUS_READY", data: { checks: [] } } };
+          async runAgentJson(args) {
+            calls.push(args);
+            return {
+              exitCode: 0,
+              envelope: {
+                schema_version: 1,
+                status: "ready",
+                code: "SETUP_STATUS_READY",
+                data: {
+                  checks: [
+                    { id: "configuration.file", status: "healthy" },
+                    { id: "configuration.identity", status: "healthy" },
+                    { id: "session.file", status: "healthy" },
+                  ],
+                },
+              },
+            };
           },
         },
         status: {
           snapshot: async () => ({
-            runtime: { state: "setup_required", product_version: null },
-            webui: { state: "stopped", url: null },
+            schema_version: 3,
+            runtime: { state: "ready", product_version: "1.18.6", expected_version: "1.18.6" },
+            remote_session: { state: "ready", evidence: "native_app_api_status" },
+            native_app: {
+              state: "running", installed: true, running: true, holder: "coremail-standalone",
+              platform_supported: true, download_url: "https://github.com/hrygo/Zy-Mail/releases/latest", install_guide_url: null,
+            },
           }),
           invalidate: () => {},
         },
-        resolveProduct: () => ({ ok: false }),
-        discoverStandalone: async () => ({
-          attached: true,
-          holder: "coremail-standalone",
-          port: 18999,
-          origin: `${TEST_ORIGIN}/`,
-          localApiToken: "standalone-tok-1",
-        }),
+        resolveProduct: () => ({ ok: true }),
+        nativeApp: {
+          probe: async () => ({
+            state: "running", installed: true, running: true, holder: "coremail-standalone",
+            platform_supported: true, download_url: "https://github.com/hrygo/Zy-Mail/releases/latest", install_guide_url: null,
+          }),
+        },
+        platform: "darwin",
+        home: "/tmp/dsh-mail-coexistence-home",
+        env: {},
+        readChannel: () => null,
+        openDeepLink: async (link) => { opened.push(link); return true; },
       });
 
       const st = await setup.state({ fresh: true });
-      assert.equal(st.webui.state, "running");
-      assert.equal(st.webui.url, `${TEST_ORIGIN}/`);
-      assert.equal(st.webui.attached_standalone, true);
+      assert.equal(st.native_app.state, "running");
+      assert.equal(st.session.state, "ready");
       assert.equal(st.next_action.code, "OPEN");
-      assert.equal(st.next_action.action, "open");
-      assert.equal(st.notifications.mail, 3);
-      assert.ok(seenHeaders.length > 0);
-      assert.ok(seenHeaders.every((h) => h.token === "standalone-tok-1"));
+      assert.equal(st.workspace, undefined);
 
-      const ensured = await setup.ensureWebui({ confirmed: true });
-      assert.equal(ensured.state, "ready");
-      assert.equal(ensured.code, "EMAIL_READY");
-      assert.equal(ensured.attached_standalone, true);
-      assert.equal(ensured.url, `${TEST_ORIGIN}/`);
-      assert.equal(runnerCalled, false);
+      const result = await setup.performAction("open");
+      assert.equal(result.state, "ready");
+      assert.equal(result.via, "deep-link");
+      assert.deepEqual(opened, ["zy-mail://open"]);
+      assert.equal(fetchCalls, 0, "the native-app control path makes no HTTP request");
+      assert.equal(calls.some((args) => args[0] === "webui"), false, "no WebUI probe or start exists anymore");
     } finally {
       globalThis.fetch = origFetch;
     }

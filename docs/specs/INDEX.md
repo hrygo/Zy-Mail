@@ -12,7 +12,7 @@
 |------|------|------|
 | [daily-schedule-onboarding.md](daily-schedule-onboarding.md) | 在自己的 Agent 中设置晨间日报 | 安装后在首次指南选择节奏、交给自有 Agent 创建或复用计划，并按宿主回读登记核对结果。 |
 | [office-email-templates.md](office-email-templates.md) | 办公邮件模板与 Markdown 转 HTML | 三套品牌蓝视觉办公模板；WebUI/CLI 共用静态 HTML 渲染，支持当前正文、Markdown 与纯文本，明确不支持脚本和邮件内表单。 |
-| [dsh-mail-host-surface.md](dsh-mail-host-surface.md) | dsh-mail 宿主界面边界：不注册斜杠命令 | 四类入口（胶囊/面板/工具/Skill）零个命令；状态、打开、首配在面板，登录/深查/停服交终端；三条测试守卫防止命令面回流 |
+| [dsh-mail-host-surface.md](dsh-mail-host-surface.md) | dsh-mail 宿主界面边界：原生 App 控制与 Forge 只读协同 | 四类入口（胶囊/面板/工具/Skill）零个命令；状态机、固定动作、desktop-ipc 与 zy-mail:// Deep Link、Forge 只读探针；DSH 实机验收未做 |
 | [mail-value-finops.md](mail-value-finops.md) | 日报动作准入、知识捕获与可选记忆 | v2 签名分析/证据、仅 create 入待办、可信资格/完整查重/事务配额、Hindsight 有界召回与异步幂等清理；默认本地完整可用。 |
 | [archive-cleanup.md](archive-cleanup.md) | 归档清理机制优化 | 移除归档 SQL 的 date 条件，修复 INIT/backfill 历史邮件永久堆积（ISS-001） |
 | [codex-automation-prompts.md](codex-automation-prompts.md) | 自动化任务提示词 | 四宿主单句日报、上海时区、CLI 交付授权与巡逻调度 |

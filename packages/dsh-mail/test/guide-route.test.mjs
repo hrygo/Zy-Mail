@@ -22,21 +22,24 @@ test("guide route returns bundled static HTML with CSP and no Connection", async
   assert.doesNotMatch(html, /<form/iu);
 });
 
-test("guide HTML carries no external assets or absolute local paths", () => {
+test("guide HTML documents the native-app path and carries no external assets or absolute local paths", () => {
   assert.doesNotMatch(guideHtml, /<script/iu);
-  assert.doesNotMatch(guideHtml, /https?:\/\//iu);
+  assert.doesNotMatch(guideHtml, /<form/iu);
+  const urls = guideHtml.match(/https?:\/\/[^\s"'<>]+/gu) ?? [];
+  assert.ok(urls.length > 0);
+  for (const url of urls) assert.equal(url, "https://github.com/hrygo/Zy-Mail/releases/latest");
   assert.doesNotMatch(guideHtml, /\/Users\/|\/home\/|[A-Za-z]:\\\\/u);
-  assert.match(guideHtml, /zy-mail onboard/u);
-  assert.match(guideHtml, /zy-mail login/u);
-  assert.match(guideHtml, /plugin_manager action=set_plugin target=include:dsh-mail enabled=true/u);
-  assert.match(guideHtml, /焦点邮件直达条/u);
-  assert.match(guideHtml, /交互式范围筛选栏/u);
-  // No slash command is advertised: the guide documents the capsule only.
+  assert.ok(guideHtml.includes("zy-mail://open"));
+  assert.ok(guideHtml.includes("zy-mail://auth/login"));
+  assert.ok(guideHtml.includes("zy-mail://mail/"));
+  assert.ok(guideHtml.includes("zy-mail://draft/"));
+  assert.ok(guideHtml.includes("desktop-ipc"));
+  assert.ok(guideHtml.includes("plugin_manager action=set_plugin target=include:dsh-mail enabled=true"));
+  assert.ok(guideHtml.includes("默认启用"));
+  assert.ok(guideHtml.includes("zy-mail doctor --agent-json"));
+  assert.ok(guideHtml.includes("批准与发送只在 Zy-Mail 原生 App 内完成"));
+  assert.doesNotMatch(guideHtml, /zy-mail onboard|zy-mail login|zy-mail webui stop|在浏览器中登录|准备并启动/u);
   assert.doesNotMatch(guideHtml, /\/zymail/u);
-  assert.match(guideHtml, /键盘快捷键速查/u);
-  assert.match(guideHtml, /zy-mail doctor --agent-json/u);
-  assert.match(guideHtml, /zy-mail webui stop/u);
-  assert.match(guideHtml, /状态指示灯与常见排障速查/u);
 });
 
 test("guide route rejects methods other than GET and HEAD", async () => {
