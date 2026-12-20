@@ -415,17 +415,9 @@ AI 分析产出的行动项除了写入 Obsidian，还会输出结构化 JSON，
 
 ## 九、快速开始与日常运维
 
-首次安装优先按交付目录中的《Zy-Mail 安装步骤》执行对应平台的一条命令（或运行分发方提供的单文件在线安装脚本）；已安装用户直接点击工作台左上角版本号或运行 `zy-mail update check` 在线升级，无需重跑安装脚本。使用平台压缩包时，先解压到本机磁盘目录再运行以下命令。 [快速上手](QUICK_START.md)
+首次安装从 GitHub Releases 下载对应平台的原生 Zy-Mail 安装包：macOS 用签名公证的 `Zy-Mail-aarch64.dmg` 或 `Zy-Mail-x64.dmg`，Windows 用 `Zy-Mail-x64-setup.exe`（纯离线环境用 `Zy-Mail-x64-offline-setup.exe`），Linux 用 CLI 包 `zymail-<version>.tgz`。打开 App 后按首次启动向导填写 Webmail URL 与邮箱地址，并在原生登录窗口完成 Coremail 认证。 [快速上手](QUICK_START.md)
 
-```bash
-# macOS / Linux
-./install.sh
-
-# Windows PowerShell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
-```
-
-安装器完成用户级 CLI、Chromium、Agent Skill、配置/密钥环/2FA、后台同步服务和 health 验收；任意阶段中断后重复同一命令即可续装。安装完成后如需向新安装的 Agent 宿主补发 Skill，可重跑安装入口（源码开发环境下可执行 `make install-skill`）。详细步骤见 [QUICK_START.md](QUICK_START.md)，升级见 [UPGRADE.md](UPGRADE.md)。
+在 App 菜单里安装 zy-mail 命令行工具（或从 CLI 包执行 `zy-mail install --payload-only`），即可在终端使用 `zy-mail doctor --online --json` 验收。已安装用户可点击 App 内更新提示或运行 `zy-mail update check` 发现新版本；更新只做发现，下载与安装请回到 GitHub Releases 获取对应平台的原生安装包。`zy-mail onboard --enhancements` 可按需设置 Lark、Obsidian 等增强项；源码开发环境下可执行 `make install-skill` 补发 Skill。升级见 [UPGRADE.md](UPGRADE.md)。
 
 ### 技术指标
 

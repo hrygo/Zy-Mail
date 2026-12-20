@@ -82,9 +82,7 @@ function closureCommands(result, platform) {
       pushUnique(commands, "zy-mail policy status");
       return commands;
     }
-    pushUnique(commands, platform === "win32"
-      ? "将 zymail-private-policy-<version>.zip 放入发行包的 packages\\ 目录"
-      : "将 zymail-private-policy-<version>.zip 放入发行包的 packages/ 目录");
+    pushUnique(commands, "向软件分发方领取 zymail-private-policy-<version>.zip，再运行 zy-mail policy update <zip>");
     pushUnique(commands, installer);
     pushUnique(commands, "zy-mail policy status");
     return commands;
@@ -96,8 +94,6 @@ function closureCommands(result, platform) {
     if (result.next_actions?.some((item) => item.code === "CONFIGURE_ENHANCEMENTS")) {
       pushUnique(commands, "zy-mail onboard --enhancements");
     }
-  } else if (result?.phase === "service" && platform === "win32") {
-    pushUnique(commands, ".\\setup.ps1 -InstallWebui -NoOpen");
   }
 
   pushUnique(commands, installer);
@@ -120,7 +116,7 @@ function dshPluginSummaryLine(result) {
     return "DSH 邮件插件已配置完成。如果 DSH 正在运行，请完全退出并重新打开，然后检查邮件入口。";
   }
   if (dshPlugin.status === "deferred") {
-    return "检测到本机的 DSH 环境，但还没完成初始化。先打开一次 DSH，再重新运行安装器，插件会自动装好。";
+    return "检测到本机的 DSH 环境，但还没完成初始化。先打开一次 DSH，再从 DSH 插件市场安装 dsh-coremail 邮件插件。";
   }
   return null;
 }
@@ -212,10 +208,10 @@ export function humanResultLines(result, { version = "", platform = process.plat
     } else if (result.phase === "authentication") {
       if (persistentServiceReady(result.service)) {
         lines.push(`Zy-Mail ${version} 尚未完成邮箱认证；WebUI 服务已注册并运行，但邮件数据暂不可用。`);
-        lines.push(`完成 \`zy-mail login\` 后，请重新运行 \`${resumeCommand}\`，由安装器重新检查邮箱认证并验证 WebUI 服务状态。`);
+        lines.push("完成 \`zy-mail login\` 后，运行 \`zy-mail doctor --online --json\` 核验邮箱认证与 WebUI 服务状态。");
       } else {
         lines.push(`Zy-Mail ${version} 尚未完成邮箱认证；WebUI 服务尚未注册，因此当前地址暂不可访问。`);
-        lines.push(`完成 \`zy-mail login\` 后，请重新运行 \`${resumeCommand}\`，由安装器继续注册并验证 WebUI 服务。`);
+        lines.push("完成 \`zy-mail login\` 后，运行 \`zy-mail doctor --online --json\` 核验邮箱认证与 WebUI 服务状态。");
       }
     } else if (result.phase === "policy") {
       const preserved = result.policy?.policy_package_available;
@@ -226,23 +222,15 @@ export function humanResultLines(result, { version = "", platform = process.plat
           lines.push("组织邮箱配置也需要补齐，请向分发方领取含组织邮箱配置的策略 ZIP。");
         }
       } else if (preserved?.version) {
-        lines.push(`已保留本机的收件人策略（现有版本 ${result.policy?.policy_version || "未知"}）。请联系软件分发方补齐组织邮箱配置，再重跑安装器。`);
+        lines.push(`已保留本机的收件人策略（现有版本 ${result.policy?.policy_version || "未知"}）。请联系软件分发方补齐组织邮箱配置，再重新安装 Zy-Mail 原生安装包。`);
       } else {
-        lines.push(`Zy-Mail ${version} 的程序已准备好，但内部 profile/收件人策略尚未应用。请从包含内部配置的完整制品重新运行安装器；不会重复要求密码或 2FA。`);
+        lines.push(`Zy-Mail ${version} 的程序已准备好，但内部 profile/收件人策略尚未应用。请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导；不会重复要求密码或 2FA。`);
       }
     } else if (result.phase === "browser") {
-      // Chromium has two equally valid routes now. A network that cannot reach
-      // the CDN is not a dead end: the optional bundle is the other half of the
-      // choice, and the reader should never have to guess that it exists.
       const browser = result.browser || {};
-      const hint = browser.offline_hint || "Chromium 可选离线包";
       const detail = browser.message ? `（${browser.message}）` : "";
-      lines.push(`Zy-Mail ${version} 的程序已安装，但浏览器组件还没准备好${detail}；WebUI 靠它渲染邮件，因此邮件界面暂时打不开。`);
-      lines.push(`还差这一步，二选一：把 ${hint} 放到安装器旁的 packages/ 目录后重跑安装器（无需联网）；或在网络可用后直接重跑安装器继续下载，已下载的部分会复用，不必重新输入密码或 2FA。若本机只能经代理访问外网，可先把 PLAYWRIGHT_DOWNLOAD_HOST 指向镜像地址再重跑。`);
-      const fixed = "想固定用哪一种，重跑时加 `--chromium=offline`（只用离线包）或 `--chromium=download`（只用下载）。";
-      lines.push(browser.offline_available
-        ? `${fixed}旁边那份离线包这次没能用上，可换一份完整的再试。`
-        : fixed);
+      lines.push(`Zy-Mail ${version} 的程序已安装，但浏览器组件还没准备好${detail}。`);
+      lines.push("请从 GitHub Releases 重新安装 Zy-Mail 原生安装包后重试；已登录的 Session 不会丢失。");
     } else if (result.phase === "service") {
       // "registered、enabled、active、healthy 全部通过" is the shape of the
       // check, not something a reader can act on. `webui status` names the one
@@ -288,7 +276,7 @@ export function humanResultLines(result, { version = "", platform = process.plat
     // failure needs a file placed, not a password typed).
     if (closure.length > 1) {
       lines.push("");
-      lines.push("按提示完成需要本人操作的步骤后，重新运行同一个安装入口。安装器会接着做剩下的检查，不必逐条敲命令。");
+      lines.push("按提示完成需要本人操作的步骤后，重新打开 Zy-Mail 原生 App；它会接着做完剩下的检查。");
     }
     return lines;
   }
@@ -300,7 +288,7 @@ export function humanResultLines(result, { version = "", platform = process.plat
   const lines = [`Zy-Mail ${version} 这次没能装完，已经改动的部分会自动保留，不会破坏已有数据。`];
   for (const item of result?.next_actions || []) lines.push(`- ${actionText(item)}`);
   lines.push("");
-  lines.push("完成后重新运行同一个安装入口。安装器会从中断处继续，已完成的配置可复用。");
+  lines.push("完成后重新打开 Zy-Mail 原生 App。已完成的配置会保留。");
   if (result?.phase === "service") lines.push("如果反复停在同一步，先执行 `zy-mail webui status` 看具体是哪一项没通过。");
   return lines;
 }

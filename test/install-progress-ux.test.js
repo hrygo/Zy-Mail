@@ -213,7 +213,7 @@ test("formatOnlineInstallSummary prioritizes the workbench and preserves pending
   }, { platform: "win32", color: false });
   assert.match(handoffWin, /⚠ Zy-Mail v1\.19\.7 还差一步操作即可完成/);
   assert.match(handoffWin, /zy-mail login/);
-  assert.match(handoffWin, /Zy-Mail-install\.ps1/);
+  assert.match(handoffWin, /https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
   assert.doesNotMatch(handoffWin, /打开工作台|上手指南/);
 
   const automationOnly = formatOnlineInstallSummary({
@@ -248,15 +248,13 @@ test("formatOnlineInstallSummary prioritizes the workbench and preserves pending
   }, { platform: "darwin", color: false });
   assert.match(failed, /✖ Zy-Mail v1\.19\.7 安装未完成/);
   assert.match(failed, /UPDATE_REGISTRY_NETWORK/);
-  assert.match(failed, /sh \.\/Zy-Mail-install\.sh/);
+  assert.match(failed, /https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
+  assert.doesNotMatch(failed, /Zy-Mail-install\.(?:sh|ps1)/);
 });
 
-test("online install gives a platform-specific retry command when the published target changes", () => {
-  for (const [platform, command] of [
-    ["darwin", "sh ./Zy-Mail-install.sh"],
-    ["linux", "sh ./Zy-Mail-install.sh"],
-    ["win32", "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Zy-Mail-install.ps1"],
-  ]) {
+test("every platform retries through the GitHub Release page when the published target changes", () => {
+  for (const platform of ["darwin", "linux", "win32"]) {
+    const command = "https://github.com/hrygo/Zy-Mail/releases/latest";
     const summary = formatOnlineInstallSummary({
       status: "failed",
       code: "UPDATE_TARGET_CHANGED",
@@ -266,7 +264,7 @@ test("online install gives a platform-specific retry command when the published 
     assert.match(summary, /安装期间可用版本信息发生变化/);
     assert.ok(summary.includes(command), summary);
     assert.match(summary, /错误码\s+UPDATE_TARGET_CHANGED/);
-    assert.match(summary, /如果再次出现，请将错误码发给安装脚本的提供方/);
+    assert.match(summary, /如果再次出现，请将错误码发给软件分发方/);
     assert.doesNotMatch(summary, /zy-mail doctor|自动复用/);
   }
 });

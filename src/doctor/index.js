@@ -254,7 +254,7 @@ export function runDoctorChecks({ packageRoot = PKG_ROOT, browserReadyImpl = chr
     required: true,
     message: profileStatus.status === "ready"
       ? "运行 profile 已就绪"
-      : "组织运行配置（profile）尚未安装，请用完整安装包重新运行安装器",
+      : "组织运行配置（profile）尚未安装，请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导",
     // A read-only status command cannot install anything, so it is not a valid next step.
     action: profileStatus.status === "ready" ? null : installerResumeCommand(platform),
   });
@@ -360,7 +360,7 @@ export function runDoctorChecks({ packageRoot = PKG_ROOT, browserReadyImpl = chr
     status: browserReady ? "healthy" : "needs_action",
     required: true,
     message: browserReady ? "浏览器组件实际启动验证通过" : "浏览器组件无法启动",
-    action: browserReady ? null : `重新运行 Zy-Mail 发行包中的 ${installCommand}`,
+    action: browserReady ? null : installCommand,
   });
 
   checks.push(...checkConfiguration());
@@ -447,7 +447,7 @@ export function runDoctorChecks({ packageRoot = PKG_ROOT, browserReadyImpl = chr
     status: webuiBuilt ? "healthy" : "needs_action",
     required: true,
     message: webuiBuilt ? "WebUI 静态资源已就绪" : "WebUI 静态资源未构建",
-    action: webuiBuilt ? null : `重新运行 Zy-Mail 发行包中的 ${installCommand}`,
+    action: webuiBuilt ? null : installCommand,
   });
 
   // 9. Integration: Feishu (optional)

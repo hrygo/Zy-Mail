@@ -60,7 +60,7 @@ test("the 10th surfacing still shows the prompt at the limit boundary", () => {
 test("the 11th surfacing suppresses the prompt, removes HANDOFF from next_actions, and keeps unrelated actions", () => {
   const file = tempFile();
   const report = automationReport("needs_action", [
-    { code: "REPAIR_BASELINE", command: "./install.sh --no-open" },
+    { code: "REPAIR_BASELINE", command: "https://github.com/hrygo/Zy-Mail/releases/latest" },
   ]);
   for (let run = 0; run < AUTOMATION_REMINDER_LIMIT; run += 1) {
     applyAutomationReminder(report, { file });

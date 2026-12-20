@@ -244,7 +244,7 @@ export async function runCompletionChecks({
     available: profileStatus.status === "ready",
     message: profileStatus.status === "ready"
       ? "组织运行配置（profile）已就绪"
-      : "组织运行配置（profile）尚未安装；请用完整安装包重新运行安装器",
+      : "组织运行配置（profile）尚未安装；请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导",
     action: profileStatus.status === "ready" ? null : installerResumeCommand(platform),
   };
   const policy = {
@@ -349,7 +349,7 @@ export async function runCompletionChecks({
   const nextActions = [];
   if (profile.status !== "ready" || policy.status !== "ready") {
     nextActions.push(action("INSTALL_INTERNAL_PROFILE_POLICY", installerResumeCommand(platform), {
-      description: "请从包含内部 profile/策略的完整制品重新运行安装器；已有收件人名单会原样保留。若手里只有策略包，把它放到发行包的 packages/ 目录即可，或执行 zy-mail policy update <zip>",
+      description: "请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导；已有收件人名单会原样保留。若手里只有策略包，执行 zy-mail policy update <zip>",
     }));
   }
   if (browserIdentityMissing && profile.status === "ready" && policy.status === "ready") {

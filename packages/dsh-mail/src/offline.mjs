@@ -2,7 +2,8 @@
  * Locate the optional, locally built offline runtime bundle.
  *
  * The bundle is a build artifact, never a hard requirement: a plugin built
- * without `make dist:offline` keeps the existing registry-backed prepare path
+ * without the optional local offline runtime bundle keeps the existing
+ * registry-backed prepare path
  * byte-for-byte. Only a file at the exact version-locked name inside this
  * package is trusted; no environment variable, config value or user-supplied
  * path can widen the search.

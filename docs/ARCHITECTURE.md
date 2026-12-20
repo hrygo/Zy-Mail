@@ -342,7 +342,7 @@ score = Σ(字段权重 × 词频饱和 × idf) × 时间系数
 | 轨迹评测 | `npm run behavior:eval:agent-trace` | 16 个真实 Agent 用例 × 3 次；无 runner 时报 `not_run`，**不模拟** |
 | 敏感扫描 | `npm run scan:sensitive` | Git 跟踪文件中的邮箱、私钥、令牌与未复核二进制 |
 | 文档站 | `npm run docs:build` | 离线自洽站点，站内不得有死链 |
-| 发行 | `npm run verify` | 上述全量 + 打包与回滚验证 |
+| 发行 | `npm run verify:upgrade-window`、`npm run desktop:build` | 升级窗口策略校验与原生桌面安装包构建 |
 
 效率闸门度量的是**端到端业务目标**，不是单条命令：更便宜的命令不等于更便宜的业务目标。详见 [DEVELOPMENT.md](DEVELOPMENT.md)。
 

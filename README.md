@@ -6,26 +6,18 @@ Zy-Mail 是面向 Coremail XT5 企业邮箱的单用户本地工作台，支持 
 
 ## 安装与启动
 
-首次安装时，按交付目录中的《Zy-Mail 安装步骤》执行对应平台命令，或运行分发方提供的单文件在线安装脚本；已安装用户直接在工作台点击左上角版本号（或运行 `zy-mail update check`）在线升级，无需再下载安装脚本。
+到 [GitHub Releases](https://github.com/hrygo/Zy-Mail/releases/latest) 下载对应平台的原生 Zy-Mail 安装包：macOS 用 `Zy-Mail-aarch64.dmg`（Apple Silicon）或 `Zy-Mail-x64.dmg`（Intel），拖入「应用程序」后双击启动；Windows 用 `Zy-Mail-x64-setup.exe`（离线环境用 `Zy-Mail-x64-offline-setup.exe`，首期未签名，SmartScreen 选「更多信息 → 仍要运行」）；Linux 使用 `zymail-<version>.tgz` CLI 包。
 
-| 交付方式 | macOS / Linux | Windows PowerShell |
-| --- | --- | --- |
-| 交付目录（步骤文档 + 根证书） | 按《Zy-Mail 安装步骤》执行对应平台的一条命令 | 按《Zy-Mail 安装步骤》执行对应平台的一条命令 |
-| 单文件在线安装脚本 | `sh ./Zy-Mail-install.sh` | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Zy-Mail-install.ps1` |
-| 平台压缩包 | `./install.sh` | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1` |
+首次启动向导会请你填写 Webmail URL 与邮箱地址，随后在原生 WKWebView 窗口完成 Coremail 登录和二次验证。桌面端不依赖 Playwright，也不注册后台服务。已有 CLI 安装的用户首次启动时原地接管本地邮件库。 [安装与恢复](docs/INSTALL.md)
 
-在线安装脚本会优先复用本机兼容的 Node.js 与 npm，缺失时自动并发探测最快可达的镜像准备独立运行环境，从内置渠道匿名取包并验签（公网不可达时自动回退渠道源与随包离线依赖）。从压缩包安装时，先完整解压到本机磁盘，再在解压目录运行。Chromium 默认优先联网获取，网络受限时可向分发方领取匹配平台的离线包。 [安装与恢复](docs/INSTALL.md)
-
-首次安装时，按提示在本机登录工作邮箱并完成二次验证。保持认证窗口打开，等待终端提示 Session 已验证保存且 Coremail API 检查通过。中途退出可以重跑同一安装命令。
-
-安装器返回 `status=ready`、退出码 `0` 且 `completion.overall=ready` 时，安装验收通过。新开终端后可复核安装状态并查看原生 App 审批入口。
+在 App 菜单选择「安装 zy-mail 命令行工具…」，新开终端后运行：
 
 ```sh
-zy-mail doctor --online --json  # 完成验收时检查 completion.overall=ready
+zy-mail doctor --online --json  # 完成验收时检查 overall=ready
 zy-mail mail preflight --agent-json  # 查看原生 App 状态与 data.webui.deep_links
 ```
 
-原生 Zy-Mail App 是默认的登录、草稿审阅与批准界面；`zy-mail webui` 仍提供无头/Linux 环境用的一次性受保护审批页（默认 [http://127.0.0.1:12345](http://127.0.0.1:12345)）。设备接入受管渠道后，可在 App 查看更新说明并确认更新。已有安装按升级指南选择适用路径。 [快速上手](docs/QUICK_START.md) · [升级指南](docs/UPGRADE.md) · [版本更新说明](docs/RELEASE_NOTES.md)
+已安装用户可在 App 内查看更新提示，或运行 `zy-mail update check` 发现新版本。更新只做发现，下载安装请回到 GitHub Releases 取对应平台的原生安装包。 [快速上手](docs/QUICK_START.md) · [升级指南](docs/UPGRADE.md) · [版本更新说明](docs/RELEASE_NOTES.md)
 
 ## 日常使用
 
@@ -44,7 +36,7 @@ zy-mail mail preflight --agent-json  # 查看原生 App 状态与 data.webui.dee
 
 `dsh-mail` 将本机 Zy-Mail 接入 DeepSeek Harness（DSH），在插件市场和 npm 中的包名为 `dsh-coremail`。启用后，点击聊天输入框旁的「邮件」打开面板，可以在当前对话里搜索邮件、查看连接状态，或通过 Deep Link 打开原生 Zy-Mail App。DSH Agent 通过随运行时提供的 Skill 调用 `zy-mail`，可以整理邮件重点和待办、起草回复。草稿仍由你在原生 App 审核并批准发送。
 
-已配置 DSH 的设备可由 Zy-Mail 安装器自动接入，也可从 DSH 插件市场安装 `dsh-coremail`。首次使用按邮件面板提示完成 Zy-Mail 安装和浏览器登录。 [DSH 插件安装与验收](docs/INSTALL.md#deepseek-harness安装-dsh-mail-插件)
+在 DSH 插件市场安装 `dsh-coremail` 即可接入。未检测到原生 Zy-Mail App 时，按邮件面板提示从 GitHub Releases 下载对应的平台安装包。 [DSH 插件安装与验收](docs/INSTALL.md#deepseek-harness安装-dsh-mail-插件)
 
 ## 源码开发
 

@@ -1,8 +1,9 @@
 ---
 title: Zy-Mail 版本发布、安装与更新用户旅程
 date: 2026-11-26
-status: approved
+status: superseded
 ---
+> **已归档（2026-12-21）**：本文描述的独立安装脚本、在线启动器与 MegaCube 渠道已随 PR #61 / #62 退役。当前生效口径见 [INSTALL.md](../INSTALL.md)、[QUICK_START.md](../QUICK_START.md) 与 [UPGRADE.md](../UPGRADE.md)：唯一下载来源是 GitHub Release 的原生安装包，更新只做 `latest.json` 发现。本文保留为历史设计记录，不再作为执行契约。
 
 # Zy-Mail 版本发布、安装与更新用户旅程
 

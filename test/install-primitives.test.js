@@ -11,6 +11,7 @@ import {
   childProcessOptions,
   installerCommand,
   installerResumeCommand,
+  NATIVE_INSTALLER_URL,
   preferredDshNodePath,
   resolveCommandInvocation,
   safeExecFileSync,
@@ -271,10 +272,11 @@ test("configuration writes use the shared cross-platform replacement primitive",
   assert.doesNotMatch(source, /renameSync/);
 });
 
-test("installer guidance uses the native entrypoint for each platform", () => {
-  assert.equal(installerCommand("win32"), ".\\setup.ps1");
-  assert.equal(installerCommand("darwin"), "./install.sh");
-  assert.equal(installerCommand("linux"), "./install.sh");
+test("installer guidance points every platform at the GitHub Release native installers", () => {
+  for (const platform of ["win32", "darwin", "linux"]) {
+    assert.equal(installerCommand(platform), NATIVE_INSTALLER_URL);
+    assert.doesNotMatch(installerCommand(platform), /install\.sh|setup\.ps1/);
+  }
 });
 
 test("DSH prefers an absolute PATH alias resolving to the installer's Node", () => {
@@ -306,10 +308,11 @@ test("DSH Node alias discovery respects Windows path syntax and case", () => {
     env: { Path: '"C:\\stable";relative' } }), "C:\\stable\\node.exe");
 });
 
-test("installer recovery guidance uses the native no-open flag for each platform", () => {
-  assert.equal(installerResumeCommand("win32"), ".\\setup.ps1 -NoOpen");
-  assert.equal(installerResumeCommand("darwin"), "./install.sh --no-open");
-  assert.equal(installerResumeCommand("linux"), "./install.sh --no-open");
+test("installer recovery guidance no longer references retired script installers", () => {
+  for (const platform of ["win32", "darwin", "linux"]) {
+    assert.equal(installerResumeCommand(platform), NATIVE_INSTALLER_URL);
+    assert.doesNotMatch(installerResumeCommand(platform), /install\.sh|setup\.ps1|--no-open|-NoOpen/);
+  }
 });
 
 test("install results expose stable exit codes and strip secret-shaped fields", () => {

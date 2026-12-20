@@ -12,7 +12,6 @@ import {
   releaseArtifactFileNames,
 } from "../src/release/artifacts.js";
 import { computeBuildIdentity, releaseBuildSummary } from "../src/release/build-identity.js";
-import { ONLINE_USER_LAUNCHERS } from "../src/release/bundle-layout.js";
 import {
   CHECKSUM_MANIFEST_NAME,
   LATEST_METADATA_NAME,
@@ -110,20 +109,13 @@ test("release boundary rejects nested or non-regular entries", () => {
   }
 });
 
-test("local dist accepts the complete launcher pair while publication checks keep the six-file boundary", (t) => {
-  const { releaseRoot, names } = createReleaseFixture();
+test("a release directory rejects the retired standalone launcher directory", (t) => {
+  const { releaseRoot } = createReleaseFixture();
   t.after(() => rmSync(releaseRoot, { recursive: true, force: true }));
   const launchers = join(releaseRoot, "launchers");
   mkdirSync(launchers);
-  const localDist = { distDir: releaseRoot, allowLaunchers: true };
-  assert.throws(() => assertReleaseDirectory(localDist), /launcher directory/);
-  for (const name of Object.values(ONLINE_USER_LAUNCHERS)) {
-    writeFileSync(join(launchers, name), "fixture launcher\n");
-  }
-  assert.deepEqual(assertReleaseDirectory(localDist).files, names);
+  writeFileSync(join(launchers, "Zy-Mail-install.sh"), "fixture launcher\n");
   assert.throws(() => assertReleaseDirectory({ distDir: releaseRoot }), /RELEASE_BOUNDARY_FAILED/);
-  writeFileSync(join(launchers, "extra.txt"), "unexpected\n");
-  assert.throws(() => assertReleaseDirectory(localDist), /launcher directory/);
 });
 
 test("release boundary verifies artifact metadata, not only checksums", () => {

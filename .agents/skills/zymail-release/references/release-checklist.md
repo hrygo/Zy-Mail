@@ -1,27 +1,16 @@
 # Zy-Mail 最终用户发布检查单（Release Checklist）
 
-正式交付前核对以下事项。
-
 | 序号 | 检查项 | 确认标准 | 状态 |
 | :---: | :--- | :--- | :---: |
-| 1 | **版本号一致性** | `npm run release:prepare`、`npm run release:preflight` 与版本一致性门禁通过。`docs/RELEASE_NOTES.md` 的分发区间锚定 `last-formal-release.json`（含无 tag 的已发过渡版）且不含 `TODO` | [ ] |
-| 2 | **用户更新说明** | 随包文档、签名索引和文档站使用 `docs/RELEASE_NOTES.md` | [ ] |
-| 3 | **安装步骤** | 用户领取对应平台的一个文件和一条运行命令 | [ ] |
-| 4 | **交付文案** | 写清来源网络、首次邮箱登录和安装恢复方式 | [ ] |
-| 5 | **安装入口** | 确认启动器是否需重建：若 `src/skill/`、`skill/`、`src/update/`、安装引擎或渠道配置有变化，已按 `dev`/`latest` 渠道分别重建并部署启动器；否则复用已验收修订。压缩包使用包内原生入口 | [ ] |
-| 6 | **企业策略内置** | `policies/` 包含企业策略，打包脚本自动构建 sidecar zip | [ ] |
-| 7 | **自动化门禁** | 已清理/移出 `dist/` 历史非发行残留，`npm run release:preflight` 与 `npm run verify` 全部步骤绿灯通过（步骤以 `scripts/verify.js` 为准，不按固定数量引用） | [ ] |
-| 8 | **产物完整性** | `dist/` 生成 `.tar.gz`（Mac/Linux）与 `.zip`（Windows），各自仅含共用文件及本平台专用脚本/配置（不含另一平台脚本），解压后入口脚本位于根目录 | [ ] |
-| 9 | **Git 打标归档** | 获授权的版本标签指向签名索引或发布清单的同一 `source_revision`。现有同目标标签可复用，冲突先对账 | [ ] |
-| 10 | **交付物匹配** | 从用户网络匿名读回标签、签名制品与实际分发脚本，并核对 Node.js、Chromium 下载源可达。在线交付检查主工作树 `delivery/<版本>/` 的文件和 `SHA256SUMS`。使用压缩包时按用户平台交付归档 | [ ] |
-| 11 | **正式分发基准** | 以原正式版本为说明起点，同版 GitHub Release 已发布并回读，实际用户交付完成后更新 `last-formal-release.json`。MegaCube 渠道使用 `status=delivered` 和实际交付证据 | [ ] |
-| 12 | **升级窗口证据** | 发布证据含完整来源分母（缺失/失败=0）、三原生平台小型 smoke（最早 V1 / 最近 V2 / 同身份重装 / 切换后服务失败）、身份对齐（build_id / source_revision / schema_target / upgrade hash）；性能专项复用已通过证据，无相关变化不重跑 10k | [ ] |
-| 13 | **上一 minor 冻结** | 若上一 minor 在本版本发布后还有补丁，该补丁须保持迁移格式并用所有已发本 minor 包通过兼容验收，否则改到新 minor，不得以破坏性 backport 破坏既有包的升级承诺 | [ ] |
-| 14 | **三端隔离清理与虚拟机关机** | 已清理本次测试目录、服务、任务与 Lima/Parallels QA 克隆，确认基线停机。已有安装和其他工作区按原归属保留。发布源码引用、制品和回执留存 | [ ] |
-| 15 | **单文件安装器启动闭包** | 在最小单文件环境真实首跑；参数预检前未加载完整安装引擎、知识 Schema 或迁移模块。运行时依赖链变化后已从最终提交重建并重新验收 | [ ] |
-| 16 | **原生验收场景隔离** | 首次运行/首装续跑与存量升级未在同一 Windows 登录系统状态中串行；升级从干净快照或独立 QA clone 开始，缺失场景按 `--scenario fresh|upgrade` 单独补测 | [ ] |
-| 17 | **MegaCube 自验交接** | 公网 `dev`、五包和脚本已回读验签，已给用户对应平台的自验命令、目标版及通过标准。正式切换已获得同版验收结论和明确授权 | [ ] |
-| 18 | **dev 阶段的正式验收与包龄** | 正式启动器已通过三端原生和隔离 DSH 市场验收，回执已收录为 `verified`，绑定实际签名候选授权。用公网两包发布时间及受验宿主实际 pnpm 策略确定包龄，并在同一阶段保存放行回执 | [ ] |
-| 19 | **latest 晋级与写后冒烟** | 复用同版且授权未到期的正式回执和包龄放行回执。五个标签匿名回读同版，三端实际安装和默认 DSH 市场冒烟通过后记录 `delivered`。授权直切的市场待验或回退项随对应回执追踪 | [ ] |
-| 20 | **GitHub Release** | 正式版本已在配置的 GitHub 仓库发布。回读已发布状态、源码提交和全部资产 SHA-256，记录 Release URL。GitHub Latest 回读结果为已发布稳定 `vX.Y.Z` 中 SemVer 最高的版本 | [ ] |
-| 21 | **源码收尾** | 授权合入并推送后回读 `main`，再清理本次发布分支和工作树 | [ ] |
+| 1 | **版本号一致性** | `test/release-version-consistency.test.js` 通过；`docs/RELEASE_NOTES.md` 区间锚定 `last-formal-release.json` 且不含 `TODO` | [ ] |
+| 2 | **用户更新说明** | 文档站与发布公告使用同一份 `docs/RELEASE_NOTES.md` | [ ] |
+| 3 | **安装步骤** | 文案指向 GitHub Release 对应平台安装包，不出现旧安装脚本 | [ ] |
+| 4 | **交付文案** | 写清 macOS 拖入「应用程序」、Windows SmartScreen 放行、Linux 使用 CLI 包 | [ ] |
+| 5 | **自动化门禁** | `npm run ci`、`npm run verify:upgrade-window`、`node scripts/validate-release-closure.js`、`npm run docs:build` 全绿 | [ ] |
+| 6 | **企业策略** | 公开仓库只使用 `sanitized` 模式（合成 profile 与空名单）；企业材料不进入公开资产 | [ ] |
+| 7 | **资产完整性** | Release 恰好 8 个资产；`SHA256SUMS` 覆盖六个 payload；`latest.json` 与摘要一致 | [ ] |
+| 8 | **打标** | `git tag vX.Y.Z`（`v2.0.0` 起）触发 `desktop-release.yml`；tag 与 `package.json` 一致 | [ ] |
+| 9 | **回读** | `release-latest.yml` / `scripts/reconcile-github-release-latest.mjs` 已维护 latest；回读 8 个资产 | [ ] |
+| 10 | **正式分发基准** | 实际用户交付完成后更新 `last-formal-release.json`；本地构建不算分发 | [ ] |
+| 11 | **升级窗口证据** | 以 `supported-upgrade-sources.json` 为准，发布证据含完整来源分母 | [ ] |
+| 12 | **验收入口** | `zy-mail doctor --online --json` 退出码 0 且 `overall=ready`；App 首次启动向导可用 | [ ] |

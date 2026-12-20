@@ -20,7 +20,7 @@ test("a valid existing policy only needs the missing profile", () => {
   }], preservedPolicy, { platform: "darwin" });
 
   assert.equal(action.code, "INSTALL_PRIVATE_POLICY_PACKAGE");
-  assert.equal(action.command, "./install.sh --no-open");
+  assert.equal(action.command, "https://github.com/hrygo/Zy-Mail/releases/latest");
   assert.equal(action.interactive, false);
   assert.match(action.description, /收件人策略已保留.*组织邮箱配置/);
 });
@@ -34,8 +34,8 @@ test("an unusable installed policy requires a separately supplied ZIP on Windows
   }], { ...preservedPolicy, policy_ready: false, policy_error: "POLICY_INVALID" }, { platform: "win32" });
 
   assert.equal(action.code, "REPLACE_INSTALLED_POLICY_PACKAGE");
-  assert.match(action.description, /\.\\setup\.ps1 -NoOpen -ReplacePolicy -PolicyPackage/);
-  assert.doesNotMatch(action.description, /--replace-policy/);
+  assert.match(action.description, /zy-mail policy update <zip>/);
+  assert.doesNotMatch(action.description, /--replace-policy|setup\.ps1/);
 });
 
 test("guidance the machine can act on is left untouched", () => {
@@ -54,12 +54,12 @@ test("recoverable policy failures name the real problem and a working route", ()
   assert.equal(invalid.command, "zy-mail policy update <zip>");
   assert.equal(invalid.interactive, true);
   assert.match(invalid.description, /无法解析/);
-  assert.match(invalid.description, /--replace-policy --policy-package/);
+  assert.match(invalid.description, /zy-mail policy update <zip>/);
 
   const expired = policyFailureAction("POLICY_EXPIRED", { platform: "win32" });
   assert.equal(expired.code, "REPLACE_INSTALLED_POLICY_PACKAGE");
   assert.match(expired.description, /过期/);
-  assert.match(expired.description, /-ReplacePolicy -PolicyPackage/);
+  assert.match(expired.description, /zy-mail policy update <zip>/);
 
   // A missing package is not something the operator can replace: point at obtaining one.
   const missing = policyFailureAction("POLICY_PACKAGE_UNAVAILABLE");

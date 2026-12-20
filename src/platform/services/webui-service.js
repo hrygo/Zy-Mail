@@ -747,7 +747,7 @@ export async function installWebuiService({
         command: "systemctl --user show-environment",
         interactive: true,
         secret: false,
-        description: "Enable a systemd user session, sign in again, verify this command, then rerun ./install.sh",
+        description: "Enable a systemd user session, sign in again and verify this command; if the service is still unavailable, reinstall Zy-Mail from GitHub Releases",
       }],
     };
   } else if (platform === "win32") {

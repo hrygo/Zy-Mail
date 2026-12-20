@@ -175,7 +175,7 @@ const commands = [
     script: "src/auth/login.js",
     group: "session",
     description: "登录 Coremail 邮箱账号（macOS/Windows 优先原生 App）",
-    help: "登录 Coremail 邮箱账号。\n在 macOS/Windows 上，--agent-json 会先探活原生 Zy-Mail App：App 在运行且提供 AuthBroker 时直接完成登录；否则返回 status 为 needs_user_action、data.deep_link（zy-mail://auth/login）与 OPEN_NATIVE_APP。\nApp 未运行时不会自动启动它，也不会退回浏览器；Linux、无头环境与 --browser-only 保留浏览器登录流程。\n浏览器登录会自动填密码 + SMS 2FA：密码在打开浏览器前从密钥环读取；密钥环没有则终端提示输入并存入。\nSession 保存到 ~/.zymail/data/api-session.json；安装流程中完成登录后重新运行安装器。\n密码变更后用 --update-password 重新输入并覆盖密钥环。\n--browser-only 供 DSH 面板或无头环境调用：不读密钥环、不自动填密码、不用终端确认 2FA，用户在浏览器里完成全部输入。",
+    help: "登录 Coremail 邮箱账号。\n在 macOS/Windows 上，--agent-json 会先探活原生 Zy-Mail App：App 在运行且提供 AuthBroker 时直接完成登录；否则返回 status 为 needs_user_action、data.deep_link（zy-mail://auth/login）与 OPEN_NATIVE_APP。\nApp 未运行时不会自动启动它，也不会退回浏览器；Linux、无头环境与 --browser-only 保留浏览器登录流程。\n浏览器登录会自动填密码 + SMS 2FA：密码在打开浏览器前从密钥环读取；密钥环没有则终端提示输入并存入。\nSession 保存到 ~/.zymail/data/api-session.json；登录完成后运行 zy-mail doctor --online --json 核验状态。\n密码变更后用 --update-password 重新输入并覆盖密钥环。\n--browser-only 供 DSH 面板或无头环境调用：不读密钥环、不自动填密码、不用终端确认 2FA，用户在浏览器里完成全部输入。",
     options: [option("--update-password", "强制重新输入密码并覆盖密钥环（密码变更时使用）"), option("--browser-only", "面板模式：凭据只在浏览器中输入，无需终端交互")],
     sideEffectClass: ["READ_LOCAL", "READ_REMOTE", "WRITE_LOCAL"],
     supportsAgentJson: true,

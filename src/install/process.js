@@ -251,12 +251,17 @@ export function safeSpawn(command, args = [], options = {}) {
   );
 }
 
-export function installerCommand(platform = process.platform) {
-  return platform === "win32" ? ".\\setup.ps1" : "./install.sh";
+/**
+ * Recovery prompts point at the GitHub Release native installers. The legacy
+ * script installers (install.sh / setup.ps1) were retired with the standalone
+ * service line; there is no script command to re-run.
+ */
+export const NATIVE_INSTALLER_URL = "https://github.com/hrygo/Zy-Mail/releases/latest";
+
+export function installerCommand() {
+  return NATIVE_INSTALLER_URL;
 }
 
-export function installerResumeCommand(platform = process.platform) {
-  return platform === "win32"
-    ? `${installerCommand(platform)} -NoOpen`
-    : `${installerCommand(platform)} --no-open`;
+export function installerResumeCommand() {
+  return NATIVE_INSTALLER_URL;
 }

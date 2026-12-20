@@ -73,9 +73,9 @@ describe("human failure output is plain Chinese with one next step", () => {
 
   it("gives exactly one recovery action and a plain next step", () => {
     const text = humanResultLines(failed, { version: "1.6.0" }).join("\n");
-    assert.match(text, /完成后重新运行同一个安装入口/);
-    assert.match(text, /已完成的配置可复用/);
-    assert.equal(text.match(/重新运行同一个安装入口/gu).length, 1);
+    assert.match(text, /完成后重新打开 Zy-Mail 原生 App/);
+    assert.match(text, /已完成的配置会保留/);
+    assert.equal(text.match(/重新打开 Zy-Mail 原生 App/gu).length, 1);
   });
 
   it("points at the one diagnostic command when the service is the blocker", () => {
@@ -97,8 +97,7 @@ describe("human failure output is plain Chinese with one next step", () => {
     }, { version: "1.6.0", platform: "darwin" }).join("\n");
     assert.match(text, /完成闭环（按顺序执行）：/);
     assert.match(text, /1\. zy-mail onboard --if-needed/);
-    assert.match(text, /不必逐条敲/);
-    assert.match(text, /重新运行同一个安装入口/);
+    assert.match(text, /按提示完成需要本人操作的步骤后，重新打开 Zy-Mail 原生 App/);
   });
 });
 
@@ -134,24 +133,27 @@ describe("Node upgrade guidance is copyable, not a comment block", () => {
   });
 });
 
-describe("quick start documents the single-file installation", () => {
-  it("QUICK_START leads with the standalone launchers and explains resumability", () => {
+describe("quick start documents the GitHub Release native installation", () => {
+  it("QUICK_START leads with the native installers and explains the first-run wizard", () => {
     const text = read("docs/QUICK_START.md");
     const simplest = text.indexOf("最省事的用法");
-    assert.ok(simplest >= 0 && simplest < text.indexOf("## 0. 你要走哪条路？"));
-    assert.match(text, /sh \.\/Zy-Mail-install\.sh/u);
-    assert.match(text, /-File \.\\Zy-Mail-install\.ps1/u);
-    assert.match(text, /安装完成后.*按需/u);
-    assert.match(text, /中断后重跑同一命令/u);
+    assert.ok(simplest >= 0 && simplest < text.indexOf("## 1. ⚙️ 环境说明"));
+    assert.match(text, /Zy-Mail-aarch64\.dmg/u);
+    assert.match(text, /Zy-Mail-x64-setup\.exe/u);
+    assert.match(text, /zymail-<version>\.tgz/u);
+    assert.match(text, /首次启动向导/u);
+    assert.match(text, /zy-mail install --payload-only/u);
     assert.match(text, /zy-mail onboard --enhancements/u);
+    assert.doesNotMatch(text, /install\.sh|setup\.ps1/u);
   });
 
-  it("README gives each user the name of a single standalone platform launcher", () => {
+  it("README gives each user the name of a native platform installer", () => {
     const text = read("README.md");
-    assert.match(text, /单文件在线安装脚本/u);
-    assert.ok(text.indexOf("Zy-Mail-install.sh") < text.indexOf("从压缩包安装"));
-    assert.match(text, /Zy-Mail-install\.ps1/u);
-    assert.match(text, /从内置渠道匿名取包并验签/u);
+    assert.match(text, /GitHub Releases/u);
+    assert.match(text, /Zy-Mail-aarch64\.dmg/u);
+    assert.match(text, /Zy-Mail-x64-setup\.exe/u);
+    assert.match(text, /zy-mail doctor --online --json/u);
+    assert.doesNotMatch(text, /install\.sh|setup\.ps1/u);
   });
 });
 

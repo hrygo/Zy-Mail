@@ -43,7 +43,6 @@
 下列文件留在 `docs/` 根，**不得移动到子目录**。它们的路径是发布契约的一部分，同时被以下位置硬编码引用：
 
 - `package.json` 的 `files`（npm 包只带 `INSTALL.md` / `QUICK_START.md`）
-- `scripts/build-release.js` 的用户包清单（含 `INSTALL.md` / `UPGRADE.md` / `QUICK_START.md` / `quick-start.svg` 与 `RELEASE_NOTES.md`）
 - 门禁测试：`test/release-version-consistency.test.js`、`test/install-docs.test.js`、`test/release-package.test.js`、`test/make-services.test.js`、`test/local-pipeline-docs.test.js`
 - 生成脚本：`scripts/build-docs.js`（文档站点）、`scripts/generate-pdf.js`、`scripts/screenshot-page.js`、`scripts/export-svg.js`、`scripts/scan-sensitive.js`（`quick-start-4k.png` 与 `reports/evidence/` 截图按哈希校验）
 - 项目外契约：`AGENTS.md` 版本载体表、仓库根 `README.md`、`config/user.example.toml`、`src/cli/command-catalog.js`，以及发布 SOP skill（`~/.agents/skills/zymail-release`）中的载体清单
