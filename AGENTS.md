@@ -118,7 +118,7 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 
 - **在线发行**。平台启动器和签名 npm 制品使用同一渠道。分发前从目标网络匿名回读标签和精确版本制品，校验摘要及签名。渠道选择见 [独立在线引导与设备策略](docs/INSTALL.md#独立在线引导与设备策略)。
 - **内部制品**。内部配置和凭据不得进入公开仓库或发行包。公开仓库的候选只使用 `sanitized` 模式（合成 profile 和空名单），不读取企业策略 Secret；需要企业策略的候选仅在私有维护仓库生成。候选制品与回执仅在 Actions 保留 1 天，签名和正式发布由本地受保护流程完成。
-- **升级窗口**。支持同 major 的上一 minor 和当前 minor 中早于目标的已发布版本。以 `src/db/migrations/supported-upgrade-sources.json` 为可执行策略。发布时验证实际包和全来源矩阵，来源夹具缺失时报 `SOURCE_FIXTURE_MISSING`。发布输入必须干净，脏输入报 `RELEASE_SOURCE_DIRTY`。
+- **升级窗口**。支持同 major 的上一 minor 和当前 minor 中早于目标的已发布版本；新线首个版本 `2.0.0` 以冻结旧线 `1.30.0` 为唯一一次性接管来源，之后的 2.x 按同 major 规则。以 `src/db/migrations/supported-upgrade-sources.json` 为可执行策略。发布时验证实际包和全来源矩阵，来源夹具缺失时报 `SOURCE_FIXTURE_MISSING`。发布输入必须干净，脏输入报 `RELEASE_SOURCE_DIRTY`。
 
 按任务使用 [正式发布](.agents/skills/zymail-release/SKILL.md)、[MegaCube 开发渠道](.agents/skills/zymail-megacube-release/SKILL.md) 或 [Windows 安装与升级验收](.agents/skills/zymail-windows-testing/SKILL.md) 技能。
 

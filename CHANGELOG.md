@@ -2,6 +2,25 @@
 
 zy-mail 版本更新记录。
 
+## v2.0.0 (2026-12-20)
+
+本期重点：Zy-Mail 2.0 新线正式启用 —— 原生桌面端、DSH 插件与 CLI 统一接入同一套本机运行态，发布交付改为 GitHub Release 三件套资产。
+
+✨ 主要功能与改进
+
+- **独立原生桌面端（macOS / Windows）**：用系统 WebView 完成 Coremail 登录，提供原生应用菜单、Dock 重开和托盘诊断（当前版本、脱敏诊断导出、显示/退出）；首次启动可在确认后原地接管旧版 CLI 后台服务与本地邮件库，不复制、不删除数据。
+- **DSH 插件改由原生 App 主控**：`dsh-mail` 面板的打开、登录、审阅草稿与打开邮件动作优先走 desktop-ipc，失败时回退 `zy-mail://` Deep Link；未安装原生 App 时展示下载安装引导。新增 Forge 只读探针路由，状态与引导接口同步升级。
+- **退役独立 WebUI 常驻服务**：`webui start/stop/status/uninstall` 改为原生 App 交接并返回 `WEBUI_SERVICE_RETIRED`；保留一次性无头受保护审批页与 takeover 入口。
+- **CLI 薄入口与分层收敛**：`bin/zy-mail.js` 收敛为组合根入口，命令按域拆分、Sidecar 路由独立；Draft、Pipeline、Mail/Action/Knowledge 按 domain / application / infrastructure 分层，审批与业务校验下沉到用例层。
+- **新线三件套发布与安装**：GitHub Release 固定 8 项资产——macOS arm64/x64 DMG、Windows 常规与离线 NSIS 安装包、`zymail` CLI/Skills 包、`dsh-coremail` DSH 插件包，以及 `SHA256SUMS` 与 `latest.json`。
+- **升级窗口**：2.0.0 以冻结旧线 1.30.0 为唯一一次性接管来源；1.x 不再新增发布。
+
+🔧 稳定性与修复
+
+- 修复原生 WebView 会话引导与鉴权边界：通过仅宿主可访问的本机 API Cookie 完成登录，收紧三端会话导入。
+- 修复 macOS 系统菜单条件编译，以及未配置签名身份时的本机构建路径。
+- 桌面 staging 载荷断言零 Playwright，并报告四项体积指标（JS 静态 ≤ 15 MiB）。
+- 新增零遗留静态门禁，阻止已退役的 `src/managed/`、`embed-dsh` 与独立 WebUI 服务注册回归。
 ## v1.29.0 (2026-12-17)
 
 本期重点：重构晨间日报抽屉、邮件与会话阅读体验及桌面化视觉体系，统一侧边栏管理入口和服务状态工作区，并兼容 DSH 0.3 连接准入。

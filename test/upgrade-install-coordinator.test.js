@@ -234,7 +234,7 @@ test("assisted install retains the old runtime and database and publishes a veri
     assert.equal(offlinePending.data.migration_handoff.handoff_path, handoff.handoff_path);
     await assert.rejects(readMarketplaceOfflinePending({ ...offline, readReceipt: () => Buffer.from("new approval") }),
       { code: "UPDATE_MIGRATION_HANDOFF_UNVERIFIED" });
-    await assert.rejects(readMarketplaceOfflinePending({ ...offline, expectedVersion: "2.0.0" }),
+    await assert.rejects(readMarketplaceOfflinePending({ ...offline, expectedVersion: "9.9.9" }),
       { code: "UPDATE_MIGRATION_HANDOFF_UNVERIFIED" });
     writeFileSync(join(oldPackage, "bin", "zy-mail.js"), "// A different executable of the same version");
     assert.equal((await command(["--pending"])).code, "UPDATE_MIGRATION_HANDOFF_UNVERIFIED");
