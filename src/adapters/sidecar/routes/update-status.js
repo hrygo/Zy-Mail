@@ -42,9 +42,38 @@ function withApply(payload, apply) {
   return apply ? { ...payload, apply } : payload;
 }
 
+async function attachPublicReleaseFallback(payload, {
+  activeIdentity,
+  checkPublicRelease,
+  currentVersion = config?.version ?? null,
+}) {
+  if (typeof checkPublicRelease !== "function") return payload;
+  const effectiveVersion = activeIdentity?.version || currentVersion;
+  if (!effectiveVersion) return payload;
+  try {
+    const publicRelease = await checkPublicRelease({ currentVersion: effectiveVersion });
+    if (!publicRelease || typeof publicRelease !== "object") return payload;
+    return {
+      ...payload,
+      public_release: publicRelease,
+      public_release_error: null,
+    };
+  } catch (error) {
+    return {
+      ...payload,
+      public_release: null,
+      public_release_error: {
+        code: typeof error?.code === "string" && error.code ? error.code : "UPDATE_CHECK_FAILED",
+      },
+    };
+  }
+}
+
 export async function updateStatusRoutes(app, {
   sessionService, paths, readConfig, readInstallation, readSource, discover, now,
   prepare, restore, launcher, verify, spawnWorker,
+  checkPublicRelease,
+  currentVersion,
 }) {
   app.addHook("onRequest", async (request, reply) => {
     reply.header("Cache-Control", "no-store").header("Cross-Origin-Resource-Policy", "same-origin");
@@ -69,14 +98,23 @@ export async function updateStatusRoutes(app, {
         const code = error?.code === "UPDATE_CONFIG_UNTRUSTED" ? error.code : "UPDATE_CONFIG_INVALID";
         const status = readUpdateStatus({ paths, activeIdentity, channel: null });
         const apply = readWebuiUpdateApplyStatus({ paths, activeIdentity, channel: null, status, now });
-        return reply.send(withApply(unavailable(status, code, "The managed update configuration needs attention."), apply));
+        const payload = await attachPublicReleaseFallback(
+          unavailable(status, code, "The managed update configuration needs attention."),
+          { activeIdentity, checkPublicRelease, currentVersion },
+        );
+        return reply.send(withApply(payload, apply));
       }
       const channel = config?.enabled === true ? config.channel : null;
       const status = readUpdateStatus({ paths, activeIdentity, channel });
       const apply = readWebuiUpdateApplyStatus({ paths, activeIdentity, channel, status, now });
-      const payload = channel && activeIdentity && !canCheck
+      let payload = channel && activeIdentity && !canCheck
         ? unavailable(status, "UPDATE_CHECK_PAUSED", "Update checks are paused while the installation is in maintenance.")
         : status;
+      if (!channel) {
+        payload = await attachPublicReleaseFallback(payload, {
+          activeIdentity, checkPublicRelease, currentVersion,
+        });
+      }
       return reply.send(withApply(payload, apply));
     } catch {
       return sendError(reply, 503, "UPDATE_STATUS_UNAVAILABLE", "Local update status is unavailable");
@@ -94,13 +132,20 @@ export async function updateStatusRoutes(app, {
         const code = error?.code === "UPDATE_CONFIG_UNTRUSTED" ? error.code : "UPDATE_CONFIG_INVALID";
         const status = readUpdateStatus({ paths, activeIdentity, channel: null });
         const apply = readWebuiUpdateApplyStatus({ paths, activeIdentity, channel: null, status, now });
-        return reply.send(withApply(unavailable(status, code, "The managed update configuration needs attention."), apply));
+        const payload = await attachPublicReleaseFallback(
+          unavailable(status, code, "The managed update configuration needs attention."),
+          { activeIdentity, checkPublicRelease, currentVersion },
+        );
+        return reply.send(withApply(payload, apply));
       }
       const channel = config?.enabled === true ? config.channel : null;
       if (!channel) {
         const status = readUpdateStatus({ paths, activeIdentity, channel: null });
         const apply = readWebuiUpdateApplyStatus({ paths, activeIdentity, channel: null, status, now });
-        return reply.send(withApply(status, apply));
+        const payload = await attachPublicReleaseFallback(status, {
+          activeIdentity, checkPublicRelease, currentVersion,
+        });
+        return reply.send(withApply(payload, apply));
       }
       const checked = await checkForUpdate({
         paths,
