@@ -1,4 +1,4 @@
-import { inspectWebuiService, installWebuiService, removeWebuiService, stopWebuiService } from "../../install/service.js";
+import { inspectWebuiService, installWebuiService, removeWebuiService, stopWebuiService } from "./webui-service.js";
 import { normalizeServiceResult } from "./status.js";
 
 export function installUserService(definition = {}) {

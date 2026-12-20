@@ -299,20 +299,15 @@ test("assertPlatformBundleLayout enforces exclusive platform files and launcher 
 
     const winWithUnix = join(root, "windows-mixed");
     populate(winWithUnix, [...PLATFORM_USER_BUNDLE_FILES.windows, "install.sh"]);
-    assert.throws(() => assertPlatformBundleLayout({ platform: "windows", root: winWithUnix }), /must not include macos-linux file install\.sh/);
+    assert.throws(() => assertPlatformBundleLayout({ platform: "windows", root: winWithUnix }), /bundle includes retired file install\.sh/);
 
     const winMissing = join(root, "windows-missing");
-    populate(winMissing, PLATFORM_USER_BUNDLE_FILES.windows.filter((file) => file !== "setup.ps1"));
-    assert.throws(() => assertPlatformBundleLayout({ platform: "windows", root: winMissing }), /missing platform file setup\.ps1/);
+    populate(winMissing, PLATFORM_USER_BUNDLE_FILES.windows.filter((file) => file !== "scripts/windows-runtime-smoke.js"));
+    assert.throws(() => assertPlatformBundleLayout({ platform: "windows", root: winMissing }), /missing platform file scripts\/windows-runtime-smoke\.js/);
 
     const unixDir = join(root, "unix");
     populate(unixDir, PLATFORM_USER_BUNDLE_FILES["macos-linux"]);
-    if (process.platform !== "win32") {
-      chmodSync(join(unixDir, "install.sh"), 0o644);
-      assert.throws(() => assertPlatformBundleLayout({ platform: "macos-linux", root: unixDir, hostPlatform: "darwin" }), /is not executable/);
-      chmodSync(join(unixDir, "install.sh"), 0o755);
-      assert.doesNotThrow(() => assertPlatformBundleLayout({ platform: "macos-linux", root: unixDir, hostPlatform: "darwin" }));
-    }
+    assert.doesNotThrow(() => assertPlatformBundleLayout({ platform: "macos-linux", root: unixDir, hostPlatform: "darwin" }));
     assert.doesNotThrow(() => assertPlatformBundleLayout({ platform: "macos-linux", root: unixDir, hostPlatform: "win32" }));
   } finally {
     rmSync(root, { recursive: true, force: true });

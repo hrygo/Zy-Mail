@@ -33,12 +33,12 @@ test("node scheduling keeps every file and starts known long suites first", asyn
     "test/agent-eval-harness.test.js",
     "test/a-first.test.js",
     "test/daily-automation-guard.test.js",
-    "test/upgrade-resume.test.js",
+    "test/upgrade-service.test.js",
     "test/release-package.test.js",
   ];
   const ordered = scheduleTestFiles(files);
   assert.deepEqual([...ordered].sort(), [...files].sort(), "scheduling must not add or drop files");
-  assert.ok(ordered.indexOf("test/upgrade-resume.test.js") < ordered.indexOf("test/a-first.test.js"));
+  assert.ok(ordered.indexOf("test/upgrade-service.test.js") < ordered.indexOf("test/a-first.test.js"));
   assert.ok(ordered.indexOf("test/daily-automation-guard.test.js") < ordered.indexOf("test/a-first.test.js"));
   assert.ok(ordered.indexOf("test/agent-eval-harness.test.js") < ordered.indexOf("test/z-last.test.js"));
   assert.ok(scheduleTestFiles(["test/z-last.test.js", "test/migration-command.test.js", "test/a-first.test.js"]).indexOf("test/migration-command.test.js") === 0);

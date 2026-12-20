@@ -96,7 +96,7 @@ test("I14: non-DSH entry points never read the patch or the new package name", (
     const source = readFileSync(full, "utf8");
     assert.doesNotMatch(source, /dsh-coremail|cordis\.patch|disabled:\s*(?:true|false)/u, `${path} must stay DSH-free`);
   }
-  assert.doesNotMatch(read("src", "install", "engine.js"), /dsh-coremail|cordis\.patch/u);
+  assert.equal(existsSync(resolve(REPO_ROOT, "src/install/engine.js")), false);
   assert.doesNotMatch(read("src", "install", "payload.js"), /dsh-coremail|cordis\.patch/u);
 });
 

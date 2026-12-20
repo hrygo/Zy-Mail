@@ -17,13 +17,13 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 const [
   { resolvePlatformPaths }, { defaultProductProfileDocument, getProductProfileStatus },
   { buildReleaseManifest }, { digestOf, summarize }, { PLATFORM_USER_BUNDLE_FILES },
-  { chromiumPackageCandidates }, { runMarketplaceCommand }, { runMarketplaceOfflineInstall },
+  { runMarketplaceCommand }, { runMarketplaceOfflineInstall, chromiumPackageCandidates },
   { readManagedUpdateConfig, readManagedOfflineInstallReceipt },
   { readRetainedUpdate, stageUpdateTransaction, withUpdateTransaction },
 ] = await Promise.all([
   import("../src/platform/paths.js"), import("../src/product-profile.js"),
   import("../src/release/manifest.js"), import("../src/release/build-info.js"),
-  import("../src/release/bundle-layout.js"), import("../src/install/chromium-offline.js"),
+  import("../src/release/bundle-layout.js"),
   import("../src/update/marketplace.js"), import("../src/update/marketplace-offline.js"), import("../src/update/config.js"),
   import("../src/update/transaction.js"),
 ]);
@@ -263,7 +263,7 @@ test("an approved software-center release verifies archived bytes before the exi
       identity: { version: target, build_id: build.build_id }, package_sha256: `sha256:${sha256(payloadBytes)}`,
     }),
     async install({ root: releaseRoot, packagePath, chromium }) {
-      assert.ok(existsSync(join(releaseRoot, windows ? "setup.ps1" : "install.sh")));
+      assert.ok(existsSync(join(releaseRoot, "build-info.json")));
       assert.deepEqual(readFileSync(packagePath), payloadBytes);
       assert.deepEqual(readFileSync(chromium), chromiumBytes);
       installed = true;

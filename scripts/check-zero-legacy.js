@@ -44,6 +44,32 @@ export const RETIRED_PATHS = Object.freeze([
   "src/install/shared-service-handoff.js",
   "scripts/stage-node-mirror.js",
   "test/stage-node-mirror.test.js",
+  // P4-02: retired standalone-service installer and online bootstrap assets.
+  "install.sh",
+  "setup.ps1",
+  "src/install/service.js",
+  "src/install/engine.js",
+  "src/install/upgrade-service-recovery.js",
+  "src/install/chromium-offline.js",
+  "scripts/online-launcher.sh",
+  "scripts/online-launcher.ps1",
+  "scripts/online-launcher-inputs.js",
+  "scripts/build-online-bootstrap.js",
+  "scripts/build-online-release.js",
+  // Scripts and modules that existed only to drive those retired entry points.
+  "scripts/install.js",
+  "scripts/build-chromium-offline.mjs",
+  "scripts/release-private-offline.js",
+  "scripts/release-private.js",
+  "scripts/release-preflight.js",
+  "scripts/verify-windows-scripts.mjs",
+  "scripts/verify-upgrade-matrix.js",
+  "scripts/run-upgrade-matrix-step.js",
+  "scripts/upgrade-matrix-worker.js",
+  "src/install/upgrade.js",
+  "src/install/upgrade-coordinator.js",
+  "src/install/upgrade-runtime.js",
+  "src/install/upgrade-retention.js",
 ]);
 
 const SCAN_ROOTS = [

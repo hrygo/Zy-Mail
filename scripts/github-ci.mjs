@@ -28,22 +28,12 @@ export const CLOUD_EXCLUDED_NODE_TESTS = Object.freeze([
   // Requires complete local Git history / historical release tags absent from shallow CI clones;
   // covered locally by npm run ci and npm run verify.
   "test/release-test-efficiency.test.js",
-  "test/upgrade-accept-resume.test.js",
-  "test/upgrade-activation.test.js",
-  "test/upgrade-archive-verification.test.js",
-  "test/upgrade-command.test.js",
   "test/upgrade-frozen-windows.test.js",
-  "test/upgrade-install-coordinator.test.js",
-  "test/upgrade-install.test.js",
   "test/upgrade-legacy.test.js",
-  "test/upgrade-matrix.test.js",
   "test/upgrade-policy.test.js",
-  "test/upgrade-resume.test.js",
   "test/upgrade-service.test.js",
-  "test/upgrade-skill.test.js",
   "test/upgrade-source-catalog.test.js",
   "test/upgrade-source.test.js",
-  "test/upgrade-write-intent-tail.test.js",
 ]);
 
 const CLOUD_EXCLUDED_SET = new Set(CLOUD_EXCLUDED_NODE_TESTS);
@@ -165,9 +155,6 @@ const WINDOWS_SMOKE_EXACT = new Set([
   ".github/workflows/ci.yml",
   "test/install-windows.test.js",
   "test/install-service.test.js",
-  "test/install-bootstrap.test.js",
-  "test/install-engine.test.js",
-  "test/online-bootstrap-launchers.test.js",
   "test/online-update-apply.test.js",
   "test/print-install-command.test.js",
   "test/webui-update-status.test.js",
@@ -176,9 +163,6 @@ const WINDOWS_SMOKE_EXACT = new Set([
 export const WINDOWS_SMOKE_TESTS = Object.freeze([
   "test/install-windows.test.js",
   "test/install-service.test.js",
-  "test/install-bootstrap.test.js",
-  "test/install-engine.test.js",
-  "test/online-bootstrap-launchers.test.js",
   "test/online-update-apply.test.js",
   "test/print-install-command.test.js",
   "test/webui-update-status.test.js",

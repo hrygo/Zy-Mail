@@ -273,10 +273,6 @@ jobs:
         timeout-minutes: 3
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Verify and dry-run all Windows scripts (PowerShell 5.1 / 7 / cmd / COM / Junction)
-        timeout-minutes: 3
-        run: node scripts/verify-windows-scripts.mjs
-
       - name: Run isolated Windows smoke test suite
         timeout-minutes: 12
         env:

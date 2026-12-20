@@ -220,7 +220,7 @@ flowchart TD
 
 ### 3.1 环境契约
 
-统一发布入口为 `node scripts/release-private.js <阶段> --env-file <文件> --release-root <目录>`。该入口编排打包、签名、五包发布、启动器与回读工具。所有阶段必须显式提供仓库外的受保护环境文件；开发自验、公网个人 `latest` 和企业作业都不得从仓库内回退读取配置，缺字段时报错。账号、密码、签名种子、真实注册源和 CA 由 Actions Secrets 或受控发布机注入。 [现有配置解析](../../scripts/release-update-profile.js) · [在线制品打包](../../scripts/build-online-release.js)
+统一发布入口为 `node scripts/release-private.js <阶段> --env-file <文件> --release-root <目录>`。该入口编排打包、签名、五包发布、启动器与回读工具。所有阶段必须显式提供仓库外的受保护环境文件；开发自验、公网个人 `latest` 和企业作业都不得从仓库内回退读取配置，缺字段时报错。账号、密码、签名种子、真实注册源和 CA 由 Actions Secrets 或受控发布机注入。 [现有配置解析](../../scripts/release-update-profile.js) · 在线制品打包
 
 | 配置 | 规范行为 |
 | --- | --- |
@@ -256,7 +256,7 @@ flowchart TD
 | `verify --mode offline` | 企业 IT 预置停用策略。验收人员核验该策略和离线包，于阻断安装器源的当前普通账户会话验证三端首装、邮箱连接、更新、离线插件导入和恢复。 | 同版绑定、设备策略读回、原生验收回执。 |
 | `deliver --mode offline` | 分发负责人按离线验收回执开放软件中心条目。已停用在线检查的设备通过该入口接收后续版本。 | 软件中心交付回执追溯到精确 Folib 入库版本，在线标签使用独立状态。 |
 
-公网候选一经入库即可按精确版本读取。上传前对生产构建的最终内容验收。公网配置仅封装获准公开的组织 profile 和默认收件人策略，默认使用 `protected_recipients: []`。检查五包及内嵌离线载荷，验证 profile 和策略可用，阻止凭据、企业私有地址、名单与受限材料进入公开暂存。 [现有 production 构建](../../scripts/build-online-release.js#L220) · [平台包组装](../../scripts/build-release.js#L635)
+公网候选一经入库即可按精确版本读取。上传前对生产构建的最终内容验收。公网配置仅封装获准公开的组织 profile 和默认收件人策略，默认使用 `protected_recipients: []`。检查五包及内嵌离线载荷，验证 profile 和策略可用，阻止凭据、企业私有地址、名单与受限材料进入公开暂存。 现有 production 构建 · [平台包组装](../../scripts/build-release.js#L635)
 
 同仓库同名同版只接受相同字节。部分失败只补缺失包。摘要冲突换版本或独立仓库。标准 npm 标签是可变引用，读后写不提供跨发布机原子比较。渠道写权限归并到唯一受控作业，发布、续签及回退共用该仓库和标签的串行写入边界。五包 `latest` 在同一写入边界内顺序校验原值、逐包推进并逐包回读，任一包失败即记录精确对账状态而不静默继续。 [现有暂存事务](../../.agents/skills/zymail-megacube-release/scripts/publish.mjs#L247) · [npm 标签](https://docs.npmjs.com/cli/v11/commands/npm-dist-tag/)
 
@@ -276,7 +276,7 @@ MegaCube 在 `dev` 阶段用正式启动器完成同版候选的三端原生和�
 - **企业在线候选**。传递针对 Folib 用户配置的五包和可信引导材料。企业签名需要在内网完成时，交接固定提交、依赖锁和获准的构建输入，由企业发布机封装签名。完整回执绑定提交、版本、环境和字节，企业资料按目标受众生成。
 - **晋级对账**。通用仓库适配提供指定包标签的读取、设置和撤下，统一使用该渠道的唯一写入者。写入结果不明时只读对账：实际值和摘要已等于候选时补记回执并继续冒烟；仍为已记录原值时，原授权和候选有效即可幂等重试；五包标签出现部分推进或第三值时冻结作业并交渠道发布负责人对账修复。目标端回读超时保持「待验证」。
 - **写后验收失败**。暂缓交付说明。当前标签仍指向失败候选时，由授权的发布作业在原写入边界恢复已验签原目标（含五包 `latest` 原值），首次无原标签时撤回本次创建的标签。HTTP 恢复旧目标时签发更高序号，首次撤标后下一次恢复发行也使用更高序号。结果从目标网络回读确认，现有设备保留本机可用版本。标签切换至回读期间设备可能已看到候选，已安装设备走本机恢复或升到修复版本。
-- **启动器复用**。部署路径以 `launcher_revision` 固定字节，产品日常发版复用同一双平台脚本。脚本兼容性、引导工具链或信任格式变化才发新修订。按支持期保留旧脚本 URL 与摘要，旧版按产品和信任窗口继续工作。现有按版本交付的 URL 可保持原字节兼容。 [现有引导构建](../../scripts/build-online-bootstrap.js#L159) · [现有脚本交付](../../.agents/skills/zymail-megacube-release/SKILL.md#L42) · [脚本回读](../../scripts/build-delivery.js#L184)
+- **启动器复用**。部署路径以 `launcher_revision` 固定字节，产品日常发版复用同一双平台脚本。脚本兼容性、引导工具链或信任格式变化才发新修订。按支持期保留旧脚本 URL 与摘要，旧版按产品和信任窗口继续工作。现有按版本交付的 URL 可保持原字节兼容。 现有引导构建 · [现有脚本交付](../../.agents/skills/zymail-megacube-release/SKILL.md#L42) · [脚本回读](../../scripts/build-delivery.js#L184)
 
 ## 4. Folib 用户读取与 HTTP 安全边界
 
@@ -315,9 +315,9 @@ HTTP 用户路径仅允许 GET/HEAD。取包进程隔离 npm 配置、环境注�
   - **Windows**。按实际生效的 MachinePolicy、UserPolicy 和应用管控，验证 `Zy-Mail-install.ps1`、`setup.ps1`、`scripts/setup.ps1`、任务注册、计划任务 runner、Node 和 Chromium。要求 `AllSigned` 时，平台包和启动器以完成 Authenticode 签名后的字节生成清单、修订和摘要。IT 部署预签的静态注册和运行脚本，设备路径由签名脚本读取配置。按实际登录账户、用户 SID 和受限运行级别复用 Task Scheduler 服务探针，分别验证任务注册、重新登录后的启动及健康。 [签名构建与服务脚本](../../config/windows-allsigned/README.md) · [PowerShell 执行策略](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1) · [Windows 应用控制](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/script-enforcement)
   - **macOS**：验证 `Zy-Mail-install.sh`、`install.sh`、`launchd` 用户 LaunchAgent（`~/Library/LaunchAgents/com.zymail.webui.plist`）、macOS Keychain 访问（或浏览器登录模式）及重新登录后的服务拉起与工作台健康。
   - **Linux**：验证 `Zy-Mail-install.sh`、`install.sh`、`systemd --user`（或无 systemd 用户会话时的受管后台服务回退）、XDG 路径隔离及重启/重登后的服务状态与工作台健康。
-- **冷机运行时**。启动器用自身固定的已校验 Node/npm 归档取得引导运行时，优先复用通过版本、npm 与 `node:sqlite` 检查的本机运行时。签名平台包绑定本次应用实际支持的系统、架构（Windows x64/arm64、macOS arm64/x64、Linux x64/arm64）、Node/npm 和 Playwright Chromium 修订、归档摘要及来源。候选固定后使用其要求的索引和运行时，应用、原生服务和运行时共同激活验证。工具链优先复用合格缓存，再按预期摘要验证获准镜像或本机归档。npm 依赖采用签名平台包内的同版载荷。Chromium 在解包前核对外层摘要，解包后验证浏览器实际启动。 [现有运行时和服务](../../src/install/runtime.js#L97) · [原生服务](../../src/install/service.js)
-- **工具链设备策略**。三端启动器在搜索或下载 Node 之前读取固定的管理员策略位置，复用现有 ACL、重解析点、符号链接防护和字段约束。成对指定 `node_path` 和 `npm_path` 时使用并探测 IT 预置路径。两项均省略时，按可信配置从缓存或归档准备用户态路径。停用策略指向本机或软件中心入口。策略或工具链失效且存在待恢复记录时，启动器可用合格的本机运行时进入仅本机恢复模式。协调器持锁核验记录并限制在原事务内。正常安装子进程与服务沿用重验后的工具链。 [Windows 引导](../../scripts/online-launcher.ps1) · [配置解析](../../src/update/config.js) · [安装子进程校验](../../src/update/install-context.js)
-- **部署、本机接续与 DSH 协同**。已验证部署与邮箱认证分阶段接续。提交已部署状态时保存原 `job_id`、活动版本、候选指纹和本机继续入口（Windows 开始菜单快捷方式、macOS / Linux CLI 续跑入口与本地接续页）。身份字段缺失时在本机页或 DSH 面板补公开字段，沿用 loopback、Host、同源和 LocalSession 校验。密码及二次验证在 Coremail 页面输入，复用 `browserOnly`。关闭或超时保留 `needs_user_action` 与认证阶段，带原作业继续本机登录和健康验收。认证、原生常驻服务注册/启用/运行及工作台健康均通过后报告整体 `ready`。市场插件复用在线协调器和浏览器登录，软件中心离线插件复用完整本机安装器，两者均使用标准运行时布局。 [部署交接](../../src/install/engine.js) · [市场安装](../../src/update/marketplace.js) · [本机验收](../../src/update/verify-install.js)
+- **冷机运行时**。启动器用自身固定的已校验 Node/npm 归档取得引导运行时，优先复用通过版本、npm 与 `node:sqlite` 检查的本机运行时。签名平台包绑定本次应用实际支持的系统、架构（Windows x64/arm64、macOS arm64/x64、Linux x64/arm64）、Node/npm 和 Playwright Chromium 修订、归档摘要及来源。候选固定后使用其要求的索引和运行时，应用、原生服务和运行时共同激活验证。工具链优先复用合格缓存，再按预期摘要验证获准镜像或本机归档。npm 依赖采用签名平台包内的同版载荷。Chromium 在解包前核对外层摘要，解包后验证浏览器实际启动。 [现有运行时和服务](../../src/install/runtime.js#L97) · 原生服务
+- **工具链设备策略**。三端启动器在搜索或下载 Node 之前读取固定的管理员策略位置，复用现有 ACL、重解析点、符号链接防护和字段约束。成对指定 `node_path` 和 `npm_path` 时使用并探测 IT 预置路径。两项均省略时，按可信配置从缓存或归档准备用户态路径。停用策略指向本机或软件中心入口。策略或工具链失效且存在待恢复记录时，启动器可用合格的本机运行时进入仅本机恢复模式。协调器持锁核验记录并限制在原事务内。正常安装子进程与服务沿用重验后的工具链。 Windows 引导 · [配置解析](../../src/update/config.js) · [安装子进程校验](../../src/update/install-context.js)
+- **部署、本机接续与 DSH 协同**。已验证部署与邮箱认证分阶段接续。提交已部署状态时保存原 `job_id`、活动版本、候选指纹和本机继续入口（Windows 开始菜单快捷方式、macOS / Linux CLI 续跑入口与本地接续页）。身份字段缺失时在本机页或 DSH 面板补公开字段，沿用 loopback、Host、同源和 LocalSession 校验。密码及二次验证在 Coremail 页面输入，复用 `browserOnly`。关闭或超时保留 `needs_user_action` 与认证阶段，带原作业继续本机登录和健康验收。认证、原生常驻服务注册/启用/运行及工作台健康均通过后报告整体 `ready`。市场插件复用在线协调器和浏览器登录，软件中心离线插件复用完整本机安装器，两者均使用标准运行时布局。 部署交接 · [市场安装](../../src/update/marketplace.js) · [本机验收](../../src/update/verify-install.js)
 - **浏览器登录模式的就绪判定**。让安装器、`onboard`、`doctor --online --json`、DSH 面板和工作台共用所选认证模式的必需检查。浏览器模式以已验证身份、有效 Coremail 会话和本机健康为就绪条件，空密码库满足该模式。会话过期时引导用户重新在浏览器登录。已有密码认证继续使用原凭据检查和会话维护。 [就绪检查](../../src/doctor/index.js#L384) · [现有凭据交接](../../src/onboard/index.js#L190)
 
 ### 5.2 更新和可恢复状态
@@ -347,12 +347,12 @@ HTTP 用户路径仅允许 GET/HEAD。取包进程隔离 npm 配置、环境注�
 
 详细分阶段代码与运维实施步骤见 [发布安装流程完善与 dsh-coremail 双渠道发布执行方案](../plans/2026-11-26-release-install-dsh-plugin-and-latest-channel.md)。先由企业发布者和 IT 确认 Folib 的实际五包入库、ACL、标签、用户端取包、启动器和运行时交付能力。Folib 用户条件不足时，先推进公网发布（含五包与 `latest` 个人入口）与企业已具备条件的离线验收。HTTP 清单和续签进入已确认匿名读取、明文审批、设备信任及运行时交付的企业终端验收，结果由实际目标网络及三端原生设备证明。
 
-- [x] **五包构建与本地校验。** 扩展 `scripts/build-online-release.js` 与 `scripts/verify-online-release.js`，同批次产出并校验标准市场包 `dsh-coremail-<v>.tgz`（不改动 `release.json` v1 结构）。 [在线制品打包](../../scripts/build-online-release.js) · [本地验签](../../scripts/verify-online-release.js)
+- [x] **五包构建与本地校验。** 扩展 `scripts/build-online-release.js` 与 `scripts/verify-online-release.js`，同批次产出并校验标准市场包 `dsh-coremail-<v>.tgz`（不改动 `release.json` v1 结构）。 在线制品打包 · [本地验签](../../scripts/verify-online-release.js)
 - [x] **公网 `latest` 个人渠道与存量迁移。** 扩展 `src/update/config.js`、`scripts/release-update-profile.js` 与交付命令生成器，支持 `latest` 作为公网个人正式渠道标签，保留 `dev` 用于发布前自验，并支持存量 `dev` 设备平滑切换。 [配置解析](../../src/update/config.js) · [环境解析器](../../scripts/release-update-profile.js)
 - [ ] **MegaCube 五包 ACL 与发布流水线。** 更新 MegaCube Verdaccio `config.yaml` 开放 `dsh-coremail` 规则；升级 `publish.mjs`、`terminal-release.sh` 与 `staged.json` 回执支持五包暂存、回读与 `latest` 同步推进。 · [现有发布逻辑](../../.agents/skills/zymail-megacube-release/scripts/publish.mjs)
 - [ ] **统一发布环境与企业 Folib 适配。** 落地 `scripts/release-private.js` 与企业配置模板，输出规范化快照，支持 Folib HTTP 五包写入、精确回读、离线清单（含 `dsh-coremail-<v>-offline.tgz`）与多标签对账。 [企业配置示例](../../config/update/.env.enterprise.example)
 - [ ] **实施受管读取。** 在 `src/update/config.js`、`registry.js`、`service.js` 接入传输选择。协议默认保留 HTTPS 及可信跳转。HTTP 路径增加清单签名、核验、序号状态和续签，覆盖 Windows / macOS / Linux 三端受管策略。 [读取配置](../../src/update/config.js#L202) · [取包客户端](../../src/update/registry.js#L295) · [发布准备](../../src/update/service.js#L79)
-- [ ] **打通三端普通用户入口与插件市场协同。** 双平台启动器按回执核验脚本、受管策略与工具链，统一三端本机接续登录页、原生服务门禁与工作台/命令/插件市场更新协调器。 [启动命令](../../scripts/print-install-command.js#L39) · [Windows 引导](../../scripts/online-launcher.ps1) · [Unix 引导](../../scripts/online-launcher.sh) · [部署引擎](../../src/install/engine.js)
+- [ ] **打通三端普通用户入口与插件市场协同。** 双平台启动器按回执核验脚本、受管策略与工具链，统一三端本机接续登录页、原生服务门禁与工作台/命令/插件市场更新协调器。 [启动命令](../../scripts/print-install-command.js#L39) · Windows 引导 · Unix 引导 · 部署引擎
 - [ ] **完成两套渠道 × 三端 × 插件市场真实验收。** 依次执行下表用例，运行 `npm run verify`。修改 `src/` 时重算升级策略摘要，并校验升级窗口、schema 边界和发布闭包。验收后按仓库规约完成三端清理与虚拟机关机。 [开发门禁](../DEVELOPMENT.md) · [Windows 验收技能](../../.agents/skills/zymail-windows-testing/SKILL.md)
 
 | 场景 | 通过证据 |

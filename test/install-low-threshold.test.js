@@ -134,59 +134,6 @@ describe("Node upgrade guidance is copyable, not a comment block", () => {
   });
 });
 
-describe("entry points keep machine output in English and humans in Chinese", () => {
-  // Run only emit_failure() in an isolated shell. Spawning the whole install.sh
-  // with a stripped PATH is not a way to force NODE_MISSING: the installer
-  // deliberately probes /opt/homebrew/bin and friends, so it finds the real
-  // Node on this machine and would start a full install instead.
-  const failureFunction = read("install.sh").match(/emit_failure\(\) \{[\s\S]*?\n\}/)[0];
-  const probe = (jsonMode) => {
-    const dir = mkdtempSync(join(tmpdir(), "zymail-emit-failure-"));
-    const file = join(dir, "probe.sh");
-    writeFileSync(file, [
-      `JSON_MODE=${jsonMode}`,
-      failureFunction,
-      'emit_failure preflight NODE_MISSING "Node.js >=22.16.0 is required; https://nodejs.org" 20 "没找到 Node.js。\\n下一步：重新运行同一个安装入口。\\nhttps://nodejs.org"',
-      "",
-    ].join("\n"), "utf8");
-    return spawnSync("/bin/sh", [file], { encoding: "utf8", timeout: 10_000 });
-  };
-
-  it("--json still reports the English machine message", () => {
-    const result = probe(1);
-    assert.equal(result.status, 20);
-    const parsed = JSON.parse(result.stdout.trim());
-    assert.equal(parsed.status, "failed");
-    assert.equal(parsed.phase, "preflight");
-    assert.equal(parsed.error.code, "NODE_MISSING");
-    assert.match(parsed.error.message, /Node\.js >=22\.16\.0 is required/);
-  });
-
-  it("a person gets the Chinese state and an actionable next step", () => {
-    const result = probe(0);
-    assert.equal(result.status, 20);
-    const text = result.stdout + result.stderr;
-    assert.match(text, /没找到 Node\.js/);
-    assert.match(text, /重新运行同一个安装入口/);
-    assert.match(text, /https:\/\/nodejs\.org/);
-    assert.doesNotMatch(text, /Node\.js >=22\.16\.0 is required/);
-  });
-
-  it("every preflight failure in install.sh has a Chinese human message", () => {
-    const source = read("install.sh");
-    const calls = source.match(/^\s*emit_failure /gm) || [];
-    assert.ok(calls.length >= 5, "expected all failure sites");
-    // count("下一步") >= count(emit_failure) minus the bare NPM/PACKAGE ones is
-    // fragile; instead assert each failure kind has its own Chinese wording.
-    assert.match(source, /没找到 Node\.js，暂时装不了/);
-    assert.match(source, /当前 Node\.js 版本太旧/);
-    assert.match(source, /没找到 npm/);
-    assert.match(source, /安装包里缺少 Zy-Mail 程序文件/);
-    assert.equal((source.match(/下一步：/g) || []).length, calls.length,
-      "each emit_failure call must give one next step");
-  });
-});
-
 describe("quick start documents the single-file installation", () => {
   it("QUICK_START leads with the standalone launchers and explains resumability", () => {
     const text = read("docs/QUICK_START.md");

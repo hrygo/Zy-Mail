@@ -32,15 +32,11 @@ export const ONLINE_USER_LAUNCHERS = Object.freeze({
   "macos-linux": "Zy-Mail-install.sh",
   windows: "Zy-Mail-install.ps1",
 });
-export const UNIX_RELEASE_EXECUTABLE_FILES = Object.freeze(["install.sh"]);
+export const UNIX_RELEASE_EXECUTABLE_FILES = Object.freeze([]);
 
 export const PLATFORM_USER_BUNDLE_FILES = Object.freeze({
-  "macos-linux": Object.freeze([
-    ...UNIX_RELEASE_EXECUTABLE_FILES,
-  ]),
+  "macos-linux": Object.freeze([]),
   windows: Object.freeze([
-    "setup.ps1",
-    "scripts/setup.ps1",
     "scripts/windows-runtime-smoke.js",
   ]),
 });

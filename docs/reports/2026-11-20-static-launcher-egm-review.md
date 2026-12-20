@@ -6,7 +6,7 @@
 
 用户按平台领取一份脚本。构建从仓库外的受保护发布环境文件选出唯一的公开渠道配置。有效企业配置优先，企业仅有占位时选公网开发渠道。同一配置写入脚本和安装制品。运行时保留管理员设备策略与活动安装配置的优先顺序。已选企业渠道访问或验签失败时，报告该渠道的故障。终端用户匿名取包，无需私服密码或自行配置 npm。 [分发契约](../INSTALL.md#独立在线引导与设备策略) · [构建选源](../../scripts/release-update-profile.js) · [运行时选源](../../src/update/config.js)
 
-渠道的 npm 标签选择签名索引版本。索引包含用户更新说明，绑定应用 npm 包和 macOS/Linux、Windows 两个平台配套包的精确版本与摘要。引导验签并校验应用包和对应平台包后，还原发行目录并执行其中的完整安装器。普通应用、更新说明和完整安装器的变化均可由这四件 npm 制品交付。 [标签选择](../../src/update/registry.js#L348) · [签名索引构建](../../scripts/build-online-release.js#L98) · [取包及复原](../../src/update/service.js#L78)
+渠道的 npm 标签选择签名索引版本。索引包含用户更新说明，绑定应用 npm 包和 macOS/Linux、Windows 两个平台配套包的精确版本与摘要。引导验签并校验应用包和对应平台包后，还原发行目录并执行其中的完整安装器。普通应用、更新说明和完整安装器的变化均可由这四件 npm 制品交付。 [标签选择](../../src/update/registry.js#L348) · 签名索引构建 · [取包及复原](../../src/update/service.js#L78)
 
 ## 审查发现
 
@@ -18,11 +18,11 @@
 
 ### 重要　固定脚本需要独立的交付身份与更换条件
 
-`dist/launchers/` 是维护者的领取目录，属于可清理的构建输出。按渠道保管已验收的原件、独立回读件、分发修订、长度与 SHA-256。已分发脚本能否继续使用取决于源地址、标签、CA、公钥、索引与平台包协议、原生脚本和工具链最低要求。发生变更时先验证已分发原件仍可使用。若有不兼容或联网前故障，先验收并分发替换脚本，再晋级影响旧脚本的应用候选。用户仍只领取对应平台的一件文件。 [交付目录](../../.agents/skills/zymail-release/SKILL.md#步骤-3-构建单文件安装入口) · [脚本内置内容](../../scripts/build-online-bootstrap.js#L122) · [索引版本约束](../../src/release/online-index.js#L78)
+`dist/launchers/` 是维护者的领取目录，属于可清理的构建输出。按渠道保管已验收的原件、独立回读件、分发修订、长度与 SHA-256。已分发脚本能否继续使用取决于源地址、标签、CA、公钥、索引与平台包协议、原生脚本和工具链最低要求。发生变更时先验证已分发原件仍可使用。若有不兼容或联网前故障，先验收并分发替换脚本，再晋级影响旧脚本的应用候选。用户仍只领取对应平台的一件文件。 [交付目录](../../.agents/skills/zymail-release/SKILL.md#步骤-3-构建单文件安装入口) · 脚本内置内容 · [索引版本约束](../../src/release/online-index.js#L78)
 
 ### 重要　受管回读可直接复用，公网脚本入口仍按应用版本寻址
 
-现有发布参数 `--launcher-directory` 与 `--launcher-readback-directory` 可以直接使用上述原件和独立读回件，校验文件名、长度和 SHA-256。HTTPS 模式使用 `/zymail-install/<channel>/<version>/<name>`。若采用公网脚本托管并要消除每版重复放置同一字节，须把路径和回读凭据改为独立的脚本修订。调整构建时，只有启动器生成改为按需，签名应用和配套包继续内置所选渠道。续发、`already_current` 和 `--verify-only` 根据归档的候选与脚本修订核验，保留现有四件制品的公网匿名验签与标签回读。 [交付回读实现](../../.agents/skills/zymail-megacube-release/scripts/launchers.mjs#L66) · [启动器构建分支](../../scripts/build-online-release.js#L115) · [续发与验收约定](../../.agents/skills/zymail-megacube-release/SKILL.md#续发与失败定位)
+现有发布参数 `--launcher-directory` 与 `--launcher-readback-directory` 可以直接使用上述原件和独立读回件，校验文件名、长度和 SHA-256。HTTPS 模式使用 `/zymail-install/<channel>/<version>/<name>`。若采用公网脚本托管并要消除每版重复放置同一字节，须把路径和回读凭据改为独立的脚本修订。调整构建时，只有启动器生成改为按需，签名应用和配套包继续内置所选渠道。续发、`already_current` 和 `--verify-only` 根据归档的候选与脚本修订核验，保留现有四件制品的公网匿名验签与标签回读。 [交付回读实现](../../.agents/skills/zymail-megacube-release/scripts/launchers.mjs#L66) · 启动器构建分支 · [续发与验收约定](../../.agents/skills/zymail-megacube-release/SKILL.md#续发与失败定位)
 
 ### 重要　脚本交付回退与应用恢复各有边界
 
@@ -39,7 +39,7 @@
 
 ## 证据与范围
 
-本次 44 项定向测试通过，覆盖发布参数、四件制品回读验签、脚本摘要与 HTTP 路径、标签漂移、重复发布、平台目录复原和部分原生启动逻辑。已发布原字节命中新候选的原生首装和升级、目标网络目前的匿名连通性及隔离 runner 能力留作实施验收。本次只交付审查报告。 [发布测试](../../test/megacube-launcher-release.test.js) · [发布恢复测试](../../test/megacube-release-publisher.test.js) · [启动器测试](../../test/online-bootstrap-launchers.test.js) · [签名制品测试](../../test/online-release.test.js) · [取包测试](../../test/online-update-registry.test.js)
+本次 44 项定向测试通过，覆盖发布参数、四件制品回读验签、脚本摘要与 HTTP 路径、标签漂移、重复发布、平台目录复原和部分原生启动逻辑。已发布原字节命中新候选的原生首装和升级、目标网络目前的匿名连通性及隔离 runner 能力留作实施验收。本次只交付审查报告。 [发布测试](../../test/megacube-launcher-release.test.js) · [发布恢复测试](../../test/megacube-release-publisher.test.js) · 启动器测试 · 签名制品测试 · [取包测试](../../test/online-update-registry.test.js)
 
 | EGM 审查视角 | 提案中的缺口 | 处理位置 |
 | --- | --- | --- |
