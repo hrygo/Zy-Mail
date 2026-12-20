@@ -25,6 +25,7 @@ import { validateLoopbackUrl } from "./url.mjs";
 
 const DOCTOR_TTL_MS = 10_000;
 const DOCTOR_TIMEOUT_MS = 10_000;
+const QUERY_TIMEOUT_MS = 8_000;
 const CONFIGURE_TIMEOUT_MS = 30_000;
 /** Allow the CLI's 15-minute download, 5-minute sign-in and cleanup budgets. */
 const LOGIN_TIMEOUT_MS = 23 * 60_000;
@@ -341,7 +342,7 @@ export function createSetupService({
     try {
       const base = new URL(webuiUrl);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error("timeout")), 1500);
+      const timer = setTimeout(() => controller.abort(new Error("timeout")), QUERY_TIMEOUT_MS);
       const forward = () => controller.abort(signal?.reason ?? new Error("aborted"));
       if (signal?.aborted) forward();
       else signal?.addEventListener("abort", forward, { once: true });
@@ -440,7 +441,7 @@ export function createSetupService({
     try {
       const base = new URL(webuiUrl);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error("timeout")), 1500);
+      const timer = setTimeout(() => controller.abort(new Error("timeout")), QUERY_TIMEOUT_MS);
       const forward = () => controller.abort(signal?.reason ?? new Error("aborted"));
       if (signal?.aborted) forward();
       else signal?.addEventListener("abort", forward, { once: true });
