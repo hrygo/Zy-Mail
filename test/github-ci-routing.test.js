@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 import {
@@ -11,6 +13,7 @@ import {
   WINDOWS_SMOKE_TESTS,
   buildCloudNodeTask,
   classifyChanges,
+  detectChangedFiles,
   discoverCloudNodeTests,
   formatFailureLog,
   parseNodeSuiteArgs,
@@ -34,6 +37,7 @@ test("classifyChanges defaults to full suite when forced or empty", () => {
       probes: true,
       minNode: true,
       windows: true,
+      desktop: true,
       changedCount: plan.changedCount,
     });
   }
@@ -51,6 +55,7 @@ test("classifyChanges routes pure documentation edits to docs-only without dropp
     probes: false,
     minNode: false,
     windows: false,
+    desktop: false,
     changedCount: 3,
   });
 
@@ -77,6 +82,7 @@ test("classifyChanges routes Skill, WebUI, Knowledge, and shared src/webui chang
     probes: false,
     minNode: true,
     windows: false,
+    desktop: false,
     changedCount: 2,
   });
 
@@ -106,6 +112,60 @@ test("classifyChanges routes Skill, WebUI, Knowledge, and shared src/webui chang
   assert.equal(srcWebuiPlan.nodeFull, true);
   assert.equal(srcWebuiPlan.probes, true);
   assert.equal(srcWebuiPlan.knowledgeV2, false);
+});
+
+test("classifyChanges routes desktop shell and brand changes to the macOS desktop-check scope", () => {
+  const rustPlan = classifyChanges(["desktop/src-tauri/src/desktop_preferences.rs"]);
+  assert.equal(rustPlan.scope, "scoped-pr");
+  assert.equal(rustPlan.desktop, true);
+  assert.equal(rustPlan.webui, false);
+  assert.equal(rustPlan.nodeFull, false);
+  assert.equal(rustPlan.windows, false);
+
+  assert.equal(classifyChanges(["webui/src/utils/hostSurface.ts"]).desktop, true);
+  assert.equal(classifyChanges(["scripts/apply-brand.mjs"]).desktop, true);
+  assert.equal(classifyChanges(["test/desktop-size-report.test.js"]).desktop, true);
+  assert.equal(classifyChanges(["webui/src/components/Header.tsx"]).desktop, false);
+  assert.equal(classifyChanges(["src/operations/mail.js"]).desktop, false);
+});
+
+test("detectChangedFiles routes main pushes by changed path and falls back to full without a diff", () => {
+  const root = mkdtempSync(join(tmpdir(), "zymail-ci-routing-"));
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("init", "-q");
+    git("config", "user.email", "ci@example.invalid");
+    git("config", "user.name", "CI");
+    writeFileSync(join(root, "README.md"), "one\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "one");
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    writeFileSync(join(root, "README.md"), "two\n");
+    writeFileSync(join(root, "desktop.txt"), "x\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "two");
+    const expected = ["README.md", "desktop.txt"];
+
+    const push = detectChangedFiles({ eventName: "push", mode: "auto", root });
+    assert.equal(push.forceFull, false);
+    assert.deepEqual([...push.files].sort(), expected);
+
+    const withBefore = detectChangedFiles({ eventName: "push", mode: "auto", before: base, root });
+    assert.equal(withBefore.forceFull, false);
+    assert.deepEqual([...withBefore.files].sort(), expected);
+
+    const zeroBefore = detectChangedFiles({ eventName: "push", mode: "auto", before: "0".repeat(40), root });
+    assert.equal(zeroBefore.forceFull, false);
+    assert.deepEqual([...zeroBefore.files].sort(), expected);
+
+    const missingBefore = detectChangedFiles({ eventName: "push", mode: "auto", before: "a".repeat(40), root });
+    assert.deepEqual(missingBefore, { forceFull: true, files: [] });
+
+    const forced = detectChangedFiles({ eventName: "push", mode: "full", root });
+    assert.deepEqual(forced, { forceFull: true, files: [] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("discoverCloudNodeTests covers >350 files and excludes only valid existing local-only suites", () => {
@@ -140,6 +200,7 @@ test("renderStepSummary reports scope, gate outcomes, downstream routing, and th
     CI_PLAN_PROBES: "false",
     CI_PLAN_NODE_FULL: "false",
     CI_PLAN_WINDOWS: "true",
+    CI_PLAN_DESKTOP: "true",
   });
 
   assert.match(markdown, /\*\*Scope\*\*: `scoped-pr` \(4 changed files inspected\)/);
@@ -148,6 +209,7 @@ test("renderStepSummary reports scope, gate outcomes, downstream routing, and th
   assert.match(markdown, /\| Knowledge V2 & Agent probes \(`knowledge-and-probes`\) \| ⏭️ skipped \(knowledge_v2=`false`, probes=`false`\) \|/);
   assert.match(markdown, /\| Cloud-eligible Node suite \(`node-suite`, 4 LPT shards\) \| ⏭️ skipped \|/);
   assert.match(markdown, /\| Windows scripts dry-run & smoke \(`windows-smoke`, `windows-2025`\) \| 🔄 scheduled \|/);
+  assert.match(markdown, /\| Desktop Rust, WebUI & sidecar check \(`desktop-check`, `macos-15`\) \| 🔄 scheduled \|/);
   assert.match(markdown, new RegExp(`Excluded from hosted \`ci\\.yml\` \\(${CLOUD_EXCLUDED_NODE_TESTS.length} files\\)`));
 });
 

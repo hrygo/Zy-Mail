@@ -390,7 +390,9 @@ node scripts/sync-github-snapshot.mjs --dry-run
 ZYMAIL_ALLOW_PUSH=1 node scripts/sync-github-snapshot.mjs --push
 ```
 
-`.github/workflows/ci.yml` 在 `quick-check`（Ubuntu 24.04）内由 `scripts/github-ci.mjs` 按触发事件与 `fetch-depth: 2` 浅差异路径路由，先运行依赖安全审计、文档构建与完整静态/契约门禁（导入、类型、生成式命令参考、Skill、升级窗口、Schema 边界、发布闭包、敏感扫描、行为评估）：PR 仅改文档时就地执行文档与发布一致性校验；涉及源码、`main` 推送或手动全量触发时，并行调度下游作业 `webui-and-compat`（WebUI 测试/构建与 Node 22.16.0 SQLite/CLI 兼容性）、`knowledge-and-probes`（知识库 V2 验收与 Agent 探针）以及 4 分片 LPT 均衡的 `node-suite`（单文件独立进程隔离、按需启用 `mock.module`、单文件超时保护、实时失败输出与进度心跳），并在 `quick-check` 输出 `$GITHUB_STEP_SUMMARY` 门禁回执；涉及共享 `dist/` 打包、真机启动 Chromium 或完整本地历史标签的 19 项测试继续由本地 `npm run ci` / `npm run verify` 与 `release-validation.yml` 覆盖。
+`.github/workflows/ci.yml` 在 `quick-check`（Ubuntu 24.04）内由 `scripts/github-ci.mjs` 按 `fetch-depth: 2` 浅差异路径路由（PR 与 `main` 推送共用同一套规则），先运行依赖安全审计、文档构建与完整静态/契约门禁（导入、类型、生成式命令参考、Skill、升级窗口、Schema 边界、发布闭包、敏感扫描、行为评估）：仅改文档时就地执行文档与发布一致性校验；涉及对应路径时，并行调度下游作业 `webui-and-compat`（WebUI 测试/构建与 Node 22.16.0 SQLite/CLI 兼容性）、`knowledge-and-probes`（知识库 V2 验收与 Agent 探针）、4 分片 LPT 均衡的 `node-suite`（单文件独立进程隔离、按需启用 `mock.module`、单文件超时保护、实时失败输出与进度心跳）、`windows-smoke` 与 macOS 的 `desktop-check`（品牌构建、桌面/WebUI 测试、sidecar 体积断言、Rust clippy/tests），并在 `quick-check` 输出 `$GITHUB_STEP_SUMMARY` 门禁回执。`main` 推送不再强制全量，与 PR 一样按合并提交的变更路径路由；无法取得差异时回退 full。涉及共享 `dist/` 打包、真机启动 Chromium 或完整本地历史标签的 19 项测试继续由本地 `npm run ci` / `npm run verify` 与 `release-validation.yml` 覆盖。
+
+`.github/workflows/desktop-release.yml` 只在 `v*` 标签推送与手动 `workflow_dispatch` 触发，负责构建、签名并发布八项发行资产；日常 PR 与 `main` 推送不构建安装包。
 
 `.github/workflows/release-validation.yml` 由 `main` 手动触发，仅提供 `sanitized` 模式，使用合成 profile 和空名单，构建不读取仓库 Secret。企业策略候选只在私有维护仓库构建；公开仓库不得上传或分发内部策略材料。
 
