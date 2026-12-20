@@ -1,6 +1,7 @@
 pub mod auth_webview;
 pub mod bootstrap;
 pub mod brand;
+pub mod cli_installer;
 pub mod cli_migration;
 pub mod commands;
 pub mod ipc_server;
@@ -41,6 +42,20 @@ fn export_diagnostics_from_tray() {
 }
 
 #[cfg(target_os = "macos")]
+/// Install the app-owned zy-mail CLI wrapper from an explicit native menu
+/// click. Never forces over an independent CLI install: a conflict is logged
+/// and reported to the WebUI via the status event.
+fn handle_cli_wrapper_menu_install(app: &tauri::AppHandle) {
+    match commands::install_cli_wrapper_from_menu(app) {
+        Ok(status) => tracing::info!(
+            state = ?status.state,
+            wrapper_path = %status.wrapper_path,
+            "zy-mail CLI wrapper menu action completed"
+        ),
+        Err(error) => tracing::warn!(error = %error, "zy-mail CLI wrapper menu action failed"),
+    }
+}
+
 fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     let about_metadata = tauri::menu::AboutMetadata {
         name: Some(brand::DISPLAY_NAME.to_string()),
@@ -64,6 +79,8 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         )?)
         .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
         .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("menu_install_cli", "安装 zy-mail 命令行工具…").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::quit(
             app,
@@ -101,10 +118,10 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&window_menu)
         .build()?;
     app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        if event.id().as_ref() == "menu_show" {
-            focus_main_window(app);
-        }
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "menu_show" => focus_main_window(app),
+        "menu_install_cli" => handle_cli_wrapper_menu_install(app),
+        _ => {}
     });
     Ok(())
 }
@@ -126,6 +143,8 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     let diag_item =
         MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
+    let cli_install_item = MenuItemBuilder::with_id("tray_install_cli", "安装 zy-mail 命令行工具…")
+        .build(app)?;
     let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
         .build(app)?;
     let menu = MenuBuilder::new(app)
@@ -133,6 +152,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .item(&show_item)
         .item(&diag_item)
+        .item(&cli_install_item)
         .separator()
         .item(&quit_item)
         .build()?;
@@ -143,6 +163,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => focus_main_window(app),
             "tray_diagnostics" => export_diagnostics_from_tray(),
+            "tray_install_cli" => handle_cli_wrapper_menu_install(app),
             "tray_quit" => {
                 app.state::<DesktopRuntimeManager>().shutdown_sync();
                 app.exit(0);
@@ -187,6 +208,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
             commands::save_public_product_profile,
+            commands::get_cli_wrapper_status,
+            commands::install_cli_wrapper,
+            commands::renew_cli_wrapper,
+            commands::uninstall_cli_wrapper,
             commands::enter_desktop_webui,
             commands::confirm_legacy_cli_takeover,
             commands::open_coremail_login_webview,

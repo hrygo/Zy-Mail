@@ -100,6 +100,10 @@ fn main() {
             tauri_build::AppManifest::new().commands(&[
                 "get_desktop_runtime_status",
                 "save_public_product_profile",
+                "get_cli_wrapper_status",
+                "install_cli_wrapper",
+                "renew_cli_wrapper",
+                "uninstall_cli_wrapper",
                 "enter_desktop_webui",
                 "confirm_legacy_cli_takeover",
                 "open_coremail_login_webview",

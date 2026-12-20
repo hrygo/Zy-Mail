@@ -253,6 +253,12 @@ node scripts/apply-brand.mjs --out desktop/.cache/brand
 
 首次安装桌面端在欢迎表单收集 Coremail Webmail 地址与完整邮箱账号；`save_public_product_profile` 命令校验后原子写入数据目录的 `policies/product-profile.json`（`profile_id: "public-onboarding"`、`credential_service: "zymail-public"`、`service_name: "com.zymail.webui"`；`coremail_api_base` 取输入地址同源加 `/coremail`）。邮箱只参与校验，不写入该文件。已存在且有效的 profile 原样保留（`status: "existing"`），存在但无效时失败且不覆盖。WebUI 的 `save_public_product_profile` 调用发生在打开原生登录窗口或读取原生会话之前；缺少 profile 时 `POST /api/auth/session-import` 返回 409 `PROFILE_UNAVAILABLE`，而不是误报 `ORIGIN_MISMATCH`。Node 侧同语义入口为 `src/product-profile.js` 的 `writePublicOnboardingProfile`。
 
+### 桌面 App 内置 zy-mail CLI wrapper
+
+`desktop/src-tauri/src/cli_installer.rs` 在用户确认后安装 App 自有 wrapper：Unix 写 `~/.local/bin/zy-mail` 并把该目录加入 shell profile；Windows 写 `%APPDATA%\npm\zy-mail.cmd` 并追加到 HKCU 用户 PATH（不需要管理员权限，也不依赖符号链接）。wrapper 记录 App 版本、Node、CLI 入口与 App 可执行文件路径到 `<data_dir>/cli-wrapper.json`，直接指向随 App 分发的 Node 与 `bin/zy-mail.js`，不依赖全局 Node。
+
+相关命令：`get_cli_wrapper_status`、`install_cli_wrapper`（可选 `force`，仅在用户明确确认后才能替换外部安装）、`renew_cli_wrapper`、`uninstall_cli_wrapper`；macOS 应用菜单与托盘菜单提供「安装 zy-mail 命令行工具…」入口。已有非 App 创建的 `zy-mail` 时状态为 `conflict`，只有 `force` 才备份并覆盖；App 升级或移动后状态为 `needs_renewal`，`renew_cli_wrapper` 更新绑定；卸载只移除 App 自有的 wrapper 与 metadata，不触碰外部 CLI。
+
 ---
 
 ## 7. 文档与设计产物
