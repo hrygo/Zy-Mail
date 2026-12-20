@@ -1,4 +1,5 @@
-//! Standalone Desktop Bootstrap & Runtime Lifecycle Orchestrator (Decisions D2, D3, D5).
+//! Desktop lifecycle state machine: phases, snapshots, legacy takeover and
+//! Sidecar start/stop orchestration (Decisions D2, D3, D5).
 //!
 //! Enforces:
 //! - Decision D5: Detects legacy 1.29.0 LaunchAgent / Scheduled Task and pauses in
@@ -11,6 +12,8 @@
 //!   `canonical_account_email` is established by shell-first login.
 //! - Graceful shutdown: Stops Sidecar, aborts UDS IPC server, removes socket file, and drops
 //!   `InstanceLockGuard` (cleaning up `instance-lock.json`).
+//! - Child process lifecycle and health supervision live in `sidecar.rs`; Tauri
+//!   command adapters live in `commands.rs`.
 
 use crate::cli_migration::{
     probe_legacy_takeover, record_takeover_failure, run_legacy_takeover, LegacyServiceController,
@@ -25,14 +28,15 @@ use crate::ipc_server::{
 };
 use crate::keychain::{resolve_or_create_kek, KekResolution, KeychainError, KeyringBackend};
 use crate::sidecar::{
-    post_session_import, wait_for_health_ready, ManagedSidecar, RestartTracker,
+    post_session_import, spawn_sidecar_supervisor, wait_for_health_ready, ManagedSidecar,
     RuntimeStdinHandshake, SessionImportRequest, SidecarError, SidecarLaunchSpec,
-    HEALTH_READY_TIMEOUT_MS,
+    SidecarSupervisionHost, HEALTH_READY_TIMEOUT_MS, MAX_RESTART_ATTEMPTS,
 };
 use serde::{Deserialize, Serialize};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use thiserror::Error;
 
 const LOOPBACK_IPV4: &str = "127.0.0.1";
@@ -121,6 +125,13 @@ pub enum DesktopPhase {
     Error,
 }
 
+impl DesktopPhase {
+    /// Phases in which the main window may be navigated to this shell's local WebUI.
+    pub fn is_webui_ready(self) -> bool {
+        matches!(self, Self::Ready | Self::AttachedToExisting)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopRuntimeSnapshot {
@@ -189,6 +200,7 @@ struct RuntimeInner {
     legacy_paths: LegacyTakeoverPaths,
 }
 
+#[derive(Clone)]
 pub struct DesktopRuntimeManager {
     inner: std::sync::Arc<Mutex<RuntimeInner>>,
 }
@@ -683,8 +695,12 @@ impl DesktopRuntimeManager {
             }
         }
 
-        let inner_arc = std::sync::Arc::clone(&self.inner);
-        let supervisor_handle = spawn_sidecar_supervisor(inner_arc, spec, port, local_api_token);
+        let supervisor_handle = spawn_sidecar_supervisor(
+            std::sync::Arc::new(self.clone()),
+            spec,
+            port,
+            local_api_token,
+        );
 
         let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
         if let Some(res) = guard.resources.as_mut() {
@@ -834,95 +850,65 @@ impl DesktopRuntimeManager {
     }
 }
 
-fn spawn_sidecar_supervisor(
-    inner: std::sync::Arc<Mutex<RuntimeInner>>,
-    spec: SidecarLaunchSpec,
-    port: u16,
-    local_api_token: String,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut tracker = RestartTracker::new();
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
-        // Skip the immediate first tick.
-        interval.tick().await;
-        loop {
-            interval.tick().await;
-            let exited_code = {
-                let Ok(mut guard) = inner.lock() else {
-                    break;
-                };
-                let Some(res) = guard.resources.as_mut() else {
-                    break;
-                };
-                let Some(sidecar) = res.sidecar.as_mut() else {
-                    break;
-                };
-                match sidecar.try_wait_exit_code() {
-                    Ok(code) => code,
-                    Err(_) => Some(-1),
-                }
-            };
+/// State-machine side of the Sidecar supervisor port declared in `sidecar.rs`.
+///
+/// The supervisor owns restart scheduling and health probing; these callbacks
+/// are the only places where it may mutate the lifecycle snapshot or replace
+/// the owned child process.
+impl SidecarSupervisionHost for DesktopRuntimeManager {
+    fn poll_supervised_sidecar_exit(&self) -> Option<Result<Option<i32>, SidecarError>> {
+        let Ok(mut guard) = self.inner.lock() else {
+            return None;
+        };
+        let res = guard.resources.as_mut()?;
+        let sidecar = res.sidecar.as_mut()?;
+        Some(sidecar.try_wait_exit_code())
+    }
 
-            let Some(code) = exited_code else {
-                continue;
-            };
-
-            let Some(delay) = tracker.record_crash() else {
-                if let Ok(mut guard) = inner.lock() {
-                    guard.snapshot.phase = DesktopPhase::Error;
-                    guard.snapshot.last_error = Some(format!(
-                        "Sidecar exited (code {code}) and exhausted 3 automatic restart attempts"
-                    ));
-                }
-                tracing::error!(exit_code = code, "Sidecar crash recovery exhausted");
-                break;
-            };
-
-            tracing::warn!(
-                exit_code = code,
-                attempt = tracker.attempts(),
-                backoff_ms = delay.as_millis() as u64,
-                "Sidecar exited unexpectedly; scheduling automatic restart"
-            );
-            if let Ok(mut guard) = inner.lock() {
-                guard.snapshot.phase = DesktopPhase::StartingSidecar;
-            }
-            tokio::time::sleep(delay).await;
-
-            match ManagedSidecar::spawn(&spec).await {
-                Ok(new_sidecar) => {
-                    match wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await {
-                        Ok(()) => {
-                            if let Ok(mut guard) = inner.lock() {
-                                if let Some(res) = guard.resources.as_mut() {
-                                    res.sidecar = Some(new_sidecar);
-                                    guard.snapshot.phase = DesktopPhase::Ready;
-                                    guard.snapshot.last_error = None;
-                                    tracker.reset_after_healthy();
-                                } else {
-                                    drop(new_sidecar);
-                                    break;
-                                }
-                            }
-                        }
-                        Err(err) => {
-                            drop(new_sidecar);
-                            tracing::error!(error = %err, "Restarted sidecar failed health probe");
-                        }
-                    }
-                }
-                Err(err) => {
-                    tracing::error!(error = %err, "Failed to respawn sidecar");
-                }
-            }
+    fn on_supervisor_restart_scheduled(
+        &self,
+        _exit_code: i32,
+        _attempt: u32,
+        _backoff: Duration,
+    ) -> bool {
+        let Ok(mut guard) = self.inner.lock() else {
+            return false;
+        };
+        if guard.resources.is_none() {
+            return false;
         }
-    })
+        guard.snapshot.phase = DesktopPhase::StartingSidecar;
+        true
+    }
+
+    fn on_supervisor_restarted(&self, sidecar: ManagedSidecar) -> bool {
+        let Ok(mut guard) = self.inner.lock() else {
+            return false;
+        };
+        let Some(res) = guard.resources.as_mut() else {
+            return false;
+        };
+        res.sidecar = Some(sidecar);
+        guard.snapshot.phase = DesktopPhase::Ready;
+        guard.snapshot.last_error = None;
+        true
+    }
+
+    fn on_supervisor_restart_exhausted(&self, exit_code: i32) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.snapshot.phase = DesktopPhase::Error;
+            guard.snapshot.last_error = Some(format!(
+                "Sidecar exited (code {exit_code}) and exhausted {MAX_RESTART_ATTEMPTS} automatic restart attempts"
+            ));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cli_migration::LegacyServiceKind;
+    use crate::sidecar::SidecarSupervisionHost;
     struct FakeLegacyCtrl {
         service: Mutex<Option<LegacyServiceDetection>>,
     }
@@ -1406,6 +1392,83 @@ mod tests {
         assert_eq!(recovered.phase, DesktopPhase::NeedsLogin);
         assert!(recovered.legacy_service.is_none());
         assert!(recovered.legacy_takeover.is_none());
+        mgr.shutdown().await;
+    }
+
+    #[test]
+    fn desktop_phase_is_webui_ready_only_after_ready_or_attach() {
+        for phase in [
+            DesktopPhase::Initializing,
+            DesktopPhase::NeedsLegacyMigration,
+            DesktopPhase::LegacyTakeoverFailed,
+            DesktopPhase::NeedsLogin,
+            DesktopPhase::StartingSidecar,
+            DesktopPhase::Error,
+        ] {
+            assert!(!phase.is_webui_ready(), "{phase:?} must not navigate to WebUI");
+        }
+        assert!(DesktopPhase::Ready.is_webui_ready());
+        assert!(DesktopPhase::AttachedToExisting.is_webui_ready());
+    }
+
+    #[tokio::test]
+    async fn supervision_host_requires_shell_resources_before_restarting() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        assert!(!mgr.on_supervisor_restart_scheduled(7, 1, Duration::from_secs(1)));
+        assert!(mgr.poll_supervised_sidecar_exit().is_none());
+    }
+
+    #[tokio::test]
+    async fn supervision_host_transitions_restart_and_exhaustion_phases() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let _ = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        assert!(mgr.poll_supervised_sidecar_exit().is_none());
+
+        assert!(mgr.on_supervisor_restart_scheduled(7, 1, Duration::from_secs(1)));
+        assert_eq!(mgr.snapshot().unwrap().phase, DesktopPhase::StartingSidecar);
+
+        mgr.on_supervisor_restart_exhausted(7);
+        let snap = mgr.snapshot().unwrap();
+        assert_eq!(snap.phase, DesktopPhase::Error);
+        assert_eq!(
+            snap.last_error.as_deref(),
+            Some("Sidecar exited (code 7) and exhausted 3 automatic restart attempts")
+        );
+        mgr.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn supervision_host_installs_respawned_sidecar_as_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(None),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let _ = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        let child = tokio::process::Command::new("sleep")
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        assert!(mgr.on_supervisor_restarted(ManagedSidecar::from_test_child(child)));
+        let snap = mgr.snapshot().unwrap();
+        assert_eq!(snap.phase, DesktopPhase::Ready);
+        assert!(snap.last_error.is_none());
+        assert!(matches!(mgr.poll_supervised_sidecar_exit(), Some(Ok(None))));
         mgr.shutdown().await;
     }
 }

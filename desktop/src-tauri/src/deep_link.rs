@@ -16,7 +16,7 @@
 //! consumed once the desktop runtime reaches a ready phase. Hot start: a valid
 //! route focuses the main window immediately before navigating it.
 
-use crate::bootstrap::{DesktopPhase, DesktopRuntimeManager};
+use crate::state_machine::{DesktopPhase, DesktopRuntimeManager};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -412,7 +412,7 @@ impl DeepLinkSink for TauriDeepLinkSink<'_> {
             return false;
         }
         let runtime = self.app.state::<DesktopRuntimeManager>();
-        crate::commands::navigate_main_to_webui_with_next(self.app, &runtime, Some(&path))
+        crate::webui_navigation::navigate_main_to_webui_with_next(self.app, &runtime, Some(&path))
     }
 
     fn open_login(&self) -> bool {
