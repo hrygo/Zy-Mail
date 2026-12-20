@@ -2,6 +2,14 @@
 
 zy-mail 版本更新记录。
 
+## v2.0.2 (2026-12-20)
+
+本期重点：修复 2.0.1 桌面端首次登录因 ACL 拒绝而无法打开 Coremail 登录窗口的问题。
+
+🔧 稳定性与修复
+
+- **修复桌面首次登录无法打开 Coremail 登录窗口**：2.0.1 的欢迎表单在保存公开邮箱配置时调用 Tauri 命令 `save_public_product_profile`，但 Tauri 能力白名单缺少 `allow-save-public-product-profile`，报错「Command save_public_product_profile not allowed by ACL」。现已把该权限加入本地 main 窗口能力与 loopback WebUI 运行时能力，并新增回归测试，要求 `build.rs` 注册的每条命令都在两处白名单中逐项放行。
+- **升级窗口**：2.0.2 支持从 2.0.0、2.0.1 同线升级。
 ## v2.0.1 (2026-12-20)
 
 本期重点：桌面首次登录内置固定邮件服务器地址与邮箱后缀，用户只需填写邮箱账号；公开源码构建保持原有两字段流程。
