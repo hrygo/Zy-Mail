@@ -25,9 +25,12 @@ const MAIL_ID = /^[1-9][0-9]{0,17}$/u;
 const DRAFT_ID = /^dr_[A-Za-z0-9_-]{1,120}$/u;
 const REQUEST_ID = /^[A-Za-z0-9._-]{1,96}$/u;
 const BUNDLE_ID_PLIST_PATTERN = /<key>\s*CFBundleIdentifier\s*<\/key>\s*<string>\s*com\.zymail\.desktop\s*<\/string>/u;
+/** Canonical 1.x workbench views, in the same spelling the WebUI reads. */
+export const WORKBENCH_VIEWS = Object.freeze(["today", "mail", "search", "compose", "mail-drafts", "actions", "knowledge-workbench"]);
+const VIEW_IDS = new Set(WORKBENCH_VIEWS);
 
 /**
- * The four navigation-only routes fixed by contracts/deep-link-v1.schema.json
+ * The navigation-only routes fixed by contracts/deep-link-v1.schema.json
  * and desktop/src-tauri/src/deep_link.rs. Note that the desktop parser rejects
  * query/fragment, so the optional requestId is a record field, never a URL
  * component.
@@ -50,6 +53,12 @@ export function deepLinkDraftApprove(draftId) {
   return DRAFT_ID.test(id) ? "zy-mail://draft/" + id + "/approve" : null;
 }
 
+/** Navigation-only view link, e.g. zy-mail://view/today. No query is carried. */
+export function deepLinkView(view) {
+  const id = String(view ?? "");
+  return VIEW_IDS.has(id) ? "zy-mail://view/" + id : null;
+}
+
 /**
  * Build the deep-link record for a logical action without ever interpolating
  * caller text. Returns null for an unknown action or an invalid target id.
@@ -60,9 +69,10 @@ export function deepLinkFor(action, targetId = null, requestId = null) {
   else if (action === "login" || action === "auth-login") url = deepLinkLogin();
   else if (action === "mail") url = deepLinkMail(targetId);
   else if (action === "draft-approve" || action === "review_draft") url = deepLinkDraftApprove(targetId);
+  else if (action === "view" || action === "open_view") url = deepLinkView(targetId);
   if (url === null) return null;
   if (requestId !== null && !REQUEST_ID.test(String(requestId))) return null;
-  return { schema_version: 1, scheme: DEEP_LINK_SCHEME, action: action === "review_draft" ? "draft-approve" : action === "login" ? "auth-login" : action, ...(targetId === null ? {} : { targetId: String(targetId) }), ...(requestId === null ? {} : { requestId: String(requestId) }) };
+  return { schema_version: 1, scheme: DEEP_LINK_SCHEME, action: action === "review_draft" ? "draft-approve" : action === "login" ? "auth-login" : action === "open_view" ? "view" : action, ...(targetId === null ? {} : { targetId: String(targetId) }), ...(requestId === null ? {} : { requestId: String(requestId) }) };
 }
 
 /** Where the native app is normally installed on each supported platform. */
