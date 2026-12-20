@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { paths } from "../../../paths.js";
 import { CONTRACT_VERSIONS } from "../../../contracts/index.js";
 import { ArgumentError, parseStrictArgs } from "../../../operations/args.js";
-import { agentJson, cmd, args, PKG_VERSION, readStdin } from "../context.js";
+import { agentJson, cmd, args, PKG_ROOT, PKG_VERSION, readStdin } from "../context.js";
 import { invocationSideEffects } from "../side-effects.js";
 import { createAgentResult, errorAgentResult, safeErrorMessage, writeAgentResult } from "../presenter.js";
 import { showHelp } from "../help.js";
