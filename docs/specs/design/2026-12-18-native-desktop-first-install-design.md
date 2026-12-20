@@ -150,7 +150,7 @@ status: reference
 
 - `canonicalAccountEmail` 必须为非空字符串（方案 B 保证登录成功后再 spawn Sidecar）。
 - `authBroker.transport` 取值 `"uds"`（macOS，路径严格 `< 104` 字节，权限 `0600`，启动前清理残留 stale socket）、`"named-pipe"`（Windows，`\\.\pipe\zymail-broker-<rand16>`，强制 `FILE_FLAG_FIRST_PIPE_INSTANCE` + 仅当前用户 SID SDDL）或 `"loopback-http"`（仅限异常降级，提供 `brokerUrl`，强制 256-bit Token + `Host` 头精确匹配 + 审计日志）。
-- `sessionKey` 为 32 字节 KEK 的标准 Base64 字符串（由 `keychain.rs` 生成并托管于 macOS Keychain / Windows Credential Manager）；严禁将 Cookie 或 `localStorage` 原文写入 Windows Credential Manager（规避 2560 字节上限）。若 Keychain 拒绝访问，记录告警并将 `sessionKey` 置为 `null`（降级为设备本地权限保护文件并提示用户授权）。
+- `sessionKey` 为 32 字节 KEK 的标准 Base64 字符串（由 `keychain.rs` 生成并托管于 macOS Keychain / Windows Credential Manager）；严禁将 Cookie 或 `localStorage` 原文写入 Windows Credential Manager（规避 2560 字节上限）。若 Keychain 拒绝访问，记录告警并将 `sessionKey` 置为 `null`：`session-store.js` 随即进入 `memoryOnly: true` 的纯内存会话（重启即丢失，需重新登录并提示用户授权），**绝不把明文 sid/cookie 写入磁盘**。
 
 #### 2.2 `instance-lock.json` v2（位于 `resolveDesktopLocalDir()`，辅以 OS 级文件锁 `flock` / `LockFileEx`）
 
@@ -184,7 +184,7 @@ status: reference
 - **`POST /internal/coremail-auth`**（Header: `x-coremail-auth-broker-token`）：
   - Request: `{ "mode": "silent" | "interactive", "accountHint"?: string, "coremailUrl"?: string, "reason"?: string, "requestId": string }`
   - Origin 校验：区分导航允许域（企业 SSO/IdP 跳转白名单）与凭据收割终态 Origin（精确比对 `scheme + host + port`，不匹配返回 `403 COREMAIL_ORIGIN_MISMATCH`）。
-  - Response `200 OK`: `{ "ok": true, "sid": string, "cookieString": string, "auth": string | null, "finalUrl": string, "extractedAccount"?: string }`
+  - Response `200 OK`: `{ "ok": true, "sid": string, "cookieString": string, "auth": object | null, "finalUrl": string, "extractedAccount"?: string }`（`auth` 与 `POST /api/auth/session-import` 请求体的 `body.auth` 同契约：对象或 `null`；`auth-session-import.js` 拒绝字符串和数组）
   - 错误码：`401 AUTH_BROKER_UNAUTHORIZED`、`403 COREMAIL_ORIGIN_MISMATCH`、`409 AUTH_INTERACTIVE_REQUIRED` / `AUTH_INTERACTIVE_IN_PROGRESS`（单飞锁）、`499 AUTH_CANCELLED`（用户关闭窗口或取消 MFA）、`503 AUTH_NETWORK_UNREACHABLE`、`504 AUTH_TIMEOUT`（`interactive` 300s / `silent` 35s，超时后立即主动销毁登录窗口）。
 
 ### 3. 原生 WebView 登录与跨平台线程模型（`auth_webview.rs`）
@@ -199,7 +199,7 @@ status: reference
 ### 4. Sidecar 生命周期、TLS 信任链与运行表面隔离
 
 1. **TLS 与企业 MITM 代理**：`sidecar.rs` 在 spawn Node 24 LTS 进程前通过环境变量注入 `NODE_EXTRA_CA_CERTS=<bundled_ca_pem_path>` 并追加启动参数 `--use-system-ca`（合并系统根证书与内置更新渠道 CA，严禁设置 `NODE_TLS_REJECT_UNAUTHORIZED=0`）。原生 WebView 直接继承操作系统根证书库。
-2. **进程健壮性**：`sidecar.rs` 写入单行握手 JSON 后立即关闭子进程 `stdin`，启动独立异步任务持续排空 `stdout`/`stderr` 并写滚动日志（防管道缓冲写满死锁）；通过 `GET /api/health` 轮询就绪（超时 10 s）；异常退出采用退避重试（最多 3 次，间隔 1s/2s/4s）；退出时 macOS 发送 `SIGTERM`（超时 3 s 转 `SIGKILL`），Windows 使用 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）先发优雅关闭事件再终止。
+2. **进程健壮性**：`sidecar.rs` 写入单行握手 JSON 后立即关闭子进程 `stdin`，启动独立异步任务持续排空 `stdout`/`stderr` 并写滚动日志（防管道缓冲写满死锁）；通过 `GET /api/health` 轮询就绪（超时 25 s）；异常退出采用退避重试（最多 3 次，间隔 1s/2s/4s）；退出时 macOS 发送 `SIGTERM` 并在 3 s 宽限后转 `SIGKILL`（子进程已退出则直接返回），Windows 为 Sidecar 绑定并核验 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，确认进程在 Job 内且限制回读生效），退出或壳异常终止时由内核终止整棵进程树。
 3. **运行表面权威判定（`hostSurface.ts`）**：WebUI 不再单靠易失的 `?embed=dsh` 查询参数判断宿主形态，而是由服务端新增轻量只读端点 `GET /api/runtime/surface`（返回 `{ surface: "standalone-desktop" | "embed-dsh" | "browser-cli", holder, desktopCapabilities }`）与 CSP `frame-ancestors` 协同提供权威依据；在首屏渲染前完成同步门控，确保 `embed-dsh` 融合画布绝不渲染独立桌面托盘/自启设置。
 
 ### 5. 统一无 Playwright 载荷与体积预算

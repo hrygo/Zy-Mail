@@ -198,8 +198,28 @@ pub fn format_loopback_origin(port: u16) -> String {
     format!("{}://{}:{port}", "http", LOOPBACK_IPV4)
 }
 
+#[cfg(unix)]
 fn resolve_uid_hint() -> u32 {
-    std::process::id()
+    // SAFETY: getuid(2) has no preconditions and cannot fail.
+    unsafe { libc::getuid() }
+}
+
+#[cfg(windows)]
+fn resolve_uid_hint() -> u32 {
+    // Windows IPC uses a per-session named pipe and never embeds a UID hint
+    // (see ipc_server::build_ipc_socket_path). Return a neutral placeholder
+    // instead of reporting the process ID as if it were a user identifier.
+    0
+}
+
+#[cfg(not(any(unix, windows)))]
+fn resolve_uid_hint() -> u32 {
+    0
+}
+
+/// Path of the shared mail database inside the desktop data root.
+fn desktop_mail_db_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("data").join("mail.db")
 }
 
 impl DesktopRuntimeManager {
@@ -301,7 +321,7 @@ impl DesktopRuntimeManager {
             PathBuf::from(&guard.snapshot.data_dir)
         };
 
-        let outcome = run_legacy_takeover(legacy_ctrl, &data_dir.join("coremail.db"), |_| decision)?;
+        let outcome = run_legacy_takeover(legacy_ctrl, &desktop_mail_db_path(&data_dir), |_| decision)?;
         match outcome {
             MigrationOutcome::CancelledByUser => {
                 let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
@@ -731,8 +751,13 @@ impl DesktopRuntimeManager {
             if let Some(sup) = res.supervisor_task.take() {
                 sup.abort();
             }
-            // `ManagedSidecar` enables `kill_on_drop(true)` so dropping terminates the child.
-            drop(res.sidecar.take());
+            // Graceful stop on the synchronous exit path: SIGTERM, bounded wait,
+            // then force kill; `kill_on_drop(true)` still covers error paths.
+            if let Some(sidecar) = res.sidecar.take() {
+                if let Err(err) = sidecar.shutdown_blocking() {
+                    tracing::warn!(error = %err, "Sidecar shutdown failed on exit");
+                }
+            }
             if let Some(task) = res.ipc_server_task.take() {
                 task.abort();
             }
@@ -1136,5 +1161,71 @@ mod tests {
         let loaded = read_desktop_profile(dir.path()).unwrap();
         assert_eq!(loaded.canonical_account_email, "alice@example.com");
         assert_eq!(loaded.coremail_url.as_deref(), Some(url.as_str()));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn resolve_uid_hint_returns_the_real_process_uid() {
+        // SAFETY: getuid has no preconditions and cannot fail.
+        let expected = unsafe { libc::getuid() };
+        assert_eq!(resolve_uid_hint(), expected);
+    }
+
+    #[test]
+    fn legacy_mail_db_path_is_data_mail_db_under_the_data_root() {
+        let root = Path::new("/tmp/zymail-data-root");
+        assert_eq!(desktop_mail_db_path(root), root.join("data").join("mail.db"));
+    }
+
+    #[tokio::test]
+    async fn legacy_takeover_reads_schema_from_data_mail_db() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("data").join("mail.db")).unwrap();
+            conn.execute_batch(
+                "PRAGMA user_version = 14; CREATE TABLE emails (id INTEGER PRIMARY KEY);",
+            )
+            .unwrap();
+        }
+        // A decoy at the old wrong location must not be inspected instead.
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("coremail.db")).unwrap();
+            conn.execute_batch(
+                "PRAGMA user_version = 3; CREATE TABLE emails (id INTEGER PRIMARY KEY);",
+            )
+            .unwrap();
+        }
+        let legacy_ctrl = FakeLegacyCtrl {
+            service: Mutex::new(Some(LegacyServiceDetection {
+                kind: LegacyServiceKind::MacosLaunchAgent,
+                descriptor: "/tmp/com.zymail.webui.plist".into(),
+                active: true,
+            })),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let snap = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        assert_eq!(snap.phase, DesktopPhase::NeedsLegacyMigration);
+
+        let (outcome, snap2) = mgr
+            .confirm_legacy_takeover(
+                TakeoverDecision::ConfirmStopAndTakeover,
+                &legacy_ctrl,
+                &keyring,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            MigrationOutcome::TakenOverInPlace {
+                schema_version: 14,
+                stopped_service: LegacyServiceKind::MacosLaunchAgent,
+            }
+        );
+        assert_eq!(snap2.phase, DesktopPhase::NeedsLogin);
+        mgr.shutdown().await;
     }
 }
