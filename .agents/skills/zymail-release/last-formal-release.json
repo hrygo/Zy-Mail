@@ -1,7 +1,7 @@
 {
-  "version": "2.0.0",
-  "previous_version": "1.29.0",
-  "tag": "v2.0.0",
+  "version": "2.0.1",
+  "previous_version": "2.0.0",
+  "tag": "v2.0.1",
   "released_at": "2026-12-20",
   "notes": "仅正式分发（走完 SOP 步骤 8、离线包已交到用户手里）更新本文件；本地发版安装（make dist / make setup / build-release.js / install.sh）不更新、不视为对外发布。"
 }
