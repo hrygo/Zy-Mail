@@ -105,7 +105,7 @@ test("no dsh-work, embed-dsh, proxy or managed-layer references remain in active
 test("the only desktop holder is coremail-standalone and coordination state lives under ZYMAIL_HOME/run", () => {
   const handshake = readFileSync(join(root, "src/auth/runtime-handshake.js"), "utf8");
   assert.match(handshake, /VALID_SHELL_IDS = new Set\(\["coremail-standalone"\]\)/);
-  const attach = readFileSync(join(root, "src/auth/desktop-attach.js"), "utf8");
+  const attach = readFileSync(join(root, "src/infrastructure/desktop-ipc/instance-lock.js"), "utf8");
   assert.match(attach, /join\(.*"run"\)/);
   const legacy = readFileSync(join(root, "src/install/legacy-systemd-takeover.js"), "utf8");
   assert.match(legacy, /coremail-installation-v1\.json/);
