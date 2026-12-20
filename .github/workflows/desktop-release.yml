@@ -10,10 +10,13 @@ on:
       - "webui/brand-define.mjs"
       - "webui/vite.config.ts"
       - "webui/vitest.config.ts"
+      - "webui/org-defaults.mjs"
       - "webui/src/main.tsx"
       - "webui/src/env.d.ts"
       - "webui/src/utils/hostSurface.ts"
       - "webui/src/components/StandaloneDesktopStatusBanner.tsx"
+      - "webui/src/utils/orgMailDefaults.ts"
+      - "webui/src/styles/desktop-bridge.css"
       - "config/brand.public.json"
       - "config/brand.schema.json"
       - "src/product-profile.js"
@@ -148,6 +151,8 @@ jobs:
       - name: Install dependencies & build WebUI
         env:
           ZYMAIL_BRAND_VITE_DEFINE: ${{ github.workspace }}/desktop/.cache/brand/vite.define.json
+          ZYMAIL_DEFAULT_WEBMAIL_URL: ${{ vars.ZYMAIL_DEFAULT_WEBMAIL_URL }}
+          ZYMAIL_DEFAULT_EMAIL_SUFFIX: ${{ vars.ZYMAIL_DEFAULT_EMAIL_SUFFIX }}
         run: |
           npm ci
           npm run check:imports

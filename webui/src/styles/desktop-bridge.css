@@ -265,6 +265,53 @@
   box-shadow: var(--shadow-desktop-input-focus);
 }
 
+.zm-desktop-builtin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5) var(--space-4);
+  margin-top: var(--space-2-5);
+  font-size: var(--font-xs);
+  color: var(--color-slate-600);
+  word-break: break-all;
+}
+
+.zm-desktop-email-suffix-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--native-control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-default);
+  transition: border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
+}
+
+.zm-desktop-email-suffix-group:focus-within {
+  border-color: var(--color-blue-600);
+  box-shadow: var(--shadow-desktop-input-focus);
+}
+
+.zm-desktop-email-suffix-group .zm-desktop-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: var(--color-transparent);
+  box-shadow: none;
+}
+
+.zm-desktop-email-suffix-group .zm-desktop-input:focus {
+  border-color: var(--color-transparent);
+  box-shadow: none;
+}
+
+.zm-desktop-email-suffix {
+  flex: 0 0 auto;
+  padding-right: 11px;
+  font-size: var(--font-sm);
+  color: var(--color-slate-600);
+  white-space: nowrap;
+  user-select: none;
+}
+
 .zm-desktop-actions {
   display: flex;
   align-items: center;

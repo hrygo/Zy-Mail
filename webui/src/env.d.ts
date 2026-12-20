@@ -6,6 +6,11 @@ declare const __ZYMAIL_BRAND_SHORT_NAME__: string;
 declare const __ZYMAIL_BRAND_DESCRIPTION__: string;
 declare const __ZYMAIL_BRAND_PUBLISHER__: string;
 
+// Build-time organization mail defaults injected by webui/vite.config.ts (see webui/org-defaults.mjs).
+// Both are empty strings in a public source build without GitHub Actions variables.
+declare const __ZYMAIL_ORG_WEBMAIL_URL__: string;
+declare const __ZYMAIL_ORG_EMAIL_SUFFIX__: string;
+
 declare module "node:fs" {
   export function readFileSync(path: string, encoding: string): string;
 }
