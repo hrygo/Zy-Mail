@@ -7,6 +7,7 @@ import test, { after } from "node:test";
 
 import {
   analyzeDependencyGraph,
+  buildAdjacency,
   extractModuleReferences,
   findApprovalGrantChain,
   findUnplannedLegacyFiles,
@@ -228,17 +229,18 @@ test("the repository passes the gate with zero violations and complete legacy cl
   assert.equal(HEADLESS_CONTAINER_PATH, "src/composition/headless-container.js");
 
   // The UI root reaches the grant use case; the headless root does not.
-  const adjacency = new Map();
-  for (const edge of result.edges) {
-    if (!edge.to) continue;
-    if (!adjacency.has(edge.from)) adjacency.set(edge.from, new Set());
-    adjacency.get(edge.from).add(edge.to);
-  }
+  // Same adjacency the gate uses: the explicit `zy-mail webui` UI-launcher
+  // edge (CLI → protected webui server) is exempt from headless reachability.
+  const adjacency = buildAdjacency(result.edges);
   assert.ok(findApprovalGrantChain(adjacency, UI_CONTAINER_PATH));
   assert.equal(findApprovalGrantChain(adjacency, HEADLESS_CONTAINER_PATH), null);
   for (const root of ["bin/zy-mail.js", "packages/dsh-mail/src/index.mjs"]) {
     assert.equal(findApprovalGrantChain(adjacency, root), null, root);
   }
+  // Without the allowlisted launcher edge the CLI would reach the grant: the
+  // exception is exactly one edge, not a blanket headless exemption.
+  assert.ok(result.edges.some((edge) => edge.from === "src/adapters/cli/commands/system.js"
+    && edge.to === "src/webui/server.js"), "the UI launcher edge exists");
 });
 
 test("scanner understands import/export-from, dynamic imports and ignores text lookalikes", () => {

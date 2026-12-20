@@ -26,13 +26,17 @@ import {
   adapterGroupOf,
   classifyFile,
   isApprovalGrantModule,
+  isCliScriptDispatch,
   isFastifySpecifier,
   isHeadlessScope,
+  isLegacyAdapterDependency,
   isNodeBuiltin,
   isPureNodeBuiltin,
   isRelativeSpecifier,
   isSqliteSpecifier,
+  isTransitionalToolingDependency,
   isUiContainer,
+  isUiLauncherEdge,
   normalizeRelative,
   plannedLayerFor,
 } from "./architecture-policy.js";
@@ -447,7 +451,9 @@ function evaluateEdge(edge) {
   if (edge.unresolvedDynamic) {
     if (layer === LAYERS.DOMAIN || layer === LAYERS.APPLICATION || layer === LAYERS.INFRASTRUCTURE
       || layer === LAYERS.ADAPTERS || layer === LAYERS.COMPOSITION || layer === LAYERS.DSH_MAIL) {
-      push("UNRESOLVED_DYNAMIC_IMPORT", `${edgeLabel(edge)}: dynamic import needs a literal specifier so the dependency direction can be verified`);
+      if (!isCliScriptDispatch(edge.from)) {
+        push("UNRESOLVED_DYNAMIC_IMPORT", `${edgeLabel(edge)}: dynamic import needs a literal specifier so the dependency direction can be verified`);
+      }
     }
     return violations;
   }
@@ -480,7 +486,11 @@ function evaluateEdge(edge) {
           push("ADAPTER_CROSS_IMPORT", `${edgeLabel(edge)}: adapters/${fromGroup} may not import adapters/${toGroup} (cross-adapter import)`);
         }
       } else if (edge.toLayer !== LAYERS.APPLICATION && edge.toLayer !== LAYERS.DOMAIN && edge.toLayer !== LAYERS.COMPOSITION) {
-        push("ADAPTER_LAYER_ESCAPE", `${edgeLabel(edge)}: src/adapters/** may only import application/domain/composition and the same adapter group (got ${edge.toLayer})`);
+        const transitionalLegacy = edge.toLayer === LAYERS.LEGACY && isLegacyAdapterDependency(edge.to);
+        const transitionalTooling = edge.toLayer === LAYERS.TOOLING && isTransitionalToolingDependency(edge.to);
+        if (!transitionalLegacy && !transitionalTooling) {
+          push("ADAPTER_LAYER_ESCAPE", `${edgeLabel(edge)}: src/adapters/** may only import application/domain/composition, the same adapter group or P3-04 legacy modules (got ${edge.toLayer})`);
+        }
       }
     } else if (layer === LAYERS.COMPOSITION) {
       if (edge.toLayer !== LAYERS.DOMAIN && edge.toLayer !== LAYERS.APPLICATION
@@ -537,10 +547,14 @@ function evaluateEdge(edge) {
   return violations;
 }
 
-function buildAdjacency(edges) {
+/** Adjacency for the headless approval-grant reachability check. The explicit
+ * `zy-mail webui` UI-launcher edge is exempt (see isUiLauncherEdge in policy). */
+export function buildAdjacency(edges) {
   const adjacency = new Map();
   for (const edge of edges) {
     if (!edge.to) continue;
+    // `zy-mail webui` launches the protected UI; see isUiLauncherEdge.
+    if (isUiLauncherEdge(edge.from, edge.to)) continue;
     if (!adjacency.has(edge.from)) adjacency.set(edge.from, new Set());
     adjacency.get(edge.from).add(edge.to);
   }

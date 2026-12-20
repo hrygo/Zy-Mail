@@ -224,7 +224,7 @@ test("daily rebuilds a malformed committed briefing and snapshot from its local 
 });
 
 test("daily default does not append --fetch and consumes only its own cursor window", () => {
-  const source = readFileSync(resolve(projectRoot, "bin/zy-mail.js"), "utf8");
+  const source = readFileSync(resolve(projectRoot, "src/adapters/cli/commands/pipeline.js"), "utf8");
   assert.match(source, /case ["']daily["']/);
   assert.doesNotMatch(source, /const fetchFlag = args\.includes\("--no-fetch"\) \? \[\] : \["--fetch"\]/);
 

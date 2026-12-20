@@ -9,7 +9,7 @@ import { isolationExecArgv } from "../src/cli/exec-argv.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const RUN_ALL = readFileSync(resolve(ROOT, "scripts/pipeline/run-all.js"), "utf8");
-const ENTRY = readFileSync(resolve(ROOT, "bin/zy-mail.js"), "utf8");
+const ENTRY = readFileSync(resolve(ROOT, "src/adapters/cli/script-runner.js"), "utf8");
 
 /**
  * The isolation preload has to reach every process that does work.
@@ -59,7 +59,7 @@ test("a child launched with the carried flags really does load the preload", (t)
 
 test("there is one implementation, and both spawn sites use it", () => {
   // Two copies of the flag list would drift, and the drift is invisible.
-  assert.match(ENTRY, /import \{ isolationExecArgv \} from "\.\.\/src\/cli\/exec-argv\.js";/u);
+  assert.match(ENTRY, /import \{ isolationExecArgv \} from "\.\/exec-argv\.js";/u);
   assert.match(RUN_ALL, /import \{ isolationExecArgv \} from "\.\.\/\.\.\/src\/cli\/exec-argv\.js";/u);
   assert.doesNotMatch(ENTRY, /ISOLATION_EXEC_ARGV_FLAGS/u);
   assert.doesNotMatch(RUN_ALL, /ISOLATION_EXEC_ARGV_FLAGS/u);

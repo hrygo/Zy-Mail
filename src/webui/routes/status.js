@@ -1,11 +1,2 @@
-import { getDb, initSchema } from "../../db/index.js";
-import { getSystemStatus } from "../services/status-service.js";
-
-export async function statusRoutes(app, { db: providedDb } = {}) {
-  const db = providedDb || getDb();
-  initSchema(db);
-
-  app.get("/api/status", async () => {
-    return getSystemStatus({ db });
-  });
-}
+// Compatibility facade (P3-03): the implementation lives at src/adapters/sidecar/routes/status.js.
+export * from "../../adapters/sidecar/routes/status.js";
