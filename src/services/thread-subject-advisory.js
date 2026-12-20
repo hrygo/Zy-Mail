@@ -10,7 +10,7 @@
  * creation and delivery read the wording and the lookup from here, so the two
  * surfaces cannot drift apart the way they did before 1.15.11.
  */
-import { addThreadSubjectPrefix, threadSubjectDrift } from "./thread-subject.js";
+import { addThreadSubjectPrefix, threadSubjectDrift } from "../domain/draft/thread-subject.js";
 
 export const SUBJECT_BREAKS_THREAD = "SUBJECT_BREAKS_THREAD";
 
