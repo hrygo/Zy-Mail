@@ -125,12 +125,12 @@ pub fn default_cli_wrapper_path() -> PathBuf {
                 return app_data.join("npm").join("zy-mail.cmd");
             }
         }
-        return home_directory()
+        home_directory()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("AppData")
             .join("Roaming")
             .join("npm")
-            .join("zy-mail.cmd");
+            .join("zy-mail.cmd")
     }
     #[cfg(not(windows))]
     {
@@ -725,13 +725,13 @@ pub fn ensure_cli_path(
     {
         let _ = (home, shell);
         let changed = ensure_windows_user_path(&bin_dir)?;
-        return Ok(CliPathOutcome {
+        Ok(CliPathOutcome {
             in_path: true,
             changed,
             bin_dir: bin_dir.to_string_lossy().to_string(),
             profiles: vec![],
             detail: None,
-        });
+        })
     }
     #[cfg(not(windows))]
     {

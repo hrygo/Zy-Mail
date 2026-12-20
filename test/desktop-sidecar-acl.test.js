@@ -20,10 +20,14 @@ const PRIVILEGED_COMMANDS = [
   "allow-set-autostart-enabled",
   "allow-set-notifications-enabled",
   "allow-export-sanitized-diagnostics",
+  "allow-get-cli-wrapper-status",
+  "allow-install-cli-wrapper",
+  "allow-renew-cli-wrapper",
+  "allow-uninstall-cli-wrapper",
 ];
 
 describe("desktop shell ACL and reference-doc contracts", () => {
-  it("grants the 11 privileged commands only to the local capability, with no remote wildcard", () => {
+  it("grants the 15 privileged commands only to the local capability, with no remote wildcard", () => {
     const raw = read("desktop/src-tauri/capabilities/default.json");
     const capability = JSON.parse(raw);
     assert.equal(Object.hasOwn(capability, "remote"), false, "static default capability must stay local-only");
