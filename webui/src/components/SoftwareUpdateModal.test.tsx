@@ -397,3 +397,50 @@ test("names missing Linux browser dependencies and a missing Chromium mirror", a
   } } });
   expect(host.textContent).toContain("配置受管 Chromium 镜像");
 });
+
+
+test("shows verified public GitHub Release guidance without a managed channel", async () => {
+  const publicRelease = {
+    schema: "zymail-release-latest-v1" as const,
+    source: "github-release-latest" as const,
+    status: "available" as const,
+    current_version: "2.0.3",
+    target_version: "2.1.0",
+    tag: "v2.1.0",
+    release_url: "https://github.com/hrygo/Zy-Mail/releases/tag/v2.1.0",
+    checksum_manifest: { name: "SHA256SUMS", bytes: 128, sha256: "c".repeat(64),
+      download_url: "https://github.com/hrygo/Zy-Mail/releases/download/v2.1.0/SHA256SUMS" },
+    installer_asset: { name: "Zy-Mail-aarch64.dmg", bytes: 1024, sha256: "d".repeat(64),
+      download_url: "https://github.com/hrygo/Zy-Mail/releases/download/v2.1.0/Zy-Mail-aarch64.dmg" },
+  };
+  const notConfigured: WorkbenchUpdateStatus = {
+    status: "not_configured",
+    current_version: "2.0.3",
+    candidate: null,
+    previous_candidate: null,
+    last_success_at: null,
+    error: null,
+    public_release: publicRelease,
+    public_release_error: null,
+  };
+
+  await render({ status: notConfigured });
+  expect(host.textContent).toContain("发现可用更新");
+  expect(host.textContent).toContain("v2.1.0");
+  expect(host.querySelector('a[href="https://github.com/hrygo/Zy-Mail/releases/download/v2.1.0/Zy-Mail-aarch64.dmg"]')?.textContent)
+    .toContain("Zy-Mail-aarch64.dmg");
+  expect(host.querySelector('a[href="https://github.com/hrygo/Zy-Mail/releases/tag/v2.1.0"]')).not.toBeNull();
+  expect(host.textContent).toContain("SHA256SUMS");
+  expect(findButton("开始更新")).toBeUndefined();
+  await click("检查更新");
+  expect(onCheckUpdate).toHaveBeenCalledTimes(1);
+  expect(onApplyUpdate).not.toHaveBeenCalled();
+
+  await render({ status: { ...notConfigured, public_release: { ...publicRelease, status: "up_to_date", target_version: "2.0.3" } } });
+  expect(host.textContent).toContain("已是最新版本");
+
+  await render({ status: { ...notConfigured, public_release: null,
+    public_release_error: { code: "UPDATE_REGISTRY_TIMEOUT" } } });
+  expect(host.textContent).toContain("暂时无法检查更新");
+  expect(host.textContent).toContain("更新服务响应超时");
+});

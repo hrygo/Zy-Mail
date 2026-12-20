@@ -155,3 +155,42 @@ export async function checkGithubLatestUpdate({
     repository,
   });
 }
+
+export const PUBLIC_RELEASE_CACHE_TTL_MS = 15 * 60 * 1000;
+export const PUBLIC_RELEASE_CHECK_TIMEOUT_MS = 8_000;
+
+/**
+ * Wrap the latest-release check with a bounded in-memory cache and in-flight
+ * de-duplication. The workbench polls GET /api/update/status every minute, so
+ * an uncached check would hit GitHub on every poll and could outlive the
+ * workbench request timeout. Only successful results are cached.
+ */
+export function createCachedLatestUpdateChecker({
+  check = checkGithubLatestUpdate,
+  ttlMs = PUBLIC_RELEASE_CACHE_TTL_MS,
+  timeoutMs = PUBLIC_RELEASE_CHECK_TIMEOUT_MS,
+  now = Date.now,
+} = {}) {
+  let cached = null;
+  let inflight = null;
+
+  return async function checkLatestUpdate({ currentVersion, force = false } = {}) {
+    if (typeof currentVersion !== "string" || currentVersion === "") {
+      throw fail("UPDATE_VERSION_INVALID", "current version is required");
+    }
+    if (force) cached = null;
+    if (cached && cached.currentVersion === currentVersion && cached.expiresAt > now()) {
+      return cached.value;
+    }
+    if (inflight && inflight.currentVersion === currentVersion) return inflight.promise;
+    const promise = Promise.resolve().then(() => check({ currentVersion, timeoutMs }));
+    inflight = { currentVersion, promise };
+    try {
+      const value = await promise;
+      cached = { currentVersion, value, expiresAt: now() + ttlMs };
+      return value;
+    } finally {
+      if (inflight?.promise === promise) inflight = null;
+    }
+  };
+}

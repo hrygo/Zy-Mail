@@ -15,6 +15,7 @@ import {
 } from "../src/domain/update/github-latest.js";
 import {
   checkGithubLatestUpdate,
+  createCachedLatestUpdateChecker,
   fetchVerifiedLatestRelease,
 } from "../src/infrastructure/update/github-latest-client.js";
 
@@ -160,4 +161,40 @@ test("checkGithubLatestUpdate fetches and cross-verifies over loopback HTTP and 
   assert.equal(result.status, "available");
   assert.equal(result.target_version, "2.2.0");
   assert.equal(result.installer_asset?.name, "Zy-Mail-x64-setup.exe");
+});
+
+
+test("createCachedLatestUpdateChecker caches per version, dedupes concurrent lookups and refreshes on force", async () => {
+  let calls = 0;
+  let clock = 10_000;
+  const checker = createCachedLatestUpdateChecker({
+    ttlMs: 1_000,
+    now: () => clock,
+    check: async ({ currentVersion }) => {
+      calls += 1;
+      await Promise.resolve();
+      return { status: "available", current_version: currentVersion, call: calls };
+    },
+  });
+
+  const [first, second] = await Promise.all([
+    checker({ currentVersion: "2.0.3" }),
+    checker({ currentVersion: "2.0.3" }),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(first, second);
+
+  clock += 999;
+  await checker({ currentVersion: "2.0.3" });
+  assert.equal(calls, 1);
+
+  clock += 2;
+  await checker({ currentVersion: "2.0.3" });
+  assert.equal(calls, 2);
+
+  await checker({ currentVersion: "2.0.3", force: true });
+  assert.equal(calls, 3);
+
+  await checker({ currentVersion: "2.0.4" });
+  assert.equal(calls, 4);
 });
