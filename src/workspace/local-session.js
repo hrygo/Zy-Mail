@@ -2,7 +2,6 @@ import { createHash, randomBytes as defaultRandomBytes, timingSafeEqual } from "
 
 import { newPublicId } from "./ids.js";
 import { WorkspaceError } from "./errors.js";
-import { constantTimeEqualToken } from "../auth/runtime-handshake.js";
 
 const COOKIE_NAME = "zymail_local_session";
 const DEFAULT_IDLE_MS = 12 * 60 * 60 * 1000;
@@ -64,8 +63,6 @@ export function createLocalSessionService({
   nonceTtlMs = DEFAULT_NONCE_TTL_MS,
   allowedHosts = [],
   secure = false,
-  proxyToken = null,
-  localApiToken = null,
 } = {}) {
   if (!Number.isSafeInteger(idleMs) || idleMs <= 0 || !Number.isSafeInteger(absoluteMs) || absoluteMs < idleMs) {
     throw new TypeError("Invalid LocalSession lifetime");
@@ -136,9 +133,6 @@ export function createLocalSessionService({
     contentType,
     nonce,
     clientKind,
-    proxyPrefix,
-    proxyToken: providedProxyToken,
-    localApiToken: providedLocalToken,
   } = {}) {
     const boundHost = requireHost(host);
     const now = clock();
@@ -151,29 +145,6 @@ export function createLocalSessionService({
       fail("INVALID_BOOTSTRAP_REQUEST", "Bootstrap request shape or headers are invalid", { status: 400 });
     }
     checkOrigin(origin, boundHost);
-
-    let cookiePath = "/";
-    if (proxyPrefix !== undefined) {
-      if (proxyPrefix !== "/api/dsh-mail/app") {
-        fail("INVALID_PROXY_TOKEN", "Proxy token or prefix is invalid", { status: 403 });
-      }
-      // The proxy token is authoritative whenever this service is configured
-      // for one; a valid localApiToken never substitutes for a mismatched
-      // proxy token. A service that only knows its own local API token (for
-      // example a standalone desktop sidecar reached through a host proxy)
-      // must prove that token instead. A tokenless loopback service relies on
-      // strict Host validation plus the one-time bootstrap nonce.
-      const hasProxyToken = typeof proxyToken === "string" && proxyToken.length > 0;
-      const hasLocalToken = typeof localApiToken === "string" && localApiToken.length > 0;
-      if (hasProxyToken) {
-        if (!constantTimeEqualToken(providedProxyToken, proxyToken)) {
-          fail("INVALID_PROXY_TOKEN", "Proxy token or prefix is invalid", { status: 403 });
-        }
-      } else if (hasLocalToken && !constantTimeEqualToken(providedLocalToken, localApiToken)) {
-        fail("INVALID_PROXY_TOKEN", "Proxy token or prefix is invalid", { status: 403 });
-      }
-      cookiePath = "/api/dsh-mail/app";
-    }
 
     const nonceKey = secretHash(nonce).toString("hex");
     const pending = nonces.get(nonceKey);
@@ -194,7 +165,7 @@ export function createLocalSessionService({
     });
     const request_id = requestId();
     const maxAge = Math.floor(absoluteMs / 1000);
-    const set_cookie = `${COOKIE_NAME}=${rawSession}; HttpOnly; SameSite=Strict; Path=${cookiePath}; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+    const set_cookie = `${COOKIE_NAME}=${rawSession}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
     return {
       authenticated: true,
       expires_at: new Date(absoluteExpiresAt).toISOString(),

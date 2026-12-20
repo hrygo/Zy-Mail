@@ -1,7 +1,7 @@
 /**
  * Centralized path resolution for the Coremail installation.
  *
- * An installation record takes precedence. Unregistered installs default to ~/.zymail.
+ * ZYMAIL_HOME selects the persistent data root; unset defaults to ~/.zymail.
  * No script in this project uses resolve("data/...") or process.cwd() for data paths.
  *
  * Usage:

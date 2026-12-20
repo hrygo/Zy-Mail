@@ -48,20 +48,7 @@ export async function installUserService(definition = {}) {
   const platform = definition.platform || process.platform;
   const provider = servicesFor(platform);
   if (!provider) return { ok: false, code: "SERVICE_UNSUPPORTED", manager: "none", registered: false, enabled: false, active: false, healthy: false };
-  if (!definition.paths || platform !== process.platform) return provider.installUserService(definition);
-  const { withSharedNativeStart } = await import("../install/shared-service-handoff.js");
-  return withSharedNativeStart(definition.paths, () => provider.installUserService(definition), {
-    async stopUntrackedNative() {
-      const current = await provider.readUserServiceStatus(definition);
-      if (!current.registered || !current.active) return;
-      const stopped = await provider.stopUserService(definition);
-      if (!stopped.ok || stopped.active !== false) {
-        throw Object.assign(new Error("The existing Zy-Mail workbench could not be stopped"), {
-          code: "SERVICE_STOP_FAILED",
-        });
-      }
-    },
-  });
+  return provider.installUserService(definition);
 }
 
 export function uninstallUserService(definition = {}) {

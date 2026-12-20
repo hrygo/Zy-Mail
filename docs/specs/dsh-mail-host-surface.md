@@ -78,7 +78,7 @@ Forge 在切换时先取消旧授予的挂载，再为新授予重新创建生�
 
 受管宿主与标准 `dsh-mail` 路由使用同一准入契约：优先 `connection.admit()`（DSH 0.3），并回退旧版 `connection.requestRejection()`；连接句柄从声明了 `connection.authentication` 的作用域读取。任一契约缺失、异步结果或读取异常都按 `503 MAIL_CONNECTION_UNAVAILABLE` fail-closed。
 
-Forge 融合态（`dsh-work`）与独立原生桌面端（`coremail-standalone`，Tauri 2 外壳位于 `desktop/src-tauri/`）共享同一上游无 Playwright 运行时载荷，并通过单一权威数据目录（默认 `~/.coremail-local`，支持 `COREMAIL_LOCAL_DIR` 覆盖）上的 `instance-lock.json` v2 + `POST /control/attach-info` 单实例附着互斥，杜绝同机双写 SQLite。WebUI 通过只读端点 `GET /api/runtime/surface` 权威区分 `standalone-desktop`、`embed-dsh` 与 `browser-cli`，在 `embed-dsh` 下完全隐藏独立桌面托盘与自启开关，并继续保持 0 斜杠命令守卫不变。
+独立原生桌面端（`coremail-standalone`，Tauri 2 外壳位于 `desktop/src-tauri/`）是唯一的桌面 holder，通过单一权威数据目录（默认 `~/.zymail`，支持 `ZYMAIL_HOME` 覆盖）下 `run/` 协调根的 `instance-lock.json` v2 + `POST /control/attach-info` 单实例附着互斥，杜绝同机双写 SQLite；旧 `~/.coremail-local` 与 `COREMAIL_LOCAL_DIR` 只在旧数据接管时只读探测。WebUI 通过只读端点 `GET /api/runtime/surface` 权威区分 `standalone-desktop` 与 `browser-cli`，非独立桌面端完全隐藏独立桌面托盘与自启开关，并继续保持 0 斜杠命令守卫不变。
 
 ## 六、相关
 

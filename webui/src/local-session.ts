@@ -1,4 +1,3 @@
-import { resolveAppPath } from "./embed-mode";
 import { isTauriShellOrigin as isTauriWebviewOrigin } from "./utils/hostSurface";
 
 type LocalSessionResponse = {
@@ -36,7 +35,7 @@ export function extractBootstrapNonce(html: string): string | null {
 }
 
 async function postBootstrapNonce(fetchImpl: typeof fetch, nonce: string): Promise<boolean> {
-  const response = await fetchImpl(resolveAppPath(BOOTSTRAP_PATH), {
+  const response = await fetchImpl(BOOTSTRAP_PATH, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -53,7 +52,7 @@ async function postBootstrapNonce(fetchImpl: typeof fetch, nonce: string): Promi
 }
 
 async function readStartupPageNonce(fetchImpl: typeof fetch): Promise<string | null> {
-  const response = await fetchImpl(resolveAppPath("/"), {
+  const response = await fetchImpl("/", {
     method: "GET",
     headers: { "sec-fetch-site": "same-origin" },
     credentials: "same-origin",
@@ -223,32 +222,6 @@ export async function ensureLocalSession(): Promise<boolean> {
   return activeSessionRecovery.ensure();
 }
 
-function resolveFetchInput(input: RequestInfo | URL): RequestInfo | URL {
-  if (typeof input === "string") return resolveAppPath(input);
-  if (typeof window === "undefined" || !window.location?.origin) return input;
-  if (input instanceof URL) {
-    if (input.origin !== window.location.origin) return input;
-    const resolvedPath = resolveAppPath(input.pathname);
-    if (resolvedPath === input.pathname) return input;
-    const next = new URL(input.href);
-    next.pathname = resolvedPath;
-    return next;
-  }
-  if (typeof Request !== "undefined" && input instanceof Request) {
-    try {
-      const parsed = new URL(input.url, window.location.origin);
-      if (parsed.origin !== window.location.origin) return input;
-      const resolvedPath = resolveAppPath(parsed.pathname);
-      if (resolvedPath === parsed.pathname) return input;
-      parsed.pathname = resolvedPath;
-      return new Request(parsed.href, input);
-    } catch {
-      return input;
-    }
-  }
-  return input;
-}
-
 /**
  * Route every app request through the session lifecycle and start the initial exchange right
  * away, so no view can issue a session-protected request before the tab owns a session.
@@ -278,9 +251,8 @@ export function installLocalSessionRecovery(
     if (isTauriIpcRequest(input) || isTauriCustomSchemeOrigin()) {
       return callOriginal(input, init);
     }
-    const resolvedInput = resolveFetchInput(input);
-    const response = await recovery.request(resolvedInput, init);
-    notifyMutationDataVersion(resolvedInput, init, response);
+    const response = await recovery.request(input, init);
+    notifyMutationDataVersion(input, init, response);
     return response;
   }) as typeof fetch;
   if (!isTauriCustomSchemeOrigin()) {

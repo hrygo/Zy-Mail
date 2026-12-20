@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { installPaths } from "../install/paths.js";
-import { readStoreLocation, resolveStoreHome } from "../install/store-location.js";
+import { resolveStoreHome } from "../install/store-location.js";
 import { posix, win32 } from "node:path";
 
 /** Platform-neutral install path resolver; callers provide the target platform explicitly in tests. */
@@ -26,14 +26,12 @@ export function resolvePlatformPaths(options = {}) {
 }
 
 export function resolveCurrentPlatformPaths() {
-  const location = readStoreLocation();
   return resolvePlatformPaths({
     home: homedir(),
     xdgDataHome: process.env.XDG_DATA_HOME,
     localAppData: process.env.LOCALAPPDATA,
     appData: process.env.APPDATA,
-    appRoot: location?.app_root,
-    zymailHome: resolveStoreHome(process.env.ZYMAIL_HOME, location),
+    zymailHome: resolveStoreHome(process.env.ZYMAIL_HOME),
   });
 }
 

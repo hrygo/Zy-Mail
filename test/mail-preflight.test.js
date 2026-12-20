@@ -7,7 +7,6 @@ import test from "node:test";
 
 import { resolvePlatformPaths } from "../src/platform/paths.js";
 import { writeServiceIdentity } from "../src/install/service-identity.js";
-import { STORE_LOCATION_FILE } from "../src/install/store-location.js";
 import { inspectMailPreflight } from "../src/cli/mail-preflight.js";
 import { createEmailTemplateStore } from "../src/services/email-template-profile.js";
 
@@ -97,13 +96,7 @@ test("mail preflight inspects the service of the claimed custom data directory",
     try {
       const home = realpathSync(fixture.home);
       const dataHome = join(home, "existing-data");
-      const anchor = join(home, ".local", "share", "zy-mail");
-      mkdirSync(anchor, { recursive: true, mode: 0o700 });
       mkdirSync(dataHome, { mode: 0o700 });
-      writeFileSync(join(anchor, STORE_LOCATION_FILE), JSON.stringify({
-        schema: "coremail-installation-v1", store_id: "00000000-0000-4000-8000-000000000084",
-        user_home: home, app_root: anchor, data_home: dataHome,
-      }), { mode: 0o600 });
       const service = "coremail.test-recovered";
       writeServiceIdentity({ zymailHome: dataHome }, service);
       const serviceCommand = process.platform === "darwin" ? "launchctl" : "systemctl";
@@ -115,7 +108,7 @@ test("mail preflight inspects the service of the claimed custom data directory",
         "",
       ].join("\n"), { mode: 0o700 });
       const result = runMailCli(fixture, ["mail", "preflight"], undefined, {
-        ZYMAIL_HOME: undefined, COREMAIL_TEST_SERVICE_CALLS: calls,
+        ZYMAIL_HOME: dataHome, COREMAIL_TEST_SERVICE_CALLS: calls,
       });
       assert.equal(result.status, 0, result.stderr);
       assert.ok(readFileSync(calls, "utf8").includes(service));

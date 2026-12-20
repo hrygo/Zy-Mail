@@ -18,6 +18,7 @@ use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const INSTANCE_LOCK_SCHEMA_VERSION: u32 = 2;
+pub const RUN_DIR_NAME: &str = "run";
 pub const INSTANCE_LOCK_FILE: &str = "instance-lock.json";
 pub const INSTANCE_OS_LOCK_FILE: &str = "instance.lock";
 pub const SHELL_ID_STANDALONE: &str = "coremail-standalone";
@@ -76,6 +77,13 @@ pub enum IpcError {
     InvalidHostHeader(String),
     #[error("IPC request timed out")]
     Timeout,
+}
+
+/// Coordination root for the single desktop holder: `<dataDir>/run/`.
+/// Instance locks and the desktop profile live here; the data root itself keeps
+/// `data/`, `logs/` and config.
+pub fn coordination_run_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join(RUN_DIR_NAME)
 }
 
 /// Resolves the single authoritative persistent data root (ADR-03): `ZYMAIL_HOME`
@@ -163,7 +171,7 @@ pub fn validate_loopback_host_header(host_header: &str, expected_port: u16) -> R
     }
 }
 
-/// Guards an exclusive OS-level flock/LockFileEx on `<dataDir>/instance.lock`.
+/// Guards an exclusive OS-level flock/LockFileEx on `<dataDir>/run/instance.lock`.
 pub struct InstanceLockGuard {
     _file: File,
     lock_json_path: PathBuf,
@@ -175,8 +183,9 @@ impl InstanceLockGuard {
         data_dir: &Path,
         record: &InstanceLockV2,
     ) -> Result<Option<Self>, IpcError> {
-        fs::create_dir_all(data_dir)?;
-        let os_lock_path = data_dir.join(INSTANCE_OS_LOCK_FILE);
+        let run_dir = coordination_run_dir(data_dir);
+        fs::create_dir_all(&run_dir)?;
+        let os_lock_path = run_dir.join(INSTANCE_OS_LOCK_FILE);
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -188,7 +197,7 @@ impl InstanceLockGuard {
             return Ok(None);
         }
 
-        let lock_json_path = data_dir.join(INSTANCE_LOCK_FILE);
+        let lock_json_path = run_dir.join(INSTANCE_LOCK_FILE);
         write_instance_lock_atomic(&lock_json_path, record)?;
 
         Ok(Some(Self {
@@ -229,7 +238,7 @@ pub fn write_instance_lock_atomic(lock_path: &Path, record: &InstanceLockV2) -> 
 }
 
 pub fn read_instance_lock(data_dir: &Path) -> Option<InstanceLockV2> {
-    let content = fs::read_to_string(data_dir.join(INSTANCE_LOCK_FILE)).ok()?;
+    let content = fs::read_to_string(coordination_run_dir(data_dir).join(INSTANCE_LOCK_FILE)).ok()?;
     let parsed: InstanceLockV2 = serde_json::from_str(&content).ok()?;
     if parsed.schema_version != INSTANCE_LOCK_SCHEMA_VERSION {
         return None;
@@ -240,11 +249,12 @@ pub fn read_instance_lock(data_dir: &Path) -> Option<InstanceLockV2> {
 /// Removes a stale `instance-lock.json` only when the OS exclusive lock can be acquired
 /// (meaning no live desktop holder currently owns it).
 pub fn cleanup_stale_lock_if_unlocked(data_dir: &Path) -> Result<bool, IpcError> {
-    let lock_json_path = data_dir.join(INSTANCE_LOCK_FILE);
+    let run_dir = coordination_run_dir(data_dir);
+    let lock_json_path = run_dir.join(INSTANCE_LOCK_FILE);
     if !lock_json_path.exists() {
         return Ok(false);
     }
-    let os_lock_path = data_dir.join(INSTANCE_OS_LOCK_FILE);
+    let os_lock_path = run_dir.join(INSTANCE_OS_LOCK_FILE);
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -622,7 +632,7 @@ mod tests {
             control_token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
         };
 
-        write_instance_lock_atomic(&dir.path().join(INSTANCE_LOCK_FILE), &record).unwrap();
+        write_instance_lock_atomic(&coordination_run_dir(dir.path()).join(INSTANCE_LOCK_FILE), &record).unwrap();
         assert!(cleanup_stale_lock_if_unlocked(dir.path()).unwrap());
         assert!(read_instance_lock(dir.path()).is_none());
 

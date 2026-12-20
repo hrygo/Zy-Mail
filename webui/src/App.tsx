@@ -29,8 +29,6 @@ import {
 } from "./utils/hostSurface";
 import {
   getEmbedMode,
-  installDshSyncListener,
-  postToDshParent,
   readSidebarPreference,
   writeSidebarPreference,
   type EmbedMode,
@@ -528,34 +526,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   const embedMode: EmbedMode = useMemo(() => getEmbedMode(), []);
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(() => readSidebarPreference(embedMode));
-  const [hostSidebarCollapsed, setHostSidebarCollapsed] = useState<boolean>(false);
-  const [isWideHostSync, setIsWideHostSync] = useState<boolean>(() => (typeof window === "undefined" ? true : window.innerWidth >= 1320));
   const compactViewport = useMediaQuery("(max-width: 1100px)");
   const narrowMailboxViewport = useMediaQuery("(max-width: 760px)");
-  const effectiveSidebarCollapsed =
-    compactViewport
-    || (manualCollapsed ?? (
-      embedMode === "dsh" && !isWideHostSync
-        ? !hostSidebarCollapsed
-        : false
-    ));
-
-  useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    const onResize = () => setIsWideHostSync(window.innerWidth >= 1320);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  useEffect(() => {
-    const uninstall = installDshSyncListener({
-      onSync: (payload) => {
-        setHostSidebarCollapsed(payload.hostSidebarCollapsed);
-      },
-    });
-    postToDshParent({ type: "ready" });
-    return uninstall;
-  }, []);
+  const effectiveSidebarCollapsed = compactViewport || (manualCollapsed ?? false);
 
   const viewRef = useRef<ViewSnapshot>({
     folder,

@@ -16,7 +16,7 @@ import { probeBrowserRuntime, launchAuthBrowser } from "../src/auth/browser-runt
 import { formatLoginError } from "../src/auth/login.js";
 import { auditNoStaticPlaywrightImports, stageDesktopSidecar } from "../scripts/stage-desktop-sidecar.mjs";
 
-test("resolveRuntimeSurface distinguishes standalone-desktop, embed-dsh, and browser-cli", () => {
+test("resolveRuntimeSurface distinguishes standalone-desktop and browser-cli", () => {
   const standalone = resolveRuntimeSurface({
     handshake: { shellId: "coremail-standalone" },
     env: { ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
@@ -26,22 +26,6 @@ test("resolveRuntimeSurface distinguishes standalone-desktop, embed-dsh, and bro
   assert.equal(standalone.desktopCapabilities.tray, true);
   assert.equal(standalone.desktopCapabilities.autostart, true);
   assert.equal(standalone.playwrightDisabled, true);
-
-  const embedByHandshake = resolveRuntimeSurface({
-    handshake: { shellId: "dsh-work" },
-    env: {},
-  });
-  assert.equal(embedByHandshake.surface, "embed-dsh");
-  assert.equal(embedByHandshake.desktopCapabilities.tray, false);
-  assert.equal(embedByHandshake.desktopCapabilities.autostart, false);
-
-  const embedByProxyHeader = resolveRuntimeSurface({
-    handshake: null,
-    proxyPrefix: "/api/dsh-mail/app",
-    env: {},
-  });
-  assert.equal(embedByProxyHeader.surface, "embed-dsh");
-  assert.equal(embedByProxyHeader.desktopCapabilities.tray, false);
 
   const cli = resolveRuntimeSurface({ handshake: null, env: {} });
   assert.equal(cli.surface, "browser-cli");
@@ -60,14 +44,10 @@ test("GET /api/runtime/surface returns authoritative surface payload with no-sto
   assert.equal(resStandalone.json().surface, "standalone-desktop");
 
   currentHandshake = null;
-  const resEmbed = await app.inject({
-    method: "GET",
-    url: "/api/runtime/surface?embed=dsh",
-    headers: { "x-coremail-proxy-prefix": "/api/dsh-mail/app" },
-  });
-  assert.equal(resEmbed.statusCode, 200);
-  assert.equal(resEmbed.json().surface, "embed-dsh");
-  assert.equal(resEmbed.json().desktopCapabilities.tray, false);
+  const resBrowser = await app.inject({ method: "GET", url: "/api/runtime/surface" });
+  assert.equal(resBrowser.statusCode, 200);
+  assert.equal(resBrowser.json().surface, "browser-cli");
+  assert.equal(resBrowser.json().desktopCapabilities.tray, false);
 
   await app.close();
 });

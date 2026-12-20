@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Stages the unified zero-Playwright Zy-Mail desktop runtime payload for both:
- * - `coremail-standalone` (Tauri 2 native desktop shell)
- * - `dsh-work` (adjacent fused desktop host)
+ * Stages the unified zero-Playwright Zy-Mail desktop runtime payload for the
+ * `coremail-standalone` Tauri 2 native desktop shell.
  *
  * Gates enforced:
  * 1. Static import audit: zero top-level ESM static imports of `playwright-core` in `src/`.

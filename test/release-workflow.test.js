@@ -14,7 +14,6 @@ import {
 import { computeBuildIdentity, releaseBuildSummary } from "../src/release/build-identity.js";
 import { ONLINE_USER_LAUNCHERS } from "../src/release/bundle-layout.js";
 import { writeInternalReleaseFiles } from "../src/release/internal-config.js";
-import { verifyPublisherChecksums } from "../scripts/lib/coremail-forge-lock.js";
 import {
   buildUnifiedChecksumManifest,
   expectedOnlineAssetNames,
@@ -26,6 +25,20 @@ import {
 } from "../scripts/desktop-release-assets.mjs";
 
 const root = resolve(import.meta.dirname, "..");
+
+/** Check the published SHA256SUMS manifest against the release asset list. */
+function verifyPublisherChecksums(lock, checksumRoot) {
+  assert.ok(lock.assets.some(({ name }) => name === "SHA256SUMS"), "PUBLISHER_CHECKSUM_MISSING");
+  const expected = new Map(lock.assets.filter(({ name }) => name !== "SHA256SUMS")
+    .map(({ name, sha256: digest }) => [name, digest]));
+  const lines = readFileSync(join(checksumRoot, "SHA256SUMS"), "utf8").trimEnd().split(/\r?\n/);
+  for (const line of lines) {
+    const match = /^([0-9a-f]{64}) [ *](\S+)$/.exec(line);
+    assert.ok(match && expected.get(match[2]) === match[1], "PUBLISHER_CHECKSUM_MISMATCH");
+    expected.delete(match[2]);
+  }
+  assert.equal(expected.size, 0, "PUBLISHER_CHECKSUM_MISMATCH");
+}
 
 function sha256(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");

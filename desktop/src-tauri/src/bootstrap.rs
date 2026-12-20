@@ -39,7 +39,7 @@ const LOOPBACK_IPV4: &str = "127.0.0.1";
 pub const DESKTOP_PROFILE_FILE: &str = "desktop-profile.json";
 pub const DESKTOP_PROFILE_SCHEMA_VERSION: u32 = 1;
 
-/// Non-secret desktop shell profile persisted in `data_dir/desktop-profile.json`
+/// Non-secret desktop shell profile persisted in `data_dir/run/desktop-profile.json`
 /// so subsequent launches and post-migration restarts can auto-start the Sidecar
 /// using the existing encrypted `session.enc` + OS Keychain KEK.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +53,10 @@ pub struct DesktopProfile {
 }
 
 pub fn read_desktop_profile(data_dir: &Path) -> Option<DesktopProfile> {
-    let raw = std::fs::read_to_string(data_dir.join(DESKTOP_PROFILE_FILE)).ok()?;
+    let raw = std::fs::read_to_string(
+        crate::ipc_server::coordination_run_dir(data_dir).join(DESKTOP_PROFILE_FILE),
+    )
+    .ok()?;
     let parsed: DesktopProfile = serde_json::from_str(&raw).ok()?;
     let email = parsed.canonical_account_email.trim().to_lowercase();
     if email.is_empty() {
@@ -78,7 +81,8 @@ pub fn save_desktop_profile(data_dir: &Path, profile: &DesktopProfile) -> Result
             "canonical_account_email cannot be empty",
         ));
     }
-    std::fs::create_dir_all(data_dir)?;
+    let run_dir = crate::ipc_server::coordination_run_dir(data_dir);
+    std::fs::create_dir_all(&run_dir)?;
     let normalized = DesktopProfile {
         schema_version: DESKTOP_PROFILE_SCHEMA_VERSION,
         canonical_account_email: email,
@@ -92,8 +96,8 @@ pub fn save_desktop_profile(data_dir: &Path, profile: &DesktopProfile) -> Result
     };
     let json = serde_json::to_string_pretty(&normalized)
         .map_err(|e| std::io::Error::other(e.to_string()))?;
-    let target = data_dir.join(DESKTOP_PROFILE_FILE);
-    let tmp = data_dir.join(format!("{DESKTOP_PROFILE_FILE}.tmp"));
+    let target = run_dir.join(DESKTOP_PROFILE_FILE);
+    let tmp = run_dir.join(format!("{DESKTOP_PROFILE_FILE}.tmp"));
     std::fs::write(&tmp, json)?;
     #[cfg(unix)]
     {

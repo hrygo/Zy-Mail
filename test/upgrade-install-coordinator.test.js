@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { createDatabase } from "../src/db/driver.js";
 import { activateVersion, writeVerifiedRuntimeIdentity } from "../src/install/runtime.js";
-import { claimInstallation, inspectInstallation, withStandardInstallation } from "../src/install/shared-installation.js";
-import { acquireWorkerLock } from "../src/managed/local-store.js";
-import { createSharedService, SHARED_SERVICE_DIRECTORY } from "../src/managed/shared-service.js";
 import { inspectInstallUpgrade, runInstalledCandidatePhase } from "../src/install/upgrade.js";
 import { inspectInstallUpgradeJobs, readBoundInstallMigration } from "../src/install/upgrade-coordinator.js";
 import { readActiveReleaseRuntime, readVersionedReleaseRuntime } from "../src/update/install-source.js";
@@ -55,38 +51,18 @@ async function withInstall(callback, options = { sourceVersion: currentSourceVer
   }, options);
 }
 
-function useFixtureInstallationEnvironment(t, ctx) {
-  const { HOME, USERPROFILE = HOME, LOCALAPPDATA = join(HOME, "AppData", "Local") } = ctx.source.env;
-  const environment = { HOME, USERPROFILE, LOCALAPPDATA, ZYMAIL_HOME: ctx.paths.home };
-  const previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
-  Object.assign(process.env, environment);
-  t.after(() => {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  });
-}
-
-async function claimPreactivatedInstall(t, ctx) {
-  useFixtureInstallationEnvironment(t, ctx);
+async function preactivatedInstallSource(ctx) {
   // The first install published the CLI before login and left no database.
   symlinkSync(ctx.versionDir, ctx.installPaths.currentLink, "junction");
-  const claimed = await claimInstallation({ verifiedInstallation: {
-    kind: "active", appRoot: ctx.installPaths.appRoot, dataHome: ctx.paths.home,
-    version: ctx.build.target_version, packageSha256: ctx.build.package_sha256,
-  } });
-  assert.equal(claimed.data_home, realpathSync(ctx.paths.home));
-  const source = await detectUpgradeSource({
+  return detectUpgradeSource({
     dbPath: ctx.paths.db, runtimeDir: ctx.installPaths.currentLink, markerPath: ctx.paths.activation_marker,
     policy: ctx.policy, catalog: ctx.catalog, targetBuild: ctx.build,
   });
-  return { source, claimed };
 }
 
-test("a claimed pre-activated fresh install completes through the upgrade coordinator", async t => {
+test("a pre-activated fresh install completes through the upgrade coordinator", async () => {
   await withInstall(async ctx => {
-    const { source } = await claimPreactivatedInstall(t, ctx);
+    const source = await preactivatedInstallSource(ctx);
     assert.equal(source.route, "fresh");
     assert.equal(source.runtime.version, ctx.build.target_version);
 
@@ -99,53 +75,6 @@ test("a claimed pre-activated fresh install completes through the upgrade coordi
     assert.equal(result.phase, "completed");
     assert.equal(realpathSync(ctx.installPaths.currentLink), realpathSync(ctx.versionDir));
     assert.equal(existsSync(ctx.installPaths.previousLink), false);
-  }, { fresh: true });
-});
-
-test("a verified shared upgrade leaves the on-demand installation stopped", async t => {
-  await withInstall(async ctx => {
-    const { source, claimed } = await claimPreactivatedInstall(t, ctx);
-    const active = inspectInstallation().active_install;
-    assert.ok(active);
-    const pid = 2_000_000_001;
-    let runtime;
-    const service = createSharedService({
-      installation: { storeId: claimed.store_id, dataHome: claimed.data_home, runtimeId: active.install_id },
-      launch: ({ instance_id }) => {
-        runtime = service.enterRuntime({ mode: "on_demand", instanceId: instance_id, pid });
-        runtime.ready();
-        return pid;
-      },
-      isProcessGone: () => false,
-    });
-    const hold = { owner: { host_installation_id: "fixture", profile_id: "web", session_id: "first", generation: 1 },
-      request_id: "shared-start", kind: "connection", timeout_ms: 1000, lease_ms: 30_000 };
-    await service.acquireService(hold);
-    runtime.exit();
-
-    const phases = [];
-    const args = { ...ctx.args, allowOnDemand: true,
-      inspection: { status: "ready", source, build: ctx.build, policy: ctx.policy },
-      adapters: { ...ctx.adapters, runCandidatePhase: async args => {
-        phases.push(args.phase);
-        return runInstalledCandidatePhase(args);
-      } },
-    };
-    assert.equal((await ctx.runInstallUpgrade({ ...args, allowOnDemand: false })).code,
-      "UPGRADE_ON_DEMAND_REATTACH_REQUIRED");
-    const result = await ctx.runInstallUpgrade(args);
-    assert.equal(result.status, "ready", JSON.stringify(result));
-    assert.equal(result.service_mode, "on_demand");
-    assert.ok(phases.indexOf("verify-health") > phases.indexOf("db-switch"));
-    assert.ok(phases.indexOf("verify-health") < phases.indexOf("open-writes"));
-    assert.ok(!ctx.events.some(event => event === "stop" || event.endsWith("-health")));
-    assert.equal(existsSync(ctx.paths.maintenance_marker), false);
-    const repeated = await ctx.runInstallUpgrade(args);
-    assert.equal(repeated.status, "ready");
-    assert.equal(repeated.service_mode, "on_demand");
-    assert.equal(repeated.no_op, true);
-    assert.equal(createSharedService({ installation: { storeId: claimed.store_id, dataHome: claimed.data_home } })
-      .readServiceStatus().state, "stopped");
   }, { fresh: true });
 });
 
@@ -163,86 +92,6 @@ test("the coordinator runs real candidate phases in order and seals completion o
     assert.equal(loaded.writeIntent.valid, true);
     assert.equal(existsSync(ctx.paths.maintenance_marker), false);
     assert.equal(read(join(ctx.installedJob, "completion.json")).job_id, basename(ctx.installedJob));
-  });
-});
-
-test("a standalone upgrade stops the old unbound worker before waiting for its writer lock", async t => {
-  await withInstall(async ctx => {
-    useFixtureInstallationEnvironment(t, ctx);
-    const dataHome = realpathSync(ctx.paths.home);
-    const controlRoot = join(dataHome, SHARED_SERVICE_DIRECTORY);
-    const workerModule = new URL("../src/managed/shared-webui.js", import.meta.url).href;
-    const worker = spawn(process.execPath, ["--input-type=module", "--eval", `
-      const { lockUnboundSharedService } = await import(process.argv[1]);
-      const release = lockUnboundSharedService(process.argv[2]);
-      process.once("message", () => {
-        release();
-        process.disconnect();
-      });
-      process.send("locked");
-    `, workerModule, dataHome], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
-    const exited = once(worker, "exit");
-    try {
-      const [message] = await Promise.race([once(worker, "message"), exited]);
-      assert.equal(message, "locked");
-      assert.equal(acquireWorkerLock(controlRoot), null);
-      assert.equal(existsSync(join(controlRoot, "shared-state.sqlite3")), false);
-
-      let active = true;
-      const { startService } = ctx.adapters;
-      ctx.adapters.inspectService = async () => ({ active, registered: true, enabled: true, healthy: active });
-      ctx.adapters.stopService = async () => {
-        if (worker.connected) {
-          worker.send("stop");
-          assert.deepEqual(await exited, [0, null]);
-        }
-        active = false;
-        return { ok: true, active };
-      };
-      ctx.adapters.startService = async options => {
-        const result = await startService(options);
-        active = result.active;
-        return result;
-      };
-
-      const result = await withStandardInstallation({ paths: ctx.installPaths }, async location => {
-        assert.equal(location.data_home, dataHome);
-        const service = createSharedService({ installation: { storeId: location.store_id, dataHome } });
-        assert.equal(service.readServiceStatus().instance_id, null);
-        return ctx.runInstallUpgrade(ctx.args);
-      });
-      assert.equal(result.status, "ready", JSON.stringify(result));
-      assert.equal(result.phase, "completed");
-      assert.equal(result.no_op, false);
-      assert.equal(result.service.healthy, true);
-      assert.equal(worker.exitCode, 0);
-      const release = acquireWorkerLock(controlRoot);
-      assert.ok(release);
-      release();
-      assert.equal(realpathSync(ctx.installPaths.currentLink), realpathSync(ctx.versionDir));
-      assert.equal(existsSync(ctx.paths.maintenance_marker), false);
-      const db = createDatabase(ctx.paths.db, { readonly: true });
-      try {
-        assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
-        assert.equal(db.prepare("SELECT count(*) AS count FROM emails").get().count, ctx.source.seed.emails);
-        assert.equal(db.prepare("SELECT subject FROM emails WHERE message_id = 'fixture-1'").get().subject, "合成迁移邮件 1");
-      } finally { db.close(); }
-    } finally {
-      if (worker.exitCode === null && worker.signalCode === null) worker.kill();
-      await exited;
-    }
-  }, {
-    sourceVersion: loadSourceCatalog().releases.at(-1).version,
-    variant: "fresh",
-    prepareSource: ({ runtimeDir, sourceVersion, sourceRevision }) => {
-      const installed = join(runtimeDir, "node_modules", "zymail");
-      mkdirSync(join(installed, "bin"), { recursive: true });
-      for (const relative of ["package.json", "bin/zy-mail.js"]) {
-        copyFileSync(join(runtimeDir, relative), join(installed, relative));
-      }
-      writeVerifiedRuntimeIdentity({ versionDir: runtimeDir, version: sourceVersion,
-        packageSha256: `sha256:${"a".repeat(64)}`, buildId: `sha256:${"b".repeat(32)}`, sourceRevision });
-    },
   });
 });
 
