@@ -4,7 +4,9 @@
  *
  * Uses shallow `git diff` in `quick-check` to run fast static/contract/docs
  * gates first, then fans out affected downstream Linux jobs (`webui-and-compat`,
- * `knowledge-and-probes`, and 4 LPT-balanced `node-suite` shards) in parallel.
+ * `knowledge-and-probes`, and 4 LPT-balanced `node-suite` shards), Windows smoke,
+ * and the macOS desktop check in parallel. Pull requests and main pushes share
+ * the same changed-path routing; only release workflows build installers.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -187,6 +189,45 @@ export const WINDOWS_SMOKE_TESTS = Object.freeze([
   "packages/dsh-mail/test/agent-cli-readiness.test.mjs",
 ]);
 
+// Desktop shell and desktop build pipeline paths from the retired
+// desktop-release `pull_request` trigger. A desktop change routes to the
+// lightweight macOS `desktop-check` job instead of building installers.
+const DESKTOP_CHECK_PREFIXES = ["desktop/", "packages/dsh-mail/"];
+const DESKTOP_CHECK_EXACT = new Set([
+  "package.json",
+  "package-lock.json",
+  "webui/package.json",
+  "webui/brand-define.mjs",
+  "webui/vite.config.ts",
+  "webui/vitest.config.ts",
+  "webui/org-defaults.mjs",
+  "webui/src/main.tsx",
+  "webui/src/env.d.ts",
+  "webui/src/utils/hostSurface.ts",
+  "webui/src/components/StandaloneDesktopStatusBanner.tsx",
+  "webui/src/utils/orgMailDefaults.ts",
+  "webui/src/styles/desktop-bridge.css",
+  "config/brand.public.json",
+  "config/brand.schema.json",
+  "src/product-profile.js",
+  "src/webui/routes/auth-session-import.js",
+  "src/webui/routes/runtime-surface.js",
+  "src/auth/desktop-browser-guard.js",
+  "scripts/apply-brand.mjs",
+  "scripts/stage-desktop-sidecar.mjs",
+  "scripts/desktop-local-build.mjs",
+  "scripts/desktop-release-assets.mjs",
+  "scripts/desktop-size-report.mjs",
+  "scripts/setup-desktop-toolchain.sh",
+  "test/apply-brand.test.js",
+  "test/product-profile-onboarding.test.js",
+  "test/release-workflow.test.js",
+  "test/desktop-size-report.test.js",
+  ".github/workflows/desktop-release.yml",
+  ".github/workflows/ci.yml",
+  "scripts/github-ci.mjs",
+]);
+
 function normalizePath(file) {
   return String(file).replace(/\\/gu, "/").replace(/^\.\//u, "").trim();
 }
@@ -216,6 +257,7 @@ export function classifyChanges(files = [], { forceFull = false } = {}) {
       probes: true,
       minNode: true,
       windows: true,
+      desktop: true,
       changedCount: normalized.length,
     };
   }
@@ -231,6 +273,7 @@ export function classifyChanges(files = [], { forceFull = false } = {}) {
       probes: false,
       minNode: false,
       windows: false,
+      desktop: false,
       changedCount: normalized.length,
     };
   }
@@ -240,7 +283,8 @@ export function classifyChanges(files = [], { forceFull = false } = {}) {
   const knowledgeV2 = normalized.some((file) => matchesAny(file, KNOWLEDGE_V2_PREFIXES, KNOWLEDGE_V2_EXACT));
   const probes = normalized.some((file) => matchesAny(file, PROBES_PREFIXES, PROBES_EXACT));
   const windows = normalized.some((file) => matchesAny(file, WINDOWS_SMOKE_PREFIXES, WINDOWS_SMOKE_EXACT));
-  const isFull = webui && nodeFull && knowledgeV2 && probes && windows;
+  const desktop = normalized.some((file) => matchesAny(file, DESKTOP_CHECK_PREFIXES, DESKTOP_CHECK_EXACT));
+  const isFull = webui && nodeFull && knowledgeV2 && probes && windows && desktop;
 
   return {
     scope: isFull ? "full" : "scoped-pr",
@@ -252,6 +296,7 @@ export function classifyChanges(files = [], { forceFull = false } = {}) {
     probes,
     minNode: true,
     windows,
+    desktop,
     changedCount: normalized.length,
   };
 }
@@ -272,9 +317,21 @@ function tryGitDiff(root, args) {
 export function detectChangedFiles({
   eventName = process.env.GITHUB_EVENT_NAME ?? "",
   mode = process.env.GITHUB_CI_MODE ?? "auto",
+  before = process.env.GITHUB_EVENT_BEFORE ?? "",
   root = PROJECT_ROOT,
 } = {}) {
-  if (eventName === "push" || mode === "full") {
+  if (mode === "full") return { forceFull: true, files: [] };
+  if (eventName === "push") {
+    // push 与 PR 一样按变更路径路由，不再无条件跑完整重套件。优先用 push
+    // 事件自带的 before..HEAD 范围；浅克隆取不到 before 时保守回退 full。
+    if (/^[0-9a-f]{40}$/u.test(before) && !/^0+$/u.test(before)) {
+      const files = tryGitDiff(root, ["diff", "--name-only", before, "HEAD"]);
+      if (files && files.length > 0) return { forceFull: false, files };
+      return { forceFull: true, files: [] };
+    }
+    // 本地模拟或事件缺少 before 时：squash merge 的 HEAD^1 即合入前的 main。
+    const files = tryGitDiff(root, ["diff", "--name-only", "HEAD^1", "HEAD"]);
+    if (files && files.length > 0) return { forceFull: false, files };
     return { forceFull: true, files: [] };
   }
   if (eventName === "pull_request") {
@@ -642,6 +699,7 @@ export function renderStepSummary(env = process.env) {
     `| Knowledge V2 & Agent probes (\`knowledge-and-probes\`) | ${formatScheduled(knowledgeOrProbes)} (knowledge_v2=\`${env.CI_PLAN_KNOWLEDGE_V2 ?? "false"}\`, probes=\`${env.CI_PLAN_PROBES ?? "false"}\`) |`,
     `| Cloud-eligible Node suite (\`node-suite\`, 4 LPT shards) | ${formatScheduled(env.CI_PLAN_NODE_FULL)} |`,
     `| Windows scripts dry-run & smoke (\`windows-smoke\`, \`windows-2025\`) | ${formatScheduled(env.CI_PLAN_WINDOWS)} |`,
+    `| Desktop Rust, WebUI & sidecar check (\`desktop-check\`, \`macos-15\`) | ${formatScheduled(env.CI_PLAN_DESKTOP)} |`,
     "",
     `> Excluded from hosted \`ci.yml\` (${CLOUD_EXCLUDED_NODE_TESTS.length} files): 1 packaging writer (\`test/release-package.test.js\`), 1 real Chromium launch (\`packages/dsh-mail/test/client-shape.test.mjs\`), and 17 historical-git upgrade fixtures — covered by \`npm run ci\` / \`npm run verify\` and \`release-validation.yml\`.`,
     "",
@@ -661,6 +719,7 @@ function writePlanOutput(plan, outputPath = process.env.GITHUB_OUTPUT) {
     `probes=${plan.probes}`,
     `min_node=${plan.minNode}`,
     `windows=${plan.windows}`,
+    `desktop=${plan.desktop}`,
     `changed_count=${plan.changedCount}`,
   ];
   appendFileSync(outputPath, `${lines.join("\n")}\n`);

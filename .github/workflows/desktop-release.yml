@@ -1,40 +1,6 @@
 name: Desktop Release (Zy-Mail Standalone)
 
 on:
-  pull_request:
-    paths:
-      - "desktop/**"
-      - "package.json"
-      - "package-lock.json"
-      - "webui/package.json"
-      - "webui/brand-define.mjs"
-      - "webui/vite.config.ts"
-      - "webui/vitest.config.ts"
-      - "webui/org-defaults.mjs"
-      - "webui/src/main.tsx"
-      - "webui/src/env.d.ts"
-      - "webui/src/utils/hostSurface.ts"
-      - "webui/src/components/StandaloneDesktopStatusBanner.tsx"
-      - "webui/src/utils/orgMailDefaults.ts"
-      - "webui/src/styles/desktop-bridge.css"
-      - "config/brand.public.json"
-      - "config/brand.schema.json"
-      - "src/product-profile.js"
-      - "src/webui/routes/auth-session-import.js"
-      - "src/webui/routes/runtime-surface.js"
-      - "src/auth/desktop-browser-guard.js"
-      - "scripts/apply-brand.mjs"
-      - "scripts/stage-desktop-sidecar.mjs"
-      - "scripts/desktop-local-build.mjs"
-      - "scripts/desktop-release-assets.mjs"
-      - "scripts/desktop-size-report.mjs"
-      - "scripts/setup-desktop-toolchain.sh"
-      - "packages/dsh-mail/**"
-      - "test/apply-brand.test.js"
-      - "test/product-profile-onboarding.test.js"
-      - "test/release-workflow.test.js"
-      - "test/desktop-size-report.test.js"
-      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -60,7 +26,7 @@ permissions:
 
 concurrency:
   group: desktop-release-${{ inputs.release_tag || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   NODE_VERSION: "24"
@@ -89,12 +55,6 @@ jobs:
           REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "release_tag=" >> "$GITHUB_OUTPUT"
-            echo "release_version=" >> "$GITHUB_OUTPUT"
-            echo "source_revision=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG="$REQUESTED_TAG"
           else
@@ -275,7 +235,7 @@ jobs:
       - name: Stage zero-Playwright sidecar
         run: node scripts/stage-desktop-sidecar.mjs --target darwin-${{ matrix.sidecar_arch }} --bundle-node --assert-budget --brand-plugin-dir desktop/.cache/brand/plugin
       - name: Require signed and notarized release macOS build
-        if: ${{ github.event_name != 'pull_request' && inputs.allow_unsigned_macos != true }}
+        if: ${{ inputs.allow_unsigned_macos != true }}
         shell: bash
         run: |
           set -euo pipefail
@@ -304,14 +264,13 @@ jobs:
           rm -f "$CERT_PATH"
       - name: Build Tauri macOS DMG (signed, notarized & stapled when secrets configured)
         env:
-          EVENT_NAME: ${{ github.event_name }}
           ALLOW_UNSIGNED_MACOS: ${{ inputs.allow_unsigned_macos || false }}
           ZYMAIL_BRAND_RS: ${{ github.workspace }}/desktop/.cache/brand/brand.constants.rs
         run: |
           set -euo pipefail
           if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
             npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --config desktop/.cache/brand/tauri.brand.conf.json --target ${{ matrix.target }} --bundles dmg,app
-          elif [ "$EVENT_NAME" = "pull_request" ] || [ "$ALLOW_UNSIGNED_MACOS" = "true" ]; then
+          elif [ "$ALLOW_UNSIGNED_MACOS" = "true" ]; then
             echo "::notice::APPLE_SIGNING_IDENTITY not configured; building an unsigned macOS DMG."
             npx --yes @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --config desktop/.cache/brand/tauri.brand.conf.json --target ${{ matrix.target }} --bundles dmg,app --no-sign
           else

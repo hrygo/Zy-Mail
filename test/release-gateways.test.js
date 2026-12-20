@@ -27,7 +27,7 @@ describe("Release Gateways (Subproject A)", () => {
     assert.match(res.stdout, /All imports OK/);
   });
 
-  it("CI runs bounded parallel Ubuntu jobs with scoped routing, complete static gates, and read-only safety", () => {
+  it("CI runs bounded parallel scoped jobs with complete static gates and read-only safety", () => {
     const ciFile = join(repoRoot, ".github/workflows/ci.yml");
     assert.ok(existsSync(ciFile), ".github/workflows/ci.yml must exist");
     const content = readFileSync(ciFile, "utf8");
@@ -39,18 +39,28 @@ describe("Release Gateways (Subproject A)", () => {
     const jobs = content.split("\njobs:\n")[1];
     assert.deepEqual(
       [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((match) => match[1]),
-      ["quick-check", "webui-and-compat", "knowledge-and-probes", "node-suite", "windows-smoke"],
+      ["quick-check", "webui-and-compat", "knowledge-and-probes", "node-suite", "windows-smoke", "desktop-check"],
     );
     assert.match(jobs, /quick-check:[\s\S]*?runs-on: ubuntu-24\.04\n    timeout-minutes: 6/);
     assert.match(jobs, /webui-and-compat:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 6/);
     assert.match(jobs, /knowledge-and-probes:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 8/);
     assert.match(jobs, /node-suite:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 12[\s\S]*?fail-fast: false[\s\S]*?shard: \[1, 2, 3, 4\]/);
     assert.match(jobs, /windows-smoke:[\s\S]*?needs: quick-check[\s\S]*?runs-on: windows-2025\n    timeout-minutes: 15/);
-    assert.match(jobs, /fetch-depth: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 1 \}\}/);
+    assert.match(jobs, /desktop-check:[\s\S]*?needs: quick-check[\s\S]*?if: needs\.quick-check\.outputs\.desktop == 'true'[\s\S]*?runs-on: macos-15\n    timeout-minutes: 20/);
+    assert.match(jobs, /desktop-check:[\s\S]*?cargo clippy --manifest-path desktop\/src-tauri\/Cargo\.toml[\s\S]*?cargo test --manifest-path desktop\/src-tauri\/Cargo\.toml/);
+    assert.match(jobs, /fetch-depth: 2\n          persist-credentials: false/);
     assert.match(jobs, /node-version: "24\.x"/);
     assert.match(jobs, /node-version: "22\.16\.0"\n          package-manager-cache: false/);
-    assert.equal(jobs.match(/persist-credentials: false/g)?.length, 5);
+    assert.equal(jobs.match(/persist-credentials: false/g)?.length, 6);
     assert.doesNotMatch(jobs, /test:webui --|npm run (?:verify(?=\s|$)|ci\b|test:node\b)|build-release|upload-artifact|fetch-depth: 0|git\s+fetch|\bsecrets\./);
+  });
+
+  it("desktop-release runs only for release events; daily PR and push never build installers", () => {
+    const workflow = readFileSync(join(repoRoot, ".github/workflows/desktop-release.yml"), "utf8");
+    const trigger = workflow.split("\npermissions:\n")[0];
+    assert.match(trigger, /^on:\n  workflow_dispatch:\n/m);
+    assert.match(trigger, /^  push:\n    tags:\n      - "v\*"$/m);
+    assert.doesNotMatch(workflow, /pull_request/);
   });
 
   it("CI verifies complete static contracts, sharded cloud Node suite, Knowledge V2, probes and builds without local history", () => {
