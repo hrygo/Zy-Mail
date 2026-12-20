@@ -244,6 +244,18 @@ pub fn save_public_product_profile(
 /// sidecar exchanges it for an HttpOnly, SameSite=Lax cookie and redirects
 /// to `/`, so page JavaScript never receives the token.
 pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) -> bool {
+    navigate_main_to_webui_with_next(app, runtime, None)
+}
+
+/// Same as navigate_main_to_webui, but carries a whitelisted relative WebUI
+/// route through the sidecar bootstrap next query parameter. The bootstrap
+/// route exchanges the local API token for its cookie and then 303-redirects
+/// to that route, so a deep link never puts a token in the address bar.
+pub(crate) fn navigate_main_to_webui_with_next(
+    app: &AppHandle,
+    runtime: &DesktopRuntimeManager,
+    next: Option<&str>,
+) -> bool {
     let Some(main_win) = app.get_webview_window("main") else {
         return false;
     };
@@ -251,10 +263,17 @@ pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) 
         Ok(Some(url)) => url,
         _ => return false,
     };
-    let Ok(parsed) = Url::parse(&url) else {
+    let Ok(mut parsed) = Url::parse(&url) else {
         tracing::warn!("Desktop WebUI bootstrap URL could not be parsed");
         return false;
     };
+    if let Some(next) = next {
+        if !crate::deep_link::is_allowed_webui_route(next) {
+            tracing::warn!("Refusing to navigate main window: deep-link next route is not allowlisted");
+            return false;
+        }
+        parsed.query_pairs_mut().append_pair("next", next);
+    }
     if !ensure_webui_remote_capability(app, &parsed) {
         tracing::warn!("Refusing to navigate main window: scoped desktop capability was not granted");
         return false;

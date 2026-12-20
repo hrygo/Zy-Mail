@@ -658,14 +658,18 @@ const APPROVAL_REQUEST_ID_PATTERN = /^req_[A-Za-z0-9_-]{1,120}$/u;
  * There is deliberately no token, no LocalSession and no one-time auth link in
  * the URL: an approval request ID is a locator, and following a link must never
  * grant anything. Opening the page only ever *shows* the request.
+ *
+ * `zy-mail://draft/<draft_id>/approve` carries only the draft locator, so the
+ * request id is optional; when present it must still be a well-formed req_ id.
  */
-function readApprovalDeepLink(): { draftId: string; requestId: string } | null {
+function readApprovalDeepLink(): { draftId: string; requestId: string | null } | null {
   if (typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.search);
   const draftId = params.get("mail_draft_id") ?? "";
   const requestId = params.get("mail_approval_request_id") ?? "";
-  if (!DRAFT_ID_PATTERN.test(draftId) || !APPROVAL_REQUEST_ID_PATTERN.test(requestId)) return null;
-  return { draftId, requestId };
+  if (!DRAFT_ID_PATTERN.test(draftId)) return null;
+  if (requestId && !APPROVAL_REQUEST_ID_PATTERN.test(requestId)) return null;
+  return { draftId, requestId: requestId || null };
 }
 
 /**

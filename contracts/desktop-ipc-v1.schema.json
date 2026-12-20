@@ -1,0 +1,896 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zymail.local/contracts/desktop-ipc-v1.schema.json",
+  "title": "Zy-Mail Desktop Local IPC v1",
+  "description": "Local control-plane envelope shared by the zy-mail CLI, dsh-mail, Forge and the desktop shell. The surface is deliberately narrow: capability negotiation, read-only status and unread overview, and user-visible navigation requests (sync, login, draft review, focus, cancel). It never carries or returns mail bodies, credentials, session material, approval grants, or a send instruction; a draft review request may only open the protected review page. Every action requires explicit capability negotiation first: a caller sends action=negotiate with the capability tokens it supports and the shell answers with the intersection it grants plus the negotiated protocol_version and idempotency_window_ms. Callers MUST reuse the same idempotency_key when retrying an identical side-effecting request and MUST generate a fresh key for a different request; the shell MUST return the first outcome for a replay inside the negotiated window and reject a payload mismatch under one key with IDEMPOTENCY_CONFLICT. Every request carries timeout_ms; the shell MUST stop waiting and answer REQUEST_TIMEOUT once it elapses. Error codes are stable identifiers and MUST NOT be renumbered or reused for other meanings. Forge is limited to status_query, unread_overview and focus_window (plus negotiate); it cannot request sync, login, draft review or cancellation.",
+  "$defs": {
+    "protocol_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "negotiate",
+        "status_query",
+        "unread_overview",
+        "sync_request",
+        "login_request",
+        "draft_open_review",
+        "focus_window",
+        "cancel"
+      ]
+    },
+    "capability": {
+      "type": "string",
+      "enum": [
+        "status_query",
+        "unread_overview",
+        "sync_request",
+        "login_request",
+        "draft_open_review",
+        "focus_window",
+        "cancel"
+      ]
+    },
+    "principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "description": "The calling surface. kind is the permission principal: forge may only negotiate, read status/unread overview, and focus the window.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "cli",
+            "dsh-mail",
+            "forge",
+            "desktop-ui"
+          ]
+        },
+        "instance_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "target_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "draft_id": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 123,
+      "pattern": "^dr_[A-Za-z0-9_-]{1,120}$"
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 30000,
+      "default": 2000
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+    },
+    "error_code": {
+      "enum": [
+        "INVALID_REQUEST",
+        "UNSUPPORTED_PROTOCOL_VERSION",
+        "UNSUPPORTED_CAPABILITY",
+        "ACTION_NOT_ALLOWED",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_CONFLICT",
+        "REQUEST_TIMEOUT",
+        "REQUEST_CANCELLED",
+        "DESKTOP_IPC_UNAVAILABLE",
+        "DESKTOP_NOT_READY",
+        "AUTH_REQUIRED",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/error_code"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "status_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "ready",
+        "authenticated",
+        "holder",
+        "app_version",
+        "capabilities"
+      ],
+      "properties": {
+        "phase": {
+          "enum": [
+            "initializing",
+            "needs_legacy_migration",
+            "needs_login",
+            "starting_sidecar",
+            "ready",
+            "attached_to_existing",
+            "error"
+          ]
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "authenticated": {
+          "type": "boolean"
+        },
+        "holder": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          ]
+        },
+        "app_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/capability"
+          }
+        },
+        "needs_user_action": {
+          "type": "boolean"
+        }
+      }
+    },
+    "unread_overview_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "read_only",
+        "unread_total",
+        "inbox_unread",
+        "captured_at"
+      ],
+      "properties": {
+        "read_only": {
+          "const": true
+        },
+        "unread_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inbox_unread": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "captured_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "folders": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "folder",
+              "unread"
+            ],
+            "properties": {
+              "folder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "unread": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync_request_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted",
+        "deduplicated"
+      ],
+      "properties": {
+        "accepted": {
+          "const": true
+        },
+        "deduplicated": {
+          "type": "boolean"
+        },
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      }
+    },
+    "login_request_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted",
+        "opened"
+      ],
+      "properties": {
+        "accepted": {
+          "const": true
+        },
+        "opened": {
+          "type": "boolean"
+        },
+        "needs_user_action": {
+          "type": "boolean"
+        }
+      }
+    },
+    "draft_open_review_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "opened",
+        "draft_id",
+        "auto_approve",
+        "auto_send"
+      ],
+      "properties": {
+        "opened": {
+          "const": true
+        },
+        "draft_id": {
+          "$ref": "#/$defs/draft_id"
+        },
+        "read_only": {
+          "const": true
+        },
+        "auto_approve": {
+          "const": false
+        },
+        "auto_send": {
+          "const": false
+        }
+      }
+    },
+    "focus_window_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "focused"
+      ],
+      "properties": {
+        "focused": {
+          "const": true
+        }
+      }
+    },
+    "cancel_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cancelled",
+        "target_request_id"
+      ],
+      "properties": {
+        "cancelled": {
+          "type": "boolean"
+        },
+        "target_request_id": {
+          "$ref": "#/$defs/request_id"
+        }
+      }
+    },
+    "negotiate_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "capabilities",
+        "idempotency_window_ms"
+      ],
+      "properties": {
+        "protocol_version": {
+          "$ref": "#/$defs/protocol_version"
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/capability"
+          }
+        },
+        "idempotency_window_ms": {
+          "const": 600000
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "protocol",
+        "protocol_version",
+        "kind",
+        "request_id",
+        "principal",
+        "action",
+        "timeout_ms"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "protocol": {
+          "const": "desktop-ipc-v1"
+        },
+        "protocol_version": {
+          "$ref": "#/$defs/protocol_version"
+        },
+        "kind": {
+          "const": "request"
+        },
+        "request_id": {
+          "$ref": "#/$defs/request_id"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/idempotency_key"
+        },
+        "principal": {
+          "$ref": "#/$defs/principal"
+        },
+        "action": {
+          "$ref": "#/$defs/action"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/timeout_ms"
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/capability"
+          }
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "draft_id": {
+              "$ref": "#/$defs/draft_id"
+            },
+            "target_request_id": {
+              "$ref": "#/$defs/request_id"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "principal"
+            ],
+            "properties": {
+              "principal": {
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "forge"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "negotiate",
+                  "status_query",
+                  "unread_overview",
+                  "focus_window"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "sync_request",
+                  "login_request",
+                  "draft_open_review",
+                  "focus_window",
+                  "cancel"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "idempotency_key"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "const": "draft_open_review"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "draft_id"
+                ],
+                "properties": {
+                  "draft_id": {
+                    "$ref": "#/$defs/draft_id"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "const": "cancel"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "target_request_id"
+                ],
+                "properties": {
+                  "target_request_id": {
+                    "$ref": "#/$defs/request_id"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "not": {
+                  "enum": [
+                    "draft_open_review",
+                    "cancel"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "const": "negotiate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "capabilities"
+            ]
+          }
+        }
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "protocol",
+        "protocol_version",
+        "kind",
+        "request_id",
+        "action",
+        "ok",
+        "result",
+        "error"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "protocol": {
+          "const": "desktop-ipc-v1"
+        },
+        "protocol_version": {
+          "$ref": "#/$defs/protocol_version"
+        },
+        "kind": {
+          "const": "response"
+        },
+        "request_id": {
+          "$ref": "#/$defs/request_id"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/idempotency_key"
+        },
+        "action": {
+          "$ref": "#/$defs/action"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/error"
+            }
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "ok"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "error": {
+                "type": "null"
+              },
+              "result": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok"
+            ],
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "type": "null"
+              },
+              "error": {
+                "$ref": "#/$defs/error"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "negotiate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/negotiate_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "status_query"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/status_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "unread_overview"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/unread_overview_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "sync_request"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/sync_request_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "login_request"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/login_request_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "draft_open_review"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/draft_open_review_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "focus_window"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/focus_window_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ok",
+              "action"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "action": {
+                "const": "cancel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/cancel_result"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ]
+}
