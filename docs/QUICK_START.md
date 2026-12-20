@@ -1,6 +1,6 @@
 # 📬 Zy-Mail 安装与快速上手
 
-> **关于 Zy-Mail**：面向 Coremail XT5 企业邮箱的本地邮件数据平面。内置 WebUI 工作台、邮件智能巡逻、晨间日报，以及 CLI 与 Skill 两个 Agent 接口。
+> **关于 Zy-Mail**：面向 Coremail XT5 企业邮箱的本地邮件数据平面。内置原生 Zy-Mail App（默认界面）与无头审批页、邮件智能巡逻、晨间日报，以及 CLI 与 Skill 两个 Agent 接口。
 > 完整安装以安装回执的 `completion.overall=ready` 和 `zy-mail doctor --online --json` 的 `overall=ready` 为准。
 
 ---
@@ -95,13 +95,13 @@ node -v      # 需要 v22.16.0 或更高；不满足就按安装器给出的命�
 
 ## 4. 🌐 完成验收与上手
 
-终端显示「安装完成」或「邮箱和工作台已就绪，日报待设置」后，可打开安装器给出的本机工作台地址。如果浏览器没有自动打开，请手动访问该地址。完整在线验收查看以下回执。
+终端显示「安装完成」或「邮箱和工作台已就绪，日报待设置」后，可打开原生 Zy-Mail App。无头/Linux 环境可运行 `zy-mail webui` 启动一次性受保护审批页。完整在线验收查看以下回执。
 
 ```bash
 zy-mail doctor --online --json  # 在线体检，查看 overall=ready
 ```
 
-- **🖥️ WebUI 工作台**：默认地址为 **[http://127.0.0.1:12345](http://127.0.0.1:12345)**，以本次安装提示为准。
+- **🖥️ 原生 Zy-Mail App**：默认登录、草稿审阅与批准界面。`zy-mail mail preflight --agent-json` 的 `data.webui.deep_links` 给出 App 唤起入口；无头/Linux 环境的一次性受保护审批页由 `zy-mail webui` 前台启动（默认 **[http://127.0.0.1:12345](http://127.0.0.1:12345)**）。
   - **今日聚焦 (Today Focus)**：严格分为「今日聚焦」（今日必须决策/到期）、「需要看一眼」（会话新进展与未读 P0）和「持续跟踪」（无截止日待办），彻底告别心智过载。
   - **三合一全局搜索 (`⌘K`)**：跨收发信箱检索，中文短词（如“合同”、“评审”、“方案”）基于发件人/主题/附件/正文加权与词频精准排优，时间下限保障历史老邮件依然搜得到。
   - **写邮件与草稿箱**：「写邮件」用于你本人直接写信、回复、转发，带附件快照与防抖保存；交给 Agent 的代笔信进入「草稿箱」，由你审校后在界面点击放行。
@@ -131,18 +131,13 @@ zy-mail login
 .\setup.ps1 -NoOpen             # Windows
 ```
 
-`zy-mail login` 只负责邮箱认证；WebUI 服务注册、启动和 `/api/health` 健康检查仍由安装器继续完成。
+`zy-mail login` 只负责邮箱认证；后台同步服务注册、启动和 `/api/health` 健康检查仍由安装器继续完成。
 
-### WebUI 服务管理（Windows 同理）
+### 原生 App 与审批页
 
-```bash
-zy-mail webui status       # 服务状态、访问地址与日志（--json 里才有 registered / enabled / active / healthy）
-zy-mail webui start        # 注册并启动后台服务，随后打开浏览器
-zy-mail webui stop         # 停止服务，保留注册和所有用户数据
-zy-mail webui uninstall    # 移除后台服务，保留配置、Session、邮件库和附件
-```
+原生 Zy-Mail App 是登录、草稿审阅与批准界面；`zy-mail mail preflight --agent-json` 的 `data.webui.deep_links` 给出 `zy-mail://open` 与登录入口。无头/Linux 环境可用 `zy-mail webui` 前台启动仅限本机访问的一次性受保护审批页。
 
-Windows 也可以用安装包脚本：`.\setup.ps1 -InstallWebui` 注册/修复，`.\setup.ps1 -UninstallWebui` 移除服务。这两个脚本只管理服务，**不会**清理 `%USERPROFILE%\.zymail` 下的数据。
+`zy-mail webui start|stop|status|uninstall` 等独立后台服务命令已退役，调用会返回 `WEBUI_SERVICE_RETIRED` 并引导至原生 App；Windows 的 `-InstallWebui` / `-UninstallWebui` 同样返回 `WEBUI_SERVICE_RETIRED`。
 
 ---
 
@@ -156,7 +151,7 @@ Windows 也可以用安装包脚本：`.\setup.ps1 -InstallWebui` 注册/修复�
 node scripts/install-skill.js          # 或 make install-skill
 ```
 
-安装器把 `skill/` 分发到识别到的 Agent 宿主，并同步挂载 `dsh-mail` 插件；任何一步失败都整体回滚，不会留下半份副本。之后 Claude Code、Codex、DeepSeek Harness 等宿主会按 Skill 的指引执行 `zy-mail` 命令读邮件、起草回复；**发送仍要你在 WebUI 里点「批准由 Agent 发送」**，命令行没有任何命令能替你批准。
+安装器把 `skill/` 分发到识别到的 Agent 宿主，并同步挂载 `dsh-mail` 插件；任何一步失败都整体回滚，不会留下半份副本。之后 Claude Code、Codex、DeepSeek Harness 等宿主会按 Skill 的指引执行 `zy-mail` 命令读邮件、起草回复；**发送仍要你在原生 Zy-Mail App 或一次性受保护审批页里点击批准**，命令行没有任何命令能替你批准。
 
 命令与参数随时可查，不必让 Agent 去猜：
 
@@ -176,13 +171,13 @@ zy-mail schema draft send       # 单个命令的输入契约与示例
 | `command not found: zy-mail` | 新开一个终端窗口即可加载 PATH |
 | 刚用 `winget` 装完 Node.js 仍找不到 | 关闭当前 PowerShell 重新打开，再运行 `.\setup.ps1` |
 | 认证浏览器被提前关闭 | 重跑 `zy-mail login`，看到「Session 已验证保存」后再重跑安装入口 |
-| 端口是否健康 | 先用 `zy-mail webui status` 查看实际地址，再在浏览器访问该地址的 `/api/health` |
+| 端口是否健康 | 运行 `zy-mail doctor --online --json`；无头审批页由 `zy-mail webui` 前台启动后，访问该地址的 `/api/health` |
 | npm 报 `tarball corrupted` | 多半是路径问题：网络路径、UNC 或 Parallels 共享目录请先复制到本机磁盘；目录已在本机则重新校验发行包的 `SHA256SUMS` |
 | 安装返回 `needs_user_action` | 这是**正常**的接力信号，不是失败。按终端打印的“完成闭环”命令做完那一步，重跑同一入口即可 |
 | 想知道还差什么 | `zy-mail doctor --online --json`，看 `completion` 段 |
 | 为什么日报没有写进 Obsidian | 日报邮件摘要默认不写 Vault（防止笔记堆积）；需要沉淀时在 `~/.zymail/config.toml` 的 `[obsidian]` 段开启 `daily_digest = true` |
 | 搜索历史邮件是否搜得到 | 搜得到。搜索覆盖发件人、主题、正文与附件摘要，中文短词按相关性精准排优，时间下限保障历史老邮件可检，索引未就绪时自动降级 |
-| 需要卸载 | `zy-mail webui uninstall`（Windows：`.\setup.ps1 -UninstallWebui`）只移除服务；要删数据请先备份并自行删除 `~/.zymail` |
+| 需要卸载 | 卸载 CLI/全局包并移除后台同步服务（`make uninstall` 覆盖开发安装）；要删数据请先备份并自行删除 `~/.zymail` |
 | 想升级 | 见 [UPGRADE.md](UPGRADE.md)，不需要卸载旧版本，也不要删 `~/.zymail` |
 
 更多问题见 [USER_GUIDE.md](USER_GUIDE.md) 的「常见问题」。

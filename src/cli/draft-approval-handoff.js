@@ -1,3 +1,5 @@
+import { draftApprovalDeepLink } from "./native-app.js";
+
 export function draftApprovalHandoff(approval, { pendingCode = "DRAFT_APPROVAL_REQUIRED" } = {}) {
   if (approval.blocking_delivery && approval.status !== "consumed") {
     return {
@@ -7,12 +9,16 @@ export function draftApprovalHandoff(approval, { pendingCode = "DRAFT_APPROVAL_R
     };
   }
   if (approval.actionable === true) {
+    const deepLink = draftApprovalDeepLink(approval.draft_id);
     return {
       code: pendingCode,
-      message: "Approve this draft in the Zy-Mail UI",
+      message: "Approve this draft in the native Zy-Mail App (or its protected approval page)",
       nextAction: {
         code: "AWAIT_HUMAN_APPROVAL",
-        instruction: "Share the review URL and end this turn. After UI approval, the user returns to this chat to confirm continuation.",
+        instruction: deepLink
+          ? "Share the review URL and the zy-mail:// deep link with the user, then end this turn. Approval happens only in the native App or its protected approval page; after approval, the user returns to this chat to confirm continuation."
+          : "Share the review URL and end this turn. After approval in the protected approval page, the user returns to this chat to confirm continuation.",
+        ...(deepLink ? { deep_link: deepLink } : {}),
       },
     };
   }

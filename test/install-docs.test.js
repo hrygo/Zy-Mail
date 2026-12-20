@@ -146,9 +146,9 @@ test("distributed Skill exposes only user-owned configuration and exact installa
   assert.match(skill, /--agent-json/);
   // The entry states the UI send gate and routes legacy migration details to
   // an on-demand reference; chat confirmation never replaces UI approval.
-  assert.match(skill, /交付 Zy-Mail UI 批准入口并结束当前回合/);
-  assert.match(skill, /用户在 UI 批准后才投递/);
-  assert.match(skill, /聊天确认不能代替 UI 批准/);
+  assert.match(skill, /交付原生 Zy-Mail App 的 Deep Link[^\n]+并结束当前回合/);
+  assert.match(skill, /用户必须在原生 Zy-Mail App 或该受保护审批页批准\*\*后才投递/);
+  assert.match(skill, /聊天确认不能代替批准/);
   assert.match(skill, /legacy-send/);
   assert.match(skill, /obsidian|references\/install/);
   assert.doesNotMatch(skill, /INSTALL_LARK_CLI|HANDOFF_AUTOMATION_TO_AGENT/);

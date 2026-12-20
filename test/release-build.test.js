@@ -178,7 +178,8 @@ test("common and platform user bundle file lists are disjoint and assign launche
 
   assert.equal(unix.has("install.sh"), true);
   assert.equal(unix.has("一键安装或更新.command"), false);
-  assert.equal(unix.has("config/com.zymail.webui.plist"), true);
+  assert.equal(unix.has("config/com.zymail.webui.plist"), false);
+  assert.equal(windows.has("config/com.zymail.webui.plist"), false);
   assert.equal(windows.has("setup.ps1"), true);
   assert.equal(windows.has("一键安装或更新.bat"), false);
   assert.equal(windows.has("scripts/setup.ps1"), true);

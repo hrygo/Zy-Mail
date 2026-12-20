@@ -31,8 +31,8 @@ zy-mail draft prepare-template bank-office --input body.md --to "收件人 <reci
 ```
 
 省略 `--actor` 时使用 `identity` 返回的配置邮箱。省略 `--request-id` 时，命令使用源文件、模板和邮件字段派生稳定键，并在
-`--preview` 时一次返回完整 `preview` 与 `review_url`。它仍不会发送；退出码 `0` 表示已正常交接到
-UI 人工批准，`status` 仍为 `needs_user_action`。预览绑定准备时的原修订和内容摘要，同键重放沿用
+-`--preview` 时一次返回完整 `preview`、`review_url` 与可用的 `data.deep_link`（原生 Zy-Mail App 的 `zy-mail://draft/<dr_id>/approve`）。它仍不会发送；退出码 `0` 表示已正常交接到
+原生 App 或一次性受保护审批页的人工批准，`status` 仍为 `needs_user_action`。预览绑定准备时的原修订和内容摘要，同键重放沿用
 原批准的有效期。原草稿已修改时返回 `APPROVAL_CONTENT_MISMATCH`，先读取当前修订并核对发送范围。
 
 - `--to`、`--cc`、`--bcc` 接受裸邮箱或 `姓名 <邮箱>`。用逗号分隔多项，也可重复对应选项。
@@ -65,7 +65,7 @@ zy-mail template validate <id> --input <request.json> --agent-json
 校验通过后，把已校验内容按 draft 输入契约组装为草稿 JSON（补齐 `request_id`、`actor`、`html_body` 等字段），再按草稿流程创建、预览和发送。保留 request 文件和所有发送字段不变；既有内容集成同样会转为草稿与 UI 批准请求：
 草稿流程见 [send-and-reply](send-and-reply.md) 的本地草稿章节。
 
-遗留内容通道返回 WebUI 可见草稿与 `approval_request_id`，不签发凭据。
+遗留内容通道返回原生 App 可见草稿与 `approval_request_id`，不签发凭据。
 预览后收件人、主题、正文、附件、模式或线程目标发生变化时，废弃旧批准请求，
 重新组装内容、校验和预览，并请求 UI 批准。模板校验不能代替这次批准。
 
@@ -92,7 +92,7 @@ zy-mail template validate <id> --input <request.json> --agent-json
 
 ## 动态与交互能力
 
-标准 HTML 正文按静态邮件处理。脚本、事件属性、表单、iframe、嵌入对象和 CSS 加载器会被清洗；可用交互限于 `http(s)` / `mailto:` 链接，以及 WebUI 阅读态的图片预览。不要在邮件正文中承诺按钮提交、轮播、实时刷新或邮件内状态保持。
+标准 HTML 正文按静态邮件处理。脚本、事件属性、表单、iframe、嵌入对象和 CSS 加载器会被清洗；可用交互限于 `http(s)` / `mailto:` 链接，以及原生 App 阅读态的图片预览。不要在邮件正文中承诺按钮提交、轮播、实时刷新或邮件内状态保持。
 
 AMP for Email 支持受限的动态内容，但当前发送链路不生成 `text/x-amp-html` MIME 部分，也未配置发送域白名单，因此不作为办公模板能力。需要收集反馈或确认事项时，使用指向受保护网页的普通链接，并保留 HTML 回退内容。
 

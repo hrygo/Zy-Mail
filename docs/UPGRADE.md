@@ -80,7 +80,7 @@ Agent 会依次完成：
   → 校验 CLI 与 Chromium
   → 切换 current 与 zy-mail wrapper
   → 刷新 Agent Skill
-  → 重启后台 WebUI 服务并通过 health
+  → 重启后台同步服务并通过 health
   → 在线与增强项验收
 ```
 
@@ -137,10 +137,10 @@ node "$TARGET_CLI" migration apply --handoff <handoff.json> \
 zy-mail --version                 # 版本号应为最新版本
 zy-mail doctor --online --json    # 关注 completion.overall=ready
 zy-mail policy status             # 关注策略版本与有效期（不会显示名单）
-zy-mail webui status              # 应显示“运行中”；未运行时按其提示启动
+zy-mail mail preflight --agent-json  # 查看 data.webui.state 与 deep_links
 ```
 
-浏览器打开 `http://127.0.0.1:12345` 检查工作台页面。完整验收以安装器 `ready` 和 `completion.overall=ready` 为准。
+原生 Zy-Mail App 是默认界面；无头/Linux 环境可运行 `zy-mail webui` 前台启动一次性受保护审批页（`http://127.0.0.1:12345`）。完整验收以安装器 `ready` 和 `completion.overall=ready` 为准。
 
 如果这次升级带来了新的命令或新的 Skill 内容，升级后**重新分发一次 Skill**，让宿主里的副本与刚装好的产品一致：源码工作区用 `make install-skill`，用户包里重跑同一安装入口。之后重启宿主 Agent，让它重新加载新的 Skill 与命令说明。命令契约随时可查：`zy-mail schema <command> <subcommand>`。
 

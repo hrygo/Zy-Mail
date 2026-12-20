@@ -14,7 +14,7 @@ npm ci
 make dev-setup
 ```
 
-`make dev-setup` 安装开发依赖、注册开发 Skill、执行 `npm link` 并准备 Chromium，但不会注册生产 WebUI 服务。
+`make dev-setup` 安装开发依赖、注册开发 Skill、执行 `npm link` 并准备 Chromium，但不会注册生产后台同步服务。
 
 Make 目标默认使用 `node` 与 `npm`；多 Node 版本环境中用 `make NODE=/path/to/node NPM=/path/to/npm <target>` 明确指定工具链。
 
@@ -54,9 +54,9 @@ node scripts/run-behavior-eval.js
 make setup
 ```
 
-`make setup` 先构建发行包，再通过共享安装器刷新 versioned runtime、CLI wrapper、Skill 和 WebUI 后台服务。新版本完成验证后，安装器按平台扫描 `PATH` 与 npm 全局 prefix，仅清理可确认属于旧 Zy-Mail 的 CLI 入口。同版本不同包会拒绝替换，`--force` 不能绕过；静态资源或运行代码改变时必须提升版本并重新验收。
+`make setup` 先构建发行包，再通过共享安装器刷新 versioned runtime、CLI wrapper、Skill 和后台同步服务。新版本完成验证后，安装器按平台扫描 `PATH` 与 npm 全局 prefix，仅清理可确认属于旧 Zy-Mail 的 CLI 入口。同版本不同包会拒绝替换，`--force` 不能绕过；静态资源或运行代码改变时必须提升版本并重新验收。
 
-`make install-cli` 只更新全局 npm CLI 包，不切换 WebUI 使用的 versioned runtime；更新源码运行态用 `make setup`。当前版本的 npm 发行包不存在时，该目标会自动先执行 `make dist`。
+`make install-cli` 只更新全局 npm CLI 包，不切换后台同步服务使用的 versioned runtime；更新源码运行态用 `make setup`。当前版本的 npm 发行包不存在时，该目标会自动先执行 `make dist`。
 
 最终用户安装仍直接使用 `./install.sh` 或 Windows 的 `setup.ps1`。
 
@@ -91,9 +91,9 @@ npm run docs:build                                   # 文档站无死链
 
 `zy-mail <command> --agent-json` 输出稳定的 `command-result-v1`。查询契约的单一来源是 `src/operations/mail-query-spec.js`，严格 argv 契约在 `src/operations/args.js`，命令参考由命令目录生成到 `skill/references/command-reference.md`；改 Schema 时这三处一起动，不会只修好一面。
 
-Agent 邮件发送先生成草稿和完整预览，交由用户在 WebUI 批准后再投递；聊天确认或 token 不能代替批准。撤回使用独立的预览、下一回合用户确认及同目标 token 契约。`SENT_UNVERIFIED` 只能只读复核，禁止自动重发。
+Agent 邮件发送先生成草稿和完整预览，交由用户在原生 Zy-Mail App 或一次性受保护审批页批准后再投递；聊天确认或 token 不能代替批准。`draft preview` / `send --preview` 同时返回 `data.deep_link`（原生 App 的 `zy-mail://draft/<dr_id>/approve`）与 `review_url`。撤回使用独立的预览、下一回合用户确认及同目标 token 契约。`SENT_UNVERIFIED` 只能只读复核，禁止自动重发。
 
-发信前只读预检使用 `zy-mail identity --agent-json` 和 `zy-mail mail preflight --agent-json`。前者只读本地配置中的姓名、邮箱与邮箱用户名；后者在一次调用中返回源码/安装运行时、模板根与有效性、共享签名文件元数据、策略状态和 WebUI 批准入口。运行时对象包含 `mode: "source" | "installed"`、`current_target` 与 `matches_current`；从仓库源码执行而安装目录的 `current` 指向另一运行时，必须报告 `RUNTIME_SOURCE_MISMATCH`，不得把两者的模板与版本结果静默混用。模板不可用时只令 `readiness.templated_compose=false`，普通 `readiness.compose` 与 `readiness.send` 继续由身份、运行时、策略和批准 UI 决定，不能因模板故障阻断不使用模板的既有发信路径。`draft preview` 的 `needs_user_action` 是正常交接状态，进程退出码为 `0`；同键重放保留原过期时间，并在批准仍绑定当前修订时返回完整 `preview`，修订已变化时只返回 `binding_current: false`，不把旧批准包装成可预览。
+发信前只读预检使用 `zy-mail identity --agent-json` 和 `zy-mail mail preflight --agent-json`。前者只读本地配置中的姓名、邮箱与邮箱用户名；后者在一次调用中返回源码/安装运行时、模板根与有效性、共享签名文件元数据、策略状态和原生 App 审批状态（`data.webui.state`、`data.webui.deep_links` 与 `review_origin`）。运行时对象包含 `mode: "source" | "installed"`、`current_target` 与 `matches_current`；从仓库源码执行而安装目录的 `current` 指向另一运行时，必须报告 `RUNTIME_SOURCE_MISMATCH`，不得把两者的模板与版本结果静默混用。模板不可用时只令 `readiness.templated_compose=false`，普通 `readiness.compose` 与 `readiness.send` 继续由身份、运行时、策略和批准 UI 决定，不能因模板故障阻断不使用模板的既有发信路径。`draft preview` 的 `needs_user_action` 是正常交接状态，进程退出码为 `0`；同键重放保留原过期时间，并在批准仍绑定当前修订时返回完整 `preview`，修订已变化时只返回 `binding_current: false`，不把旧批准包装成可预览。
 
 ### 专业邮件模板与 Agent 写作工作流
 
@@ -101,7 +101,7 @@ Agent 邮件发送先生成草稿和完整预览，交由用户在 WebUI 批准�
 
 用户明确要求创建个人签名时，Skill 通过 `mail preflight` 查询共享签名位置与存在状态，预览内容和样式并取得确认，再用 `zy-mail template signature-create --input <html|-> --agent-json` 创建。命令校验 HTML 片段后一次性发布完整文件。其他操作已在该路径创建文件时，命令保留原文件并返回失败。
 
-Agent 应按 `list` → `show` → 语义提纲 → 最终完整 HTML → `template validate <id> --input <request.json>` 的顺序工作。校验输入同时接受传统 `send-request-v1` 的 `html` / `body` 和 `draft create` 的 `html_body`、`request_id`、`actor`、`reply_to_api_mid` 等字段；正文别名同时出现时必须一致，未知字段仍拒绝，模板校验不要求策略包。HTML 以 `data-mail-block` 标识结构：`direct` 要有一个 `greeting`、`body`、`closing`；`reply`/`threaded-forward` 至少有一个 `body`；`signature` 最多一个。`style.yaml` 使用 YAML 1.2 的 JSON 对象子集，按 JSON 对象解析；第一版拒绝 CID、内嵌和远程图片。`template validate` 只校验模板与最终 HTML，不发邮件、不创建批准，也不替代预览和 WebUI 人工批准。
+Agent 应按 `list` → `show` → 语义提纲 → 最终完整 HTML → `template validate <id> --input <request.json>` 的顺序工作。校验输入同时接受传统 `send-request-v1` 的 `html` / `body` 和 `draft create` 的 `html_body`、`request_id`、`actor`、`reply_to_api_mid` 等字段；正文别名同时出现时必须一致，未知字段仍拒绝，模板校验不要求策略包。HTML 以 `data-mail-block` 标识结构：`direct` 要有一个 `greeting`、`body`、`closing`；`reply`/`threaded-forward` 至少有一个 `body`；`signature` 最多一个。`style.yaml` 使用 YAML 1.2 的 JSON 对象子集，按 JSON 对象解析；第一版拒绝 CID、内嵌和远程图片。`template validate` 只校验模板与最终 HTML，不发邮件、不创建批准，也不替代预览和人工批准。
 
 用户已有 Markdown、纯文本或 HTML 正文时，可用 `zy-mail draft prepare-template <template-id> --input <source> --to <addresses> [--preview] --agent-json` 一次完成渲染、草稿准备和可选 UI 批准预览。缺省 actor 来自 `identity`，缺省请求键由模板、正文、收件人、主题、模式和附件派生。源文件拒绝符号链接，UTF-8 上限 512 KiB。其余写作路径在校验通过后用 `draft create` / `draft prepare` 和 `draft preview` 创建草稿与 UI 批准请求。用户在 WebUI 批准后，通过 `draft send` 消费当前批准。任何收件人、主题、HTML、附件、模式或线程目标变化都要重新校验和预览。签名优先读取安装目录的 `templates/email/signature.html`。回复与线程式转发按原邮件的 Coremail `api_mid` 初始化，在草稿正文后保留原文引用 `blockquote.ReferenceQuote`。模板不可用时，普通 HTML 草稿仍可预览和批准。
 
@@ -292,7 +292,7 @@ node scripts/build-delivery.js         # 用户交付目录 → 主工作树 del
 node scripts/verify-release.js
 ```
 
-验收器在精确的临时 HOME/XDG/npm cache 中，以联网 npm 模式安装真实用户包，并验证：checksum、Agent JSON/退出码、CLI 版本、WebUI health 和失败升级回滚。它尊重执行环境已有的 registry/proxy 配置，关闭 audit/fund 侧向请求以保持验收边界稳定；registry 不可达时验收应明确失败。验收结束后仅清理它创建的临时目录。
+验收器在精确的临时 HOME/XDG/npm cache 中，以联网 npm 模式安装真实用户包，并验证：checksum、Agent JSON/退出码、CLI 版本、审批入口状态与后台 health、失败升级回滚。它尊重执行环境已有的 registry/proxy 配置，关闭 audit/fund 侧向请求以保持验收边界稳定；registry 不可达时验收应明确失败。验收结束后仅清理它创建的临时目录。
 
 最终用户 `.tgz` 不携带 `node_modules`；发布构建同时把完整依赖打成 `packages/zymail-<version>-offline.tgz` 一并放进发行包。安装器采用**在线优先、离线回退**策略：标准 `.tgz` 内含 `config/release-dependency-lock.json`，在线安装先把该锁物化为暂存根的 `package-lock.json`，再用 `npm ci --omit=dev --ignore-scripts` 安装固定版本并校验每个包的 integrity（旧版包无此文件时保持原 `npm install` 路径）；当 `npm` 缺失或在线安装失败时自动回退就地解包内置离线载荷。`.tgz` 也可供 `npm install -g` 或 registry 已就绪的场景使用。Chromium 由 `playwright-core` 在安装阶段单独准备，它是首装耗时的主要来源：交互模式下会先打印提示并实时转发下载进度，连续 3 分钟无输出即判定停滞并结束等待，非交互模式给 15 分钟硬上限。npm 拦截 `prepare`（`webui:build`）不是打包缺陷——包内已带预构建 WebUI 产物。
 
