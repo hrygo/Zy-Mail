@@ -20,7 +20,7 @@ const {
   CONTRACT_VERSIONS,
   validateContract,
 } = await import("../src/contracts/index.js");
-const { sanitizeDesktopBootstrapNext } = await import("../src/webui/desktop-bootstrap-next.js");
+const { sanitizeDesktopBootstrapNext, withDesktopEmbedMode } = await import("../src/webui/desktop-bootstrap-next.js");
 
 const contract = (name) => JSON.parse(readFileSync(join(root, "contracts", CONTRACT_FILES[name]), "utf8"));
 const src = (path) => readFileSync(join(root, path), "utf8");
@@ -303,6 +303,13 @@ describe("zy-mail:// desktop registration", () => {
     }
     const server = src("src/adapters/sidecar/server.js");
     assert.match(server, /sanitizeDesktopBootstrapNext\(request\.query\?\.next\)/);
-    assert.match(server, /\.header\("Location", nextLocation\)/);
+    assert.match(server, /withDesktopEmbedMode\(nextLocation\)/);
+    assert.match(server, /\.header\("Location", desktopLocation\)/);
+  });
+
+  it("adds embed=desktop to every desktop bootstrap redirect", () => {
+    assert.equal(withDesktopEmbedMode("/"), "/?embed=desktop");
+    assert.equal(withDesktopEmbedMode("/?view=mail&mail_id=42"), "/?view=mail&mail_id=42&embed=desktop");
+    assert.equal(withDesktopEmbedMode("/?mail_draft_id=dr_abc123"), "/?mail_draft_id=dr_abc123&embed=desktop");
   });
 });

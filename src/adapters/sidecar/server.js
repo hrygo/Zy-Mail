@@ -62,7 +62,7 @@ import { createHumanComposeService } from "../../services/human-compose-service.
 import { createHumanComposeSendService } from "../../services/human-compose-send-service.js";
 import { emailTemplateStore as defaultEmailTemplateStore } from "../../services/email-template-profile.js";
 import { MAX_SEND_ATTACHMENT_BYTES } from "../../services/send-attachments.js";
-import { sanitizeDesktopBootstrapNext } from "./desktop-bootstrap-next.js";
+import { sanitizeDesktopBootstrapNext, withDesktopEmbedMode } from "./desktop-bootstrap-next.js";
 import { paths } from "../../paths.js";
 import { readManagedUpdateConfig } from "../../update/config.js";
 import { readUpdateInstallation, resolveUpdateInstallPaths } from "../../update/installation.js";
@@ -393,9 +393,12 @@ export async function buildWebuiServer({
       // the local API token never appears in a navigable target. Only the
       // canonical navigation shapes produced by the Rust parser are accepted.
       const nextLocation = sanitizeDesktopBootstrapNext(request.query?.next);
+      // The Tauri main window is the only caller of this route: land it in the
+      // desktop embed layout instead of the browser layout.
+      const desktopLocation = withDesktopEmbedMode(nextLocation);
       return reply
         .code(303)
-        .header("Location", nextLocation)
+        .header("Location", desktopLocation)
         .header("Cache-Control", "no-store")
         .header("Referrer-Policy", "no-referrer")
         .header("Set-Cookie", `${DESKTOP_COOKIE_NAME}=${expectedDesktopCookie}; HttpOnly; SameSite=Lax; Path=/`)

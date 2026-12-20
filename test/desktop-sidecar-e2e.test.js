@@ -97,12 +97,13 @@ describe("Standalone desktop staged Sidecar E2E boot", () => {
 
       // The Tauri main window navigates through this bootstrap entry: the
       // ephemeral handshake token becomes a host-only HttpOnly cookie and the
-      // WebView lands on `/` without keeping the token in its URL.
+      // WebView lands on the desktop embed layout without keeping the token in
+      // its URL.
       const bootstrapRes = await fetch(`${base}/__zymail/desktop-bootstrap?token=${localApiToken}`, {
         redirect: "manual",
       });
       assert.equal(bootstrapRes.status, 303);
-      assert.equal(bootstrapRes.headers.get("location"), "/");
+      assert.equal(bootstrapRes.headers.get("location"), "/?embed=desktop");
       assert.equal(bootstrapRes.headers.get("cache-control"), "no-store");
       assert.equal(bootstrapRes.headers.get("referrer-policy"), "no-referrer");
       const desktopSetCookie = bootstrapRes.headers.get("set-cookie") || "";

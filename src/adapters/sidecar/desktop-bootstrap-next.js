@@ -31,3 +31,15 @@ export function sanitizeDesktopBootstrapNext(raw) {
   if (parsed.origin !== "http://127.0.0.1" || parsed.hash) return "/";
   return `${parsed.pathname}${parsed.search}`;
 }
+
+/**
+ * The Tauri main window is the only caller of the desktop bootstrap route, so
+ * its redirect always marks the WebUI as the embedded desktop surface
+ * (`html[data-embed="desktop"]`): the desktop shell gap, the header window
+ * drag region, and the compact version badge instead of the web-only
+ * software-update trigger.
+ */
+export function withDesktopEmbedMode(nextLocation) {
+  const separator = nextLocation.includes("?") ? "&" : "?";
+  return `${nextLocation}${separator}embed=desktop`;
+}
