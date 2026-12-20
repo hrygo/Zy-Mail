@@ -146,12 +146,14 @@ export function StandaloneDesktopStatusBanner({
 
   const tauriShellOrigin = isTauriShellOrigin();
   const isBooting = tauriShellOrigin && (snapshot.phase === "initializing" || snapshot.phase === "starting_sidecar");
-  const needsMigration = snapshot.phase === "needs_legacy_migration" && Boolean(snapshot.legacyService);
+  const needsMigration =
+    snapshot.phase === "needs_legacy_migration" && Boolean(snapshot.legacyService || snapshot.legacyTakeover);
+  const needsMigrationRetry = snapshot.phase === "legacy_takeover_failed";
   const needsLogin = snapshot.phase === "needs_login";
   const hasError = snapshot.phase === "error";
   const showKeychainWarning = snapshot.keychainDegraded;
   const isReturningUser = Boolean(snapshot.canonicalAccountEmail || snapshot.savedCoremailUrl);
-  if (!isBooting && !needsMigration && !needsLogin && !hasError && !showKeychainWarning) return null;
+  if (!isBooting && !needsMigration && !needsMigrationRetry && !needsLogin && !hasError && !showKeychainWarning) return null;
 
   const handleMigrationDecision = async (confirm: boolean) => {
     if (!surfaceInfo || busy) return;
@@ -162,7 +164,16 @@ export function StandaloneDesktopStatusBanner({
       if (res?.runtime) {
         setSnapshot(res.runtime);
       }
-      setFeedback(confirm ? "已停止旧版后台服务并原地接管本地邮件数据。" : "已保留旧版后台服务，未做变更。");
+      const nextPhase = res?.runtime?.phase;
+      if (confirm && nextPhase === "legacy_takeover_failed") {
+        setFeedback("接管未完成：旧服务不会被自动重启。请重试接管或导出脱敏诊断日志。");
+      } else if (confirm && nextPhase === "error") {
+        setFeedback("接管操作失败，请检查系统权限或重试。");
+      } else if (confirm) {
+        setFeedback("已停止旧版后台服务并原地接管本地邮件数据。首次启动需重新登录一次。");
+      } else {
+        setFeedback("已保留旧版后台服务，未做变更。");
+      }
     } catch {
       setFeedback("接管操作失败，请检查系统权限或重试。");
     } finally {
@@ -322,7 +333,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {needsMigration && snapshot.legacyService && (
+      {(needsMigration || needsMigrationRetry) && (
         <div
           className="onboarding-callout zm-desktop-card zm-desktop-card--migration"
           data-testid="legacy-cli-migration-banner"
@@ -333,9 +344,31 @@ export function StandaloneDesktopStatusBanner({
             </svg>
           </span>
           <div className="zm-desktop-card-body">
-            <h4 className="onboarding-callout-title zm-desktop-card-title">检测到旧版 Zy-Mail 1.29.0 后台服务</h4>
-            <p className="onboarding-callout-text zm-desktop-card-text">
-              发现旧版服务（{snapshot.legacyService.descriptor}）。确认后将停止旧服务并<strong>原地零拷贝复用</strong>现有本地邮件目录（不复制、不删除数据）。
+            <h4 className="onboarding-callout-title zm-desktop-card-title" data-testid="legacy-migration-title">
+              {needsMigrationRetry ? "旧版服务接管未完成" : "检测到旧版 Zy-Mail 1.29.0 后台服务"}
+            </h4>
+            {needsMigrationRetry && snapshot.lastError && (
+              <p className="onboarding-callout-text zm-desktop-card-text" data-testid="legacy-migration-error">
+                上次接管未完成：{snapshot.lastError}。旧服务不会被自动重启；请重试接管或导出脱敏诊断日志。
+              </p>
+            )}
+            {snapshot.legacyService && (
+              <p className="onboarding-callout-text zm-desktop-card-text">
+                发现旧版服务（{snapshot.legacyService.descriptor}）。确认后将停止并移除旧服务，
+                <strong>原地零拷贝复用</strong>现有本地邮件目录（不复制、不删除数据）。
+              </p>
+            )}
+            {snapshot.legacyTakeover && (
+              <p className="onboarding-callout-text zm-desktop-card-text" data-testid="legacy-takeover-details">
+                数据目录：{snapshot.legacyTakeover.dataRoot}
+                {snapshot.legacyTakeover.legacyDataRoot ? `；旧数据将一次性迁移：${snapshot.legacyTakeover.legacyDataRoot}` : ""}
+                {snapshot.legacyTakeover.counts
+                  ? `；现有数据：邮件 ${snapshot.legacyTakeover.counts.emails} 条、附件 ${snapshot.legacyTakeover.counts.attachments} 条、游标 ${snapshot.legacyTakeover.counts.pipelineCursors} 条`
+                  : ""}
+              </p>
+            )}
+            <p className="onboarding-callout-text zm-desktop-card-text" data-testid="legacy-relogin-notice">
+              <strong>首次启动需重新登录一次。</strong>确认后旧版明文 api-session.json 会被安全删除（不导入、不复制、不落盘），新会话只经系统原生登录窗口写入。取消确认不会做任何改动。
             </p>
             <div className="zm-desktop-actions">
               <button
@@ -345,16 +378,27 @@ export function StandaloneDesktopStatusBanner({
                 disabled={busy}
                 onClick={() => void handleMigrationDecision(true)}
               >
-                停止旧服务并原地接管
+                {needsMigrationRetry ? "重试接管" : "停止旧服务并原地接管"}
               </button>
+              {needsMigration && (
+                <button
+                  type="button"
+                  className="onboarding-btn-secondary zm-desktop-btn-secondary"
+                  data-testid="legacy-migration-cancel"
+                  disabled={busy}
+                  onClick={() => void handleMigrationDecision(false)}
+                >
+                  暂不接管
+                </button>
+              )}
               <button
                 type="button"
                 className="onboarding-btn-secondary zm-desktop-btn-secondary"
-                data-testid="legacy-migration-cancel"
+                data-testid="legacy-migration-export-diagnostics"
                 disabled={busy}
-                onClick={() => void handleMigrationDecision(false)}
+                onClick={() => void handleExportDiagnostics()}
               >
-                暂不接管
+                导出脱敏诊断日志
               </button>
             </div>
             {feedback && (

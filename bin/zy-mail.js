@@ -102,7 +102,7 @@ function parseWebuiServiceInvocation(invocationArgs) {
   const operationIndex = invocationArgs.findIndex((value) => WEBUI_SERVICE_OPERATIONS.includes(value));
   if (operationIndex < 0) return null;
   const beforeOperation = invocationArgs.slice(0, operationIndex);
-  if (beforeOperation.some((value) => !["--json", "--no-open"].includes(value))) return null;
+  if (beforeOperation.some((value) => !["--json", "--no-open", "--confirm"].includes(value))) return null;
   return {
     operation: invocationArgs[operationIndex],
     operationArgs: [...beforeOperation, ...invocationArgs.slice(operationIndex + 1)],
@@ -1306,7 +1306,11 @@ if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--
     const { operation, operationArgs } = serviceInvocation;
     const json = operationArgs.includes("--json");
     const noOpen = operationArgs.includes("--no-open");
-    const allowedOptions = new Set(["--json", ...(operation === "start" ? ["--no-open"] : [])]);
+    const allowedOptions = new Set([
+      "--json",
+      ...(operation === "start" ? ["--no-open"] : []),
+      ...(operation === "takeover" ? ["--confirm"] : []),
+    ]);
     const unknownOption = operationArgs.find((value) => !allowedOptions.has(value));
     if (unknownOption) {
       const error = new Error(`Unknown webui ${operation} option: ${unknownOption}`);
@@ -1319,34 +1323,74 @@ if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--
       }
     } else {
       try {
-        const { formatWebuiServiceResult, manageWebuiService } = await import("../src/cli/webui-service.js");
-        const serviceResult = await manageWebuiService({
-          operation, installPaths: (await import("../src/platform/paths.js")).resolveCurrentPlatformPaths(),
-        });
-        const ready = serviceResult?.service?.ok === true;
-        if (agentJson) {
-          const result = createAgentResult({
-            command: "webui",
-            status: ready ? "ready" : "failed",
-            code: `WEBUI_${operation.toUpperCase()}_${ready ? "READY" : "FAILED"}`,
-            message: ready ? `WebUI service ${operation} completed` : `WebUI service ${operation} did not complete`,
-            data: serviceResult,
-            sideEffects: invocationSideEffects("webui", args),
-            retryable: !ready,
-          });
-          writeAgentResult(result, { exitCode: ready ? 0 : 1 });
-        } else if (json) {
-          console.log(JSON.stringify(serviceResult, null, 2));
-          process.exitCode = ready ? 0 : 1;
-        } else {
-          console.log(formatWebuiServiceResult(serviceResult));
-          if (operation === "start" && ready && !noOpen) {
-            try {
-              const { openUrl } = await import("../src/platform/open-url.js");
-              openUrl(serviceResult.url);
-            } catch { /* Browser launch is best effort. */ }
+        if (operation === "takeover") {
+          // Linux legacy systemd --user unit takeover (Issue #13 / ADR-03). Read-only
+          // probe without --confirm; --confirm applies the explicitly confirmed removal.
+          const { takeoverLegacySystemd, formatLegacySystemdTakeoverResult } = await import("../src/install/legacy-systemd-takeover.js");
+          const takeover = takeoverLegacySystemd({ confirm: operationArgs.includes("--confirm") });
+          const needsConfirmation = takeover.status === "needs_confirmation";
+          const ready = ["completed", "none", "not_applicable"].includes(takeover.status);
+          const code = needsConfirmation ? "WEBUI_TAKEOVER_NEEDS_CONFIRMATION"
+            : (takeover.code || (ready ? "WEBUI_TAKEOVER_NOT_NEEDED" : "WEBUI_TAKEOVER_FAILED"));
+          const message = needsConfirmation
+            ? "Detected an old Linux systemd WebUI service; show the confirmation summary and rerun with --confirm only after the user confirms"
+            : ready ? "Legacy Linux systemd WebUI service takeover check completed"
+              : (takeover.error || "Legacy Linux systemd WebUI service takeover did not complete");
+          if (agentJson) {
+            const result = createAgentResult({
+              command: "webui",
+              status: needsConfirmation ? "needs_user_action" : ready ? "ready" : "failed",
+              code,
+              message,
+              data: takeover,
+              sideEffects: invocationSideEffects("webui", args),
+              retryable: !ready && Boolean(takeover.retryable),
+              ...(needsConfirmation ? {
+                nextAction: {
+                  code: "CONFIRM_LEGACY_SYSTEMD_TAKEOVER",
+                  description: "Show the probe summary (old unit, preserved data, no session import) and ask the user to confirm; then run zy-mail webui takeover --confirm",
+                  command: "zy-mail webui takeover --confirm",
+                },
+              } : {}),
+            });
+            writeAgentResult(result, { exitCode: needsConfirmation ? 10 : ready ? 0 : 1 });
+          } else if (json) {
+            console.log(JSON.stringify(takeover, null, 2));
+            process.exitCode = needsConfirmation ? 10 : ready ? 0 : 1;
+          } else {
+            console.log(formatLegacySystemdTakeoverResult(takeover));
+            process.exitCode = needsConfirmation ? 10 : ready ? 0 : 1;
           }
-          process.exitCode = ready ? 0 : 1;
+        } else {
+          const { formatWebuiServiceResult, manageWebuiService } = await import("../src/cli/webui-service.js");
+          const serviceResult = await manageWebuiService({
+            operation, installPaths: (await import("../src/platform/paths.js")).resolveCurrentPlatformPaths(),
+          });
+          const ready = serviceResult?.service?.ok === true;
+          if (agentJson) {
+            const result = createAgentResult({
+              command: "webui",
+              status: ready ? "ready" : "failed",
+              code: `WEBUI_${operation.toUpperCase()}_${ready ? "READY" : "FAILED"}`,
+              message: ready ? `WebUI service ${operation} completed` : `WebUI service ${operation} did not complete`,
+              data: serviceResult,
+              sideEffects: invocationSideEffects("webui", args),
+              retryable: !ready,
+            });
+            writeAgentResult(result, { exitCode: ready ? 0 : 1 });
+          } else if (json) {
+            console.log(JSON.stringify(serviceResult, null, 2));
+            process.exitCode = ready ? 0 : 1;
+          } else {
+            console.log(formatWebuiServiceResult(serviceResult));
+            if (operation === "start" && ready && !noOpen) {
+              try {
+                const { openUrl } = await import("../src/platform/open-url.js");
+                openUrl(serviceResult.url);
+              } catch { /* Browser launch is best effort. */ }
+            }
+            process.exitCode = ready ? 0 : 1;
+          }
         }
       } catch (error) {
         if (agentJson) {

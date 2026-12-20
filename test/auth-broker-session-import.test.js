@@ -474,6 +474,40 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
     }
   });
 
+  it("only redirects desktop bootstrap next to canonical deep-link navigation targets", async () => {
+    const localTok = rnd();
+    const { app, db } = await createTestServer({ localApiToken: localTok });
+    const location = async (next) => {
+      const response = await app.inject({
+        method: "GET",
+        url: `/__zymail/desktop-bootstrap?token=${localTok}&next=${encodeURIComponent(next)}`,
+        headers: { host: "127.0.0.1:12345" },
+      });
+      assert.equal(response.statusCode, 303);
+      return response.headers.location;
+    };
+    try {
+      assert.equal(await location("/?view=mail&mail_id=42"), "/?view=mail&mail_id=42");
+      assert.equal(await location("/?mail_draft_id=dr_abc123"), "/?mail_draft_id=dr_abc123");
+      for (const next of [
+        "https://evil.example/",
+        "//evil.example/",
+        "/\\evil.example/",
+        "/?view=mail&mail_id=0",
+        "/?view=mail&mail_id=42&folder=outbound",
+        "/?mail_draft_id=dr_abc&mail_approval_request_id=req_1",
+        "/?view=mail&mail_id=42#x",
+        "/api/health",
+        "",
+      ]) {
+        assert.equal(await location(next), "/", next);
+      }
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("validates proxyToken on bootstrap and scopes cookie Path=/api/dsh-mail/app", async () => {
     const localTok = rnd();
     const proxyTok = rnd();

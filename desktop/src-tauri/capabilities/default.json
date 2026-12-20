@@ -21,6 +21,10 @@
     "allow-set-tray-enabled",
     "allow-set-autostart-enabled",
     "allow-set-notifications-enabled",
-    "allow-export-sanitized-diagnostics"
+    "allow-export-sanitized-diagnostics",
+    "allow-get-cli-wrapper-status",
+    "allow-install-cli-wrapper",
+    "allow-renew-cli-wrapper",
+    "allow-uninstall-cli-wrapper"
   ]
 }

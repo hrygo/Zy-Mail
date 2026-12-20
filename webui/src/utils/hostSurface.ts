@@ -172,6 +172,7 @@ export async function loadRuntimeSurface({
 export type DesktopPhase =
   | "initializing"
   | "needs_legacy_migration"
+  | "legacy_takeover_failed"
   | "needs_login"
   | "starting_sidecar"
   | "ready"
@@ -182,6 +183,23 @@ export interface LegacyServiceDetection {
   kind: "macos_launch_agent" | "windows_scheduled_task";
   descriptor: string;
   active: boolean;
+}
+
+export interface LegacyTakeoverRowCounts {
+  emails: number;
+  attachments: number;
+  pipelineCursors: number;
+}
+
+export interface LegacyTakeoverPreview {
+  service: LegacyServiceDetection | null;
+  dataRoot: string;
+  schemaVersion: number;
+  counts?: LegacyTakeoverRowCounts | null;
+  legacyDataRoot?: string | null;
+  anchor?: { path: string; storeId: string; appRoot: string; dataHome: string } | null;
+  plaintextSessionPresent: boolean;
+  requiresRelogin: boolean;
 }
 
 export interface DesktopRuntimeSnapshot {
@@ -195,6 +213,8 @@ export interface DesktopRuntimeSnapshot {
   keychainDegraded: boolean;
   keychainRotated: boolean;
   legacyService: LegacyServiceDetection | null;
+  /** Read-only takeover preview produced before the user confirms. */
+  legacyTakeover?: LegacyTakeoverPreview | null;
   lastError: string | null;
 }
 

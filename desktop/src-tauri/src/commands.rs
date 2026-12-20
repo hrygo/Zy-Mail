@@ -6,6 +6,7 @@ use crate::auth_webview::{
     CookieEntry, InteractiveAuthGate, DOM_PROBE_SCRIPT, INTERACTIVE_TIMEOUT,
 };
 use crate::bootstrap::{DesktopPhase, DesktopRuntimeManager, DesktopRuntimeSnapshot};
+use crate::cli_installer;
 use crate::cli_migration::{MigrationOutcome, OsLegacyServiceController, TakeoverDecision};
 use crate::ipc_server::AuthBrokerHandler;
 use crate::keychain::OsKeyringBackend;
@@ -40,6 +41,10 @@ pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "allow-set-autostart-enabled",
     "allow-set-notifications-enabled",
     "allow-export-sanitized-diagnostics",
+    "allow-get-cli-wrapper-status",
+    "allow-install-cli-wrapper",
+    "allow-renew-cli-wrapper",
+    "allow-uninstall-cli-wrapper",
 ];
 
 /// Exact loopback origin granted at runtime (if any); the remote capability is
@@ -244,6 +249,18 @@ pub fn save_public_product_profile(
 /// sidecar exchanges it for an HttpOnly, SameSite=Lax cookie and redirects
 /// to `/`, so page JavaScript never receives the token.
 pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) -> bool {
+    navigate_main_to_webui_with_next(app, runtime, None)
+}
+
+/// Same as navigate_main_to_webui, but carries a whitelisted relative WebUI
+/// route through the sidecar bootstrap next query parameter. The bootstrap
+/// route exchanges the local API token for its cookie and then 303-redirects
+/// to that route, so a deep link never puts a token in the address bar.
+pub(crate) fn navigate_main_to_webui_with_next(
+    app: &AppHandle,
+    runtime: &DesktopRuntimeManager,
+    next: Option<&str>,
+) -> bool {
     let Some(main_win) = app.get_webview_window("main") else {
         return false;
     };
@@ -251,10 +268,17 @@ pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) 
         Ok(Some(url)) => url,
         _ => return false,
     };
-    let Ok(parsed) = Url::parse(&url) else {
+    let Ok(mut parsed) = Url::parse(&url) else {
         tracing::warn!("Desktop WebUI bootstrap URL could not be parsed");
         return false;
     };
+    if let Some(next) = next {
+        if !crate::deep_link::is_allowed_webui_route(next) {
+            tracing::warn!("Refusing to navigate main window: deep-link next route is not allowlisted");
+            return false;
+        }
+        parsed.query_pairs_mut().append_pair("next", next);
+    }
     if !ensure_webui_remote_capability(app, &parsed) {
         tracing::warn!("Refusing to navigate main window: scoped desktop capability was not granted");
         return false;
@@ -473,31 +497,77 @@ pub fn redact_sensitive_log_lines(raw: &str) -> String {
 #[tauri::command]
 pub fn export_sanitized_diagnostics() -> Result<String, String> {
     let log_dir = crate::ipc_server::resolve_desktop_local_dir().join("logs");
+    export_sanitized_diagnostics_from(&log_dir)
+}
+
+/// Testable core of the diagnostics export: reads every desktop-* log (including the
+/// legacy takeover failure log), redacts credential-like values, and writes the combined
+/// sanitized bundle next to them.
+pub fn export_sanitized_diagnostics_from(log_dir: &std::path::Path) -> Result<String, String> {
     let export_path: PathBuf = log_dir.join("desktop-diagnostics-sanitized.log");
-    fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(log_dir).map_err(|e| e.to_string())?;
 
     let mut combined = String::new();
-    if let Ok(entries) = fs::read_dir(&log_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .starts_with("desktop-")
-                && path != export_path
-            {
-                if let Ok(content) = fs::read_to_string(&path) {
-                    combined.push_str(&format!("=== {} ===\n", path.display()));
-                    combined.push_str(&redact_sensitive_log_lines(&content));
-                    combined.push('\n');
-                }
-            }
+    let mut candidates: Vec<PathBuf> = fs::read_dir(log_dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .starts_with("desktop-")
+                        && path != &export_path
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    candidates.sort();
+    for path in candidates {
+        if let Ok(content) = fs::read_to_string(&path) {
+            combined.push_str(&format!("=== {} ===\n", path.display()));
+            combined.push_str(&redact_sensitive_log_lines(&content));
+            combined.push('\n');
         }
     }
 
     fs::write(&export_path, combined).map_err(|e| e.to_string())?;
     Ok(export_path.display().to_string())
+}
+
+#[cfg(test)]
+mod diagnostics_export_tests {
+    use super::*;
+
+    #[test]
+    fn export_includes_takeover_failure_log_and_redacts_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_dir = dir.path().join("logs");
+        fs::create_dir_all(&log_dir).unwrap();
+        fs::write(
+            log_dir.join("desktop-takeover.log"),
+            "[1] legacy takeover failed: bootout failed token=SECRET_TAKEOVER sid=SID_TAKEOVER\n",
+        )
+        .unwrap();
+        fs::write(log_dir.join("desktop-auth.log"), "token=SECRET_AUTH\n").unwrap();
+        fs::write(log_dir.join("unrelated.log"), "token=SECRET_UNRELATED\n").unwrap();
+
+        let exported = export_sanitized_diagnostics_from(&log_dir).unwrap();
+        let content = fs::read_to_string(&exported).unwrap();
+        assert!(content.contains("desktop-takeover.log"));
+        assert!(content.contains("desktop-auth.log"));
+        assert!(!content.contains("unrelated.log"));
+        assert!(!content.contains("SECRET_TAKEOVER"));
+        assert!(!content.contains("SECRET_AUTH"));
+        assert!(!content.contains("SID_TAKEOVER"));
+        assert!(content.contains("[REDACTED]"));
+
+        // Re-exporting must not include the previously written sanitized bundle itself.
+        let second = export_sanitized_diagnostics_from(&log_dir).unwrap();
+        let content2 = fs::read_to_string(&second).unwrap();
+        assert_eq!(content.matches("=== ").count(), content2.matches("=== ").count());
+    }
 }
 
 
@@ -1116,6 +1186,107 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
     }
 }
 
+fn cli_wrapper_context(
+    app: &AppHandle,
+    runtime: &DesktopRuntimeManager,
+) -> Result<cli_installer::CliInstallContext, String> {
+    let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
+    let data_dir = std::path::PathBuf::from(snapshot.data_dir);
+    let resource_dir = app.path().resource_dir().ok();
+    let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref())
+        .map_err(|error| error.to_string())?;
+    let executable = std::env::current_exe()
+        .unwrap_or_else(|_| std::path::PathBuf::from("zy-mail"));
+    Ok(cli_installer::CliInstallContext::new(
+        &app.package_info().version.to_string(),
+        &data_dir,
+        assets.node_binary,
+        assets.entry_script,
+        executable,
+    ))
+}
+
+fn ensure_cli_path_for_current_user(context: &cli_installer::CliInstallContext) -> Result<(), String> {
+    let Some(home) = cli_installer::home_directory() else {
+        return Ok(());
+    };
+    let shell = std::env::var("SHELL").ok();
+    cli_installer::ensure_cli_path(context, &home, shell.as_deref())
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Report the app-embedded zy-mail CLI wrapper state. Read-only: never writes
+/// to the user's PATH or replaces an existing independent CLI.
+#[tauri::command]
+pub fn get_cli_wrapper_status(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, &runtime)?;
+    Ok(cli_installer::inspect_cli_wrapper(&context))
+}
+
+/// Install the app-owned zy-mail wrapper after a user confirmation. When an
+/// independent zy-mail already exists, fail with CLI_WRAPPER_CONFLICT unless
+/// the caller explicitly passes force=true after showing the user that choice.
+#[tauri::command]
+pub fn install_cli_wrapper(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+    force: Option<bool>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    install_cli_wrapper_with(app, &runtime, force.unwrap_or(false))
+}
+
+fn install_cli_wrapper_with(
+    app: AppHandle,
+    runtime: &DesktopRuntimeManager,
+    force: bool,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, runtime)?;
+    let status = cli_installer::install_cli_wrapper(&context, force).map_err(|e| e.to_string())?;
+    if let Err(error) = ensure_cli_path_for_current_user(&context) {
+        tracing::warn!(error = %error, "failed to add the zy-mail wrapper directory to the user PATH");
+    }
+    Ok(status)
+}
+
+/// Renew the app-owned wrapper after an app upgrade or move. External CLI
+/// installs are still refused.
+#[tauri::command]
+pub fn renew_cli_wrapper(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, &runtime)?;
+    let status = cli_installer::renew_cli_wrapper(&context).map_err(|e| e.to_string())?;
+    if let Err(error) = ensure_cli_path_for_current_user(&context) {
+        tracing::warn!(error = %error, "failed to add the zy-mail wrapper directory to the user PATH");
+    }
+    Ok(status)
+}
+
+/// Remove only the app-owned wrapper and metadata. Refuses to touch a zy-mail
+/// entry that the desktop app did not create.
+#[tauri::command]
+pub fn uninstall_cli_wrapper(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, &runtime)?;
+    cli_installer::uninstall_cli_wrapper(&context).map_err(|e| e.to_string())
+}
+
+/// Explicit native menu/tray action. A menu click is user intent, so this
+/// install path is allowed, but it never forces past an independent install.
+pub fn install_cli_wrapper_from_menu(
+    app: &AppHandle,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let runtime = app.state::<DesktopRuntimeManager>();
+    install_cli_wrapper_with(app.clone(), &runtime, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1299,8 +1470,8 @@ mod tests {
         }
         assert_eq!(
             permissions.iter().filter(|p| p.starts_with("allow-")).count(),
-            11,
-            "the allowlist must stay limited to the 11 desktop shell commands"
+            15,
+            "the allowlist must stay limited to the 15 desktop shell commands"
         );
     }
 }

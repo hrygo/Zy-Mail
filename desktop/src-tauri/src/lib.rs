@@ -1,8 +1,10 @@
 pub mod auth_webview;
 pub mod bootstrap;
 pub mod brand;
+pub mod cli_installer;
 pub mod cli_migration;
 pub mod commands;
+pub mod deep_link;
 pub mod ipc_server;
 pub mod keychain;
 pub mod onboarding;
@@ -10,7 +12,7 @@ pub mod sidecar;
 
 use auth_webview::InteractiveAuthGate;
 use bootstrap::{DesktopPhase, DesktopRuntimeManager};
-use cli_migration::OsLegacyServiceController;
+use cli_migration::{LegacyTakeoverPaths, OsLegacyServiceController};
 use commands::{DesktopPreferencesState, AUTH_WINDOW_LABEL};
 use keychain::OsKeyringBackend;
 use std::path::PathBuf;
@@ -21,7 +23,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
-fn focus_main_window(app: &tauri::AppHandle) {
+pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -37,6 +39,20 @@ fn export_diagnostics_from_tray() {
         Err(err) => {
             tracing::warn!(error = %err, "Failed to export diagnostics from system tray");
         }
+    }
+}
+
+/// Install the app-owned zy-mail CLI wrapper from an explicit native menu
+/// click. Never forces over an independent CLI install: a conflict is logged
+/// and reported to the WebUI via the status event.
+fn handle_cli_wrapper_menu_install(app: &tauri::AppHandle) {
+    match commands::install_cli_wrapper_from_menu(app) {
+        Ok(status) => tracing::info!(
+            state = ?status.state,
+            wrapper_path = %status.wrapper_path,
+            "zy-mail CLI wrapper menu action completed"
+        ),
+        Err(error) => tracing::warn!(error = %error, "zy-mail CLI wrapper menu action failed"),
     }
 }
 
@@ -64,6 +80,8 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         )?)
         .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
         .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("menu_install_cli", "安装 zy-mail 命令行工具…").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::quit(
             app,
@@ -101,10 +119,10 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&window_menu)
         .build()?;
     app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        if event.id().as_ref() == "menu_show" {
-            focus_main_window(app);
-        }
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "menu_show" => focus_main_window(app),
+        "menu_install_cli" => handle_cli_wrapper_menu_install(app),
+        _ => {}
     });
     Ok(())
 }
@@ -126,6 +144,8 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     let diag_item =
         MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
+    let cli_install_item = MenuItemBuilder::with_id("tray_install_cli", "安装 zy-mail 命令行工具…")
+        .build(app)?;
     let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
         .build(app)?;
     let menu = MenuBuilder::new(app)
@@ -133,6 +153,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .item(&show_item)
         .item(&diag_item)
+        .item(&cli_install_item)
         .separator()
         .item(&quit_item)
         .build()?;
@@ -143,6 +164,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => focus_main_window(app),
             "tray_diagnostics" => export_diagnostics_from_tray(),
+            "tray_install_cli" => handle_cli_wrapper_menu_install(app),
             "tray_quit" => {
                 app.state::<DesktopRuntimeManager>().shutdown_sync();
                 app.exit(0);
@@ -174,7 +196,15 @@ pub fn run() {
         .try_init();
 
     let local_dir = ipc_server::resolve_desktop_local_dir();
+    let legacy_takeover_paths = LegacyTakeoverPaths::from_env(&local_dir);
     let app = tauri::Builder::default()
+        // Must be the first plugin: a second launch is detected before the
+        // rest of setup runs. With the deep-link feature, URL arguments are
+        // forwarded to the deep-link plugin before this callback focuses the UI.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -183,10 +213,18 @@ pub fn run() {
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(InteractiveAuthGate::default())
         .manage(commands::AuthWindowWatchState::default())
-        .manage(DesktopRuntimeManager::new(local_dir.clone()))
+        .manage(deep_link::DeepLinkState::default())
+        .manage(DesktopRuntimeManager::with_legacy_paths(
+            local_dir.clone(),
+            legacy_takeover_paths,
+        ))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
             commands::save_public_product_profile,
+            commands::get_cli_wrapper_status,
+            commands::install_cli_wrapper,
+            commands::renew_cli_wrapper,
+            commands::uninstall_cli_wrapper,
             commands::enter_desktop_webui,
             commands::confirm_legacy_cli_takeover,
             commands::open_coremail_login_webview,
@@ -213,6 +251,11 @@ pub fn run() {
             if let Err(err) = setup_system_tray(app) {
                 tracing::warn!(error = %err, "Failed to initialize system tray icon");
             }
+
+            // Register the deep-link listener and consume a cold-start URL
+            // (or a URL already recorded by the plugin from argv). Routes that
+            // arrive before the sidecar is ready are queued for a later flush.
+            deep_link::install(app.handle());
 
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -256,18 +299,33 @@ pub fn run() {
                                 }
                             }
                         }
+                        let flushed = deep_link::flush_ready_routes_for_app(&app_handle);
+                        if flushed > 0 {
+                            tracing::info!(
+                                routes = flushed,
+                                "Delivered queued zy-mail:// deep link after the desktop runtime became ready"
+                            );
+                        }
                         if matches!(
                             effective_snap.phase,
                             DesktopPhase::AttachedToExisting | DesktopPhase::Ready
-                        ) && commands::navigate_main_to_webui(&app_handle, &runtime)
+                        ) && flushed == 0
+                            && commands::navigate_main_to_webui(&app_handle, &runtime)
                         {
                             tracing::info!("Navigated main window to the desktop WebUI bootstrap entry");
                         }
+                        // Only now allow hot delivery. Any route that arrived
+                        // during the final initialization step is still gated
+                        // and is consumed exactly once by this flush.
+                        deep_link::enable_dispatch(&app_handle);
+                        deep_link::flush_ready_routes_for_app(&app_handle);
                     }
                     Err(err) => {
                         tracing::error!(error = %err, "Desktop runtime bootstrap failed");
+                        deep_link::enable_dispatch(&app_handle);
                     }
                 }
+                deep_link::start_ready_watcher(app_handle.clone());
             });
 
             Ok(())

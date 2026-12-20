@@ -3,17 +3,19 @@
 //! Enforces:
 //! - Decision D5: Detects legacy 1.29.0 LaunchAgent / Scheduled Task and pauses in
 //!   `DesktopPhase::NeedsLegacyMigration` until the user explicitly confirms in-place takeover.
-//! - Decision D2: Single authoritative data directory (`~/.coremail-local` or `COREMAIL_LOCAL_DIR`)
+//! - ADR-03: Single authoritative persistent data root `ZYMAIL_HOME` (default `~/.zymail`)
 //!   with `instance-lock.json` v2 + OS flock/LockFileEx; attaches to an existing live holder
-//!   instead of spawning a second Sidecar.
+//!   instead of spawning a second Sidecar. Legacy `~/.coremail-local` / `COREMAIL_LOCAL_DIR`
+//!   data is adopted once by the takeover flow.
 //! - Decision D3 (Scheme B): Never spawns Node 24 LTS Sidecar until a non-empty
 //!   `canonical_account_email` is established by shell-first login.
 //! - Graceful shutdown: Stops Sidecar, aborts UDS IPC server, removes socket file, and drops
 //!   `InstanceLockGuard` (cleaning up `instance-lock.json`).
 
 use crate::cli_migration::{
-    run_legacy_takeover, LegacyServiceController, LegacyServiceDetection, MigrationError,
-    MigrationOutcome, TakeoverDecision,
+    probe_legacy_takeover, record_takeover_failure, run_legacy_takeover, LegacyServiceController,
+    LegacyServiceDetection, LegacyTakeoverPaths, MigrationError, MigrationOutcome, TakeoverDecision,
+    TakeoverPreview,
 };
 use crate::ipc_server::{
     build_ipc_socket_path, cleanup_stale_lock_if_unlocked, generate_hex_token_32, now_epoch_ms,
@@ -107,6 +109,7 @@ pub fn save_desktop_profile(data_dir: &Path, profile: &DesktopProfile) -> Result
 pub enum DesktopPhase {
     Initializing,
     NeedsLegacyMigration,
+    LegacyTakeoverFailed,
     NeedsLogin,
     StartingSidecar,
     Ready,
@@ -128,6 +131,8 @@ pub struct DesktopRuntimeSnapshot {
     pub keychain_degraded: bool,
     pub keychain_rotated: bool,
     pub legacy_service: Option<LegacyServiceDetection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_takeover: Option<TakeoverPreview>,
     pub last_error: Option<String>,
 }
 
@@ -177,6 +182,7 @@ struct RuntimeInner {
     resources: Option<ActiveShellResources>,
     attached_webui: Option<AttachedWebuiTarget>,
     auth_handler: std::sync::Arc<dyn AuthBrokerHandler>,
+    legacy_paths: LegacyTakeoverPaths,
 }
 
 pub struct DesktopRuntimeManager {
@@ -217,13 +223,22 @@ fn resolve_uid_hint() -> u32 {
     0
 }
 
-/// Path of the shared mail database inside the desktop data root.
+/// Path of the shared mail database inside the desktop data root (test helper).
+#[cfg(test)]
 fn desktop_mail_db_path(data_dir: &Path) -> PathBuf {
     data_dir.join("data").join("mail.db")
 }
 
 impl DesktopRuntimeManager {
     pub fn new(data_dir: PathBuf) -> Self {
+        let legacy_paths = LegacyTakeoverPaths::isolated(&data_dir);
+        Self::with_legacy_paths(data_dir, legacy_paths)
+    }
+
+    /// Production constructor: the caller resolves the persistent data root and the
+    /// legacy-only probe paths (HOME, ~/.coremail-local/COREMAIL_LOCAL_DIR, anchor).
+    /// Tests keep using new() so they never inspect the real HOME.
+    pub fn with_legacy_paths(data_dir: PathBuf, legacy_paths: LegacyTakeoverPaths) -> Self {
         Self {
             inner: std::sync::Arc::new(Mutex::new(RuntimeInner {
                 snapshot: DesktopRuntimeSnapshot {
@@ -237,11 +252,13 @@ impl DesktopRuntimeManager {
                     keychain_degraded: false,
                     keychain_rotated: false,
                     legacy_service: None,
+                    legacy_takeover: None,
                     last_error: None,
                 },
                 resources: None,
                 attached_webui: None,
                 auth_handler: std::sync::Arc::new(DefaultAuthBrokerHandler),
+                legacy_paths,
             })),
         }
     }
@@ -292,17 +309,36 @@ impl DesktopRuntimeManager {
         legacy_ctrl: &(dyn LegacyServiceController + Sync),
         keyring_backend: &(dyn KeyringBackend + Sync),
     ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
-        let data_dir = {
+        let (data_dir, legacy_paths) = {
             let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
-            PathBuf::from(&guard.snapshot.data_dir)
+            (
+                PathBuf::from(&guard.snapshot.data_dir),
+                guard.legacy_paths.clone(),
+            )
         };
 
-        if let Some(legacy) = legacy_ctrl.detect() {
-            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
-            guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
-            guard.snapshot.legacy_service = Some(legacy);
-            guard.snapshot.last_error = None;
-            return Ok(guard.snapshot.clone());
+        match probe_legacy_takeover(legacy_ctrl, &legacy_paths) {
+            Ok(Some(preview)) => {
+                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
+                guard.snapshot.legacy_service = preview.service.clone();
+                guard.snapshot.legacy_takeover = Some(preview);
+                guard.snapshot.last_error = None;
+                return Ok(guard.snapshot.clone());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                // Fail closed before touching the legacy service: keep the service and data
+                // intact, surface the read-only precheck failure and let diagnostics run.
+                let message = format!("Legacy takeover precheck failed: {error}");
+                record_takeover_failure(&data_dir, &message);
+                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                guard.snapshot.phase = DesktopPhase::Error;
+                guard.snapshot.legacy_service = None;
+                guard.snapshot.legacy_takeover = None;
+                guard.snapshot.last_error = Some(message);
+                return Ok(guard.snapshot.clone());
+            }
         }
 
         self.initialize_primary_or_attach(&data_dir, keyring_backend)
@@ -316,27 +352,53 @@ impl DesktopRuntimeManager {
         legacy_ctrl: &(dyn LegacyServiceController + Sync),
         keyring_backend: &(dyn KeyringBackend + Sync),
     ) -> Result<(MigrationOutcome, DesktopRuntimeSnapshot), BootstrapError> {
-        let data_dir = {
+        let (data_dir, legacy_paths) = {
             let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
-            PathBuf::from(&guard.snapshot.data_dir)
+            (
+                PathBuf::from(&guard.snapshot.data_dir),
+                guard.legacy_paths.clone(),
+            )
         };
 
-        let outcome = run_legacy_takeover(legacy_ctrl, &desktop_mail_db_path(&data_dir), |_| decision)?;
+        let outcome = match run_legacy_takeover(legacy_ctrl, &legacy_paths, |_| decision) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // The legacy service may already be stopped at this point. Never revive it:
+                // surface a retryable failure phase; the UI offers retry + diagnostics.
+                let message = error.to_string();
+                record_takeover_failure(&data_dir, &message);
+                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                guard.snapshot.phase = DesktopPhase::LegacyTakeoverFailed;
+                guard.snapshot.last_error = Some(message.clone());
+                return Ok((
+                    MigrationOutcome::StopFailed { error: message },
+                    guard.snapshot.clone(),
+                ));
+            }
+        };
         match outcome {
             MigrationOutcome::CancelledByUser => {
                 let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
+                guard.snapshot.last_error = None;
                 Ok((outcome, guard.snapshot.clone()))
             }
             MigrationOutcome::NoLegacyService | MigrationOutcome::TakenOverInPlace { .. } => {
                 {
                     let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
                     guard.snapshot.legacy_service = None;
+                    guard.snapshot.legacy_takeover = None;
+                    guard.snapshot.last_error = None;
                 }
                 let snap = self
                     .initialize_primary_or_attach(&data_dir, keyring_backend)
                     .await?;
                 Ok((outcome, snap))
+            }
+            MigrationOutcome::StopFailed { .. } => {
+                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                guard.snapshot.phase = DesktopPhase::LegacyTakeoverFailed;
+                Ok((outcome, guard.snapshot.clone()))
             }
         }
     }
@@ -866,10 +928,75 @@ mod tests {
             self.service.lock().unwrap().clone()
         }
 
-        fn stop_and_disable(&self, _service: &LegacyServiceDetection) -> Result<(), MigrationError> {
+        fn stop_and_disable(
+            &self,
+            _service: &LegacyServiceDetection,
+            _archive_dir: &Path,
+        ) -> Result<(), MigrationError> {
             *self.service.lock().unwrap() = None;
             Ok(())
         }
+    }
+
+    struct FlakyLegacyCtrl {
+        service: Mutex<Option<LegacyServiceDetection>>,
+        remaining_failures: Mutex<usize>,
+    }
+
+    impl LegacyServiceController for FlakyLegacyCtrl {
+        fn detect(&self) -> Option<LegacyServiceDetection> {
+            self.service.lock().unwrap().clone()
+        }
+
+        fn stop_and_disable(
+            &self,
+            _service: &LegacyServiceDetection,
+            _archive_dir: &Path,
+        ) -> Result<(), MigrationError> {
+            let mut remaining = self.remaining_failures.lock().unwrap();
+            if *remaining > 0 {
+                *remaining -= 1;
+                return Err(MigrationError::StopServiceFailed(
+                    "simulated bootout failure".into(),
+                ));
+            }
+            *self.service.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    fn seed_v2_mail_db(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT, checksum TEXT, app_version TEXT);
+             CREATE TABLE emails (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT);
+             CREATE TABLE attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, email_id INTEGER);
+             CREATE TABLE pipeline_cursors (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT);
+             CREATE TABLE knowledge_entries (id TEXT PRIMARY KEY);
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+        for id in [
+            "epoch-2-knowledge-v2",
+            "v2-001-daily-capture-quota",
+            "v2-002-action-admission-identity",
+            "v2-003-daily-reports",
+            "v2-004-classifications-effective-index",
+            "v2-005-priority-rule-history",
+        ] {
+            conn.execute(
+                "INSERT INTO schema_migrations VALUES (?1, '2026-01-01', 'sha256:00', '2.0.0')",
+                [id],
+            )
+            .unwrap();
+        }
+        conn.execute("INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')", [])
+            .unwrap();
+        conn.execute("INSERT INTO attachments (email_id) VALUES (1), (2)", [])
+            .unwrap();
+        conn.execute("INSERT INTO pipeline_cursors (name) VALUES ('patrol')", [])
+            .unwrap();
     }
 
     struct MemoryKeyring {
@@ -1179,14 +1306,7 @@ mod tests {
     #[tokio::test]
     async fn legacy_takeover_reads_schema_from_data_mail_db() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("data")).unwrap();
-        {
-            let conn = rusqlite::Connection::open(dir.path().join("data").join("mail.db")).unwrap();
-            conn.execute_batch(
-                "PRAGMA user_version = 14; CREATE TABLE emails (id INTEGER PRIMARY KEY);",
-            )
-            .unwrap();
-        }
+        seed_v2_mail_db(&dir.path().join("data").join("mail.db"));
         // A decoy at the old wrong location must not be inspected instead.
         {
             let conn = rusqlite::Connection::open(dir.path().join("coremail.db")).unwrap();
@@ -1221,11 +1341,67 @@ mod tests {
         assert_eq!(
             outcome,
             MigrationOutcome::TakenOverInPlace {
-                schema_version: 14,
-                stopped_service: LegacyServiceKind::MacosLaunchAgent,
+                schema_version: 2,
+                stopped_service: Some(LegacyServiceKind::MacosLaunchAgent),
+                migrated_from: None,
+                session_purged: false,
+                anchor_archived: false,
             }
         );
         assert_eq!(snap2.phase, DesktopPhase::NeedsLogin);
+        mgr.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn stop_failure_is_retryable_without_reviving_legacy_service() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_v2_mail_db(&dir.path().join("data").join("mail.db"));
+        let legacy_ctrl = FlakyLegacyCtrl {
+            service: Mutex::new(Some(LegacyServiceDetection {
+                kind: LegacyServiceKind::MacosLaunchAgent,
+                descriptor: "/tmp/com.zymail.webui.plist".into(),
+                active: true,
+            })),
+            remaining_failures: Mutex::new(1),
+        };
+        let keyring = MemoryKeyring {
+            val: Mutex::new(None),
+            deny: false,
+        };
+        let mgr = DesktopRuntimeManager::new(dir.path().to_path_buf());
+        let snap = mgr.initialize_shell(&legacy_ctrl, &keyring).await.unwrap();
+        assert_eq!(snap.phase, DesktopPhase::NeedsLegacyMigration);
+        assert!(snap.legacy_takeover.is_some());
+        assert_eq!(snap.legacy_takeover.as_ref().unwrap().schema_version, 2);
+        assert!(snap.legacy_takeover.as_ref().unwrap().requires_relogin);
+
+        let (outcome, failed) = mgr
+            .confirm_legacy_takeover(
+                TakeoverDecision::ConfirmStopAndTakeover,
+                &legacy_ctrl,
+                &keyring,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(outcome, MigrationOutcome::StopFailed { .. }));
+        assert_eq!(failed.phase, DesktopPhase::LegacyTakeoverFailed);
+        assert!(failed.last_error.is_some());
+        assert!(legacy_ctrl.service.lock().unwrap().is_some(), "no revival/removal claims on failed stop");
+        assert!(read_instance_lock(dir.path()).is_none());
+        assert!(dir.path().join("logs").join("desktop-takeover.log").is_file());
+
+        let (retry, recovered) = mgr
+            .confirm_legacy_takeover(
+                TakeoverDecision::ConfirmStopAndTakeover,
+                &legacy_ctrl,
+                &keyring,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(retry, MigrationOutcome::TakenOverInPlace { .. }));
+        assert_eq!(recovered.phase, DesktopPhase::NeedsLogin);
+        assert!(recovered.legacy_service.is_none());
+        assert!(recovered.legacy_takeover.is_none());
         mgr.shutdown().await;
     }
 }
