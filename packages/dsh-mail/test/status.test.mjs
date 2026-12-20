@@ -6,12 +6,7 @@ import { createStatusService, parseVersion } from "../src/status.mjs";
 const NOW = () => new Date("2026-11-04T16:00:00Z");
 const fetchFromHost = globalThis.fetch;
 
-test.before(() => {
-  // The fake CLI's loopback URL must never read an installed workbench.
-  globalThis.fetch = async () => ({ ok: false, status: 503 });
-});
-
-test.after(() => {
+test.afterEach(() => {
   globalThis.fetch = fetchFromHost;
 });
 
@@ -36,15 +31,9 @@ function launchMissing() {
 
 function fakeRunner({ cli = {}, json = {}, node = {} } = {}) {
   return {
-    async runCli(args) {
-      return cli[args.join(" ")] ?? { exitCode: 0, stdout: "", stderr: "" };
-    },
-    async runAgentJson(args) {
-      return json[args.join(" ")] ?? { exitCode: 0, stdout: "", stderr: "", envelope: null };
-    },
-    async runNode() {
-      return node.result ?? { exitCode: 0, stdout: "", stderr: "" };
-    },
+    async runCli(args) { return cli[args.join(" ")] ?? { exitCode: 0, stdout: "", stderr: "" }; },
+    async runAgentJson(args) { return json[args.join(" ")] ?? { exitCode: 0, stdout: "", stderr: "", envelope: null }; },
+    async runNode() { return node.result ?? { exitCode: 0, stdout: "", stderr: "" }; },
   };
 }
 
@@ -52,32 +41,49 @@ function healthyRunner() {
   return fakeRunner({
     cli: { "--version": { exitCode: 0, stdout: "1.18.6\n", stderr: "" } },
     node: { result: { exitCode: 0, stdout: "22.20.0", stderr: "" } },
-    json: {
-      "webui status": {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      },
-    },
   });
 }
 
-function service({ resolve = launchReady, runner = healthyRunner(), skill } = {}) {
+function nativeStub(overrides = {}) {
+  const probeCalls = [];
+  return {
+    probeCalls,
+    async probe(options) {
+      probeCalls.push(options);
+      return {
+        state: "running", installed: true, running: true, holder: "coremail-standalone",
+        platform_supported: true,
+        deep_links: { open: "zy-mail://open", login: "zy-mail://auth/login" },
+        download_url: "https://github.com/hrygo/Zy-Mail/releases/latest",
+        install_guide_url: "http://127.0.0.1:12345/dsh-mail/install-guide",
+        ...overrides,
+      };
+    },
+  };
+}
+
+const nativeMissing = () => nativeStub({ state: "missing", installed: false, running: false, holder: null });
+const nativeInstalled = () => nativeStub({ state: "installed", installed: true, running: false, holder: null });
+
+function service({ resolve = launchReady, runner = healthyRunner(), skill, nativeApp = nativeStub(), ...options } = {}) {
   return createStatusService({
     resolve,
     runner,
     skill: skill ?? { state: async () => ({ entry_profile: "cli", effective: true, provider: "runtime" }) },
+    inspectHostPath: () => "matches_runtime",
+    nativeApp,
     now: NOW,
+    ...options,
   });
 }
 
-test("an unconfigured host still reports a usable status", async () => {
-  const snapshot = await service({ resolve: launchMissing, runner: fakeRunner() }).snapshot();
+test("an unconfigured host still reports a usable status with schema_version 3", async () => {
+  const snapshot = await service({ resolve: launchMissing, runner: fakeRunner(), nativeApp: nativeMissing() }).snapshot();
   assert.equal(snapshot.runtime.state, "setup_required");
   assert.equal(snapshot.runtime.code, "SETUP_REQUIRED");
-  assert.deepEqual(snapshot.next_actions, ["RUN_ZYMAIL_SETUP"]);
-  assert.equal(snapshot.schema_version, 2);
+  assert.equal(snapshot.schema_version, 3);
+  assert.ok(snapshot.next_actions.includes("RUN_ZYMAIL_SETUP"));
+  assert.ok(snapshot.next_actions.includes("INSTALL_NATIVE_APP"));
 });
 
 test("a ready runtime needs a matching version and node:sqlite", async () => {
@@ -95,12 +101,14 @@ test("a ready runtime reports where each value came from", async () => {
   assert.equal(snapshot.runtime.node_supported, true);
 });
 
-test("unsupported host configuration is visible in status instead of implying an old permission limit still applies", async () => {
+test("unsupported host configuration is visible in status", async () => {
   const snapshot = await createStatusService({
     resolve: launchReady,
     runner: healthyRunner(),
-    inspectHostPath: () => "unverified",
+    inspectHostPath: () => "matches_runtime",
     configIssues: [{ code: "CONFIG_UNSUPPORTED_FIELDS", message: "only zyMailRoot and nodePath are supported" }],
+    nativeApp: nativeStub(),
+    now: NOW,
   }).snapshot();
   assert.deepEqual(snapshot.configuration_issues, ["CONFIG_UNSUPPORTED_FIELDS"]);
   assert.ok(snapshot.next_actions.includes("CHECK_HOST_CONFIG"));
@@ -116,15 +124,12 @@ test("a Node below the declared floor is a configuration that looks complete and
   assert.equal(snapshot.runtime.code, "NODE_VERSION_UNSUPPORTED");
   assert.equal(snapshot.runtime.expected_node, ">=22.16.0");
   assert.ok(snapshot.next_actions.includes("SET_ZYMAIL_NODE"));
-  assert.ok(!snapshot.next_actions.includes("RUN_ZYMAIL_SETUP"), "the product is installed; the Node is the problem");
+  assert.ok(!snapshot.next_actions.includes("RUN_ZYMAIL_SETUP"));
 });
 
 test("a missing Node names the Node field, not the whole setup", async () => {
   const resolve = () => ({
-    ok: false,
-    code: "SETUP_REQUIRED",
-    message: "no Node executable was found on PATH",
-    hints: ["ZYMAIL_NODE"],
+    ok: false, code: "SETUP_REQUIRED", message: "no Node executable was found on PATH", hints: ["ZYMAIL_NODE"],
   });
   const snapshot = await service({ resolve, runner: fakeRunner() }).snapshot();
   assert.equal(snapshot.runtime.state, "setup_required");
@@ -133,9 +138,7 @@ test("a missing Node names the Node field, not the whole setup", async () => {
 });
 
 test("a different reported version is invalid, not merely degraded", async () => {
-  const runner = fakeRunner({
-    cli: { "--version": { exitCode: 0, stdout: "36.0.0\n", stderr: "" } },
-  });
+  const runner = fakeRunner({ cli: { "--version": { exitCode: 0, stdout: "36.0.0\n", stderr: "" } } });
   const snapshot = await service({ runner }).snapshot();
   assert.equal(snapshot.runtime.state, "invalid");
   assert.equal(snapshot.runtime.code, "VERSION_MISMATCH");
@@ -168,43 +171,60 @@ test("a Node without node:sqlite is reported as invalid", async () => {
   assert.equal(snapshot.runtime.code, "NODE_SQLITE_MISSING");
 });
 
-test("a stopped WebUI does not turn the local query or the session into a hard failure", async () => {
-  const runner = fakeRunner({
-    cli: { "--version": { exitCode: 0, stdout: "1.18.6\n", stderr: "" } },
-    json: {
-      "webui status": {
-        exitCode: 1,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "failed", code: "WEBUI_STATUS_FAILED", data: { state: "stopped", url: "http://127.0.0.1:12345" } },
-      },
-    },
-  });
-  const snapshot = await service({ runner }).snapshot();
-  assert.equal(snapshot.webui.state, "stopped");
-  assert.equal(snapshot.webui.url, null);
-  assert.deepEqual(snapshot.remote_session, { state: "unknown", evidence: "webui_unavailable" });
-  assert.ok(snapshot.next_actions.includes("OPEN_SERVICE_SETUP"));
+test("a missing native app is reported with download guidance and no attach data", async () => {
+  const snapshot = await service({ nativeApp: nativeMissing() }).snapshot();
+  assert.equal(snapshot.native_app.state, "missing");
+  assert.equal(snapshot.native_app.installed, false);
+  assert.equal(snapshot.native_app.download_url, "https://github.com/hrygo/Zy-Mail/releases/latest");
+  assert.ok(snapshot.next_actions.includes("INSTALL_NATIVE_APP"));
+  assert.equal(snapshot.next_actions.includes("OPEN_NATIVE_APP"), false);
+  assert.equal(JSON.stringify(snapshot.native_app).includes("attach"), false);
+  assert.equal(snapshot.remote_session.state, "unknown");
+  assert.equal(snapshot.remote_session.evidence, "native_app_unavailable");
 });
 
-test("a login-required session points to the browser login action in the panel", async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({
-    ok: true,
-    text: async () => JSON.stringify({
-      components: [
-        { id: "coremail.session", state: "needs_action", last_attempt_at: "2026-11-04T15:00:00Z", last_success_at: null },
-      ],
-    }),
-  });
-  try {
-    const snapshot = await service({}).snapshot();
-    assert.equal(snapshot.remote_session.state, "login_required");
-    assert.equal(snapshot.remote_session.evidence, "webui_api_status");
-    assert.ok(snapshot.next_actions.includes("LOGIN_IN_DSH_PANEL"));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test("an installed but stopped native app is openable", async () => {
+  const snapshot = await service({ nativeApp: nativeInstalled() }).snapshot();
+  assert.equal(snapshot.native_app.state, "installed");
+  assert.equal(snapshot.native_app.installed, true);
+  assert.equal(snapshot.native_app.running, false);
+  assert.ok(snapshot.next_actions.includes("OPEN_NATIVE_APP"));
+});
+
+test("a running native app exposes its loopback session state as evidence", async () => {
+  globalThis.fetch = async (url) => {
+    assert.equal(url, "http://127.0.0.1:5555/api/status");
+    return {
+      ok: true,
+      text: async () => JSON.stringify({
+        components: [{ id: "coremail.session", state: "needs_action", last_attempt_at: "2026-11-04T15:00:00Z", last_success_at: null }],
+      }),
+    };
+  };
+  const nativeApp = nativeStub({ attach: { origin: "http://127.0.0.1:5555", port: 5555, holder: "coremail-standalone" } });
+  const snapshot = await service({ nativeApp }).snapshot();
+  assert.equal(snapshot.native_app.state, "running");
+  assert.equal(snapshot.remote_session.state, "login_required");
+  assert.equal(snapshot.remote_session.evidence, "native_app_api_status");
+  assert.ok(snapshot.next_actions.includes("LOGIN_IN_NATIVE_APP"));
+  assert.equal(nativeApp.probeCalls[0].withAttach, true);
+  assert.equal(snapshot.native_app.attach, undefined);
+});
+
+test("a native-app status read that fails stays unknown but does not fail the snapshot", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  const nativeApp = nativeStub({ attach: { origin: "http://127.0.0.1:5555", port: 5555, holder: "coremail-standalone" } });
+  const snapshot = await service({ nativeApp }).snapshot();
+  assert.equal(snapshot.remote_session.state, "unknown");
+  assert.equal(snapshot.remote_session.evidence, "native_app_api_unavailable");
+  assert.equal(snapshot.remote_session.code, "HTTP_503");
+});
+
+test("a throwing native app probe becomes unknown instead of failing the snapshot", async () => {
+  const snapshot = await service({ nativeApp: { probe: async () => { throw new Error("boom"); } } }).snapshot();
+  assert.equal(snapshot.native_app.state, "unknown");
+  assert.equal(snapshot.native_app.installed, false);
+  assert.equal(snapshot.native_app.download_url.includes("github.com/hrygo/Zy-Mail"), true);
 });
 
 test("the snapshot carries no absolute path, mail address or raw log", async () => {
@@ -215,8 +235,6 @@ test("the snapshot carries no absolute path, mail address or raw log", async () 
 });
 
 test("the CLI version banner is parsed, not tokenized", () => {
-  // The CLI prints `zy-mail v1.18.6`. Taking the first token yields "zy-mail";
-  // a leading \b before the digits never matches because `v` is a word char.
   assert.equal(parseVersion("zy-mail v1.18.6\n"), "1.18.6");
   assert.equal(parseVersion("1.18.6"), "1.18.6");
   assert.equal(parseVersion("zy-mail 2.0.0-beta.1"), "2.0.0-beta.1");
@@ -237,6 +255,8 @@ test("the skill view is asked with the calling agent's own registry view", async
       },
     },
     skillLookup: async (which) => ({ scope: which, cwd: "/workspace" }),
+    inspectHostPath: () => "matches_runtime",
+    nativeApp: nativeStub(),
     now: NOW,
   });
   const snapshot = await status.snapshot({ agent });
@@ -251,6 +271,8 @@ test("an unreadable catalog is unknown, not a conflict", async () => {
     resolve: launchReady,
     runner: healthyRunner(),
     skill: { async state() { return { entry_profile: "cli", registered: true, effective: null, provider: null, shadowed: false }; } },
+    inspectHostPath: () => "matches_runtime",
+    nativeApp: nativeStub(),
     now: NOW,
   });
   const snapshot = await status.snapshot({});
@@ -267,6 +289,8 @@ test("a winning but older copy asks for a refresh, not a conflict", async () => 
         return { entry_profile: "cli", registered: true, effective: true, in_sync: false, served_profile: "cli", provider: "dsh-skills-manager-external", shadowed: false };
       },
     },
+    inspectHostPath: () => "matches_runtime",
+    nativeApp: nativeStub(),
     now: NOW,
   });
   const snapshot = await status.snapshot({});
@@ -283,6 +307,8 @@ test("a serving MCP profile is a conflict even when a runtime CLI copy exists", 
         return { entry_profile: "cli", registered: true, effective: false, in_sync: false, served_profile: "mcp", provider: "dsh-skills-manager-external", shadowed: true };
       },
     },
+    inspectHostPath: () => "matches_runtime",
+    nativeApp: nativeStub(),
     now: NOW,
   });
   const snapshot = await status.snapshot({});
@@ -291,39 +317,22 @@ test("a serving MCP profile is a conflict even when a runtime CLI copy exists", 
   assert.equal(snapshot.next_actions.includes("UPDATE_SKILL_COPY"), false);
 });
 
-test("invalidate drops the runtime and WebUI TTL caches", async () => {
+test("invalidate drops the runtime TTL cache", async () => {
   let versionCalls = 0;
-  let webuiCalls = 0;
   const runner = {
     async runCli() { versionCalls += 1; return { exitCode: 0, stdout: "1.18.6\n", stderr: "" }; },
     async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
-    async runAgentJson() {
-      webuiCalls += 1;
-      return {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      };
-    },
+    async runAgentJson() { return { exitCode: 0, stdout: "", stderr: "", envelope: null }; },
   };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
+  const svc = service({ runner });
   await svc.snapshot();
   await svc.snapshot();
   assert.equal(versionCalls, 1);
-  assert.equal(webuiCalls, 1);
   svc.invalidate();
   await svc.snapshot();
   assert.equal(versionCalls, 2);
-  assert.equal(webuiCalls, 2);
 });
 
-// DEC-3: a marketplace install must not quietly borrow a PATH Node.
 test("a packed install without a host-injected Node reports NODE_UNAVAILABLE", async () => {
   const resolve = () => ({ ...launchReady(), rootSource: "dependency", nodeSource: "path" });
   const snapshot = await service({ resolve }).snapshot();
@@ -331,7 +340,8 @@ test("a packed install without a host-injected Node reports NODE_UNAVAILABLE", a
   assert.equal(snapshot.runtime.code, "NODE_UNAVAILABLE");
   assert.equal(snapshot.runtime.root_source, "dependency");
   assert.equal(snapshot.runtime.node_source, "path");
-  assert.deepEqual(snapshot.next_actions, ["UPGRADE_DSH_HOST", "OPEN_WEBUI"]);
+  assert.ok(snapshot.next_actions.includes("UPGRADE_DSH_HOST"));
+  assert.ok(!snapshot.next_actions.includes("RUN_ZYMAIL_SETUP"));
 });
 
 test("a packed install does not probe a runtime whose Node is not host-selected", async () => {
@@ -358,38 +368,21 @@ test("a packed install with a host-injected Node is verified normally", async ()
   assert.equal(snapshot.next_actions.includes("UPGRADE_DSH_HOST"), false);
 });
 
-test("concurrent snapshot calls coalesce in-flight runtime and webui probes", async () => {
+test("concurrent snapshot calls coalesce in-flight runtime probes", async () => {
   let versionCalls = 0;
-  let webuiCalls = 0;
   const runner = {
     async runCli() {
       versionCalls += 1;
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise((resolve) => setTimeout(resolve, 25));
       return { exitCode: 0, stdout: "1.18.6\n", stderr: "" };
     },
     async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
-    async runAgentJson() {
-      webuiCalls += 1;
-      await new Promise((r) => setTimeout(r, 25));
-      return {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      };
-    },
   };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
+  const svc = service({ runner });
   const [a, b] = await Promise.all([svc.snapshot(), svc.snapshot()]);
   assert.equal(a.runtime.state, "ready");
   assert.equal(b.runtime.state, "ready");
   assert.equal(versionCalls, 1);
-  assert.equal(webuiCalls, 1);
 });
 
 test("one caller's abort does not cancel another caller's runtime probe", async () => {
@@ -406,21 +399,8 @@ test("one caller's abort does not cancel another caller's runtime probe", async 
       return { exitCode: 0, stdout: "1.18.6\n", stderr: "" };
     },
     async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
-    async runAgentJson() {
-      return {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      };
-    },
   };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
+  const svc = service({ runner });
   const controller = new AbortController();
   const first = svc.snapshot({ signal: controller.signal });
   const second = svc.snapshot();
@@ -432,46 +412,6 @@ test("one caller's abort does not cancel another caller's runtime probe", async 
   const snapshot = await second;
   assert.equal(snapshot.runtime.state, "ready");
   assert.equal(versionCalls, 1);
-});
-
-test("one caller's abort does not cancel another caller's WebUI probe", async () => {
-  let release;
-  let started;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const begun = new Promise((resolve) => { started = resolve; });
-  let webuiCalls = 0;
-  const runner = {
-    async runCli() { return { exitCode: 0, stdout: "1.18.6\n", stderr: "" }; },
-    async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
-    async runAgentJson() {
-      webuiCalls += 1;
-      started();
-      await gate;
-      return {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      };
-    },
-  };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
-  const controller = new AbortController();
-  const first = svc.snapshot({ signal: controller.signal });
-  const second = svc.snapshot();
-  await begun;
-  controller.abort();
-  await assert.rejects(first, (error) => error?.name === "AbortError");
-  release();
-
-  const snapshot = await second;
-  assert.equal(snapshot.webui.state, "running");
-  assert.equal(webuiCalls, 1);
 });
 
 test("invalidate prevents an in-flight runtime probe from repopulating the cache", async () => {
@@ -492,12 +432,7 @@ test("invalidate prevents an in-flight runtime probe from repopulating the cache
     async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
     async runAgentJson() { return { envelope: null }; },
   };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
+  const svc = service({ runner });
   const stale = svc.snapshot();
   await begun;
   svc.invalidate();
@@ -508,77 +443,13 @@ test("invalidate prevents an in-flight runtime probe from repopulating the cache
   assert.equal(versionCalls, 2);
 });
 
-test("invalidate prevents an in-flight WebUI probe from repopulating the cache", async () => {
-  let release;
-  let started;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const begun = new Promise((resolve) => { started = resolve; });
-  let webuiCalls = 0;
-  const runner = {
-    async runCli() { return { exitCode: 0, stdout: "1.18.6\n", stderr: "" }; },
-    async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
-    async runAgentJson() {
-      webuiCalls += 1;
-      if (webuiCalls === 1) {
-        started();
-        await gate;
-      }
-      return {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      };
-    },
-  };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
-  const stale = svc.snapshot();
-  await begun;
-  svc.invalidate();
-  release();
-  await stale;
-
-  await svc.snapshot();
-  assert.equal(webuiCalls, 2);
-});
-
-test("an unknown WebUI probe is not cached for the next poll", async () => {
-  let webuiCalls = 0;
-  const runner = {
-    async runCli() { return { exitCode: 0, stdout: "1.18.6\n", stderr: "" }; },
-    async runNode() { return { exitCode: 0, stdout: "22.20.0", stderr: "" }; },
-    async runAgentJson() {
-      webuiCalls += 1;
-      if (webuiCalls === 1) return { exitCode: 1, stdout: "", stderr: "", envelope: null };
-      return {
-        exitCode: 0,
-        stdout: "",
-        stderr: "",
-        envelope: { status: "ready", code: "WEBUI_STATUS_READY", data: { state: "running", url: "http://127.0.0.1:12345" } },
-      };
-    },
-  };
-  const svc = createStatusService({
-    resolve: launchReady,
-    runner,
-    skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
-    now: NOW,
-  });
-  assert.equal((await svc.snapshot()).webui.state, "unknown");
-  assert.equal((await svc.snapshot()).webui.state, "running");
-  assert.equal(webuiCalls, 2);
-});
-
 test("requireHostNode=false preserves the pre-DEC-3 behaviour for rollback", async () => {
   const snapshot = await createStatusService({
     resolve: () => ({ ...launchReady(), rootSource: "dependency", nodeSource: "path" }),
     runner: healthyRunner(),
     skill: { state: async () => ({ entry_profile: "cli", effective: true }) },
+    inspectHostPath: () => "matches_runtime",
+    nativeApp: nativeStub(),
     requireHostNode: false,
     now: NOW,
   }).snapshot();

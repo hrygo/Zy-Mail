@@ -43,7 +43,7 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 
 ## dsh-mail 宿主集成
 
-`packages/dsh-mail/` 是 DeepSeek Harness 的 Host/Client 适配层。Zy-Mail 负责认证、会话、数据、草稿批准和投递。插件提供入口和受控交互，凭据留在 Zy-Mail 和本机认证流程。完整工作台在外部浏览器打开。
+`packages/dsh-mail/` 是 DeepSeek Harness 的 Host/Client 适配层。Zy-Mail 负责认证、会话、数据、草稿批准和投递；插件提供入口、受控摘要和固定导航动作。凭据留在 Zy-Mail 原生 App 与系统密钥环。完整工作台、登录、草稿审阅与批准都在原生 App 中完成，DSH 不启动 WebUI、不启动常驻服务、不打开外部浏览器工作台。
 
 ### 标识和入口
 
@@ -52,25 +52,27 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 | npm／市场包名、浏览器模块 ID | `dsh-coremail` |
 | 宿主插件 ID、发行包挂载目录和挂载键 | `dsh-mail` |
 | UI Slot ID | `dsh-mail`、`dsh-mail-setup` |
-| Host 路由 | `/api/dsh-mail/*`、`/dsh-mail/install-guide` |
+| Host 路由 | `/api/dsh-mail/email`、`/api/dsh-mail/email/action`、`/dsh-mail/install-guide`、`/dsh-mail/forge-probe`、`/dsh-mail/forge-integration` |
 
 `cordis.patch.yml` 用相对路径 `./src/index.mjs` 加载 Host 模块，兼容市场安装和发行包挂载的两种目录名。默认启用，升级和重装保留用户明确禁用的状态。
 
-插件注册输入区分体胶囊、邮件面板、只读状态工具 `zymail_status` 和产品 CLI Skill 四类入口。保持斜杠命令注册数为零。面板提供就地邮件搜索和工作台入口，搜索复用 Zy-Mail 查询能力，只展示受控摘要。
+插件注册输入区分体胶囊、邮件面板、只读状态工具 `zymail_status` 和产品 CLI Skill 四类入口。保持斜杠命令注册数为零。面板提供就地邮件搜索、通知计数、待审阅草稿、安装引导和固定动作（`open` / `login` / `review_draft` / `open_mail`），只展示受控摘要。
 
 ### 运行时与首配
 
 - **Node 与 CLI**。显式 `nodePath` 优先。通过市场安装且未配置 `nodePath` 时，由 `src/host-node.mjs` 探测 DSH 托管 Node。状态检查核验产品版本、Node 版本和 `node:sqlite`。支持 ShellEnv 的宿主向 Agent 提供 `DSH_ZYMAIL_NODE`、`DSH_ZYMAIL_CLI`。
-- **面板动作**。首配只写缺失的用户身份，登录和 2FA 交给本机浏览器。「准备并启动」须显式确认。Host API 保留 DSH Connection 校验和写操作同源保护。遇到版本不符或无法识别来源的旧数据时转入标准安装升级流程。
-- **离线载荷**。市场 npm 包锁定同版本 `zymail`。组织离线包由 `src/offline.mjs` 检查同版本载荷，继续使用 Zy-Mail 安装器的激活与回滚流程。
+- **面板动作与原生 App**。动作先走本机 `desktop-ipc` 控制通道（`desktop-ipc-v1`，`POST /control/desktop-ipc`），不可用时回退到固定 `zy-mail://` Deep Link；`open_mail` 仅 Deep Link。未检测到原生 App 时面板展示下载与安装引导，不自动安装或启动任何东西。Deep Link 只导航，批准、发送、撤回只在原生 App 内完成。Host 状态路由保留 DSH Connection 校验和写操作同源/请求头/body 上限保护。
+- **状态**。`setup.state()` 为 schema_version 2（runtime / configuration / session / native_app / notifications / recent_mails / review_drafts / next_action：`RETRY` / `NODE_UNAVAILABLE` / `INSTALL_APP` / `ONBOARD` / `LOGIN` / `OPEN`）；`zymail_status` 为 schema_version 3（runtime / configuration_issues / agent_cli / remote_session / native_app / skill / next_actions）。观测不到就是 `unknown` / `null`，不伪造。
+- **Forge 轻量协同**。`GET /dsh-mail/forge-probe` 与 `GET /dsh-mail/forge-integration` 是公开只读 exact 路由，遵循 `contracts/forge-integration-v1.schema.json`；不返回邮件数据、路径或令牌。
 - **Skill 加载**。DSH 声明 `servedBy: "bundle"`，从产品安装目录的 `skill/` 注册 CLI Skill。安装器不写独立副本，诊断报告 `served_by_bundle`。
+- **已知缺口**。DSH 宿主完整重启后的实机验收尚未执行；`desktop/src-tauri` 尚未实现 `/control/desktop-ipc` 服务端（当前动作回退 Deep Link）；Linux 暂无原生 App。
 
 ### 改动后验证
 
-- 插件本身运行 `node --test packages/dsh-mail/test/*.test.mjs`，涉及 profile 挂载或升级再运行 `node --test test/dsh-mail-plugin.test.js`。Client 浏览器用例需要与 Playwright 匹配的 Chromium。
-- 宿主实机验收在 DSH 完整重启后观察，分别核对胶囊、面板、`zymail_status` 和 Agent 实际使用的 CLI／Skill。磁盘绑定与宿主加载是不同的验收项。
+- 插件本身运行 `node --test packages/dsh-mail/test/*.test.mjs`，涉及 profile 挂载或升级再运行 `node --test test/dsh-mail-plugin.test.js`。Client 测试使用轻量 React stub 与响应式布局断言。
+- 宿主实机验收在 DSH 完整重启后观察，分别核对胶囊、面板搜索、未安装 App 引导、已安装 App 唤起 `zy-mail://`、`zymail_status` 和 Agent 实际使用的 CLI／Skill。磁盘绑定与宿主加载是不同的验收项。
 
-入口约束见 [宿主规格](docs/specs/dsh-mail-host-surface.md)，安装轨道、状态字段和离线构建见 [插件开发指南](packages/dsh-mail/DEVELOPMENT.md)。
+入口约束见 [宿主规格](docs/specs/dsh-mail-host-surface.md)，状态字段、动作、路由与测试见 [插件开发指南](packages/dsh-mail/DEVELOPMENT.md)。
 
 ## 邮件与数据处理
 

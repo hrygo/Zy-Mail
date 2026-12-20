@@ -2,7 +2,7 @@
   "name": "dsh-coremail",
   "version": "1.29.0",
   "private": false,
-  "description": "在对话中查邮件、整理待办、起草回复，随时打开邮件工作台。",
+  "description": "在对话中查邮件、整理待办、起草回复，并通过 Zy-Mail 原生 App 打开完整工作台。",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {

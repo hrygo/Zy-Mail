@@ -127,3 +127,36 @@ export async function discoverStandaloneAttach({
   }
   return null;
 }
+
+/**
+ * Read the v2 control channel coordinates without contacting the holder.
+ *
+ * desktop-ipc reuses the existing control socket and token; callers use this
+ * record to send a desktop-ipc-v1 request and fall back to a deep link when the
+ * endpoint is unavailable.
+ */
+export function readStandaloneControlChannel({
+  env = process.env,
+  dataDir,
+  readFile = readFileSync,
+} = {}) {
+  const candidates = dataDir === undefined
+    ? [resolveCoremailLocalDir({ env }), ...resolveLegacyCoremailLocalDirs({ env })]
+    : [dataDir];
+  for (const dir of candidates) {
+    let meta;
+    try {
+      meta = JSON.parse(readFile(join(dir, INSTANCE_METADATA_FILENAME), "utf8"));
+    } catch {
+      continue;
+    }
+    if (!meta || meta.schema_version !== 2 || meta.holder !== "coremail-standalone") continue;
+    if (!meta.controlSocketPath || typeof meta.controlToken !== "string" || !meta.controlToken) continue;
+    return {
+      holder: meta.holder,
+      socketPath: meta.controlSocketPath,
+      controlToken: meta.controlToken,
+    };
+  }
+  return null;
+}

@@ -105,18 +105,24 @@ test("the developer guide describes the Host + Client surface and the no-IAM bou
   assert.match(developerGuide, /IAM/u);
   assert.match(developerGuide, /不接收凭据/u);
   assert.match(developerGuide, /不代理邮件正文/u);
-  // The removed slash command's jobs are handed to the terminal, and the
-  // handoff must name the actual commands.
-  assert.match(developerGuide, /zy-mail webui stop/u);
+  // The guide documents the native-app control path, not the retired browser
+  // workbench/ensureWebui flow.
+  assert.match(developerGuide, /desktop-ipc/u);
+  assert.match(developerGuide, /zy-mail:\/\//u);
+  assert.match(developerGuide, /forge-probe/u);
   assert.match(developerGuide, /zy-mail doctor --agent-json/u);
+  assert.doesNotMatch(developerGuide, /ensureWebui|准备并启动|在浏览器中登录/u);
 });
 
-test("the bundled guide is static and carries no external asset or script", () => {
+test("the bundled guide is static and carries no external asset besides the download link", () => {
   assert.ok(manifest.files.includes("assets/install-guide.html"));
   assert.doesNotMatch(html, /<script/iu);
   assert.doesNotMatch(html, /<form/iu);
-  assert.doesNotMatch(html, /https?:\/\//iu);
+  const urls = html.match(/https?:\/\/[^\s"'<>]+/gu) ?? [];
+  assert.ok(urls.length > 0);
+  for (const url of urls) assert.equal(url, "https://github.com/hrygo/Zy-Mail/releases/latest");
   assert.doesNotMatch(html, /\/Users\/|\/home\/|[A-Za-z]:\\\\/u);
-  assert.match(html, /zy-mail onboard/u);
-  assert.match(html, /zy-mail login/u);
+  assert.ok(html.includes("zy-mail://open"));
+  assert.ok(html.includes("desktop-ipc"));
+  assert.ok(html.includes("默认启用"));
 });

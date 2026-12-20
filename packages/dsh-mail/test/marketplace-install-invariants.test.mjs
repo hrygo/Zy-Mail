@@ -100,17 +100,14 @@ test("I14: non-DSH entry points never read the patch or the new package name", (
   assert.doesNotMatch(read("src", "install", "payload.js"), /dsh-coremail|cordis\.patch/u);
 });
 
-test("the bundled guide describes the panel-first journey, not a terminal handoff", () => {
-  assert.doesNotMatch(guide, /方式 A：发行包一键安装|一键安装或更新/u);
-  assert.doesNotMatch(guide, /<pre><code>\.\/install\.sh<\/code><\/pre>/u);
-  assert.match(guide, /无需先运行/u);
+test("the bundled guide describes the native-app journey, not a browser workbench", () => {
+  assert.match(guide, /无需先运行|不启动 WebUI|不启动任何运行时|不使用 WebUI/u);
   assert.match(guide, /默认启用/u);
-  assert.match(guide, /在面板里填写/u);
-  assert.match(guide, /在浏览器中登录/u);
-  assert.doesNotMatch(guide, /当前版本点击面板主按钮会复制/u);
-  // Terminal commands remain only as an explicit diagnostics fallback.
-  assert.match(guide, /仅当面板动作失败/u);
-  assert.match(guide, /zy-mail onboard/u);
+  assert.match(guide, /原生 App/u);
+  assert.match(guide, /zy-mail:\/\/open/u);
+  assert.match(guide, /desktop-ipc/u);
+  assert.match(guide, /批准与发送只在 Zy-Mail 原生 App 内完成/u);
+  assert.doesNotMatch(guide, /zy-mail onboard|zy-mail login|zy-mail webui stop|在浏览器中登录|焦点邮件直达条|交互式范围筛选栏/u);
 });
 
 test("I16: the host-Node contract is enforced on the packed track only (DEC-3)", () => {
@@ -127,18 +124,24 @@ test("I16: the host-Node contract is enforced on the packed track only (DEC-3)",
   assert.match(launch, /HOST_NODE_SOURCES\.has\(resolved\.nodeSource\)/u);
 });
 
-test("I17: panel actions are a fixed whitelist with no credential or path fields", () => {
+test("I17: panel actions are a fixed whitelist with no credential, path or free-form fields", () => {
   const routes = read("packages", "dsh-mail", "src", "email-routes.mjs");
   const setup = read("packages", "dsh-mail", "src", "setup.mjs");
   const client = read("packages", "dsh-mail", "client.js");
-  assert.match(routes, /IDENTITY_KEYS = new Set\(\["action", "name", "email"\]\)/u);
-  assert.match(routes, /LOGIN_KEYS = new Set\(\["action"\]\)/u);
-  assert.match(setup, /\["configure", "--stdin-json"\]/u);
-  assert.match(setup, /\["login", "--browser-only"\]/u);
-  assert.match(setup, /stdinText: JSON\.stringify\(identity\)/u);
-  assert.doesNotMatch(setup, /body\.password|payload\.password|\.cookie|keyring/u);
+  assert.ok(routes.includes('SIMPLE_KEYS = new Set(["action"])'));
+  assert.ok(routes.includes('REVIEW_KEYS = new Set(["action", "draft_id"])'));
+  assert.ok(routes.includes('MAIL_KEYS = new Set(["action", "message_id"])'));
+  assert.match(routes, /DRAFT_ID = \/\^dr_\[A-Za-z0-9_-\]\{1,120\}\$\/u/u);
+  assert.match(routes, /MESSAGE_ID = \/\^\[1-9\]\[0-9\]\{0,17\}\$\/u/u);
+  assert.doesNotMatch(setup, /--stdin-json|--browser-only|body\.password|payload\.password|\.cookie|keyring/u);
   assert.doesNotMatch(client, /type:\s*["']password["']|"password"\s*:/u);
   assert.doesNotMatch(routes, /eval\(|exec\(|spawn\(|child_process/u);
+  assert.match(setup, /desktopIpcClientFor/u);
+  assert.match(setup, /deepLinkOpen/u);
+  assert.match(setup, /deepLinkLogin/u);
+  assert.match(setup, /deepLinkDraftApprove/u);
+  assert.match(setup, /deepLinkMail/u);
+  assert.doesNotMatch(setup, /ensureWebui|createWebui|webui status/iu);
 });
 
 test("I18: browser-only login never resolves a password or waits on stdin", () => {
@@ -154,37 +157,14 @@ test("I18: browser-only login never resolves a password or waits on stdin", () =
   assert.match(login, /await ask\("> "/u);
 });
 
-test("I19: the offline runtime bundle is optional, local-only and never published", () => {
-  const offline = read("packages", "dsh-mail", "src", "offline.mjs");
+test("I19: the plugin never installs, upgrades or starts a runtime; installer wiring is gone", () => {
   const entry = read("packages", "dsh-mail", "src", "index.mjs");
   const setup = read("packages", "dsh-mail", "src", "setup.mjs");
-  const payload = read("src", "install", "payload.js");
-  const cli = read("bin", "zy-mail.js");
-  const ignore = read(".gitignore");
-  const builder = read("scripts", "build-offline-bundle.mjs");
-  const makefile = read("Makefile");
-
-  // The bundle is discovered at a version-locked path inside this package;
-  // no env var, config value or user-supplied path can widen the search.
-  assert.match(offline, /zymail-\$\{version\}-offline\.tgz/u);
-  assert.doesNotMatch(offline, /process\.env|config\.|url|http/u);
-  assert.match(entry, /getOfflinePackage: \(\) => offlinePackagePath/u);
-  // The local artifact requires no registry. The regular plugin still supports it.
-  assert.match(setup, /installArgs\.push\("--package", offline\)/u);
-  assert.match(setup, /installArgs\.push\("--registry", registry\)/u);
-  // The install engine's default behaviour is not rewired.
-  assert.match(payload, /const offline = typeof packagePath === "string" && packagePath !== ""/u);
-  assert.match(payload, /if \(offline\) \{/u);
-  assert.match(payload, /npm = resolveNpm\(/u);
-  // CLI install must pass the install-path layout (bug fix), not the mailbox one.
-  assert.match(cli, /paths: installPathSet/u);
-  assert.match(cli, /const installPathSet = resolveCurrentPlatformPaths\(\)/u);
-  // Binary payloads stay out of Git; only an explicit local build embeds them.
-  assert.match(ignore, /packages\/dsh-mail\/offline\//u);
-  assert.equal(manifest.files.includes("offline/*.tgz"), false);
-  assert.match(makefile, /dist-offline:/u);
-  assert.match(builder, /registry_requests: 0/u);
-  assert.doesNotMatch(builder, /npm publish|registry\.npmjs/u);
+  assert.doesNotMatch(setup, /installArgs|--registry|--package|EMAIL_OFFLINE|offlinePackagePath|requireOfflinePackage/u);
+  assert.doesNotMatch(entry, /offlinePackagePath|createOfflineBundle|ensureWebui|installArgs/u);
+  assert.doesNotMatch(setup, /child_process|execFile\(|spawn\(/u);
+  assert.match(setup, /runAgentJson/u);
+  assert.match(setup, /performAction/u);
 });
 
 test("I20: host-owned Node discovery is bounded, verified and packed-track only", () => {
@@ -235,23 +215,17 @@ test("I21: the bundled bootstrap root is build-verified, version-locked and last
   assert.match(builder, /const pluginEntries = readNpmTarball\(packedPath\)/u);
   assert.match(builder, /verifyPluginInstall\(\{ npm: npm\.command, packedPath/u);
 
-  // A missing bundle is a named error on the packed track, not a dead registry;
-  // the registry branch itself stays intact (I19).
-  assert.match(setup, /EMAIL_OFFLINE_BUNDLE_MISSING/u);
-  assert.match(setup, /requireOfflinePackage \|\| resolveProduct\?\.\(\)\?\.rootSource === "bootstrap"/u);
-  assert.match(setup, /installArgs\.push\("--registry", registry\)/u);
-
-  // Delivery contract: both payloads ship, binaries stay out of Git, and the
-  // guide describes the real state-machine order rather than a promised one.
+  // The plugin no longer ships or configures an offline runtime; the guide
+  // documents the native-app path instead of the removed browser bootstrap.
   assert.equal(pluginManifest.files.includes("bootstrap/node_modules/"), false);
   assert.equal(pluginManifest.files.includes("offline/*.tgz"), false);
   assert.match(builder, /manifest\.files\.push\("bootstrap\/node_modules\/", "offline\/\*\.tgz"\)/u);
   assert.match(builder, /manifest\.private = true/u);
   assert.match(ignore, /packages\/dsh-mail\/bootstrap\//u);
-  assert.match(guide, /bootstrap\//u);
-  assert.match(guide, /准备并启动/u);
-  assert.match(guide, /联网边界/u);
-  assert.doesNotMatch(guide, /准备并打开|宿主已一并安装/u);
+  assert.match(guide, /zy-mail:\/\/open/u);
+  assert.match(guide, /desktop-ipc/u);
+  assert.match(guide, /默认启用/u);
+  assert.doesNotMatch(guide, /准备并启动|在浏览器中登录/u);
 });
 
 function collectDirectoryFiles(sourceDir, archivePrefix, outFiles, skip = () => false) {
