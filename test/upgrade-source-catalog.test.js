@@ -13,7 +13,11 @@ const currentTarget = JSON.parse(readFileSync(new URL("../package.json", import.
 const historicalSkip = historicalUpgradeSkipReason();
 const historical = historicalUpgradeReleaseAvailable() ? historicalUpgradeRelease() : null;
 
+// Q1: the new line starts at 2.0.0 with the frozen old-line 1.30.0 as its only takeover source.
+const LINE_START_TAKEOVER = { "2.0.0": ["1.30.0"] };
+
 function inWindow(version, target) {
+  if ((LINE_START_TAKEOVER[target] ?? []).includes(version)) return true;
   const [major, minor] = target.split(".").map(Number);
   const [sourceMajor, sourceMinor] = version.split(".").map(Number);
   return sourceMajor === major && [minor - 1, minor].includes(sourceMinor) && compareVersions(version, target) < 0;
