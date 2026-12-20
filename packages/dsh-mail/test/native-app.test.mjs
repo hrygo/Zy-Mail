@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   DEEP_LINK_SCHEME,
+  NATIVE_APP_BUNDLE_ID,
   NATIVE_APP_DOWNLOAD_URL,
   NATIVE_APP_HOLDER,
   createNativeAppService,
@@ -27,6 +28,7 @@ test("the four fixed deep links are navigation-only and schema-valid", () => {
   assert.equal(deepLinkMail("42"), "zy-mail://mail/42");
   assert.equal(deepLinkDraftApprove("dr_abc-123"), "zy-mail://draft/dr_abc-123/approve");
   assert.equal(DEEP_LINK_SCHEME, "zy-mail");
+  assert.equal(NATIVE_APP_BUNDLE_ID, "com.zymail.desktop");
 
   valid(deepLinkFor("open"));
   valid(deepLinkFor("login"));
@@ -87,6 +89,64 @@ test("detectNativeAppInstalled probes only the bounded candidate list", () => {
   assert.equal(detectNativeAppInstalled({ platform: "linux", home: "/home/someone", exists: () => { throw new Error("must not probe"); } }), false);
   assert.equal(detectNativeAppInstalled({ platform: "darwin", candidates: ["/x.app"], exists: () => { throw new Error("unreadable"); } }), false);
   assert.equal(detectNativeAppInstalled({ platform: "darwin", candidates: [], exists: () => true }), false);
+});
+
+test("detectNativeAppInstalled finds a branded macOS bundle by CFBundleIdentifier", () => {
+  const brandedPlist = "/Applications/Branded Mail.app/Contents/Info.plist";
+  const otherPlist = "/Applications/Other.app/Contents/Info.plist";
+  const found = detectNativeAppInstalled({
+    platform: "darwin",
+    home: "/Users/someone",
+    env: {},
+    exists: (path) => path === brandedPlist || path === otherPlist,
+    readdir: (dir) => (dir === "/Applications" ? ["Other.app", "Branded Mail.app", "readme.txt"] : []),
+    readFile: (path) => {
+      if (path === otherPlist) {
+        return "<plist><dict><key>CFBundleIdentifier</key><string>com.other.app</string></dict></plist>";
+      }
+      if (path === brandedPlist) {
+        return "<plist><dict><key>CFBundleIdentifier</key><string>com.zymail.desktop</string></dict></plist>";
+      }
+      throw new Error("unexpected read");
+    },
+  });
+  assert.equal(found, true);
+
+  const absent = detectNativeAppInstalled({
+    platform: "darwin",
+    home: "/Users/someone",
+    env: {},
+    exists: (path) => path === otherPlist,
+    readdir: (dir) => (dir === "/Applications" ? ["Other.app"] : []),
+    readFile: () => "<plist><dict><key>CFBundleIdentifier</key><string>com.other.app</string></dict></plist>",
+  });
+  assert.equal(absent, false);
+});
+
+test("detectNativeAppInstalled finds a branded desktop app via cli-wrapper.json metadata", () => {
+  const metadataPath = "/Users/someone/.zymail/run/cli-wrapper.json";
+  const appExec = "/Applications/Branded Mail.app/Contents/MacOS/zy-mail-desktop";
+  const found = detectNativeAppInstalled({
+    platform: "darwin",
+    home: "/Users/someone",
+    env: {},
+    exists: (path) => path === metadataPath || path === appExec,
+    readdir: () => [],
+    readFile: (path) => {
+      assert.equal(path, metadataPath);
+      return JSON.stringify({ schemaVersion: 1, appExecutablePath: appExec });
+    },
+  });
+  assert.equal(found, true);
+
+  const missingExecutable = detectNativeAppInstalled({
+    platform: "win32",
+    home: "C:\\Users\\someone",
+    env: { ZYMAIL_HOME: "/tmp/custom-zymail" },
+    exists: (path) => path.endsWith("cli-wrapper.json"),
+    readFile: () => JSON.stringify({ schemaVersion: 1, appExecutablePath: "C:\\Users\\someone\\AppData\\Local\\BrandedMail\\BrandedMail.exe" }),
+  });
+  assert.equal(missingExecutable, false);
 });
 
 test("a running native app is discovered through its attach channel", async () => {
