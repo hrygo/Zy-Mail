@@ -243,9 +243,29 @@
 
 ## 8. 分阶段全面优化路线（4 个可独立合入与回滚的 Phase）
 
-### 8.0 新线发布与渠道切换前置定稿（见 §11 Q1）
+### 8.0 新线发布与渠道切换前置定稿（Q1/Q2/Q4 已拍板）
 
-在 Phase 1 发版前敲定：新线起始版本号、新发行渠道/Tag/Tauri 更新端点、`dsh-coremail` npm dist-tag、`desktop-release-assets.mjs` 脱离旧 12 资产清单的新资产集合，以及 `supported-upgrade-sources.json` 对冻结旧版本的接管记录。
+**Q1 · 新线版本、渠道与三件套资产**
+
+- 起点版本 `2.0.0`。`package.json`、`package-lock.json`、`packages/dsh-mail/package.json`（含 `dependencies.zymail`）与产品文档首部版本同一次同步至 `2.0.0`。旧线冻结在 `1.30.0`，不再新增 `1.x` 发布。
+- 新线唯一正式来源是 GitHub Release 标签 `v<major>.<minor>.<patch>`（起点 `v2.0.0`）；公开仓继续只含中性标识，受保护展示品牌覆盖仅由仓库外构建输入注入。旧 MegaCube `development/dev` 渠道停写，标签保持 `1.30.0`，不指向新线；新线不向旧私服发布。
+- npm 公共源 `https://registry.npmjs.org`：`zymail` 与 `dsh-coremail` 同版发布，`latest` 仅指向新线 `2.x`；`v2` dist-tag 用作首版候选指针，验收通过后再推进 `latest`。新线不再发布 `@zymail-release/*` 索引/安装器制品。新线客户端拒绝把 `1.x` 当作可更新候选；冻结的 `1.x` 客户端从旧渠道拿不到 `2.0.0`，两者不互认、不混跑。
+- Tauri 不新增 updater 插件；桌面更新与 CLI 共用 GitHub Release 的 `latest.json` 端点 `https://github.com/hrygo/Zy-Mail/releases/latest/download/latest.json`，由安装引擎验签后安装。
+- 新线三件套资产（`desktop-release-assets.mjs` 按此校验，不再要求旧 12 项清单）：
+  1. 原生安装包：`Zy-Mail-aarch64.dmg`、`Zy-Mail-x64.dmg`、`Zy-Mail-x64-setup.exe`、`Zy-Mail-x64-offline-setup.exe`
+  2. CLI/Skills：`zymail-2.0.0.tgz`
+  3. `dsh-mail` 标准插件：`dsh-coremail-2.0.0.tgz`
+  校验与更新元数据：`SHA256SUMS`、`latest.json`。
+- `src/db/migrations/supported-upgrade-sources.json` 将冻结旧线 `1.30.0` 登记为新线唯一一次性接管来源（原地校验、停服、数据接管）；`2.x` 之后的新线版本以新线自身为升级来源。
+
+**Q2 · 内部构建 profile 与品牌覆盖注入载体**
+
+采用 (a)：仅私有维护构建从仓库外受保护输入注入 `product-profile.json` 与品牌覆盖（`config/brand.schema.json` 校验，生成物仅落在仓库外或 gitignore 的构建目录），不把组织 URL、域名后缀或品牌资源写入公开仓，也不使用公开仓 CI Environment Secrets 的 (b) 路线；`AGENTS.md` 的公开仓 sanitized 规则保持不变。公开默认构建不内置组织 profile：首装向导收集 Webmail URL 与邮箱，校验后原子写入 `policies/product-profile.json`。
+
+**Q4 · 旧 CLI 明文 `api-session.json` 接管策略**
+
+采用 (a)：接管确认页明示「首次启动需重新登录一次」；用户确认接管后清除旧明文 `api-session.json`（不导入、不复制、不落盘），新线会话只经原生 WebView AuthBroker 登录写入钥匙串/受保护会话存储。取消确认则原样退出、旧文件不动。
+
 
 ### Phase 1：底座加固、品牌真相源、Deep Link & Forge 互动契约与接管完备化
 
@@ -321,12 +341,12 @@
 
 ---
 
-## 11. 待拍板决策（Open Decisions）
+## 11. 已拍板决策（Q1/Q2/Q4）
 
-原 Q3（`dsh-work` 协调根双宿主切换）已随 **Forge 彻底放弃并回退内置 `zy-mail`** 而关闭。剩余 3 项须在对应 Phase 发版前拍板：
+原 Q3（`dsh-work` 协调根双宿主切换）已随 **Forge 彻底放弃并回退内置 `zy-mail`** 而关闭。Q1/Q2/Q4 已在 Issue #9 拍板，结论见 §8.0：
 
-| 编号 | 议题 | 备选方案 | 阻塞阶段 |
-| --- | --- | --- | --- |
-| **Q1** | **新线版本号、新渠道与发布流水线解耦** | 明确新线起始版本（如 `2.0.0` vs `1.30.0`）、新渠道/Tag/Tauri 更新端点、`dsh-coremail` dist-tag，以及 `desktop-release-assets.mjs` 脱离旧 12 资产校验的新清单 | Phase 1 / §8.0 |
-| **Q2** | **内部构建注入 `webmail_url` 与邮箱 `@` 后缀载体** | （a）仅私有维护仓库构建注入 `product-profile.json` + 品牌资源；（b）公开仓受保护 CI Environment Secrets 注入构建期 overlay（需同步修订 `AGENTS.md` sanitized 规则）；公开默认构建统一走首装引导录入 | Phase 1 / §3.2 |
-| **Q4** | **旧 CLI 明文 `api-session.json` 接管策略** | （a）确认页明示“首次启动重登一次”并安全清理旧明文文件（推荐，最小实现面）；（b）接管时验证并加密导入 `api-session.coremail-standalone.json` 后删除旧文件 | Phase 1 / §3.4 |
+| 编号 | 结论 | 落地约束 |
+| --- | --- | --- |
+| Q1 | 新线起点 2.0.0；GitHub Release `v2.x` + 公共 npm `latest`/`v2`；旧 MegaCube 渠道冻结在 1.30.0；三件套资产 + `SHA256SUMS`/`latest.json` | §8.0、#23 |
+| Q2 | (a) 仅仓库外受保护构建输入注入 profile/品牌；公开默认构建走首装向导 | §3.2、#11 |
+| Q4 | (a) 接管确认页明示首次启动重登一次，并安全清理旧明文会话文件 | §3.4、#13 |
