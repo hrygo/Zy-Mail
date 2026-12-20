@@ -48,6 +48,7 @@ const LEGACY_FACADES = [
   ["src/services/human-compose-send-service.js", ["createHumanComposeSendService"]],
   ["src/services/human-compose-intent.js", ["buildHumanComposeIntent", "normalizeHumanComposeMode", "normalizeReplyScope"]],
   ["src/services/draft-preparation.js", ["prepareDraft", "derivedRequestId"]],
+  ["src/services/human-compose-html.js", ["sanitizeHumanComposeHtml"]],
 ];
 
 function readSource(relativePath) {
@@ -71,6 +72,7 @@ test("draft domain rules, application use cases and adapter seams exist", () => 
   for (const name of DOMAIN_FILES) assert.ok(existsSync(join(ROOT, "src/domain/draft", name)), `missing domain/draft/${name}`);
   for (const name of APPLICATION_FILES) assert.ok(existsSync(join(ROOT, "src/application/draft", name)), `missing application/draft/${name}`);
   assert.ok(existsSync(join(ROOT, "src/infrastructure/draft/draft-attachment-stage.js")));
+  assert.ok(existsSync(join(ROOT, "src/infrastructure/draft/html-sanitizer.js")));
   assert.ok(existsSync(join(ROOT, "src/application/draft/approve-draft.js")));
 });
 
