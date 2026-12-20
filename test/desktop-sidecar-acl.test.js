@@ -43,14 +43,19 @@ describe("desktop shell ACL and reference-doc contracts", () => {
   });
 
   it("registers a runtime capability for only the exact loopback origin and gates navigation on it", () => {
+    const navigation = read("desktop/src-tauri/src/webui_navigation.rs");
     const commands = read("desktop/src-tauri/src/commands.rs");
-    assert.equal(/\.remote\([^\n]*127\.0\.0\.1:\*/.test(commands), false);
-    assert.ok(commands.includes(".local(false)"));
-    assert.ok(commands.includes(".remote(format!(\"{origin}/*\"))"));
-    assert.ok(commands.includes("url.host_str() != Some(\"127.0.0.1\")"));
+    assert.equal(/\.remote\([^\n]*127\.0\.0\.1:\*/.test(navigation), false);
+    assert.ok(navigation.includes(".local(false)"));
+    assert.ok(navigation.includes(".remote(format!(\"{origin}/*\"))"));
+    assert.ok(navigation.includes("url.host_str() != Some(\"127.0.0.1\")"));
     assert.ok(
-      commands.includes("if !ensure_webui_remote_capability(app, &parsed)"),
+      navigation.includes("if !ensure_webui_remote_capability(app, &parsed)"),
       "navigate_main_to_webui must refuse navigation when the scoped capability cannot be granted",
+    );
+    assert.ok(
+      commands.includes("webui_navigation::navigate_main_to_webui"),
+      "the enter_desktop_webui command must delegate to the gated navigation helper",
     );
   });
 
