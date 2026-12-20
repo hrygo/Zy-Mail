@@ -584,7 +584,7 @@ describe("StandaloneDesktopStatusBanner", () => {
     const readySnap: DesktopRuntimeSnapshot = {
       ...needsLoginSnap,
       phase: "ready",
-      canonicalAccountEmail: "alice@corp.example",
+      canonicalAccountEmail: "alice@example.com",
     };
     const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
@@ -593,7 +593,7 @@ describe("StandaloneDesktopStatusBanner", () => {
           status: "created",
           profilePath: "/Users/test/.zymail/policies/product-profile.json",
           webmailUrl: args?.webmailUrl,
-          coremailApiBase: "https://mail.corp.example/coremail",
+          coremailApiBase: "https://mail.example.com/coremail",
           profileId: "public-onboarding",
         };
       }
@@ -610,7 +610,7 @@ describe("StandaloneDesktopStatusBanner", () => {
       root.render(
         <StandaloneDesktopStatusBanner
           surfaceOverride={standaloneSurface}
-          orgMailDefaults={{ webmailUrl: "https://mail.corp.example/", emailSuffix: "corp.example" }}
+          orgMailDefaults={{ webmailUrl: "https://mail.example.com/", emailSuffix: "example.com" }}
         />,
       );
     });
@@ -618,10 +618,10 @@ describe("StandaloneDesktopStatusBanner", () => {
     // The fixed server address and @suffix are built in: no URL field, no suffix typing.
     expect(container.querySelector('[data-testid="native-login-url-input"]')).toBeNull();
     expect(container.querySelector('[data-testid="native-login-email-suffix"]')?.textContent).toBe(
-      "@corp.example",
+      "@example.com",
     );
     expect(container.querySelector('[data-testid="native-login-builtin-defaults"]')?.textContent).toContain(
-      "https://mail.corp.example/",
+      "https://mail.example.com/",
     );
     expect(container.querySelector('[data-testid="native-login-onboarding-hint"]')?.textContent).toContain(
       "已内置",
@@ -641,12 +641,12 @@ describe("StandaloneDesktopStatusBanner", () => {
     });
 
     expect(invokeMock).toHaveBeenCalledWith("save_public_product_profile", {
-      webmailUrl: "https://mail.corp.example/",
-      email: "alice@corp.example",
+      webmailUrl: "https://mail.example.com/",
+      email: "alice@example.com",
     });
     expect(invokeMock).toHaveBeenCalledWith("open_coremail_login_webview", {
-      coremailUrl: "https://mail.corp.example/",
-      accountEmail: "alice@corp.example",
+      coremailUrl: "https://mail.example.com/",
+      accountEmail: "alice@example.com",
     });
 
     await act(async () => {
@@ -654,8 +654,8 @@ describe("StandaloneDesktopStatusBanner", () => {
     });
     expect(invokeMock).toHaveBeenCalledWith("harvest_native_login_from_auth_window", {
       payload: {
-        canonicalAccountEmail: "alice@corp.example",
-        expectedCoremailUrl: "https://mail.corp.example/",
+        canonicalAccountEmail: "alice@example.com",
+        expectedCoremailUrl: "https://mail.example.com/",
         auth: null,
       },
     });
@@ -670,7 +670,7 @@ describe("StandaloneDesktopStatusBanner", () => {
       holder: "coremail-standalone",
       webuiPort: 18423,
       webuiOrigin: null,
-      canonicalAccountEmail: "huangzhonghui@corp.example",
+      canonicalAccountEmail: "huangzhonghui@example.com",
       keychainDegraded: false,
       keychainRotated: false,
       legacyService: null,
@@ -689,7 +689,7 @@ describe("StandaloneDesktopStatusBanner", () => {
       root.render(
         <StandaloneDesktopStatusBanner
           surfaceOverride={standaloneSurface}
-          orgMailDefaults={{ webmailUrl: "https://mail.corp.example/", emailSuffix: "corp.example" }}
+          orgMailDefaults={{ webmailUrl: "https://mail.example.com/", emailSuffix: "example.com" }}
         />,
       );
     });
@@ -697,7 +697,7 @@ describe("StandaloneDesktopStatusBanner", () => {
     const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
     expect(emailInput.value).toBe("huangzhonghui");
     expect(container.querySelector('[data-testid="native-login-email-suffix"]')?.textContent).toBe(
-      "@corp.example",
+      "@example.com",
     );
     expect(container.querySelector('[data-testid="native-login-url-input"]')).toBeNull();
 
