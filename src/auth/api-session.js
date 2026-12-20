@@ -47,8 +47,7 @@ function apiBase() {
  * @param {string} userHtml - the user-confirmed new reply
  * @param {{content: string, isHtml: boolean}} initializedCompose
  * @returns {string} final content for attrs.content
- */
-/**
+ *
  * Legacy-compatible wrapper: the merge rules live in
  * `src/domain/draft/reply-merge.js`; the parse5-backed signature scanner is
  * injected from the adapter layer.

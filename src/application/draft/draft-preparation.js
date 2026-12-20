@@ -226,7 +226,7 @@ export async function prepareDraft({
   const preparationHash = db ? preparationBinding(normalizedRequest, importOptions) : null;
   const resolve = () => resolveRecipients(normalizedRequest, resolveRecipient);
   const { resolved, ambiguous } = db
-    ? boundRecipients(db, parentRequestId, preparationHash, resolve, Boolean(replayDraft))
+    ? boundRecipients(db, parentRequestId, preparationHash, resolve, Boolean(replayDraft), { createOperationService })
     : resolve();
   if (ambiguous.length > 0) {
     return {

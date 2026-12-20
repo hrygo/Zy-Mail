@@ -36,8 +36,6 @@ export function createHumanComposeIntentUseCase({ db } = {}) {
   } = {}) {
     const normalizedMode = normalizeHumanComposeMode(mode);
     const normalizedScope = normalizeReplyScope(replyScope, normalizedMode);
-    const normalizedSender = cleanText(senderEmail).toLowerCase();
-    void normalizedSender;
     if (normalizedMode === "new") {
       if (sourceEmailId !== null && sourceEmailId !== undefined) {
         throw intentError("COMPOSE_INPUT_INVALID", "New compose cannot have a source email");
