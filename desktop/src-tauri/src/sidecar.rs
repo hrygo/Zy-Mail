@@ -13,6 +13,7 @@ use crate::ipc_server::{AuthBrokerDescriptor, SHELL_ID_STANDALONE};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -462,7 +463,7 @@ impl ManagedSidecar {
                     tracing::info!(
                         target: "sidecar::stdout",
                         "{}",
-                        crate::commands::redact_sensitive_log_lines(&line)
+                        crate::diagnostics::redact_sensitive_log_lines(&line)
                     );
                 }
             });
@@ -474,7 +475,7 @@ impl ManagedSidecar {
                     tracing::warn!(
                         target: "sidecar::stderr",
                         "{}",
-                        crate::commands::redact_sensitive_log_lines(&line)
+                        crate::diagnostics::redact_sensitive_log_lines(&line)
                     );
                 }
             });
@@ -599,6 +600,101 @@ impl ManagedSidecar {
         }
         Ok(())
     }
+}
+
+/// Host port driven by the Sidecar supervisor loop. The lifecycle state machine
+/// implements this so supervision stays in this module without depending on the
+/// snapshot internals.
+pub trait SidecarSupervisionHost: Send + Sync + 'static {
+    /// Polls the owned child without blocking. `None` ends supervision (no live
+    /// shell resources or no owned child); an error is treated like exit code -1.
+    fn poll_supervised_sidecar_exit(&self) -> Option<Result<Option<i32>, SidecarError>>;
+
+    /// Moves the runtime to `StartingSidecar` before a restart backoff.
+    /// Returns `false` when shell resources are gone and supervision must stop.
+    fn on_supervisor_restart_scheduled(
+        &self,
+        exit_code: i32,
+        attempt: u32,
+        backoff: Duration,
+    ) -> bool;
+
+    /// Installs a respawned child that passed its health probe and marks the
+    /// runtime `Ready`. Returns `false` when shell resources are gone.
+    fn on_supervisor_restarted(&self, sidecar: ManagedSidecar) -> bool;
+
+    /// Moves the runtime to `Error` after all automatic restart attempts fail.
+    fn on_supervisor_restart_exhausted(&self, exit_code: i32);
+}
+
+/// Spawns the health supervision loop for a shell-owned Sidecar.
+///
+/// Every two seconds it polls the owned child. On an unexpected exit it schedules
+/// exponential-backoff restarts (1s/2s/4s, at most three) through the host port,
+/// waits for `/api/health`, and installs the replacement before resetting the
+/// tracker. When the third attempt is exhausted (or the host drops its slot) the
+/// task exits.
+pub fn spawn_sidecar_supervisor<H: SidecarSupervisionHost>(
+    host: Arc<H>,
+    spec: SidecarLaunchSpec,
+    port: u16,
+    local_api_token: String,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tracker = RestartTracker::new();
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        // Skip the immediate first tick.
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let Some(polled) = host.poll_supervised_sidecar_exit() else {
+                break;
+            };
+            let Some(code) = (match polled {
+                Ok(code) => code,
+                Err(_) => Some(-1),
+            }) else {
+                continue;
+            };
+
+            let Some(delay) = tracker.record_crash() else {
+                host.on_supervisor_restart_exhausted(code);
+                tracing::error!(exit_code = code, "Sidecar crash recovery exhausted");
+                break;
+            };
+
+            tracing::warn!(
+                exit_code = code,
+                attempt = tracker.attempts(),
+                backoff_ms = delay.as_millis() as u64,
+                "Sidecar exited unexpectedly; scheduling automatic restart"
+            );
+            if !host.on_supervisor_restart_scheduled(code, tracker.attempts(), delay) {
+                break;
+            }
+            tokio::time::sleep(delay).await;
+
+            match ManagedSidecar::spawn(&spec).await {
+                Ok(new_sidecar) => {
+                    match wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await {
+                        Ok(()) => {
+                            if !host.on_supervisor_restarted(new_sidecar) {
+                                break;
+                            }
+                            tracker.reset_after_healthy();
+                        }
+                        Err(err) => {
+                            drop(new_sidecar);
+                            tracing::error!(error = %err, "Restarted sidecar failed health probe");
+                        }
+                    }
+                }
+                Err(err) => {
+                    tracing::error!(error = %err, "Failed to respawn sidecar");
+                }
+            }
+        }
+    })
 }
 
 #[cfg(test)]

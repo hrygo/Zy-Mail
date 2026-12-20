@@ -203,11 +203,14 @@ console.log("\n6. the draft approval route validates ids the same way");
   // nobody could grant it. Asserted at the source because the existing test for
   // that route mints its ids, which satisfy both patterns and never saw it.
   const { readFileSync } = await import("node:fs");
-  const source = readFileSync(`${ROOT}/src/webui/routes/mail-drafts.js`, "utf8");
+  const source = readFileSync(`${ROOT}/src/adapters/sidecar/routes/mail-drafts.js`, "utf8");
+  const validation = readFileSync(`${ROOT}/src/application/draft/draft-request-validation.js`, "utf8");
+  check("the draft route delegates to the application validation",
+    source.includes("parseApprovalRequestId"));
   check("the draft route validates approval ids as idempotency keys",
-    source.includes('isIdempotencyKey(value, "req")'));
+    validation.includes('isIdempotencyKey(value, "req")'));
   check("the draft route no longer validates them as minted public ids",
-    !source.includes('isPublicId(value, "req")'));
+    !validation.includes('isPublicId(value, "req")'));
   // The two shapes genuinely disagree, or none of the above matters.
   const ids = await import(`${ROOT}/src/workspace/ids.js`);
   const wide = "req_550e8400-e29b-41d4-a716-446655440000";
