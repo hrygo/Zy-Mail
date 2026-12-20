@@ -145,9 +145,13 @@ test("I17: panel actions are a fixed whitelist with no credential, path or free-
 });
 
 test("I18: browser-only login never resolves a password or waits on stdin", () => {
-  const login = read("src", "auth", "login.js");
+  // The SRP split moved the interactive entry out of src/auth/login.js: the
+  // orchestration holds the browserOnly branch and the isolated headless
+  // compat adapter owns the Playwright fallback.
+  const orchestration = read("src", "application", "auth", "interactive-login.js");
+  const login = read("src", "infrastructure", "headless-compat", "playwright-browser.js");
   const catalog = read("src", "cli", "command-catalog.js");
-  assert.match(login, /browserOnly = options\.browserOnly === true/u);
+  assert.match(orchestration, /browserOnly = options\.browserOnly === true/u);
   assert.match(login, /never resolves or stores a password/u);
   assert.match(login, /AUTH_BROWSER_LOGIN_TIMEOUT/u);
   assert.match(login, /AUTH_BROWSER_2FA_TIMEOUT/u);
