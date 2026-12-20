@@ -390,4 +390,181 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("states the one-time relogin and shows the legacy data preview before confirmation", async () => {
+    const initialSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_legacy_migration",
+      dataDir: "/Users/test/.zymail",
+      holder: null,
+      webuiPort: null,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: {
+        kind: "macos_launch_agent",
+        descriptor: "/Users/test/Library/LaunchAgents/com.zymail.webui.plist",
+        active: true,
+      },
+      legacyTakeover: {
+        service: {
+          kind: "macos_launch_agent",
+          descriptor: "/Users/test/Library/LaunchAgents/com.zymail.webui.plist",
+          active: true,
+        },
+        dataRoot: "/Users/test/.zymail",
+        schemaVersion: 2,
+        counts: { emails: 3, attachments: 2, pipelineCursors: 1 },
+        legacyDataRoot: "/Users/test/.coremail-local",
+        anchor: null,
+        plaintextSessionPresent: true,
+        requiresRelogin: true,
+      },
+      lastError: null,
+    };
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_runtime_status") return initialSnap;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    const notice = container.querySelector('[data-testid="legacy-relogin-notice"]');
+    expect(notice?.textContent).toContain("首次启动需重新登录一次");
+    expect(notice?.textContent).toContain("api-session.json");
+    const details = container.querySelector('[data-testid="legacy-takeover-details"]');
+    expect(details?.textContent).toContain("邮件 3 条、附件 2 条、游标 1 条");
+    expect(details?.textContent).toContain("/Users/test/.coremail-local");
+    expect(container.querySelector('[data-testid="legacy-migration-confirm"]')?.textContent).toContain(
+      "停止旧服务并原地接管",
+    );
+    expect(container.querySelector('[data-testid="legacy-migration-export-diagnostics"]')).not.toBeNull();
+
+    await act(async () => root.unmount());
+  });
+
+  it("offers retry takeover and sanitized diagnostics after a post-stop failure", async () => {
+    const preview = {
+      service: {
+        kind: "macos_launch_agent" as const,
+        descriptor: "/Users/test/Library/LaunchAgents/com.zymail.webui.plist",
+        active: true,
+      },
+      dataRoot: "/Users/test/.zymail",
+      schemaVersion: 2,
+      counts: { emails: 3, attachments: 2, pipelineCursors: 1 },
+      legacyDataRoot: null,
+      anchor: null,
+      plaintextSessionPresent: true,
+      requiresRelogin: true,
+    };
+    const initialSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_legacy_migration",
+      dataDir: "/Users/test/.zymail",
+      holder: null,
+      webuiPort: null,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: preview.service,
+      legacyTakeover: preview,
+      lastError: null,
+    };
+    const failedSnap: DesktopRuntimeSnapshot = {
+      phase: "legacy_takeover_failed",
+      dataDir: "/Users/test/.zymail",
+      holder: null,
+      webuiPort: null,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: preview.service,
+      legacyTakeover: preview,
+      lastError: "Failed to stop legacy service: simulated bootout failure",
+    };
+    const recoveredSnap: DesktopRuntimeSnapshot = {
+      ...failedSnap,
+      phase: "needs_login",
+      legacyService: null,
+      legacyTakeover: null,
+      lastError: null,
+    };
+    let confirmCalls = 0;
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_runtime_status") return initialSnap;
+      if (cmd === "export_sanitized_diagnostics") {
+        return "/Users/test/.zymail/logs/desktop-diagnostics-sanitized.log";
+      }
+      if (cmd === "confirm_legacy_cli_takeover") {
+        confirmCalls += 1;
+        if (confirmCalls === 1) {
+          return {
+            outcome: { stop_failed: { error: "simulated bootout failure" } },
+            runtime: failedSnap,
+          };
+        }
+        return { outcome: { taken_over_in_place: { schema_version: 2 } }, runtime: recoveredSnap };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    expect(container.querySelector('[data-testid="legacy-cli-migration-banner"]')).not.toBeNull();
+    const firstConfirm = container.querySelector(
+      '[data-testid="legacy-migration-confirm"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      firstConfirm.click();
+    });
+    expect(confirmCalls).toBe(1);
+    expect(container.querySelector('[data-testid="legacy-migration-title"]')?.textContent).toContain(
+      "旧版服务接管未完成",
+    );
+    expect(container.querySelector('[data-testid="legacy-migration-error"]')?.textContent).toContain(
+      "simulated bootout failure",
+    );
+    expect(container.querySelector('[data-testid="legacy-migration-confirm"]')?.textContent).toContain(
+      "重试接管",
+    );
+    expect(container.querySelector('[data-testid="legacy-migration-cancel"]')).toBeNull();
+
+    const exportBtn = container.querySelector(
+      '[data-testid="legacy-migration-export-diagnostics"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      exportBtn.click();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("export_sanitized_diagnostics", undefined);
+    expect(container.querySelector('[data-testid="legacy-migration-feedback"]')?.textContent).toContain(
+      "desktop-diagnostics-sanitized.log",
+    );
+
+    const retryBtn = container.querySelector(
+      '[data-testid="legacy-migration-confirm"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      retryBtn.click();
+    });
+    expect(confirmCalls).toBe(2);
+    expect(invokeMock).toHaveBeenCalledWith("confirm_legacy_cli_takeover", { confirm: true });
+    expect(container.querySelector('[data-testid="legacy-cli-migration-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="standalone-native-login-banner"]')).not.toBeNull();
+
+    await act(async () => root.unmount());
+  });
 });

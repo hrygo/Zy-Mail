@@ -10,7 +10,7 @@ pub mod sidecar;
 
 use auth_webview::InteractiveAuthGate;
 use bootstrap::{DesktopPhase, DesktopRuntimeManager};
-use cli_migration::OsLegacyServiceController;
+use cli_migration::{LegacyTakeoverPaths, OsLegacyServiceController};
 use commands::{DesktopPreferencesState, AUTH_WINDOW_LABEL};
 use keychain::OsKeyringBackend;
 use std::path::PathBuf;
@@ -174,6 +174,7 @@ pub fn run() {
         .try_init();
 
     let local_dir = ipc_server::resolve_desktop_local_dir();
+    let legacy_takeover_paths = LegacyTakeoverPaths::from_env(&local_dir);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -183,7 +184,10 @@ pub fn run() {
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(InteractiveAuthGate::default())
         .manage(commands::AuthWindowWatchState::default())
-        .manage(DesktopRuntimeManager::new(local_dir.clone()))
+        .manage(DesktopRuntimeManager::with_legacy_paths(
+            local_dir.clone(),
+            legacy_takeover_paths,
+        ))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
             commands::save_public_product_profile,
