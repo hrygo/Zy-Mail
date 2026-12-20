@@ -251,6 +251,21 @@ export function isCliScriptDispatch(relativePath) {
 }
 
 /**
+ * P3-03: `zy-mail webui` is the headless/Linux compatibility entry to the
+ * protected one-time approval page. Starting that server is a UI launcher
+ * action, not a grant path — the human still grants approval through the
+ * protected local-session UI. The gate removes exactly these edges when it
+ * computes whether a headless root can reach an approval-grant module; all
+ * other CLI imports stay in the graph.
+ */
+export const UI_LAUNCHER_EDGES = Object.freeze([
+  Object.freeze({ from: "src/adapters/cli/commands/system.js", to: "src/webui/server.js" }),
+]);
+export function isUiLauncherEdge(from, to) {
+  return UI_LAUNCHER_EDGES.some((edge) => edge.from === from && edge.to === to);
+}
+
+/**
  * Approval-grant modules are the use-case surface that only the protected UI
  * composition root may assemble. The pattern catches the canonical path
  * (`src/application/draft/approve-draft.js`) and future kebab/camel variants,

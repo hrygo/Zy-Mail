@@ -1,17 +1,23 @@
 import { newPublicId, isIdempotencyKey, isPublicId } from "../../../workspace/ids.js";
 import { WorkspaceError } from "../../../workspace/errors.js";
+import { ApplicationError } from "../../../application/errors.js";
+import {
+  APPROVE_FIELDS,
+  REJECT_FIELDS,
+  REVOKE_FIELDS,
+  assertApprovalBinding,
+  assertNoQuery,
+  isPlainObject,
+  parseActionBody,
+  parseApprovalRequestId,
+  parseBody,
+  parseDraftId,
+  parseEventQuery,
+  parseListQuery,
+  parseRevisionId,
+} from "../../../application/draft/draft-request-validation.js";
+import { approvalUseCaseError } from "../approval-container.js";
 
-const DEFAULT_PAGE_SIZE = 50;
-const MAX_PAGE_SIZE = 201;
-const STATUSES = new Set([
-  "draft",
-  "awaiting_confirmation",
-  "sending",
-  "sent",
-  "sent_unverified",
-  "failed",
-  "cancelled",
-]);
 
 const CREATE_FIELDS = new Set([
   "request_id",
@@ -28,8 +34,6 @@ const CREATE_FIELDS = new Set([
 
 const APPEND_FIELDS = new Set([...CREATE_FIELDS, "expected_revision_id"]);
 const CANCEL_FIELDS = new Set(["actor", "reason"]);
-const LIST_QUERY_FIELDS = new Set(["status", "page_size", "after"]);
-const EVENT_QUERY_FIELDS = new Set(["page_size", "after"]);
 const PREVIEW_FIELDS = new Set(["ttl_ms"]);
 const SEND_FIELDS = new Set(["approval_token", "force"]);
 const VERIFY_FIELDS = new Set();
@@ -38,11 +42,6 @@ const RESOLVE_UNVERIFIED_FIELDS = new Set(["resolution"]);
 // bytes the agent previewed. Identity is not among them: `approved_by` comes
 // from the validated local session, so a client that sets it is rejected
 // rather than trusted.
-const APPROVE_FIELDS = new Set(["expected_revision_id", "expected_content_hash", "force_approved"]);
-const REJECT_FIELDS = new Set();
-const REVOKE_FIELDS = new Set(["reason"]);
-const CONTENT_HASH_PATTERN = /^sha256:[a-f0-9]{64}$/u;
-const APPROVAL_TOKEN_PATTERN = /^zat_v1_[A-Za-z0-9_-]{32,}$/u;
 const SAFE_IDENTIFIER = /^[A-Za-z0-9@._:+<>=-]{1,512}$/u;
 const SAFE_FAILURE = /^[A-Za-z0-9_.:-]{1,120}$/u;
 // Attachment failure reasons are stable, filename-free codes (see ISS-048 C5/C11), so they are
@@ -85,7 +84,7 @@ function requestId() {
 }
 
 function sendError(reply, error) {
-  const value = error instanceof WorkspaceError
+  const value = error instanceof WorkspaceError || error instanceof ApplicationError
     ? error
     : routeError("MAIL_DRAFT_INTERNAL_ERROR", "Mail draft operation failed", 500, undefined, true);
   const id = requestId();
@@ -100,114 +99,15 @@ function sendSuccess(reply, body, status = 200) {
   return reply.code(status).header("Cache-Control", "no-store").send(body);
 }
 
-function isPlainObject(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
 
-function assertQueryObject(query, allowed, message = "Mail draft query is invalid") {
-  const prototype = query && typeof query === "object" && !Array.isArray(query)
-    ? Object.getPrototypeOf(query)
-    : null;
-  const queryObject = prototype === Object.prototype
-    || prototype === null
-    || (prototype && Object.getPrototypeOf(prototype) === null);
-  if (!queryObject) throw routeError("DRAFT_QUERY_INVALID", message, 400);
-  const keys = Reflect.ownKeys(query);
-  const unknown = keys.filter((key) => typeof key !== "string" || !allowed.has(key));
-  if (unknown.length > 0 || keys.some((key) => Array.isArray(query[key]))) {
-    throw routeError("DRAFT_QUERY_INVALID", message, 400);
-  }
-}
 
-function parsePageSize(value) {
-  if (value === undefined) return DEFAULT_PAGE_SIZE;
-  if (typeof value !== "string" || !/^\d+$/.test(value)) {
-    throw routeError("DRAFT_PAGE_SIZE_INVALID", "Draft page size is invalid", 400);
-  }
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_PAGE_SIZE) {
-    throw routeError("DRAFT_PAGE_SIZE_INVALID", "Draft page size is invalid", 400);
-  }
-  return parsed;
-}
 
-function parseListQuery(query) {
-  assertQueryObject(query, LIST_QUERY_FIELDS);
-  const status = query.status === undefined ? null : query.status;
-  if (status !== null && !STATUSES.has(status)) {
-    throw routeError("DRAFT_STATUS_INVALID", "Draft status is invalid", 400);
-  }
-  const after = query.after === undefined ? null : query.after;
-  if (after !== null && !isPublicId(after, "dr")) {
-    throw routeError("DRAFT_CURSOR_INVALID", "Draft cursor is invalid", 400);
-  }
-  return { status, pageSize: parsePageSize(query.page_size), after };
-}
 
-function parseEventQuery(query) {
-  assertQueryObject(query, EVENT_QUERY_FIELDS);
-  const after = query.after === undefined ? null : query.after;
-  if (after !== null && !isPublicId(after, "de")) {
-    throw routeError("DRAFT_CURSOR_INVALID", "Draft cursor is invalid", 400);
-  }
-  return { pageSize: parsePageSize(query.page_size), after };
-}
 
-function assertNoQuery(query) {
-  const prototype = query && typeof query === "object" && !Array.isArray(query)
-    ? Object.getPrototypeOf(query)
-    : null;
-  const queryObject = prototype === Object.prototype
-    || prototype === null
-    || (prototype && Object.getPrototypeOf(prototype) === null);
-  if (!queryObject || Reflect.ownKeys(query).length > 0) {
-    throw routeError("DRAFT_QUERY_INVALID", "Mail draft endpoint does not accept query fields", 400);
-  }
-}
 
-function parseDraftId(value) {
-  if (!isPublicId(value, "dr")) throw routeError("DRAFT_ID_INVALID", "Draft ID is invalid", 400);
-  return value;
-}
 
-function parseRevisionId(value) {
-  if (!isPublicId(value, "dv")) throw routeError("DRAFT_REVISION_ID_INVALID", "Draft revision ID is invalid", 400);
-  return value;
-}
 
-function parseApprovalRequestId(value) {
-  // The caller chooses this id at preview time, so it is an idempotency key and
-  // not one of the 26-char base32 ids this product mints. `zymail_preview_draft`
-  // publishes the wider shape and the grants service accepts it, so validating
-  // it as the minted shape here left an agent that followed its own tool schema
-  // holding an approval nobody could open -- and therefore one nobody could
-  // grant. The only test of this route minted its ids, which satisfy both
-  // patterns, so it never saw the disagreement.
-  if (!isIdempotencyKey(value, "req")) {
-    throw routeError("APPROVAL_REQUEST_ID_INVALID", "Approval request ID is invalid", 400);
-  }
-  return value;
-}
 
-/**
- * The approval click must name the exact revision and content it is approving.
- *
- * Without both, a page that was left open in a tab could approve whatever the
- * draft happens to contain several minutes later — after an agent revised it.
- */
-function assertApprovalBinding(body) {
-  if (typeof body.expected_revision_id !== "string" || !isPublicId(body.expected_revision_id, "dv")) {
-    throw routeError("APPROVAL_BINDING_INVALID", "expected_revision_id is required to approve", 400);
-  }
-  if (typeof body.expected_content_hash !== "string" || !CONTENT_HASH_PATTERN.test(body.expected_content_hash)) {
-    throw routeError("APPROVAL_BINDING_INVALID", "expected_content_hash is required to approve", 400);
-  }
-  if (Object.hasOwn(body, "force_approved") && typeof body.force_approved !== "boolean") {
-    throw routeError("APPROVAL_INPUT_INVALID", "force_approved must be a boolean", 400);
-  }
-}
 
 /**
  * Project an approval record for the browser.
@@ -248,36 +148,7 @@ function publicApprovalRequest(value) {
   return result;
 }
 
-function parseBody(body, allowed) {
-  if (!isPlainObject(body)) throw routeError("DRAFT_INPUT_INVALID", "Draft input is invalid", 400);
-  const fields = Reflect.ownKeys(body);
-  const unknown = fields.filter((key) => typeof key !== "string" || !allowed.has(key));
-  if (unknown.length > 0) {
-    throw routeError("DRAFT_INPUT_INVALID", "Draft input contains unknown fields", 400, { fields: unknown });
-  }
-  return { ...body, actor: "local_user" };
-}
 
-function parseActionBody(body, allowed) {
-  if (!isPlainObject(body)) throw routeError("DRAFT_INPUT_INVALID", "Draft input is invalid", 400);
-  const fields = Reflect.ownKeys(body);
-  const unknown = fields.filter((key) => typeof key !== "string" || !allowed.has(key));
-  if (unknown.length > 0) {
-    throw routeError("DRAFT_INPUT_INVALID", "Draft input contains unknown fields", 400, { fields: unknown });
-  }
-  if (Object.hasOwn(body, "ttl_ms") && (!Number.isSafeInteger(body.ttl_ms)
-    || body.ttl_ms <= 0 || body.ttl_ms > 24 * 60 * 60 * 1000)) {
-    throw routeError("DRAFT_TTL_INVALID", "Draft approval lifetime is invalid", 400);
-  }
-  if (Object.hasOwn(body, "force") && typeof body.force !== "boolean") {
-    throw routeError("DRAFT_INPUT_INVALID", "Draft input is invalid", 400);
-  }
-  if (Object.hasOwn(body, "approval_token")
-    && (typeof body.approval_token !== "string" || !APPROVAL_TOKEN_PATTERN.test(body.approval_token))) {
-    throw routeError("DRAFT_APPROVAL_TOKEN_INVALID", "Approval token is invalid", 400);
-  }
-  return { ...body };
-}
 
 function guardMutation(request, reply) {
   const fetchSite = request.headers["sec-fetch-site"];
@@ -504,6 +375,7 @@ export async function mailDraftRoutes(app, {
   deliveryService,
   sessionService,
   approvalGrantsService = null,
+  uiContainer = null,
   reconcileDraftDelivery = null,
   resolveUnverifiedDraft = null,
 } = {}) {
@@ -534,6 +406,10 @@ export async function mailDraftRoutes(app, {
     || typeof approvalGrantsService.rejectFromLocalUi !== "function"
     || typeof approvalGrantsService.revokeForDraft !== "function") {
     throw new TypeError("Mail draft routes require approvalGrantsService");
+  }
+  const approveDraft = uiContainer?.useCases?.approveDraft;
+  if (!approveDraft || typeof approveDraft.execute !== "function") {
+    throw new TypeError("Mail draft routes require the UI container's approveDraft use case");
   }
 
   app.addHook("onRequest", async (request, reply) => {
@@ -744,14 +620,17 @@ export async function mailDraftRoutes(app, {
       const requestId = parseApprovalRequestId(request.params.request_id);
       const body = parseActionBody(request.body, APPROVE_FIELDS);
       assertApprovalBinding(body);
-      approvalGrantsService.approveFromLocalUi({
-        request_id: requestId,
-        draft_id: draftId,
-        expected_revision_id: body.expected_revision_id,
-        expected_content_hash: body.expected_content_hash,
-        force_approved: body.force_approved === true,
+      // Protected UI approval goes through the ApproveDraft use case that
+      // only createUiContainer assembles; this transport never calls the
+      // legacy grant method directly.
+      await approveDraft.execute({
+        draftId,
+        revisionId: body.expected_revision_id,
+        contentHash: body.expected_content_hash,
         // From the validated local session, never from the request body.
-        approved_by: "local_user",
+        actor: "local_user",
+        force: body.force_approved === true,
+        approvalRequestId: requestId,
       });
       return sendSuccess(reply, {
         ...publicApprovalRequest(approvalGrantsService.describeRequest(requestId)),
@@ -761,7 +640,7 @@ export async function mailDraftRoutes(app, {
         sent: false,
       });
     } catch (error) {
-      return sendError(reply, error);
+      return sendError(reply, approvalUseCaseError(error));
     }
   });
 

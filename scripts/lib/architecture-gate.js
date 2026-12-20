@@ -36,6 +36,7 @@ import {
   isSqliteSpecifier,
   isTransitionalToolingDependency,
   isUiContainer,
+  isUiLauncherEdge,
   normalizeRelative,
   plannedLayerFor,
 } from "./architecture-policy.js";
@@ -546,10 +547,14 @@ function evaluateEdge(edge) {
   return violations;
 }
 
-function buildAdjacency(edges) {
+/** Adjacency for the headless approval-grant reachability check. The explicit
+ * `zy-mail webui` UI-launcher edge is exempt (see isUiLauncherEdge in policy). */
+export function buildAdjacency(edges) {
   const adjacency = new Map();
   for (const edge of edges) {
     if (!edge.to) continue;
+    // `zy-mail webui` launches the protected UI; see isUiLauncherEdge.
+    if (isUiLauncherEdge(edge.from, edge.to)) continue;
     if (!adjacency.has(edge.from)) adjacency.set(edge.from, new Set());
     adjacency.get(edge.from).add(edge.to);
   }

@@ -24,6 +24,7 @@ import { fileRoutes } from "./routes/files.js";
 import { mailRoutes } from "./routes/mail.js";
 import { dailyReportRoutes } from "./routes/daily-reports.js";
 import { mailDraftRoutes } from "./routes/mail-drafts.js";
+import { createSidecarUiContainer } from "./approval-container.js";
 import { mailRecallApprovalRoutes } from "./routes/mail-recall-approvals.js";
 import { composeSessionRoutes } from "./routes/compose-sessions.js";
 import { emailTemplateRoutes } from "./routes/email-templates.js";
@@ -231,6 +232,13 @@ export async function buildWebuiServer({
   const draftApprovalService = mailDraftApprovalService || createMailDraftApprovalService({ db: appDb });
   const draftApprovalGrantsService = mailDraftApprovalGrantsService
     || createMailApprovalGrantsService({ db: appDb, approvalService: draftApprovalService });
+  // Protected UI composition root: assembles the ApproveDraft grant use case
+  // for the protected approval route. It is built only here, in the sidecar.
+  const uiContainer = createSidecarUiContainer({
+    draftService,
+    approvalGrantsService: draftApprovalGrantsService,
+    draftApprovalService,
+  });
   // Recall has its own approval chain and its own review surface: a recall has
   // no draft, so there is no draft route to hang these requests under.
   const recallApprovalService = mailRecallApprovalService
@@ -496,6 +504,7 @@ export async function buildWebuiServer({
     approvalService: draftApprovalService,
     deliveryService: draftDeliveryService,
     approvalGrantsService: draftApprovalGrantsService,
+    uiContainer,
     sessionService,
     reconcileDraftDelivery: ({ draftId }) => reconcileDraftDelivery({
       db: appDb,

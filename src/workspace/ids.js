@@ -1,9 +1,15 @@
 import { randomBytes } from "node:crypto";
 
+import {
+  PUBLIC_ID_PATTERN_SOURCE,
+  IDEMPOTENCY_KEY_PATTERN_SOURCE,
+  isPublicId,
+  isIdempotencyKey,
+} from "../domain/ids.js";
+
+export { PUBLIC_ID_PATTERN_SOURCE, IDEMPOTENCY_KEY_PATTERN_SOURCE, isPublicId, isIdempotencyKey };
+
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
-// Shared with the CLI input schema so the two copies cannot drift; prefix is 2-16 chars.
-export const PUBLIC_ID_PATTERN_SOURCE = "^[a-z][a-z0-9]{1,15}_[a-z2-7]{26}$";
-const PUBLIC_ID_PATTERN = new RegExp(PUBLIC_ID_PATTERN_SOURCE);
 
 function encodeBase32(bytes) {
   let buffer = 0;
@@ -28,11 +34,6 @@ export function newPublicId(prefix, randomBytesImpl = randomBytes) {
   const bytes = randomBytesImpl(16);
   if (!Buffer.isBuffer(bytes) || bytes.length !== 16) throw new TypeError("Random source must return 16 bytes");
   return `${prefix}_${encodeBase32(bytes)}`;
-}
-
-export function isPublicId(value, expectedPrefix) {
-  if (typeof value !== "string" || !PUBLIC_ID_PATTERN.test(value)) return false;
-  return expectedPrefix === undefined || value.startsWith(`${expectedPrefix}_`);
 }
 
 export function assertPublicId(value, expectedPrefix) {
@@ -79,14 +80,6 @@ export function isKnowledgeEntryId(value) {
  * UNIQUE / PRIMARY KEY constraint, not by the character set. So this accepts a
  * deliberately wide but inert alphabet, and leaves the minted-id shape alone.
  */
-export const IDEMPOTENCY_KEY_PATTERN_SOURCE = "^req_[A-Za-z0-9_-]{8,128}$";
-const IDEMPOTENCY_KEY_PATTERN = new RegExp(IDEMPOTENCY_KEY_PATTERN_SOURCE);
-
-export function isIdempotencyKey(value, expectedPrefix = "req") {
-  if (typeof value !== "string" || !IDEMPOTENCY_KEY_PATTERN.test(value)) return false;
-  return expectedPrefix === undefined || value.startsWith(`${expectedPrefix}_`);
-}
-
 export function assertIdempotencyKey(value, expectedPrefix = "req") {
   if (!isIdempotencyKey(value, expectedPrefix)) {
     throw new TypeError(`Invalid ${expectedPrefix} idempotency key`);
