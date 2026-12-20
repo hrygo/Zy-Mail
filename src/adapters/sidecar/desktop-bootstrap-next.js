@@ -11,6 +11,7 @@
 const DESKTOP_BOOTSTRAP_NEXT_PATTERNS = [
   /^\/\?view=mail&mail_id=[1-9]\d{0,17}$/,
   /^\/\?mail_draft_id=dr_[A-Za-z0-9_-]{1,120}$/,
+  /^\/\?view=(?:today|mail|search|compose|mail-drafts|actions|knowledge-workbench)$/,
 ];
 
 export function sanitizeDesktopBootstrapNext(raw) {

@@ -6,7 +6,7 @@ status: implemented
 
 # dsh-mail 宿主界面边界
 
-`dsh-mail` 是 DeepSeek Harness 的 Host/Client 适配层。它不启动 WebUI、不启动或保活任何常驻服务、不打开外部浏览器工作台，也不接收或代理凭据。完整工作台、登录、草稿审阅与批准、投递全部留在 Zy-Mail 原生 App；插件只提供入口、受控摘要与固定导航动作。
+`dsh-mail` 是 DeepSeek Harness 的 Host/Client 适配层。它保留 1.x 的完整功能面板（状态摘要、身份表单、登录触发、就地搜索、邮件与草稿导航）；所有原来与浏览器联动的工作台、邮件、草稿与视图入口都改为经 `desktop-ipc` 或 `zy-mail://` Deep Link 唤起 Zy-Mail 原生 App。插件不启动或保活任何 WebUI 或常驻服务，也不接收或代理凭据。
 
 **验收状态（2026-12-20）**：源码、契约与自动化测试通过；**DSH 宿主完整重启后的实机验收尚未执行**（胶囊、面板搜索、未安装 App 引导、已安装 App 唤起 `zy-mail://`、`zymail_status` 与 Agent Skill 的实机闭环见 [验收缺口](#九验收缺口)）。
 
@@ -34,11 +34,11 @@ status: implemented
 
 ## 三、面板状态机
 
-`setup.state()` 的投影（Client `GET /api/dsh-mail/email` 直接返回，`schema_version: 2`）：
+`setup.state()` 的投影（Client `GET /api/dsh-mail/email` 直接返回，`schema_version: 1`）：
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 1,
   "observed_at": "2026-12-20T00:00:00.000Z",
   "runtime": { "state": "ready", "version": "1.18.6", "code": null, "running_version": "1.18.6", "disk_version": "1.18.6" },
   "configuration": { "state": "ready" },
@@ -56,23 +56,25 @@ status: implemented
 
 `next_action` 是**唯一主动作**，按固定顺序判定：
 
-1. `runtime.state !== "ready"` → `NODE_UNAVAILABLE`（宿主缺可用 Node）或 `RETRY`。该分支不调用 doctor / 查询。
-2. `native_app.state === "missing"` → `INSTALL_APP`（带 `download_url` / `install_guide_url`），面板展示安装引导。
-3. `native_app.state === "unknown"` → `RETRY`（探测失败，不臆断为未安装）。
+1. attach 的 sidecar 正在运行 → `OPEN`（`action: "open"`）。
+2. `runtime.state !== "ready"` → `NODE_UNAVAILABLE`（宿主缺可用 Node）或 `RETRY`。该分支不调用 doctor / 查询。
+3. webui 投影为 `not_installed`（未安装原生 App）→ `INSTALL_APP`（带 `download_url` / `install_guide_url`），面板展示安装引导。
 4. `configuration === "unknown"` 或 `session === "unknown"` → `RETRY`。
-5. `configuration === "required"` → `ONBOARD`（`action: "open"`，前往原生 App 完成配置）。
-6. `session !== "ready"` → `LOGIN`（`action: "login"`）。
-7. 其余 → `OPEN`（`action: "open"`）。
+5. `configuration === "required"` → `ONBOARD`（`action: "identity_form"`，`fields: ["name","email"]`）。
+6. `session !== "ready"` → `LOGIN`（`action: "native_login"`）。
+7. 待处理的安装候选或 webui `stopped` / `degraded` → `SETUP`（`action: "prepare"`）。
+8. 其余 → `OPEN`（`action: "open"`）。
 
 数据来源：
 
 - `runtime` / `native_app` / `remote_session` / `skill` / `agent_cli` 来自 `status.snapshot()`（schema_version 3，见下文）。
 - `configuration` / `session` 来自 `zy-mail doctor --setup-status --agent-json` 的 `checks`：`configuration.file`、`configuration.identity`、`session.file`。`remote_session.state` 为 `ready` / `login_required` / `stale` 时，状态层以原生 App 的观测为准。
-- `notifications` / `recent_mails` / `review_drafts` 来自版本化 CLI（`query search/stats/actions/show`、`draft list`）。`notifications` 只有观测到数据时才非 `null`；未知一律 `null`，不伪造 0。`review_drafts` 最多 3 条，只含 `draft_id / subject / to（脱敏后的单地址）/ status / updated_at`。`recent_mails` 最多 8 条，字段为 `id / level / subject / sender / unread`（可选 `api_mid / has_attachment / date / pending_actions`），不含正文、完整地址或附件路径。
+- `notifications` / `recent_mails` 来自 attach 的 loopback HTTP API（`/api/dashboard`、`/api/today/work-summary`、`/api/emails`），请求带 `x-coremail-local-token`。`notifications` 只有观测到数据时才非 `null`；未知一律 `null`，不伪造 0。`recent_mails` 最多 8 条，字段为 `id / level / subject / sender / unread`（可选 `api_mid / has_attachment / date / pending_actions`），不含正文、完整地址或附件路径。
+- `webui` 是 `native_app` 与 `discoverStandaloneAttach()` 的投影：attached 且运行 → `running`（带 attach origin 与 `attached_standalone: true`）；仅 installed → `stopped`；missing → `not_installed`。
 
 ## 四、面板动作（固定白名单）
 
-`POST /api/dsh-mail/email/action` 只接受四种动作，任何额外字段、未知动作、无效 id 都拒绝（`400 MAIL_ACTION_INVALID`）：
+`POST /api/dsh-mail/email/action` 只接受固定白名单动作，任何额外字段、未知动作、无效 id 都拒绝（`400 MAIL_ACTION_INVALID`）：
 
 | action | 请求体 | desktop-ipc | Deep Link 回退 |
 | --- | --- | --- | --- |
@@ -80,6 +82,10 @@ status: implemented
 | `login` | `{"action":"login"}` | `login_request` | `zy-mail://auth/login` |
 | `review_draft` | `{"action":"review_draft","draft_id":"dr_…"}` | `draft_open_review`（`params.draft_id`） | `zy-mail://draft/{draftId}/approve` |
 | `open_mail` | `{"action":"open_mail","message_id":"42"}` | —（始终 Deep Link） | `zy-mail://mail/{messageId}` |
+| `open_view` | `{"action":"open_view","view":"today"}` | —（始终 Deep Link） | `zy-mail://view/{view}` |
+| `identity` | `{"action":"identity","name":"…","email":"…"}` | —（`zy-mail configure --stdin-json`） | — |
+
+`open_view` 的 `view` 只接受 `today` / `mail` / `search` / `compose` / `mail-drafts` / `actions` / `knowledge-workbench`。`login` 使用 `zy-mail login --agent-json` 的 native-app handoff，不传 `--browser-only`。
 
 - `draft_id` 必须匹配 `^dr_[A-Za-z0-9_-]{1,120}$`；`message_id` 必须匹配 `^[1-9][0-9]{0,17}$`（无前导零）。
 - 原生 App 未安装 → `state: "app_required"`, `code: "EMAIL_APP_NOT_INSTALLED"`（HTTP 409），附 `download_url` 与 `install_guide_url`。
@@ -91,7 +97,7 @@ status: implemented
 
 ### Deep Link 约束
 
-- 只有四条路径：`zy-mail://open`、`zy-mail://auth/login`、`zy-mail://mail/<id>`、`zy-mail://draft/<draftId>/approve`。
+- 只有五条固定形态：`zy-mail://open`、`zy-mail://auth/login`、`zy-mail://mail/<id>`、`zy-mail://draft/<draftId>/approve`、`zy-mail://view/<view>`（七个固定视图名之一）。
 - 不接受 query、fragment、端口、userinfo；id 经严格正则校验，不做字符串插值。
 - 打开方式由 `deepLinkOpenerArgv` 限定：macOS `/usr/bin/open <url>`、Windows `rundll32.exe url.dll,FileProtocolHandler <url>`、Linux `xdg-open <url>`；其它平台返回 `DEEP_LINK_UNSUPPORTED_PLATFORM`。
 - `contracts/deep-link-v1.schema.json` 约束 `deepLinkFor()` 生成的逻辑记录（`schema_version / scheme / action / targetId? / requestId?`）。`deepLinkMail` 的数字入参按字符串处理。

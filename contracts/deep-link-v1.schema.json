@@ -23,13 +23,14 @@
         "open",
         "mail",
         "draft-approve",
-        "auth-login"
+        "auth-login",
+        "view"
       ]
     },
     "targetId": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._-]{1,128}$",
-      "description": "Opaque message_id (for action=mail) or draft_id (for action=draft-approve)."
+      "description": "Opaque message_id (for action=mail), draft_id (for action=draft-approve), or one of the fixed workbench view names (for action=view)."
     },
     "requestId": {
       "type": "string",
@@ -44,7 +45,8 @@
           "action": {
             "enum": [
               "mail",
-              "draft-approve"
+              "draft-approve",
+              "view"
             ]
           }
         }
