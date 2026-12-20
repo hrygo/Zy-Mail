@@ -229,6 +229,28 @@ export function isLegacyAdapterDependency(relativePath) {
 }
 
 /**
+ * P3-03 transitional allowance: CLI adapters still call tooling entrypoints
+ * under scripts/ (Node preflight, skill validation) that sit outside the
+ * layer matrix. Only scripts/** is admitted here; an adapter still cannot
+ * import another adapter group, infrastructure, or arbitrary tooling.
+ */
+export function isTransitionalToolingDependency(relativePath) {
+  return normalizeRelative(relativePath).startsWith("scripts/");
+}
+
+/**
+ * P3-03 transitional allowance: the CLI script dispatcher loads script-backed
+ * catalog commands by the path declared in the command catalog — a computed
+ * specifier the static resolver cannot follow. Only this one dispatcher is
+ * exempt from the literal-dynamic-import rule; every other enforced layer
+ * still needs a literal specifier.
+ */
+export const CLI_SCRIPT_DISPATCH_PATH = "src/adapters/cli/script-runner.js";
+export function isCliScriptDispatch(relativePath) {
+  return normalizeRelative(relativePath) === CLI_SCRIPT_DISPATCH_PATH;
+}
+
+/**
  * Approval-grant modules are the use-case surface that only the protected UI
  * composition root may assemble. The pattern catches the canonical path
  * (`src/application/draft/approve-draft.js`) and future kebab/camel variants,

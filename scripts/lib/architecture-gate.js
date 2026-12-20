@@ -26,6 +26,7 @@ import {
   adapterGroupOf,
   classifyFile,
   isApprovalGrantModule,
+  isCliScriptDispatch,
   isFastifySpecifier,
   isHeadlessScope,
   isLegacyAdapterDependency,
@@ -33,6 +34,7 @@ import {
   isPureNodeBuiltin,
   isRelativeSpecifier,
   isSqliteSpecifier,
+  isTransitionalToolingDependency,
   isUiContainer,
   normalizeRelative,
   plannedLayerFor,
@@ -448,7 +450,9 @@ function evaluateEdge(edge) {
   if (edge.unresolvedDynamic) {
     if (layer === LAYERS.DOMAIN || layer === LAYERS.APPLICATION || layer === LAYERS.INFRASTRUCTURE
       || layer === LAYERS.ADAPTERS || layer === LAYERS.COMPOSITION || layer === LAYERS.DSH_MAIL) {
-      push("UNRESOLVED_DYNAMIC_IMPORT", `${edgeLabel(edge)}: dynamic import needs a literal specifier so the dependency direction can be verified`);
+      if (!isCliScriptDispatch(edge.from)) {
+        push("UNRESOLVED_DYNAMIC_IMPORT", `${edgeLabel(edge)}: dynamic import needs a literal specifier so the dependency direction can be verified`);
+      }
     }
     return violations;
   }
@@ -481,7 +485,9 @@ function evaluateEdge(edge) {
           push("ADAPTER_CROSS_IMPORT", `${edgeLabel(edge)}: adapters/${fromGroup} may not import adapters/${toGroup} (cross-adapter import)`);
         }
       } else if (edge.toLayer !== LAYERS.APPLICATION && edge.toLayer !== LAYERS.DOMAIN && edge.toLayer !== LAYERS.COMPOSITION) {
-        if (!(edge.toLayer === LAYERS.LEGACY && isLegacyAdapterDependency(edge.to))) {
+        const transitionalLegacy = edge.toLayer === LAYERS.LEGACY && isLegacyAdapterDependency(edge.to);
+        const transitionalTooling = edge.toLayer === LAYERS.TOOLING && isTransitionalToolingDependency(edge.to);
+        if (!transitionalLegacy && !transitionalTooling) {
           push("ADAPTER_LAYER_ESCAPE", `${edgeLabel(edge)}: src/adapters/** may only import application/domain/composition, the same adapter group or P3-04 legacy modules (got ${edge.toLayer})`);
         }
       }
