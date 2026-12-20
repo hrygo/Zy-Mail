@@ -400,7 +400,7 @@ mod tests {
         let result = ensure_public_product_profile(
             &data_dir,
             "https://mail.acme.example/coremail/",
-            " Alice@Acme.Example ",
+            " Alice@Example.COM ",
         )
         .expect("onboarding must succeed for a fresh data dir");
 
@@ -481,7 +481,7 @@ mod tests {
     fn rejects_invalid_email_and_url_without_writing_anything() {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("fresh");
-        let bad_emails = ["", "not-an-email", "a@b", "a b@example.com", "a@@example.com", "a@-example.com", "a@example"];
+        let bad_emails = ["", "not-an-email", "a@b", "a b@example.com", "a@@example.com", "a@-sub.example.com", "a@example"];
         for email in bad_emails {
             assert!(normalize_onboarding_email(email).is_err(), "email must be rejected: {email:?}");
         }

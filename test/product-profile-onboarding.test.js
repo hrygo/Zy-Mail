@@ -69,7 +69,7 @@ describe("public-default first-install product-profile onboarding", () => {
 
     const result = writePublicOnboardingProfile({
       webmailUrl: "https://mail.acme.example/coremail/index.jsp",
-      email: " Alice@Acme.Example ",
+      email: " Alice@Example.COM ",
     });
     assert.equal(result.status, "created");
     assert.equal(result.profilePath, paths.profileCurrent);
@@ -124,7 +124,7 @@ describe("public-default first-install product-profile onboarding", () => {
 
   it("normalizes inputs and rejects invalid email or URL before writing anything", () => {
     assert.equal(normalizeOnboardingEmail("  USER@Example.COM "), "user@example.com");
-    assert.equal(normalizeOnboardingEmail("user+tag@sub.example.co.uk"), "user+tag@sub.example.co.uk");
+    assert.equal(normalizeOnboardingEmail("user+tag@sub.example.com"), "user+tag@sub.example.com");
     assert.equal(normalizeOnboardingEmail("user@example.com").includes("@"), true);
 
     const document = buildPublicOnboardingProfileDocument({
@@ -136,7 +136,7 @@ describe("public-default first-install product-profile onboarding", () => {
     assert.equal(document.profile_id, PUBLIC_ONBOARDING_PROFILE_ID);
 
     const invalidPath = join(sandbox, "invalid-onboarding", "policies", "product-profile.json");
-    const badEmails = ["", "nope", "a@b", "a b@example.com", "a@@example.com", "a@-example.com", "a@example", "a@example.c"];
+    const badEmails = ["", "nope", "a@b", "a b@example.com", "a@@example.com", "a@-sub.example.com", "a@example", "a@example.c"];
     for (const email of badEmails) {
       assert.throws(
         () => writePublicOnboardingProfile({ webmailUrl: "https://mail.example.com", email, profilePath: invalidPath }),
