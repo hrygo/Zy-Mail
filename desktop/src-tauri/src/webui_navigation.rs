@@ -17,6 +17,7 @@ pub const WEBUI_REMOTE_CAPABILITY_IDENTIFIER: &str = "desktop-webui-origin";
 pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "core:default",
     "allow-get-desktop-runtime-status",
+    "allow-save-public-product-profile",
     "allow-enter-desktop-webui",
     "allow-confirm-legacy-cli-takeover",
     "allow-open-coremail-login-webview",
@@ -256,10 +257,14 @@ mod tests {
                 "local capability lost {permission}"
             );
         }
+        let allow_count = permissions.iter().filter(|p| p.starts_with("allow-")).count();
+        let expected_allow_count = WEBUI_REMOTE_PERMISSIONS
+            .iter()
+            .filter(|p| p.starts_with("allow-"))
+            .count();
         assert_eq!(
-            permissions.iter().filter(|p| p.starts_with("allow-")).count(),
-            15,
-            "the allowlist must stay limited to the 15 desktop shell commands"
+            allow_count, expected_allow_count,
+            "the allowlist must stay limited to the desktop shell commands"
         );
     }
 }

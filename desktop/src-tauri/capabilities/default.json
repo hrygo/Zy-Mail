@@ -12,6 +12,7 @@
     "autostart:allow-is-enabled",
     "notification:default",
     "allow-get-desktop-runtime-status",
+    "allow-save-public-product-profile",
     "allow-enter-desktop-webui",
     "allow-confirm-legacy-cli-takeover",
     "allow-open-coremail-login-webview",
