@@ -1,14 +1,12 @@
+import { redactText } from "../domain/redaction.js";
+
+export { redactText };
+
 const SECRET_KEY = /(?:password|passwd|secret|token|cookie|sid|authorization)/i;
 // These rollback fields are full DSH profile files and may contain arbitrary
 // plugin settings or credentials whose names cannot safely be enumerated.
 const PRIVATE_RECEIPT_FIELDS = new Set(["previous_manifest", "previous_patch", "published_manifest", "published_patch"]);
 
-export function redactText(value) {
-  return String(value)
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
-    .replace(/\b(password|passwd|secret|token|cookie|string|cookieString|sid|authorization)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1$2[redacted]")
-    .replace(/:\/\/[^/\s:@]+:[^@\s/]+@/g, "://[redacted]@");
-}
 
 export const EXIT_CODES = Object.freeze({
   ready: 0,
