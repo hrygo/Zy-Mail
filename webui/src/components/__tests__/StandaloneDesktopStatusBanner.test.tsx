@@ -670,7 +670,7 @@ describe("StandaloneDesktopStatusBanner", () => {
       holder: "coremail-standalone",
       webuiPort: 18423,
       webuiOrigin: null,
-      canonicalAccountEmail: "huangzhonghui@example.com",
+      canonicalAccountEmail: "bob@example.com",
       keychainDegraded: false,
       keychainRotated: false,
       legacyService: null,
@@ -695,7 +695,7 @@ describe("StandaloneDesktopStatusBanner", () => {
     });
 
     const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
-    expect(emailInput.value).toBe("huangzhonghui");
+    expect(emailInput.value).toBe("bob");
     expect(container.querySelector('[data-testid="native-login-email-suffix"]')?.textContent).toBe(
       "@example.com",
     );
