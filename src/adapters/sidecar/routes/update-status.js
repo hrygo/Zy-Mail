@@ -1,4 +1,3 @@
-import { checkGithubLatestUpdate } from "../../../infrastructure/update/github-latest-client.js";
 import { config } from "../../../config.js";
 import { checkForUpdate, readUpdateStatus } from "../../../update/check.js";
 import { clearStaleApplyStatus, readWebuiUpdateApplyStatus, startWebuiUpdateApply } from "../../../update/webui-apply.js";
@@ -73,7 +72,7 @@ async function attachPublicReleaseFallback(payload, {
 export async function updateStatusRoutes(app, {
   sessionService, paths, readConfig, readInstallation, readSource, discover, now,
   prepare, restore, launcher, verify, spawnWorker,
-  checkPublicRelease = checkGithubLatestUpdate,
+  checkPublicRelease,
   currentVersion,
 }) {
   app.addHook("onRequest", async (request, reply) => {
