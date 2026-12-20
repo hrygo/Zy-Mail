@@ -249,9 +249,9 @@ MegaCube 开发制品使用开发签名，随离线载荷交付获准的组织 p
 
 获准正式发布后，`vX.Y.Z` 指向签名索引或 `release-manifest.json` 记录的已验收 `source_revision`。同名标签已指向固定提交时复用。发现其他目标时保留原标并对账。
 
-用精确标签创建 GitHub Release 草稿并上传已验收原件。正式 MegaCube 版使用同一批五件 npm 制品、两份正式启动器和 `SHA256SUMS`。标准 `vX.Y.Z` 标签还会触发 `Desktop Release (Zy-Mail Standalone)`：它从同一标签构建 `Zy-Mail-aarch64.dmg`、`Zy-Mail-x64.dmg`、`Zy-Mail-x64-setup.exe`、`Zy-Mail-x64-offline-setup.exe`，附加到同一个标准 Release，并把四件原生包的摘要并入统一 `SHA256SUMS`。
+用精确标签创建 GitHub Release 草稿并上传已验收原件。正式 MegaCube 版使用同一批五件 npm 制品、两份正式启动器和 `SHA256SUMS`。新线 `v2.X.Y` 标签触发 `Desktop Release (Zy-Mail Standalone)`：它从同一标签构建三件套共八项资产——`Zy-Mail-aarch64.dmg`、`Zy-Mail-x64.dmg`、`Zy-Mail-x64-setup.exe`、`Zy-Mail-x64-offline-setup.exe`、`zymail-<version>.tgz`、`dsh-coremail-<version>.tgz`，以及 `SHA256SUMS` 与 `latest.json` 元数据；标签尚无 Release 时由工作流创建草稿。
 
-原生工作流只向已存在的标准 Release 补资产和回读校验，不创建 `desktop-v*` Release、不覆盖 Release notes、不把草稿改为正式发布。标准标签的正常发布必须配置 Apple 签名与公证凭据；缺少凭据时工作流失败，不能以未签名包冒充签名发布。只有获得明确授权的已发布版本补发才可手工派发 `allow_published_upload=true`，并额外显式选择是否允许未签名 macOS 构建。已有同版 Release 时核对发布状态与资产，匹配即可复用。 [GitHub Release 与合入](references/github-release.md)
+原生工作流不创建 `desktop-v*` Release、不覆盖已有 Release notes、不把草稿改为正式发布；八项资产集之外的旧线资产会被拒绝。标准标签的正常发布必须配置 Apple 签名与公证凭据；缺少凭据时工作流失败，不能以未签名包冒充签名发布。只有获得明确授权的已发布版本补发才可手工派发 `allow_published_upload=true`，并额外显式选择是否允许未签名 macOS 构建。已有同版 Release 时核对发布状态与资产，匹配即可复用。 [GitHub Release 与合入](references/github-release.md)
 
 ---
 
@@ -259,7 +259,7 @@ MegaCube 开发制品使用开发签名，随离线载荷交付获准的组织 p
 
 MegaCube 在 `dev` 阶段完成正式启动器的三端和隔离市场验收，并把证据收录到正式作业。取得同版晋级授权后，复用有效回执，使用 `terminal-release.sh --mode latest` 切换标签。写后回读五个标签，运行三端公网安装命令与默认 DSH 市场冒烟，再以 `--mode deliver --evidence <回执>` 完成渠道交付。 [正式发布作业](../zymail-megacube-release/references/formal-release.md)
 
-正式渠道验收通过后，先等待 `Desktop Release (Zy-Mail Standalone)` 的 `Attest & Verify Standard Release Assets` 作业成功。该作业要求同一个标准 Release 已有完整在线资产，加上四件原生安装包后共 12 项；`SHA256SUMS` 必须覆盖除自身外的 11 项，并通过资产摘要和回读校验。门禁成功前不得发布 GitHub 草稿。
+正式渠道验收通过后，先等待 `Desktop Release (Zy-Mail Standalone)` 的 `Publish Three-Set Release Assets & Verify 8-Asset Completeness` 作业成功。该作业要求八项三件套资产齐全：四件原生安装包、`zymail-<version>.tgz`、`dsh-coremail-<version>.tgz`、`SHA256SUMS`（覆盖六项载荷）与 `latest.json`，并通过资产摘要和回读校验。门禁成功前不得发布 GitHub 草稿。
 
 发布后按版本标签回读已发布的 Release、源码提交及全部资产 SHA-256，并单独确认 GitHub Latest 指向已发布稳定 `vX.Y.Z` 中 SemVer 最高的版本。GitHub 页面和资产验证完成后再向用户交付正式版本，交付说明同时提供 GitHub Release 链接。GitHub 步骤中断时复用原标签和资产续跑。 [GitHub Release 操作](references/github-release.md)
 

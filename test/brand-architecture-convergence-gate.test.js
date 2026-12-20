@@ -104,6 +104,8 @@ test("no dsh-work, embed-dsh, proxy or managed-layer references remain in active
   const violations = [];
   for (const path of scannedFiles()) {
     if (path === join(root, "test/brand-architecture-convergence-gate.test.js")) continue;
+    // The gate script itself must spell out the terms it bans.
+    if (path === join(root, "scripts/check-zero-legacy.js")) continue;
     const source = readFileSync(path, "utf8");
     for (const term of BANNED_TERMS) {
       if (source.includes(term)) violations.push(`${relative(root, path)}: ${term}`);
@@ -121,4 +123,15 @@ test("the only desktop holder is coremail-standalone and coordination state live
   assert.match(legacy, /coremail-installation-v1\.json/);
   const rust = readFileSync(join(root, "desktop/src-tauri/src/ipc_server.rs"), "utf8");
   assert.match(rust, /RUN_DIR_NAME: &str = "run"/);
+});
+
+test("the zero-legacy static gate is a required CI fast task", async () => {
+  const { checkZeroLegacy } = await import("../scripts/check-zero-legacy.js");
+  const result = checkZeroLegacy();
+  assert.deepEqual(result.violations, []);
+  assert.equal(result.ok, true);
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  assert.match(ci, /node scripts\/check-zero-legacy\.js/);
+  const fast = readFileSync(join(root, "scripts/ci.js"), "utf8");
+  assert.match(fast, /"scripts\/check-zero-legacy\.js"/);
 });

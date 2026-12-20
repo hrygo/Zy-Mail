@@ -24,9 +24,13 @@ on:
       - "scripts/stage-desktop-sidecar.mjs"
       - "scripts/desktop-local-build.mjs"
       - "scripts/desktop-release-assets.mjs"
+      - "scripts/desktop-size-report.mjs"
       - "scripts/setup-desktop-toolchain.sh"
+      - "packages/dsh-mail/**"
       - "test/apply-brand.test.js"
       - "test/product-profile-onboarding.test.js"
+      - "test/release-workflow.test.js"
+      - "test/desktop-size-report.test.js"
       - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
     inputs:
@@ -35,7 +39,7 @@ on:
         required: true
         type: string
       allow_published_upload:
-        description: "Authorize additive native-asset upload to an already published Release (backfill only)"
+        description: "Authorize asset metadata/backfill upload to an already published Release (backfill only)"
         type: boolean
         required: false
         default: false
@@ -66,6 +70,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       release_tag: ${{ steps.context.outputs.release_tag }}
+      release_version: ${{ steps.context.outputs.release_version }}
       source_revision: ${{ steps.context.outputs.source_revision }}
     steps:
       - uses: actions/checkout@v4
@@ -83,6 +88,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
             echo "release_tag=" >> "$GITHUB_OUTPUT"
+            echo "release_version=" >> "$GITHUB_OUTPUT"
             echo "source_revision=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -99,6 +105,9 @@ jobs:
             throw new Error(`standard release tag required, got ${tag || "<empty>"}`);
           }
           const version = tag.slice(1);
+          if (Number(version.split(".")[0]) < 2) {
+            throw new Error(`new-line GitHub Releases start at v2.0.0, got ${tag}`);
+          }
           const pkg = JSON.parse(readFileSync("package.json", "utf8"));
           const tauri = JSON.parse(readFileSync("desktop/src-tauri/tauri.conf.json", "utf8"));
           const cargo = readFileSync("desktop/src-tauri/Cargo.toml", "utf8")
@@ -110,6 +119,7 @@ jobs:
           }
           NODE
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release_version=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "source_revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   verify-rust-and-js:
@@ -152,7 +162,7 @@ jobs:
           retention-days: 7
       - name: Run desktop & WebUI tests
         run: |
-          node --test test/apply-brand.test.js test/product-profile-onboarding.test.js test/desktop-local-packaging.test.js test/desktop-sidecar-e2e.test.js test/runtime-surface-and-playwright-guard.test.js
+          node --test test/apply-brand.test.js test/product-profile-onboarding.test.js test/desktop-local-packaging.test.js test/desktop-size-report.test.js test/desktop-sidecar-e2e.test.js test/runtime-surface-and-playwright-guard.test.js
           npm run test:webui
       - name: Stage zero-Playwright sidecar payload & assert <= 15 MB budget
         run: node scripts/stage-desktop-sidecar.mjs --target darwin-arm64 --assert-budget --brand-plugin-dir desktop/.cache/brand/plugin
@@ -160,6 +170,53 @@ jobs:
         run: |
           cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path desktop/src-tauri/Cargo.toml
+
+  build-cli-packages:
+    name: CLI/Skills & DSH Plugin Packages
+    needs: [release-context, verify-rust-and-js]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate build-time brand artifacts
+        run: node scripts/apply-brand.mjs --out desktop/.cache/brand
+      - name: Pack zymail CLI/Skills and dsh-coremail plugin tarballs
+        env:
+          ZYMAIL_BRAND_VITE_DEFINE: ${{ github.workspace }}/desktop/.cache/brand/vite.define.json
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          npm pack --pack-destination release-assets
+          npm pack packages/dsh-mail --pack-destination release-assets
+          ls -lh release-assets
+      - name: Validate the two new-line npm tarball names
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          VERSION="${{ needs.release-context.outputs.release_version }}"
+          test -f "zymail-${VERSION}.tgz"
+          test -f "dsh-coremail-${VERSION}.tgz"
+          actual=($(find . -maxdepth 1 -type f -name '*.tgz' -printf '%f\n' | LC_ALL=C sort))
+          test "${#actual[@]}" -eq 2
+          test "${actual[0]}" = "dsh-coremail-${VERSION}.tgz"
+          test "${actual[1]}" = "zymail-${VERSION}.tgz"
+      - name: Upload CLI/Skills and DSH plugin tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zymail-release-cli
+          path: release-assets/*.tgz
+          if-no-files-found: error
+          retention-days: 14
 
   build-macos:
     name: macOS DMG (${{ matrix.sidecar_arch }})
@@ -282,6 +339,27 @@ jobs:
           mkdir -p release-assets
           cp "$DMG" "release-assets/$ASSET_NAME"
           (cd release-assets && shasum -a 256 "$ASSET_NAME")
+      - name: Report four desktop size metrics (staging + compressed installer)
+        run: |
+          set -euo pipefail
+          case "${{ matrix.sidecar_arch }}" in
+            arm64) ASSET_NAME="Zy-Mail-aarch64.dmg" ;;
+            x64) ASSET_NAME="Zy-Mail-x64.dmg" ;;
+            *) echo "::error::Unsupported macOS sidecar architecture"; exit 1 ;;
+          esac
+          REPORT="size-report-macos-${{ matrix.sidecar_arch }}.json"
+          node scripts/desktop-size-report.mjs \
+            --stage-manifest desktop/src-tauri/staged-sidecar/stage-manifest.json \
+            --installer "release-assets/$ASSET_NAME" \
+            --json > "$REPORT"
+          cat "$REPORT"
+      - name: Upload desktop size report
+        uses: actions/upload-artifact@v4
+        with:
+          name: zymail-size-macos-${{ matrix.sidecar_arch }}
+          path: size-report-macos-${{ matrix.sidecar_arch }}.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Cleanup temporary keychain
         if: always()
         run: |
@@ -373,10 +451,25 @@ jobs:
           path: release-assets/*.exe
           if-no-files-found: error
           retention-days: 14
+      - name: Report four desktop size metrics (staging + compressed installer)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $assetName = if ("${{ matrix.sku }}" -eq "offline") { "Zy-Mail-x64-offline-setup.exe" } else { "Zy-Mail-x64-setup.exe" }
+          $reportPath = "size-report-windows-${{ matrix.sku }}.json"
+          node scripts/desktop-size-report.mjs --stage-manifest desktop/src-tauri/staged-sidecar/stage-manifest.json --installer (Join-Path "release-assets" $assetName) --json | Out-File -FilePath $reportPath -Encoding utf8
+          Get-Content $reportPath
+      - name: Upload desktop size report
+        uses: actions/upload-artifact@v4
+        with:
+          name: zymail-size-windows-${{ matrix.sku }}
+          path: size-report-windows-${{ matrix.sku }}.json
+          if-no-files-found: error
+          retention-days: 14
 
   complete-release:
-    name: Attest & Verify Standard Release Assets
-    needs: [release-context, build-macos, build-windows]
+    name: Publish Three-Set Release Assets & Verify 8-Asset Completeness
+    needs: [release-context, build-macos, build-windows, build-cli-packages]
     if: ${{ needs.release-context.outputs.release_tag != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -389,27 +482,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Download normalized native release artifacts
+      - name: Download normalized three-set release artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: zymail-release-*
           path: release-artifacts
           merge-multiple: true
-      - name: Validate exact native installer set
+      - name: Validate exact three-set payload set (4 installers + 2 npm tarballs)
         shell: bash
         run: |
           set -euo pipefail
           cd release-artifacts
+          VERSION="${{ needs.release-context.outputs.release_version }}"
           expected=(
-            Zy-Mail-aarch64.dmg
-            Zy-Mail-x64-offline-setup.exe
-            Zy-Mail-x64-setup.exe
-            Zy-Mail-x64.dmg
+            "Zy-Mail-aarch64.dmg"
+            "Zy-Mail-x64-offline-setup.exe"
+            "Zy-Mail-x64-setup.exe"
+            "Zy-Mail-x64.dmg"
+            "dsh-coremail-${VERSION}.tgz"
+            "zymail-${VERSION}.tgz"
           )
           actual=($(find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort))
-          test "${#actual[@]}" -eq "${#expected[@]}"
-          for index in "${!expected[@]}"; do
-            test "${actual[$index]}" = "${expected[$index]}"
+          sorted_expected=($(printf '%s\n' "${expected[@]}" | LC_ALL=C sort))
+          test "${#actual[@]}" -eq "${#sorted_expected[@]}"
+          for index in "${!sorted_expected[@]}"; do
+            test "${actual[$index]}" = "${sorted_expected[$index]}"
           done
           ls -lh
       - name: Generate SLSA Build Provenance Attestation
@@ -418,7 +515,22 @@ jobs:
           subject-path: |
             release-artifacts/*.dmg
             release-artifacts/*.exe
-      - name: Attach native assets to the existing standard Release and verify 12-asset completeness
+            release-artifacts/*.tgz
+      - name: Ensure draft GitHub Release exists for the tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release-context.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.release-context.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Reusing the existing GitHub Release for $RELEASE_TAG"
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "Zy-Mail $RELEASE_VERSION" --notes-file docs/RELEASE_NOTES.md
+          fi
+      - name: Publish three-set Release assets and verify 8-asset completeness
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

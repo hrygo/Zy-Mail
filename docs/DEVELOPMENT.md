@@ -375,7 +375,7 @@ flowchart TD
 
 `NODE_MIRROR_URL` 使用与 `REGISTRY_URL` 相同的 HTTPS 源，按官网目录结构提供 `v<版本>/node-v<版本>-<平台>-<架构>.<扩展名>`，脚本内置该地址和所选渠道的 CA。候选从 `scripts/online-launcher-inputs.js` 取版本与 SHA-256，新增镜像前从目标用户网络确认匿名下载可用；只有字节与固定 SHA-256 一致才继续检验归档、Node.js、npm 和 SQLite。字段为空时没有私服回退，公网候选失败即报下载失败。
 
-该地址指向独立的静态文件路由，不能复用 Verdaccio 的包路径。MegaCube 侧把固定版本的官方归档与 `SHASUMS256.txt` 放到 `v<版本>/` 下；`node scripts/stage-node-mirror.js --output <目录> --platform darwin-x64 --platform linux-x64 --platform win-x64` 生成待上传目录，上传后用渠道 CA 匿名回读 `curl --cacert <MegaCube CA> --fail "$NODE_MIRROR_URL/v<版本>/SHASUMS256.txt"`，并对任一归档发 `curl --cacert <MegaCube CA> --fail --range 0-1023` 请求。
+该地址指向独立的静态文件路由，不能复用 Verdaccio 的包路径。旧线 MegaCube 渠道已冻结在 1.30.0，不再随新线发布，节点镜像的暂存脚本（`stage-node-mirror.js`）随之退役；新线只通过 GitHub Release 三件套资产交付，不再维护 `NODE_MIRROR_URL` 目录布局。
 
 ### GitHub Actions 快测与候选验收
 

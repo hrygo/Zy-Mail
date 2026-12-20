@@ -1,13 +1,25 @@
 #!/usr/bin/env node
 /**
- * Attach the four native desktop installers to an existing standard Zy-Mail
- * Release and extend SHA256SUMS so it covers every non-checksum asset.
+ * Complete and verify the new-line Zy-Mail GitHub Release asset set.
  *
- * The script never creates a Release, edits its title/body or changes its
- * published state. Published Releases are only mutated when the caller passes
- * --allow-published-upload explicitly. Existing assets are never overwritten;
- * the sole replacement is the additive SHA256SUMS manifest after every online
- * asset and all native binaries have been verified.
+ * The new line publishes one GitHub Release (v2.x) as its only formal source:
+ *
+ *   - four native installers: Zy-Mail-aarch64.dmg, Zy-Mail-x64.dmg,
+ *     Zy-Mail-x64-setup.exe, Zy-Mail-x64-offline-setup.exe
+ *   - the CLI + Skills package: zymail-<version>.tgz
+ *   - the DSH plugin package: dsh-coremail-<version>.tgz
+ *   - SHA256SUMS covering the six payload assets
+ *   - latest.json metadata (schema "zymail-release-latest-v1") naming every
+ *     payload asset digest and the SHA256SUMS digest
+ *
+ * The old 12-asset completeness check (two launchers, three npm installer
+ * packages and the signed online index) is intentionally gone. Assets outside
+ * the eight-name set are rejected rather than ignored.
+ *
+ * The script never creates, retitles or publishes a Release. It uploads only
+ * missing assets (and metadata replacements) to a draft Release; mutating a
+ * published Release requires an explicit --allow-published-upload flag.
+ * Existing payload assets are never overwritten: digest mismatches fail closed.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -21,10 +33,18 @@ export const NATIVE_ASSET_NAMES = Object.freeze([
   "Zy-Mail-x64-setup.exe",
   "Zy-Mail-x64.dmg",
 ]);
+export const CHECKSUM_MANIFEST_NAME = "SHA256SUMS";
+export const LATEST_METADATA_NAME = "latest.json";
+export const LATEST_SCHEMA = "zymail-release-latest-v1";
 
 const RELEASE_TAG_RE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const CHECKSUM_RE = /^([0-9a-f]{64})  ([^/\\]+)$/u;
+const SHA256_RE = /^[0-9a-f]{64}$/u;
+const SOURCE_REVISION_RE = /^[0-9a-f]{40}$/u;
 const RELEASE_ASSET_STATE = "uploaded";
+const LATEST_FIELDS = ["schema", "version", "tag", "source_revision", "checksum_manifest", "assets"];
+const LATEST_ASSET_FIELDS = ["name", "bytes", "sha256"];
+const LATEST_CHECKSUM_FIELDS = ["name", "bytes", "sha256"];
 
 function fail(code, detail = "") {
   const error = new Error(detail ? `${code}: ${detail}` : code);
@@ -46,40 +66,47 @@ export function parseReleaseTag(tag) {
   return { version: `${match[1]}.${match[2]}.${match[3]}` };
 }
 
-export function expectedOnlineAssetNames(version) {
+export const NEWLINE_MINIMUM_VERSION = "2.0.0";
+
+/**
+ * Q1: the new line starts at 2.0.0 and only v2.x GitHub Releases use the
+ * three-set asset model. Frozen 1.x tags must never be routed through it.
+ */
+export function assertNewlineTag(tag) {
+  const parsed = parseReleaseTag(tag);
+  const [major, minor, patch] = parsed.version.split(".").map(Number);
+  const minimum = NEWLINE_MINIMUM_VERSION.split(".").map(Number);
+  const older = major < minimum[0]
+    || (major === minimum[0] && (minor < minimum[1] || (minor === minimum[1] && patch < minimum[2])));
+  if (older) {
+    throw fail("RELEASE_LINE_UNSUPPORTED", `new-line GitHub Releases start at v${NEWLINE_MINIMUM_VERSION}; got ${tag}`);
+  }
+  return parsed;
+}
+
+export function packageAssetNames(version) {
+  return [`dsh-coremail-${version}.tgz`, `zymail-${version}.tgz`];
+}
+
+/** The six payload assets: four native installers + two npm tarballs. */
+export function expectedPayloadAssetNames(version) {
+  return [...new Set([...NATIVE_ASSET_NAMES, ...packageAssetNames(version)])].sort();
+}
+
+/** The complete eight-asset new-line Release set. */
+export function expectedThreeSetAssetNames(version) {
   return [
-    "SHA256SUMS",
-    "Zy-Mail-install.ps1",
-    "Zy-Mail-install.sh",
-    `dsh-coremail-${version}.tgz`,
-    `zymail-${version}.tgz`,
-    `zymail-release-index-${version}.tgz`,
-    `zymail-release-install-unix-${version}.tgz`,
-    `zymail-release-install-windows-${version}.tgz`,
-  ];
+    ...expectedPayloadAssetNames(version),
+    CHECKSUM_MANIFEST_NAME,
+    LATEST_METADATA_NAME,
+  ].sort();
 }
 
-export function expectedStandardAssetNames(version) {
-  return [...new Set([...expectedOnlineAssetNames(version), ...NATIVE_ASSET_NAMES])].sort();
-}
-
-export function loadNativeAssets(directory) {
-  if (!existsSync(directory) || !statSync(directory).isDirectory()) {
-    throw fail("NATIVE_ASSETS_DIRECTORY_MISSING", directory);
-  }
-  const names = readdirSync(directory).sort();
-  if (names.length !== NATIVE_ASSET_NAMES.length
-      || names.some((name, index) => name !== [...NATIVE_ASSET_NAMES].sort()[index])) {
-    throw fail(
-      "NATIVE_ASSETS_INVALID",
-      `expected exactly ${NATIVE_ASSET_NAMES.join(", ")}; found ${names.join(", ") || "<empty>"}`,
-    );
-  }
-  return new Map(NATIVE_ASSET_NAMES.map((name) => {
-    const path = join(directory, name);
-    const value = readFileSync(path);
-    return [name, { name, path, bytes: value.length, sha256: sha256Buffer(value) }];
-  }));
+export function formatChecksumManifest(entries) {
+  return [...entries.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([name, digest]) => `${digest}  ${name}`)
+    .join("\n") + "\n";
 }
 
 export function parseChecksumManifest(text) {
@@ -95,20 +122,127 @@ export function parseChecksumManifest(text) {
   return entries;
 }
 
-export function formatChecksumManifest(entries) {
-  return [...entries.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([name, digest]) => `${digest}  ${name}`)
-    .join("\n") + "\n";
+function normalizeArtifactRows(artifacts) {
+  const rows = artifacts instanceof Map ? [...artifacts.values()] : [...(artifacts || [])];
+  return rows.map((row) => {
+    if (!row || typeof row.name !== "string" || !Number.isSafeInteger(row.bytes) || row.bytes < 0
+        || typeof row.sha256 !== "string" || !SHA256_RE.test(row.sha256)) {
+      throw fail("RELEASE_ARTIFACT_INVALID", String(row?.name ?? "<unnamed>"));
+    }
+    return { name: row.name, bytes: row.bytes, sha256: row.sha256 };
+  }).sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+}
+
+/**
+ * Read the six payload assets from a directory and return their digests.
+ * The directory must contain exactly the expected payload set; metadata is
+ * generated by this script rather than trusted from the artifact directory.
+ */
+export function loadReleaseArtifacts(directory, version) {
+  if (!existsSync(directory) || !statSync(directory).isDirectory()) {
+    throw fail("RELEASE_ARTIFACT_DIRECTORY_MISSING", directory);
+  }
+  const expected = expectedPayloadAssetNames(version);
+  const actual = readdirSync(directory)
+    .filter((name) => statSync(join(directory, name)).isFile())
+    .sort();
+  if (actual.length !== expected.length || actual.some((name, index) => name !== expected[index])) {
+    throw fail(
+      "RELEASE_ARTIFACT_SET_INVALID",
+      `expected exactly ${expected.join(", ")}; found ${actual.join(", ") || "<empty>"}`,
+    );
+  }
+  return new Map(expected.map((name) => {
+    const path = join(directory, name);
+    const buffer = readFileSync(path);
+    return [name, { name, path, bytes: buffer.length, sha256: sha256Buffer(buffer), buffer }];
+  }));
+}
+
+export function buildChecksumManifest(artifacts) {
+  const rows = normalizeArtifactRows(artifacts);
+  const entries = new Map(rows.map((row) => [row.name, row.sha256]));
+  const text = formatChecksumManifest(entries);
+  return { text, entries };
+}
+
+function hasExactFields(value, fields) {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).length === fields.length
+    && fields.every((field) => Object.hasOwn(value, field));
+}
+
+/** Build the deterministic latest.json metadata for the three-set Release. */
+export function buildLatestMetadata({ tag, sourceRevision = null, artifacts, checksum }) {
+  const { version } = parseReleaseTag(tag);
+  const rows = normalizeArtifactRows(artifacts);
+  const expected = expectedPayloadAssetNames(version);
+  if (rows.length !== expected.length || rows.some((row, index) => row.name !== expected[index])) {
+    throw fail("LATEST_METADATA_INVALID", "assets do not match the six payload assets");
+  }
+  if (sourceRevision !== null && (typeof sourceRevision !== "string" || !SOURCE_REVISION_RE.test(sourceRevision))) {
+    throw fail("LATEST_METADATA_INVALID", "source_revision must be a full commit hash or null");
+  }
+  if (!checksum || checksum.name !== CHECKSUM_MANIFEST_NAME
+      || !Number.isSafeInteger(checksum.bytes) || checksum.bytes <= 0
+      || typeof checksum.sha256 !== "string" || !SHA256_RE.test(checksum.sha256)) {
+    throw fail("LATEST_METADATA_INVALID", "checksum_manifest is invalid");
+  }
+  const metadata = {
+    schema: LATEST_SCHEMA,
+    version,
+    tag,
+    source_revision: sourceRevision,
+    checksum_manifest: { name: CHECKSUM_MANIFEST_NAME, bytes: checksum.bytes, sha256: checksum.sha256 },
+    assets: rows.map((row) => ({ name: row.name, bytes: row.bytes, sha256: row.sha256 })),
+  };
+  const text = `${JSON.stringify(metadata, null, 2)}\n`;
+  return { metadata, text, bytes: Buffer.byteLength(text, "utf8"), sha256: sha256Buffer(Buffer.from(text, "utf8")) };
+}
+
+/** Validate latest.json against the tag, payload digests and SHA256SUMS digest. */
+export function validateLatestMetadata(metadata, { tag, sourceRevision = null, artifacts, checksum } = {}) {
+  const { version } = parseReleaseTag(tag);
+  const invalid = (detail) => fail("LATEST_METADATA_INVALID", detail);
+  if (!hasExactFields(metadata, LATEST_FIELDS) || metadata.schema !== LATEST_SCHEMA
+      || metadata.version !== version || metadata.tag !== tag) {
+    throw invalid("identity fields are invalid");
+  }
+  if (metadata.source_revision !== null
+      && (typeof metadata.source_revision !== "string" || !SOURCE_REVISION_RE.test(metadata.source_revision))) {
+    throw invalid("source_revision is invalid");
+  }
+  if (sourceRevision !== null && metadata.source_revision !== sourceRevision) {
+    throw invalid("source_revision does not match the Release source");
+  }
+  if (!hasExactFields(metadata.checksum_manifest, LATEST_CHECKSUM_FIELDS)
+      || metadata.checksum_manifest.name !== CHECKSUM_MANIFEST_NAME
+      || !Number.isSafeInteger(metadata.checksum_manifest.bytes) || metadata.checksum_manifest.bytes <= 0
+      || !SHA256_RE.test(metadata.checksum_manifest.sha256)) {
+    throw invalid("checksum_manifest is invalid");
+  }
+  if (checksum && (metadata.checksum_manifest.sha256 !== checksum.sha256
+      || metadata.checksum_manifest.bytes !== checksum.bytes)) {
+    throw invalid("checksum_manifest does not match SHA256SUMS");
+  }
+  const rows = normalizeArtifactRows(artifacts);
+  if (!Array.isArray(metadata.assets) || metadata.assets.length !== rows.length) {
+    throw invalid("assets must list the six payload assets");
+  }
+  for (let index = 0; index < rows.length; index += 1) {
+    const actual = metadata.assets[index];
+    const expected = rows[index];
+    if (!hasExactFields(actual, LATEST_ASSET_FIELDS) || actual.name !== expected.name
+        || actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) {
+      throw invalid(`asset ${expected.name} does not match the payload`);
+    }
+  }
+  return metadata;
 }
 
 function assetDigest(asset) {
   const match = /^sha256:([0-9a-f]{64})$/u.exec(asset?.digest || "");
   return match ? match[1] : null;
-}
-
-function assetSha256(asset, downloadedSha256 = new Map()) {
-  return assetDigest(asset) || downloadedSha256.get(asset.id) || null;
 }
 
 function normalizeAssetRows(rows) {
@@ -120,112 +254,6 @@ function normalizeAssetRows(rows) {
     byName.set(row.name, row);
   }
   return byName;
-}
-
-/**
- * Validate the existing online checksum manifest and add the native digests.
- * The existing manifest may already contain native entries on a rerun, but it
- * must never contain an unknown asset or claim a digest different from the
- * uploaded bytes.
- */
-export function buildUnifiedChecksumManifest({
-  tag,
-  existingText,
-  nativeAssets,
-  releaseAssets,
-  downloadedSha256 = new Map(),
-}) {
-  const { version } = parseReleaseTag(tag);
-  const online = expectedOnlineAssetNames(version);
-  const onlineWithoutManifest = online.filter((name) => name !== "SHA256SUMS");
-  const allowed = new Set(expectedStandardAssetNames(version));
-  const existing = parseChecksumManifest(existingText);
-  const assets = normalizeAssetRows(releaseAssets);
-
-  for (const name of assets.keys()) {
-    if (!allowed.has(name)) throw fail("RELEASE_ASSET_UNEXPECTED", name);
-  }
-  for (const name of online) {
-    if (!assets.has(name)) throw fail("STANDARD_RELEASE_ONLINE_ASSETS_INCOMPLETE", `missing ${name}`);
-  }
-  for (const name of onlineWithoutManifest) {
-    if (!existing.has(name)) throw fail("SHA256SUMS_ONLINE_ASSET_MISSING", name);
-    const remoteDigest = assetSha256(assets.get(name), downloadedSha256);
-    if (!remoteDigest) {
-      // Callers that cannot obtain a server digest must provide it through the
-      // download map. This keeps the manifest check fail-closed.
-      throw fail("RELEASE_ASSET_DIGEST_UNAVAILABLE", name);
-    }
-    if (existing.get(name) !== remoteDigest) {
-      throw fail("SHA256SUMS_ASSET_MISMATCH", name);
-    }
-  }
-  for (const [name, digest] of existing) {
-    if (name === "SHA256SUMS") throw fail("SHA256SUMS_INVALID", "manifest must not list itself");
-    if (!allowed.has(name)) throw fail("SHA256SUMS_ASSET_UNEXPECTED", name);
-    const native = nativeAssets.get(name);
-    if (native) {
-      if (digest !== native.sha256) throw fail("SHA256SUMS_NATIVE_ASSET_MISMATCH", name);
-      continue;
-    }
-    const asset = assets.get(name);
-    if (!asset) throw fail("SHA256SUMS_LISTED_ASSET_MISSING", name);
-    const remoteDigest = assetSha256(asset, downloadedSha256);
-    if (!remoteDigest) throw fail("RELEASE_ASSET_DIGEST_UNAVAILABLE", name);
-    if (digest !== remoteDigest) throw fail("SHA256SUMS_ASSET_MISMATCH", name);
-  }
-  for (const name of NATIVE_ASSET_NAMES) {
-    if (assets.has(name)) {
-      const asset = assets.get(name);
-      const digest = assetSha256(asset, downloadedSha256);
-      const native = nativeAssets.get(name);
-      if (!digest) throw fail("RELEASE_ASSET_DIGEST_UNAVAILABLE", name);
-      if (asset.size !== native.bytes || digest !== native.sha256
-          || asset.state !== RELEASE_ASSET_STATE) {
-        throw fail("NATIVE_RELEASE_ASSET_CONFLICT", name);
-      }
-    }
-  }
-
-  const unified = new Map(existing);
-  for (const [name, native] of nativeAssets) unified.set(name, native.sha256);
-  const expectedEntries = [...onlineWithoutManifest, ...NATIVE_ASSET_NAMES].sort();
-  if ([...unified.keys()].sort().join("\n") !== expectedEntries.join("\n")) {
-    throw fail("SHA256SUMS_INCOMPLETE", "manifest does not cover the full standard asset set");
-  }
-  const text = formatChecksumManifest(unified);
-  return {
-    text,
-    entries: unified,
-    changed: text !== String(existingText || ""),
-    previousSha256: sha256Buffer(Buffer.from(String(existingText || ""), "utf8")),
-    sha256: sha256Buffer(Buffer.from(text, "utf8")),
-  };
-}
-
-function assertReleaseReadyForNative({ release, assets, tag, nativeAssets, downloadedSha256 }) {
-  if (release.tag_name !== tag) {
-    throw fail("RELEASE_TAG_MISMATCH", `expected ${tag}, got ${release.tag_name || "<empty>"}`);
-  }
-  const { version } = parseReleaseTag(tag);
-  const allowed = new Set(expectedStandardAssetNames(version));
-  for (const name of assets.keys()) {
-    if (!allowed.has(name)) throw fail("RELEASE_ASSET_UNEXPECTED", name);
-  }
-  const online = expectedOnlineAssetNames(version);
-  for (const name of online) {
-    if (!assets.has(name)) throw fail("STANDARD_RELEASE_ONLINE_ASSETS_INCOMPLETE", `missing ${name}`);
-  }
-  for (const name of NATIVE_ASSET_NAMES) {
-    const asset = assets.get(name);
-    if (!asset) continue;
-    const digest = assetSha256(asset, downloadedSha256);
-    const native = nativeAssets.get(name);
-    if (!digest) throw fail("RELEASE_ASSET_DIGEST_UNAVAILABLE", name);
-    if (asset.size !== native.bytes || digest !== native.sha256 || asset.state !== RELEASE_ASSET_STATE) {
-      throw fail("NATIVE_RELEASE_ASSET_CONFLICT", name);
-    }
-  }
 }
 
 function makeHeaders(token, accept = "application/vnd.github+json") {
@@ -268,37 +296,18 @@ async function requestJson(url, { token, method = "GET", body, expected = [200],
   return text ? JSON.parse(text) : null;
 }
 
-async function waitForCompleteOnlineRelease({
-  apiBase, repository, tag, token, waitSeconds, pollSeconds = 10,
-}) {
+async function waitForRelease({ apiBase, repository, tag, token, waitSeconds, pollSeconds = 10 }) {
   const deadline = Date.now() + Math.max(0, waitSeconds) * 1000;
   let lastError;
   for (;;) {
     try {
-      const release = await requestJson(`${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`, { token });
-      const rawAssets = [];
-      for (let page = 1; page <= 10; page += 1) {
-        const rows = await requestJson(
-          `${apiBase}/repos/${repository}/releases/${release.id}/assets?per_page=100&page=${page}`,
-          { token },
-        );
-        if (!Array.isArray(rows) || rows.length > 100) throw fail("RELEASE_ASSETS_INVALID", "invalid asset page");
-        rawAssets.push(...rows);
-        if (rows.length < 100) break;
-      }
-      const assets = normalizeAssetRows(rawAssets);
-      const { version } = parseReleaseTag(tag);
-      const online = expectedOnlineAssetNames(version);
-      const missing = online.filter((name) => !assets.has(name));
-      if (missing.length > 0) {
-        throw fail("STANDARD_RELEASE_ONLINE_ASSETS_INCOMPLETE", `missing ${missing.join(", ")}`);
-      }
-      return { release, rawAssets, assets };
+      return await requestJson(
+        `${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
+        { token },
+      );
     } catch (error) {
       lastError = error;
-      const retryable = error?.status === 404 || error?.status >= 500
-        || error?.code === "GITHUB_REQUEST_FAILED"
-        || error?.code === "STANDARD_RELEASE_ONLINE_ASSETS_INCOMPLETE";
+      const retryable = error?.status === 404 || error?.status >= 500 || error?.code === "GITHUB_REQUEST_FAILED";
       if (!retryable || Date.now() >= deadline) throw error;
       await sleep(Math.min(pollSeconds * 1000, Math.max(0, deadline - Date.now())));
     }
@@ -353,9 +362,7 @@ function uploadsBaseFor(apiBase) {
   return url.hostname === "api.github.com" ? "https://uploads.github.com" : url.origin;
 }
 
-async function uploadBuffer({
-  apiBase, uploadsBase, repository, releaseId, name, buffer, token,
-}) {
+async function uploadBuffer({ apiBase, uploadsBase, repository, releaseId, name, buffer, token }) {
   const response = await fetch(
     `${uploadsBase}/repos/${repository}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`,
     {
@@ -402,12 +409,24 @@ async function listAssets({ apiBase, repository, releaseId, token }) {
   return { rawAssets, assets: normalizeAssetRows(rawAssets) };
 }
 
+function assertAllowedAssetSet({ assets, version }) {
+  const allowed = new Set(expectedThreeSetAssetNames(version));
+  for (const name of assets.keys()) {
+    if (!allowed.has(name)) throw fail("RELEASE_ASSET_UNEXPECTED", name);
+  }
+}
+
+/**
+ * Complete an existing draft (or explicitly authorized published) Release:
+ * upload missing payload assets, then write SHA256SUMS and latest.json, then
+ * read the entire eight-asset set back and verify every digest.
+ */
 export async function syncDesktopReleaseAssets({
   apiBase = "https://api.github.com",
   uploadsBase = uploadsBaseFor(apiBase),
   repository,
   tag,
-  sourceRevision,
+  sourceRevision = null,
   token,
   artifactDirectory,
   allowPublishedUpload = false,
@@ -416,64 +435,143 @@ export async function syncDesktopReleaseAssets({
 }) {
   if (!repository || !/^[^/]+\/[^/]+$/u.test(repository)) throw fail("GITHUB_REPOSITORY_INVALID");
   if (!token) throw fail("GITHUB_TOKEN_REQUIRED");
-  const { version } = parseReleaseTag(tag);
-  const nativeAssets = loadNativeAssets(artifactDirectory);
-  const initial = await waitForCompleteOnlineRelease({
-    apiBase, repository, tag, token, waitSeconds, pollSeconds,
-  });
-  const { release } = initial;
-  let { rawAssets, assets } = initial;
+  const { version } = assertNewlineTag(tag);
+  const normalizedRevision = sourceRevision || null;
+  if (normalizedRevision !== null && !SOURCE_REVISION_RE.test(normalizedRevision)) {
+    throw fail("RELEASE_SOURCE_REVISION_INVALID", String(normalizedRevision));
+  }
 
-  if (sourceRevision) {
-    const commit = await requestJson(`${apiBase}/repos/${repository}/commits/${encodeURIComponent(tag)}`, { token });
-    if (commit?.sha !== sourceRevision) {
-      throw fail("RELEASE_SOURCE_REVISION_MISMATCH", `tag ${tag} resolves to ${commit?.sha}, expected ${sourceRevision}`);
+  const artifacts = loadReleaseArtifacts(artifactDirectory, version);
+  const payloadNames = expectedPayloadAssetNames(version);
+  const expectedNames = expectedThreeSetAssetNames(version);
+  const checksumPlan = buildChecksumManifest(artifacts);
+  const checksumBuffer = Buffer.from(checksumPlan.text, "utf8");
+  const checksumRow = {
+    name: CHECKSUM_MANIFEST_NAME,
+    bytes: checksumBuffer.length,
+    sha256: sha256Buffer(checksumBuffer),
+  };
+  const latestPlan = buildLatestMetadata({
+    tag, sourceRevision: normalizedRevision, artifacts, checksum: checksumRow,
+  });
+  const latestBuffer = Buffer.from(latestPlan.text, "utf8");
+
+  const release = await waitForRelease({ apiBase, repository, tag, token, waitSeconds, pollSeconds });
+  if (release.tag_name !== tag) {
+    throw fail("RELEASE_TAG_MISMATCH", `expected ${tag}, got ${release.tag_name || "<empty>"}`);
+  }
+  if (normalizedRevision !== null) {
+    const commit = await requestJson(
+      `${apiBase}/repos/${repository}/commits/${encodeURIComponent(tag)}`,
+      { token },
+    );
+    if (commit?.sha !== normalizedRevision) {
+      throw fail(
+        "RELEASE_SOURCE_REVISION_MISMATCH",
+        `tag ${tag} resolves to ${commit?.sha}, expected ${normalizedRevision}`,
+      );
     }
   }
 
-  const checksumAsset = assets.get("SHA256SUMS");
-  if (!checksumAsset) throw fail("SHA256SUMS_MISSING");
-  if (checksumAsset.state !== RELEASE_ASSET_STATE) throw fail("SHA256SUMS_NOT_UPLOADED");
-  const oldChecksumBuffer = await downloadAssetBuffer({
-    apiBase, repository, asset: checksumAsset, token,
-  });
-  if (oldChecksumBuffer.length !== checksumAsset.size) throw fail("SHA256SUMS_SIZE_MISMATCH");
-  const oldChecksumDigest = sha256Buffer(oldChecksumBuffer);
-  const remoteChecksumDigest = assetDigest(checksumAsset);
-  if (remoteChecksumDigest && remoteChecksumDigest !== oldChecksumDigest) {
-    throw fail("SHA256SUMS_ASSET_MISMATCH", "uploaded SHA256SUMS differs from its release digest");
-  }
-
-  const downloadedSha256 = new Map([[checksumAsset.id, oldChecksumDigest]]);
-  for (const name of expectedOnlineAssetNames(version)) {
-    const asset = assets.get(name);
-    if (asset && asset.state !== RELEASE_ASSET_STATE) throw fail("RELEASE_ASSET_NOT_UPLOADED", name);
-    if (asset) await loadDigestForAsset({ apiBase, repository, asset, token, cache: downloadedSha256 });
-  }
-  assertReleaseReadyForNative({ release, assets, tag, nativeAssets, downloadedSha256 });
-
-  let plan = buildUnifiedChecksumManifest({
-    tag,
-    existingText: oldChecksumBuffer.toString("utf8"),
-    nativeAssets,
-    releaseAssets: rawAssets,
-    downloadedSha256,
-  });
-  const missingNative = NATIVE_ASSET_NAMES.filter((name) => !assets.has(name));
-  const needsMutation = missingNative.length > 0 || plan.changed
-    || (assetDigest(checksumAsset) && assetDigest(checksumAsset) !== plan.sha256);
-
-  if (!release.draft && needsMutation && !allowPublishedUpload) {
-    throw fail(
-      "RELEASE_ALREADY_PUBLISHED",
-      "native assets or unified SHA256SUMS are missing; rerun with explicit allow_published_upload authorization",
-    );
+  let { rawAssets, assets } = await listAssets({ apiBase, repository, releaseId: release.id, token });
+  assertAllowedAssetSet({ assets, version });
+  for (const [name, asset] of assets) {
+    if (asset.state !== RELEASE_ASSET_STATE) throw fail("RELEASE_ASSET_NOT_UPLOADED", name);
   }
 
   const actions = new Map();
-  for (const name of missingNative) {
-    const native = nativeAssets.get(name);
-    const buffer = readFileSync(native.path);
+  const downloadedSha256 = new Map();
+
+  for (const name of payloadNames) {
+    const local = artifacts.get(name);
+    const asset = assets.get(name);
+    if (asset) {
+      const digest = await loadDigestForAsset({ apiBase, repository, asset, token, cache: downloadedSha256 });
+      if (asset.size !== local.bytes || digest !== local.sha256) throw fail("RELEASE_ASSET_CONFLICT", name);
+      actions.set(name, "reused");
+      continue;
+    }
+    if (!release.draft && !allowPublishedUpload) {
+      throw fail(
+        "RELEASE_ALREADY_PUBLISHED",
+        `payload asset ${name} is missing; rerun with explicit allow_published_upload authorization`,
+      );
+    }
+    const uploaded = await uploadBuffer({
+      apiBase, uploadsBase, repository, releaseId: release.id, name, buffer: local.buffer, token,
+    });
+    if (uploaded?.name !== name || uploaded?.size !== local.bytes) {
+      throw fail("GITHUB_ASSET_UPLOAD_RESPONSE_INVALID", name);
+    }
+    actions.set(name, "uploaded");
+  }
+
+  // Re-read before writing metadata so metadata is only generated once every
+  // payload asset is independently visible with a matching digest.
+  ({ rawAssets, assets } = await listAssets({ apiBase, repository, releaseId: release.id, token }));
+  assertAllowedAssetSet({ assets, version });
+  for (const name of payloadNames) {
+    const asset = assets.get(name);
+    if (!asset) throw fail("RELEASE_ASSET_MISSING", name);
+    if (asset.state !== RELEASE_ASSET_STATE) throw fail("RELEASE_ASSET_NOT_UPLOADED", name);
+    const digest = await loadDigestForAsset({ apiBase, repository, asset, token, cache: downloadedSha256 });
+    if (asset.size !== artifacts.get(name).bytes || digest !== artifacts.get(name).sha256) {
+      throw fail("RELEASE_ASSET_CONFLICT", name);
+    }
+  }
+
+  async function upsertMetadata(name, buffer) {
+    const desiredSha = sha256Buffer(buffer);
+    const current = assets.get(name);
+    if (current) {
+      const currentBuffer = await downloadAssetBuffer({ apiBase, repository, asset: current, token });
+      if (currentBuffer.length !== current.size) throw fail("RELEASE_ASSET_SIZE_MISMATCH", name);
+      const currentSha = sha256Buffer(currentBuffer);
+      const apiDigest = assetDigest(current);
+      if (apiDigest && apiDigest !== currentSha) {
+        throw fail("RELEASE_ASSET_CONFLICT", `${name}: uploaded bytes differ from their Release digest`);
+      }
+      if (currentSha === desiredSha && currentBuffer.length === buffer.length) {
+        actions.set(name, "reused");
+        return { action: "reused", previousSha256: currentSha };
+      }
+      if (!release.draft && !allowPublishedUpload) {
+        throw fail("RELEASE_ALREADY_PUBLISHED", `${name} replacement requires explicit authorization`);
+      }
+      await deleteAsset({ apiBase, repository, assetId: current.id, token });
+      try {
+        const uploaded = await uploadBuffer({
+          apiBase, uploadsBase, repository, releaseId: release.id, name, buffer, token,
+        });
+        if (uploaded?.name !== name || uploaded?.size !== buffer.length) {
+          throw fail("GITHUB_ASSET_UPLOAD_RESPONSE_INVALID", name);
+        }
+      } catch (error) {
+        let restoreFailed = false;
+        for (let attempt = 0; attempt < 2 && !restoreFailed; attempt += 1) {
+          try {
+            await uploadBuffer({
+              apiBase, uploadsBase, repository, releaseId: release.id, name, buffer: currentBuffer, token,
+            });
+          } catch {
+            if (attempt === 0) await sleep(1000);
+            else restoreFailed = true;
+          }
+        }
+        if (restoreFailed) {
+          throw fail(
+            "RELEASE_METADATA_RESTORE_FAILED",
+            `new ${name} upload failed after deleting asset ${current.id}; re-upload the previous bytes before retrying`,
+          );
+        }
+        throw error;
+      }
+      actions.set(name, "replaced");
+      return { action: "replaced", previousSha256: currentSha };
+    }
+    if (!release.draft && !allowPublishedUpload) {
+      throw fail("RELEASE_ALREADY_PUBLISHED", `missing metadata ${name} requires explicit authorization`);
+    }
     const uploaded = await uploadBuffer({
       apiBase, uploadsBase, repository, releaseId: release.id, name, buffer, token,
     });
@@ -481,130 +579,79 @@ export async function syncDesktopReleaseAssets({
       throw fail("GITHUB_ASSET_UPLOAD_RESPONSE_INVALID", name);
     }
     actions.set(name, "uploaded");
-  }
-  for (const name of NATIVE_ASSET_NAMES) {
-    if (!actions.has(name)) actions.set(name, "reused");
+    return { action: "uploaded", previousSha256: null };
   }
 
-  // Re-read after uploads so the checksum replacement only proceeds once every
-  // native installer is attached and independently visible in the Release.
-  ({ rawAssets, assets } = await listAssets({ apiBase, repository, releaseId: release.id, token }));
-  for (const name of NATIVE_ASSET_NAMES) {
-    const asset = assets.get(name);
-    const native = nativeAssets.get(name);
-    if (!asset) throw fail("NATIVE_RELEASE_ASSET_MISSING", name);
-    const digest = await loadDigestForAsset({ apiBase, repository, asset, token, cache: downloadedSha256 });
-    if (asset.size !== native.bytes || digest !== native.sha256 || asset.state !== RELEASE_ASSET_STATE) {
-      throw fail("NATIVE_RELEASE_ASSET_CONFLICT", name);
-    }
-  }
-  plan = buildUnifiedChecksumManifest({
-    tag,
-    existingText: oldChecksumBuffer.toString("utf8"),
-    nativeAssets,
-    releaseAssets: rawAssets,
-    downloadedSha256,
-  });
-  const currentChecksum = assets.get("SHA256SUMS");
-  if (!currentChecksum) throw fail("SHA256SUMS_MISSING");
-  const currentChecksumDigest = assetDigest(currentChecksum) || oldChecksumDigest;
-  let checksumReplaced = false;
-  if (plan.changed || currentChecksumDigest !== plan.sha256) {
-    if (!release.draft && !allowPublishedUpload) {
-      throw fail("RELEASE_ALREADY_PUBLISHED", "unified SHA256SUMS replacement requires explicit authorization");
-    }
-    await deleteAsset({ apiBase, repository, assetId: currentChecksum.id, token });
-    try {
-      const uploaded = await uploadBuffer({
-        apiBase,
-        uploadsBase,
-        repository,
-        releaseId: release.id,
-        name: "SHA256SUMS",
-        buffer: Buffer.from(plan.text, "utf8"),
-        token,
-      });
-      if (uploaded?.name !== "SHA256SUMS" || uploaded?.size !== Buffer.byteLength(plan.text, "utf8")) {
-        throw fail("GITHUB_ASSET_UPLOAD_RESPONSE_INVALID", "SHA256SUMS");
-      }
-    } catch (error) {
-      const restore = () => uploadBuffer({
-        apiBase,
-        uploadsBase,
-        repository,
-        releaseId: release.id,
-        name: "SHA256SUMS",
-        buffer: oldChecksumBuffer,
-        token,
-      });
-      let restoreFailed = false;
-      try {
-        await restore();
-      } catch {
-        await sleep(1000);
-        try {
-          await restore();
-        } catch {
-          restoreFailed = true;
-        }
-      }
-      if (restoreFailed) {
-        throw fail(
-          "SHA256SUMS_RESTORE_FAILED",
-          `new checksum upload failed after deleting asset ${currentChecksum.id}; re-upload the original SHA256SUMS before retrying`,
-        );
-      }
-      throw error;
-    }
-    checksumReplaced = true;
-    actions.set("SHA256SUMS", "replaced");
-  } else {
-    actions.set("SHA256SUMS", "reused");
-  }
+  const checksumUpsert = await upsertMetadata(CHECKSUM_MANIFEST_NAME, checksumBuffer);
+  const latestUpsert = await upsertMetadata(LATEST_METADATA_NAME, latestBuffer);
 
   const freshRelease = await requestJson(
     `${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
     { token },
   );
   ({ rawAssets, assets } = await listAssets({ apiBase, repository, releaseId: freshRelease.id, token }));
-  const expectedNames = expectedStandardAssetNames(version);
   const actualNames = [...assets.keys()].sort();
   if (actualNames.length !== expectedNames.length
       || actualNames.some((name, index) => name !== expectedNames[index])) {
-    throw fail("STANDARD_RELEASE_ASSET_SET_INCOMPLETE", `expected ${expectedNames.length}, found ${actualNames.length}`);
-  }
-  const finalChecksumAsset = assets.get("SHA256SUMS");
-  const finalChecksumBuffer = await downloadAssetBuffer({
-    apiBase, repository, asset: finalChecksumAsset, token,
-  });
-  const finalChecksumText = finalChecksumBuffer.toString("utf8");
-  const finalEntries = parseChecksumManifest(finalChecksumText);
-  if (finalChecksumText !== plan.text) throw fail("SHA256SUMS_INCOMPLETE", "unified manifest was not persisted");
-  if (finalEntries.size !== expectedNames.length - 1) {
-    throw fail("SHA256SUMS_INCOMPLETE", "manifest must cover every non-checksum asset");
+    throw fail(
+      "THREE_SET_ASSET_SET_INCOMPLETE",
+      `expected ${expectedNames.join(", ")}; found ${actualNames.join(", ")}`,
+    );
   }
   for (const name of expectedNames) {
     const asset = assets.get(name);
-    if (asset.state !== RELEASE_ASSET_STATE) throw fail("RELEASE_ASSET_NOT_UPLOADED", name);
-    if (name === "SHA256SUMS") {
-      if (sha256Buffer(finalChecksumBuffer) !== sha256Buffer(Buffer.from(plan.text, "utf8"))) {
-        throw fail("RELEASE_ASSET_CONFLICT", name);
-      }
-      continue;
-    }
+    if (!asset || asset.state !== RELEASE_ASSET_STATE) throw fail("RELEASE_ASSET_NOT_UPLOADED", name);
+  }
+
+  const finalChecksumBuffer = await downloadAssetBuffer({
+    apiBase, repository, asset: assets.get(CHECKSUM_MANIFEST_NAME), token,
+  });
+  const finalChecksumSha = sha256Buffer(finalChecksumBuffer);
+  if (finalChecksumBuffer.length !== checksumBuffer.length || finalChecksumSha !== checksumRow.sha256) {
+    throw fail("SHA256SUMS_INCOMPLETE", "published SHA256SUMS differs from the generated manifest");
+  }
+  const finalLatestBuffer = await downloadAssetBuffer({
+    apiBase, repository, asset: assets.get(LATEST_METADATA_NAME), token,
+  });
+  if (finalLatestBuffer.length !== latestBuffer.length || sha256Buffer(finalLatestBuffer) !== latestPlan.sha256) {
+    throw fail("LATEST_METADATA_INVALID", "published latest.json differs from the generated metadata");
+  }
+  let finalLatest;
+  try {
+    finalLatest = JSON.parse(finalLatestBuffer.toString("utf8"));
+  } catch {
+    throw fail("LATEST_METADATA_INVALID", "latest.json is not valid JSON");
+  }
+  validateLatestMetadata(finalLatest, {
+    tag,
+    sourceRevision: normalizedRevision,
+    artifacts,
+    checksum: {
+      name: CHECKSUM_MANIFEST_NAME,
+      bytes: finalChecksumBuffer.length,
+      sha256: finalChecksumSha,
+    },
+  });
+  const finalEntries = parseChecksumManifest(finalChecksumBuffer.toString("utf8"));
+  if (finalEntries.size !== payloadNames.length) {
+    throw fail("SHA256SUMS_INCOMPLETE", "manifest must cover every payload asset");
+  }
+  for (const name of payloadNames) {
+    const asset = assets.get(name);
+    const local = artifacts.get(name);
     const digest = await loadDigestForAsset({ apiBase, repository, asset, token, cache: downloadedSha256 });
-    if (finalEntries.get(name) !== digest) throw fail("RELEASE_ASSET_CONFLICT", name);
-    if (NATIVE_ASSET_NAMES.includes(name) && digest !== nativeAssets.get(name).sha256) {
-      throw fail("NATIVE_RELEASE_ASSET_CONFLICT", name);
+    if (asset.size !== local.bytes || digest !== local.sha256 || finalEntries.get(name) !== digest) {
+      throw fail("RELEASE_ASSET_CONFLICT", name);
     }
   }
 
   return {
-    schema: "zymail-desktop-release-receipt-v1",
+    schema: "zymail-desktop-release-receipt-v2",
     status: "verified",
+    release_set: "three-set-v1",
     tag,
     version,
-    source_revision: commitShaOrNull(sourceRevision),
+    source_revision: normalizedRevision,
     release_id: freshRelease.id,
     release_url: freshRelease.html_url,
     draft: freshRelease.draft,
@@ -618,23 +665,30 @@ export async function syncDesktopReleaseAssets({
         id: asset.id,
         name,
         bytes: asset.size,
-        sha256: finalEntries.get(name) || sha256Buffer(finalChecksumBuffer),
+        sha256: finalEntries.get(name) || (name === CHECKSUM_MANIFEST_NAME ? finalChecksumSha : latestPlan.sha256),
         action: actions.get(name) || "reused",
       };
     }),
     checksum_manifest: {
-      name: "SHA256SUMS",
-      sha256: sha256Buffer(finalChecksumBuffer),
+      name: CHECKSUM_MANIFEST_NAME,
+      bytes: finalChecksumBuffer.length,
+      sha256: finalChecksumSha,
       covered_assets: finalEntries.size,
-      replaced: checksumReplaced,
-      previous_sha256: oldChecksumDigest,
+      replaced: checksumUpsert.action === "replaced",
+      uploaded: checksumUpsert.action === "uploaded",
+      previous_sha256: checksumUpsert.previousSha256,
+    },
+    latest_metadata: {
+      name: LATEST_METADATA_NAME,
+      schema: LATEST_SCHEMA,
+      bytes: finalLatestBuffer.length,
+      sha256: latestPlan.sha256,
+      replaced: latestUpsert.action === "replaced",
+      uploaded: latestUpsert.action === "uploaded",
+      previous_sha256: latestUpsert.previousSha256,
     },
     verified_at: new Date().toISOString(),
   };
-}
-
-function commitShaOrNull(value) {
-  return /^[0-9a-f]{40}$/u.test(value || "") ? value : null;
 }
 
 function parseCli(argv) {
@@ -688,6 +742,7 @@ async function main() {
     release_id: receipt.release_id,
     asset_count: receipt.asset_count,
     checksum_manifest: receipt.checksum_manifest,
+    latest_metadata: receipt.latest_metadata,
   }, null, 2) + "\n");
 }
 
