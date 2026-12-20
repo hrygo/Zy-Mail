@@ -1,9 +1,11 @@
 pub mod auth_webview;
 pub mod bootstrap;
+pub mod brand;
 pub mod cli_migration;
 pub mod commands;
 pub mod ipc_server;
 pub mod keychain;
+pub mod onboarding;
 pub mod sidecar;
 
 use auth_webview::InteractiveAuthGate;
@@ -40,16 +42,33 @@ fn export_diagnostics_from_tray() {
 
 #[cfg(target_os = "macos")]
 fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
-    let app_menu = SubmenuBuilder::new(app, "Zy-Mail")
-        .item(&PredefinedMenuItem::about(app, Some("关于 Zy-Mail"), None)?)
+    let about_metadata = tauri::menu::AboutMetadata {
+        name: Some(brand::DISPLAY_NAME.to_string()),
+        version: Some(app.package_info().version.to_string()),
+        comments: Some(brand::DESCRIPTION.to_string()),
+        authors: Some(vec![brand::PUBLISHER.to_string()]),
+        ..Default::default()
+    };
+    let app_menu = SubmenuBuilder::new(app, brand::DISPLAY_NAME)
+        .item(&PredefinedMenuItem::about(
+            app,
+            Some(&format!("关于 {}", brand::DISPLAY_NAME)),
+            Some(about_metadata),
+        )?)
         .separator()
         .item(&PredefinedMenuItem::services(app, Some("服务"))?)
         .separator()
-        .item(&PredefinedMenuItem::hide(app, Some("隐藏 Zy-Mail"))?)
+        .item(&PredefinedMenuItem::hide(
+            app,
+            Some(&format!("隐藏 {}", brand::DISPLAY_NAME)),
+        )?)
         .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
         .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("退出 Zy-Mail"))?)
+        .item(&PredefinedMenuItem::quit(
+            app,
+            Some(&format!("退出 {}", brand::DISPLAY_NAME)),
+        )?)
         .build()?;
 
     let edit_menu = SubmenuBuilder::new(app, "编辑")
@@ -62,7 +81,11 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::select_all(app, Some("全选"))?)
         .build()?;
 
-    let window_show = MenuItemBuilder::with_id("menu_show", "显示 Zy-Mail").build(app)?;
+    let window_show = MenuItemBuilder::with_id(
+        "menu_show",
+        format!("显示 {}", brand::DISPLAY_NAME),
+    )
+    .build(app)?;
     let window_menu = SubmenuBuilder::new(app, "窗口")
         .item(&window_show)
         .separator()
@@ -93,13 +116,18 @@ fn setup_app_menu(_app: &tauri::App) -> tauri::Result<()> {
 
 fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
     let version = app.package_info().version.to_string();
-    let version_item = MenuItemBuilder::with_id("tray_version", format!("Zy-Mail v{version}"))
-        .enabled(false)
+    let version_item = MenuItemBuilder::with_id(
+        "tray_version",
+        format!("{} v{version}", brand::DISPLAY_NAME),
+    )
+    .enabled(false)
+    .build(app)?;
+    let show_item = MenuItemBuilder::with_id("tray_show", format!("显示 {}", brand::DISPLAY_NAME))
         .build(app)?;
-    let show_item = MenuItemBuilder::with_id("tray_show", "显示 Zy-Mail").build(app)?;
     let diag_item =
         MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
-    let quit_item = MenuItemBuilder::with_id("tray_quit", "退出 Zy-Mail").build(app)?;
+    let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
+        .build(app)?;
     let menu = MenuBuilder::new(app)
         .item(&version_item)
         .separator()
@@ -111,7 +139,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id("zymail-tray")
         .menu(&menu)
-        .tooltip(format!("Zy-Mail v{version}"))
+        .tooltip(format!("{} v{version}", brand::DISPLAY_NAME))
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => focus_main_window(app),
             "tray_diagnostics" => export_diagnostics_from_tray(),
@@ -158,6 +186,7 @@ pub fn run() {
         .manage(DesktopRuntimeManager::new(local_dir.clone()))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
+            commands::save_public_product_profile,
             commands::enter_desktop_webui,
             commands::confirm_legacy_cli_takeover,
             commands::open_coremail_login_webview,
@@ -171,11 +200,12 @@ pub fn run() {
         ])
         .setup(move |app| {
             tracing::info!(
+                brand = %brand::DISPLAY_NAME,
                 data_dir = %local_dir.display(),
-                "Zy-Mail standalone shell initializing"
+                "standalone desktop shell initializing"
             );
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_title("Zy-Mail");
+                let _ = window.set_title(brand::DISPLAY_NAME);
             }
             if let Err(err) = setup_app_menu(app) {
                 tracing::warn!(error = %err, "Failed to initialize native app menu");
@@ -261,7 +291,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building Zy-Mail desktop shell");
+        .expect("error while building desktop shell");
 
     app.run(|app_handle, event| {
         match event {

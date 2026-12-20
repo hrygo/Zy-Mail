@@ -329,6 +329,31 @@ export interface AuthWindowStateEvent {
   snapshot?: DesktopRuntimeSnapshot | null;
 }
 
+export interface PublicProfileOnboardingResult {
+  status: "created" | "existing";
+  profilePath: string;
+  webmailUrl: string;
+  coremailApiBase: string;
+  profileId: string;
+}
+
+/**
+ * Persist the public-default first-install product profile (policies/product-
+ * profile.json) from the native welcome form. The Rust command validates the
+ * URL/email, never overwrites an existing valid profile, and writes atomically.
+ */
+export async function savePublicProductProfile(
+  webmailUrl: string,
+  email: string,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<PublicProfileOnboardingResult | null> {
+  return invokeDesktopCommand<PublicProfileOnboardingResult>(
+    "save_public_product_profile",
+    { webmailUrl: webmailUrl.trim(), email: email.trim() },
+    surfaceOverride,
+  );
+}
+
 export async function openCoremailLoginWebview(
   coremailUrl: string,
   surfaceOverride?: RuntimeSurfaceInfo | null,

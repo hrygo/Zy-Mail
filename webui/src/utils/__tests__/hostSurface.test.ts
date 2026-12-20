@@ -13,6 +13,7 @@ import {
   normalizeRuntimeSurface,
   openCoremailLoginWebview,
   resetRuntimeSurfaceCacheForTests,
+  savePublicProductProfile,
   updateDesktopPreference,
 } from "../hostSurface";
 import { resetEmbedModeCacheForTests } from "../../embed-mode";
@@ -181,6 +182,31 @@ describe("hostSurface", () => {
       payload: harvestPayload,
     });
   });
+  it("invokes save_public_product_profile only on standalone-desktop with trimmed inputs", async () => {
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => ({ cmd, args }));
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    expect(await savePublicProductProfile(" https://mail.example.com ", " a@example.com ", browserSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+    await savePublicProductProfile(" https://mail.example.com ", " a@example.com ", standaloneSurface);
+    expect(invokeMock).toHaveBeenCalledWith("save_public_product_profile", {
+      webmailUrl: "https://mail.example.com",
+      email: "a@example.com",
+    });
+  });
+
   it("recognizes Tauri WebView origins on macOS/Linux and Windows", () => {
     const loc = (protocol: string, hostname: string) =>
       ({ protocol, hostname }) as Pick<Location, "protocol" | "hostname">;

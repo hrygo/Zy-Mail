@@ -77,7 +77,15 @@ export async function authSessionImportRoutes(
 
     try {
       cookieUrlChecker(body.finalUrl);
-    } catch {
+    } catch (error) {
+      // A missing public product profile is a recoverable first-install state
+      // (the native welcome flow writes it), not an origin mismatch.
+      if (error?.code === "PROFILE_UNAVAILABLE" || error?.code === "PROFILE_INVALID") {
+        return reply.code(409).send({
+          code: error.code,
+          message: error?.message || "Product profile is not available",
+        });
+      }
       return reply.code(403).send({
         code: "ORIGIN_MISMATCH",
         message: "Session finalUrl does not match configured Coremail origin",
@@ -115,6 +123,12 @@ export async function authSessionImportRoutes(
       if (db) recordVerifiedSessionState(db);
     } catch (error) {
       const code = error?.code;
+      if (code === "PROFILE_UNAVAILABLE" || code === "PROFILE_INVALID") {
+        return reply.code(409).send({
+          code,
+          message: error?.message || "Product profile is not available",
+        });
+      }
       if (code === "AUTH_SESSION_ORIGIN_MISMATCH") {
         return reply.code(403).send({ code: "ORIGIN_MISMATCH", message: error.message });
       }

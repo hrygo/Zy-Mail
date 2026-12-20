@@ -1,4 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { paths } from "./paths.js";
 
@@ -185,6 +195,125 @@ function activeProfile() {
   } catch {
     return runtimeProfile(DEFAULT_PROFILE_DOCUMENT);
   }
+}
+
+export const PUBLIC_ONBOARDING_PROFILE_ID = "public-onboarding";
+const ONBOARDING_EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+$/u;
+
+function onboardingInvalid(message, options) {
+  return new ProductProfileError("PROFILE_ONBOARDING_INVALID", message, options);
+}
+
+/**
+ * Validate the account email collected by the native welcome flow. The email is
+ * not stored in product-profile.json (account identity is recorded later by the
+ * desktop shell); validating it here keeps a typo from reaching login.
+ */
+export function normalizeOnboardingEmail(value) {
+  if (typeof value !== "string") throw onboardingInvalid("请填写完整邮箱账号");
+  const email = value.trim().toLowerCase();
+  if (!email || email.length > 254 || !ONBOARDING_EMAIL_PATTERN.test(email)) {
+    throw onboardingInvalid("邮箱账号格式不正确");
+  }
+  const at = email.indexOf("@");
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (local.length > 64 || local.startsWith(".") || local.endsWith(".") || local.includes("..")) {
+    throw onboardingInvalid("邮箱账号格式不正确");
+  }
+  const labels = domain.split(".");
+  const validDomain = labels.length >= 2
+    && domain.length <= 253
+    && labels.every((label) => label.length > 0
+      && label.length <= 63
+      && !label.startsWith("-")
+      && !label.endsWith("-")
+      && /^[a-z0-9-]+$/.test(label))
+    && /^[a-z]{2,}$/.test(labels[labels.length - 1]);
+  if (!validDomain) throw onboardingInvalid("邮箱账号格式不正确");
+  return email;
+}
+
+/**
+ * Build the public-default first-install product profile document from the
+ * native welcome form inputs. No organization data is included; optional
+ * automation names fall back to the built-in public defaults.
+ */
+export function buildPublicOnboardingProfileDocument({ webmailUrl, email } = {}) {
+  normalizeOnboardingEmail(email);
+  const raw = typeof webmailUrl === "string" ? webmailUrl.trim() : "";
+  if (!raw) throw onboardingInvalid("请填写 Coremail 登录地址");
+  try {
+    validateHttpsUrl(raw, "webmail_url");
+  } catch (error) {
+    throw onboardingInvalid("Coremail 登录地址格式不正确（须为以 https:// 开头的地址）", { cause: error });
+  }
+  const parsed = new URL(raw);
+  return validateProductProfileDocument({
+    kind: PRODUCT_PROFILE_KIND,
+    schema_version: PRODUCT_PROFILE_SCHEMA_VERSION,
+    profile_id: PUBLIC_ONBOARDING_PROFILE_ID,
+    webmail_url: parsed.toString(),
+    coremail_api_base: new URL("/coremail", parsed.origin).toString(),
+    credential_service: "zymail-public",
+    service_name: "com.zymail.webui",
+  });
+}
+
+function readExistingProfileDocument(target) {
+  if (!existsSync(target)) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(target, "utf8"));
+  } catch (error) {
+    throw new ProductProfileError("PROFILE_INVALID", "existing product profile is not valid JSON", { cause: error });
+  }
+  return validateProductProfileDocument(parsed);
+}
+
+/**
+ * Persist the public-default first-install profile atomically (private stage
+ * file in the same policies directory, then rename). An existing valid profile
+ * is never overwritten; an existing invalid profile fails closed.
+ */
+export function writePublicOnboardingProfile({ webmailUrl, email, profilePath } = {}) {
+  const document = buildPublicOnboardingProfileDocument({ webmailUrl, email });
+  const target = resolve(profilePath || paths.profileCurrent);
+  const existing = readExistingProfileDocument(target);
+  if (existing) return { status: "existing", document: existing, profilePath: target };
+
+  const directory = dirname(target);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  try { chmodSync(directory, 0o700); } catch { /* best effort on platforms without POSIX modes */ }
+  const stage = join(directory, ".product-profile." + process.pid + "." + randomUUID() + ".tmp");
+  let staged = false;
+  try {
+    writeFileSync(stage, JSON.stringify(document, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    staged = true;
+    try { chmodSync(stage, 0o600); } catch { /* best effort on platforms without POSIX modes */ }
+    if (existsSync(target)) {
+      const raced = readExistingProfileDocument(target);
+      if (raced) {
+        rmSync(stage, { force: true });
+        staged = false;
+        return { status: "existing", document: raced, profilePath: target };
+      }
+      throw new ProductProfileError("PROFILE_INVALID", "existing product profile is invalid; refusing to overwrite");
+    }
+    renameSync(stage, target);
+    staged = false;
+  } catch (error) {
+    if (staged) rmSync(stage, { force: true });
+    if (error instanceof ProductProfileError) throw error;
+    throw new ProductProfileError("PROFILE_WRITE_FAILED", "failed to write public product profile", { cause: error });
+  }
+  let persisted;
+  try {
+    persisted = validateProductProfileDocument(JSON.parse(readFileSync(target, "utf8")));
+  } catch (error) {
+    throw new ProductProfileError("PROFILE_WRITE_FAILED", "public product profile could not be verified after write", { cause: error });
+  }
+  return { status: "created", document: persisted, profilePath: target };
 }
 
 /**

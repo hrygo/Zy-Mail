@@ -237,6 +237,22 @@ make dist
 node scripts/build-release.js --skip-verify
 ```
 
+### 品牌与首次安装配置（桌面端）
+
+公开默认品牌只在 `config/brand.public.json` 一处维护（`displayName`、`shortName`、`description`、`publisher`，可选 `iconSet`），由 `config/brand.schema.json` 约束。生成器会在构建前把它落成一致的多端产物：
+
+```bash
+node scripts/apply-brand.mjs --out desktop/.cache/brand
+```
+
+外部替换（例如内部发行）用 `--override <file>` 或 `ZYMAIL_BRAND_OVERRIDE`，覆盖文件只写需要改的字段，与公开默认浅合并后再整体校验；图标用 `--icon-source <dir>` 或 `ZYMAIL_BRAND_ICON_SOURCE`，目录须提供基础 `tauri.conf.json` 中的图标文件名。覆盖文件与图标资产留在仓库外或未跟踪位置，不提交到版本库。输出目录只能是系统临时目录或仓库内的忽略目录（默认 `desktop/.cache/brand`）。
+
+输出包括 `brand.constants.rs`、`tauri.brand.conf.json`（`productName`、窗口标题、`bundle.publisher/shortDescription/longDescription` 与可选图标）、`vite.define.json`（`__ZYMAIL_BRAND_DISPLAY_NAME__` 等构建期常量）、`plugin/locale/{zh,en}.json`、`plugin/brand.json` 与带 SHA-256 的 `manifest.json`。技术标识不随品牌变化：npm 包名 `dsh-coremail`、宿主插件 ID `dsh-mail`、CLI `zy-mail`、bundle identifier `com.zymail.desktop`、凭据服务名与数据目录保持原值。
+
+`node scripts/desktop-local-build.mjs build` 与 `.github/workflows/desktop-release.yml` 已串起完整链路：`apply-brand` → 带 `ZYMAIL_BRAND_VITE_DEFINE` 构建 WebUI → `stage-desktop-sidecar.mjs --brand-plugin-dir` 覆盖插件语言显示名 → `tauri build --config <生成的 tauri.brand.conf.json>` 且 `ZYMAIL_BRAND_RS` 指向生成的 `brand.constants.rs`。Rust `build.rs` 未收到 `ZYMAIL_BRAND_RS` 时从公开品牌 JSON 生成常量，供普通 `cargo test`/`cargo clippy` 与 IDE 使用；设置后按覆盖值编译。
+
+首次安装桌面端在欢迎表单收集 Coremail Webmail 地址与完整邮箱账号；`save_public_product_profile` 命令校验后原子写入数据目录的 `policies/product-profile.json`（`profile_id: "public-onboarding"`、`credential_service: "zymail-public"`、`service_name: "com.zymail.webui"`；`coremail_api_base` 取输入地址同源加 `/coremail`）。邮箱只参与校验，不写入该文件。已存在且有效的 profile 原样保留（`status: "existing"`），存在但无效时失败且不覆盖。WebUI 的 `save_public_product_profile` 调用发生在打开原生登录窗口或读取原生会话之前；缺少 profile 时 `POST /api/auth/session-import` 返回 409 `PROFILE_UNAVAILABLE`，而不是误报 `ORIGIN_MISMATCH`。Node 侧同语义入口为 `src/product-profile.js` 的 `writePublicOnboardingProfile`。
+
 ---
 
 ## 7. 文档与设计产物
