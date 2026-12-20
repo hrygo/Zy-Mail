@@ -2,6 +2,8 @@
 
 发布日期：2026-12-20
 
+> **原生安装包状态**：本仓库未配置 Apple 签名与公证凭据，本次 macOS DMG 为未签名构建；Windows NSIS 安装包按既有约定未签名。在 Gatekeeper 或 SmartScreen 受管设备上首次运行可能需要显式放行。
+
 Zy-Mail 2.0 新线正式发布：新增 macOS / Windows 独立原生桌面端，DSH 插件与 CLI 统一接入原生 App；同时完成架构收敛与发布流水线升级，后续版本通过 GitHub Release 三件套资产交付。
 
 ## 本次优化与改进
