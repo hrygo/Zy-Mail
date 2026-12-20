@@ -162,8 +162,8 @@ export function getOnboardStatus(report = runDoctorChecks()) {
         // installer plus the package it can read a profile from — not "drop the zip anywhere".
         command: installerResumeCommand(),
         description: policyCheck?.policy_status === "unavailable"
-          ? "当前账户需要组织邮箱配置和收件人策略。请使用含这两项的完整安装包，或将分发方提供的策略包放入解压后安装包的 packages/ 目录，再运行包内安装器。"
-          : "当前账户需要组织邮箱配置。请使用完整安装包，或将分发方提供的策略包放入解压后安装包的 packages/ 目录，再运行包内安装器。已有的收件人名单会原样保留。",
+          ? "当前账户需要组织邮箱配置和收件人策略。请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导，或向软件分发方领取策略包后运行 zy-mail policy update <zip>。"
+          : "当前账户需要组织邮箱配置。请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导，或向软件分发方领取策略包后运行 zy-mail policy update <zip>。已有的收件人名单会原样保留。",
       });
     }
     if (policyNeedsAction && !(profileNeedsAction && policyCheck.policy_status === "unavailable")) {
@@ -173,7 +173,7 @@ export function getOnboardStatus(report = runDoctorChecks()) {
             interactive: false,
             secret: false,
             command: "zy-mail policy install <zip>",
-            description: "本机还没有收件人名单：把策略包放到安装包旁的 packages/ 目录后重新运行安装器，或直接执行 zy-mail policy install <zip>",
+            description: "本机还没有收件人名单：向软件分发方领取策略 ZIP 后执行 zy-mail policy install <zip>",
           }
         : policyFailureAction(policyCheck.policy_error || "POLICY_INVALID"));
     }

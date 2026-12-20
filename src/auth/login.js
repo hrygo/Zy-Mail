@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
 import { CHROMIUM_DOWNLOAD_TIMEOUT_MS, launchAuthBrowser } from "./browser-runtime.js";
-import { installerResumeCommand, safeSpawn } from "../install/process.js";
+import { safeSpawn } from "../install/process.js";
 import { assertProductProfileAvailable } from "../product-profile.js";
 import { assertPlaywrightAllowed, PLAYWRIGHT_DISABLED_CODE } from "./desktop-browser-guard.js";
 import { SESSION_RETRY_HINT } from "../application/auth/session-import.js";
@@ -46,17 +46,17 @@ export function loginSuccessLines() {
   ];
 }
 
-export function loginCloseLines({ platform = process.platform, continueInstall = false } = {}) {
+export function loginCloseLines({ continueInstall = false } = {}) {
   return [
     "认证成功，正在关闭认证浏览器…",
     "认证浏览器已安全关闭。",
     continueInstall
-      ? "安装器将继续注册并验证 WebUI 服务。"
-      : `下一步：运行 \`${installerResumeCommand(platform)}\`，由安装器注册并验证 WebUI 服务。`,
+      ? "登录完成，继续完成安装流程。"
+      : "下一步：重新打开 Zy-Mail 原生 App，或运行 \`zy-mail doctor --online --json\` 核验状态。",
   ];
 }
 
-export function formatLoginError(error, { platform = process.platform } = {}) {
+export function formatLoginError(error) {
   const messages = {
     AUTH_BROWSER_CLOSED: "认证浏览器已关闭，Session 尚未验证保存。请重新运行 `zy-mail login`，并在终端出现“Session 已验证保存”前不要关闭浏览器。",
     AUTH_2FA_NOT_CONFIRMED: "2FA 尚未确认，Session 未保存。请在浏览器中完成验证并确认进入邮箱首页后重试。",
@@ -76,7 +76,7 @@ export function formatLoginError(error, { platform = process.platform } = {}) {
     [PLAYWRIGHT_DISABLED_CODE]: "桌面端已禁用 Playwright 浏览器回退。请通过原生桌面登录窗口或在 Webmail 中完成操作。",
   };
   return messages[error?.code]
-    || `浏览器登录未完成。请重新运行 \`zy-mail login\`；如果这是安装流程，请随后运行 \`${installerResumeCommand(platform)}\`。`;
+    || "浏览器登录未完成。请重新运行 `zy-mail login`；如果这是首次安装流程，请回到 Zy-Mail 原生 App 的首次启动向导。";
 }
 
 async function provisionEmbeddedPolicyIfNeeded() {

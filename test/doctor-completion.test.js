@@ -139,18 +139,21 @@ test("an incompatible local migration blocks completion and points to read-only 
   assert.equal(report.next_actions.some((item) => item.code === "INSPECT_MIGRATION_STATE"), true);
 });
 
-test("Windows baseline recovery points to setup.ps1", async () => {
+test("Windows baseline recovery points at the GitHub Release native installers", async () => {
   const report = await runCompletionChecks(readyOptions({
     platform: "win32",
     skillReadyImpl: () => false,
     serviceReadyImpl: () => ({ ok: false, registered: false, enabled: false, active: false }),
     webuiHealthImpl: async () => ({ ok: false, error: "connection refused" }),
   }));
+  const releasePage = "https://github.com/hrygo/Zy-Mail/releases/latest";
 
-  assert.equal(report.baseline.checks.find((item) => item.id === "skill.registration").action, ".\\setup.ps1");
-  assert.equal(report.baseline.checks.find((item) => item.id === "webui.service").action, ".\\setup.ps1");
-  assert.equal(report.baseline.checks.find((item) => item.id === "webui.health").action, ".\\setup.ps1");
-  assert.equal(report.next_actions[0].command, ".\\setup.ps1");
+  for (const id of ["skill.registration", "webui.service", "webui.health"]) {
+    const action = report.baseline.checks.find((item) => item.id === id).action;
+    assert.equal(action, releasePage);
+    assert.doesNotMatch(action, /install\.sh|setup\.ps1/);
+  }
+  assert.equal(report.next_actions[0].command, releasePage);
 });
 
 test("baseline rejects a healthy port when the persistent service is not active", async () => {

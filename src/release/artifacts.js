@@ -4,7 +4,6 @@ import { join, resolve } from "node:path";
 
 import { scanSensitiveContent } from "./sensitive-scan.js";
 import { verifyBuildSummary } from "./build-identity.js";
-import { ONLINE_USER_LAUNCHERS } from "./bundle-layout.js";
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
@@ -49,14 +48,6 @@ function regularFile(path) {
   try { return lstatSync(path).isFile(); } catch { return false; }
 }
 
-function assertLauncherDirectory(path) {
-  const names = Object.values(ONLINE_USER_LAUNCHERS);
-  const entries = readdirSync(path, { withFileTypes: true }).filter(({ name }) => name !== ".DS_Store");
-  if (entries.length !== names.length || entries.some((entry) => !entry.isFile() || !names.includes(entry.name))) {
-    throw new Error("RELEASE_BOUNDARY_FAILED: launcher directory must contain both standalone installation scripts");
-  }
-}
-
 /**
  * The release manifest must say which commit and which schema contract it was
  * cut from.
@@ -87,7 +78,7 @@ function assertBuildSummary(build, version) {
  * Unknown files are rejected so an unapproved package cannot be silently carried
  * along by a broad artifact upload.
  */
-export function assertReleaseDirectory({ distDir, name = null, version = null, allowLaunchers = false } = {}) {
+export function assertReleaseDirectory({ distDir, name = null, version = null } = {}) {
   const root = resolve(distDir || "");
   const manifest = readManifest(root);
   if (manifest.schema_version !== 2) {
@@ -95,12 +86,7 @@ export function assertReleaseDirectory({ distDir, name = null, version = null, a
   }
   const expected = releaseArtifactFileNames({ name: name || manifest.name, version: version || manifest.version });
   const expectedSet = new Set(expected);
-  let entries = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.name !== ".DS_Store");
-  const launchers = allowLaunchers && entries.find((entry) => entry.name === "launchers" && entry.isDirectory());
-  if (launchers) {
-    assertLauncherDirectory(join(root, launchers.name));
-    entries = entries.filter((entry) => entry !== launchers);
-  }
+  const entries = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.name !== ".DS_Store");
   const actual = entries.map((entry) => entry.name).sort();
   const regularFiles = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
   const unknown = actual.filter((file) => !expectedSet.has(file));

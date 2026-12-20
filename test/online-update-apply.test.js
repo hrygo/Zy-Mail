@@ -419,8 +419,8 @@ test("a legacy policy handoff gives one actionable Windows instruction and resum
   assert.match(first.message, /分发方.*策略 ZIP.*zy-mail policy install/u);
   const summary = formatOnlineInstallSummary(first, { platform: "win32", color: false });
   assert.match(summary, /分发方.*策略 ZIP.*zy-mail policy install/u);
-  assert.match(summary, /部署完成后.*原安装脚本/u);
-  assert.match(summary, /\.\\Zy-Mail-install\.ps1/u);
+  assert.match(summary, /部署完成后.*GitHub Releases.*原生安装包/u);
+  assert.match(summary, /https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/u);
   assert.doesNotMatch(summary, /INSTALL_PRIVATE_POLICY_PACKAGE|邮箱登录|private path|untrusted command/u);
 
   const resumed = await bootstrapOnline({

@@ -30,12 +30,8 @@ export function onlinePolicyHandoffMessage(code, actions) {
   return `${reason} 请联系软件分发方为当前账户部署组织邮箱配置和有效的收件人策略。`;
 }
 
-export function replacePolicyCommand(platform = process.platform) {
-  const resume = installerResumeCommand(platform);
-  const zip = '"<单独下发的策略 ZIP 本机路径>"';
-  return platform === "win32"
-    ? `${resume} -ReplacePolicy -PolicyPackage ${zip}`
-    : `${resume} --replace-policy --policy-package ${zip}`;
+export function replacePolicyCommand() {
+  return "zy-mail policy update <zip>";
 }
 
 export function reconcilePolicyActions(actions = [], policy = {}, { platform = process.platform } = {}) {
@@ -47,7 +43,7 @@ export function reconcilePolicyActions(actions = [], policy = {}, { platform = p
       return {
         ...item,
         command: installerResumeCommand(platform),
-        description: "收件人策略已保留。请联系软件分发方补齐组织邮箱配置，再重跑安装器。",
+        description: "收件人策略已保留。请联系软件分发方补齐组织邮箱配置，再重新安装 Zy-Mail 原生安装包。",
       };
     }
     return policyFailureAction(policy.policy_error || "POLICY_INVALID", { platform });
@@ -59,14 +55,13 @@ export function reconcilePolicyActions(actions = [], policy = {}, { platform = p
  * `zy-mail policy status`, a read that cannot change anything, so an agent looped.
  */
 export function policyFailureAction(code, { platform = process.platform } = {}) {
-  const replace = replacePolicyCommand(platform);
   if (code === "POLICY_INVALID") {
     return {
       code: "REPLACE_INSTALLED_POLICY_PACKAGE",
       command: "zy-mail policy update <zip>",
       interactive: true,
       secret: false,
-      description: `本机收件人策略无法解析，原文件已保留。请领取单独下发的策略 ZIP，运行 \`zy-mail policy update <zip>\`，或使用 ${replace}。`,
+      description: "本机收件人策略无法解析，原文件已保留。请领取单独下发的策略 ZIP，运行 zy-mail policy update <zip>。",
     };
   }
   if (code === "POLICY_EXPIRED") {
@@ -75,7 +70,7 @@ export function policyFailureAction(code, { platform = process.platform } = {}) 
       command: "zy-mail policy update <zip>",
       interactive: true,
       secret: false,
-      description: `本机收件人策略已过期。请领取单独下发的新策略 ZIP，运行 \`zy-mail policy update <zip>\`，或使用 ${replace}。`,
+      description: "本机收件人策略已过期。请领取单独下发的新策略 ZIP，运行 zy-mail policy update <zip>。",
     };
   }
   if (code === "PROFILE_UNAVAILABLE" || code === "PROFILE_INVALID") {
@@ -84,7 +79,7 @@ export function policyFailureAction(code, { platform = process.platform } = {}) 
       command: installerResumeCommand(platform),
       interactive: false,
       secret: false,
-      description: "请联系软件分发方补齐组织邮箱配置，再重跑安装器。安装器会保留已有收件人策略。",
+      description: "请联系软件分发方补齐组织邮箱配置，再重新安装 Zy-Mail 原生安装包。已有收件人策略会原样保留。",
     };
   }
   return {
@@ -92,6 +87,6 @@ export function policyFailureAction(code, { platform = process.platform } = {}) 
     command: installerResumeCommand(platform),
     interactive: false,
     secret: false,
-    description: `本次安装未应用任何策略（${code || "未知原因"}）。请从包含内部 profile/策略的完整制品重新运行安装器；例如随包分发的 zymail-private-policy-<version>.zip 需要放在发行包的 packages/ 目录里再重跑。`,
+    description: `本次安装未应用任何策略（${code || "未知原因"}）。请从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导，或向软件分发方领取策略 ZIP 后运行 zy-mail policy update <zip>。`,
   };
 }

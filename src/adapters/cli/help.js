@@ -4,11 +4,11 @@
  */
 import { COMMAND_CATALOG, commandNames, getCommand } from "./command-catalog.js";
 import { MAIL_QUERY_COMMANDS } from "../../operations/mail-query-spec.js";
-import { C, GROUPS, INSTALL_RESUME_COMMAND, PKG_VERSION, agentJson, rawArgv } from "./context.js";
+import { C, GROUPS, PKG_VERSION, agentJson, rawArgv } from "./context.js";
 import { createAgentResult, writeAgentResult } from "./presenter.js";
 
 export function helpText(entry) {
-  return String(entry.help || "").replace("重新运行安装器", `重新运行 ${INSTALL_RESUME_COMMAND}`);
+  return String(entry.help || "");
 }
 
 export function matchingSubcommand(entry, subcommand) {

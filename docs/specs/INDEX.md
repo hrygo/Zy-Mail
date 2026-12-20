@@ -19,7 +19,7 @@
 | [deadline-tracking.md](deadline-tracking.md) | 截止日期追踪与提醒 | Agent 提取 action_items（含 deadline）→ upsert DB → 飞书卡片「临近截止」区域提醒 |
 | [patrol-card-enhancement.md](patrol-card-enhancement.md) | 巡逻卡片内容增强 | P0/P1/P2 颜色区分 + P0 正文摘要 + P2 折叠 + classify() 规则预分类 |
 | [read-backfill.md](read-backfill.md) | 已读邮件回补 | `backfill-read.js` 按 `--days`/`--auto` 全量拉取，message_id 去重入库（source='backfill'） |
-| [release-version-single-source.md](release-version-single-source.md) | 版本载体历史设计 | 记录曾用的双份说明和发布区间校验。当前发版使用固定路径 `docs/RELEASE_NOTES.md` |
+| [release-version-single-source.md](release-version-single-source.md) | 版本载体历史设计（已归档） | 记录曾用的双份说明和发布区间校验。当前发版使用固定路径 `docs/RELEASE_NOTES.md` |
 | [slot-input-contracts.md](slot-input-contracts.md) | 本地槽位与输入契约公开 | 一个事实一个条目（本地槽位）+ topic/knowledge 契约公开；消除反复推导与 schema 试错，解析成本 9→5 次调用 |
 | [sync-read-state.md](sync-read-state.md) | is_read 状态同步 | fetch 标记已读后回写 DB + 统一 upsertEmail helper（含 is_read 回写）+ sync-read-state 一次性历史修复（ISS-010） |
 | [thread-aggregation.md](thread-aggregation.md) | 邮件线程聚合 | 服务器线程展开/RFC 父子解析 → 根 Message-ID 回填 → briefing 线程分组 → .md 折叠展示 + 飞书卡片合并 |
@@ -36,7 +36,7 @@
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
-| [release-install-user-journeys.md](release-install-user-journeys.md) | Zy-Mail 版本发布、安装与更新用户旅程 | MegaCube 公网与 Folib 内网全平台（Win/macOS/Linux）六条旅程和验收口径，含同源五包发布（新增 `dsh-coremail` 市场包）、公网 `latest` 个人入口、晋级对账、渠道信任、离线交付及更新恢复。 |
+| [release-install-user-journeys.md](release-install-user-journeys.md) | Zy-Mail 版本发布、安装与更新用户旅程（已归档） | 旧 MegaCube / 启动器旅程。现行口径见 [INSTALL.md](../INSTALL.md) 与 [UPGRADE.md](../UPGRADE.md)。 |
 | [agent-send-approval-boundary-v2.md](agent-send-approval-boundary-v2.md) | Agent 发送批准边界 v2 | 发送要求 UI 批准、CLI 保留入口；补齐遗留 `send` 通道的 8 入口覆盖矩阵与可信来源分级，取代 `approval-and-send-boundary.md` 的建议 |
 | [optimization-plan.md](optimization-plan.md) | Coremail 邮件自动化 — Agent-Native 端到端优化方案 | 当前有效方案（v2.0）+ 六类 Workspace 处置 + 外部 Agent 数据平面与 Today/KnowledgeEntry 路线；旧版方案保留为历史附录 |
 
@@ -44,11 +44,11 @@
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
-| [online-install-update.md](online-install-update.md) | Zy-Mail 在线安装与更新 | 受管首装与旧版接入、开发和正式 npm 渠道、升级自检与提醒、确认升级和恢复 |
+| [online-install-update.md](online-install-update.md) | Zy-Mail 在线安装与更新（已归档） | 旧受管渠道与在线安装器设计；现行更新发现见 [UPGRADE.md](../UPGRADE.md)。 |
 | [release-upgrade-window.md](release-upgrade-window.md) | 升级能力与辅助迁移契约 | 目标运行时按真实数据库完整性、schema 方向和迁移前缀选择直接升级、Agent 辅助迁移或阻止；旧版保持运行，迁移工具隔离准备并受控切换。 |
 | [agent-entry-release-acceptance-v2.md](agent-entry-release-acceptance-v2.md) | Agent 入口定向补测规格 v2 | 未运行模型的完整实验规格：预算、模型及宿主限额待用户决定；履行 U8B「没有预算时停在完整实验规格」，不构成调用模型或真实邮箱的授权 |
 | [daily-time-window.md](daily-time-window.md) | 日报时间窗口定义与增量机制 | 方案 C（最小改动）：patrol 合并用 `cstDateFromTimestamp()` 做 JS 层 CST 过滤（ISS-003/004/005） |
-| [installation-experience.md](installation-experience.md) | 安装、首次配置与 Agent 交付体验 | 基于 v1.5.4 实际事故，分离人工/Agent/开发者入口，统一安装状态、onboard、服务健康和发行验收（P0） |
+| [installation-experience.md](installation-experience.md) | 安装、首次配置与 Agent 交付体验（已归档） | 旧安装器状态机设计；现行安装契约见 [INSTALL.md](../INSTALL.md)。 |
 | [knowledge-track-scheduling.md](knowledge-track-scheduling.md) | 知识域能力独立排期 | ISS-055 别名层 → ISS-057 中立导出契约（硬依赖 055 的 `normalizeAliasKey()`）→ ISS-056 证据物化 → ISS-058 主题视图；四项均为能力增强而非整改缺陷，各自独立授权与回归 |
 | [outbound-commitment-tracking.md](outbound-commitment-tracking.md) | 外发派单跟踪与提前提醒 | outbound 派单跟踪体 + 按人回执配对 + 完成门禁 + D-7/D-3/D-1 提醒阶梯；P0 不改库、P1 一张子表、P2 通道防扰 |
 | [replied-signal.md](replied-signal.md) | 发件箱同等同步与已回复信号 | sent 与 inbox 对等入库同步（不进 emails[]/不巡逻/永驻）+ briefing 用 sent 作「已回复」证据打标（ISS-011） |

@@ -33,10 +33,11 @@ test("login errors tell the user what to do without exposing Session values", ()
   }
 });
 
-test("login recovery errors use the Windows installer entrypoint", () => {
-  const message = formatLoginError({ code: "UNKNOWN", message: "failed" }, { platform: "win32" });
-  assert.match(message, /\.\\setup\.ps1 -NoOpen/);
-  assert.doesNotMatch(message, /\.\/install\.sh/);
+test("login recovery errors never point at the retired installer scripts", () => {
+  const message = formatLoginError({ code: "UNKNOWN", message: "failed" });
+  assert.match(message, /zy-mail login/);
+  assert.match(message, /首次启动向导/);
+  assert.doesNotMatch(message, /\.\\setup\.ps1|\.\/install\.sh/);
 });
 
 test("session verification errors explain how to retry without contradicting the closed browser", () => {
@@ -47,13 +48,14 @@ test("session verification errors explain how to retry without contradicting the
   assert.doesNotMatch(message, /保持浏览器打开并重试/);
 });
 
-test("login close messages distinguish standalone recovery from installer continuation", () => {
+test("login close messages distinguish standalone verification from install continuation", () => {
   const standalone = loginCloseLines({ platform: "win32" }).join("\n");
   assert.match(standalone, /安全关闭/);
-  assert.match(standalone, /\.\\setup\.ps1 -NoOpen/);
+  assert.match(standalone, /zy-mail doctor --online --json/);
+  assert.doesNotMatch(standalone, /install\.sh|setup\.ps1|安装器/);
 
   const installer = loginCloseLines({ continueInstall: true }).join("\n");
-  assert.match(installer, /安装器将继续注册并验证 WebUI 服务/);
+  assert.match(installer, /登录完成，继续完成安装流程/);
 });
 
 // Exercise the normal CLI and its auth subprocess. Replace the browser and

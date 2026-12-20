@@ -171,7 +171,7 @@ test("browser provisioning guides recovery when the download is unusable", async
   assert.equal(result.next_actions[0].code, "INSTALL_PLAYWRIGHT_CHROMIUM");
 });
 
-test("browser provisioning uses the Windows installer for recovery", async () => {
+test("browser provisioning points recovery at the GitHub Release native installers", async () => {
   const result = await ensureChromiumRuntime({
     versionDir: "/runtime",
     platform: "win32",
@@ -179,7 +179,7 @@ test("browser provisioning uses the Windows installer for recovery", async () =>
     installBrowser: () => ({ ok: false, error: "download failed" }),
   });
 
-  assert.equal(result.next_actions[0].command, ".\\setup.ps1");
+  assert.equal(result.next_actions[0].command, "https://github.com/hrygo/Zy-Mail/releases/latest");
 });
 
 test("browser provisioning guides Linux system dependency recovery with the pinned CLI", async (t) => {

@@ -122,7 +122,7 @@ export function runMigrationPreflight({
       message: "The staged runtime is required to verify local database migrations; no runtime was activated",
       next_actions: [{
         code: "RETRY_RUNTIME_INSTALL",
-        command: "./install.sh --agent --json --no-open",
+        command: "zy-mail install --payload-only",
         interactive: false,
         secret: false,
       }],
@@ -138,7 +138,7 @@ export function runMigrationPreflight({
       message: mismatch.split(": ").slice(1).join(": "),
       next_actions: [{
         code: "RETRY_RUNTIME_INSTALL",
-        command: "./install.sh --agent --json --no-open",
+        command: "zy-mail install --payload-only",
         interactive: false,
         secret: false,
       }],
@@ -154,7 +154,7 @@ export function runMigrationPreflight({
       message: "The staged runtime does not contain the migration entrypoint; no runtime was activated",
       next_actions: [{
         code: "RETRY_RUNTIME_INSTALL",
-        command: "./install.sh --agent --json --no-open",
+        command: "zy-mail install --payload-only",
         interactive: false,
         secret: false,
       }],

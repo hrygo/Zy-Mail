@@ -25,7 +25,7 @@ const policyResult = {
   next_actions: [{
     code: "INSTALL_INTERNAL_PROFILE_POLICY",
     command: "zy-mail policy status",
-    description: "从包含内部配置的完整制品重新运行安装器",
+    description: "从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导",
   }],
 };
 
@@ -35,14 +35,14 @@ test("human authentication results resume with zy-mail login and explain WebUI i
   const lines = humanResultLines(authenticationResult, { version: "1.6.0", platform: "linux" }).join("\n");
   assert.match(lines, /WebUI 服务尚未注册/);
   assert.match(lines, /zy-mail login/);
-  assert.match(lines, /\.\/install\.sh --no-open/);
-  assert.doesNotMatch(lines, /上手指南|继续设置晨间日报/);
+  assert.match(lines, /https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
+  assert.doesNotMatch(lines, /install\.sh|setup\.ps1|上手指南|继续设置晨间日报/);
 });
 
-test("human authentication recovery uses the Windows installer entrypoint", () => {
+test("human authentication recovery uses the same GitHub Release page on Windows", () => {
   const lines = humanResultLines(authenticationResult, { version: "1.6.0", platform: "win32" }).join("\n");
-  assert.match(lines, /\.\\setup\.ps1 -NoOpen/);
-  assert.doesNotMatch(lines, /\.\/install\.sh/);
+  assert.match(lines, /https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
+  assert.doesNotMatch(lines, /install\.sh|setup\.ps1/);
 });
 
 test("human Windows recovery prints a complete command closure", () => {
@@ -50,7 +50,7 @@ test("human Windows recovery prints a complete command closure", () => {
 
   assert.match(lines, /完成闭环/);
   assert.match(lines, /1\.\s+zy-mail login/);
-  assert.match(lines, /2\.\s+\.\\setup\.ps1 -NoOpen/);
+  assert.match(lines, /2\.\s+https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
   assert.match(lines, /3\.\s+zy-mail doctor --online/);
   // The service was never registered, so nothing is listening on 12345 and the
   // paragraph above already says the address is unreachable. Offering to open
@@ -119,8 +119,8 @@ test("human policy phase keeps the original guidance when no package was preserv
   const lines = humanResultLines(policyResult, { version: "1.15.21", platform: "darwin" }).join("\n");
 
   assert.match(lines, /内部 profile\/收件人策略尚未应用/);
-  assert.match(lines, /放入发行包的 packages\/ 目录/);
-  assert.doesNotMatch(lines, /--replace-policy/);
+  assert.match(lines, /从 GitHub Releases 重新安装 Zy-Mail 原生安装包/);
+  assert.doesNotMatch(lines, /--replace-policy|install\.sh|setup\.ps1/);
 });
 
 // A preserved list can still be unreadable. The old wording only said the list "was kept",
@@ -141,8 +141,8 @@ test("human policy phase names an unreadable installed policy and a route that r
   assert.match(lines, /无法解析/);
   assert.match(lines, /所有发送都会被拦下/);
   assert.match(lines, /单独下发的策略 ZIP/);
-  assert.match(lines, /\.\/install\.sh --no-open --replace-policy --policy-package/);
-  assert.match(lines, /zy-mail policy update/);
+  assert.match(lines, /zy-mail policy update <zip>/);
+  assert.doesNotMatch(lines, /install\.sh|setup\.ps1|--replace-policy/);
   assert.doesNotMatch(lines, /保留了本机的收件人策略/);
   assert.match(lines, /组织邮箱配置也需要补齐/);
 });
@@ -161,7 +161,7 @@ test("human policy phase reports an expired policy with its expiry date", () => 
   }, { version: "1.16.0", platform: "win32" }).join("\n");
 
   assert.match(lines, /已过有效期（有效期到 2026-06-01）/);
-  assert.match(lines, /\.\\setup\.ps1 -NoOpen -ReplacePolicy -PolicyPackage/);
+  assert.match(lines, /zy-mail policy update <zip>/);
   assert.match(lines, /单独下发的策略 ZIP/);
 });
 
@@ -173,10 +173,10 @@ test("human policy phase tells the operator to obtain a package when none is bun
 
   assert.match(lines, /无法解析/);
   assert.match(lines, /单独下发的策略 ZIP/);
-  assert.match(lines, /--replace-policy --policy-package/);
+  assert.match(lines, /zy-mail policy update <zip>/);
 });
 
-test("the Windows installer only asks for missing profile when the policy is usable", () => {
+test("policy recovery only asks for the missing profile when the policy is usable", () => {
   const lines = humanResultLines({
     ...policyResult,
     policy: {
@@ -186,17 +186,17 @@ test("the Windows installer only asks for missing profile when the policy is usa
     },
   }, { version: "1.15.21", platform: "win32" }).join("\n");
 
-  assert.match(lines, /\.\\setup\.ps1 -NoOpen/);
-  assert.doesNotMatch(lines, /-ReplacePolicy|--replace-policy/);
+  assert.match(lines, /https:\/\/github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
+  assert.doesNotMatch(lines, /-ReplacePolicy|--replace-policy|install\.sh|setup\.ps1/);
 });
 
 test("missing internal policy prints a complete-artifact recovery without launching auth", () => {
   assert.equal(humanResumeArgs(policyResult), null);
   const lines = humanResultLines(policyResult, { version: "1.8.4", platform: "linux" }).join("\n");
   assert.match(lines, /内部 profile\/收件人策略尚未应用/);
-  assert.match(lines, /包含内部配置的完整制品/);
+  assert.match(lines, /GitHub Releases 重新安装 Zy-Mail 原生安装包/);
   assert.match(lines, /不会重复要求密码或 2FA/);
-  assert.match(lines, /\.\/install\.sh --no-open/);
+  assert.match(lines, /releases\/latest/);
   assert.doesNotMatch(lines, /zy-mail login/);
 });
 
@@ -313,13 +313,13 @@ test("a stalled browser download says which download stalled and how to resume",
     status: "needs_user_action",
     phase: "browser",
     browser: { status: "needs_user_action", code: "PLAYWRIGHT_BROWSER_INSTALL_REQUIRED", message: "浏览器组件下载停滞超过 3 分钟（网络不可达或过慢），已停止等待" },
-    next_actions: [{ code: "INSTALL_PLAYWRIGHT_CHROMIUM", command: "./install.sh --no-open" }],
+    next_actions: [{ code: "INSTALL_PLAYWRIGHT_CHROMIUM", command: "https://github.com/hrygo/Zy-Mail/releases/latest" }],
   }, { version: "1.18.19", platform: "linux" }).join("\n");
 
   assert.match(text, /浏览器组件还没准备好/);
   assert.match(text, /下载停滞超过 3 分钟/);
-  assert.match(text, /PLAYWRIGHT_DOWNLOAD_HOST/);
-  assert.equal(text.match(/\.\/install\.sh --no-open/g).length, 1);
+  assert.match(text, /请从 GitHub Releases 重新安装 Zy-Mail 原生安装包后重试/);
+  assert.equal(text.match(/releases\/latest/g).length, 1);
 });
 
 test("a skipped login still says the program is installed", () => {

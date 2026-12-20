@@ -1,4 +1,5 @@
 import { onlinePolicyHandoffMessage } from "./policy-actions.js";
+import { NATIVE_INSTALLER_URL } from "./process.js";
 
 export const INSTALL_PROGRESS_PREFIX = "ZYMAIL_INSTALL_PROGRESS ";
 export const WORKBENCH_GUIDE = "在工作台打开「上手指南 → 早晨开工」。";
@@ -467,10 +468,8 @@ export function createTerminalInstallProgress(output) {
   };
 }
 
-function resumeCommandFor(platform) {
-  return platform === "win32"
-    ? "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Zy-Mail-install.ps1"
-    : "sh ./Zy-Mail-install.sh";
+function resumeCommandFor() {
+  return NATIVE_INSTALLER_URL;
 }
 
 function describeNextAction(action) {
@@ -550,7 +549,7 @@ export function formatOnlineInstallSummary(result, {
     if (data.dsh_plugin?.status === "installed") {
       steps.push("重启 DSH 客户端（完全退出后重新打开）以加载邮件入口");
     } else if (data.dsh_plugin?.status === "deferred") {
-      steps.push("先打开一次 DSH 完成初始化，再重新运行安装脚本自动启用邮件插件");
+      steps.push("先打开一次 DSH 完成初始化，再从 DSH 插件市场安装 dsh-coremail 邮件插件");
     }
     if (!sourceVersion && Array.isArray(data.disabled_enhancements) && data.disabled_enhancements.length) {
       const names = data.disabled_enhancements.map((id) => ENHANCEMENT_LABELS[id]).filter(Boolean);
@@ -564,7 +563,7 @@ export function formatOnlineInstallSummary(result, {
     if (steps.length) pushNextSteps(steps);
     if (!sourceVersion) {
       lines.push("");
-      lines.push(`  ${s.dim("后续升级：点击工作台左上角版本号或运行 zy-mail update check，无需再运行安装脚本。")}`);
+      lines.push(`  ${s.dim("后续升级：点击工作台左上角版本号或运行 zy-mail update check 查看 GitHub Release 的最新版本。")}`);
     }
     return `\n${lines.join("\n")}\n`;
   }
@@ -576,7 +575,7 @@ export function formatOnlineInstallSummary(result, {
       lines.push("");
       lines.push(`  ${onlinePolicyHandoffMessage(data.error_code ?? code, actions)}`);
       lines.push("");
-      lines.push("  部署完成后，在此目录重新运行原安装脚本。已校验的安装包会自动复用。");
+      lines.push("  部署完成后，请从 GitHub Releases 重新安装 Zy-Mail 原生安装包。");
       lines.push(`  ${s.cyan(resumeCmd)}`);
       return `\n${lines.join("\n")}\n`;
     }
@@ -599,12 +598,12 @@ export function formatOnlineInstallSummary(result, {
       if (code === "UPDATE_DEVICE_POLICY_REQUIRED") {
         pushNextSteps([
           `若已有通过发布包或工作台安装的版本，请在工作台「软件更新」或运行 ${s.cyan("zy-mail update check")} 升级`,
-          `若需使用设备托管渠道，请联系管理员下发设备更新策略（updates.json）后重跑：${s.cyan(resumeCmd)}`,
+          `若需使用设备托管渠道，请联系管理员下发设备更新策略（updates.json）后重试：${s.cyan(resumeCmd)}`,
         ]);
       } else {
         pushNextSteps([
-          "请联系管理员下发 Zy-Mail 在线安装配置（updates.json），或使用管理员交付的一键安装脚本",
-          `配置完成后重新运行：${s.cyan(resumeCmd)}`,
+          "请联系管理员下发 Zy-Mail 在线安装配置（updates.json），或从 GitHub Releases 下载 Zy-Mail 原生安装包",
+          `配置完成后从 GitHub Releases 重新安装 Zy-Mail 原生安装包：${s.cyan(resumeCmd)}`,
         ]);
       }
       return `\n${lines.join("\n")}\n`;
@@ -623,7 +622,7 @@ export function formatOnlineInstallSummary(result, {
       if (setupUrl) steps.push(`打开邮箱设置：${s.cyan(`${setupUrl}/setup`)}`);
       steps.push(`在本机继续本次作业：${s.cyan(data.continue_command)}`);
     } else {
-      steps.push(`完成后重新运行同一安装脚本（已下载的安装包与配置会自动复用）：${s.cyan(resumeCmd)}`);
+      steps.push(`完成后重新打开 Zy-Mail 原生 App，或从 GitHub Releases 重新安装：${s.cyan(resumeCmd)}`);
     }
     pushNextSteps(steps);
     return `\n${lines.join("\n")}\n`;
@@ -645,9 +644,9 @@ export function formatOnlineInstallSummary(result, {
       lines.push(s.yellow(s.bold("⚠ 当前渠道暂无可安装的更新")), "", `  ${message}`);
     } else {
       lines.push(s.yellow(s.bold("⚠ 安装期间可用版本信息发生变化")), "");
-      lines.push("  本次安装已停止。请在安装脚本所在目录运行以下命令，获取当前可用版本。", "");
+      lines.push("  本次安装已停止。运行 zy-mail update check 可获取当前可用版本。", "");
       lines.push(`  ${s.cyan(resumeCmd)}`, "");
-      lines.push("  如果再次出现，请将错误码发给安装脚本的提供方。");
+      lines.push("  如果再次出现，请将错误码发给软件分发方。");
       lines.push(`  ${s.dim("错误码")}    ${code}`);
     }
     return `\n${lines.join("\n")}\n`;
@@ -659,7 +658,7 @@ export function formatOnlineInstallSummary(result, {
   lines.push(`  ${s.dim("原因")}      ${message || "在线安装未完成。请检查本机安装状态后重试。"}`);
   if (code) lines.push(`  ${s.dim("错误码")}    ${code}`);
   pushNextSteps([
-    `排查上述原因后重新运行同一安装脚本（已下载的安装包与记录会自动复用）：${s.cyan(resumeCmd)}`,
+    `排查上述原因后从 GitHub Releases 重新安装 Zy-Mail 原生安装包：${s.cyan(resumeCmd)}`,
     `如需诊断本机环境与服务状态：${s.cyan("zy-mail doctor --online")}`,
   ]);
   return `\n${lines.join("\n")}\n`;

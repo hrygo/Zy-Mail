@@ -234,7 +234,7 @@ export async function installRuntime({
     throw new TypeError("RUNTIME_INSTALL_FAILED: invalid version");
   }
   if (platform === "win32" && [packagePath, paths?.appRoot, paths?.versionsDir].some(isWindowsUncPath)) {
-    throw new Error("WINDOWS_UNC_PATH_UNSUPPORTED: Windows 安装包或安装目录位于 UNC、网络驱动器或 Parallels 共享路径。请将整个发行包复制到本机磁盘后重新运行 .\\setup.ps1。");
+    throw new Error("WINDOWS_UNC_PATH_UNSUPPORTED: Windows 安装包或安装目录位于 UNC、网络驱动器或 Parallels 共享路径。请将 Zy-Mail 安装包复制到本机磁盘后重新安装。");
   }
   let checkedBuild = null;
   if (build) {

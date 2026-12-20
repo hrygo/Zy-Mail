@@ -109,18 +109,18 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 
 ### 安装契约与部署验收
 
-- 平台压缩包使用包内 `install.sh` 或 `setup.ps1`，开发环境使用 `dev-setup` 或 `dev-link`。`./install.sh --agent --json --no-open` 保持单一 JSON、稳定退出码和可恢复状态。依赖在线安装失败时回退到同版本离线载荷，可选 Chromium 离线包单独交付。
-- 安装完成同时要求退出码 0、`status=ready`、`completion.overall=ready`，并有 `node:sqlite`、Chromium 启动和原生服务注册、启用、运行、健康的证据。在线验收使用 `zy-mail doctor --online --json`。
-- 安装器用 `needs_user_action` 和 `phase` 表达交接。仅剩 `HANDOFF_AUTOMATION_TO_AGENT` 时允许退出 0，整体仍为待接力。用户身份与增强偏好写入已确认值。外部自动化创建并回读后才登记 provider、计划 ID 和验证时间。
-- 常驻服务加载独立的 versioned runtime。正式更新通过安装或升级切换活动版本。联调同步须覆盖完整变更制品并处理相应的过期资产。部署以活动版本的 loopback 响应、资源哈希或 API 回执为验收证据。
+- 正式安装来源是 GitHub Release 的 8 个资产：四件原生安装包（`Zy-Mail-aarch64.dmg`、`Zy-Mail-x64.dmg`、`Zy-Mail-x64-setup.exe`、`Zy-Mail-x64-offline-setup.exe`）、`zymail-<version>.tgz`、`dsh-coremail-<version>.tgz`、`SHA256SUMS`、`latest.json`。macOS 用 dmg 拖入「应用程序」；Windows 用 NSIS `currentUser` 安装到 `%LOCALAPPDATA%\Zy-Mail`，未签名时按 SmartScreen 放行；Linux 没有原生 App，使用 CLI 包。
+- 首次启动向导收集 Webmail URL 与邮箱地址并写 `policies/product-profile.json`，登录在原生 WKWebView 中完成。桌面端不依赖 Playwright，也不注册常驻 WebUI 服务；CLI 与无头环境使用 `zy-mail install --payload-only`、`zy-mail onboard --if-needed`、`zy-mail login` 和 `zy-mail doctor --online --json` 验收。
+- 安装完成同时要求退出码 0、`status=ready`、`completion.overall=ready`。安装结果用 `needs_user_action` 与 `phase` 表达交接，仅剩 `HANDOFF_AUTOMATION_TO_AGENT` 时允许退出 0，整体仍为待接力。用户身份与增强偏好写入已确认值。外部自动化创建并回读后才登记 provider、计划 ID 和验证时间。
+- 桌面 App 内置 `zy-mail` CLI wrapper（菜单「安装 zy-mail 命令行工具…」）；版本化 runtime 与升级切换沿用现有安装事务，以活动版本响应和 `zy-mail doctor --online --json` 为验收证据。
 
 ### 发行与升级门禁
 
-- **在线发行**。平台启动器和签名 npm 制品使用同一渠道。分发前从目标网络匿名回读标签和精确版本制品，校验摘要及签名。渠道选择见 [独立在线引导与设备策略](docs/INSTALL.md#独立在线引导与设备策略)。
+- **GitHub Release**。`.github/workflows/desktop-release.yml` 在 `v*` tag 或 `workflow_dispatch` 下构建并上传 8 个资产；`scripts/desktop-release-assets.mjs` 校验资产集、摘要与 `latest.json`。新线从 `v2.0.0` 起，拒绝冻结的 1.x tag。`.github/workflows/release-latest.yml` 由 `scripts/reconcile-github-release-latest.mjs` 维护 latest。`latest.json`（schema `zymail-release-latest-v1`）记录六个 payload 的摘要与 `checksum_manifest`；`SHA256SUMS` 覆盖六个 payload，不含自身与 `latest.json`。
 - **内部制品**。内部配置和凭据不得进入公开仓库或发行包。公开仓库的候选只使用 `sanitized` 模式（合成 profile 和空名单），不读取企业策略 Secret；需要企业策略的候选仅在私有维护仓库生成。候选制品与回执仅在 Actions 保留 1 天，签名和正式发布由本地受保护流程完成。
 - **升级窗口**。支持同 major 的上一 minor 和当前 minor 中早于目标的已发布版本；新线首个版本 `2.0.0` 以冻结旧线 `1.30.0` 为唯一一次性接管来源，之后的 2.x 按同 major 规则。以 `src/db/migrations/supported-upgrade-sources.json` 为可执行策略。发布时验证实际包和全来源矩阵，来源夹具缺失时报 `SOURCE_FIXTURE_MISSING`。发布输入必须干净，脏输入报 `RELEASE_SOURCE_DIRTY`。
 
-按任务使用 [正式发布](.agents/skills/zymail-release/SKILL.md)、[MegaCube 开发渠道](.agents/skills/zymail-megacube-release/SKILL.md) 或 [Windows 安装与升级验收](.agents/skills/zymail-windows-testing/SKILL.md) 技能。
+按任务使用 [正式发布](.agents/skills/zymail-release/SKILL.md) 或 [Windows 安装与升级验收](.agents/skills/zymail-windows-testing/SKILL.md) 技能。
 
 ### 版本载体
 
@@ -130,7 +130,7 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 | `docs/USER_GUIDE.md`、`docs/PRODUCT_GUIDE.md`、`docs/product_guide.html` | 首部版本与产品版本一致 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 保留历史并新增本次条目，从使用者视角说明可见变化 |
 | [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) | 随包说明、文档站和签名索引共用。分发区间由 `last-formal-release.json` 锚定 |
-| `README.md`、`docs/INSTALL.md`、`docs/QUICK_START.md`、`install.sh`、`setup.ps1` 和生成的启动器 | 使用通用文案。升级文档链接固定路径 `docs/RELEASE_NOTES.md` |
+| `README.md`、`docs/INSTALL.md`、`docs/QUICK_START.md` | 使用通用文案。升级文档链接固定路径 `docs/RELEASE_NOTES.md` |
 
 按字段同步版本，校验入口为 `test/release-version-consistency.test.js`。
 
@@ -150,15 +150,15 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 | --- | --- |
 | 局部代码 | 跑受影响的 `node --test test/<file>.test.js`（测试须自行隔离 `ZYMAIL_HOME`，见上）或 `npm run test:webui`。依赖和类型改动按需跑 `npm run check:imports`、`npm run typecheck` |
 | 跨模块或合入前集成 | `npm run ci`，执行清单见 `scripts/ci.js` |
-| 安装、升级或发行 | `npm run verify`（`make check`），核对制品、隔离安装与全来源升级矩阵 |
+| 安装、升级或发行 | `npm run ci`、`npm run verify:upgrade-window`，以及桌面安装包的 `npm run desktop:check` / `npm run desktop:build` |
 | 文档 | 检查链接、契约断言、发布集路径、索引和规格 frontmatter。产品指南 HTML 或快速上手 SVG 有变更时，按 [生成规则](docs/DEVELOPMENT.md#7-文档与设计产物) 重建产物并核对相关二进制哈希白名单 |
 
 ### 跨平台真实环境验证与收尾清理
 
-涉及安装脚本、在线启动器（`Zy-Mail-install.sh` / `Zy-Mail-install.ps1`）、原生服务或跨平台发行改动时，执行隔离验收并清理当次环境。`npm run verify` 和发布构建会在重任务前检查 `dist/`。先审阅预检报告并移出确认的非发行路径，例如旧 `dist/offline`。
+涉及原生桌面安装包、CLI wrapper 安装或跨平台发行改动时，执行隔离验收并清理当次环境。
 
 - **本地 WebUI UAT**：遵循 [本地 WebUI UAT](.agents/skills/zymail-uat/SKILL.md)（`node .agents/skills/zymail-uat/scripts/uat.mjs start|status|stop`，默认端口 `12346`），使用独立 `/tmp/zymail-uat-*` 沙箱，验收后立即停服清理。
-- **macOS 本机隔离验证（默认跳过）**：由于 Linux 虚拟机与 macOS 共用同一份 `Zy-Mail-install.sh` 及安装引擎，宿主机默认仅运行 `npm run verify`（或受影响的 `node --test`）源码与制品门禁，**不重复跑本机隔离安装验收**；仅在用户明确要求或本次改动触及 macOS 专属系统集成（`launchd`、macOS 钥匙串、`open` / `.plist` 等）时，在仓库外新建一次性临时目录（如 `mktemp -d /tmp/zymail-macos-verify-XXXXXX`），显式隔离 `HOME`、`ZYMAIL_HOME`、`XDG_DATA_HOME`、测试端口、launchd 服务与钥匙串条目执行。**验证完成后必须立即清理**：停止并注销仅归属本次隔离目录的测试进程或临时服务，彻底移除临时目录（优先 `trash` 或清理 `/tmp` 下的当次隔离沙箱），禁止在 `/tmp` 或用户目录下持续堆积历史验证残留。
+- **macOS 本机隔离验证（默认跳过）**：宿主机默认只运行 `npm run ci`、`npm run verify:upgrade-window` 与受影响的 `node --test` 源码门禁，**不重复跑本机隔离安装验收**；仅在用户明确要求或本次改动触及 macOS 专属系统集成（钥匙串、`WKWebView`、签名公证等）时，按当前发行工具执行并在验收后清理当次临时目录、进程与服务。
 - **Linux（Lima 虚拟机）真实环境验证**：基于预缓存 Node.js 与 Playwright Chromium 的基线实例（如 `LIMA_HOME=~/Library/Caches/zy1198-v.33DRyR` 下的 `x`）通过 `limactl clone` 创建一次性克隆实例执行真实冒烟与双轨验收（禁止预置 `policies/` 绕过真实用户首装路径）。**验证结束后必须清理并直接执行 `limactl delete -f <clone>` 销毁临时克隆体，保证基线实例干净且处于 `Stopped` 状态**，不留后台常驻运行实例。
 - **Windows（Parallels Desktop 虚拟机）真实环境验证**：遵循 [Windows 安装与升级验收](.agents/skills/zymail-windows-testing/SKILL.md) 技能。MegaCube 候选验收从预缓存 Node.js 与 Playwright Chromium 的停机基线快照创建一次性克隆，在来宾普通用户会话及本机固定磁盘执行安装与服务检查。结束后停止并删除当次克隆。在专用来宾内手工执行的验证须清理当次测试目录、计划任务和进程，并停止用于该次验证的专用虚拟机。
 

@@ -25,8 +25,8 @@ function failure(code, message, extra = {}) {
  *
  * `webui start` and `login` refuse to run with `PROFILE_UNAVAILABLE` until
  * `~/.zymail/policies` holds a profile, so a runtime that installs without one
- * is a runtime the user cannot start. `make dist` bundles carry `policies/` in
- * the product root and the registry installer reads it; the payload installer
+ * is a runtime the user cannot start. Desktop release bundles carry `policies/`
+ * in the product root and the payload installer reads it; the payload installer
  * has to do the same, otherwise the marketplace path installs successfully and
  * then dead-ends on the first action.
  *

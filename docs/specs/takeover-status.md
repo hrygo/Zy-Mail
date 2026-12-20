@@ -6,6 +6,8 @@ status: tracking
 
 # 接手执行状态
 
+> 历史执行记录（2026-10-03）。文中 `npm run verify` 是当时的发布门禁，现已退役；当前门禁见 [DEVELOPMENT.md](../DEVELOPMENT.md)。
+
 核验日期：2026-10-03（UTC；本机 Asia/Shanghai 为2026-10-04，精确时间见最新报告）。完整基线与计划见 [takeover-baseline.json](takeover-baseline.json)、
 [Luna 指导](../plans/2026-10-03-project-takeover-luna-guide.md)与
 [整改计划](../plans/2026-10-03-project-takeover-remediation.md)。

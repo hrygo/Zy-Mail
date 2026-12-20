@@ -15,19 +15,23 @@ function assertOrdered(text, headings) {
   }
 }
 
-test("human quick start guide is outcome-first and covers quick setup", () => {
+test("human quick start guide is outcome-first and covers the native release install", () => {
   const quickStart = read("docs/QUICK_START.md");
-  assert.match(quickStart, /\.\/install\.sh/);
-  assert.match(quickStart, /\.\\setup\.ps1/);
-  assert.doesNotMatch(quickStart, /npm ci|make check|launchctl|npm install -g/);
+  assert.match(quickStart, /GitHub Releases/);
+  assert.match(quickStart, /Zy-Mail-aarch64\.dmg/);
+  assert.match(quickStart, /Zy-Mail-x64-setup\.exe/);
+  assert.match(quickStart, /Zy-Mail-x64-offline-setup\.exe/);
+  assert.match(quickStart, /zymail-<version>\.tgz/);
+  assert.match(quickStart, /zy-mail install --payload-only/);
   assert.match(quickStart, /zy-mail onboard --enhancements/);
   assert.match(quickStart, /zy-mail doctor --online/);
   assert.match(quickStart, /Session 已验证保存/);
-  assert.match(quickStart, /\.\/install\.sh --no-open/);
-  assert.match(quickStart, /\.\\setup\.ps1 -NoOpen/);
+  assert.match(quickStart, /zy-mail login/);
   assert.match(quickStart, /Node\.js/);
   assert.match(quickStart, /22\.16\.0/);
   assert.match(quickStart, /(联网|网络)[^\n]*(npm|Chromium)/i);
+  assert.doesNotMatch(quickStart, /install\.sh|setup\.ps1/);
+  assert.doesNotMatch(quickStart, /npm ci|make check|launchctl|npm install -g/);
 
   const svg = read("docs/quick-start.svg");
   assert.match(svg, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
@@ -107,13 +111,16 @@ test("developer build commands are isolated in the development guide", () => {
   const guide = read("docs/DEVELOPMENT.md");
   assert.match(guide, /npm ci/);
   assert.match(guide, /make dev-setup/);
-  assert.match(guide, /make dist/);
+  assert.match(guide, /npm run desktop:build/);
+  assert.match(guide, /desktop-release\.yml/);
 });
 
 test("developer guide documents local internal release publication", () => {
   const guide = read("docs/DEVELOPMENT.md");
   assert.match(guide, /internal-release\.yaml/);
-  assert.match(guide, /make dist/);
+  assert.match(guide, /desktop-release\.yml/);
+  assert.match(guide, /workflow_dispatch/);
+  assert.match(guide, /latest\.json/);
   assert.match(guide, /git tag vX\.Y\.Z/);
   assert.match(guide, /package\.json/);
   assert.match(guide, /Windows ZIP|Windows.*包/is);
@@ -124,7 +131,7 @@ test("developer guide documents local internal release publication", () => {
 
 test("persistent Agent instructions use the complete non-interactive contract", () => {
   const projectInstructions = read("AGENTS.md");
-  assert.match(projectInstructions, /install\.sh --agent --json --no-open/);
+  assert.match(projectInstructions, /zy-mail install --payload-only/);
   assert.match(projectInstructions, /needs_user_action/);
   assert.match(projectInstructions, /completion\.overall/);
   assert.match(projectInstructions, /doctor --online --json/);

@@ -64,7 +64,6 @@ export function resolveCallerPaths(args, commandName) {
 
 export const SCRIPTS = resolve(PKG_ROOT, "scripts/pipeline");
 export const PKG_VERSION = JSON.parse(readFileSync(resolve(PKG_ROOT, "package.json"), "utf8")).version;
-export const INSTALL_RESUME_COMMAND = process.platform === "win32" ? ".\\setup.ps1 -NoOpen" : "./install.sh --no-open";
 
 export const rawArgv = process.argv.slice(2);
 export const agentJson = rawArgv.includes("--agent-json");

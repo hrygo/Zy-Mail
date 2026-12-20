@@ -130,7 +130,7 @@ inspected → quiesced → backed_up → prepared → verified
 
 业务：完整性/外键、核心保留表逐字段摘要、资源哈希、知识来源/修订关系、知识全部文档页契约、搜索当前版本、草稿/批准/unknown投递记录、待办和配置。验证只读，不发信、不重放未知投递、不创建外部自动化。
 
-新 `test/*.test.js` 放顶层，现有 Node runner 只自动枚举此层。目前 `npm run verify` 仍经 `test:knowledge-v2` 自动运行默认 10k 的 T28；实施时须拆出其中性能专项，保留小型功能回归。常规门禁不调用性能专项，不以缺少本次 10k 报告阻断无相关变化的发布。
+新 `test/*.test.js` 放顶层，现有 Node runner 只自动枚举此层。目前 `npm run ci` 仍经 `test:knowledge-v2` 自动运行默认 10k 的 T28；实施时须拆出其中性能专项，保留小型功能回归。常规门禁不调用性能专项，不以缺少本次 10k 报告阻断无相关变化的发布。
 
 ## 7. 发布与后续版本
 

@@ -202,7 +202,7 @@ WebUI 以**查看与核验**为主、把定稿发送留给你本人：邮件正�
 
 原生 Zy-Mail App 是默认的登录、草稿审阅与批准界面；`zy-mail mail preflight --agent-json` 的 `data.webui.deep_links` 给出 `zy-mail://open` 与登录入口。
 
-用户发行包中的 `./install.sh`（macOS/Linux）或 `.\setup.ps1`（Windows）会在配置与认证就绪后注册后台同步服务，并以 `/api/health` 作为安装成功条件。`zy-mail webui start|stop|status|uninstall` 等独立后台服务命令已退役，调用会返回 `WEBUI_SERVICE_RETIRED` 并给出 `zy-mail://open` 引导至原生 App；Windows 的 `-InstallWebui` / `-UninstallWebui` 同样返回 `WEBUI_SERVICE_RETIRED`。
+桌面端不再注册独立后台同步服务：首次启动向导完成组织配置与原生 WKWebView 登录，原生 App 运行期间完成本地缓存与邮件同步。`zy-mail webui start|stop|status|uninstall` 等独立后台服务命令已退役，调用会返回 `WEBUI_SERVICE_RETIRED` 并给出 `zy-mail://open` 引导至原生 App。
 
 无头/Linux 环境仍可用 `zy-mail webui` 前台启动仅限本机访问的一次性受保护审批页，默认端口 `12345`；`--no-open` 不自动打开浏览器。该进程不注册常驻服务，审批页关闭即结束。
 
@@ -248,13 +248,13 @@ zy-mail doctor --online --json
 
 ### 内部单一制品
 
-内部发行维护者在 Git 排除的 `config/internal-release.yaml` 中配置 profile 和受保护收件人。`make dist` 只读取白名单字段，生成并嵌入完整安装包；原始 YAML、密码、Session、token 不进入 npm 包、源码包或 Git。用户直接运行安装器即可，安装器会自动应用 profile 和策略到 `~/.zymail/policies/`。
+内部发行维护者在 Git 排除的 `config/internal-release.yaml` 中配置 profile 和受保护收件人。桌面发行只读取白名单字段，生成 `policies/product-profile.json` 与 `policies/recipient-policy.json` 并随原生安装包交付；原始 YAML、密码、Session、token 不进入发行物或 Git。用户完成首次启动向导后，App 会自动应用 profile 和策略到 `~/.zymail/policies/`。
 
-更新只接受更高版本；老用户升级时会复用现有本地数据和 Session，并按现有安装事务执行策略/profile 更新与回滚。`zy-mail policy status` 只显示状态、版本和有效期，不显示名单。
+更新只接受更高版本；老用户升级时会复用现有本地数据和 Session。`zy-mail policy status` 只显示状态、版本和有效期，不显示名单。
 
 ### 版本升级与恢复机制
 
-已安装用户优先在工作台点击左上角版本号（或终端执行 `zy-mail update check`）在线升级；使用压缩包升级时，解压到本机磁盘再次运行安装入口即可平滑升级。安装器根据本机数据库的实际结构自动选择直接迁移或 Agent 辅助迁移交接（无需手动寻找桥接包或逐段安装中间版本），详见 [升级指南](UPGRADE.md)：
+已安装用户优先在原生 Zy-Mail App 内点击更新提示（或终端执行 `zy-mail update check`）发现新版本；更新只做发现，下载与安装请从 GitHub Releases 获取对应平台的原生安装包。升级会保留本机数据库、Session 和设置；不能直接迁移时走 Agent 辅助迁移交接（无需手动寻找桥接包或逐段安装中间版本），详见 [升级指南](UPGRADE.md)：
 ```text
 校验包 → 写入版本目录并记录 runtime 身份 → 候选 runtime migration 预检/迁移 → 验证 CLI/Chromium → 切换 current
 → 启动 WebUI → health 验收 → 在线与增强项验收
@@ -262,7 +262,7 @@ zy-mail doctor --online --json
 - **多版本不可变运行时**：
   - macOS/Linux: `~/.local/share/zy-mail/versions/<version>`、`~/.local/bin/zy-mail`、`~/.zymail`
   - Windows: `%LOCALAPPDATA%\ZyMail\app\versions\<version>`、`%APPDATA%\npm\zy-mail.cmd`、`%USERPROFILE%\.zymail`
-- **自动安全回滚**：新版本 WebUI 启动或 health 不通过时，安装器自动把 `current` 回滚至 `previous`，重启旧服务并报错退出，绝不损坏现有运行环境。
+- **自动安全回滚**：新版本 WebUI 启动或 health 不通过时，升级事务自动把 `current` 回滚至 `previous`，重启旧服务并报错退出，绝不损坏现有运行环境。
 
 ---
 
@@ -424,15 +424,15 @@ zy-mail draft send <dr_id> --actor local_user --approval-request <approval_req_i
 
 系统内置保护机制：命中**受保护收件人策略**的地址默认不允许发送，除非你明确坚持并要求强制发送。
 
-- **策略来源**：名单由安装器随用户包应用的收件人策略（`~/.zymail/policies/`）提供，带版本与有效期；策略缺失、过期、损坏或校验失败时**失败关闭**——发送被拒绝，而不是按“没有名单”放行。`zy-mail policy status` 只显示状态、版本与有效期，不显示名单内容。
+- **策略来源**：名单由原生安装包自带的收件人策略或 `zy-mail policy update <zip>` 提供（`~/.zymail/policies/`），带版本与有效期；策略缺失、过期、损坏或校验失败时**失败关闭**——发送被拒绝，而不是按“没有名单”放行。`zy-mail policy status` 只显示状态、版本与有效期，不显示名单内容。
 - **自动拦截**：发送前检查所有收件人（to/cc/bcc），命中策略名单时拒绝发送（exit code 2）。
 - **强制发送**：仅在你**明确坚持**后，在 UI 批准页面显式确认受保护收件人后才能继续。CLI `--force` 不授予发送权限。
 - **原生 App 直写**：命中受保护收件人时先给出风险提示，需要你在页面上再次确认才会发送。
 - **原生 App 维护名单**：侧边栏「收件人保护」页面默认显示当前装好的那份名单（本机安装的策略包里有几人就显示几人），可以搜索、增删、保存，也能一键恢复历史版本。保存即发布一个新的策略包版本，下一次发送立刻生效；这一页只做二次确认，不是把收件人拉黑。页头同时显示策略有效期（已过期会标红，因为过期等于全部拦下）；把名单清空需要再确认一次，因为空名单等于所有人都直接发出。
 - **谁改都留痕**：保存按版本号做并发校验，别人刚改过会提示重新加载而不是覆盖；策略过期或未安装时页面转为只读，并说明该找管理员换新策略包。
-- **升级不动你的名单**：重新安装或升级 zy-mail 时，`~/.zymail/policies/recipient-policy.json` 只要已存在且非空就保持原样，即使发行包里带了版本更高的名单；安装器只在收尾提示里告诉你有新包可用。确实要换成随包名单时，用 `zy-mail policy update <zip>`，或安装时加 `--replace-policy`。
-- **缺组织 profile 时会自动补**：如果这台机器只有名单、没装组织 profile，安装器会从同一个随包策略包里补上 profile，名单原样不动——重新跑一次安装器即可，不用先清空名单。
-- **名单读不出来时报的是真问题**：如果本机名单文件损坏或已过期，安装提示会直说「文件无法解析 / 已过有效期、发送已全部拦下」，并给出修复命令；这种情况下 `--replace-policy` 与 `zy-mail policy update <zip>` 会把坏文件替换成随包策略（本来也读不出来，不会丢掉可用的名单）。
+- **升级不动你的名单**：升级 Zy-Mail 时 `~/.zymail/policies/recipient-policy.json` 保持原样，即使安装包里带了版本更高的名单。需要更新名单时，用分发方单独下发的策略 ZIP 执行 `zy-mail policy update <zip>`。
+- **缺组织 profile 时**：从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导，或使用 `zy-mail policy update <zip>` 补齐 profile；已有名单原样不动。
+- **名单读不出来时报的是真问题**：如果本机名单文件损坏或已过期，提示会直说「文件无法解析 / 已过有效期、发送已全部拦下」，并给出修复命令；这时 `zy-mail policy update <zip>` 会把坏文件替换成新策略（本来也读不出来，不会丢掉可用的名单）。
 
 ```bash
 # 被拦截的示例
@@ -862,7 +862,7 @@ rank_recency_floor = 0.35
 
 ## Session 管理
 
-Session 保活由安装器注册的常驻后台同步服务自动处理，每 60 秒纯 HTTP ping；安装时会移除 legacy keepalive 调度器。
+Session 保活由原生 Zy-Mail App 运行期间的同步逻辑自动处理，每 60 秒纯 HTTP ping。
 
 - 浏览器仅在认证时打开（登录 + 2FA），使用独立 profile 不干扰用户浏览器
 - Session 过期时 pipeline 自动刷新，用户无感知
@@ -876,7 +876,7 @@ Session 保活由安装器注册的常驻后台同步服务自动处理，每 60
 ~/.zymail/
   config.toml            # 用户配置
   browser-data/          # 独立浏览器 profile（仅认证时使用，不干扰主浏览器）
-  policies/              # 安装器写入的 profile/策略（运行时数据）
+  policies/              # 首次启动向导与策略更新写入的 profile/策略（运行时数据）
     product-profile.json
     recipient-policy.json
     current.json         # 当前版本指针与完整性校验

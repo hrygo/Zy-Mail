@@ -28,17 +28,11 @@ export function resolveReleaseNotesRangeStart({
   return candidates.at(-1) ?? null;
 }
 
-export const ONLINE_USER_LAUNCHERS = Object.freeze({
-  "macos-linux": "Zy-Mail-install.sh",
-  windows: "Zy-Mail-install.ps1",
-});
 export const UNIX_RELEASE_EXECUTABLE_FILES = Object.freeze([]);
 
 export const PLATFORM_USER_BUNDLE_FILES = Object.freeze({
   "macos-linux": Object.freeze([]),
-  windows: Object.freeze([
-    "scripts/windows-runtime-smoke.js",
-  ]),
+  windows: Object.freeze([]),
 });
 
 export const DSH_PLUGIN_PACKAGE_NAME = "dsh-coremail";

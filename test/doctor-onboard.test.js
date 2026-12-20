@@ -655,7 +655,7 @@ describe("Doctor & Onboarding (Subproject C)", () => {
       assert.match(result.next_actions[0].command, /zy-mail policy install/);
     });
 
-    it("points a missing profile at the installer rather than at a read-only status command", () => {
+    it("points a missing profile at GitHub Releases rather than at a read-only status command", () => {
       const result = getOnboardStatus({
         status: "action_required",
         checks: [
@@ -667,7 +667,7 @@ describe("Doctor & Onboarding (Subproject C)", () => {
       assert.equal(result.phase, "policy");
       assert.equal(result.next_actions.length, 1);
       assert.equal(result.next_actions[0].code, "INSTALL_PRIVATE_POLICY_PACKAGE");
-      assert.match(result.next_actions[0].command, /install\.sh|setup\.ps1/);
+      assert.match(result.next_actions[0].command, /github\.com\/hrygo\/Zy-Mail\/releases\/latest/);
       assert.doesNotMatch(result.next_actions[0].command, /policy status/);
     });
 
