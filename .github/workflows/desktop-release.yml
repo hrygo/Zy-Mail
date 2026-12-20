@@ -203,7 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          VERSION="${{ needs.release-context.outputs.release_version }}"
+          VERSION="$(node -p "require('./package.json').version")"
           test -f "zymail-${VERSION}.tgz"
           test -f "dsh-coremail-${VERSION}.tgz"
           actual=($(find . -maxdepth 1 -type f -name '*.tgz' -printf '%f\n' | LC_ALL=C sort))
