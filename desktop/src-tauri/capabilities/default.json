@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal capability set for Zy-Mail standalone desktop shell",
+  "description": "Local-only capability set for the bundled Zy-Mail standalone desktop shell; the exact sidecar loopback origin is added at runtime",
   "windows": [
     "main"
   ],
@@ -22,11 +22,5 @@
     "allow-set-autostart-enabled",
     "allow-set-notifications-enabled",
     "allow-export-sanitized-diagnostics"
-  ],
-  "remote": {
-    "urls": [
-      "http://127.0.0.1:*/*",
-      "http://localhost:*/*"
-    ]
-  }
+  ]
 }

@@ -65,7 +65,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("[Zy-Mail] Uncaught render error:", error, info.componentStack);
+    console.error(`[${__ZYMAIL_BRAND_DISPLAY_NAME__}] Uncaught render error:`, error, info.componentStack);
   }
 
   render() {
@@ -76,7 +76,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
             <ZyMailBrandMark />
             <div className="zm-desktop-brand-text">
               <div className="zm-desktop-brand-row">
-                <h1 className="zm-desktop-brand-title">Zy-Mail</h1>
+                <h1 className="zm-desktop-brand-title">{__ZYMAIL_BRAND_DISPLAY_NAME__}</h1>
                 <span className="zm-desktop-brand-badge">AI-Native</span>
               </div>
               <span className="zm-desktop-brand-subtitle">本地优先智能邮件客户端</span>
@@ -85,7 +85,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
           <div className="zm-desktop-container">
             <div className="onboarding-callout zm-desktop-card zm-desktop-card--error">
               <div className="zm-desktop-card-body">
-                <h2 className="onboarding-callout-title zm-desktop-card-title">Zy-Mail 页面渲染异常</h2>
+                <h2 className="onboarding-callout-title zm-desktop-card-title">{__ZYMAIL_BRAND_DISPLAY_NAME__} 页面渲染异常</h2>
                 <p className="onboarding-callout-text zm-desktop-card-text">
                   {this.state.error.message || "发生未知前端错误"}
                 </p>
@@ -123,7 +123,7 @@ function DesktopBootstrapShell() {
         <ZyMailBrandMark />
         <div className="zm-desktop-brand-text">
           <div className="zm-desktop-brand-row">
-            <h1 className="zm-desktop-brand-title">Zy-Mail</h1>
+            <h1 className="zm-desktop-brand-title">{__ZYMAIL_BRAND_DISPLAY_NAME__}</h1>
             <span className="zm-desktop-brand-badge">AI-Native</span>
           </div>
           <span className="zm-desktop-brand-subtitle">本地优先 · 邮件工作台</span>

@@ -14,11 +14,13 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { applyBrand } from "./apply-brand.mjs";
 import { inspectMachoNonSystemDeps, resolveDefaultBundleNodeBinary, stageDesktopSidecar } from "./stage-desktop-sidecar.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TAURI_DIR = resolve(ROOT, "desktop/src-tauri");
 const STAGED_SIDECAR_DIR = resolve(TAURI_DIR, "staged-sidecar");
+export const BRAND_OUT_DIR = resolve(ROOT, "desktop/.cache/brand");
 
 export function buildToolchainEnv(baseEnv = process.env) {
   const sep = process.platform === "win32" ? ";" : ":";
@@ -243,8 +245,14 @@ export function assertViteBinaryReady(rootDir = ROOT) {
 function runStage({ bundleNode = true, target = `${process.platform}-${process.arch}` } = {}) {
   const env = buildToolchainEnv();
   assertViteBinaryReady(ROOT);
+
+  console.log("==> Generating build-time brand artifacts...");
+  const brand = applyBrand({ outDir: BRAND_OUT_DIR });
+  console.log(`✔ Brand artifacts OK: ${brand.brand.displayName} (${brand.outDir})`);
+  const webuiEnv = { ...env, ZYMAIL_BRAND_VITE_DEFINE: brand.files.viteDefine };
+
   console.log("==> Building WebUI production bundle...");
-  runCommandOrThrow("npm", ["run", "webui:build"], { cwd: ROOT, env });
+  runCommandOrThrow("npm", ["run", "webui:build"], { cwd: ROOT, env: webuiEnv });
 
   console.log(`==> Staging zero-Playwright desktop sidecar (bundleNode=${bundleNode})...`);
   const manifest = stageDesktopSidecar({
@@ -253,11 +261,12 @@ function runStage({ bundleNode = true, target = `${process.platform}-${process.a
     target,
     assertBudget: true,
     bundleNode,
+    brandPluginDir: brand.files.pluginDir,
   });
   const jsMb = (manifest.payloadBytes / (1024 * 1024)).toFixed(2);
   const nodeMb = manifest.bundledNode ? (manifest.bundledNode.bytes / (1024 * 1024)).toFixed(2) : "0.00";
   console.log(`✔ Staged sidecar OK: JS=${jsMb} MB (<= 15 MB), Node=${nodeMb} MB (${manifest.bundledNode?.version || "not bundled"})`);
-  return manifest;
+  return { manifest, brand };
 }
 
 function listBuiltArtifacts(debug = false) {
@@ -306,7 +315,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
 
   if (subcmd === "check") {
-    runStage({ bundleNode: true });
+    const staged = runStage({ bundleNode: true });
+    const cargoEnv = { ...env, ZYMAIL_BRAND_RS: staged.brand.files.rustConstants };
     runCommandOrThrow("npm", ["run", "check:imports"], { cwd: ROOT, env });
     runCommandOrThrow("npm", ["run", "typecheck"], { cwd: ROOT, env });
     const report = runDesktopDoctor({ rootDir: ROOT, env });
@@ -314,8 +324,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       printDoctorReport(report);
       process.exit(1);
     }
-    runCommandOrThrow("cargo", ["clippy", "--all-targets", "--", "-D", "warnings"], { cwd: TAURI_DIR, env });
-    runCommandOrThrow("cargo", ["test"], { cwd: TAURI_DIR, env });
+    runCommandOrThrow("cargo", ["clippy", "--all-targets", "--", "-D", "warnings"], { cwd: TAURI_DIR, env: cargoEnv });
+    runCommandOrThrow("cargo", ["test"], { cwd: TAURI_DIR, env: cargoEnv });
     console.log("✔ All desktop JS + Rust checks passed.");
     process.exit(0);
   }
@@ -326,11 +336,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       printDoctorReport(report);
       process.exit(1);
     }
-    runStage({ bundleNode: true });
+    const staged = runStage({ bundleNode: true });
     const debug = rest.includes("--debug");
     const noBundle = rest.includes("--no-bundle");
     const bundlesIdx = rest.indexOf("--bundles");
-    const tauriArgs = ["tauri", "build"];
+    // Merge the generated brand overlay (productName, window titles, bundle
+    // metadata) and compile the matching Rust brand constants.
+    const tauriArgs = ["tauri", "build", "--config", staged.brand.files.tauriOverlay];
+    const cargoEnv = { ...env, ZYMAIL_BRAND_RS: staged.brand.files.rustConstants };
     if (debug) tauriArgs.push("--debug");
     if (noBundle) {
       tauriArgs.push("--no-bundle");
@@ -340,7 +353,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       tauriArgs.push("--bundles", "dmg,app");
     }
 
-    runCommandOrThrow("cargo", tauriArgs, { cwd: TAURI_DIR, env });
+    runCommandOrThrow("cargo", tauriArgs, { cwd: TAURI_DIR, env: cargoEnv });
     const artifacts = listBuiltArtifacts(debug);
     if (artifacts.length > 0) {
       console.log("\n✔ Local desktop build artifacts:");

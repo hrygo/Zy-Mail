@@ -129,6 +129,15 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     const invokeMock = vi.fn(async (cmd: string) => {
       if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
+      if (cmd === "save_public_product_profile") {
+        return {
+          status: "created",
+          profilePath: "/Users/test/.coremail-local/policies/product-profile.json",
+          webmailUrl: "https://mail.corp.local/coremail/index.jsp",
+          coremailApiBase: "https://mail.corp.local/coremail",
+          profileId: "public-onboarding",
+        };
+      }
       if (cmd === "open_coremail_login_webview") return null;
       if (cmd === "harvest_native_login_from_auth_window") return readySnap;
       return null;
@@ -177,6 +186,158 @@ describe("StandaloneDesktopStatusBanner", () => {
       },
     });
     expect(container.querySelector('[data-testid="standalone-native-login-banner"]')).toBeNull();
+
+    await act(async () => root.unmount());
+  });
+
+
+  it("validates the welcome inputs, writes the public product profile, then opens and harvests", async () => {
+    const needsLoginSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_login",
+      dataDir: "/Users/test/.coremail-local",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const readySnap: DesktopRuntimeSnapshot = {
+      ...needsLoginSnap,
+      phase: "ready",
+      canonicalAccountEmail: "alice@example.com",
+    };
+    const calls: Array<{ cmd: string; args: unknown }> = [];
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      calls.push({ cmd, args });
+      if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
+      if (cmd === "save_public_product_profile") {
+        return {
+          status: "created",
+          profilePath: "/Users/test/.coremail-local/policies/product-profile.json",
+          webmailUrl: args?.webmailUrl,
+          coremailApiBase: "https://mail.corp.local/coremail",
+          profileId: "public-onboarding",
+        };
+      }
+      if (cmd === "open_coremail_login_webview") return null;
+      if (cmd === "harvest_native_login_from_auth_window") return readySnap;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    expect(container.querySelector('[data-testid="native-login-onboarding-hint"]')).not.toBeNull();
+    const urlInput = container.querySelector('[data-testid="native-login-url-input"]') as HTMLInputElement;
+    const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
+    const openBtn = container.querySelector('[data-testid="native-login-open-btn"]') as HTMLButtonElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const targetUrl = ["https", "mail.corp.local/coremail/index.jsp"].join("://");
+
+    // URL without an email: onboarding must not write or open anything.
+    await act(async () => {
+      nativeSetter?.call(urlInput, targetUrl);
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      openBtn.click();
+    });
+    expect(calls.some((call) => call.cmd === "save_public_product_profile")).toBe(false);
+    expect(calls.some((call) => call.cmd === "open_coremail_login_webview")).toBe(false);
+    expect(container.querySelector('[data-testid="native-login-feedback"]')?.textContent)
+      .toContain("完整邮箱账号");
+
+    await act(async () => {
+      nativeSetter?.call(emailInput, "alice@example.com");
+      emailInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      openBtn.click();
+    });
+    const afterOpen = calls.filter((call) => call.cmd === "save_public_product_profile" || call.cmd === "open_coremail_login_webview");
+    expect(afterOpen.map((call) => call.cmd)).toEqual([
+      "save_public_product_profile",
+      "open_coremail_login_webview",
+    ]);
+    expect(afterOpen[0].args).toEqual({ webmailUrl: targetUrl, email: "alice@example.com" });
+    expect(afterOpen[1].args).toEqual({ coremailUrl: targetUrl, accountEmail: "alice@example.com" });
+
+    const harvestBtn = container.querySelector('[data-testid="native-login-harvest-btn"]') as HTMLButtonElement;
+    await act(async () => {
+      harvestBtn.click();
+    });
+    const commandsAfterHarvest = calls.map((call) => call.cmd).filter((cmd) =>
+      cmd === "save_public_product_profile"
+      || cmd === "open_coremail_login_webview"
+      || cmd === "harvest_native_login_from_auth_window",
+    );
+    expect(commandsAfterHarvest).toEqual([
+      "save_public_product_profile",
+      "open_coremail_login_webview",
+      "save_public_product_profile",
+      "harvest_native_login_from_auth_window",
+    ]);
+    expect(container.querySelector('[data-testid="standalone-native-login-banner"]')).toBeNull();
+
+    await act(async () => root.unmount());
+  });
+
+  it("blocks the native login window when writing the public product profile fails", async () => {
+    const needsLoginSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_login",
+      dataDir: "/Users/test/.coremail-local",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
+      if (cmd === "save_public_product_profile") throw new Error("PROFILE_WRITE_FAILED: disk full");
+      if (cmd === "open_coremail_login_webview") return null;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+    const urlInput = container.querySelector('[data-testid="native-login-url-input"]') as HTMLInputElement;
+    const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
+    const openBtn = container.querySelector('[data-testid="native-login-open-btn"]') as HTMLButtonElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      nativeSetter?.call(urlInput, ["https", "mail.corp.local/coremail/index.jsp"].join("://"));
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+      nativeSetter?.call(emailInput, "alice@example.com");
+      emailInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      openBtn.click();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("save_public_product_profile", {
+      webmailUrl: ["https", "mail.corp.local/coremail/index.jsp"].join("://"),
+      email: "alice@example.com",
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("open_coremail_login_webview", expect.anything());
+    expect(container.querySelector('[data-testid="native-login-feedback"]')?.textContent)
+      .toContain("PROFILE_WRITE_FAILED");
 
     await act(async () => root.unmount());
   });

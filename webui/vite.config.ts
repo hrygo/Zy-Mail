@@ -2,7 +2,21 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { rootRelativeWebuiIndex } from "../src/webui/index-html.js";
+import { brandDisplayNameFromDefine, readBrandDefine } from "./brand-define.mjs";
 import { resolveNativeBackdropBlurTokens } from "./webkit-backdrop-fallback.mjs";
+
+const brandDefine = readBrandDefine();
+const brandDisplayName = brandDisplayNameFromDefine(brandDefine);
+
+function brandTitlePlugin(displayName: string): Plugin {
+  const escaped = displayName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return {
+    name: "zymail-brand-html-title",
+    transformIndexHtml(html) {
+      return html.replace(/<title>[^<]*<\/title>/i, `<title>${escaped} · 本地邮件中心</title>`);
+    },
+  };
+}
 
 type NativeBlurPixels = { popover: string; dialog: string };
 
@@ -35,16 +49,19 @@ function webkitBackdropFilterFallbackPlugin(): Plugin {
 
 export default defineConfig(({ command }) => ({
   base: "./",
-  plugins: command === "build"
-    ? [webkitBackdropFilterFallbackPlugin(), {
-        name: "zymail-root-relative-entry-assets",
-        apply: "build",
-        enforce: "post",
-        transformIndexHtml(html) {
-          return rootRelativeWebuiIndex(html);
-        },
-      }]
-    : [],
+  plugins: [
+    brandTitlePlugin(brandDisplayName),
+    ...(command === "build"
+      ? [webkitBackdropFilterFallbackPlugin(), {
+          name: "zymail-root-relative-entry-assets",
+          apply: "build",
+          enforce: "post",
+          transformIndexHtml(html: string) {
+            return rootRelativeWebuiIndex(html);
+          },
+        }]
+      : []),
+  ],
   root: fileURLToPath(new URL(".", import.meta.url)),
   build: {
     outDir: "dist",
@@ -68,10 +85,13 @@ export default defineConfig(({ command }) => ({
   // runtime. Pinning the replacement here makes the artifact independent of the
   // caller's environment; `vite dev` keeps its own substitution so HMR and the
   // dev-only warnings still work.
+  define: {
+    ...brandDefine,
+    ...(command === "build"
+      ? { "process.env.NODE_ENV": JSON.stringify("production") }
+      : {}),
+  },
   ...(command === "build"
-    ? {
-        define: { "process.env.NODE_ENV": JSON.stringify("production") },
-        oxc: { jsx: { runtime: "automatic", development: false } },
-      }
+    ? { oxc: { jsx: { runtime: "automatic", development: false } } }
     : {}),
 }));

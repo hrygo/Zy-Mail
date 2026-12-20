@@ -7,6 +7,7 @@ import {
   harvestNativeLoginFromAuthWindow,
   isTauriShellOrigin,
   openCoremailLoginWebview,
+  savePublicProductProfile,
   subscribeAuthWindowState,
   useRuntimeSurface,
   type DesktopRuntimeSnapshot,
@@ -169,24 +170,37 @@ export function StandaloneDesktopStatusBanner({
     }
   };
 
+  const persistPublicProfile = async (url: string, email: string) => {
+    const saved = await savePublicProductProfile(url, email, surfaceInfo);
+    if (!saved || typeof saved.status !== "string") {
+      throw new Error("无法写入本机邮箱配置，请检查数据目录权限后重试。");
+    }
+    return saved;
+  };
+
   const handleOpenNativeLogin = async () => {
     if (!surfaceInfo || busy) return;
     const trimmedUrl = coremailUrl.trim();
+    const trimmedEmail = accountEmail.trim();
     if (!trimmedUrl) {
       setFeedback("请先输入企业 Coremail 邮箱登录地址。");
+      return;
+    }
+    if (!trimmedEmail) {
+      setFeedback("请填写完整邮箱账号（如 user@example.com）。");
+      emailInputRef.current?.focus();
       return;
     }
     setBusy(true);
     setFeedback(null);
     try {
-      await openCoremailLoginWebview(trimmedUrl, surfaceInfo, accountEmail.trim() || null);
+      // First install: write the public-default product profile atomically so
+      // session import never fails with PROFILE_UNAVAILABLE.
+      await persistPublicProfile(trimmedUrl, trimmedEmail);
+      await openCoremailLoginWebview(trimmedUrl, surfaceInfo, trimmedEmail);
       setLoginWindowOpened(true);
       setAuthFlowStage("waiting");
-      setFeedback(
-        accountEmail.trim()
-          ? "已打开系统原生登录窗口，完成登录后会自动关闭并进入邮箱工作台。"
-          : "已打开系统原生登录窗口，完成登录后会自动检测；如未自动启动请填写账号后点击“已完成登录，启动邮箱”。",
-      );
+      setFeedback("已保存本机邮箱配置并打开系统原生登录窗口，完成登录后会自动关闭并进入邮箱工作台。");
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err ?? "");
       setFeedback(detail ? `无法打开原生登录窗口：${detail}` : "无法打开原生登录窗口，请检查邮箱地址格式。");
@@ -206,8 +220,9 @@ export function StandaloneDesktopStatusBanner({
     }
     setBusy(true);
     setAuthFlowStage("starting");
-    setFeedback("正在读取原生会话并启动本地引擎…");
+    setFeedback("正在保存本机邮箱配置并读取原生会话…");
     try {
+      await persistPublicProfile(trimmedUrl, trimmedEmail);
       const next = await harvestNativeLoginFromAuthWindow(
         {
           canonicalAccountEmail: trimmedEmail,
@@ -369,8 +384,13 @@ export function StandaloneDesktopStatusBanner({
             <p className="onboarding-callout-text zm-desktop-card-text">
               {isReturningUser
                 ? "您的本地历史邮件已保留。完成重新登录后将自动关闭登录窗口并恢复工作台。"
-                : "独立桌面版不依赖外部浏览器。完成登录后会自动从系统 WebView 凭证库读取会话并启动本地引擎。"}
+                : "独立桌面版不依赖外部浏览器。首次使用会先在本机保存公开默认邮箱配置（仅 Webmail 地址与账号校验，不含组织策略），随后打开登录窗口。"}
             </p>
+            {!isReturningUser && (
+              <p className="onboarding-callout-text zm-desktop-card-text" data-testid="native-login-onboarding-hint">
+                填写 Webmail 登录地址与完整邮箱账号后，将自动写入本机 product-profile.json，再进入 Coremail 登录流程。
+              </p>
+            )}
             <div className="zm-desktop-steps" aria-label="登录步骤">
               <span className={`zm-desktop-step ${loginWindowOpened || authFlowStage !== "idle" ? "zm-desktop-step--done" : "zm-desktop-step--active"}`}>
                 <span className="zm-desktop-step-num">{loginWindowOpened || authFlowStage !== "idle" ? "✓" : "1"}</span>

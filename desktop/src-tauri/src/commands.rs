@@ -22,6 +22,29 @@ use url::Url;
 pub const AUTH_WINDOW_LABEL: &str = "coremail-auth";
 pub const AUTH_STATE_EVENT: &str = "zymail://auth-window-state";
 pub const DESKTOP_PREFERENCES_FILE: &str = "desktop-preferences.json";
+pub const WEBUI_REMOTE_CAPABILITY_IDENTIFIER: &str = "desktop-webui-origin";
+
+/// Privileged commands the sidecar WebUI may call after the main window has
+/// navigated to this process's own loopback origin. Mirrors the app-command
+/// subset of `capabilities/default.json`; plugin capabilities stay local-only.
+pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
+    "core:default",
+    "allow-get-desktop-runtime-status",
+    "allow-enter-desktop-webui",
+    "allow-confirm-legacy-cli-takeover",
+    "allow-open-coremail-login-webview",
+    "allow-complete-native-login",
+    "allow-harvest-native-login-from-auth-window",
+    "allow-get-desktop-preferences",
+    "allow-set-tray-enabled",
+    "allow-set-autostart-enabled",
+    "allow-set-notifications-enabled",
+    "allow-export-sanitized-diagnostics",
+];
+
+/// Exact loopback origin granted at runtime (if any); the remote capability is
+/// never widened to a second origin within one shell process.
+static WEBUI_REMOTE_CAPABILITY_ORIGIN: Mutex<Option<String>> = Mutex::new(None);
 
 /// Payload emitted to the `main` WebView as the native login window advances.
 /// Credentials (`sid`, cookies, local API token) are deliberately absent: the
@@ -198,6 +221,24 @@ pub fn get_desktop_runtime_status(
     runtime.snapshot().map_err(|e| e.to_string())
 }
 
+/// Public-default first-install onboarding: persist the validated Webmail URL
+/// and email as policies/product-profile.json so the sidecar's session import
+/// does not fail with PROFILE_UNAVAILABLE. Existing profiles are never
+/// overwritten and invalid input fails closed.
+#[tauri::command]
+pub fn save_public_product_profile(
+    webmail_url: String,
+    email: String,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<crate::onboarding::PublicProfileOnboardingResult, String> {
+    let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
+    crate::onboarding::ensure_public_product_profile(
+        std::path::Path::new(&snapshot.data_dir),
+        &webmail_url,
+        &email,
+    )
+}
+
 /// Navigates the main window to the sidecar's desktop bootstrap entry.
 /// The ephemeral local API token only rides in the native navigation URL; the
 /// sidecar exchanges it for an HttpOnly, SameSite=Lax cookie and redirects
@@ -214,11 +255,65 @@ pub fn navigate_main_to_webui(app: &AppHandle, runtime: &DesktopRuntimeManager) 
         tracing::warn!("Desktop WebUI bootstrap URL could not be parsed");
         return false;
     };
+    if !ensure_webui_remote_capability(app, &parsed) {
+        tracing::warn!("Refusing to navigate main window: scoped desktop capability was not granted");
+        return false;
+    }
     if main_win.navigate(parsed).is_err() {
         tracing::warn!("Failed to navigate main window to the desktop WebUI bootstrap entry");
         return false;
     }
     true
+}
+
+/// Reduces a bootstrap URL to the exact loopback origin that may receive the
+/// remote capability. Anything else (https, localhost, other hosts) is rejected.
+fn loopback_origin_for_capability(url: &Url) -> Option<String> {
+    if url.scheme() != "http" || url.host_str() != Some("127.0.0.1") {
+        return None;
+    }
+    url.port().map(|port| format!("http://127.0.0.1:{port}"))
+}
+
+fn build_webui_remote_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
+    let mut builder = tauri::ipc::CapabilityBuilder::new(WEBUI_REMOTE_CAPABILITY_IDENTIFIER)
+        .local(false)
+        .window("main")
+        .remote(format!("{origin}/*"));
+    for permission in WEBUI_REMOTE_PERMISSIONS {
+        builder = builder.permission(*permission);
+    }
+    builder
+}
+
+/// Registers the exact-origin remote capability before the main window is
+/// navigated. The static `default` capability stays local-only and no wildcard
+/// loopback port can invoke privileged commands.
+fn ensure_webui_remote_capability(app: &AppHandle, url: &Url) -> bool {
+    let Some(origin) = loopback_origin_for_capability(url) else {
+        tracing::warn!("Refusing to grant desktop WebUI capabilities to an unexpected origin");
+        return false;
+    };
+    let mut registered = WEBUI_REMOTE_CAPABILITY_ORIGIN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(existing) = registered.as_deref() {
+        if existing == origin.as_str() {
+            return true;
+        }
+        tracing::error!("Refusing to widen the desktop WebUI capability to a second origin");
+        return false;
+    }
+    match app.add_capability(build_webui_remote_capability(&origin)) {
+        Ok(()) => {
+            *registered = Some(origin);
+            true
+        }
+        Err(err) => {
+            tracing::error!(error = %err, "Failed to register the scoped desktop WebUI capability");
+            false
+        }
+    }
 }
 
 #[tauri::command]
@@ -450,7 +545,7 @@ pub fn open_coremail_login_webview(
     #[allow(unused_mut)]
     let mut builder =
         WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
-            .title("登录 Coremail 邮箱")
+            .title(format!("登录 {} 邮箱", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
             .resizable(true)
             .initialization_script(DOM_PROBE_SCRIPT);
@@ -979,7 +1074,10 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
                 AUTH_WINDOW_LABEL,
                 WebviewUrl::External(target_url.clone()),
             )
-            .title("Zy-Mail — Coremail 登录")
+            .title(format!(
+                "{} — Coremail 登录",
+                crate::brand::DISPLAY_NAME
+            ))
             .inner_size(980.0, 720.0)
             .center()
             .initialization_script(DOM_PROBE_SCRIPT);
@@ -1081,5 +1179,128 @@ mod tests {
         let inner = reloaded.inner.lock().unwrap();
         assert!(inner.autostart_enabled);
         assert!(!inner.notifications_enabled);
+    }
+    #[test]
+    fn webui_capability_origin_requires_exact_loopback_http_host() {
+        let ok = Url::parse("http://127.0.0.1:43123/__zymail/desktop-bootstrap?token=secret").unwrap();
+        assert_eq!(
+            loopback_origin_for_capability(&ok).as_deref(),
+            Some("http://127.0.0.1:43123")
+        );
+        for rejected in [
+            "https://127.0.0.1:43123/",
+            "http://localhost:43123/",
+            "http://127.0.0.1/",
+            "http://127.0.0.1.evil.test:43123/",
+            "http://evil.test:43123/",
+        ] {
+            let url = Url::parse(rejected).unwrap();
+            assert!(
+                loopback_origin_for_capability(&url).is_none(),
+                "{rejected} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn webui_remote_capability_is_scoped_to_the_exact_origin_and_privileged_subset() {
+        use tauri::ipc::RuntimeCapability;
+        use tauri::utils::acl::capability::CapabilityFile;
+        use tauri::utils::url::UrlPattern;
+
+        let origin = "http://127.0.0.1:43123";
+        let CapabilityFile::Capability(capability) = build_webui_remote_capability(origin).build()
+        else {
+            panic!("builder must produce a single capability");
+        };
+        assert_eq!(capability.identifier, WEBUI_REMOTE_CAPABILITY_IDENTIFIER);
+        assert!(
+            !capability.local,
+            "remote capability must not cover local content"
+        );
+        assert_eq!(capability.windows, vec!["main".to_string()]);
+        assert!(capability.webviews.is_empty());
+
+        let remote = capability
+            .remote
+            .expect("remote origin restriction is required");
+        assert_eq!(remote.urls, vec![format!("{origin}/*")]);
+        let pattern: UrlPattern = remote.urls[0].parse().expect("valid URLPattern");
+
+        for allowed in [
+            format!("{origin}/"),
+            format!("{origin}/assets/app.js"),
+            format!("{origin}/api/thread/42?x=1#frag"),
+        ] {
+            assert!(
+                pattern.test(&Url::parse(&allowed).unwrap()),
+                "{allowed} is the own WebUI origin and must match"
+            );
+        }
+        for denied in [
+            "http://127.0.0.1:43124/",
+            "http://localhost:43123/",
+            "https://127.0.0.1:43123/",
+            "http://127.0.0.2:43123/",
+            "http://127.0.0.1.evil.test:43123/",
+            "http://evil.test:43123/",
+        ] {
+            assert!(
+                !pattern.test(&Url::parse(denied).unwrap()),
+                "{denied} must not receive privileged commands"
+            );
+        }
+
+        let granted: Vec<String> = capability
+            .permissions
+            .iter()
+            .map(|entry| entry.identifier().get().to_string())
+            .collect();
+        let expected: Vec<String> = WEBUI_REMOTE_PERMISSIONS
+            .iter()
+            .map(|permission| (*permission).to_string())
+            .collect();
+        assert_eq!(granted, expected);
+        assert!(
+            !granted
+                .iter()
+                .any(|p| p.starts_with("autostart:") || p.starts_with("notification:"))
+        );
+    }
+
+    #[test]
+    fn default_capability_has_no_remote_wildcard_and_keeps_the_local_command_allowlist() {
+        let raw = include_str!("../capabilities/default.json");
+        let capability: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert!(
+            capability.get("remote").is_none(),
+            "static default capability must not grant any remote origin"
+        );
+        assert!(!raw.contains("127.0.0.1:*"), "no wildcard loopback port may remain");
+        assert!(!raw.contains("localhost:*"), "no wildcard localhost port may remain");
+        assert_ne!(
+            capability.get("local").and_then(serde_json::Value::as_bool),
+            Some(false),
+            "bundled local shell page must keep its capability"
+        );
+        assert_eq!(capability["windows"], serde_json::json!(["main"]));
+
+        let permissions: Vec<&str> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry.as_str())
+            .collect();
+        for permission in WEBUI_REMOTE_PERMISSIONS {
+            assert!(
+                permissions.contains(permission),
+                "local capability lost {permission}"
+            );
+        }
+        assert_eq!(
+            permissions.iter().filter(|p| p.starts_with("allow-")).count(),
+            11,
+            "the allowlist must stay limited to the 11 desktop shell commands"
+        );
     }
 }
