@@ -23,7 +23,6 @@ import { createUpgradeJournal, readUpgradeJournal } from "../upgrade/journal.js"
 import { createUpgradeLock, takeUpgradeOwnership } from "../upgrade/ownership.js";
 import { ARCHIVE_INSTALL_ROUTE } from "../upgrade/policy.js";
 import { activateVersion } from "./runtime.js";
-import { beginSharedUpgradeDrain, readSharedServiceMode } from "./shared-service-handoff.js";
 import { cleanupCompletedUpgradeArtifacts } from "./upgrade-retention.js";
 import { captureOriginalInstallAssets, isJournalOnlyDbSwitch, isPreCutoverInstallJob, isRestoredInstallUpgrade,
   restorableInstallPair, restoreInstallPair, restoreOriginalInstallService, verifyUnswitchedSource } from "./upgrade-service-recovery.js";
@@ -33,26 +32,6 @@ const fail = (code = "UPGRADE_RECOVERY_REQUIRED") =>
   upgradeError(code, "Installation upgrade could not verify its managed assets or service state");
 const healthy = service => service?.ok === true && service.registered === true &&
   service.enabled === true && service.active === true && service.healthy === true;
-const noNativeService = service => service?.active === false && service.registered === false &&
-  service.enabled === false && service.code !== "SERVICE_UNSUPPORTED" &&
-  !(service.definition_path && existsSync(service.definition_path));
-
-function writerDrain(paths, stop) {
-  let shared;
-  return {
-    async stop(options) {
-      shared ??= beginSharedUpgradeDrain(paths);
-      // Older standalone services can hold the writer lock without a shared instance.
-      // Ask the service manager to stop them before waiting for that lock.
-      const stopped = await stop(options);
-      if (stopped?.ok !== true || stopped.active !== false) return stopped;
-      try { await shared?.drain(); }
-      catch { throw fail("UPGRADE_WRITER_ACTIVE"); }
-      return stopped;
-    },
-    release() { shared?.release(); },
-  };
-}
 
 function readRecord(home, path, digest = "record_hash") {
   assertManagedPath(home, path, { regularFile: true });
@@ -173,16 +152,12 @@ function readCompletedInstallUpgrade({ paths, jobRoot, build }) {
         home: input.paths.home, dbPath: input.paths.db, jobId: basename(jobRoot), targetSchema: input.target_schema }).ok) {
     throw fail();
   }
-  if (record.service_mode !== undefined) {
-    const installation = readRecord(paths.zymailHome, join(jobRoot, "installation.json"));
-    if (record.service_mode !== "on_demand" || installation.service_mode !== record.service_mode ||
-        installation.input_hash !== loaded.journal.input_hash) throw fail();
-  }
-  return { input, serviceMode: record.service_mode };
+  if (record.service_mode !== undefined) throw fail();
+  return { input };
 }
 
 async function completedInstallUpgrade({ paths, jobRoot, build }) {
-  const { input, serviceMode } = readCompletedInstallUpgrade({ paths, jobRoot, build });
+  const { input } = readCompletedInstallUpgrade({ paths, jobRoot, build });
   let handoff;
   if (input.from.route === ARCHIVE_INSTALL_ROUTE) {
     const { backup } = loadBoundSnapshot({ paths: input.paths, source: input.from, build, jobRoot });
@@ -202,7 +177,6 @@ async function completedInstallUpgrade({ paths, jobRoot, build }) {
   return { status: "ready", phase: "completed", code: "OK", job_id: basename(jobRoot),
     from_version: input.from.version, to_version: build.target_version, route: input.from.route,
     report_path: join(jobRoot, "verification.json"), state: { status: "current" },
-    ...(serviceMode && { service_mode: serviceMode }),
     ...(handoff ? { migration_handoff: handoff } : {}),
     next_actions: [], no_op: true, rollback_allowed: false };
 }
@@ -308,37 +282,29 @@ export function inspectInstallUpgradeJobs({ paths, build }) {
 
 export async function runInstallUpgrade({
   paths, inspection, versionDir, nodePath = process.execPath,
-  jobId = `up_${randomUUID()}`, allowOnDemand = false, reuseOnDemand = false, adapters = {},
+  jobId = `up_${randomUUID()}`, adapters = {},
 } = {}) {
   let input;
   let skill;
   let service;
   let gateCreated = false;
   let policy;
-  let onDemand = false;
-  const sameBuildTakeover = reuseOnDemand && !allowOnDemand && inspection?.source?.route === "reinstall";
   const jobRoot = join(paths.zymailHome, "data", "upgrade", "jobs", jobId);
   const phase = async name => (adapters.runCandidatePhase ?? runInstalledCandidatePhase)({
     phase: name, versionDir, inputPath: join(jobRoot, "input.json"), home: paths.zymailHome, nodePath });
   const log = () => createUpgradeJournal({ input, policy });
   const stop = adapters.stopService ?? stopUserService;
-  const cutover = writerDrain(paths, options => onDemand ? { ok: true, active: false } : stop(options));
   const inspect = adapters.inspectService ?? readUserServiceStatus;
   const start = adapters.startService ?? installUserService;
   const quiesce = async () => {
-    const stopped = await cutover.stop({ paths, nodePath });
+    const stopped = await stop({ paths, nodePath });
     const observed = await inspect({ paths, nodePath });
-    if (stopped?.ok !== true || stopped.active !== false || observed?.active !== false ||
-        (onDemand && !noNativeService(observed))) throw fail("UPGRADE_WRITER_ACTIVE");
-  };
-  const requireServiceMode = mode => {
-    if (mode === "on_demand" && !allowOnDemand) throw fail("UPGRADE_ON_DEMAND_REATTACH_REQUIRED");
-    if (mode !== "on_demand" && allowOnDemand) throw fail("UPGRADE_STANDALONE_REQUIRED");
+    if (stopped?.ok !== true || stopped.active !== false || observed?.active !== false) {
+      throw fail("UPGRADE_WRITER_ACTIVE");
+    }
   };
   const complete = async root => {
     const result = await completedInstallUpgrade({ paths, jobRoot: root, build: inspection.build });
-    if (sameBuildTakeover && result.service_mode === "on_demand") await adapters.beforeCutover?.();
-    else requireServiceMode(result.service_mode);
     await cleanupCompletedUpgradeArtifacts(paths.zymailHome, root);
     return result;
   };
@@ -390,11 +356,8 @@ export async function runInstallUpgrade({
       });
       if (!same(skill, savedSkill.skill)) throw fail("UPGRADE_SKILL_CONFLICT");
     }
-    if (onDemand) await phase("verify-health");
-    else {
-      service = await start({ paths, nodePath, readonly: true });
-      if (!healthy(service)) throw fail("UPGRADE_SERVICE_UNAVAILABLE");
-    }
+    service = await start({ paths, nodePath, readonly: true });
+    if (!healthy(service)) throw fail("UPGRADE_SERVICE_UNAVAILABLE");
     await quiesce();
     if (log().current().phase === "runtime_switched") {
       if (!log().current().intent) log().begin("accepted");
@@ -409,19 +372,14 @@ export async function runInstallUpgrade({
     log().begin("write_intent", { database_identity: activation.database_identity });
     await phase("open-writes");
     log().complete("write_intent");
-    if (onDemand) {
-      if (!noNativeService(await inspect({ paths, nodePath }))) throw fail("UPGRADE_WRITER_ACTIVE");
-    } else {
-      service = await start({ paths, nodePath, readonly: false });
-      if (!healthy(service)) throw fail("UPGRADE_SERVICE_UNAVAILABLE");
-    }
+    service = await start({ paths, nodePath, readonly: false });
+    if (!healthy(service)) throw fail("UPGRADE_SERVICE_UNAVAILABLE");
     log().begin("completed");
     const completion = writeRecord(paths.zymailHome, join(jobRoot, "completion.json"), {
       schema_version: 1, job_id: jobId, to: build, activation_hash: activation.record_hash,
       completed_at: new Date().toISOString(),
       opened_hash: readRecord(paths.zymailHome, join(jobRoot, "opened.json")).record_hash,
       runtime_hash: hashSourceValue(runtimePointers(paths.appRoot)),
-      ...(onDemand && { service_mode: "on_demand" }),
     });
     log().complete("completed", { completion_hash: completion.record_hash });
     return { ...await complete(jobRoot), no_op: false, skill, service };
@@ -441,9 +399,7 @@ export async function runInstallUpgrade({
     const installation = readRecord(paths.zymailHome, join(jobRoot, "installation.json"));
     if (installation.input_hash !== loaded.journal.input_hash ||
         !same(installation.runtime_identity, runtimeIdentity)) throw fail();
-    if (installation.service_mode !== undefined && installation.service_mode !== "on_demand") throw fail();
-    requireServiceMode(installation.service_mode);
-    onDemand = installation.service_mode === "on_demand";
+    if (installation.service_mode !== undefined) throw fail();
     if (retained.pre_cutover) {
       recoveringBeforeCutover = true;
       throw fail("UPDATE_INSTALLER_INTERRUPTED");
@@ -503,20 +459,8 @@ export async function runInstallUpgrade({
       policy_hash: policy.policy_hash, package_sha256: build.package_sha256, target_schema: policy.target_schema };
     validateUpgradeInput(input, { policy });
     const initialService = await inspect({ paths, nodePath });
-    const sharedMode = readSharedServiceMode(paths);
-    if (sameBuildTakeover && sharedMode === "on_demand") {
-      if (!pointers.current.exists || pointers.current.target !== realpathSync(versionDir)) throw fail("UPGRADE_BUILD_CONFLICT");
-      await adapters.beforeCutover?.();
-      // The installer starts the native service through the shared writer gate.
-      return { status: "ready", phase: "completed", code: "OK", route: source.route,
-        from_version: source.version, to_version: build.target_version, state: { status: "current" },
-        next_actions: [], no_op: true, rollback_allowed: false };
-    }
-    onDemand = sharedMode === "on_demand" && initialService?.registered !== true;
-    requireServiceMode(onDemand ? "on_demand" : "standalone");
-    if (onDemand && !noNativeService(initialService)) throw fail("UPGRADE_SERVICE_UNAVAILABLE");
-    if (!onDemand && (typeof initialService?.active !== "boolean" || initialService.code === "SERVICE_MANAGER_REQUIRED" ||
-        initialService.code === "SERVICE_UNSUPPORTED")) throw fail("UPGRADE_SERVICE_UNAVAILABLE");
+    if (typeof initialService?.active !== "boolean" || initialService.code === "SERVICE_MANAGER_REQUIRED" ||
+        initialService.code === "SERVICE_UNSUPPORTED") throw fail("UPGRADE_SERVICE_UNAVAILABLE");
     mkdirSync(jobRoot, { recursive: true, mode: 0o700 });
     const inputPath = join(jobRoot, "input.json");
     assertManagedPath(paths.zymailHome, inputPath, { regularFile: true });
@@ -526,8 +470,7 @@ export async function runInstallUpgrade({
       job_id: jobId, input_hash: hashSourceValue(input), runtime_identity: runtimeIdentity,
       original_assets: await captureOriginalInstallAssets({ paths, input, policy, catalog: inspection.catalog }),
       original_service: { active: initialService.active, registered: initialService.registered === true,
-        enabled: initialService.enabled === true },
-      ...(onDemand && { service_mode: "on_demand" }) });
+        enabled: initialService.enabled === true } });
     log().begin("quiesced", { current: pointers.current, previous: pointers.previous });
     await quiesce();
     await withParentLocks(input, async () => {
@@ -582,11 +525,7 @@ export async function runInstallUpgrade({
           });
         }
         recovery = await restoreOriginalInstallService({ paths, input, policy, catalog: inspection.catalog, nodePath,
-          inspect: async options => {
-            const observed = await inspect(options);
-            if (onDemand && !noNativeService(observed)) throw fail("UPGRADE_WRITER_ACTIVE");
-            return observed;
-          }, stop, start, pair, journalOnlyDbSwitch, remove: adapters.removeService ?? uninstallUserService });
+          inspect, stop, start, pair, journalOnlyDbSwitch, remove: adapters.removeService ?? uninstallUserService });
       } catch { /* Unverified or post-cutover assets must remain preserved. */ }
     }
     return { status: "failed", phase: recovery?.ok ? "restored" : started || gateCreated ? "recovery_required" : "rejected",
@@ -598,8 +537,6 @@ export async function runInstallUpgrade({
       next_actions: [{ code: "INSPECT_UPGRADE_REPORT", interactive: false, secret: false }],
       rollback_allowed: recovery?.ok === true || !started && !gateCreated,
       ...(recovery ? { recovery } : {}), ...(skill ? { skill } : {}), ...(service ? { service } : {}) };
-  } finally {
-    cutover.release();
   }
 }
 
@@ -626,7 +563,6 @@ export async function runInstallMigrationHandoff({
   let handoff;
   const jobRoot = join(paths.zymailHome, "data", "upgrade", "jobs", jobId);
   const stop = adapters.stopService ?? stopUserService;
-  const cutover = writerDrain(paths, stop);
   const inspect = adapters.inspectService ?? readUserServiceStatus;
   const start = adapters.startService ?? installUserService;
   let journal;
@@ -713,7 +649,7 @@ export async function runInstallMigrationHandoff({
     });
     journal = createUpgradeJournal({ input, policy: inspection.policy });
     journal.begin("quiesced", { current: pointers.current, previous: pointers.previous });
-    const stopped = await cutover.stop({ paths, nodePath });
+    const stopped = await stop({ paths, nodePath });
     const status = await inspect({ paths, nodePath });
     if (stopped?.ok !== true || stopped.active !== false || status?.active !== false) {
       throw fail("UPGRADE_WRITER_ACTIVE");
@@ -814,7 +750,5 @@ export async function runInstallMigrationHandoff({
       ...(recovery ? { recovery } : {}),
       ...(service ? { service } : {}),
     };
-  } finally {
-    cutover.release();
   }
 }

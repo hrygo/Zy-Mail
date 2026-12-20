@@ -9,8 +9,21 @@ const DEFAULT_TIMEOUT_MS = 1500;
 const INSTANCE_METADATA_FILENAME = "instance-lock.json";
 
 export function resolveCoremailLocalDir({ env = process.env, home = homedir() } = {}) {
-  const override = env.COREMAIL_LOCAL_DIR?.trim();
-  return override ? resolve(override) : join(home, ".coremail-local");
+  const zymailHome = env.ZYMAIL_HOME?.trim();
+  return join(zymailHome ? resolve(zymailHome) : join(home, ".zymail"), "run");
+}
+
+/** Legacy coordination roots, probed read-only when the canonical root has no live holder. */
+export function resolveLegacyCoremailLocalDirs({ env = process.env, home = homedir() } = {}) {
+  const dirs = [];
+  const add = (value) => {
+    if (!value) return;
+    const resolved = resolve(value);
+    if (!dirs.includes(resolved)) dirs.push(resolved);
+  };
+  add(env.COREMAIL_LOCAL_DIR?.trim());
+  add(join(home, ".coremail-local"));
+  return dirs.filter((dir) => dir !== resolveCoremailLocalDir({ env, home }));
 }
 
 function sendAttachRequest(controlSocketPath, controlToken, { timeoutMs = DEFAULT_TIMEOUT_MS, requestImpl = http.request } = {}) {
@@ -77,37 +90,40 @@ function sendAttachRequest(controlSocketPath, controlToken, { timeoutMs = DEFAUL
  * directly without spawning a second backend.
  */
 export async function discoverStandaloneAttach({
-  dataDir = resolveCoremailLocalDir(),
+  env = process.env,
+  dataDir,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   readFile = readFileSync,
   requestImpl = http.request,
 } = {}) {
-  let meta;
-  try {
-    meta = JSON.parse(readFile(join(dataDir, INSTANCE_METADATA_FILENAME), "utf8"));
-  } catch {
-    return null;
-  }
-  if (!meta || meta.schema_version !== 2 || meta.holder !== "coremail-standalone") {
-    return null;
-  }
-  if (!meta.controlSocketPath || typeof meta.controlToken !== "string" || !meta.controlToken) {
-    return null;
-  }
+  const candidates = dataDir === undefined
+    ? [resolveCoremailLocalDir({ env }), ...resolveLegacyCoremailLocalDirs({ env })]
+    : [dataDir];
+  for (const dir of candidates) {
+    let meta;
+    try {
+      meta = JSON.parse(readFile(join(dir, INSTANCE_METADATA_FILENAME), "utf8"));
+    } catch {
+      continue;
+    }
+    if (!meta || meta.schema_version !== 2 || meta.holder !== "coremail-standalone") continue;
+    if (!meta.controlSocketPath || typeof meta.controlToken !== "string" || !meta.controlToken) continue;
 
-  const info = await sendAttachRequest(meta.controlSocketPath, meta.controlToken, { timeoutMs, requestImpl });
-  if (!info || info.ok !== true) return null;
+    const info = await sendAttachRequest(meta.controlSocketPath, meta.controlToken, { timeoutMs, requestImpl });
+    if (!info || info.ok !== true) continue;
 
-  const checked = validateLoopbackUrl(info.origin);
-  if (!checked.ok) return null;
+    const checked = validateLoopbackUrl(info.origin);
+    if (!checked.ok) continue;
 
-  return {
-    attached: true,
-    holder: info.holder || "coremail-standalone",
-    port: info.port,
-    origin: checked.href,
-    entryUrl: typeof info.entryUrl === "string" ? info.entryUrl : `${checked.href}?embed=dsh`,
-    ...(typeof info.localApiToken === "string" && info.localApiToken ? { localApiToken: info.localApiToken } : {}),
-    ...(info.authBroker && typeof info.authBroker === "object" ? { authBroker: info.authBroker } : {}),
-  };
+    return {
+      attached: true,
+      holder: info.holder || "coremail-standalone",
+      port: info.port,
+      origin: checked.href,
+      entryUrl: typeof info.entryUrl === "string" ? info.entryUrl : checked.href,
+      ...(typeof info.localApiToken === "string" && info.localApiToken ? { localApiToken: info.localApiToken } : {}),
+      ...(info.authBroker && typeof info.authBroker === "object" ? { authBroker: info.authBroker } : {}),
+    };
+  }
+  return null;
 }

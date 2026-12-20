@@ -17,8 +17,6 @@ const NO_DESKTOP_CAPABILITIES = Object.freeze({
 
 export function resolveRuntimeSurface({
   handshake = getRuntimeHandshake(),
-  proxyPrefix,
-  embedQuery,
   env = process.env,
 } = {}) {
   const shellId = handshake?.shellId ?? null;
@@ -27,14 +25,6 @@ export function resolveRuntimeSurface({
       surface: "standalone-desktop",
       holder: "coremail-standalone",
       desktopCapabilities: { ...STANDALONE_CAPABILITIES },
-      playwrightDisabled: isPlaywrightDisabled(env),
-    };
-  }
-  if (shellId === "dsh-work" || Boolean(proxyPrefix) || embedQuery === "dsh") {
-    return {
-      surface: "embed-dsh",
-      holder: shellId || "dsh-work",
-      desktopCapabilities: { ...NO_DESKTOP_CAPABILITIES },
       playwrightDisabled: isPlaywrightDisabled(env),
     };
   }
@@ -49,16 +39,6 @@ export function resolveRuntimeSurface({
 export async function runtimeSurfaceRoutes(app, { getHandshake = getRuntimeHandshake } = {}) {
   app.get("/api/runtime/surface", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
-    const proxyPrefix = typeof request.headers["x-coremail-proxy-prefix"] === "string"
-      ? request.headers["x-coremail-proxy-prefix"].trim()
-      : "";
-    const embedQuery = typeof request.query?.embed === "string"
-      ? request.query.embed.trim()
-      : "";
-    return resolveRuntimeSurface({
-      handshake: getHandshake(),
-      proxyPrefix,
-      embedQuery,
-    });
+    return resolveRuntimeSurface({ handshake: getHandshake() });
   });
 }

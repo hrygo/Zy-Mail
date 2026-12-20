@@ -16,12 +16,10 @@ import {
   savePublicProductProfile,
   updateDesktopPreference,
 } from "../hostSurface";
-import { resetEmbedModeCacheForTests } from "../../embed-mode";
 
 describe("hostSurface", () => {
   afterEach(() => {
     resetRuntimeSurfaceCacheForTests();
-    resetEmbedModeCacheForTests();
     window.history.replaceState({}, "", "/");
     delete (window as unknown as Record<string, unknown>).__TAURI__;
   });
@@ -49,10 +47,10 @@ describe("hostSurface", () => {
     expect(info.desktopCapabilities.autostart).toBe(true);
   });
 
-  it("strips desktop capabilities when surface is embed-dsh even if server sends true", () => {
+  it("strips desktop capabilities from browser-cli even if server sends true", () => {
     const info = normalizeRuntimeSurface({
-      surface: "embed-dsh",
-      holder: "dsh-work",
+      surface: "browser-cli",
+      holder: null,
       desktopCapabilities: {
         tray: true,
         autostart: true,
@@ -60,32 +58,30 @@ describe("hostSurface", () => {
         diagnosticExport: true,
       },
     });
-    expect(info.surface).toBe("embed-dsh");
+    expect(info.surface).toBe("browser-cli");
     expect(info.desktopCapabilities.tray).toBe(false);
     expect(info.desktopCapabilities.autostart).toBe(false);
     expect(info.desktopCapabilities.nativeNotifications).toBe(false);
   });
 
-  it("falls back safely to embed-dsh or browser-cli on fetch failure (never standalone-desktop)", async () => {
-    window.history.replaceState({}, "", "/?embed=dsh");
-    resetEmbedModeCacheForTests();
-    expect(fallbackRuntimeSurface().surface).toBe("embed-dsh");
+  it("falls back safely to browser-cli on fetch failure (never standalone-desktop)", async () => {
+    expect(fallbackRuntimeSurface().surface).toBe("browser-cli");
 
     const fetchFail = vi.fn().mockRejectedValue(new Error("network down"));
     const info = await loadRuntimeSurface({ fetchImpl: fetchFail as unknown as typeof fetch, force: true });
-    expect(info.surface).toBe("embed-dsh");
+    expect(info.surface).toBe("browser-cli");
     expect(info.desktopCapabilities.tray).toBe(false);
   });
 
-  it("invokes Tauri desktop commands ONLY on standalone-desktop and blocks embed-dsh/browser-cli", async () => {
+  it("invokes Tauri desktop commands ONLY on standalone-desktop and blocks browser-cli", async () => {
     const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => ({ cmd, args }));
     (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
 
-    const embedSurface = normalizeRuntimeSurface({ surface: "embed-dsh", holder: "dsh-work" });
-    expect(await fetchDesktopRuntimeStatus(embedSurface)).toBeNull();
-    expect(await confirmLegacyCliTakeover(true, embedSurface)).toBeNull();
-    expect(await updateDesktopPreference("autostart", true, embedSurface)).toBeNull();
-    expect(await exportDesktopDiagnostics(embedSurface)).toBeNull();
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli", holder: null });
+    expect(await fetchDesktopRuntimeStatus(browserSurface)).toBeNull();
+    expect(await confirmLegacyCliTakeover(true, browserSurface)).toBeNull();
+    expect(await updateDesktopPreference("autostart", true, browserSurface)).toBeNull();
+    expect(await exportDesktopDiagnostics(browserSurface)).toBeNull();
     expect(invokeMock).not.toHaveBeenCalled();
 
     const standaloneSurface = normalizeRuntimeSurface({
@@ -114,8 +110,8 @@ describe("hostSurface", () => {
     const invokeMock = vi.fn(async (cmd: string) => cmd === "enter_desktop_webui");
     (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
 
-    const embedSurface = normalizeRuntimeSurface({ surface: "embed-dsh", holder: "dsh-work" });
-    expect(await enterDesktopWebui(embedSurface)).toBeNull();
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli", holder: null });
+    expect(await enterDesktopWebui(browserSurface)).toBeNull();
     expect(invokeMock).not.toHaveBeenCalled();
 
     const standaloneSurface = normalizeRuntimeSurface({

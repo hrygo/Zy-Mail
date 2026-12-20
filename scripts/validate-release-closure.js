@@ -26,10 +26,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const ENTRY_POINTS = [
-  "bin/zy-mail.js", "skill/SKILL.md",
-  "scripts/coremail-managed.js", "scripts/coremail-managed-profile.js", "scripts/coremail-forge-release.js",
-  "src/managed/worker.js", "src/managed/product-worker.js", "src/managed/dsh-host.js", "src/managed/dsh-granted-cli.js",
-  "src/managed/shared-worker.js", "scripts/install.js",
+  "bin/zy-mail.js", "skill/SKILL.md", "scripts/install.js",
 ];
 
 // Mirrors SOURCE_EXCLUDED_PREFIXES in build-release.js. Read rather than

@@ -90,7 +90,6 @@ export function Header({
       data-window-drag={embedMode === "desktop" ? "true" : undefined}
     >
       {/* Brand title: 3D Dynamic Silver & Theme Blue Water Ripple Banner */}
-      {embedMode !== "dsh" && (
       <div
         className="brand-banner-silver"
         data-update-state={updateBadge?.kind}
@@ -244,7 +243,6 @@ export function Header({
         )}
         <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
       </div>
-      )}
 
       {search && (
         <div className="zymail-header__search-slot">

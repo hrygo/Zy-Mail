@@ -575,7 +575,6 @@ export async function runInstall({
       upgradeOwnsAssets = true;
       const migration = await upgradeInstallImpl({
         paths, inspection: upgradeInspection, versionDir: runtime.versionDir, nodePath,
-        reuseOnDemand: runtime.reused === true && !recovering,
         ...((upgradeInspection.recovery_job ?? upgradeInspection.completed_job)
           ? { jobId: (upgradeInspection.recovery_job ?? upgradeInspection.completed_job).job_id } : {}),
         adapters: {

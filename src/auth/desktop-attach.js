@@ -5,11 +5,25 @@ import { join, resolve } from "node:path";
 
 const DEFAULT_TIMEOUT_MS = 1500;
 const INSTANCE_METADATA_FILENAME = "instance-lock.json";
-const VALID_HOLDERS = new Set(["coremail-standalone", "dsh-work"]);
+const VALID_HOLDERS = new Set(["coremail-standalone"]);
 
+/** Coordination root for the single desktop holder: `ZYMAIL_HOME/run/` (ADR-03). */
 export function resolveDesktopLocalDir({ env = process.env, home = homedir() } = {}) {
-  const override = env.COREMAIL_LOCAL_DIR?.trim();
-  return override ? resolve(override) : join(home, ".coremail-local");
+  const zymailHome = env.ZYMAIL_HOME?.trim();
+  return join(zymailHome ? resolve(zymailHome) : join(home, ".zymail"), "run");
+}
+
+/** Legacy coordination roots. Only ever read: the one-time takeover owns migration. */
+export function resolveLegacyDesktopLocalDirs({ env = process.env, home = homedir() } = {}) {
+  const dirs = [];
+  const add = (value) => {
+    if (!value) return;
+    const resolved = resolve(value);
+    if (!dirs.includes(resolved)) dirs.push(resolved);
+  };
+  add(env.COREMAIL_LOCAL_DIR?.trim());
+  add(join(home, ".coremail-local"));
+  return dirs.filter((dir) => dir !== resolveDesktopLocalDir({ env, home }));
 }
 
 function requestAttachInfo(controlSocketPath, controlToken, { timeoutMs = DEFAULT_TIMEOUT_MS, requestImpl = http.request } = {}) {
@@ -70,40 +84,51 @@ function requestAttachInfo(controlSocketPath, controlToken, { timeoutMs = DEFAUL
   });
 }
 
+function readInstanceLock(dir, readFile) {
+  try {
+    return JSON.parse(readFile(join(dir, INSTANCE_METADATA_FILENAME), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function validInstanceLock(meta) {
+  return Boolean(meta) && meta.schema_version === 2 && VALID_HOLDERS.has(meta.holder)
+    && Boolean(meta.controlSocketPath) && typeof meta.controlToken === "string" && Boolean(meta.controlToken);
+}
+
 /**
  * Discover a running desktop shell's `AuthBroker` and backend attach info via
  * `instance-lock.json` + `POST /control/attach-info`, allowing `zy-mail` CLI
  * commands and Agent skills to reuse the live desktop session without Playwright.
+ *
+ * The canonical coordination root is `ZYMAIL_HOME/run/`. When no live holder is
+ * found there, legacy `COREMAIL_LOCAL_DIR` / `~/.coremail-local` locations are
+ * probed read-only for an older standalone holder.
  */
 export async function discoverDesktopAttach({
   env = process.env,
-  dataDir = resolveDesktopLocalDir({ env }),
+  dataDir,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   readFile = readFileSync,
   requestImpl = http.request,
 } = {}) {
   if (env.ZYMAIL_DISABLE_DESKTOP_ATTACH === "1") return null;
-  let meta;
-  try {
-    meta = JSON.parse(readFile(join(dataDir, INSTANCE_METADATA_FILENAME), "utf8"));
-  } catch {
-    return null;
+  const candidates = dataDir === undefined
+    ? [resolveDesktopLocalDir({ env }), ...resolveLegacyDesktopLocalDirs({ env })]
+    : [dataDir];
+  for (const dir of candidates) {
+    const meta = readInstanceLock(dir, readFile);
+    if (!validInstanceLock(meta)) continue;
+    const info = await requestAttachInfo(meta.controlSocketPath, meta.controlToken, { timeoutMs, requestImpl });
+    if (!info || info.ok !== true) continue;
+    return {
+      holder: info.holder || meta.holder,
+      port: info.port ?? null,
+      origin: info.origin ?? null,
+      localApiToken: info.localApiToken ?? null,
+      authBroker: info.authBroker ?? null,
+    };
   }
-  if (!meta || meta.schema_version !== 2 || !VALID_HOLDERS.has(meta.holder)) {
-    return null;
-  }
-  if (!meta.controlSocketPath || typeof meta.controlToken !== "string" || !meta.controlToken) {
-    return null;
-  }
-
-  const info = await requestAttachInfo(meta.controlSocketPath, meta.controlToken, { timeoutMs, requestImpl });
-  if (!info || info.ok !== true) return null;
-
-  return {
-    holder: info.holder || meta.holder,
-    port: info.port ?? null,
-    origin: info.origin ?? null,
-    localApiToken: info.localApiToken ?? null,
-    authBroker: info.authBroker ?? null,
-  };
+  return null;
 }

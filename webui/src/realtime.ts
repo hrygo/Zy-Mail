@@ -1,5 +1,3 @@
-import { resolveAppPath } from "./embed-mode";
-
 export type RealtimeChangeEvent = {
   type?: string;
   dataVersion?: number;
@@ -70,7 +68,7 @@ function mergePendingEvent(
  * exponential backoff reconnects; falls back cleanly to polling when unsupported.
  */
 export function subscribeRealtimeEvents({
-  url = resolveAppPath("/api/events"),
+  url = "/api/events",
   debounceMs = DEFAULT_DEBOUNCE_MS,
   maxBackoffMs = DEFAULT_MAX_BACKOFF_MS,
   createEventSource,

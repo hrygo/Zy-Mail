@@ -77,7 +77,7 @@ describe("StandaloneDesktopStatusBanner", () => {
     await act(async () => root.unmount());
   });
 
-  it("renders nothing and invokes zero Tauri commands in embed-dsh", async () => {
+  it("renders nothing and invokes zero Tauri commands in browser-cli", async () => {
     const invokeMock = vi.fn();
     (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
 
@@ -89,8 +89,8 @@ describe("StandaloneDesktopStatusBanner", () => {
       root.render(
         <StandaloneDesktopStatusBanner
           surfaceOverride={{
-            surface: "embed-dsh",
-            holder: "dsh-work",
+            surface: "browser-cli",
+            holder: null,
             desktopCapabilities: {
               tray: false,
               autostart: false,

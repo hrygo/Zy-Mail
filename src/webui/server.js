@@ -16,9 +16,6 @@ import { healthRoutes } from "./routes/health.js";
 import { runtimeSurfaceRoutes } from "./routes/runtime-surface.js";
 import { authSessionImportRoutes } from "./routes/auth-session-import.js";
 import { constantTimeEqualToken, getRuntimeHandshake, readRuntimeStdinHandshake } from "../auth/runtime-handshake.js";
-import { coremailConnectionRoutes } from "./routes/coremail-connections.js";
-import { CONTROL_CALL_PATH, CONTROL_HELLO_PATH } from "../managed/shared-channel.js";
-import { controlSharedWebui, lockUnboundSharedService, readRunningSharedInstallation } from "../managed/shared-webui.js";
 import { statusRoutes } from "./routes/status.js";
 import { eventsRoutes } from "./routes/events.js";
 import { createRealtimeBus } from "./realtime-bus.js";
@@ -64,7 +61,6 @@ import { createHumanComposeService } from "../services/human-compose-service.js"
 import { createHumanComposeSendService } from "../services/human-compose-send-service.js";
 import { emailTemplateStore as defaultEmailTemplateStore } from "../services/email-template-profile.js";
 import { MAX_SEND_ATTACHMENT_BYTES } from "../services/send-attachments.js";
-import { scopedWebuiIndex } from "./index-html.js";
 import { sanitizeDesktopBootstrapNext } from "./desktop-bootstrap-next.js";
 import { paths } from "../paths.js";
 import { readManagedUpdateConfig } from "../update/config.js";
@@ -127,12 +123,7 @@ export async function buildWebuiServer({
   attachmentRoot,
   attachmentSessionFactory,
   backgroundSync = false,
-  managedSync,
   allowUpdateChecks = true,
-  sharedChannel,
-  sharedAuthorization,
-  readSharedAuthorization,
-  setupOnly = false,
   schedulerFactory = createSyncScheduler,
   hindsightProvider,
   hindsightConfig = () => config.hindsight,
@@ -166,7 +157,6 @@ export async function buildWebuiServer({
   realtimePollMs,
   realtimeHeartbeatMs,
   localApiToken,
-  proxyToken,
   sessionImportToken,
   canonicalAccountEmail,
 } = {}) {
@@ -217,11 +207,9 @@ export async function buildWebuiServer({
   });
   const draftService = mailDraftService || createMailDraftService({ db: appDb });
   const effectiveLocalApiToken = localApiToken ?? getRuntimeHandshake()?.localApiToken ?? null;
-  const effectiveProxyToken = proxyToken ?? getRuntimeHandshake()?.proxyToken ?? null;
   const expectedDesktopCookie = effectiveLocalApiToken ? desktopCookieValue(effectiveLocalApiToken) : null;
   const sessionService = localSessionService || createLocalSessionService({
     allowedHosts: localSessionHosts,
-    proxyToken: effectiveProxyToken,
     localApiToken: effectiveLocalApiToken,
   });
   const {
@@ -315,7 +303,7 @@ export async function buildWebuiServer({
         retryable: false,
       });
     }
-    let html = scopedWebuiIndex(await loadIndexHtml(), request.headers["x-coremail-proxy-prefix"]);
+    let html = await loadIndexHtml();
     if (hostResult.ok) {
       const nonce = sessionService.issueBootstrapNonce(host);
       const meta = `<meta name="zymail-bootstrap-nonce" content="${nonce}">`;
@@ -349,9 +337,6 @@ export async function buildWebuiServer({
         contentType: request.headers["content-type"],
         nonce: body.nonce,
         clientKind: request.headers["x-zymail-ui"] === "1" ? "local" : undefined,
-        proxyPrefix: request.headers["x-coremail-proxy-prefix"],
-        proxyToken: request.headers["x-coremail-proxy-token"],
-        localApiToken: request.headers["x-coremail-local-token"],
       });
       return reply
         .code(200)
@@ -448,12 +433,6 @@ export async function buildWebuiServer({
 
       if (!strictHost) return;
       if (pathname === "/api/health" || pathname === "/api/runtime/surface" || pathname === "/api/local-session/bootstrap") return;
-      if (sharedChannel && (pathname === CONTROL_HELLO_PATH || pathname === CONTROL_CALL_PATH)) return;
-      if (setupOnly && !sharedAuthorization?.hasConnection() &&
-        !["/coremail/connect", "/api/coremail-connections/setup", "/api/coremail-connections/approve",
-          "/api/coremail-connections/identity", "/api/coremail-connections/login"].includes(pathname)) {
-        return reply.code(403).send({ code: "MANAGED_CONSENT_REQUIRED", message: "Finish connecting to Coremail" });
-      }
       if (pathname !== "/api" && !pathname.startsWith("/api/")) return;
 
       // The WebUI is a single-user loopback application. Read-only APIs must
@@ -493,9 +472,6 @@ export async function buildWebuiServer({
   await app.register(healthRoutes, { db: appDb, runtimeIdentity: RUNNING_RUNTIME_IDENTITY });
   await app.register(runtimeSurfaceRoutes);
   await app.register(authSessionImportRoutes, { sessionService, sessionImportToken, canonicalAccountEmail, db: appDb });
-  if (sharedChannel) {
-    await app.register(coremailConnectionRoutes, { channel: sharedChannel, readAuthorization: readSharedAuthorization, sessionService });
-  }
   await app.register(eventsRoutes, { realtimeBus, sessionService, strictHost });
   await app.register(statusRoutes, { db: appDb });
   await app.register(updateStatusRoutes, {
@@ -578,7 +554,7 @@ export async function buildWebuiServer({
     writeService: knowledgeWrite,
     operationService: knowledgeOperations,
   });
-  if (backgroundSync || managedSync) {
+  if (backgroundSync) {
     const contactSyncHours = Number(config.webui.contactSyncHours);
     const contactSyncInitialMinutes = Number(config.webui.contactSyncInitialMinutes);
     const contactsEnabled = !Number.isFinite(contactSyncHours) || contactSyncHours > 0;
@@ -602,8 +578,6 @@ export async function buildWebuiServer({
     const workers = [scheduler, searchIndexScheduler, hindsightWorker];
     let running = false;
     let shuttingDown = false;
-    let observation;
-
     function startWorkers() {
       if (running || shuttingDown || appDb.writesBlockedBy) return;
       running = true;
@@ -615,26 +589,9 @@ export async function buildWebuiServer({
       await Promise.all(workers.map(worker => worker.stop()));
       await manager.stop?.({ scheduledOnly: true });
     }
-    function observeAuthorization() {
-      if (observation || shuttingDown) return;
-      observation = (async () => {
-        if (await managedSync()) startWorkers();
-        else await stopWorkers();
-      })().catch(() => stopWorkers()).finally(() => { observation = undefined; });
-    }
-
-    if (backgroundSync) startWorkers();
-    let managedSyncTimer;
-    if (managedSync) {
-      app.addHook("onListen", async () => {
-        managedSyncTimer = setInterval(observeAuthorization, 1000);
-        managedSyncTimer.unref();
-      });
-    }
+    startWorkers();
     app.addHook("preClose", async () => {
       shuttingDown = true;
-      clearInterval(managedSyncTimer);
-      await observation;
       await stopWorkers();
     });
   }
@@ -668,7 +625,6 @@ export async function buildWebuiServer({
   const isExcludedRealtimeMutation = (method, pathname) => (
     !pathname.startsWith("/api/")
     || pathname === "/api/local-session/bootstrap"
-    || pathname === CONTROL_HELLO_PATH || pathname === CONTROL_CALL_PATH
     || pathname === "/api/knowledge/search"
     || pathname === "/api/knowledge/read"
     || pathname === "/api/priority-rules/history/preview"
@@ -765,7 +721,7 @@ export async function buildWebuiServer({
     if (pathname === "/api" || pathname.startsWith("/api/")) {
       return reply.code(404).send({ code: "NOT_FOUND", message: "API route not found" });
     }
-    const html = scopedWebuiIndex(await loadIndexHtml(), request.headers["x-coremail-proxy-prefix"]);
+    const html = await loadIndexHtml();
     return reply
       .type("text/html; charset=utf-8")
       .header("Cache-Control", "no-store")
@@ -809,92 +765,31 @@ export async function startWebui({
   port = config.webui?.port ?? 12345,
   openBrowser = config.webui?.openBrowser ?? true,
   serverFactory = buildWebuiServer,
-  readInstallation = () => readRunningSharedInstallation(resolve(MODULE_DIR, "../..")),
-  sharedInstanceId,
-  sharedAuthorizationOptions,
-  sharedDispatch,
   stdinHandshake = false,
   localApiToken,
-  proxyToken,
 } = {}) {
-  let handshake = null;
   if (stdinHandshake) {
-    handshake = await readRuntimeStdinHandshake(process.stdin);
+    const handshake = await readRuntimeStdinHandshake(process.stdin);
     if (!handshake) {
-      throw new Error("MANAGED_STDIN_HANDSHAKE_REQUIRED: --stdin-handshake requires a valid JSON handshake on stdin");
+      throw new Error("RUNTIME_STDIN_HANDSHAKE_REQUIRED: --stdin-handshake requires a valid JSON handshake on stdin");
     }
   }
-  // Standalone desktop shells own the single-instance lock and run their bundled sidecar
-  // from the app bundle rather than the legacy CLI packageRoot.
-  const installation = handshake?.shellId === "coremail-standalone" ? null : readInstallation();
-  const readAuthorizationOptions = async caller => {
-    const timeout = AbortSignal.timeout(30_000);
-    const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
-    const { sharedMailboxOptions } = await import("../managed/shared-mailbox.js");
-    return sharedMailboxOptions(installation, { signal });
-  };
-  let authorizationOptions = sharedAuthorizationOptions;
-  if (installation && sharedInstanceId && !authorizationOptions) authorizationOptions = await readAuthorizationOptions();
-  const control = controlSharedWebui({
-    installation, instanceId: sharedInstanceId, authorizationOptions, dispatch: sharedDispatch,
-    loadAuthorization: installation && !authorizationOptions ? readAuthorizationOptions : undefined,
-  });
-  const onDemand = control?.mode === "on_demand";
-  const releaseUnbound = !control && RUNNING_RUNTIME_IDENTITY && lockUnboundSharedService(paths.home);
   let app;
-  let timer;
   let closing;
-  let startFailure;
 
   function stop() {
-    control?.close();
     closing ??= app.close();
     return closing;
-  }
-
-  function stopOnSignal() {
-    stop().catch(() => { process.exitCode = 1; });
-  }
-
-  function stopWhenReleased() {
-    try {
-      if (control.runtime.shouldStop()) stopOnSignal();
-    } catch (error) {
-      if (error.errcode !== 5) stopOnSignal();
-    }
   }
 
   try {
     app = await serverFactory({
       distDir: WEBUI_DIST,
-      backgroundSync: !onDemand && config.webui.backgroundSync,
-      managedSync: onDemand && control.authorization
-        ? async () => config.webui.backgroundSync && control.authorization.hasConnection()
-          && await control.authorization.hasVerifiedSession()
-        : undefined,
-      allowUpdateChecks: !onDemand,
+      backgroundSync: config.webui.backgroundSync,
+      allowUpdateChecks: true,
       strictHost: true,
-      sharedChannel: control?.channel,
-      sharedAuthorization: control?.authorization,
-      readSharedAuthorization: control?.readAuthorization,
-      setupOnly: onDemand,
       localApiToken,
-      proxyToken,
     });
-    if (releaseUnbound) app.addHook("onClose", async () => {
-      closeDb();
-      releaseUnbound();
-    });
-    if (control) {
-      app.addHook("onClose", async () => {
-        clearInterval(timer);
-        process.removeListener("SIGTERM", stopOnSignal);
-        process.removeListener("SIGINT", stopOnSignal);
-        control.channel.close();
-        closeDb();
-        control.runtime.exit(startFailure);
-      });
-    }
     await app.listen({ host: "127.0.0.1", port });
 
     const address = app.server.address();
@@ -903,17 +798,7 @@ export async function startWebui({
       app.localSessionService.setListeningHosts([`127.0.0.1:${listeningPort}`]);
       app.localSessionService.enableStrictHost();
     }
-    if (control) {
-      control.channel.publish(listeningPort);
-      control.runtime.ready();
-      process.once("SIGTERM", stopOnSignal);
-      process.once("SIGINT", stopOnSignal);
-      timer = setInterval(stopWhenReleased, 100);
-      timer.unref();
-    }
-    // Reconciliation belongs to the resident workbench. A setup listener
-    // starts with only the connection and login surfaces.
-    if (!onDemand && app.humanComposeService) {
+    if (app.humanComposeService) {
       void app.humanComposeService.reconcileStagedMaterial().catch(() => {});
     }
     const url = `http://127.0.0.1:${listeningPort}`;
@@ -921,13 +806,7 @@ export async function startWebui({
     if (openBrowser) openLocalUrl(url);
     return app;
   } catch (error) {
-    startFailure = error.code ?? "MANAGED_PRODUCT_START_FAILED";
     if (app) await stop().catch(() => {});
-    else {
-      if (control || releaseUnbound) closeDb();
-      control?.runtime.exit(startFailure);
-      if (releaseUnbound) releaseUnbound();
-    }
     throw error;
   }
 }

@@ -24,7 +24,7 @@ export interface StandaloneDesktopStatusBannerProps {
  * - Decision D3 (Scheme B): Native OS WebView Coremail login trigger + HttpOnly cookie harvest.
  * - OS Keychain permission degraded warning (`sessionKey = null` memory-only mode).
  *
- * Strictly renders `null` and issues zero IPC calls in `embed-dsh` and `browser-cli`.
+ * Strictly renders `null` and issues zero IPC calls in `browser-cli`.
  */
 export function StandaloneDesktopStatusBanner({
   surfaceOverride,

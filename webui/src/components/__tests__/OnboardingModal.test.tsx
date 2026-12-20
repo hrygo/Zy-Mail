@@ -76,13 +76,13 @@ describe("OnboardingModal host surface isolation", () => {
     await unmount();
   });
 
-  it("completely hides standalone desktop toggles and invokes zero Tauri commands in embed-dsh", async () => {
+  it("completely hides standalone desktop toggles and invokes zero Tauri commands in browser-cli", async () => {
     const invokeMock = vi.fn();
     (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
 
     const { container, unmount } = await renderLastStep({
-      surface: "embed-dsh",
-      holder: "dsh-work",
+      surface: "browser-cli",
+      holder: null,
       desktopCapabilities: {
         tray: false,
         autostart: false,

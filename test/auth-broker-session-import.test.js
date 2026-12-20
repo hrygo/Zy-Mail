@@ -35,7 +35,6 @@ const {
   resolveSessionFilePath,
   saveSession,
 } = await import("../src/auth/session-store.js");
-const { createRoute } = await import("../src/managed/dsh-host.js");
 const { buildWebuiServer } = await import("../src/webui/server.js");
 const { authSessionImportRoutes } = await import("../src/webui/routes/auth-session-import.js");
 
@@ -49,7 +48,7 @@ describe("RuntimeStdinHandshake", () => {
   it("validates uds, named-pipe, loopback-http and 32-byte sessionKey or null", () => {
     const key = randomBytes(32).toString("base64");
     const uds = validateRuntimeHandshake({
-      shellId: "dsh-work",
+      shellId: "coremail-standalone",
       canonicalAccountEmail: "Alice@Example.COM ",
       authBroker: {
         transport: "uds",
@@ -60,7 +59,7 @@ describe("RuntimeStdinHandshake", () => {
       localApiToken: rnd(),
       sessionKey: key,
     });
-    assert.equal(uds.shellId, "dsh-work");
+    assert.equal(uds.shellId, "coremail-standalone");
     assert.equal(uds.canonicalAccountEmail, "alice@example.com");
     assert.equal(uds.sessionKeyBuffer.length, 32);
   });
@@ -75,7 +74,7 @@ describe("RuntimeStdinHandshake", () => {
     }), /Invalid shellId/);
 
     assert.throws(() => validateRuntimeHandshake({
-      shellId: "dsh-work",
+      shellId: "coremail-standalone",
       canonicalAccountEmail: "bob@example.com",
       authBroker: { transport: "uds", socketPath: "a.sock", brokerToken: rnd() },
       sessionImportToken: rnd(),
@@ -87,14 +86,14 @@ describe("RuntimeStdinHandshake", () => {
     const stream = new PassThrough();
     const promise = readRuntimeStdinHandshake(stream, { timeoutMs: 2000 });
     stream.write(JSON.stringify({
-      shellId: "dsh-work",
+      shellId: "coremail-standalone",
       canonicalAccountEmail: "user@example.com",
       authBroker: { transport: "named-pipe", socketPath: "pipe-broker", brokerToken: rnd() },
       sessionImportToken: rnd(),
       sessionKey: null,
     }) + "\n");
     const parsed = await promise;
-    assert.equal(parsed.shellId, "dsh-work");
+    assert.equal(parsed.shellId, "coremail-standalone");
     assert.equal(getRuntimeHandshake().canonicalAccountEmail, "user@example.com");
   });
 });
@@ -107,14 +106,14 @@ describe("SessionStore AES-256-GCM & Memory Fallback", () => {
   it("encrypts per-shell session files with AES-256-GCM and rejects wrong keys", () => {
     const dir = makeTempDir();
     const basePath = join(dir, "api-session.json");
-    const shellPath = resolveSessionFilePath({ shellId: "dsh-work", baseSessionPath: basePath });
-    assert.equal(shellPath, join(dir, "api-session.dsh-work.json"));
+    const shellPath = resolveSessionFilePath({ shellId: "coremail-standalone", baseSessionPath: basePath });
+    assert.equal(shellPath, join(dir, "api-session.coremail-standalone.json"));
 
     const key = randomBytes(32);
     const wrongKey = randomBytes(32);
     saveSession(
       { sid: "test-sid", cookieString: "Coremail=test-cookie", verified_account: "alice@example.com" },
-      { shellId: "dsh-work", sessionKey: key, sessionFile: shellPath },
+      { shellId: "coremail-standalone", sessionKey: key, sessionFile: shellPath },
     );
 
     const rawOnDisk = JSON.parse(readFileSync(shellPath, "utf8"));
@@ -123,173 +122,32 @@ describe("SessionStore AES-256-GCM & Memory Fallback", () => {
     assert.equal(rawOnDisk.sid, undefined);
     assert.equal(rawOnDisk.cookieString, undefined);
 
-    const loaded = loadSession({ shellId: "dsh-work", sessionKey: key, sessionFile: shellPath });
+    const loaded = loadSession({ shellId: "coremail-standalone", sessionKey: key, sessionFile: shellPath });
     assert.equal(loaded.sid, "test-sid");
     assert.equal(loaded.cookieString, "Coremail=test-cookie");
 
-    assert.equal(loadSession({ shellId: "dsh-work", sessionKey: wrongKey, sessionFile: shellPath }), null);
-    clearSession({ shellId: "dsh-work", sessionKey: key, sessionFile: shellPath });
-    assert.equal(loadSession({ shellId: "dsh-work", sessionKey: key, sessionFile: shellPath }), null);
+    assert.equal(loadSession({ shellId: "coremail-standalone", sessionKey: wrongKey, sessionFile: shellPath }), null);
+    clearSession({ shellId: "coremail-standalone", sessionKey: key, sessionFile: shellPath });
+    assert.equal(loadSession({ shellId: "coremail-standalone", sessionKey: key, sessionFile: shellPath }), null);
   });
 
   it("keeps session strictly in memory when sessionKey === null", () => {
     const dir = makeTempDir();
-    const shellPath = join(dir, "api-session.dsh-work.json");
+    const shellPath = join(dir, "api-session.coremail-standalone.json");
     saveSession(
       { sid: "mem-sid", cookieString: "Coremail=mem-cookie" },
-      { shellId: "dsh-work", sessionKey: null, sessionFile: shellPath },
+      { shellId: "coremail-standalone", sessionKey: null, sessionFile: shellPath },
     );
 
     assert.throws(() => readFileSync(shellPath, "utf8"), /ENOENT/);
-    const loaded = loadSession({ shellId: "dsh-work", sessionKey: null, sessionFile: shellPath });
+    const loaded = loadSession({ shellId: "coremail-standalone", sessionKey: null, sessionFile: shellPath });
     assert.equal(loaded.sid, "mem-sid");
-    clearSession({ shellId: "dsh-work", sessionKey: null, sessionFile: shellPath });
-    assert.equal(loadSession({ shellId: "dsh-work", sessionKey: null, sessionFile: shellPath }), null);
+    clearSession({ shellId: "coremail-standalone", sessionKey: null, sessionFile: shellPath });
+    assert.equal(loadSession({ shellId: "coremail-standalone", sessionKey: null, sessionFile: shellPath }), null);
   });
 });
 
-describe("DSH Host /api/dsh-mail/app proxy & hardening", () => {
-  function mockRes() {
-    const res = new EventEmitter();
-    res.headers = {};
-    res.statusCode = 200;
-    res.headersSent = false;
-    res.writableEnded = false;
-    res.chunks = [];
-    res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
-    res.flushHeaders = () => { res.headersSent = true; };
-    res.write = (c) => { res.headersSent = true; res.chunks.push(Buffer.from(c)); };
-    res.end = (c) => {
-      if (c !== undefined) res.chunks.push(Buffer.from(c));
-      res.headersSent = true;
-      res.writableEnded = true;
-    };
-    return res;
-  }
-
-  it("blocks /api/auth/session-import and strips sensitive headers while proxying /api/dsh-mail/app/*", async () => {
-    const captured = [];
-    const mountTok = rnd();
-    const authHeader = "auth" + "orization";
-    const apiKeyHeader = "x-api" + "-key";
-    const originHost = "http" + "://127.0.0.1:3000";
-    const upstreamOrigin = "http" + "://127.0.0.1:18080";
-    const route = createRoute({
-      mount: { mount_id: "a".repeat(48), header: "x-dsh-mail-mount" },
-      root: ".",
-      call: async () => ({}),
-      live: () => true,
-      getConnection: () => ({ requestRejection: () => null }),
-      proxyToken: mountTok,
-      getUpstreamPort: () => 18080,
-      requestImpl: (options, onRes) => {
-        captured.push(options);
-        const upstreamReq = new EventEmitter();
-        upstreamReq.write = () => {};
-        upstreamReq.destroy = () => {};
-        upstreamReq.end = () => {
-          const upstreamRes = new EventEmitter();
-          upstreamRes.statusCode = 200;
-          upstreamRes.headers = { "content-type": "application/json" };
-          onRes(upstreamRes);
-          upstreamRes.emit("data", Buffer.from(JSON.stringify({ ok: true })));
-          upstreamRes.emit("end");
-        };
-        return upstreamReq;
-      },
-    });
-
-    for (const url of ["/api/auth/session-import", "/api/dsh-mail/app/api/auth/session-import"]) {
-      const res = mockRes();
-      await route({ url, method: "POST", headers: { host: "127.0.0.1:3000" } }, res);
-      assert.equal(res.statusCode, 403);
-      assert.equal(JSON.parse(Buffer.concat(res.chunks).toString("utf8")).error.code, "FORBIDDEN");
-    }
-
-    const methodRes = mockRes();
-    await route({ url: "/api/dsh-mail/app/api/health", method: "TRACE", headers: { host: "127.0.0.1:3000" } }, methodRes);
-    assert.equal(methodRes.statusCode, 405);
-
-    const proxyRes = mockRes();
-    await route({
-      url: "/api/dsh-mail/app/api/health?q=1",
-      method: "GET",
-      readableEnded: true,
-      headers: {
-        host: "127.0.0.1:3000",
-        origin: originHost,
-        [authHeader]: rnd(),
-        [apiKeyHeader]: rnd(),
-        "x-dsh-internal": "1",
-        "x-coremail-local-token": "forged",
-        cookie: "dsh_sid=abc; zymail_local_session=keep-me; other=1",
-      },
-    }, proxyRes);
-
-    assert.equal(proxyRes.statusCode, 200);
-    assert.equal(captured.length, 1);
-    const reqOpts = captured[0];
-    assert.equal(reqOpts.path, "/api/health?q=1");
-    assert.equal(reqOpts.port, 18080);
-    assert.equal(reqOpts.headers.host, "127.0.0.1:18080");
-    assert.equal(reqOpts.headers.origin, upstreamOrigin);
-    assert.equal(reqOpts.headers[authHeader], undefined);
-    assert.equal(reqOpts.headers[apiKeyHeader], undefined);
-    assert.equal(reqOpts.headers["x-dsh-internal"], undefined);
-    assert.equal(reqOpts.headers["x-coremail-local-token"], undefined);
-    assert.equal(reqOpts.headers.cookie, "zymail_local_session=keep-me");
-    assert.equal(reqOpts.headers["x-coremail-proxy-prefix"], "/api/dsh-mail/app");
-    assert.equal(reqOpts.headers["x-coremail-proxy-token"], mountTok);
-  });
-
-  it("injects the upstream local API token server-side and never trusts a client value", async () => {
-    const captured = [];
-    const route = createRoute({
-      mount: { mount_id: "a".repeat(48), header: "x-dsh-mail-mount" },
-      root: ".",
-      call: async () => ({}),
-      live: () => true,
-      getConnection: () => ({ requestRejection: () => null }),
-      proxyToken: rnd(),
-      getUpstreamPort: () => 18080,
-      getUpstreamLocalApiToken: async () => "holder-local-token",
-      requestImpl: (options, onRes) => {
-        captured.push(options);
-        const upstreamReq = new EventEmitter();
-        upstreamReq.write = () => {};
-        upstreamReq.destroy = () => {};
-        upstreamReq.end = () => {
-          const upstreamRes = new EventEmitter();
-          upstreamRes.statusCode = 200;
-          upstreamRes.headers = { "content-type": "application/json" };
-          onRes(upstreamRes);
-          upstreamRes.emit("data", Buffer.from(JSON.stringify({ ok: true })));
-          upstreamRes.emit("end");
-        };
-        return upstreamReq;
-      },
-    });
-
-    for (const forged of [undefined, "forged-local-token"]) {
-      captured.length = 0;
-      const res = mockRes();
-      await route({
-        url: "/api/dsh-mail/app/api/health",
-        method: "GET",
-        readableEnded: true,
-        headers: {
-          host: "127.0.0.1:3000",
-          ...(forged === undefined ? {} : { "x-coremail-local-token": forged }),
-        },
-      }, res);
-      assert.equal(res.statusCode, 200);
-      assert.equal(captured.length, 1);
-      assert.equal(captured[0].headers["x-coremail-local-token"], "holder-local-token");
-    }
-  });
-});
-
-describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
+describe("WebUI localApiToken & /api/auth/session-import", () => {
   async function createTestServer(extra = {}) {
     const dir = makeTempDir("zymail-webui-");
     const distDir = join(dir, "dist");
@@ -508,74 +366,6 @@ describe("WebUI localApiToken, /api/auth/session-import & proxyToken", () => {
     }
   });
 
-  it("validates proxyToken on bootstrap and scopes cookie Path=/api/dsh-mail/app", async () => {
-    const localTok = rnd();
-    const proxyTok = rnd();
-    const { app, db } = await createTestServer({
-      localApiToken: localTok,
-      proxyToken: proxyTok,
-    });
-    try {
-      const rootRes = await app.inject({
-        method: "GET",
-        url: "/",
-        headers: { host: "127.0.0.1:12345", "x-coremail-local-token": localTok },
-      });
-      assert.equal(rootRes.statusCode, 200);
-      const match = /<meta name="zymail-bootstrap-nonce" content="([^"]+)"/.exec(rootRes.body);
-      assert.ok(match);
-      const nonce = match[1];
-
-      const badProxy = await app.inject({
-        method: "POST",
-        url: "/api/local-session/bootstrap",
-        headers: {
-          host: "127.0.0.1:12345",
-          origin: "http" + "://127.0.0.1:12345",
-          "sec-fetch-site": "same-origin",
-          "content-type": "application/json",
-          "x-zymail-ui": "1",
-          "x-coremail-local-token": localTok,
-          "x-coremail-proxy-prefix": "/api/dsh-mail/app",
-          "x-coremail-proxy-token": "wrong",
-        },
-        payload: { nonce },
-      });
-      assert.equal(badProxy.statusCode, 403);
-      assert.equal(badProxy.json().code, "INVALID_PROXY_TOKEN");
-
-      const rootRes2 = await app.inject({
-        method: "GET",
-        url: "/",
-        headers: { host: "127.0.0.1:12345", "x-coremail-local-token": localTok },
-      });
-      const nonce2 = /<meta name="zymail-bootstrap-nonce" content="([^"]+)"/.exec(rootRes2.body)[1];
-
-      const okProxy = await app.inject({
-        method: "POST",
-        url: "/api/local-session/bootstrap",
-        headers: {
-          host: "127.0.0.1:12345",
-          origin: "http" + "://127.0.0.1:12345",
-          "sec-fetch-site": "same-origin",
-          "content-type": "application/json",
-          "x-zymail-ui": "1",
-          "x-coremail-local-token": localTok,
-          "x-coremail-proxy-prefix": "/api/dsh-mail/app",
-          "x-coremail-proxy-token": proxyTok,
-        },
-        payload: { nonce: nonce2 },
-      });
-      assert.equal(okProxy.statusCode, 200);
-      assert.match(String(okProxy.headers["set-cookie"]), /Path=\/api\/dsh-mail\/app/);
-    } finally {
-      await app.close();
-      db.close();
-    }
-  });
-});
-
-describe("POST /api/auth/session-import clears a stale session failure", () => {
   it("resets webui_sync_state session failures after a verified import", async () => {
     const db = new Database(":memory:");
     db.exec(`CREATE TABLE webui_sync_state (
@@ -622,15 +412,15 @@ describe("POST /api/auth/session-import clears a stale session failure", () => {
   });
 });
 
-describe("AuthBroker client, SessionStore undefined key, Login & DSH Proxy edge cases", () => {
+describe("AuthBroker client, SessionStore undefined key, and Login edge cases", () => {
   it("falls back to handshake sessionKey when options.sessionKey === undefined", async () => {
     const dir = makeTempDir();
-    const shellPath = join(dir, "api-session.dsh-work.json");
+    const shellPath = join(dir, "api-session.coremail-standalone.json");
     const key = randomBytes(32);
     const stream = new PassThrough();
     const promise = readRuntimeStdinHandshake(stream, { timeoutMs: 2000 });
     stream.write(JSON.stringify({
-      shellId: "dsh-work",
+      shellId: "coremail-standalone",
       canonicalAccountEmail: "alice@example.com",
       authBroker: { transport: "uds", socketPath: "b.sock", brokerToken: rnd() },
       sessionImportToken: rnd(),
@@ -704,7 +494,7 @@ describe("AuthBroker client, SessionStore undefined key, Login & DSH Proxy edge 
     const stream = new PassThrough();
     const promise = readRuntimeStdinHandshake(stream, { timeoutMs: 2000 });
     stream.write(JSON.stringify({
-      shellId: "dsh-work",
+      shellId: "coremail-standalone",
       canonicalAccountEmail: "alice@example.com",
       authBroker: { transport: "uds", socketPath: "b.sock", brokerToken: rnd() },
       sessionImportToken: rnd(),
@@ -812,111 +602,4 @@ describe("AuthBroker client, SessionStore undefined key, Login & DSH Proxy edge 
     }
   });
 
-  it("hardens DSH proxy against encoded session-import, POST close-after-end, 413, SSE, and 503", async () => {
-    function mockRes() {
-      const res = new EventEmitter();
-      res.headers = {};
-      res.statusCode = 200;
-      res.headersSent = false;
-      res.writableEnded = false;
-      res.chunks = [];
-      res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
-      res.flushHeaders = () => { res.headersSent = true; };
-      res.write = (c) => { res.headersSent = true; res.chunks.push(Buffer.from(c)); };
-      res.end = (c) => {
-        if (c !== undefined) res.chunks.push(Buffer.from(c));
-        res.headersSent = true;
-        res.writableEnded = true;
-      };
-      return res;
-    }
-
-    let port = 18080;
-    let sseMode = false;
-    let forwardedBody = "";
-    const route = createRoute({
-      mount: { mount_id: "a".repeat(48), header: "x-dsh-mail-mount" },
-      root: ".",
-      call: async () => ({}),
-      live: () => true,
-      getConnection: () => ({ requestRejection: () => null }),
-      proxyToken: rnd(),
-      getUpstreamPort: () => port,
-      requestImpl: (_options, onRes) => {
-        const upstreamReq = new EventEmitter();
-        const chunks = [];
-        upstreamReq.write = (c) => { chunks.push(Buffer.from(c)); };
-        upstreamReq.destroy = () => {};
-        upstreamReq.end = () => {
-          forwardedBody = Buffer.concat(chunks).toString("utf8");
-          const upstreamRes = new EventEmitter();
-          upstreamRes.statusCode = 200;
-          upstreamRes.headers = sseMode
-            ? { "content-type": "text/event-stream" }
-            : { "content-type": "application/json" };
-          onRes(upstreamRes);
-          upstreamRes.emit("data", Buffer.from(sseMode ? "data: ping\n\n" : "{\"ok\":true}"));
-          upstreamRes.emit("end");
-        };
-        return upstreamReq;
-      },
-    });
-
-    for (const url of [
-      "/api/auth/%73ession-import",
-      "/api/dsh-mail/app//api/auth/session-import",
-      "/api/dsh-mail/app/api/auth/%73ession-import",
-      "/api/dsh-mail/app/api/auth/./session-import",
-    ]) {
-      const res = mockRes();
-      await route({ url, method: "POST", headers: { host: "127.0.0.1:3000" } }, res);
-      assert.equal(res.statusCode, 403);
-    }
-
-    const postReq = new EventEmitter();
-    postReq.url = "/api/dsh-mail/app/api/send";
-    postReq.method = "POST";
-    postReq.readableEnded = false;
-    postReq.headers = { host: "127.0.0.1:3000" };
-    postReq.pause = () => {};
-    postReq.destroy = () => {};
-    const postRes = mockRes();
-    const postPromise = route(postReq, postRes);
-    postReq.emit("data", Buffer.from("hello"));
-    postReq.readableEnded = true;
-    postReq.emit("end");
-    postReq.emit("close");
-    await postPromise;
-    assert.equal(postRes.statusCode, 200);
-    assert.equal(forwardedBody, "hello");
-
-    const tooLargeRes = mockRes();
-    await route({
-      url: "/api/dsh-mail/app/api/upload",
-      method: "POST",
-      headers: { host: "127.0.0.1:3000", "content-length": String(51 * 1024 * 1024) },
-    }, tooLargeRes);
-    assert.equal(tooLargeRes.statusCode, 413);
-
-    sseMode = true;
-    const sseRes = mockRes();
-    await route({
-      url: "/api/dsh-mail/app/api/events",
-      method: "GET",
-      readableEnded: true,
-      headers: { host: "127.0.0.1:3000" },
-    }, sseRes);
-    assert.equal(sseRes.statusCode, 200);
-    assert.equal(Buffer.concat(sseRes.chunks).toString("utf8"), "data: ping\n\n");
-
-    port = null;
-    const unavailableRes = mockRes();
-    await route({
-      url: "/api/dsh-mail/app/api/health",
-      method: "GET",
-      readableEnded: true,
-      headers: { host: "127.0.0.1:3000" },
-    }, unavailableRes);
-    assert.equal(unavailableRes.statusCode, 503);
-  });
 });

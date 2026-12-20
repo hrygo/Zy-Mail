@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { getEmbedMode, resolveAppPath } from "../embed-mode";
 
-export type HostSurfaceKind = "standalone-desktop" | "embed-dsh" | "browser-cli";
+export type HostSurfaceKind = "standalone-desktop" | "browser-cli";
 
 export interface DesktopCapabilities {
   tray: boolean;
@@ -24,7 +23,7 @@ const DEFAULT_NO_CAPABILITIES: DesktopCapabilities = {
   diagnosticExport: false,
 };
 
-const VALID_SURFACES = new Set<HostSurfaceKind>(["standalone-desktop", "embed-dsh", "browser-cli"]);
+const VALID_SURFACES = new Set<HostSurfaceKind>(["standalone-desktop", "browser-cli"]);
 
 let cachedSurface: RuntimeSurfaceInfo | null = null;
 let inflightSurface: Promise<RuntimeSurfaceInfo> | null = null;
@@ -66,14 +65,6 @@ export function hasTauriBridge(): boolean {
 }
 
 export function fallbackRuntimeSurface(): RuntimeSurfaceInfo {
-  const mode = getEmbedMode();
-  if (mode === "dsh") {
-    return {
-      surface: "embed-dsh",
-      holder: "dsh-work",
-      desktopCapabilities: { ...DEFAULT_NO_CAPABILITIES },
-    };
-  }
   if (hasTauriBridge()) {
     return {
       surface: "standalone-desktop",
@@ -139,8 +130,7 @@ export async function loadRuntimeSurface({
   if (!force && cachedSurface) return cachedSurface;
   if (!force && inflightSurface) return inflightSurface;
 
-  const query = getEmbedMode() === "dsh" ? "?embed=dsh" : "";
-  const url = `${resolveAppPath("/api/runtime/surface")}${query}`;
+  const url = "/api/runtime/surface";
 
   const task = (async (): Promise<RuntimeSurfaceInfo> => {
     if (isTauriBootstrapOrigin()) {

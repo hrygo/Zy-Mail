@@ -339,9 +339,7 @@ async function runInstaller() {
     };
   }
 
-  const { withStandardInstallation } = await import("../src/install/shared-installation.js");
-  return withStandardInstallation({ paths }, () =>
-    withInstallLock(runVerifiedInstaller, { lockPath: paths.installLockPath, label: "installer" }));
+  return withInstallLock(runVerifiedInstaller, { lockPath: paths.installLockPath, label: "installer" });
 }
 
 async function runVerifiedInstaller() {

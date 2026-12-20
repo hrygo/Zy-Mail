@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { handoffAgentPrompt } from "../agent-handoff";
-import { isDshChatBridgeReady, subscribeDshChatBridgeReady } from "../embed-mode";
 import "../styles/daily-schedule-guide.css";
 
 type DailyScheduleGuideProps = {
@@ -172,13 +171,6 @@ function PromptCopy({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const textId = useId();
   const copyButton = useRef<HTMLButtonElement>(null);
-  const bridgeReady = useSyncExternalStore(
-    subscribeDshChatBridgeReady,
-    isDshChatBridgeReady,
-    () => false,
-  );
-  const directHandoff = bridgeReady && !disableDirectHandoff;
-
   useEffect(() => () => {
     generation.current += 1;
   }, []);
@@ -194,38 +186,17 @@ function PromptCopy({
 
   const copy = async () => {
     const request = ++generation.current;
-    if (directHandoff) {
-      try {
-        const result = await handoffAgentPrompt({ sourceKind: "daily_schedule", prompt });
-        if (generation.current !== request) return;
-        if (result.delivery === "draft") {
-          setFeedback("draft");
-          onTransferred?.();
-          return;
-        }
-        if (result.delivery === "clipboard") {
-          setFeedback("clipboard");
-          onTransferred?.();
-          return;
-        }
-        if (result.delivery === "cancelled") {
-          setFeedback("cancelled");
-          return;
-        }
-      } catch {
-        // fall through to manual copy
-      }
+    try {
+      const result = await handoffAgentPrompt({ sourceKind: "daily_schedule", prompt });
       if (generation.current !== request) return;
+      if (result.delivery === "clipboard") {
+        setFeedback("clipboard");
+        onTransferred?.();
+        return;
+      }
       setShowText(true);
       setFeedback("manual");
       selectText();
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(prompt);
-      if (generation.current !== request) return;
-      setFeedback("clipboard");
-      onTransferred?.();
     } catch {
       if (generation.current !== request) return;
       setShowText(true);
@@ -239,9 +210,7 @@ function PromptCopy({
       <div className="daily-schedule__actions">
         <button type="button" ref={copyButton} className={`btn btn-md ${transferred ? "btn-secondary" : "btn-primary"}`}
           disabled={disabled} onClick={() => void copy()}>
-          {directHandoff
-            ? (transferred ? "再次填入对话" : "填入对话")
-            : (transferred ? "重新复制" : copyLabel)}
+          {transferred ? "重新复制" : copyLabel}
         </button>
         {checkButton}
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowText((open) => !open)}

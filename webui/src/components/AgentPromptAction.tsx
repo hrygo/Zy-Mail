@@ -1,14 +1,9 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   handoffAgentPrompt,
   type AgentHandoffMeta,
   type AgentHandoffSourceKind,
 } from "../agent-handoff";
-import {
-  isDshChatBridgeReady,
-  subscribeDshChatBridgeReady,
-} from "../embed-mode";
-
 export type AgentPromptActionProps = {
   prompt: string;
   label?: string;
@@ -30,12 +25,6 @@ export function AgentPromptAction({
   const [error, setError] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyGeneration = useRef(0);
-  const bridgeReady = useSyncExternalStore(
-    subscribeDshChatBridgeReady,
-    isDshChatBridgeReady,
-    () => false,
-  );
-
   useEffect(() => {
     copyGeneration.current += 1;
     if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -53,37 +42,15 @@ export function AgentPromptAction({
     setDelivery("idle");
     setError(false);
     try {
-      if (bridgeReady) {
-        const result = await handoffAgentPrompt({
-          sourceKind,
-          prompt,
-          meta,
-        });
-        if (generation !== copyGeneration.current) return;
-        if (result.delivery === "draft") {
-          setDelivery("draft");
-          copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
-          return;
-        }
-        if (result.delivery === "clipboard") {
-          setDelivery("copied");
-          copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
-          return;
-        }
-        if (result.delivery === "cancelled") {
-          setDelivery("cancelled");
-          copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
-          return;
-        }
-        setError(true);
+      const result = await handoffAgentPrompt({ sourceKind, prompt, meta });
+      if (generation !== copyGeneration.current) return;
+      if (result.delivery === "clipboard") {
+        setDelivery("copied");
+        copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
         return;
       }
-
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(prompt);
-      if (generation !== copyGeneration.current) return;
-      setDelivery("copied");
-      copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
+      setError(true);
+      return;
     } catch {
       if (generation !== copyGeneration.current) return;
       setError(true);
@@ -165,7 +132,7 @@ export function AgentPromptAction({
         )}
         {error && (
           <span style={{ display: "block", padding: "4px 8px", border: "1px solid var(--status-warning-border)", borderRadius: "var(--radius-md)", background: "var(--status-warning-bg)", color: "var(--status-warning-fg)", boxShadow: "var(--shadow-status-tooltip)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>
-            {bridgeReady ? "填入失败，请重试" : "复制失败，请重试"}
+            复制失败，请重试
           </span>
         )}
       </div>

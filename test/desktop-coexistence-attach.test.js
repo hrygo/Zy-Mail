@@ -9,7 +9,7 @@ import { discoverStandaloneAttach } from "../packages/dsh-mail/src/coexistence-a
 import { createSetupService } from "../packages/dsh-mail/src/setup.mjs";
 import { refreshSession } from "../src/auth/browser-session.js";
 import { configuredWebUrl } from "../src/auth/credentials.js";
-import { discoverDesktopAttach } from "../src/auth/desktop-attach.js";
+import { discoverDesktopAttach, resolveDesktopLocalDir } from "../src/auth/desktop-attach.js";
 import { login } from "../src/auth/login.js";
 
 const TEST_ORIGIN = "http" + "://127.0.0.1:18999";
@@ -61,7 +61,7 @@ describe("DSH Standalone Coexistence Attach", () => {
       dataDir: dir,
       readFile: () => JSON.stringify({
         schema_version: 2,
-        holder: "dsh-work",
+        holder: "other-holder",
         controlSocketPath: sockPath,
         controlToken: "ctrl-tok",
       }),
@@ -132,12 +132,12 @@ describe("DSH Standalone Coexistence Attach", () => {
 });
 
 describe("Desktop Attach Discovery & CLI Session Reuse", () => {
-  it("discovers AuthBroker from coremail-standalone or dsh-work and honors opt-out", async () => {
+  it("discovers AuthBroker from coremail-standalone and honors opt-out", async () => {
     const dir = mkdtempSync(join(tmpdir(), "zymail-cli-attach-"));
     const sockPath = join(dir, "ctrl.sock");
     const brokerSock = join(dir, "broker.sock");
 
-    for (const holder of ["coremail-standalone", "dsh-work"]) {
+    for (const holder of ["coremail-standalone"]) {
       const attached = await discoverDesktopAttach({
         env: {},
         dataDir: dir,
@@ -177,6 +177,39 @@ describe("Desktop Attach Discovery & CLI Session Reuse", () => {
       readFile: () => { throw new Error("should not read"); },
     });
     assert.equal(disabled, null);
+  });
+
+  it("resolves the coordination root at ZYMAIL_HOME/run and probes legacy roots read-only", async () => {
+    assert.equal(resolveDesktopLocalDir({ env: { ZYMAIL_HOME: "/tmp/zymail-home" }, home: "/home/u" }), "/tmp/zymail-home/run");
+    assert.equal(resolveDesktopLocalDir({ env: {}, home: "/home/u" }), "/home/u/.zymail/run");
+
+    const seen = [];
+    const attached = await discoverDesktopAttach({
+      env: { ZYMAIL_HOME: "/tmp/current-home", COREMAIL_LOCAL_DIR: "/tmp/legacy-home" },
+      readFile: (path) => {
+        seen.push(path);
+        if (path === join("/tmp/current-home", "run", "instance-lock.json")) throw new Error("ENOENT");
+        if (path === join("/tmp/legacy-home", "instance-lock.json")) {
+          return JSON.stringify({ schema_version: 2, holder: "coremail-standalone", controlSocketPath: "/tmp/legacy.sock", controlToken: "ctok" });
+        }
+        throw new Error("unexpected path " + path);
+      },
+      requestImpl: (_opts, onRes) => {
+        const req = new EventEmitter();
+        req.setTimeout = () => {};
+        req.destroy = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = 200;
+          onRes(res);
+          res.emit("data", Buffer.from(JSON.stringify({ ok: true, holder: "coremail-standalone", port: 18999, origin: TEST_ORIGIN, authBroker: { transport: "uds", socketPath: "/tmp/legacy-broker.sock", brokerToken: "btok" } })));
+          res.emit("end");
+        };
+        return req;
+      },
+    });
+    assert.equal(attached.holder, "coremail-standalone");
+    assert.deepEqual(seen.slice(0, 2), [join("/tmp/current-home", "run", "instance-lock.json"), join("/tmp/legacy-home", "instance-lock.json")]);
   });
 
   it("reuses attached desktop AuthBroker in login() and refreshSession() without Playwright", async () => {
