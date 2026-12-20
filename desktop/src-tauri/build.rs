@@ -113,6 +113,7 @@ fn main() {
                 "set_tray_enabled",
                 "set_autostart_enabled",
                 "set_notifications_enabled",
+                "set_onboarding_completed",
                 "export_sanitized_diagnostics",
             ]),
         ),

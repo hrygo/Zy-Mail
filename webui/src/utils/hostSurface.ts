@@ -212,6 +212,7 @@ export interface DesktopPreferences {
   tray_enabled: boolean;
   autostart_enabled: boolean;
   notifications_enabled: boolean;
+  onboarding_completed: boolean;
 }
 
 export interface LegacyTakeoverResponse {
@@ -300,7 +301,7 @@ export async function fetchDesktopPreferences(
 }
 
 export async function updateDesktopPreference(
-  kind: "tray" | "autostart" | "notifications",
+  kind: "tray" | "autostart" | "notifications" | "onboarding",
   enabled: boolean,
   surfaceOverride?: RuntimeSurfaceInfo | null,
 ): Promise<DesktopPreferences | null> {
@@ -309,7 +310,9 @@ export async function updateDesktopPreference(
       ? "set_tray_enabled"
       : kind === "autostart"
         ? "set_autostart_enabled"
-        : "set_notifications_enabled";
+        : kind === "onboarding"
+          ? "set_onboarding_completed"
+          : "set_notifications_enabled";
   return invokeDesktopCommand<DesktopPreferences>(command, { enabled }, surfaceOverride);
 }
 

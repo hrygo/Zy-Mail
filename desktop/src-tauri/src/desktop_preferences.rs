@@ -13,6 +13,12 @@ pub struct DesktopPreferences {
     pub tray_enabled: bool,
     pub autostart_enabled: bool,
     pub notifications_enabled: bool,
+    /// The in-app onboarding guide is dismissed/completed once. Persisted here
+    /// instead of WebView localStorage because the desktop shell serves the
+    /// WebUI from a per-launch ephemeral loopback port, which makes the page
+    /// origin (and therefore localStorage) change on every launch.
+    #[serde(default)]
+    pub onboarding_completed: bool,
 }
 
 impl Default for DesktopPreferences {
@@ -21,6 +27,7 @@ impl Default for DesktopPreferences {
             tray_enabled: true,
             autostart_enabled: false,
             notifications_enabled: true,
+            onboarding_completed: false,
         }
     }
 }
@@ -83,6 +90,7 @@ mod tests {
             tray_enabled: false,
             autostart_enabled: true,
             notifications_enabled: false,
+            onboarding_completed: true,
         };
         state.persist(&updated);
 
@@ -91,5 +99,16 @@ mod tests {
         let inner = reloaded.inner.lock().unwrap();
         assert!(inner.autostart_enabled);
         assert!(!inner.notifications_enabled);
+        assert!(inner.onboarding_completed);
+    }
+
+    #[test]
+    fn older_preference_files_without_onboarding_flag_stay_uncompleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = r#"{"tray_enabled":false,"autostart_enabled":false,"notifications_enabled":true}"#;
+        fs::write(dir.path().join(DESKTOP_PREFERENCES_FILE), legacy).unwrap();
+        let state = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
+        assert!(!state.is_tray_enabled());
+        assert!(!state.inner.lock().unwrap().onboarding_completed);
     }
 }

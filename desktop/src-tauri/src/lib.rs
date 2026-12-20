@@ -239,6 +239,7 @@ pub fn run() {
             commands::set_tray_enabled,
             commands::set_autostart_enabled,
             commands::set_notifications_enabled,
+            commands::set_onboarding_completed,
             commands::export_sanitized_diagnostics,
         ])
         .setup(move |app| {

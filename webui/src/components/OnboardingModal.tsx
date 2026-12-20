@@ -39,6 +39,12 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [diagnosticExportMessage, setDiagnosticExportMessage] = useState<string | null>(null);
   const showStandaloneDesktopControls = !surfaceLoading && surfaceInfo?.surface === "standalone-desktop";
+  const [desktopOnboardingChecked, setDesktopOnboardingChecked] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  // Focus trap and keyboard shortcuts must wait for the desktop preference
+  // gate, otherwise they attach to a modal body that has not rendered yet.
+  const modalVisible = isOpen && desktopOnboardingChecked;
 
   useEffect(() => {
     if (!isOpen || !showStandaloneDesktopControls || !surfaceInfo) return;
@@ -56,11 +62,47 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
     };
   }, [isOpen, showStandaloneDesktopControls, surfaceInfo]);
 
+  // The desktop shell serves the WebUI from a per-launch ephemeral loopback
+  // port, so an origin-scoped localStorage flag cannot survive a relaunch.
+  // Check the durable desktop preference before showing the guide and mark
+  // the guide as seen there as well. Browser WebUI keeps using localStorage.
+  useEffect(() => {
+    if (!isOpen || surfaceLoading) return;
+    if (surfaceInfo?.surface !== "standalone-desktop") {
+      setDesktopOnboardingChecked(true);
+      return;
+    }
+    let cancelled = false;
+    void fetchDesktopPreferences(surfaceInfo)
+      .then((prefs) => {
+        if (cancelled) return;
+        if (prefs?.onboarding_completed) {
+          try {
+            localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
+          } catch {
+            /* ignore storage unavailable */
+          }
+          onCloseRef.current();
+          return;
+        }
+        setDesktopOnboardingChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) setDesktopOnboardingChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, surfaceLoading, surfaceInfo]);
+
   const handleComplete = () => {
     try {
       localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
     } catch {
       /* ignore storage unavailable */
+    }
+    if (showStandaloneDesktopControls && surfaceInfo) {
+      void updateDesktopPreference("onboarding", true, surfaceInfo).catch(() => {});
     }
     onClose();
     setCurrentStep(0);
@@ -81,7 +123,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!modalVisible) return;
 
     const previousFocus = document.activeElement;
     const getFocusableElements = () => Array.from(cardRef.current?.querySelectorAll<HTMLElement>(
@@ -115,10 +157,10 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
       window.removeEventListener("keydown", trapTabKey);
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, [isOpen]);
+  }, [modalVisible]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!modalVisible) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -134,9 +176,9 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, currentStep, totalSteps]);
+  }, [modalVisible, currentStep, totalSteps]);
 
-  if (!isOpen) return null;
+  if (!modalVisible) return null;
 
   return (
     <div
@@ -695,4 +737,3 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
     </div>
   );
 }
-

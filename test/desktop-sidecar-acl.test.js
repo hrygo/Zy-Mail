@@ -20,6 +20,7 @@ const PRIVILEGED_COMMANDS = [
   "allow-set-tray-enabled",
   "allow-set-autostart-enabled",
   "allow-set-notifications-enabled",
+  "allow-set-onboarding-completed",
   "allow-export-sanitized-diagnostics",
   "allow-get-cli-wrapper-status",
   "allow-install-cli-wrapper",
