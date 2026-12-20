@@ -227,6 +227,7 @@ export function stageDesktopSidecar({
   strictStandaloneNode = false,
   nodeBinaryPath = null,
   dryRun = false,
+  brandPluginDir = null,
 } = {}) {
   const violations = auditNoStaticPlaywrightImports(rootDir);
   if (violations.length > 0) {
@@ -252,6 +253,19 @@ export function stageDesktopSidecar({
     const src = resolve(rootDir, rel);
     if (existsSync(src)) {
       cpSync(src, resolve(outDir, rel), { recursive: true });
+    }
+  }
+  // Optional apply-brand staging copy: overlay the rebranded plugin locale
+  // strings (display name only) onto the staged dsh-mail payload.
+  if (brandPluginDir) {
+    const localeSrc = resolve(brandPluginDir, "locale");
+    const localeDst = resolve(outDir, "packages/dsh-mail/locale");
+    if (!existsSync(localeSrc)) {
+      throw new Error(`MISSING_BRAND_PLUGIN_DIR: ${brandPluginDir}`);
+    }
+    for (const entry of readdirSync(localeSrc)) {
+      if (!entry.endsWith(".json")) continue;
+      cpSync(resolve(localeSrc, entry), resolve(localeDst, entry), { force: true });
     }
   }
   for (const rel of STAGE_COPY_FILES) {
@@ -366,6 +380,7 @@ export function stageDesktopSidecar({
           totalStagedBytes: payloadBytes + nodeModulesBytes,
         }),
     smoke,
+    brandPluginApplied: Boolean(brandPluginDir),
   };
   writeFileSync(resolve(outDir, "stage-manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
   return manifest;
@@ -383,6 +398,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const strictStandaloneNode = args.includes("--strict-standalone-node");
   const nodeBinaryPath = nodeBinIdx >= 0 ? resolve(args[nodeBinIdx + 1]) : null;
   const dryRun = args.includes("--dry-run");
+  const brandPluginIdx = args.indexOf("--brand-plugin-dir");
+  const brandPluginDir = brandPluginIdx >= 0 ? resolve(args[brandPluginIdx + 1]) : null;
   const result = stageDesktopSidecar({
     target,
     outDir,
@@ -391,6 +408,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     strictStandaloneNode,
     nodeBinaryPath,
     dryRun,
+    brandPluginDir,
   });
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }

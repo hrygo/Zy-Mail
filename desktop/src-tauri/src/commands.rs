@@ -198,6 +198,24 @@ pub fn get_desktop_runtime_status(
     runtime.snapshot().map_err(|e| e.to_string())
 }
 
+/// Public-default first-install onboarding: persist the validated Webmail URL
+/// and email as policies/product-profile.json so the sidecar's session import
+/// does not fail with PROFILE_UNAVAILABLE. Existing profiles are never
+/// overwritten and invalid input fails closed.
+#[tauri::command]
+pub fn save_public_product_profile(
+    webmail_url: String,
+    email: String,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<crate::onboarding::PublicProfileOnboardingResult, String> {
+    let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
+    crate::onboarding::ensure_public_product_profile(
+        std::path::Path::new(&snapshot.data_dir),
+        &webmail_url,
+        &email,
+    )
+}
+
 /// Navigates the main window to the sidecar's desktop bootstrap entry.
 /// The ephemeral local API token only rides in the native navigation URL; the
 /// sidecar exchanges it for an HttpOnly, SameSite=Lax cookie and redirects
@@ -450,7 +468,7 @@ pub fn open_coremail_login_webview(
     #[allow(unused_mut)]
     let mut builder =
         WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
-            .title("登录 Coremail 邮箱")
+            .title(format!("登录 {} 邮箱", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
             .resizable(true)
             .initialization_script(DOM_PROBE_SCRIPT);
@@ -979,7 +997,10 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
                 AUTH_WINDOW_LABEL,
                 WebviewUrl::External(target_url.clone()),
             )
-            .title("Zy-Mail — Coremail 登录")
+            .title(format!(
+                "{} — Coremail 登录",
+                crate::brand::DISPLAY_NAME
+            ))
             .inner_size(980.0, 720.0)
             .center()
             .initialization_script(DOM_PROBE_SCRIPT);
