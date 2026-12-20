@@ -69,11 +69,18 @@ describe("DSH Standalone Coexistence Attach", () => {
     assert.equal(otherHolder, null);
   });
 
-  it("createSetupService reports a running native app without starting a service or touching the network", async () => {
-    let fetchCalls = 0;
+  it("createSetupService reports a running native app and only reads its attached loopback API", async () => {
+    const fetchCalls = [];
     const opened = [];
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async () => { fetchCalls += 1; throw new Error("setup must not call the network"); };
+    globalThis.fetch = async (url, init = {}) => {
+      fetchCalls.push({ url: String(url), headers: init.headers ?? {} });
+      const href = String(url);
+      if (href.includes("/api/dashboard")) return { ok: true, json: async () => ({ unreadTotal: 1, priorityMail: 0, awaitingDraftsCount: 0, approvedDraftsCount: 0 }) };
+      if (href.includes("/api/today/work-summary")) return { ok: true, json: async () => ({ pending_actions_total: 0 }) };
+      if (href.includes("/api/emails")) return { ok: true, json: async () => ({ results: [] }) };
+      return { ok: false, json: async () => ({}) };
+    };
     try {
       const calls = [];
       const setup = createSetupService({
@@ -119,6 +126,7 @@ describe("DSH Standalone Coexistence Attach", () => {
         platform: "darwin",
         home: "/tmp/dsh-mail-coexistence-home",
         env: {},
+        discoverStandalone: async () => ({ attached: true, origin: TEST_ORIGIN + "/", localApiToken: "local-tok" }),
         readChannel: () => null,
         openDeepLink: async (link) => { opened.push(link); return true; },
       });
@@ -133,7 +141,9 @@ describe("DSH Standalone Coexistence Attach", () => {
       assert.equal(result.state, "ready");
       assert.equal(result.via, "deep-link");
       assert.deepEqual(opened, ["zy-mail://open"]);
-      assert.equal(fetchCalls, 0, "the native-app control path makes no HTTP request");
+      assert.ok(fetchCalls.length > 0, "the full panel reads its summary from the attached loopback API");
+      assert.ok(fetchCalls.every((call) => call.url.startsWith(TEST_ORIGIN)), "reads stay on the attached loopback origin");
+      assert.ok(fetchCalls.every((call) => call.headers["x-coremail-local-token"] === "local-tok"), "reads carry the attach token");
       assert.equal(calls.some((args) => args[0] === "webui"), false, "no WebUI probe or start exists anymore");
     } finally {
       globalThis.fetch = origFetch;

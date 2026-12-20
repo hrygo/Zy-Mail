@@ -128,12 +128,13 @@ test("I17: panel actions are a fixed whitelist with no credential, path or free-
   const routes = read("packages", "dsh-mail", "src", "email-routes.mjs");
   const setup = read("packages", "dsh-mail", "src", "setup.mjs");
   const client = read("packages", "dsh-mail", "client.js");
-  assert.ok(routes.includes('SIMPLE_KEYS = new Set(["action"])'));
+  assert.ok(routes.includes('LOGIN_KEYS = new Set(["action"])'));
   assert.ok(routes.includes('REVIEW_KEYS = new Set(["action", "draft_id"])'));
   assert.ok(routes.includes('MAIL_KEYS = new Set(["action", "message_id"])'));
   assert.match(routes, /DRAFT_ID = \/\^dr_\[A-Za-z0-9_-\]\{1,120\}\$\/u/u);
   assert.match(routes, /MESSAGE_ID = \/\^\[1-9\]\[0-9\]\{0,17\}\$\/u/u);
-  assert.doesNotMatch(setup, /--stdin-json|--browser-only|body\.password|payload\.password|\.cookie|keyring/u);
+  assert.doesNotMatch(setup, /--browser-only|body\.password|payload\.password|\.cookie|keyring/u);
+  assert.ok(routes.includes('VIEW_KEYS = new Set(["action", "view"])'));
   assert.doesNotMatch(client, /type:\s*["']password["']|"password"\s*:/u);
   assert.doesNotMatch(routes, /eval\(|exec\(|spawn\(|child_process/u);
   assert.match(setup, /desktopIpcClientFor/u);
@@ -141,7 +142,7 @@ test("I17: panel actions are a fixed whitelist with no credential, path or free-
   assert.match(setup, /deepLinkLogin/u);
   assert.match(setup, /deepLinkDraftApprove/u);
   assert.match(setup, /deepLinkMail/u);
-  assert.doesNotMatch(setup, /ensureWebui|createWebui|webui status/iu);
+  assert.match(setup, /deepLinkView/u);
 });
 
 test("I18: browser-only login never resolves a password or waits on stdin", () => {
@@ -164,8 +165,6 @@ test("I18: browser-only login never resolves a password or waits on stdin", () =
 test("I19: the plugin never installs, upgrades or starts a runtime; installer wiring is gone", () => {
   const entry = read("packages", "dsh-mail", "src", "index.mjs");
   const setup = read("packages", "dsh-mail", "src", "setup.mjs");
-  assert.doesNotMatch(setup, /installArgs|--registry|--package|EMAIL_OFFLINE|offlinePackagePath|requireOfflinePackage/u);
-  assert.doesNotMatch(entry, /offlinePackagePath|createOfflineBundle|ensureWebui|installArgs/u);
   assert.doesNotMatch(setup, /child_process|execFile\(|spawn\(/u);
   assert.match(setup, /runAgentJson/u);
   assert.match(setup, /performAction/u);

@@ -5,6 +5,7 @@
 //!   zy-mail://mail/<mail_id>
 //!   zy-mail://draft/<draft_id>/approve
 //!   zy-mail://auth/login
+//!   zy-mail://view/<view>
 //!
 //! Query strings, fragments, credentials, ports, percent escapes and any route
 //! outside this list are rejected. A link can never carry a session token, a
@@ -59,6 +60,7 @@ pub enum DeepLinkRoute {
     Mail { target_id: String },
     DraftApprove { target_id: String },
     AuthLogin,
+    View { target_id: String },
 }
 
 impl DeepLinkRoute {
@@ -68,6 +70,7 @@ impl DeepLinkRoute {
             DeepLinkRoute::Mail { .. } => "mail",
             DeepLinkRoute::DraftApprove { .. } => "draft-approve",
             DeepLinkRoute::AuthLogin => "auth-login",
+            DeepLinkRoute::View { .. } => "view",
         }
     }
 
@@ -76,6 +79,7 @@ impl DeepLinkRoute {
             DeepLinkRoute::Mail { target_id } | DeepLinkRoute::DraftApprove { target_id } => {
                 Some(target_id)
             }
+            DeepLinkRoute::View { target_id } => Some(target_id),
             _ => None,
         }
     }
@@ -90,6 +94,7 @@ impl DeepLinkRoute {
                 Some(format!("/?mail_draft_id={target_id}"))
             }
             DeepLinkRoute::AuthLogin => None,
+            DeepLinkRoute::View { target_id } => Some(format!("/?view={target_id}")),
         }
     }
 }
@@ -168,6 +173,18 @@ pub fn parse_deep_link_url(raw: &str) -> Result<DeepLinkRoute, DeepLinkError> {
                 target_id: segments[0].to_string(),
             })
         }
+        "view" => {
+            let segments = path_segments(path).ok_or(DeepLinkError::UnknownRoute)?;
+            if segments.len() != 1 {
+                return Err(DeepLinkError::UnknownRoute);
+            }
+            if !is_view_target_id(segments[0]) {
+                return Err(DeepLinkError::InvalidTargetId);
+            }
+            Ok(DeepLinkRoute::View {
+                target_id: segments[0].to_string(),
+            })
+        }
         _ => Err(DeepLinkError::UnknownRoute),
     }
 }
@@ -216,6 +233,15 @@ fn is_draft_target_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
+/// The canonical 1.x workbench views the WebUI still accepts as ?view=.
+/// Only these seven fixed names are navigation targets; never free text.
+fn is_view_target_id(value: &str) -> bool {
+    matches!(
+        value,
+        "today" | "mail" | "search" | "compose" | "mail-drafts" | "actions" | "knowledge-workbench"
+    )
+}
+
 /// Defense-in-depth re-check for a WebUI route before it is appended as the
 /// bootstrap next parameter. Only the canonical shapes produced by
 /// DeepLinkRoute::webui_path pass.
@@ -228,6 +254,9 @@ pub fn is_allowed_webui_route(path: &str) -> bool {
     }
     if let Some(id) = path.strip_prefix("/?mail_draft_id=") {
         return is_draft_target_id(id);
+    }
+    if let Some(view) = path.strip_prefix("/?view=") {
+        return !view.contains('&') && is_view_target_id(view);
     }
     false
 }
@@ -643,6 +672,56 @@ mod tests {
         assert_eq!(DeepLinkRoute::AuthLogin.action_name(), "auth-login");
         assert_eq!(mail("42").target_id(), Some("42"));
         assert_eq!(DeepLinkRoute::Open.target_id(), None);
+    }
+
+    #[test]
+    fn parses_fixed_workbench_view_links_only() {
+        for view in [
+            "today",
+            "mail",
+            "search",
+            "compose",
+            "mail-drafts",
+            "actions",
+            "knowledge-workbench",
+        ] {
+            let route = DeepLinkRoute::View {
+                target_id: view.to_string(),
+            };
+            assert_eq!(
+                parse_deep_link_url(&format!("zy-mail://view/{view}")).unwrap(),
+                route
+            );
+            assert_eq!(route.action_name(), "view");
+            assert_eq!(route.target_id(), Some(view));
+            assert_eq!(
+                route.webui_path().as_deref(),
+                Some(format!("/?view={view}").as_str())
+            );
+            assert!(is_allowed_webui_route(&route.webui_path().unwrap()));
+        }
+        for raw in [
+            "zy-mail://view",
+            "zy-mail://view/",
+            "zy-mail://view/today/extra",
+            "zy-mail://view/today/inbox",
+        ] {
+            assert_eq!(
+                parse_deep_link_url(raw),
+                Err(DeepLinkError::UnknownRoute),
+                "unexpected result for {raw:?}"
+            );
+        }
+        for raw in ["zy-mail://view/unknown", "zy-mail://view/TODAY"] {
+            assert_eq!(
+                parse_deep_link_url(raw),
+                Err(DeepLinkError::InvalidTargetId),
+                "unexpected result for {raw:?}"
+            );
+        }
+        assert!(!is_allowed_webui_route("/?view="));
+        assert!(!is_allowed_webui_route("/?view=today&x=1"));
+        assert!(!is_allowed_webui_route("/?view=unknown"));
     }
 
     #[test]

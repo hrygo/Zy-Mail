@@ -227,12 +227,13 @@ describe("desktop-ipc-v1 contract", () => {
       ["mail", "42"],
       ["draft-approve", "dr_abc123"],
       ["auth-login", undefined],
+      ["view", "today"],
     ]) {
       const route = { schema_version: 1, scheme: "zy-mail", action, ...(targetId ? { targetId } : {}) };
       assert.equal(validateContract("deep-link-v1", route).valid, true, action);
     }
     const rustSource = src("desktop/src-tauri/src/deep_link.rs");
-    for (const action of ["open", "mail", "draft-approve", "auth-login"]) {
+    for (const action of ["open", "mail", "draft-approve", "auth-login", "view"]) {
       assert.ok(rustSource.includes(`"${action}"`), action);
     }
   });

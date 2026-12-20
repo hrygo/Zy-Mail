@@ -6,16 +6,22 @@
  * connection rejection is deliberately the first step: an unauthenticated
  * request must not reach setup or learn whether a runtime exists.
  */
+import { WORKBENCH_VIEWS } from "./native-app.mjs";
+
 const GET_PATH = "/api/dsh-mail/email";
+const SETUP_PATH = "/api/dsh-mail/email/setup";
 const ACTION_PATH = "/api/dsh-mail/email/action";
 const API_PREFIX = "/api/dsh-mail";
 
 /** Fixed actions only: no commands, paths, URLs or free-form fields. */
-const SIMPLE_KEYS = new Set(["action"]);
+const IDENTITY_KEYS = new Set(["action", "name", "email"]);
+const LOGIN_KEYS = new Set(["action"]);
 const REVIEW_KEYS = new Set(["action", "draft_id"]);
 const MAIL_KEYS = new Set(["action", "message_id"]);
+const VIEW_KEYS = new Set(["action", "view"]);
 const DRAFT_ID = /^dr_[A-Za-z0-9_-]{1,120}$/u;
 const MESSAGE_ID = /^[1-9][0-9]{0,17}$/u;
+const WORKBENCH_VIEW_SET = new Set(WORKBENCH_VIEWS);
 
 const ERROR_MESSAGES = Object.freeze({
   MAIL_CONNECTION_UNAVAILABLE: "DSH connection is unavailable",
@@ -24,7 +30,9 @@ const ERROR_MESSAGES = Object.freeze({
   MAIL_METHOD_NOT_ALLOWED: "method not allowed",
   MAIL_BODY_INVALID: "request body must be a JSON object",
   MAIL_BODY_TOO_LARGE: "request body is too large",
-  MAIL_STATE_FAILED: "could not read the mail state",
+  MAIL_STATE_FAILED: "could not read the mail setup state",
+  EMAIL_CONFIRM_REQUIRED: "explicit confirmation is required",
+  EMAIL_SETUP_FAILED: "mail setup failed",
   MAIL_ACTION_INVALID: "unknown or malformed action",
   MAIL_ACTION_FAILED: "action failed",
 });
@@ -168,28 +176,34 @@ function readJsonBody(req, maxBytes) {
   });
 }
 
-/**
- * Map a setup action result to an HTTP status. A missing native app is a
- * prerequisite state (409), not a server failure; an invalid draft id is a
- * caller error (400); everything else that did not become `ready` is a 502.
- */
-function actionStatus(result) {
+function setupStatus(result) {
   if (result?.state === "ready") return 200;
-  if (["EMAIL_DRAFT_ID_INVALID", "EMAIL_MESSAGE_ID_INVALID", "EMAIL_ACTION_INVALID"].includes(result?.code)) return 400;
   if (result?.state === "app_required") return 409;
-  if (result?.state === "error" && result.code === "EMAIL_SETUP_BUSY") return 409;
+  if (["login_required", "onboard_required", "migration_required"].includes(result?.state)) return 409;
+  if (result?.state === "error" && ["EMAIL_SETUP_BUSY", "EMAIL_UPGRADE_REQUIRED", "EMAIL_MIGRATION_UNVERIFIED", "EMAIL_STATE_UNKNOWN"].includes(result.code)) return 409;
   return 502;
+}
+
+function actionStatus(result) {
+  if (["EMAIL_IDENTITY_INVALID", "EMAIL_DRAFT_ID_INVALID", "EMAIL_MESSAGE_ID_INVALID", "EMAIL_VIEW_INVALID"].includes(result?.code)) return 400;
+  if (["EMAIL_RUNTIME_INVALID", "EMAIL_STATE_FAILED", "EMAIL_IDENTITY_ALREADY_CONFIGURED"].includes(result?.code)) return 409;
+  return setupStatus(result);
 }
 
 /**
  * Returns `{action, options}`, or null when the document is not one fixed
- * action. Every accepted body is an exact key whitelist; `draft_id` is only
- * legal for review_draft and must match the draft id grammar.
+ * action. Every accepted body is an exact key whitelist; ids are validated
+ * with the same grammar the native deep-link parser enforces.
  */
 function readAction(body) {
   const action = body?.action;
-  if (action === "open" || action === "login") {
-    if (Object.keys(body).some((key) => !SIMPLE_KEYS.has(key))) return null;
+  if (action === "identity") {
+    if (Object.keys(body).some((key) => !IDENTITY_KEYS.has(key))) return null;
+    if (typeof body.name !== "string" || typeof body.email !== "string") return null;
+    return { action, options: { name: body.name, email: body.email } };
+  }
+  if (action === "login" || action === "open") {
+    if (Object.keys(body).some((key) => !LOGIN_KEYS.has(key))) return null;
     return { action, options: {} };
   }
   if (action === "review_draft") {
@@ -202,11 +216,16 @@ function readAction(body) {
     if (typeof body.message_id !== "string" || !MESSAGE_ID.test(body.message_id)) return null;
     return { action, options: { message_id: body.message_id } };
   }
+  if (action === "open_view") {
+    if (Object.keys(body).some((key) => !VIEW_KEYS.has(key))) return null;
+    if (typeof body.view !== "string" || !WORKBENCH_VIEW_SET.has(body.view)) return null;
+    return { action, options: { view: body.view } };
+  }
   return null;
 }
 
 export function createEmailRoutes({ setup, getConnection, maxBodyBytes = 8192 } = {}) {
-  if (!setup || typeof setup.state !== "function" || typeof setup.performAction !== "function") {
+  if (!setup || typeof setup.state !== "function" || typeof setup.ensureWebui !== "function") {
     throw new TypeError("createEmailRoutes requires a setup service");
   }
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes <= 0) {
@@ -248,7 +267,7 @@ export function createEmailRoutes({ setup, getConnection, maxBodyBytes = 8192 } 
       return;
     }
 
-    if (path !== ACTION_PATH) {
+    if (path !== SETUP_PATH && path !== ACTION_PATH) {
       sendJson(res, 404, errorBody("MAIL_NOT_FOUND"));
       return;
     }
@@ -273,24 +292,57 @@ export function createEmailRoutes({ setup, getConnection, maxBodyBytes = 8192 } 
       sendJson(res, error?.status ?? 400, errorBody(error?.code ?? "MAIL_BODY_INVALID"));
       return;
     }
-    const parsed = readAction(body);
-    if (parsed === null) {
-      sendJson(res, 400, errorBody("MAIL_ACTION_INVALID"));
+    if (path === ACTION_PATH) {
+      const parsed = readAction(body);
+      if (parsed === null) {
+        sendJson(res, 400, errorBody("MAIL_ACTION_INVALID"));
+        return;
+      }
+      let actionResultValue;
+      try {
+        // Deliberately no request/close signal: the native app login handoff
+        // must be allowed to finish even if the panel is closed.
+        if (typeof setup.performAction === "function") {
+          actionResultValue = await setup.performAction(parsed.action, parsed.options);
+        } else {
+          const handler = parsed.action === "identity" ? setup.applyIdentity
+            : parsed.action === "login" ? setup.startLogin : null;
+          if (typeof handler !== "function") {
+            sendJson(res, 502, errorBody("MAIL_ACTION_FAILED"));
+            return;
+          }
+          actionResultValue = await handler(parsed.options);
+        }
+      } catch {
+        sendJson(res, 502, errorBody("MAIL_ACTION_FAILED"));
+        return;
+      }
+      if (actionResultValue === null || typeof actionResultValue !== "object") {
+        sendJson(res, 502, errorBody("MAIL_ACTION_FAILED"));
+        return;
+      }
+      sendJson(res, actionStatus(actionResultValue), { action: actionResultValue });
       return;
     }
-    let actionResultValue;
+
+    if (body.confirm !== true) {
+      sendJson(res, 400, errorBody("EMAIL_CONFIRM_REQUIRED"));
+      return;
+    }
+
+    let result;
     try {
-      // Deliberately no request/close signal: opening the app or its login
-      // must be allowed to finish even if the panel closes mid-action.
-      actionResultValue = await setup.performAction(parsed.action, parsed.options);
+      // Deliberately no `req`/`close` signal: an installation that has begun
+      // must finish even if the browser tab goes away.
+      result = await setup.ensureWebui({ confirmed: true });
     } catch {
-      sendJson(res, 502, errorBody("MAIL_ACTION_FAILED"));
+      sendJson(res, 502, { setup: { state: "error", code: "EMAIL_SETUP_FAILED", message: ERROR_MESSAGES.EMAIL_SETUP_FAILED } });
       return;
     }
-    if (actionResultValue === null || typeof actionResultValue !== "object") {
-      sendJson(res, 502, errorBody("MAIL_ACTION_FAILED"));
+    if (result === null || typeof result !== "object") {
+      sendJson(res, 502, { setup: { state: "error", code: "EMAIL_SETUP_FAILED", message: ERROR_MESSAGES.EMAIL_SETUP_FAILED } });
       return;
     }
-    sendJson(res, actionStatus(actionResultValue), { action: actionResultValue });
+    sendJson(res, setupStatus(result), { setup: result });
   };
 }
