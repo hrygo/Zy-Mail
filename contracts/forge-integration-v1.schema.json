@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zymail.local/contracts/forge-integration-v1.schema.json",
+  "title": "ForgeIntegrationBoundaryV1",
+  "description": "Lightweight promotion, installation guidance, and native interaction boundary between Forge and Zy-Mail after retiring built-in Forge mail runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "capabilities",
+    "restrictions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "external-native-and-plugin"
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "installGuide",
+        "dshMailPluginGuide",
+        "deepLinkNavigation",
+        "readonlyStatusProbe"
+      ],
+      "properties": {
+        "installGuide": {
+          "type": "boolean"
+        },
+        "dshMailPluginGuide": {
+          "type": "boolean"
+        },
+        "deepLinkNavigation": {
+          "type": "boolean"
+        },
+        "readonlyStatusProbe": {
+          "type": "boolean"
+        }
+      }
+    },
+    "restrictions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "embeddedRuntimeAllowed",
+        "directDatabaseAccessAllowed",
+        "credentialAccessAllowed",
+        "approvalGrantAllowed"
+      ],
+      "properties": {
+        "embeddedRuntimeAllowed": {
+          "const": false
+        },
+        "directDatabaseAccessAllowed": {
+          "const": false
+        },
+        "credentialAccessAllowed": {
+          "const": false
+        },
+        "approvalGrantAllowed": {
+          "const": false
+        }
+      }
+    }
+  }
+}
