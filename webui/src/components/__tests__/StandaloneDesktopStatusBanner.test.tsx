@@ -567,4 +567,140 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("uses the built-in Webmail URL and @suffix and only asks for the account name", async () => {
+    const needsLoginSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_login",
+      dataDir: "/Users/test/.zymail",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const readySnap: DesktopRuntimeSnapshot = {
+      ...needsLoginSnap,
+      phase: "ready",
+      canonicalAccountEmail: "alice@corp.example",
+    };
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
+      if (cmd === "save_public_product_profile") {
+        return {
+          status: "created",
+          profilePath: "/Users/test/.zymail/policies/product-profile.json",
+          webmailUrl: args?.webmailUrl,
+          coremailApiBase: "https://mail.corp.example/coremail",
+          profileId: "public-onboarding",
+        };
+      }
+      if (cmd === "open_coremail_login_webview") return null;
+      if (cmd === "harvest_native_login_from_auth_window") return readySnap;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <StandaloneDesktopStatusBanner
+          surfaceOverride={standaloneSurface}
+          orgMailDefaults={{ webmailUrl: "https://mail.corp.example/", emailSuffix: "corp.example" }}
+        />,
+      );
+    });
+
+    // The fixed server address and @suffix are built in: no URL field, no suffix typing.
+    expect(container.querySelector('[data-testid="native-login-url-input"]')).toBeNull();
+    expect(container.querySelector('[data-testid="native-login-email-suffix"]')?.textContent).toBe(
+      "@corp.example",
+    );
+    expect(container.querySelector('[data-testid="native-login-builtin-defaults"]')?.textContent).toContain(
+      "https://mail.corp.example/",
+    );
+    expect(container.querySelector('[data-testid="native-login-onboarding-hint"]')?.textContent).toContain(
+      "已内置",
+    );
+
+    const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
+    const openBtn = container.querySelector('[data-testid="native-login-open-btn"]') as HTMLButtonElement;
+    const harvestBtn = container.querySelector('[data-testid="native-login-harvest-btn"]') as HTMLButtonElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+    await act(async () => {
+      nativeSetter?.call(emailInput, "alice");
+      emailInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      openBtn.click();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("save_public_product_profile", {
+      webmailUrl: "https://mail.corp.example/",
+      email: "alice@corp.example",
+    });
+    expect(invokeMock).toHaveBeenCalledWith("open_coremail_login_webview", {
+      coremailUrl: "https://mail.corp.example/",
+      accountEmail: "alice@corp.example",
+    });
+
+    await act(async () => {
+      harvestBtn.click();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("harvest_native_login_from_auth_window", {
+      payload: {
+        canonicalAccountEmail: "alice@corp.example",
+        expectedCoremailUrl: "https://mail.corp.example/",
+        auth: null,
+      },
+    });
+
+    await act(async () => root.unmount());
+  });
+
+  it("prefills only the local part for a returning user when the suffix is built in", async () => {
+    const needsLoginSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_login",
+      dataDir: "/Users/test/.zymail",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: "huangzhonghui@corp.example",
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <StandaloneDesktopStatusBanner
+          surfaceOverride={standaloneSurface}
+          orgMailDefaults={{ webmailUrl: "https://mail.corp.example/", emailSuffix: "corp.example" }}
+        />,
+      );
+    });
+
+    const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
+    expect(emailInput.value).toBe("huangzhonghui");
+    expect(container.querySelector('[data-testid="native-login-email-suffix"]')?.textContent).toBe(
+      "@corp.example",
+    );
+    expect(container.querySelector('[data-testid="native-login-url-input"]')).toBeNull();
+
+    await act(async () => root.unmount());
+  });
 });

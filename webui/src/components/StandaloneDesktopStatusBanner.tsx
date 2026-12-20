@@ -13,9 +13,22 @@ import {
   type DesktopRuntimeSnapshot,
   type RuntimeSurfaceInfo,
 } from "../utils/hostSurface";
+import {
+  composeAccountEmail,
+  localPartOfAccount,
+  normalizeEmailSuffix,
+  readBuildOrgMailDefaults,
+  type OrgMailDefaults,
+} from "../utils/orgMailDefaults";
 
 export interface StandaloneDesktopStatusBannerProps {
   surfaceOverride?: RuntimeSurfaceInfo | null;
+  /**
+   * Fixed server address and @suffix compiled into the build from GitHub
+   * Actions variables. Undefined reads the build-time constants; null forces
+   * the public two-field onboarding flow (used by tests).
+   */
+  orgMailDefaults?: OrgMailDefaults | null;
 }
 
 /**
@@ -28,9 +41,14 @@ export interface StandaloneDesktopStatusBannerProps {
  */
 export function StandaloneDesktopStatusBanner({
   surfaceOverride,
+  orgMailDefaults,
 }: StandaloneDesktopStatusBannerProps) {
   const { surfaceInfo, loading } = useRuntimeSurface(surfaceOverride);
   const isStandalone = !loading && surfaceInfo?.surface === "standalone-desktop";
+  const builtinMailDefaults = orgMailDefaults === undefined ? readBuildOrgMailDefaults() : orgMailDefaults;
+  const builtinEmailSuffix = builtinMailDefaults ? normalizeEmailSuffix(builtinMailDefaults.emailSuffix) : "";
+  const builtinWebmailUrl = builtinMailDefaults?.webmailUrl?.trim() ?? "";
+  const usesBuiltinMailDefaults = Boolean(builtinWebmailUrl && builtinEmailSuffix);
   const [snapshot, setSnapshot] = useState<DesktopRuntimeSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -181,6 +199,16 @@ export function StandaloneDesktopStatusBanner({
     }
   };
 
+  // With built-in org defaults the Webmail URL and @suffix are never taken from
+  // user input: the URL is fixed and the account is always local@builtinSuffix.
+  const effectiveCoremailUrl = usesBuiltinMailDefaults ? builtinWebmailUrl : coremailUrl.trim();
+  const effectiveAccountEmail = usesBuiltinMailDefaults
+    ? composeAccountEmail(accountEmail, builtinEmailSuffix)
+    : accountEmail.trim();
+  const accountEmailFieldValue = usesBuiltinMailDefaults
+    ? localPartOfAccount(accountEmail, builtinEmailSuffix)
+    : accountEmail;
+
   const persistPublicProfile = async (url: string, email: string) => {
     const saved = await savePublicProductProfile(url, email, surfaceInfo);
     if (!saved || typeof saved.status !== "string") {
@@ -191,14 +219,18 @@ export function StandaloneDesktopStatusBanner({
 
   const handleOpenNativeLogin = async () => {
     if (!surfaceInfo || busy) return;
-    const trimmedUrl = coremailUrl.trim();
-    const trimmedEmail = accountEmail.trim();
+    const trimmedUrl = effectiveCoremailUrl;
+    const trimmedEmail = effectiveAccountEmail;
     if (!trimmedUrl) {
       setFeedback("请先输入企业 Coremail 邮箱登录地址。");
       return;
     }
     if (!trimmedEmail) {
-      setFeedback("请填写完整邮箱账号（如 user@example.com）。");
+      setFeedback(
+        usesBuiltinMailDefaults
+          ? `请填写邮箱账号（@${builtinEmailSuffix} 已内置）。`
+          : "请填写完整邮箱账号（如 user@example.com）。",
+      );
       emailInputRef.current?.focus();
       return;
     }
@@ -222,10 +254,14 @@ export function StandaloneDesktopStatusBanner({
 
   const handleHarvestNativeLogin = async () => {
     if (!surfaceInfo || busy) return;
-    const trimmedUrl = coremailUrl.trim();
-    const trimmedEmail = accountEmail.trim();
+    const trimmedUrl = effectiveCoremailUrl;
+    const trimmedEmail = effectiveAccountEmail;
     if (!trimmedUrl || !trimmedEmail) {
-      setFeedback("请填写 Coremail 邮箱地址与完整邮箱账号。");
+      setFeedback(
+        usesBuiltinMailDefaults
+          ? `请填写邮箱账号（@${builtinEmailSuffix} 已内置）。`
+          : "请填写 Coremail 邮箱地址与完整邮箱账号。",
+      );
       emailInputRef.current?.focus();
       return;
     }
@@ -432,7 +468,9 @@ export function StandaloneDesktopStatusBanner({
             </p>
             {!isReturningUser && (
               <p className="onboarding-callout-text zm-desktop-card-text" data-testid="native-login-onboarding-hint">
-                填写 Webmail 登录地址与完整邮箱账号后，将自动写入本机 product-profile.json，再进入 Coremail 登录流程。
+                {usesBuiltinMailDefaults
+                  ? `已内置企业邮箱服务器地址与 @${builtinEmailSuffix} 邮箱后缀，只需填写邮箱账号即可进入 Coremail 登录流程。`
+                  : "填写 Webmail 登录地址与完整邮箱账号后，将自动写入本机 product-profile.json，再进入 Coremail 登录流程。"}
               </p>
             )}
             <div className="zm-desktop-steps" aria-label="登录步骤">
@@ -446,26 +484,53 @@ export function StandaloneDesktopStatusBanner({
                 自动关窗并启动
               </span>
             </div>
+            {usesBuiltinMailDefaults && (
+              <div className="zm-desktop-builtin" data-testid="native-login-builtin-defaults">
+                <span>邮件服务器：{builtinWebmailUrl}</span>
+                <span>邮箱后缀：@{builtinEmailSuffix}</span>
+              </div>
+            )}
             <div className="zm-desktop-fields">
-              <input
-                type="url"
-                className="onboarding-input zm-desktop-input"
-                data-testid="native-login-url-input"
-                placeholder="Coremail 登录地址（含协议头）"
-                value={coremailUrl}
-                onChange={(e) => setCoremailUrl(e.target.value)}
-                disabled={busy}
-              />
-              <input
-                ref={emailInputRef}
-                type="email"
-                className="onboarding-input zm-desktop-input"
-                data-testid="native-login-email-input"
-                placeholder="完整邮箱账号（如 user@example.com）"
-                value={accountEmail}
-                onChange={(e) => setAccountEmail(e.target.value)}
-                disabled={busy}
-              />
+              {!usesBuiltinMailDefaults && (
+                <input
+                  type="url"
+                  className="onboarding-input zm-desktop-input"
+                  data-testid="native-login-url-input"
+                  placeholder="Coremail 登录地址（含协议头）"
+                  value={coremailUrl}
+                  onChange={(e) => setCoremailUrl(e.target.value)}
+                  disabled={busy}
+                />
+              )}
+              {usesBuiltinMailDefaults ? (
+                <div className="zm-desktop-email-suffix-group">
+                  <input
+                    ref={emailInputRef}
+                    type="text"
+                    className="onboarding-input zm-desktop-input"
+                    data-testid="native-login-email-input"
+                    placeholder="邮箱账号（不含 @）"
+                    aria-label={`邮箱账号（@${builtinEmailSuffix}）`}
+                    value={accountEmailFieldValue}
+                    onChange={(e) => setAccountEmail(e.target.value)}
+                    disabled={busy}
+                  />
+                  <span className="zm-desktop-email-suffix" data-testid="native-login-email-suffix">
+                    @{builtinEmailSuffix}
+                  </span>
+                </div>
+              ) : (
+                <input
+                  ref={emailInputRef}
+                  type="email"
+                  className="onboarding-input zm-desktop-input"
+                  data-testid="native-login-email-input"
+                  placeholder="完整邮箱账号（如 user@example.com）"
+                  value={accountEmail}
+                  onChange={(e) => setAccountEmail(e.target.value)}
+                  disabled={busy}
+                />
+              )}
             </div>
             <div className="zm-desktop-actions">
               <button

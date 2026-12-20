@@ -253,6 +253,8 @@ node scripts/apply-brand.mjs --out desktop/.cache/brand
 
 首次安装桌面端在欢迎表单收集 Coremail Webmail 地址与完整邮箱账号；`save_public_product_profile` 命令校验后原子写入数据目录的 `policies/product-profile.json`（`profile_id: "public-onboarding"`、`credential_service: "zymail-public"`、`service_name: "com.zymail.webui"`；`coremail_api_base` 取输入地址同源加 `/coremail`）。邮箱只参与校验，不写入该文件。已存在且有效的 profile 原样保留（`status: "existing"`），存在但无效时失败且不覆盖。WebUI 的 `save_public_product_profile` 调用发生在打开原生登录窗口或读取原生会话之前；缺少 profile 时 `POST /api/auth/session-import` 返回 409 `PROFILE_UNAVAILABLE`，而不是误报 `ORIGIN_MISMATCH`。Node 侧同语义入口为 `src/product-profile.js` 的 `writePublicOnboardingProfile`。
 
+内部发行可以在 GitHub Actions 仓库变量中内置固定的邮件服务器地址与邮箱后缀：`ZYMAIL_DEFAULT_WEBMAIL_URL`（https Webmail 登录地址）与 `ZYMAIL_DEFAULT_EMAIL_SUFFIX`（邮箱域名，可带前导 `@`）。`desktop-release.yml` 在构建 WebUI 的步骤把两者作为同名环境变量传入，`webui/org-defaults.mjs` 校验后经 Vite `define` 编译为 `__ZYMAIL_ORG_WEBMAIL_URL__` / `__ZYMAIL_ORG_EMAIL_SUFFIX__`；构建产物因此内置两个固定值。两者都设置时，欢迎表单不再显示 Webmail 地址输入框，邮箱输入框只填账号本地部分，提交时固定拼接 `@<suffix>` 并以内置地址写入 `product-profile.json`；两个都未设置时保持上面的两字段公开首装流程；只设置其中一个时构建失败。地址必须是无凭据、无查询参数与锚点的 https URL，后缀必须是合法邮箱域名。
+
 ### 桌面 App 内置 zy-mail CLI wrapper
 
 `desktop/src-tauri/src/cli_installer.rs` 在用户确认后安装 App 自有 wrapper：Unix 写 `~/.local/bin/zy-mail` 并把该目录加入 shell profile；Windows 写 `%APPDATA%\npm\zy-mail.cmd` 并追加到 HKCU 用户 PATH（不需要管理员权限，也不依赖符号链接）。wrapper 记录 App 版本、Node、CLI 入口与 App 可执行文件路径到 `<data_dir>/cli-wrapper.json`，直接指向随 App 分发的 Node 与 `bin/zy-mail.js`，不依赖全局 Node。

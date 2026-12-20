@@ -3,10 +3,14 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { rootRelativeWebuiIndex } from "../src/webui/index-html.js";
 import { brandDisplayNameFromDefine, readBrandDefine } from "./brand-define.mjs";
+import { orgMailDefaultsDefineMap, readOrgMailDefaultsFromEnv } from "./org-defaults.mjs";
 import { resolveNativeBackdropBlurTokens } from "./webkit-backdrop-fallback.mjs";
 
 const brandDefine = readBrandDefine();
 const brandDisplayName = brandDisplayNameFromDefine(brandDefine);
+// Built-in server address and @suffix from GitHub Actions repository variables.
+const orgMailDefaults = readOrgMailDefaultsFromEnv();
+const orgMailDefine = orgMailDefaultsDefineMap(orgMailDefaults);
 
 function brandTitlePlugin(displayName: string): Plugin {
   const escaped = displayName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -87,6 +91,7 @@ export default defineConfig(({ command }) => ({
   // dev-only warnings still work.
   define: {
     ...brandDefine,
+    ...orgMailDefine,
     ...(command === "build"
       ? { "process.env.NODE_ENV": JSON.stringify("production") }
       : {}),
