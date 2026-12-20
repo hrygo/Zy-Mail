@@ -11,8 +11,9 @@ const target = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).vers
 const [major, minor, patch] = target.split(".").map(Number);
 const previousMinor = `${major}.${minor - 1}`;
 const currentMinor = `${major}.${minor}`;
-// New-line start: v2.0.0 takes exactly one frozen old-line takeover source.
-const newLineTakeover = { "2.0": ["1.30.0"] }[currentMinor] ?? null;
+// New-line start: only v2.0.0 takes the frozen old-line 1.30.0 takeover source;
+// later 2.x releases use the normal same-major window (current-minor patches only).
+const newLineTakeover = target === "2.0.0" ? ["1.30.0"] : null;
 // Fixed published history includes the untagged releases. Neither the
 // catalog nor the production policy defines the test denominator.
 const previousMinorPatchCounts = { "1.17": 15, "1.18": 29, "1.19": 11, "1.20": 5, "1.21": 5 };
@@ -29,7 +30,7 @@ const expectedVersions = newLineTakeover
   ? [...newLineTakeover, ...Array.from({ length: patch }, (_, index) => `${currentMinor}.${index}`)]
   : [
     ...(previousMinorVersions[previousMinor]
-      ?? Array.from({ length: previousMinorPatchCounts[previousMinor] }, (_, index) => `${previousMinor}.${index}`)),
+      ?? Array.from({ length: previousMinorPatchCounts[previousMinor] ?? (minor === 0 ? 0 : NaN) }, (_, index) => `${previousMinor}.${index}`)),
     ...Array.from({ length: patch }, (_, index) => `${currentMinor}.${index}`),
   ];
 const expectedVariants = expectedVersions.flatMap(version => (
@@ -57,7 +58,7 @@ test("window gate enumerates the frozen denominator without production filters",
   const catalog = loadSourceCatalog();
   const policy = generateSupportedUpgradeSources();
   const expected = enumerateExpectedSources({ catalog, policy });
-  assert.ok(newLineTakeover || Object.hasOwn(previousMinorPatchCounts, previousMinor) || Object.hasOwn(previousMinorVersions, previousMinor),
+  assert.ok(newLineTakeover || minor === 0 || Object.hasOwn(previousMinorPatchCounts, previousMinor) || Object.hasOwn(previousMinorVersions, previousMinor),
     `missing frozen history for ${previousMinor}`);
   assert.deepEqual(catalog.releases.map(row => row.version), expectedVersions);
   assert.deepEqual(expected.map(({ version, variant }) => ({ version, variant })), expectedVariants);
