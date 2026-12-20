@@ -128,7 +128,7 @@ test("I17: panel actions are a fixed whitelist with no credential, path or free-
   const routes = read("packages", "dsh-mail", "src", "email-routes.mjs");
   const setup = read("packages", "dsh-mail", "src", "setup.mjs");
   const client = read("packages", "dsh-mail", "client.js");
-  assert.ok(routes.includes('SIMPLE_KEYS = new Set(["action"])'));
+  assert.ok(routes.includes('LOGIN_KEYS = new Set(["action"])'));
   assert.ok(routes.includes('REVIEW_KEYS = new Set(["action", "draft_id"])'));
   assert.ok(routes.includes('MAIL_KEYS = new Set(["action", "message_id"])'));
   assert.match(routes, /DRAFT_ID = \/\^dr_\[A-Za-z0-9_-\]\{1,120\}\$\/u/u);

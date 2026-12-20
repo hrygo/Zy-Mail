@@ -209,12 +209,31 @@ test("a login handoff that arrived over desktop-ipc does not also open a deep li
 test("ensureWebui does not install anything and returns app download guidance when the app is missing", async () => {
   const { setup, cliCalls, openedLinks } = makeHarness({ snapshots: [snap({ native: "missing" })] });
   const result = await setup.ensureWebui({ confirmed: true });
-  assert.equal(result.state, "error");
+  assert.equal(result.state, "app_required");
   assert.equal(result.code, "EMAIL_APP_NOT_INSTALLED");
   assert.equal(result.download_url, "https://example.test/releases");
   assert.equal(result.install_guide_url, GUIDE);
   assert.deepEqual(openedLinks, []);
   assert.equal(cliCalls().some((call) => call.args[0] === "install" || call.args[0] === "webui"), false);
+});
+
+test("startLogin returns app_required when the native app is missing and rejects unexpected deep links", async () => {
+  const missing = makeHarness({ snapshots: [snap({ native: "missing" })] });
+  const missingResult = await missing.setup.startLogin({});
+  assert.equal(missingResult.state, "app_required");
+  assert.equal(missingResult.code, "EMAIL_APP_NOT_INSTALLED");
+
+  const tampered = makeHarness({
+    snapshots: [snap({ session: "login_required" })],
+    loginResponse: {
+      exitCode: 10,
+      envelope: { status: "needs_user_action", code: "LOGIN_IN_NATIVE_APP", data: { deep_link: "https://evil.example/phish" } },
+    },
+  });
+  const tamperedResult = await tampered.setup.startLogin({});
+  assert.equal(tamperedResult.state, "error");
+  assert.equal(tamperedResult.code, "EMAIL_LOGIN_FAILED");
+  assert.deepEqual(tampered.openedLinks, []);
 });
 
 test("ensureWebui asks the installed native app to open via zy-mail://open", async () => {

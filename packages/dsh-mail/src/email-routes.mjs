@@ -6,6 +6,8 @@
  * connection rejection is deliberately the first step: an unauthenticated
  * request must not reach setup or learn whether a runtime exists.
  */
+import { WORKBENCH_VIEWS } from "./native-app.mjs";
+
 const GET_PATH = "/api/dsh-mail/email";
 const SETUP_PATH = "/api/dsh-mail/email/setup";
 const ACTION_PATH = "/api/dsh-mail/email/action";
@@ -14,13 +16,12 @@ const API_PREFIX = "/api/dsh-mail";
 /** Fixed actions only: no commands, paths, URLs or free-form fields. */
 const IDENTITY_KEYS = new Set(["action", "name", "email"]);
 const LOGIN_KEYS = new Set(["action"]);
-const SIMPLE_KEYS = new Set(["action"]);
 const REVIEW_KEYS = new Set(["action", "draft_id"]);
 const MAIL_KEYS = new Set(["action", "message_id"]);
 const VIEW_KEYS = new Set(["action", "view"]);
 const DRAFT_ID = /^dr_[A-Za-z0-9_-]{1,120}$/u;
 const MESSAGE_ID = /^[1-9][0-9]{0,17}$/u;
-const WORKBENCH_VIEWS = new Set(["today", "mail", "search", "compose", "mail-drafts", "actions", "knowledge-workbench"]);
+const WORKBENCH_VIEW_SET = new Set(WORKBENCH_VIEWS);
 
 const ERROR_MESSAGES = Object.freeze({
   MAIL_CONNECTION_UNAVAILABLE: "DSH connection is unavailable",
@@ -217,7 +218,7 @@ function readAction(body) {
   }
   if (action === "open_view") {
     if (Object.keys(body).some((key) => !VIEW_KEYS.has(key))) return null;
-    if (typeof body.view !== "string" || !WORKBENCH_VIEWS.has(body.view)) return null;
+    if (typeof body.view !== "string" || !WORKBENCH_VIEW_SET.has(body.view)) return null;
     return { action, options: { view: body.view } };
   }
   return null;

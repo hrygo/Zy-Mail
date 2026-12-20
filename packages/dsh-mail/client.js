@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
         popupBlocked: "新窗口未能打开，请点击下面的链接。",
         errorPrefix: "邮件操作失败",
         runtimeInvalid: "Zy-Mail runtime 不可用；请先修复运行时。",
-        confirmHint: "这是本机持久变更：会写入 runtime 与用户级服务定义，但不会登录或删除数据。",
+        confirmHint: "仅唤起已安装的 Zy-Mail 原生 App，不会安装服务、登录或修改数据。",
         pinPanel: "保持展开",
         unpinPanel: "取消固定",
         promptFocusBrief: "今日聚焦简报",
@@ -273,7 +273,7 @@ window.__ModuleLoader__.load({
         popupBlocked: "The new window did not open. Use the link below.",
         errorPrefix: "Mail action failed",
         runtimeInvalid: "The Zy-Mail runtime is not usable; repair the runtime first.",
-        confirmHint: "This is a local persistent change: it writes the runtime and a user-level service definition, but does not sign in or delete data.",
+        confirmHint: "Opens the installed Zy-Mail native app only; it does not install services, sign in, or modify data.",
         pinPanel: "Pin panel",
         unpinPanel: "Unpin panel",
         promptFocusBrief: "Today's Focused Briefing",
@@ -918,8 +918,9 @@ window.__ModuleLoader__.load({
 
     function openWebuiView(url) {
       const payload = nativeActionForWebuiUrl(url);
-      postAction(payload);
-      schedulePostActionRefresh();
+      Promise.resolve(postAction(payload)).then((res) => {
+        if (res?.state === "ready") schedulePostActionRefresh();
+      }).catch(() => {});
       return true;
     }
 

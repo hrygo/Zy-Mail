@@ -15,6 +15,7 @@ import { discoverStandaloneAttach, readStandaloneControlChannel } from "./coexis
 import { desktopIpcClientFor } from "./desktop-ipc.mjs";
 import {
   NATIVE_APP_DOWNLOAD_URL,
+  WORKBENCH_VIEWS,
   deepLinkDraftApprove,
   deepLinkLogin,
   deepLinkMail,
@@ -29,10 +30,8 @@ const QUERY_TIMEOUT_MS = 8_000;
 const CONFIGURE_TIMEOUT_MS = 30_000;
 /** Allow the CLI's 15-minute download, 5-minute sign-in and cleanup budgets. */
 const LOGIN_TIMEOUT_MS = 23 * 60_000;
-const INSTALL_TIMEOUT_MS = 300_000;
 const MARKETPLACE_TIMEOUT_MS = 720_000;
 const MARKETPLACE_PENDING_TIMEOUT_MS = 8_000;
-const START_TIMEOUT_MS = 180_000;
 
 const NAME_MAX_LENGTH = 120;
 const EMAIL_MAX_LENGTH = 254;
@@ -45,7 +44,7 @@ const RECEIPT_CODE = /^[A-Z][A-Z0-9_]{1,79}$/u;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const DRAFT_ID = /^dr_[A-Za-z0-9_-]{1,120}$/u;
 const MAIL_ID = /^[1-9][0-9]{0,17}$/u;
-const WORKBENCH_VIEWS = new Set(["today", "mail", "search", "compose", "mail-drafts", "actions", "knowledge-workbench"]);
+const WORKBENCH_VIEW_SET = new Set(WORKBENCH_VIEWS);
 const FALLBACK_NATIVE_APP = Object.freeze({
   state: "unknown", installed: false, running: false, holder: null, platform_supported: false,
   download_url: NATIVE_APP_DOWNLOAD_URL, install_guide_url: null,
@@ -67,7 +66,6 @@ function normalizeIdentity({ name, email } = {}) {
 }
 
 const RUNTIME_STATES = new Set(["ready", "setup_required", "invalid", "unknown"]);
-const WEBUI_STATES = new Set(["running", "degraded", "stopped", "not_installed", "unknown", "invalid"]);
 const INVALID_RUNTIME_CODES = new Set(["VERSION_MISMATCH", "SETUP_INVALID", "NODE_VERSION", "NODE_UNAVAILABLE"]);
 
 function result(state, code, message, extra = {}) {
@@ -173,7 +171,6 @@ export function createSetupService({
   guideUrl = null,
   wrapperPath = null,
   platform = process.platform,
-  home = process.env.HOME || process.env.USERPROFILE,
   env = process.env,
   now = Date.now,
   discoverStandalone = discoverStandaloneAttach,
@@ -695,11 +692,6 @@ export function createSetupService({
   }
 
   /**
-   * Panel-first login: the CLI opens a headed browser and the user types the
-   * password and 2FA there. The plugin never sees either, never supplies a
-   * password, and never inherits the terminal's stdin for a "done" prompt.
-   */
-  /**
    * Panel-first login: the CLI's native-app handoff opens the protected login
    * screen in the Zy-Mail native App. When the App is running and exposes its
    * AuthBroker the CLI completes the flow directly; otherwise it returns the
@@ -723,10 +715,7 @@ export function createSetupService({
       return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required");
     }
     if (current.webui.state === "not_installed") {
-      return error("EMAIL_APP_NOT_INSTALLED", "Zy-Mail native app is not installed", {
-        download_url: current.download_url ?? NATIVE_APP_DOWNLOAD_URL,
-        install_guide_url: current.native_app?.install_guide_url ?? guideLink(),
-      });
+      return appNotInstalled(current.native_app);
     }
     let run;
     try {
@@ -746,11 +735,20 @@ export function createSetupService({
     if (run?.exitCode === 0 && envelope?.status === "ready" && code === "LOGIN_READY") {
       const after = await state({ signal, fresh: true });
       if (after.session.state === "ready") {
-        return result("ready", "EMAIL_LOGIN_READY", "Zy-Mail login is ready", { next_action: "SETUP" });
+        return result("ready", "EMAIL_LOGIN_READY", "Zy-Mail login is ready", {
+          next_action: after.next_action?.code ?? (after.webui.state === "running" ? "OPEN" : "SETUP"),
+        });
       }
     }
     if (envelope?.status === "needs_user_action" && code === "LOGIN_IN_NATIVE_APP") {
-      const link = typeof envelope.data?.deep_link === "string" ? envelope.data.deep_link : deepLinkLogin();
+      const expectedLink = deepLinkLogin();
+      const rawLink = envelope.data?.deep_link;
+      if (rawLink !== undefined && rawLink !== null && rawLink !== expectedLink) {
+        return error("EMAIL_LOGIN_FAILED", "the native-app login returned an unexpected deep link", {
+          upstream_code: code,
+        });
+      }
+      const link = expectedLink;
       if (envelope.data?.via === "desktop-ipc") {
         return result("ready", "EMAIL_LOGIN_HANDOFF", "Continue sign-in in the Zy-Mail native app", {
           next_action: "LOGIN", via: "desktop-ipc", deep_link: link,
@@ -779,21 +777,6 @@ export function createSetupService({
       session_state: current.session.state,
     });
   }
-
-const PAYLOAD_ERRORS = Object.freeze({
-  OFFLINE_PACKAGE_MISSING: ["EMAIL_OFFLINE_BUNDLE_MISSING", "the embedded offline runtime bundle is missing; reinstall the plugin"],
-  OFFLINE_PACKAGE_INVALID: ["EMAIL_OFFLINE_BUNDLE_INVALID", "the embedded offline runtime bundle failed verification; reinstall the plugin"],
-  OFFLINE_PACKAGE_TOO_LARGE: ["EMAIL_OFFLINE_BUNDLE_INVALID", "the embedded offline runtime bundle exceeds the size limit; reinstall the plugin"],
-  OFFLINE_VERSION_MISMATCH: ["EMAIL_OFFLINE_VERSION_MISMATCH", "the offline runtime version does not match this plugin; update the plugin"],
-  PAYLOAD_UPGRADE_REQUIRED: ["EMAIL_UPGRADE_REQUIRED", "complete the standard Zy-Mail upgrade before preparing WebUI"],
-});
-
-function mapInstallCode(code) {
-  if (code === "INSTALL_IN_PROGRESS") return "EMAIL_SETUP_BUSY";
-  if (["VERSION_MISMATCH", "SETUP_INVALID", "NODE_VERSION", "NODE_UNAVAILABLE"].includes(code)) return "EMAIL_RUNTIME_INVALID";
-  if (Object.hasOwn(PAYLOAD_ERRORS, code)) return PAYLOAD_ERRORS[code][0];
-  return "EMAIL_PAYLOAD_FAILED";
-}
 
   function marketplaceEntry(resolved, source, commandRunner) {
     if (resolved?.ok !== true || resolved.rootSource !== source || typeof resolved.product?.root !== "string" ||
@@ -905,37 +888,6 @@ function mapInstallCode(code) {
     return { upstream_code: typeof receipt?.code === "string" && RECEIPT_CODE.test(receipt.code) ? receipt.code : null };
   }
 
-  async function finishMarketplace(marketplace, offline = false, candidate = null) {
-    const receipt = await runMarketplace(marketplace, candidate ? ["--continue", candidate] : []);
-    status.invalidate?.();
-    clearCache();
-    const url = validateLoopbackUrl(receipt?.data?.webui_url);
-    const matchingCandidate = candidate === null || receipt?.data?.candidate_id === candidate;
-    if (receipt?.status === "ready" && matchingCandidate && url.ok) {
-      return result("ready", "EMAIL_READY", "Zy-Mail WebUI is ready", { url: url.href });
-    }
-    const code = typeof receipt?.code === "string" && RECEIPT_CODE.test(receipt.code) ? receipt.code : null;
-    const migration = matchingCandidate ? migrationHandoff(receipt, marketplace) : null;
-    if (migration) return migrationResult(migration);
-    if (code === "UPDATE_MIGRATION_HANDOFF" || code === "UPDATE_MIGRATION_HANDOFF_UNVERIFIED") {
-      return error("EMAIL_MIGRATION_UNVERIFIED", "Review the original migration handoff from its installation entry", { upstream_code: code });
-    }
-    const handoff = matchingCandidate ? marketplaceHandoff(receipt, marketplace) : null;
-    if (receipt?.status === "needs_user_action" && handoff) {
-      const actions = handoff.next_actions.map(action => action.code);
-      if (actions.includes("CONFIG_REQUIRED") || actions.includes("STORE_CREDENTIALS")) {
-        return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required", handoff);
-      }
-      if (actions.includes("COMPLETE_2FA")) {
-        return actionResult("LOGIN", "login_required", "Zy-Mail login is required", handoff);
-      }
-    }
-    return error("EMAIL_UPGRADE_REQUIRED", offline
-      ? "Use the same software center delivery to continue the verified offline upgrade"
-      : "The marketplace installation did not finish; retry the same version or continue from Workbench",
-    { upstream_code: code, ...handoff });
-  }
-
   function appNotInstalled(app) {
     return {
       state: "app_required",
@@ -1009,7 +961,7 @@ function mapInstallCode(code) {
     }
     if (action === "open_view") {
       const view = options?.view;
-      if (typeof view !== "string" || !WORKBENCH_VIEWS.has(view)) {
+      if (typeof view !== "string" || !WORKBENCH_VIEW_SET.has(view)) {
         return error("EMAIL_VIEW_INVALID", "view is invalid");
       }
       return invokeNative("open_view", view);
@@ -1037,14 +989,11 @@ function mapInstallCode(code) {
       return result("ready", "EMAIL_READY", "Zy-Mail native app is ready", { deep_link: deepLinkOpen(), via: "native-app" });
     }
     if (code === "INSTALL_APP") {
-      return error("EMAIL_APP_NOT_INSTALLED", "Zy-Mail native app is not installed", {
-        download_url: current.download_url ?? NATIVE_APP_DOWNLOAD_URL,
-        install_guide_url: current.native_app?.install_guide_url ?? guideLink(),
-      });
+      return appNotInstalled(current.native_app);
     }
     if (code === "ONBOARD") return actionResult("ONBOARD", "onboard_required", "Zy-Mail configuration is required");
     if (code === "LOGIN") return actionResult("LOGIN", "login_required", "Zy-Mail login is required");
-    if (code === "SETUP" && current.webui.state === "stopped") {
+    if (code === "SETUP" && ["stopped", "degraded"].includes(current.webui.state)) {
       const opened = await invokeNative("open");
       if (opened?.state === "ready") {
         status.invalidate?.();
@@ -1055,6 +1004,9 @@ function mapInstallCode(code) {
         });
       }
       return opened;
+    }
+    if (code === "SETUP" && current.pending_install?.candidate_id) {
+      return error("EMAIL_UPGRADE_REQUIRED", "complete the pending upgrade before opening the native app", current.pending_install);
     }
     return error("EMAIL_STATE_UNKNOWN", "the native app state could not be determined; check again before opening");
   }

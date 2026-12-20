@@ -12,11 +12,12 @@
  *   3. the runtime `zy-mail` Skill, fixed to the CLI profile.
  *
  * There is no slash command. The human surface is the toolbar capsule and its
- * setup panel. The panel starts interactive login in the local browser. Service
- * stop and deep diagnostics are available through the CLI.
+ * full panel. Panel actions hand fixed navigation and login requests to the
+ * installed Zy-Mail native App via desktop-ipc or zy-mail:// deep links. The
+ * plugin starts no WebUI and no long-running service.
  *
  * It does not own mail storage, credentials, sessions, synchronization, keepalive,
- * approvals or delivery. Those stay in Zy-Mail and in the user's Zy-Mail UI, and
+ * approvals or delivery. Those stay in Zy-Mail and in the user's Zy-Mail App, and
  * a host that starts or stops this plugin does not start or stop them.
  */
 import { readFileSync } from "node:fs";
@@ -173,8 +174,7 @@ export function apply(ctx, rawConfig) {
     resolveProduct: resolve,
     wrapperPath,
     platform: process.platform,
-    home,
-    guideUrl: () => (webServer === null ? null : guideUrlFor(webServer)),
+    guideUrl: currentGuideUrl,
     nativeApp,
     openDeepLink: (url) => runner.openDeepLink(url),
     getOfflinePackage: () => offlinePackagePath({ packageDirectory: PACKAGE_DIRECTORY, version: OWN_VERSION }),
