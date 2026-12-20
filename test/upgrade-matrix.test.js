@@ -11,6 +11,8 @@ const target = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).vers
 const [major, minor, patch] = target.split(".").map(Number);
 const previousMinor = `${major}.${minor - 1}`;
 const currentMinor = `${major}.${minor}`;
+// New-line start: v2.0.0 takes exactly one frozen old-line takeover source.
+const newLineTakeover = { "2.0": ["1.30.0"] }[currentMinor] ?? null;
 // Fixed published history includes the untagged releases. Neither the
 // catalog nor the production policy defines the test denominator.
 const previousMinorPatchCounts = { "1.17": 15, "1.18": 29, "1.19": 11, "1.20": 5, "1.21": 5 };
@@ -23,11 +25,13 @@ const previousMinorVersions = {
   "1.27": ["1.27.0", "1.27.1"],
   "1.28": ["1.28.0"],
 };
-const expectedVersions = [
-  ...(previousMinorVersions[previousMinor]
-    ?? Array.from({ length: previousMinorPatchCounts[previousMinor] }, (_, index) => `${previousMinor}.${index}`)),
-  ...Array.from({ length: patch }, (_, index) => `${currentMinor}.${index}`),
-];
+const expectedVersions = newLineTakeover
+  ? [...newLineTakeover, ...Array.from({ length: patch }, (_, index) => `${currentMinor}.${index}`)]
+  : [
+    ...(previousMinorVersions[previousMinor]
+      ?? Array.from({ length: previousMinorPatchCounts[previousMinor] }, (_, index) => `${previousMinor}.${index}`)),
+    ...Array.from({ length: patch }, (_, index) => `${currentMinor}.${index}`),
+  ];
 const expectedVariants = expectedVersions.flatMap(version => (
   version.startsWith("1.17.") ? ["legacy", "migrated"] : ["fresh"]
 ).map(variant => ({ version, variant })));
@@ -53,7 +57,7 @@ test("window gate enumerates the frozen denominator without production filters",
   const catalog = loadSourceCatalog();
   const policy = generateSupportedUpgradeSources();
   const expected = enumerateExpectedSources({ catalog, policy });
-  assert.ok(Object.hasOwn(previousMinorPatchCounts, previousMinor) || Object.hasOwn(previousMinorVersions, previousMinor),
+  assert.ok(newLineTakeover || Object.hasOwn(previousMinorPatchCounts, previousMinor) || Object.hasOwn(previousMinorVersions, previousMinor),
     `missing frozen history for ${previousMinor}`);
   assert.deepEqual(catalog.releases.map(row => row.version), expectedVersions);
   assert.deepEqual(expected.map(({ version, variant }) => ({ version, variant })), expectedVariants);

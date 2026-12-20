@@ -172,6 +172,18 @@ function main() {
     }
   });
 
+  if (existsSync(resolve(ROOT, "desktop/src-tauri/tauri.conf.json"))) {
+    updateJson("desktop/src-tauri/tauri.conf.json", (data) => {
+      data.version = version;
+    });
+    replaceOnce(
+      "desktop/src-tauri/Cargo.toml",
+      /^version = "\d+\.\d+\.\d+"$/m,
+      `version = "${version}"`,
+      "desktop Cargo package version",
+    );
+  }
+
   replaceOnce(
     "docs/USER_GUIDE.md",
     /^(> \*\*版本\*\*: v)\d+\.\d+\.\d+( · \*\*更新日期\*\*: )\d{4}-\d{2}-\d{2}/m,

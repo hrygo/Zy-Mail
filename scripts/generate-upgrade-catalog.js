@@ -36,7 +36,11 @@ const catalogPath = new URL("../src/upgrade/source-catalog.json", import.meta.ur
 const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const [major, minor] = pkg.version.split(".").map(Number);
+// Q1: the new line starts at 2.0.0 and takes exactly one frozen old-line
+// takeover source (1.30.0). Later 2.x releases use the normal same-line window.
+const LINE_START_TAKEOVER = { "2.0.0": ["1.30.0"] };
 function isUpgradeSource(version) {
+  if ((LINE_START_TAKEOVER[pkg.version] ?? []).includes(version)) return true;
   const [sourceMajor, sourceMinor] = version.split(".").map(Number);
   return sourceMajor === major && [minor - 1, minor].includes(sourceMinor) &&
     compareVersions(version, pkg.version) < 0;
