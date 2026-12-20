@@ -33,6 +33,27 @@ export type WorkbenchUpdateApplyStatus = {
   next_actions?: Array<{ code: string; interactive?: boolean; command?: string }>;
 };
 
+export type WorkbenchPublicReleaseAsset = {
+  name: string;
+  bytes: number;
+  sha256: string;
+  download_url: string;
+};
+
+export type WorkbenchPublicRelease = {
+  schema: "zymail-release-latest-v1";
+  source: "github-release-latest";
+  status: "available" | "up_to_date";
+  current_version: string;
+  target_version: string;
+  tag: string;
+  release_url: string;
+  checksum_manifest?: { name: string; bytes: number; sha256: string; download_url: string };
+  installer_asset?: WorkbenchPublicReleaseAsset | null;
+  cli_asset?: WorkbenchPublicReleaseAsset | null;
+  dsh_asset?: WorkbenchPublicReleaseAsset | null;
+};
+
 export type WorkbenchUpdateStatus = {
   status: UpdateStatusLike["status"];
   current_version: string | null;
@@ -42,6 +63,8 @@ export type WorkbenchUpdateStatus = {
   last_success_at: string | null;
   error: { code: string } | null;
   apply?: WorkbenchUpdateApplyStatus | null;
+  public_release?: WorkbenchPublicRelease | null;
+  public_release_error?: { code: string } | null;
 };
 
 const updateErrorHints: Readonly<Record<string, string>> = {

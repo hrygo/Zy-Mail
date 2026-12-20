@@ -69,6 +69,7 @@ import { readUpdateInstallation, resolveUpdateInstallPaths } from "../../update/
 import { readVersionedReleaseRuntime } from "../../update/install-source.js";
 import { discoverUpdateRelease } from "../../update/service.js";
 import { startUpdateScheduler } from "../../update/scheduler.js";
+import { createPublicReleaseChecker } from "../../composition/update-public-release.js";
 import { workspaceRoutes } from "./routes/workspace.js";
 import { contextRoutes } from "./routes/contexts.js";
 import { knowledgeRoutes } from "./routes/knowledge.js";
@@ -484,6 +485,7 @@ export async function buildWebuiServer({
   await app.register(statusRoutes, { db: appDb });
   await app.register(updateStatusRoutes, {
     sessionService,
+    checkPublicRelease: createPublicReleaseChecker(),
     paths: updatePaths,
     readConfig: readUpdateConfig,
     readInstallation,

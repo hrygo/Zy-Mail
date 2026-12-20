@@ -186,13 +186,38 @@ test("status returns local cached state and an unconfigured check leaves the iso
   assert.equal(status.envelope.side_effects.remote_read, false);
   assert.equal(Object.hasOwn(status.envelope.data, "legacy_result"), false);
 
+  const publicLatest = 'export const checkPublicReleaseUpdate = async ({ currentVersion }) => ({ schema: "zymail-release-latest-v1", source: "github-release-latest", status: "available", current_version: currentVersion, target_version: "2.1.0", tag: "v2.1.0", release_url: "https://github.com/hrygo/Zy-Mail/releases/tag/v2.1.0" });';
   const disabled = runCli(env, ["update", "check", "--agent-json"], {
-    ...replacements, [configSpecifier]: 'export const readManagedUpdateConfig = () => null;',
+    ...replacements,
+    [configSpecifier]: 'export const readManagedUpdateConfig = () => null;',
+    "../src/composition/update-public-release.js": publicLatest,
   });
   assert.equal(disabled.exitCode, 0);
   assert.equal(disabled.envelope.data.status, "not_configured");
+  assert.equal(disabled.envelope.data.public_release?.status, "available");
+  assert.equal(disabled.envelope.data.public_release?.current_version, version);
+  assert.equal(disabled.envelope.data.public_release?.target_version, "2.1.0");
+  assert.equal(disabled.envelope.data.public_release_error, null);
   assert.equal(disabled.envelope.side_effects.local_write, false);
-  assert.equal(disabled.envelope.side_effects.remote_read, false);
+  assert.equal(disabled.envelope.side_effects.remote_read, true);
+  assert.equal(existsSync(install.zymailHome), false);
+});
+
+test("unconfigured update check reports a public release verification failure without a managed cache write", (t) => {
+  const { install, env } = fixture(t);
+  const { packageRoot } = installFixture(install);
+  const replacements = localModules(install, packageRoot);
+  const disabled = runCli(env, ["update", "check", "--agent-json"], {
+    ...replacements,
+    [configSpecifier]: 'export const readManagedUpdateConfig = () => null;',
+    "../src/composition/update-public-release.js": 'export const checkPublicReleaseUpdate = async () => { throw Object.assign(new Error("digest"), { code: "UPDATE_DIGEST_MISMATCH" }); };',
+  });
+  assert.equal(disabled.exitCode, 0);
+  assert.equal(disabled.envelope.data.status, "not_configured");
+  assert.equal(disabled.envelope.data.public_release, null);
+  assert.equal(disabled.envelope.data.public_release_error?.code, "UPDATE_DIGEST_MISMATCH");
+  assert.equal(disabled.envelope.side_effects.local_write, false);
+  assert.equal(disabled.envelope.side_effects.remote_read, true);
   assert.equal(existsSync(install.zymailHome), false);
 });
 

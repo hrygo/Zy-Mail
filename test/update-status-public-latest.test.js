@@ -95,3 +95,47 @@ test("GET /api/update/status skips public_release fallback when managed channel 
   assert.equal(called, 0);
   assert.equal(res.json().public_release, undefined);
 });
+
+
+test("POST /api/update/check forces a fresh public release lookup while GET reuses the cache", async (t) => {
+  const calls = [];
+  const app = createTestApp({
+    checkPublicRelease: async (input) => {
+      calls.push(input);
+      return { status: "up_to_date", target_version: "2.0.3" };
+    },
+  });
+  t.after(() => app.close());
+
+  const get = await app.inject({
+    method: "GET", url: "/api/update/status",
+    headers: { host: "127.0.0.1:43123" },
+  });
+  assert.equal(get.statusCode, 200);
+
+  const post = await app.inject({
+    method: "POST", url: "/api/update/check",
+    headers: { host: "127.0.0.1:43123", "x-zymail-ui": "1" },
+  });
+  assert.equal(post.statusCode, 200);
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].force, undefined);
+  assert.equal(calls[1].force, true);
+});
+
+
+test("sidecar server wires the public release checker into updateStatusRoutes", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/adapters/sidecar/server.js", import.meta.url), "utf8");
+  assert.match(source, /createPublicReleaseChecker/);
+  assert.match(source, /checkPublicRelease: createPublicReleaseChecker\(\),/);
+  const { createPublicReleaseChecker } = await import("../src/composition/update-public-release.js");
+  let called = 0;
+  const checker = createPublicReleaseChecker({
+    check: async ({ currentVersion }) => { called += 1; return { current_version: currentVersion }; },
+  });
+  assert.equal(typeof checker, "function");
+  assert.deepEqual(await checker({ currentVersion: "2.0.3" }), { current_version: "2.0.3" });
+  assert.equal(called, 1);
+});

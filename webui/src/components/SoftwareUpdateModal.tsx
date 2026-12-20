@@ -46,6 +46,9 @@ const loginCommand = "zy-mail login";
 function checkStatusLabel(status: WorkbenchUpdateStatus | null | undefined) {
   if (status === null) return "无法读取本地更新状态";
   if (status === undefined) return "正在读取本地更新状态…";
+  if (status.public_release?.status === "available") return "发现可用更新";
+  if (status.public_release?.status === "up_to_date") return "已是最新版本";
+  if (status.public_release_error) return "暂时无法检查更新";
   if (status.error?.code === "UPDATE_CHECK_NOT_RUN") return "尚未检查更新";
   return updateStatusLabels[status.status];
 }
@@ -309,8 +312,10 @@ export function SoftwareUpdateModal({
   const requiresLogin = handoff && handoffCodes.has("COMPLETE_2FA");
   const handoffSteps = handoff ? [...handoffCodes].filter((code) => code !== "COMPLETE_2FA") : [];
   const candidate = status?.candidate;
+  const publicRelease = status?.public_release ?? null;
+  const publicTargetVersion = publicRelease?.status === "available" ? publicRelease.target_version : undefined;
   const currentVersion = formatDisplayVersion(verifiedVersion ?? status?.current_version);
-  const targetVersion = formatDisplayVersion(apply && apply.state !== "ready" ? apply.target_version : candidate?.version);
+  const targetVersion = formatDisplayVersion(apply && apply.state !== "ready" ? apply.target_version : candidate?.version ?? publicTargetVersion);
   const showTargetVersion = !ready && Boolean(targetVersion && !checkFirst);
   const hasVersionPair = ready || showTargetVersion;
   const canResume = Boolean(apply?.resume_available && !applying && !ready && !migrationPending && !needsHelp && !checkFirst
@@ -319,7 +324,9 @@ export function SoftwareUpdateModal({
   const canStart = presentation.kind === "available";
   const loginKey = requiresLogin && apply ? `${apply.candidate_id}:${apply.job_id ?? ""}:${apply.started_at ?? ""}` : null;
   const showLogin = loginKey !== null && loginInstructionsFor === loginKey;
-  const canCheck = status?.status !== "not_configured" && !manualCheckBlocked.has(status?.error?.code ?? "");
+  const hasPublicRelease = status?.public_release !== undefined || status?.public_release_error !== undefined;
+  const canCheck = (status?.status !== "not_configured" || hasPublicRelease)
+    && !manualCheckBlocked.has(status?.error?.code ?? "");
   const retryCheck = checkFirst || status === null ||
     (status?.status === "check_failed" && status.error?.code !== "UPDATE_CHECK_NOT_RUN");
   const report = candidate ?? status?.previous_candidate;
@@ -480,6 +487,38 @@ export function SoftwareUpdateModal({
               </p>
             )}
             {canStart && <p className="update-card__notice">安装会短暂重启本地工作台。服务恢复后会自动核验新版。</p>}
+            {status?.status === "not_configured" && publicRelease?.status === "available" && (
+              <section className="update-card__summary" aria-labelledby="software-update-public-release">
+                <h3 id="software-update-public-release">GitHub Release 最新版本：{formatDisplayVersion(publicRelease.target_version)}</h3>
+                <p className="update-card__meta">此设备未接入受管更新渠道。可前往 GitHub Releases 下载对应平台的安装包；下载后请按同页 SHA-256SUMS 核对摘要。</p>
+                <p>
+                  {publicRelease.installer_asset && (
+                    <a className="btn btn-primary" href={publicRelease.installer_asset.download_url} target="_blank" rel="noopener noreferrer">
+                      下载 {publicRelease.installer_asset.name}
+                    </a>
+                  )}
+                  {" "}
+                  <a className="btn btn-secondary" href={publicRelease.release_url} target="_blank" rel="noopener noreferrer">查看 GitHub Release</a>
+                </p>
+                {publicRelease.checksum_manifest && (
+                  <details>
+                    <summary>校验信息（SHA-256）</summary>
+                    <p className="update-card__meta"><code>{publicRelease.checksum_manifest.name}</code> <code>{publicRelease.checksum_manifest.sha256}</code></p>
+                    {publicRelease.installer_asset && (
+                      <p className="update-card__meta"><code>{publicRelease.installer_asset.name}</code> <code>{publicRelease.installer_asset.sha256}</code></p>
+                    )}
+                  </details>
+                )}
+              </section>
+            )}
+            {status?.status === "not_configured" && publicRelease?.status === "up_to_date" && (
+              <p className="update-card__meta">当前已是最新公开版本 {formatDisplayVersion(publicRelease.target_version)}。</p>
+            )}
+            {status?.status === "not_configured" && status.public_release_error && (
+              <p role="alert" className="update-card__error">
+                {updateErrorHint(status.public_release_error.code) ?? `无法检查 GitHub Release 更新（${status.public_release_error.code}）。`}
+              </p>
+            )}
             {needsHelp && <p className="update-card__notice update-card__notice--danger">请联系部署方核对更新状态。请保留本次作业，并提供下方可用的信息。</p>}
             {actionError ? <p role="alert" className="update-card__error">{actionError}</p>
               : !checkRunning && !needsHelp && !handoff && (applyProblem || statusHint) && (

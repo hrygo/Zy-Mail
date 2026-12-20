@@ -220,6 +220,20 @@ async function runUpdate() {
       });
     }
 
+    if (operation === "check" && data.status === "not_configured") {
+      // No managed channel: fall back to the verified v2.x GitHub Release
+      // latest.json + SHA256SUMS metadata without writing a managed cache.
+      const currentVersion = data.current_version || activeIdentity?.version || PKG_VERSION;
+      try {
+        sideEffects.remote_read = true;
+        const { checkPublicReleaseUpdate } = await import("../../../composition/update-public-release.js");
+        data = { ...data, public_release: await checkPublicReleaseUpdate({ currentVersion }), public_release_error: null };
+      } catch (error) {
+        data = { ...data, public_release: null,
+          public_release_error: { code: typeof error?.code === "string" && error.code ? error.code : "UPDATE_CHECK_FAILED" } };
+      }
+    }
+
     const failed = operation === "check" && data.status === "check_failed";
     if (agentJson) {
       return writeAgentResult(createAgentResult({
@@ -233,6 +247,9 @@ async function runUpdate() {
     if (data.current_version) console.log(`当前版本 ${data.current_version}`);
     if (data.candidate) console.log(`候选版本 ${data.candidate.version}`);
     if (data.error) console.error(data.error.message);
+    if (data.public_release?.status === "available") {
+      console.log(`GitHub Release 新版本 ${data.public_release.target_version}: ${data.public_release.release_url}`);
+    }
     if (failed) process.exitCode = 1;
   } catch (error) {
     const configError = ["UPDATE_CONFIG_UNTRUSTED", "UPDATE_CONFIG_INVALID"].includes(error?.code);

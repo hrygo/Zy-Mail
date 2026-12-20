@@ -46,12 +46,13 @@ async function attachPublicReleaseFallback(payload, {
   activeIdentity,
   checkPublicRelease,
   currentVersion = config?.version ?? null,
+  force = false,
 }) {
   if (typeof checkPublicRelease !== "function") return payload;
   const effectiveVersion = activeIdentity?.version || currentVersion;
   if (!effectiveVersion) return payload;
   try {
-    const publicRelease = await checkPublicRelease({ currentVersion: effectiveVersion });
+    const publicRelease = await checkPublicRelease({ currentVersion: effectiveVersion, ...(force ? { force: true } : {}) });
     if (!publicRelease || typeof publicRelease !== "object") return payload;
     return {
       ...payload,
@@ -134,7 +135,7 @@ export async function updateStatusRoutes(app, {
         const apply = readWebuiUpdateApplyStatus({ paths, activeIdentity, channel: null, status, now });
         const payload = await attachPublicReleaseFallback(
           unavailable(status, code, "The managed update configuration needs attention."),
-          { activeIdentity, checkPublicRelease, currentVersion },
+          { activeIdentity, checkPublicRelease, currentVersion, force: true },
         );
         return reply.send(withApply(payload, apply));
       }
@@ -143,7 +144,7 @@ export async function updateStatusRoutes(app, {
         const status = readUpdateStatus({ paths, activeIdentity, channel: null });
         const apply = readWebuiUpdateApplyStatus({ paths, activeIdentity, channel: null, status, now });
         const payload = await attachPublicReleaseFallback(status, {
-          activeIdentity, checkPublicRelease, currentVersion,
+          activeIdentity, checkPublicRelease, currentVersion, force: true,
         });
         return reply.send(withApply(payload, apply));
       }
