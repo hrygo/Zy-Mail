@@ -10,7 +10,7 @@ const node = (name, ...args) => ({ name, command: process.execPath, args, cwd: r
 const npm = (name, ...args) => ({ name, command: process.platform === "win32" ? "npm.cmd" : "npm", args, cwd: root });
 
 export const FAST_TASKS = [
-  node("Module imports", "scripts/check-imports.js"),
+  node("Clean architecture imports", "scripts/check-imports.js"),
   // Invoke tsc directly so cancelling the fast stage also stops the compiler on Windows.
   node("Types", "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json"),
   node("Generated command reference", "scripts/generate-command-reference.js", "--check"),
