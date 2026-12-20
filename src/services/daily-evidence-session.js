@@ -1,3 +1,4 @@
+import { DAILY_WORKFLOW_MAX_RECEIPTS } from '../domain/pipeline/daily-limits.js';
 /**
  * Run-scoped daily evidence sessions.
  *
@@ -32,7 +33,7 @@ const LOCK_STALE_MS = 60_000;
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_VERSION = 1;
 const LEGACY_MAX_RECEIPTS = 256;
-export const DAILY_WORKFLOW_MAX_RECEIPTS = 8192;
+export { DAILY_WORKFLOW_MAX_RECEIPTS } from '../domain/pipeline/daily-limits.js';
 const MAX_RECEIPT_REFS = 64;
 const MAX_SIGNED_LENGTH = 16384;
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;

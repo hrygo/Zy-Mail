@@ -50,9 +50,4 @@ export const KNOWLEDGE_FIND_FIELDS = Object.freeze(["title", "claim", "body_mark
 export const TOPIC_TARGET_TYPES = Object.freeze(["situation", "knowledge"]);
 
 /** `daily-workflow` 的新窗口上限、历史提交上限与分页预算。 */
-export const DAILY_WORKFLOW_INPUT_LIMITS = Object.freeze({
-  windowMails: 40,
-  maxMails: 1200,
-  maxReadChars: 8000,
-  maxResponseBytes: 65536,
-});
+export { DAILY_WORKFLOW_INPUT_LIMITS } from "../domain/pipeline/daily-limits.js";

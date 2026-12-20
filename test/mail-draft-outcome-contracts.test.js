@@ -4,8 +4,10 @@ import { resolve } from "node:path";
 import test from "node:test";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const DELIVERY = readFileSync(resolve(ROOT, "src/services/mail-draft-delivery.js"), "utf8");
-const APPROVAL = readFileSync(resolve(ROOT, "src/services/mail-draft-approval.js"), "utf8");
+// The delivery/approval implementations moved into the application layer in
+// P3-04; the legacy `src/services/` paths are thin compatibility facades.
+const DELIVERY = readFileSync(resolve(ROOT, "src/application/draft/draft-delivery-use-case.js"), "utf8");
+const APPROVAL = readFileSync(resolve(ROOT, "src/application/draft/draft-approval-use-case.js"), "utf8");
 
 /**
  * One stranded draft, four ways in.
