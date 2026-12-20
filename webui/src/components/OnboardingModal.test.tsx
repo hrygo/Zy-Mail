@@ -178,7 +178,6 @@ describe("OnboardingModal", () => {
       await act(async () => {
         root?.render(<OnboardingModal isOpen={true} onClose={vi.fn()} />);
       });
-
       const focusable = Array.from(container?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];

@@ -97,4 +97,67 @@ describe("OnboardingModal host surface isolation", () => {
     expect(invokeMock).not.toHaveBeenCalled();
     await unmount();
   });
+
+
+  it("stays dismissed across launches when desktop preferences record a completed onboarding", async () => {
+    const onClose = vi.fn();
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_preferences") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true, onboarding_completed: true };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <OnboardingModal isOpen onClose={onClose} surfaceOverride={{
+          surface: "standalone-desktop",
+          holder: "coremail-standalone",
+          desktopCapabilities: { tray: true, autostart: true, nativeNotifications: true, diagnosticExport: true },
+          playwrightDisabled: true,
+        }} />,
+      );
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".onboarding-overlay")).toBeNull();
+    await act(() => root.unmount());
+  });
+
+  it("persists onboarding completion to the durable desktop preference in standalone-desktop", async () => {
+    const onClose = vi.fn();
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_preferences") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true, onboarding_completed: false };
+      }
+      if (cmd === "set_onboarding_completed") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true, onboarding_completed: true };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <OnboardingModal isOpen onClose={onClose} surfaceOverride={{
+          surface: "standalone-desktop",
+          holder: "coremail-standalone",
+          desktopCapabilities: { tray: true, autostart: true, nativeNotifications: true, diagnosticExport: true },
+          playwrightDisabled: true,
+        }} />,
+      );
+    });
+    const skipButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("跳过指南"));
+    expect(skipButton).not.toBeUndefined();
+    await act(async () => {
+      skipButton?.click();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("set_onboarding_completed", { enabled: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(() => root.unmount());
+  });
 });

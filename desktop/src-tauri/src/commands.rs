@@ -192,6 +192,22 @@ pub fn set_notifications_enabled(
 }
 
 #[tauri::command]
+pub fn set_onboarding_completed(
+    enabled: bool,
+    state: State<'_, DesktopPreferencesState>,
+) -> Result<DesktopPreferences, String> {
+    let mut guard = state
+        .inner
+        .lock()
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    guard.onboarding_completed = enabled;
+    let updated = guard.clone();
+    drop(guard);
+    state.persist(&updated);
+    Ok(updated)
+}
+
+#[tauri::command]
 pub fn export_sanitized_diagnostics() -> Result<String, String> {
     crate::diagnostics::export_sanitized_diagnostics()
 }
