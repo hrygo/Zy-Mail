@@ -1696,6 +1696,28 @@ test("a deep link opens the request for reading and never approves it", async ()
   }
 });
 
+test("a draft-only deep link opens the draft review list without auto-approving", async () => {
+  window.history.replaceState({}, "", `?mail_draft_id=${draft.draft_id}`);
+  try {
+    const api = approvalPanelApi();
+    await mount(api);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.mailDraft).toHaveBeenCalledWith(draft.draft_id);
+    expect(api.mailDraftApprovalRequests).toHaveBeenCalledWith(draft.draft_id);
+    expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).not.toBeNull();
+    // The locator selects the review surface only: no request detail is opened
+    // and no grant is recorded until the user explicitly clicks approve.
+    expect(api.mailDraftApprovalRequest).not.toHaveBeenCalled();
+    expect(api.approveMailDraftApprovalRequest).not.toHaveBeenCalled();
+    expect(api.sendMailDraft).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState({}, "", "/");
+  }
+});
+
 test("renders agent proposal chip in awaiting_confirmation draft list items", async () => {
   const awaitingDraft = draftWithStatus("dr_awaiting", "awaiting_confirmation", "待确认草稿", "2026-09-06T12:00:00+08:00");
   const api = createApi({

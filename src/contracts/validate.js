@@ -78,6 +78,9 @@ const CONTRACT_FILES = Object.freeze({
   "private-policy-manifest-v1": "private-policy-manifest.schema.json",
   "product-profile-v1": "product-profile.schema.json",
   "today-focus-v1": "today-focus-v1.schema.json",
+  "deep-link-v1": "deep-link-v1.schema.json",
+  "forge-integration-v1": "forge-integration-v1.schema.json",
+  "desktop-ipc-v1": "desktop-ipc-v1.schema.json",
 });
 
 function schemaFor(name) {

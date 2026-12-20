@@ -36,6 +36,9 @@ const CONTRACT_VERSIONS = Object.freeze({
   "private-policy-manifest-v1": "1.0",
   "product-profile-v1": "1.0",
   "today-focus-v1": "1.0",
+  "deep-link-v1": "1.0",
+  "forge-integration-v1": "1.0",
+  "desktop-ipc-v1": "1.0",
 });
 
 export function contractVersion(name) {

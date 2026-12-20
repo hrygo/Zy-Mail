@@ -65,6 +65,7 @@ import { createHumanComposeSendService } from "../services/human-compose-send-se
 import { emailTemplateStore as defaultEmailTemplateStore } from "../services/email-template-profile.js";
 import { MAX_SEND_ATTACHMENT_BYTES } from "../services/send-attachments.js";
 import { scopedWebuiIndex } from "./index-html.js";
+import { sanitizeDesktopBootstrapNext } from "./desktop-bootstrap-next.js";
 import { paths } from "../paths.js";
 import { readManagedUpdateConfig } from "../update/config.js";
 import { readUpdateInstallation, resolveUpdateInstallPaths } from "../update/installation.js";
@@ -394,9 +395,13 @@ export async function buildWebuiServer({
           retryable: false,
         });
       }
+      // Deep links carry their webui route through the same bootstrap exchange so
+      // the local API token never appears in a navigable target. Only the
+      // canonical navigation shapes produced by the Rust parser are accepted.
+      const nextLocation = sanitizeDesktopBootstrapNext(request.query?.next);
       return reply
         .code(303)
-        .header("Location", "/")
+        .header("Location", nextLocation)
         .header("Cache-Control", "no-store")
         .header("Referrer-Policy", "no-referrer")
         .header("Set-Cookie", `${DESKTOP_COOKIE_NAME}=${expectedDesktopCookie}; HttpOnly; SameSite=Lax; Path=/`)

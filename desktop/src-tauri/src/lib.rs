@@ -3,6 +3,7 @@ pub mod bootstrap;
 pub mod brand;
 pub mod cli_migration;
 pub mod commands;
+pub mod deep_link;
 pub mod ipc_server;
 pub mod keychain;
 pub mod onboarding;
@@ -21,7 +22,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
-fn focus_main_window(app: &tauri::AppHandle) {
+pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -175,6 +176,13 @@ pub fn run() {
 
     let local_dir = ipc_server::resolve_desktop_local_dir();
     let app = tauri::Builder::default()
+        // Must be the first plugin: a second launch is detected before the
+        // rest of setup runs. With the deep-link feature, URL arguments are
+        // forwarded to the deep-link plugin before this callback focuses the UI.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -183,6 +191,7 @@ pub fn run() {
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(InteractiveAuthGate::default())
         .manage(commands::AuthWindowWatchState::default())
+        .manage(deep_link::DeepLinkState::default())
         .manage(DesktopRuntimeManager::new(local_dir.clone()))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
@@ -213,6 +222,11 @@ pub fn run() {
             if let Err(err) = setup_system_tray(app) {
                 tracing::warn!(error = %err, "Failed to initialize system tray icon");
             }
+
+            // Register the deep-link listener and consume a cold-start URL
+            // (or a URL already recorded by the plugin from argv). Routes that
+            // arrive before the sidecar is ready are queued for a later flush.
+            deep_link::install(app.handle());
 
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -256,18 +270,33 @@ pub fn run() {
                                 }
                             }
                         }
+                        let flushed = deep_link::flush_ready_routes_for_app(&app_handle);
+                        if flushed > 0 {
+                            tracing::info!(
+                                routes = flushed,
+                                "Delivered queued zy-mail:// deep link after the desktop runtime became ready"
+                            );
+                        }
                         if matches!(
                             effective_snap.phase,
                             DesktopPhase::AttachedToExisting | DesktopPhase::Ready
-                        ) && commands::navigate_main_to_webui(&app_handle, &runtime)
+                        ) && flushed == 0
+                            && commands::navigate_main_to_webui(&app_handle, &runtime)
                         {
                             tracing::info!("Navigated main window to the desktop WebUI bootstrap entry");
                         }
+                        // Only now allow hot delivery. Any route that arrived
+                        // during the final initialization step is still gated
+                        // and is consumed exactly once by this flush.
+                        deep_link::enable_dispatch(&app_handle);
+                        deep_link::flush_ready_routes_for_app(&app_handle);
                     }
                     Err(err) => {
                         tracing::error!(error = %err, "Desktop runtime bootstrap failed");
+                        deep_link::enable_dispatch(&app_handle);
                     }
                 }
+                deep_link::start_ready_watcher(app_handle.clone());
             });
 
             Ok(())

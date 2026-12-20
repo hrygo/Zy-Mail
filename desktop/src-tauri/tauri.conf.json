@@ -24,6 +24,15 @@
       "csp": "default-src 'self' tauri: asset:; script-src 'self' tauri:; connect-src 'self' ipc: http://ipc.localhost tauri: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; img-src 'self' tauri: http://127.0.0.1:* http://localhost:* https: data: blob:; style-src 'self' tauri: 'unsafe-inline'; font-src 'self' tauri: data:; frame-ancestors 'none'"
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["zy-mail"],
+        "name": "com.zymail.desktop.zy-mail",
+        "role": "Viewer"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": [
@@ -44,7 +53,8 @@
     "macOS": {
       "minimumSystemVersion": "12.0",
       "entitlements": "entitlements.plist",
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "infoPlist": "Info.plist"
     },
     "windows": {
       "webviewInstallMode": {
