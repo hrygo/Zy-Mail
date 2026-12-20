@@ -78,20 +78,30 @@ pub enum IpcError {
     Timeout,
 }
 
-/// Resolves the single authoritative local data directory (Decision D2):
-/// Honors `COREMAIL_LOCAL_DIR` override; otherwise defaults to `~/.coremail-local`.
+/// Resolves the single authoritative persistent data root (ADR-03): `ZYMAIL_HOME`
+/// when set and non-empty, otherwise `~/.zymail`. `~/.coremail-local` and
+/// `COREMAIL_LOCAL_DIR` are legacy takeover inputs only and never the new root.
 pub fn resolve_desktop_local_dir() -> PathBuf {
-    if let Ok(override_dir) = std::env::var("COREMAIL_LOCAL_DIR") {
-        let trimmed = override_dir.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
+    let explicit = std::env::var_os("ZYMAIL_HOME");
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".coremail-local")
+    resolve_desktop_local_dir_from(explicit.as_deref(), &home)
+}
+
+fn resolve_desktop_local_dir_from(
+    zymail_home: Option<&std::ffi::OsStr>,
+    home: &Path,
+) -> PathBuf {
+    if let Some(raw) = zymail_home {
+        let value = raw.to_string_lossy();
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    home.join(".zymail")
 }
 
 pub fn generate_hex_token_32() -> Result<String, IpcError> {
@@ -573,6 +583,23 @@ pub async fn probe_attach_info_named_pipe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_local_dir_prefers_zymail_home_then_default() {
+        let home = Path::new("/home/tester");
+        assert_eq!(
+            resolve_desktop_local_dir_from(Some(std::ffi::OsStr::new("/custom/home")), home),
+            PathBuf::from("/custom/home")
+        );
+        assert_eq!(
+            resolve_desktop_local_dir_from(Some(std::ffi::OsStr::new("   ")), home),
+            home.join(".zymail")
+        );
+        assert_eq!(
+            resolve_desktop_local_dir_from(None, home),
+            home.join(".zymail")
+        );
+    }
 
     #[test]
     fn uds_path_stays_strictly_under_macos_104_bytes() {

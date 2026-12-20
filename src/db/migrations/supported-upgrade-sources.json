@@ -20,7 +20,7 @@
     "resume"
   ],
   "catalog_hash": "sha256:19c8b4284bd2ebb2d28ea9431dd0e29de5f9c7ae253264d85e89f895f9231f1a",
-  "migration_bundle_hash": "sha256:529b883c9e43220bead41233abca3166ba9442910e9cc0bdbdb3305972508572",
+  "migration_bundle_hash": "sha256:bb03b3cbbc2c4bc8cda88d241c136c4d6e2fbdbffd5de948bde74cb136b9aeed",
   "contract": "executable",
   "current_schema": "v2-005-priority-rule-history",
   "workspace_schema": "v2-005-priority-rule-history",
@@ -82,5 +82,5 @@
     "historical_fingerprint": "disabled",
     "legacy_files_contract": "disabled"
   },
-  "policy_hash": "sha256:f27f9c70bdcb93426ba14ecb8bd226d4ca6fcd66570c97805659f29cdd621592"
+  "policy_hash": "sha256:ec9f400ecc112927547f8fee00ac6b0c3d2c4f366e32808e5d882d0cb52c65a2"
 }

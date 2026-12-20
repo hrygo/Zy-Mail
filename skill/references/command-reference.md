@@ -867,6 +867,7 @@ Subcommands
 - `stop` — 停止后台服务但保留注册和用户数据
 - `status` — 查看服务、health、URL 和日志状态
 - `uninstall` — 移除后台服务但保留用户数据
+- `takeover` — 接管旧版 Linux systemd --user WebUI 服务（只读探测；加 --confirm 停用并归档旧单元）
 
 ## zy-mail setup
 
