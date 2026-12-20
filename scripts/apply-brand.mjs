@@ -311,6 +311,15 @@ function realResolvePath(target) {
 }
 
 /**
+ * Repo-relative brand out roots are spelled with `/`; normalize Windows `\`
+ * separators before matching so CI on Windows accepts the same gitignored roots.
+ */
+export function isAllowedBrandOutRelativePath(rel) {
+  const normalized = String(rel || "").split(/[\\/]+/).join("/");
+  return ALLOWED_REPO_OUT_ROOTS.some((allowed) => normalized === allowed || normalized.startsWith(allowed + "/"));
+}
+
+/**
  * Reject output directories that are not an OS temp path or one of the
  * gitignored brand build roots. Both the lexical and symlink-resolved paths
  * must be safe, so a symlink cannot smuggle writes into tracked source.
@@ -328,7 +337,7 @@ export function assertSafeBrandOutDir(outDir, { rootDir = ROOT, tempRoot = tmpdi
   const okRepoPath = (candidateRoot, candidate) => {
     const rel = relative(candidateRoot, candidate);
     if (rel === "" || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return false;
-    return ALLOWED_REPO_OUT_ROOTS.some((allowed) => rel === allowed || rel.startsWith(allowed + sep));
+    return isAllowedBrandOutRelativePath(rel);
   };
   if (okRepoPath(root, lexical) && okRepoPath(realRoot, real)) return lexical;
   throw new BrandError(

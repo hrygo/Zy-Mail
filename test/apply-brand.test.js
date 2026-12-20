@@ -20,6 +20,7 @@ import {
   DEFAULT_OUT_DIR,
   DEFAULT_PUBLIC_CONFIG,
   DEFAULT_SCHEMA,
+  isAllowedBrandOutRelativePath,
   resolveBrandConfig,
   ROOT,
 } from "../scripts/apply-brand.mjs";
@@ -260,6 +261,13 @@ describe("scripts/apply-brand.mjs build-time brand generator", () => {
       );
       assert.doesNotThrow(() => assertSafeBrandOutDir(join(fakeRoot, "desktop", ".cache", "brand", "ok"), options));
     });
+  });
+
+  it("accepts Windows-separated relative paths for the gitignored brand out roots", () => {
+    assert.equal(isAllowedBrandOutRelativePath("desktop\\.cache\\brand"), true);
+    assert.equal(isAllowedBrandOutRelativePath("desktop/src-tauri/target/brand/icons"), true);
+    assert.equal(isAllowedBrandOutRelativePath("desktop\\..\\webui\\src"), false);
+    assert.equal(isAllowedBrandOutRelativePath("desktop/src-tauri/src"), false);
   });
 
   it("CLI exits non-zero with a structured code on invalid input", () => {
