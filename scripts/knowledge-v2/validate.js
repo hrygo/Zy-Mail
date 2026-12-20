@@ -25,7 +25,7 @@
  * this command is the first and third only, and says so in its report.
  */
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -289,5 +289,38 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       message: String(error?.message || error),
     }, null, 2));
     process.exitCode = 1;
+  }
+}
+
+/**
+ * Read the epoch out of the database the installed product actually created.
+ *
+ * Kept beside the storage gate so the artifact check and the checkout check use
+ * one schema reader. A build that packages an old schema or an old initialiser
+ * fails here rather than on the user's machine.
+ */
+export function inspectInstalledEpoch(dbPath) {
+  if (!existsSync(dbPath)) {
+    throw new Error("KNOWLEDGE_V2_VALIDATION_FAILED: the installed product did not create its database");
+  }
+  const db = createDatabase(dbPath, { readonly: true });
+  try {
+    const state = readSchemaState(db);
+    const verified = verifySchemaV2(db);
+    const tables = new Set(db.prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    ).all().map((row) => row.name));
+    const missing = KNOWLEDGE_V2_TABLES.filter((table) => !tables.has(table));
+    return {
+      state: state.state,
+      epoch: state.epoch,
+      ordinary_tables: verified.tables,
+      mail_fts_tables: verified.mail_fts_tables?.length ?? 0,
+      knowledge_tables: KNOWLEDGE_V2_TABLES.length - missing.length,
+      missing,
+      problems: verified.problems,
+    };
+  } finally {
+    db.close();
   }
 }

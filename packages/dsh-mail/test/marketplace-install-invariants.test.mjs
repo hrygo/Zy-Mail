@@ -67,12 +67,6 @@ test("DEC-2: public package name and host plugin id stay decoupled (I13)", () =>
   assert.match(client, new RegExp(`window\\.__ModuleLoader__\\.load\\(\\{\\s*id:\\s*${JSON.stringify(manifest.name)}`, "u"));
 });
 
-test("DEC-2: release gate rejects a mispacked old-name artifact", () => {
-  const builder = read("scripts", "build-release.js");
-  assert.match(builder, /RELEASE_BUNDLE_NAME_MISMATCH/u);
-  assert.match(builder, /manifest\.name !== "dsh-coremail"/u);
-});
-
 test("I13: Track B bundle mounting keeps the original link key and patch id", () => {
   const plugin = read("src", "platform", "skills", "dsh-plugin.js");
   assert.match(plugin, /"packages", "dsh-mail"/u);
@@ -90,12 +84,6 @@ test("I13: Track B bundle mounting keeps the original link key and patch id", ()
 });
 
 test("I14: non-DSH entry points never read the patch or the new package name", () => {
-  for (const path of ["install.sh", "scripts/setup.ps1", "setup.ps1", "scripts/online-launcher.sh", "scripts/online-launcher.ps1"]) {
-    const full = resolve(REPO_ROOT, path);
-    if (!existsSync(full)) continue;
-    const source = readFileSync(full, "utf8");
-    assert.doesNotMatch(source, /dsh-coremail|cordis\.patch|disabled:\s*(?:true|false)/u, `${path} must stay DSH-free`);
-  }
   assert.equal(existsSync(resolve(REPO_ROOT, "src/install/engine.js")), false);
   assert.doesNotMatch(read("src", "install", "payload.js"), /dsh-coremail|cordis\.patch/u);
 });
@@ -190,45 +178,6 @@ test("I20: host-owned Node discovery is bounded, verified and packed-track only"
   assert.match(status, /nodeContractViolation\(resolved\)/u);
   assert.match(status, /requireHostNode = true/u);
   assert.match(status, /UPGRADE_DSH_HOST/u);
-});
-
-test("I21: the bundled bootstrap root is build-verified, version-locked and last in resolution order", () => {
-  const launch = read("packages", "dsh-mail", "src", "launch.mjs");
-  const builder = read("scripts", "build-offline-bundle.mjs");
-  const setup = read("packages", "dsh-mail", "src", "setup.mjs");
-  const guide = read("packages", "dsh-mail", "assets", "install-guide.html");
-  const ignore = read(".gitignore");
-  const pluginManifest = JSON.parse(read("packages", "dsh-mail", "package.json"));
-
-  // bootstrap is a packed track (so DEC-3 applies), but it is checked only
-  // after every real installation: Track B and upgrades keep their old result.
-  assert.match(launch, /PACKED_ROOT_SOURCES = .*"dependency", "installed", "bootstrap"/u);
-  assert.match(launch, /resolveBootstrapRoot\(\{ packageDirectory(?:, platform)?, deps \}\)/u);
-  assert.match(launch, /deps\.isDirectory\((?:api\.)?join\(candidate, "skill"\)\)/u);
-  const installedAt = launch.indexOf("resolveInstalledProductRoot({ env, platform, deps })");
-  const bootstrapAt = launch.indexOf("resolveBootstrapRoot({ packageDirectory, platform, deps })", installedAt);
-  assert.ok(installedAt > 0 && bootstrapAt > installedAt);
-
-  // The product tree comes from source and omits generated host-adapter caches.
-  assert.match(builder, /collectProductTree\(\)/u);
-  assert.match(builder, /HOST_ADAPTER_SPEC = "packages\/dsh-mail"/u);
-  assert.match(builder, /has no --package support/u);
-  assert.match(builder, /offline_install_self_test: "PAYLOAD_READY\/local_bundle"/u);
-  assert.match(builder, /bootstrap\/node_modules\/zymail\/bin\/zy-mail\.js/u);
-  assert.match(builder, /const pluginEntries = readNpmTarball\(packedPath\)/u);
-  assert.match(builder, /verifyPluginInstall\(\{ npm: npm\.command, packedPath/u);
-
-  // The plugin no longer ships or configures an offline runtime; the guide
-  // documents the native-app path instead of the removed browser bootstrap.
-  assert.equal(pluginManifest.files.includes("bootstrap/node_modules/"), false);
-  assert.equal(pluginManifest.files.includes("offline/*.tgz"), false);
-  assert.match(builder, /manifest\.files\.push\("bootstrap\/node_modules\/", "offline\/\*\.tgz"\)/u);
-  assert.match(builder, /manifest\.private = true/u);
-  assert.match(ignore, /packages\/dsh-mail\/bootstrap\//u);
-  assert.match(guide, /zy-mail:\/\/open/u);
-  assert.match(guide, /desktop-ipc/u);
-  assert.match(guide, /默认启用/u);
-  assert.doesNotMatch(guide, /准备并启动|在浏览器中登录/u);
 });
 
 function collectDirectoryFiles(sourceDir, archivePrefix, outFiles, skip = () => false) {

@@ -289,59 +289,6 @@ test("terminal recovery preserves identifiers and directs the user to support", 
   assert.doesNotMatch(summary, /重新运行/);
 });
 
-test("the online installer respects the account wizard when the user leaves login for later", async () => {
-  const { runOnboarding } = await import("../scripts/bootstrap-online.js");
-  const buildId = `sha256:${"b".repeat(32)}`;
-  const packageSha = "c".repeat(64);
-  const data = { target_version: "1.19.10", build_id: buildId, application_sha256: packageSha };
-  const attempted = new Set();
-  const calls = [];
-  const dependencies = {
-    readRuntime: () => ({
-      identity: { build_id: buildId }, package_sha256: `sha256:${packageSha}`,
-      entry: "/fixture/bin/zy-mail.js", versionDir: "/fixture",
-    }),
-    spawn: (_node, args) => { calls.push(args.at(-1)); return { signal: null, status: 1 }; },
-  };
-  const run = (code) => runOnboarding({ data: { ...data, next_actions: [{ code, interactive: true }] } },
-    { versionsDir: "/fixture/versions", zymailHome: "/fixture/data" }, { nodePath: "node" }, attempted, dependencies);
-  assert.equal(run("CONFIG_REQUIRED"), true, "re-read the retained installer after the account wizard");
-  assert.equal(run("COMPLETE_2FA"), false, "the user has already seen the login choice in the account wizard");
-  assert.deepEqual(calls, ["onboard"]);
-});
-
-test("the online installer keeps experimental warnings out of the account wizard", async (t) => {
-  const { runOnboarding } = await import("../scripts/bootstrap-online.js");
-  const root = mkdtempSync(join(tmpdir(), "zymail-onboard-warning-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const entry = join(root, "wizard.mjs");
-  writeFileSync(entry, `
-    console.log("Onboarding prompt");
-    process.emitWarning("SQLite is an experimental feature", "ExperimentalWarning");
-    process.emitWarning("Other onboarding diagnostic");
-  `);
-
-  const buildId = `sha256:${"b".repeat(32)}`;
-  const packageSha = "c".repeat(64);
-  let child;
-  const completed = runOnboarding({ data: {
-    target_version: "1.19.10", build_id: buildId, application_sha256: packageSha,
-    next_actions: [{ code: "CONFIG_REQUIRED", interactive: true }],
-  } }, { versionsDir: root, zymailHome: join(root, "data") }, { nodePath: process.execPath }, new Set(), {
-    readRuntime: () => ({ identity: { build_id: buildId }, package_sha256: `sha256:${packageSha}`, entry, versionDir: root }),
-    spawn: (node, args, options) => {
-      child = spawnSync(node, args, { ...options, stdio: "pipe", encoding: "utf8", timeout: 5_000 });
-      return child;
-    },
-  });
-
-  assert.equal(completed, true);
-  assert.equal(child.status, 0, child.stderr);
-  assert.match(child.stdout, /Onboarding prompt/);
-  assert.doesNotMatch(child.stderr, /ExperimentalWarning/);
-  assert.match(child.stderr, /Other onboarding diagnostic/);
-});
-
 test("bootstrapOnline attaches sanitized summary metadata to ready receipts without leaking paths", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "zymail-progress-ux-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));

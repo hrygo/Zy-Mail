@@ -86,7 +86,6 @@ export async function runLocalCi({
     failed_fast: fastFailures.length > 0,
     skipped,
     results,
-    release_only: ["release-package.test.js", "package build", "actual-package source matrix", "release verification"],
   }, null, 2));
 
   const evidence = failures.length ? `report: ${output}` : "evidence cleaned";

@@ -8,14 +8,16 @@ import { fileURLToPath } from "node:url";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("Release Gateways (Subproject A)", () => {
-  it("defines test:node, test:webui, test:all, check:imports, verify and test in package.json", () => {
+  it("defines test:node, test:webui, test:all, check:imports and test in package.json without retired release scripts", () => {
     const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
     assert.equal(pkg.scripts["test:node"], "node scripts/test-runner.js");
     assert.equal(pkg.scripts["test:webui"], "npm run webui:test");
     assert.equal(pkg.scripts["test:all"], "node scripts/test-all.js");
     assert.equal(pkg.scripts["check:imports"], "node scripts/check-imports.js");
-    assert.equal(pkg.scripts["verify"], "node scripts/verify.js");
     assert.equal(pkg.scripts["test"], "npm run test:all");
+    for (const name of ["verify", "release:build", "release:prepare", "release:verify", "scan:published"]) {
+      assert.equal(pkg.scripts[name], undefined, `${name} must stay retired`);
+    }
   });
 
   it("check-imports succeeds on core modules", () => {

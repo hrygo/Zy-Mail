@@ -2,16 +2,10 @@
 /**
  * Every file the product needs must actually ship.
  *
- * `assertReleaseDirectory` proves the six published artifacts are intact: the
- * exact file set, manifest bytes and sha256 per artifact, SHA256SUMS, and a
- * sensitive scan of the whole directory. All of that runs *after* packaging, so
- * it cannot see a source file that was never packaged in the first place.
- *
- * Packaging copies `git ls-files` plus a hand-maintained allowlist of untracked
- * files. So the failure this catches is concrete and silent: a runtime module
- * that exists in the working tree, is reachable from a published entry point,
- * and would simply be absent from the artifact. The release builds, the
- * directory gate passes, and the installed product fails on first import.
+ * The npm package ships only Git-tracked files. A runtime module that exists
+ * in the working tree, is reachable from a published entry point, and is not
+ * tracked would be absent from the installed package: the build would pass and
+ * the installed product would fail on first import.
  *
  * Published command and host scripts cover the JavaScript closure.
  * `skill/` ships as data rather than as imports, so `skill/SKILL.md` is
@@ -29,15 +23,11 @@ const ENTRY_POINTS = [
   "bin/zy-mail.js", "skill/SKILL.md",
 ];
 
-// Mirrors SOURCE_EXCLUDED_PREFIXES in build-release.js. Read rather than
-// imported because that script builds a release when it is imported.
-const EXCLUDED_PREFIXES = (() => {
-  const source = readFileSync(resolve(ROOT, "scripts/build-release.js"), "utf8");
-  const start = source.indexOf("const SOURCE_EXCLUDED_PREFIXES");
-  if (start < 0) return [];
-  const block = source.slice(start, source.indexOf("];", start));
-  return [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
-})();
+// Development and user-data trees are never published package contents.
+const EXCLUDED_PREFIXES = [
+  ".git/", ".worktrees/", "data/", "dist/", "downloads/", "issues/", "node_modules/",
+  "output/", "packages/", "policies/", "docs/reports/", ".omo/", ".vscode/", "webui/dist/",
+];
 
 const IMPORT_PATTERN = /(?:^|[\s;])(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)|require\s*\(\s*["']([^"']+)["']\s*\)/g;
 const MARKDOWN_LINK_PATTERN = /\]\(([^)#][^)]*)\)/g;
@@ -48,19 +38,9 @@ const trackedFiles = () => new Set(
     .filter(Boolean),
 );
 
-/**
- * The untracked files the build deliberately ships.
- *
- * Parsed out of the build script rather than duplicated, so the two cannot
- * drift. If the parse ever stops matching, the set goes empty and this gate
- * gets *stricter*, not laxer — the failure direction is the safe one.
- */
+/** No untracked files are part of the npm package; every shipped module is tracked. */
 function untrackedAllowlist() {
-  const source = readFileSync(resolve(ROOT, "scripts/build-release.js"), "utf8");
-  const start = source.indexOf("const SOURCE_UNTRACKED_ALLOWLIST");
-  if (start < 0) return new Set();
-  const block = source.slice(start, source.indexOf("];", start));
-  return new Set([...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]));
+  return new Set();
 }
 
 /**
@@ -154,16 +134,15 @@ if (unshipped.length || danglingEntries.length) {
   process.stderr.write("release closure: the package would not run as shipped\n");
   for (const relative of unshipped) {
     process.stderr.write(
-      `  ${relative} is reachable from a published entry point but is neither `
-      + "git-tracked nor in SOURCE_UNTRACKED_ALLOWLIST, so it would not be packaged\n",
+      `  ${relative} is reachable from a published entry point but is not `
+      + "git-tracked, so it would not be packaged\n",
     );
   }
   for (const [relative, specifiers] of danglingEntries) {
     process.stderr.write(`  ${relative} references missing ${specifiers.join(", ")}\n`);
   }
   process.stderr.write(
-    "\n  Track the files, or add them to SOURCE_UNTRACKED_ALLOWLIST if shipping an\n"
-    + "  untracked file is intentional. Do not silence this by narrowing the walk.\n",
+    "\n  Track the files so they can be packaged. Do not silence this by narrowing the walk.\n",
   );
   process.exit(1);
 }

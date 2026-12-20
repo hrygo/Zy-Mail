@@ -8,13 +8,12 @@ import { promisify } from "node:util";
 import { unzipSync } from "fflate";
 
 import { isStagedMigrationReceipt } from "../install/result.js";
-import { childEnvWithNodePath } from "../install/process.js";
 import { atomicWriteJson } from "../migration-v2/journal.js";
 import { assertManagedPath } from "../upgrade/input.js";
 import { compareVersions } from "../upgrade/policy.js";
 import { MAX_UPDATE_ARCHIVE_BYTES } from "./archive.js";
 import { inspectPlatformRelease } from "./bundle.js";
-import { getUpdateConfigProvenance, readManagedOfflineInstallReceipt, readManagedUpdateConfig, resolveSystemPowerShell } from "./config.js";
+import { getUpdateConfigProvenance, readManagedOfflineInstallReceipt, readManagedUpdateConfig } from "./config.js";
 import {
   readActiveReleaseRuntime, readManagedInstallSource, readVersionedReleaseRuntime, sameManagedInstallSource,
 } from "./install-source.js";
@@ -147,29 +146,10 @@ async function unpackPlatform(archive, root, windows) {
   }
 }
 
-async function installVerifiedArchive({ root, packagePath, chromium, paths, windows }) {
-  const command = windows ? resolveSystemPowerShell() : "/bin/sh";
-  const args = windows
-    ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", join(root, "setup.ps1"), "-Agent", "-Json", "-NoOpen",
-      "-Package", packagePath, "-Chromium", "offline", "-ChromiumPackage", chromium]
-    : [join(root, "install.sh"), "--agent", "--json", "--no-open",
-      "--package", packagePath, "--chromium", "offline", "--chromium-package", chromium];
-  const env = childEnvWithNodePath();
-  for (const key of Object.keys(env)) {
-    if (/^(?:node_options|node_path|zymail_online_.*|npm_config_.*)$/iu.test(key)) delete env[key];
-  }
-  env.ZYMAIL_HOME = paths.zymailHome;
-  env.ZYMAIL_NO_CONFIG_WARNING = "1";
-  const options = { cwd: root, env, windowsHide: true, timeout: 600_000, maxBuffer: 1024 * 1024 };
-  let response;
-  try { response = { ...await exec(command, args, options), exitCode: 0 }; }
-  catch (error) { response = { stdout: error.stdout, exitCode: error.code }; }
-  let receipt;
-  try { receipt = JSON.parse(response.stdout); } catch { throw invalid(); }
-  if (receipt?.schema_version !== 1 || !Number.isInteger(response.exitCode) || receipt.exit_code !== response.exitCode) {
-    throw invalid();
-  }
-  return { exitCode: response.exitCode, receipt };
+/** The npm-release installer entry (install.sh / setup.ps1) was retired. */
+async function installVerifiedArchive() {
+  throw updateError("UPDATE_LEGACY_INSTALLER_RETIRED",
+    "The legacy npm-release installer was retired; offline software-center delivery is unavailable.");
 }
 
 const handoffUnverified = () => updateError("UPDATE_MIGRATION_HANDOFF_UNVERIFIED",

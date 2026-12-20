@@ -159,25 +159,22 @@ test("the HTTP marketplace only observes or restores its original locally retain
       assert.deepEqual(proofConfig.trustedKeys, { fixture: "key" });
       assert.equal(completeDownloads, undefined);
       const releaseRoot = mkdtempSync(join(stagingDir, "release-"));
-      const installer = join(releaseRoot, "scripts", "install.js");
-      mkdirSync(dirname(installer));
-      writeFileSync(installer, '"ZYMAIL_ONLINE_AUTHORIZATION_CONTEXT"; "recovery_local_only";');
       return { ...verified, archiveDir, releaseRoot };
     },
     async launcher({ config, contextPath }) {
       assert.equal(config.nodePath, process.execPath);
       const context = JSON.parse(readFileSync(contextPath, "utf8"));
       assert.equal(context.job_id, jobId);
-      assert.equal(context.recovery_local_only, true);
       assert.equal(context.index_sha256, indexSha256);
       launched = true;
       return { exitCode: 23, receipt: { status: "failed", phase: "recovery_required",
         migration: { job_id: jobId }, error: { code: "UPGRADE_RECOVERY_REQUIRED" } } };
     },
   }) };
+  // The legacy installer capabilities (authorization / local_only) are retired, so
+  // this recovery is refused before any launcher runs.
   assert.equal((await runMarketplaceCommand(args, recover)).code, "UPGRADE_RECOVERY_REQUIRED");
-  assert.equal(launched, true);
-  launched = false;
+  assert.equal(launched, false);
   writeFileSync(join(product, "package.json"), JSON.stringify({ name: "zymail", version: old }));
   assert.equal((await runMarketplaceCommand([...args, "--pending"], recover)).code, "UPDATE_TRANSACTION_CONFLICT");
   writeFileSync(join(product, "package.json"), JSON.stringify({ name: "zymail", version: target }));
@@ -186,7 +183,7 @@ test("the HTTP marketplace only observes or restores its original locally retain
   assert.equal(launched, false);
   assert.equal((await runMarketplaceCommand([...args, "--pending"], recover)).data.candidate_id, record.candidate_id);
   assert.equal((await runMarketplaceCommand([...args, "--continue", record.candidate_id], recover)).code, "UPGRADE_RECOVERY_REQUIRED");
-  assert.equal(launched, true);
+  assert.equal(launched, false);
   assert.equal(configReads, 0);
 });
 

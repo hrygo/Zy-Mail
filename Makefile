@@ -3,7 +3,7 @@
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-# .NOTPARALLEL: npm ci and pack must not overlap; install-skill is pure IO
+# .NOTPARALLEL: npm ci and install-skill must not overlap; install-skill is pure IO
 .NOTPARALLEL:
 
 # Allow callers and CI to select an explicit Node/npm toolchain.
@@ -23,12 +23,8 @@ RED  := \033[31m
 # -- Project variables -------------------------------------------------
 
 PACKAGE_JSON := $(CURDIR)/package.json
-DIST_DIR     := $(CURDIR)/dist
-RELEASE_DIST_DIR := $(DIST_DIR)
 VERSION      := $(shell $(NODE) -e "console.log(require('./package.json').version)" 2>/dev/null || echo "?.?.?")
 NAME         := $(shell $(NODE) -e "console.log(require('./package.json').name)" 2>/dev/null || echo "zymail")
-TARBALL      := $(RELEASE_DIST_DIR)/$(NAME)-$(VERSION).tgz
-INTERNAL_RELEASE_CONFIG := $(CURDIR)/config/internal-release.yaml
 SKILL_SRC   := $(CURDIR)/skill
 UNAME_S     := $(shell uname -s 2>/dev/null)
 AGENTS_DIR  := $(HOME)/.agents/skills/zy-mail
@@ -47,10 +43,10 @@ MINIMAL_PATH := /usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:$
 # -- .PHONY (consolidated) ---------------------------------------------
 
 .PHONY: help \
-        check-node install install-skill install-cli install-playwright dev-link setup dev-setup \
+        check-node install install-skill install-cli install-playwright dev-link dev-setup \
         webui keepalive-install keepalive-uninstall \
-        pack dist dist-offline check check-imports verify test clean uninstall \
-        _preflight _guard-node-modules _ensure-release-package _require-internal-release-config
+        check-imports test clean uninstall \
+        _preflight _guard-node-modules
 
 # -- Help (self-documenting, grouped via ### markers) ------------------
 
@@ -91,9 +87,6 @@ _preflight:
 _guard-node-modules:
 	@test -d "$(CURDIR)/node_modules" || { printf "  $(RED)✗$(R) %s\n" "node_modules/ missing — run 'make install' first"; exit 1; }
 
-_require-internal-release-config:
-	@test -f "$(INTERNAL_RELEASE_CONFIG)" || { printf "  $(RED)✗$(R) internal release config missing: %s\n" "$(INTERNAL_RELEASE_CONFIG)"; exit 1; }
-
 ### Setup & Installation
 
 check-node: ## Verify Node version meets node:sqlite floor (≥22.16.0); recommend Node 24 LTS
@@ -111,18 +104,9 @@ install-skill: ## Register the zy-mail skill for supported agent clients
 	@printf "  $(B)$(C)%s$(R) $(B)%s$(R)\n" "Registering skills..."
 	@$(NODE) scripts/install-skill.js
 
-_ensure-release-package:
-	@if [ -f "$(TARBALL)" ]; then \
-		printf "    $(G)●$(R) release package  $(D)%s$(R)\n" "$(TARBALL)"; \
-	else \
-		printf "    $(Y)↳$(R) release package missing; building it now\n"; \
-		$(MAKE) dist; \
-	fi
-
-install-cli: _preflight _ensure-release-package ## Install the global npm CLI package (setup uses the shared installer)
-	@printf "  $(B)$(C)%s$(R) $(B)%s$(R)\n" "Installing CLI from tarball..."
-	@printf "    $(D)%s$(R)\n" "$(TARBALL) → npm install -g --force"
-	@OUT=$$($(NPM) install -g --force "$(TARBALL)" 2>&1); RC=$$?; \
+install-cli: _preflight check-node _guard-node-modules ## Install this checkout as the global npm CLI package
+	@printf "  $(B)$(C)%s$(R) $(B)%s$(R)\n" "Installing CLI from this checkout..."
+	@OUT=$$($(NPM) install -g --force . 2>&1); RC=$$?; \
 	if [ $$RC -ne 0 ]; then printf "    $(RED)✗$(R) npm install failed\n%s\n" "$$OUT"; exit $$RC; fi; \
 	BIN=$$(command -v zy-mail 2>/dev/null); \
 	if [ -z "$$BIN" ] || ! "$$BIN" --version | grep -q "$(VERSION)"; then \
@@ -147,9 +131,6 @@ install-playwright: ## Install Playwright + Chromium (for zy-mail login)
 			printf "    $(Y)↳$(R) Linux dependencies: npx playwright install-deps chromium\n"; exit 1; fi; \
 		printf "    $(G)●$(R) %s\n" "Chromium launch verified"; \
 	fi
-
-setup: dist ## Build the release and refresh the versioned CLI, Skill, and native App handoff
-	@./install.sh --package "$(TARBALL)" --force --no-open
 
 dev-setup: check-node install install-skill dev-link install-playwright ## Developer setup without production service registration
 
@@ -195,27 +176,7 @@ endif
 
 ### Build & Verification
 
-pack: dist ## Alias for the verified release build
-
-dist: _require-internal-release-config check ## Verify and build the complete internal release from the ignored YAML config
-	@$(NODE) scripts/build-release.js --skip-verify
-
-dist-offline: _preflight check-node ## Build a self-contained offline runtime bundle and embed it in the local plugin tarball (no publishing, no registry at install time)
-	@printf "  $(B)$(Y)▸$(R) $(B)%s$(R)\n" "Building offline runtime bundle..."
-	@$(NODE) scripts/build-offline-bundle.mjs --bundle
-	@printf "    $(G)●$(R) offline artifacts  $(D)%s/offline$(R)\n" "$(DIST_DIR)"
-
-dist-chromium: _preflight check-node ## Build the OPTIONAL Chromium offline bundle for this platform (kept out of the main release archive)
-	@printf "  $(B)$(Y)▸$(R) $(B)%s$(R)\n" "Building optional Chromium offline bundle..."
-	@$(NODE) scripts/build-chromium-offline.mjs
-	@printf "    $(G)●$(R) optional bundle  $(D)chromium-bundles/$(R)\n"
-
-verify: check ## Alias for the complete verification gate
-
-check: _preflight check-node _guard-node-modules ## Run full verification gate (imports, tests, WebUI build)
-	@$(NPM) run verify
-
-check-imports: _preflight check-node _guard-node-modules
+check-imports: _preflight check-node _guard-node-modules ## Verify the local import graph
 	@$(NPM) run check:imports
 
 test: _preflight check-node _guard-node-modules ## Run test suite

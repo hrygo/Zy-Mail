@@ -27,7 +27,6 @@ import { installPaths } from "../src/install/paths.js";
 import { runtimeEntry } from "../src/install/runtime.js";
 import { defaultProductProfileDocument } from "../src/product-profile.js";
 import { writeUpdateArchive } from "../src/update/archive.js";
-import { verifyPlatformOfflineProduct } from "../scripts/verify-online-release.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const VERSION = "1.2.3";
@@ -81,33 +80,6 @@ test("a bundle round-trips through the same decoder used by the installer", (t) 
   assert.equal(checked.totalBytes, manifest.total_bytes);
   assert.match(checked.sha256, /^[a-f0-9]{64}$/u);
   assert.equal(decodeOfflineArchive(archive).length, manifest.file_count + 1);
-});
-
-test("development release verification accepts only an empty policy and complete profile in the offline product", async (t) => {
-  const root = temporary(t);
-  const packages = join(root, "packages");
-  mkdirSync(packages);
-  const applicationPath = join(packages, `zymail-${VERSION}.tgz`);
-  const files = sampleFiles();
-  await writeUpdateArchive(applicationPath, files.map(({ path, content, mode }) => ({
-    path: path.replace("node_modules/zymail/", "package/"), content, mode,
-  })));
-
-  const offlinePackage = join(packages, `zymail-${VERSION}-offline.tgz`);
-  const profile = { path: OFFLINE_POLICY_DEFAULT_FILES.profile, content: Buffer.from(JSON.stringify(defaultProductProfileDocument())) };
-  const policy = (protected_recipients) => ({
-    path: OFFLINE_POLICY_DEFAULT_FILES.policy,
-    content: Buffer.from(JSON.stringify({ kind: "zymail-recipient-policy", schema_version: 1, policy_version: "0.0.0", protected_recipients })),
-  });
-  const verify = () => verifyPlatformOfflineProduct({ releaseRoot: root, applicationPath, index: { channel: "development", version: VERSION } });
-  for (const defaults of [[], [profile, policy([])]]) {
-    writeFileSync(offlinePackage, createOfflineBundle({ version: VERSION, files: [...files, ...defaults] }).archive);
-    await verify();
-  }
-  for (const defaults of [[profile], [profile, policy(["protected@example.invalid"])]]) {
-    writeFileSync(offlinePackage, createOfflineBundle({ version: VERSION, files: [...files, ...defaults] }).archive);
-    await assert.rejects(verify(), { code: "OFFLINE_PACKAGE_INVALID" });
-  }
 });
 
 test("two builds of the same tree are byte-identical", () => {

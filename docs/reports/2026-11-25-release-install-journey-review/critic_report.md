@@ -17,4 +17,4 @@
 | W1 | Style | 重要 | 第 26–35 行。总览从发布验收直接进入用户路径，省略晋级与实际入口验证。 |
 | W2 | Style | 重要 | 第 9–13、20、81 行。需明示项目目标和当前验证范围，区别 Folib 发布侧能力与用户端可用性。 |
 
-核对了文档归属、现有发行、旧版接入和恢复契约。 [文档规范](../../README.md) · [升级契约](../../UPGRADE.md) · [开发指南](../../DEVELOPMENT.md) · [MegaCube 发布流程](../../../.agents/skills/zymail-megacube-release/SKILL.md#L149)
+核对了文档归属、现有发行、旧版接入和恢复契约。 [文档规范](../../README.md) · [升级契约](../../UPGRADE.md) · [开发指南](../../DEVELOPMENT.md) · MegaCube 发布流程

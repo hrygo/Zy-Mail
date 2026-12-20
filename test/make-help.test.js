@@ -15,8 +15,8 @@ const groups = [
       'install-skill',
       'install-cli',
       'install-playwright',
-      'setup',
       'dev-link',
+      'dev-setup',
     ],
   },
   {
@@ -29,7 +29,7 @@ const groups = [
   },
   {
     heading: 'Build & Verification',
-    targets: ['pack', 'dist', 'check', 'test'],
+    targets: ['check-imports', 'test'],
   },
   {
     heading: 'Housekeeping',

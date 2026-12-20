@@ -34,7 +34,6 @@ test("node scheduling keeps every file and starts known long suites first", asyn
     "test/a-first.test.js",
     "test/daily-automation-guard.test.js",
     "test/upgrade-service.test.js",
-    "test/release-package.test.js",
   ];
   const ordered = scheduleTestFiles(files);
   assert.deepEqual([...ordered].sort(), [...files].sort(), "scheduling must not add or drop files");
@@ -42,7 +41,6 @@ test("node scheduling keeps every file and starts known long suites first", asyn
   assert.ok(ordered.indexOf("test/daily-automation-guard.test.js") < ordered.indexOf("test/a-first.test.js"));
   assert.ok(ordered.indexOf("test/agent-eval-harness.test.js") < ordered.indexOf("test/z-last.test.js"));
   assert.ok(scheduleTestFiles(["test/z-last.test.js", "test/migration-command.test.js", "test/a-first.test.js"]).indexOf("test/migration-command.test.js") === 0);
-  assert.equal(ordered.at(-1), "test/release-package.test.js");
 });
 
 test("parallel checks retain every exit status and separate their logs", async () => {
