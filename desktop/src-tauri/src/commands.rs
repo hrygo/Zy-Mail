@@ -6,6 +6,7 @@ use crate::auth_webview::{
     CookieEntry, InteractiveAuthGate, DOM_PROBE_SCRIPT, INTERACTIVE_TIMEOUT,
 };
 use crate::bootstrap::{DesktopPhase, DesktopRuntimeManager, DesktopRuntimeSnapshot};
+use crate::cli_installer;
 use crate::cli_migration::{MigrationOutcome, OsLegacyServiceController, TakeoverDecision};
 use crate::ipc_server::AuthBrokerHandler;
 use crate::keychain::OsKeyringBackend;
@@ -40,6 +41,10 @@ pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "allow-set-autostart-enabled",
     "allow-set-notifications-enabled",
     "allow-export-sanitized-diagnostics",
+    "allow-get-cli-wrapper-status",
+    "allow-install-cli-wrapper",
+    "allow-renew-cli-wrapper",
+    "allow-uninstall-cli-wrapper",
 ];
 
 /// Exact loopback origin granted at runtime (if any); the remote capability is
@@ -1181,6 +1186,107 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
     }
 }
 
+fn cli_wrapper_context(
+    app: &AppHandle,
+    runtime: &DesktopRuntimeManager,
+) -> Result<cli_installer::CliInstallContext, String> {
+    let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
+    let data_dir = std::path::PathBuf::from(snapshot.data_dir);
+    let resource_dir = app.path().resource_dir().ok();
+    let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref())
+        .map_err(|error| error.to_string())?;
+    let executable = std::env::current_exe()
+        .unwrap_or_else(|_| std::path::PathBuf::from("zy-mail"));
+    Ok(cli_installer::CliInstallContext::new(
+        &app.package_info().version.to_string(),
+        &data_dir,
+        assets.node_binary,
+        assets.entry_script,
+        executable,
+    ))
+}
+
+fn ensure_cli_path_for_current_user(context: &cli_installer::CliInstallContext) -> Result<(), String> {
+    let Some(home) = cli_installer::home_directory() else {
+        return Ok(());
+    };
+    let shell = std::env::var("SHELL").ok();
+    cli_installer::ensure_cli_path(context, &home, shell.as_deref())
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Report the app-embedded zy-mail CLI wrapper state. Read-only: never writes
+/// to the user's PATH or replaces an existing independent CLI.
+#[tauri::command]
+pub fn get_cli_wrapper_status(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, &runtime)?;
+    Ok(cli_installer::inspect_cli_wrapper(&context))
+}
+
+/// Install the app-owned zy-mail wrapper after a user confirmation. When an
+/// independent zy-mail already exists, fail with CLI_WRAPPER_CONFLICT unless
+/// the caller explicitly passes force=true after showing the user that choice.
+#[tauri::command]
+pub fn install_cli_wrapper(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+    force: Option<bool>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    install_cli_wrapper_with(app, &runtime, force.unwrap_or(false))
+}
+
+fn install_cli_wrapper_with(
+    app: AppHandle,
+    runtime: &DesktopRuntimeManager,
+    force: bool,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, runtime)?;
+    let status = cli_installer::install_cli_wrapper(&context, force).map_err(|e| e.to_string())?;
+    if let Err(error) = ensure_cli_path_for_current_user(&context) {
+        tracing::warn!(error = %error, "failed to add the zy-mail wrapper directory to the user PATH");
+    }
+    Ok(status)
+}
+
+/// Renew the app-owned wrapper after an app upgrade or move. External CLI
+/// installs are still refused.
+#[tauri::command]
+pub fn renew_cli_wrapper(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, &runtime)?;
+    let status = cli_installer::renew_cli_wrapper(&context).map_err(|e| e.to_string())?;
+    if let Err(error) = ensure_cli_path_for_current_user(&context) {
+        tracing::warn!(error = %error, "failed to add the zy-mail wrapper directory to the user PATH");
+    }
+    Ok(status)
+}
+
+/// Remove only the app-owned wrapper and metadata. Refuses to touch a zy-mail
+/// entry that the desktop app did not create.
+#[tauri::command]
+pub fn uninstall_cli_wrapper(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let context = cli_wrapper_context(&app, &runtime)?;
+    cli_installer::uninstall_cli_wrapper(&context).map_err(|e| e.to_string())
+}
+
+/// Explicit native menu/tray action. A menu click is user intent, so this
+/// install path is allowed, but it never forces past an independent install.
+pub fn install_cli_wrapper_from_menu(
+    app: &AppHandle,
+) -> Result<cli_installer::CliWrapperStatus, String> {
+    let runtime = app.state::<DesktopRuntimeManager>();
+    install_cli_wrapper_with(app.clone(), &runtime, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1364,8 +1470,8 @@ mod tests {
         }
         assert_eq!(
             permissions.iter().filter(|p| p.starts_with("allow-")).count(),
-            11,
-            "the allowlist must stay limited to the 11 desktop shell commands"
+            15,
+            "the allowlist must stay limited to the 15 desktop shell commands"
         );
     }
 }
