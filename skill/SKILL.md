@@ -27,6 +27,7 @@ metadata:
 | 工作时段巡逻与重点提醒 | [patrol](references/patrol.md) |
 | 写信、回复、转发、仅起草 | [send-and-reply](references/send-and-reply.md) |
 | 发信前核对运行时、身份与 WebUI | `zy-mail identity --agent-json`、`zy-mail mail preflight --agent-json` |
+| 发信前核对运行时、身份与原生 App 审批状态 | `zy-mail identity --agent-json`、`zy-mail mail preflight --agent-json` |
 | 正式排版、明确要求创建个人邮件签名 | [mail-templates](references/mail-templates.md)；签名按[交互式创建共享签名](references/mail-templates.md#交互式创建共享签名) |
 | 遗留 `zy-mail send` 集成或旧错误码 | [legacy-send](references/legacy-send.md) |
 | 撤回、附件回补、线程同步或日期维护 | [maintenance](references/maintenance.md) |
@@ -45,8 +46,8 @@ metadata:
 ## 发送与撤回
 
 - 仅起草时交付草稿 ID、修订与内容摘要。线程回复或转发使用原件的 Coremail `api_mid`，主题和附件处理见发送参考。
-- 发送预览展示收件人、主题、正文、附件、模式和线程目标，交付 Zy-Mail UI 批准入口并结束当前回合。用户在 UI 批准后才投递，聊天确认不能代替 UI 批准。批准后用户回原会话确认继续。
-- 撤回先唯一定位本地已发邮件，把预览和 `review_url` 交给用户。在 Zy-Mail UI 批准并由用户下一回合确认后，沿用原批准请求和预览指纹。修改目标或预览内容后重新批准。
+- 发送预览展示收件人、主题、正文、附件、模式和线程目标，交付原生 Zy-Mail App 的 Deep Link（`next_action.deep_link`，没有时用 `data.deep_link`）并结束当前回合。`review_url` 是一次性受保护审批页（无头/Linux 兼容路径）的地址。**用户必须在原生 Zy-Mail App 或该受保护审批页批准**后才投递；聊天确认不能代替批准。批准后用户回原会话确认继续。
+- 撤回先唯一定位本地已发邮件，把预览、`review_url` 和一次性的原生 App 导航入口交给用户。在原生 Zy-Mail App 或受保护审批页批准并由用户下一回合确认后，沿用原批准请求和预览指纹。修改目标或预览内容后重新批准。
 - 回执和上下文只保留继续操作所需的对象身份，凭据留在产品控制的入口。
 
 ## 结果与恢复

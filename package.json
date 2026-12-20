@@ -15,7 +15,6 @@
     "packages/dsh-mail",
     "!packages/dsh-mail/bootstrap/**",
     "!packages/dsh-mail/offline/**",
-    "config/com.zymail.webui.plist",
     "config/user.example.toml",
     "config/update-channel.json",
     "config/update-channel-ca.pem",

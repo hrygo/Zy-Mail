@@ -63,13 +63,13 @@ zy-mail 的主要交互方式是**通过 Agent 对话**。Agent 理解自然语�
 
 ## 四个接入面：CLI / Skill / WebUI / HTTP
 
-zy-mail 不内置 Agent。**它是一个本地邮件数据平面**：外部 Agent 通过 CLI 与 Skill 触达它，你本人通过 WebUI 查看、核验与批准，本机页面与受控集成通过 loopback HTTP API 读取同一份数据。四者共享同一套领域服务、同一份操作契约、同一条审批与投递链路：
+zy-mail 不内置 Agent。**它是一个本地邮件数据平面**：外部 Agent 通过 CLI 与 Skill 触达它，你本人通过原生 Zy-Mail App（或一次性受保护审批页）查看、核验与批准，本机页面与受控集成通过 loopback HTTP API 读取同一份数据。四者共享同一套领域服务、同一份操作契约、同一条审批与投递链路：
 
 | 接入面 | 你会怎么用它 | 适合谁 |
 |---|---|---|
 | **CLI** | `zy-mail <命令>`，人或 Agent 直接调用 | 脚本、终端、精细控制 |
 | **Skill** | 把 `skill/` 装进你的 Agent 宿主，它按需加载命令参考与 SOP | Claude Code、Codex 等**已经能执行命令**的宿主 |
-| **WebUI** | 浏览器打开 `http://127.0.0.1:12345`，查看、审校、批准 | 你本人 |
+| **原生 App / 审批页** | 原生 Zy-Mail App（默认界面）或 `zy-mail webui` 一次性受保护审批页（无头/Linux，默认 `http://127.0.0.1:12345`） | 你本人 |
 | **HTTP API** | loopback 上的 `/api/*`，供本机页面与受控集成读取 | 本机页面与受控集成 |
 
 **Agent 只通过 `zy-mail` 命令触达邮件，没有任何工具注册步骤。** 装好 Skill 后，Agent 执行命令、按回执信封判断结果；不存在需要注册的工具清单，也没有要重启宿主才刷新的工具。
@@ -78,8 +78,8 @@ zy-mail 不内置 Agent。**它是一个本地邮件数据平面**：外部 Agen
 
 一条贯穿四个接入面的硬规则：**没有任何接入面能自己批准自己发的信。**
 
-- CLI 只负责准备内容与发起批准请求，再由你在受保护 WebUI 页面批准；后续调用只消费该份持久化批准。聊天确认、`--approved`、token 与预览句柄都不能替代界面批准；未批准时不投递。
-- 没有任何命令能授予批准，批准只能由你在 WebUI 草稿箱里点「批准由 Agent 发送」。
+- CLI 只负责准备内容与发起批准请求，再由你在原生 Zy-Mail App 或一次性受保护审批页批准；后续调用只消费该份持久化批准。聊天确认、`--approved`、token 与预览句柄都不能替代界面批准；未批准时不投递。
+- 没有任何命令能授予批准，批准只能由你在原生 App 草稿箱或受保护审批页里点「批准由 Agent 发送」。
 - 改稿之后旧批准自动失效，必须重新预览 / 重新请求批准。
 
 不确定参数怎么写时，先问契约，不要猜：
@@ -99,7 +99,7 @@ zy-mail draft create --help --with-schema --agent-json # 一次获取子命令�
 
 ## 本地 WebUI
 
-需要在浏览器集中查看本地邮件库、发件箱和邮件笔记时，运行：
+原生 Zy-Mail App 是默认的登录、草稿审阅与批准界面。无头/Linux 环境需要在浏览器集中查看本地邮件库、发件箱和邮件笔记时，运行 `zy-mail webui` 前台启动**一次性**受保护审批页：
 
 ```bash
 zy-mail webui
@@ -107,7 +107,7 @@ zy-mail webui
 make webui
 ```
 
-服务只监听本机回环地址，默认打开 `http://127.0.0.1:12345`；无需 Nginx、账号或登录鉴权。端口亦可通过 `~/.zymail/config.toml` 的 `[webui]` 配置段或 `--port` 参数自定义。也可用 `zy-mail webui --no-open --port 12345` 只启动服务。
+审批页只监听本机回环地址，默认打开 `http://127.0.0.1:12345`；无需 Nginx、账号或登录鉴权。端口亦可通过 `~/.zymail/config.toml` 的 `[webui]` 配置段或 `--port` 参数自定义。也可用 `zy-mail webui --no-open --port 12345` 只启动审批页。
 
 侧边栏一级导航固定为「写邮件、今日、收件箱、发件箱、草稿箱、知识、行动项、同步记录、优先级规则、收件人保护」，把人的主操作与查看入口分开。侧边栏折叠后，收件箱/发件箱的小圆点只在**确实存在未读**时出现，悬停可确认「未读 N 封」。外部 Agent 通过 zy-mail CLI 与 Skill 完成分析与回写，WebUI 负责查看、核验、修正和追踪。
 
@@ -194,25 +194,17 @@ WebUI 以**查看与核验**为主、把定稿发送留给你本人：邮件正�
 
 除「写邮件」这一条人类直写通道外，页面的写操作只限本地：已读/未读状态、同步收件、同步发件，以及将行动项从 `pending` 完成为 `done`。行动项不能在 WebUI 新建、编辑、跳过或重开；WebUI 完成行动项只更新本地 SQLite，不会自动调用飞书。需要处理飞书任务时，请显式使用 Agent 或相应的 CLI；`zy-mail sync-tasks` 负责待办创建与状态回读，不作为 WebUI 完成失败的重试入口。
 
-WebUI 常驻服务默认每 120 秒增量同步收件、每 300 秒增量同步发件；页面按钮可立即触发同一条增量链路。两者都**不会改变服务器已读状态**，也不会生成日报、写 Obsidian 或发送通知。同步任务一次只运行一个，单封失败进入重试队列；页面通过数据版本自动刷新邮件、详情与统计。
+后台同步服务默认每 120 秒增量同步收件、每 300 秒增量同步发件；页面按钮可立即触发同一条增量链路。两者都**不会改变服务器已读状态**，也不会生成日报、写 Obsidian 或发送通知。同步任务一次只运行一个，单封失败进入重试队列；页面通过数据版本自动刷新邮件、详情与统计。
 
 邮件正文中的外部图片默认拦截，不会自动加载；被拦截的图片会明确提示可用 `zy-mail backfill-images` 回补到本地缓存。Coremail 内嵌图片（粘贴截图、插入图片）通过白名单鉴权代理与本地缓存展示，base64 内嵌截图自动解码缓存并按内容去重，重复图片不重复存储。普通外部链接仍需用户主动打开。
 
-### WebUI 后台服务管理
+### 原生 App 与审批页
 
-用户发行包中的 `./install.sh`（macOS/Linux）或 `.\setup.ps1`（Windows）会在配置与认证就绪后注册 WebUI，并以 `/api/health` 作为安装成功条件。若需单独管理：
+原生 Zy-Mail App 是默认的登录、草稿审阅与批准界面；`zy-mail mail preflight --agent-json` 的 `data.webui.deep_links` 给出 `zy-mail://open` 与登录入口。
 
-| 操作 | macOS / Linux | Windows (PowerShell) |
-|------|------|------|
-| **查看状态** | `zy-mail webui status` | `zy-mail webui status` |
-| **注册并启动/修复** | `zy-mail webui start` 或重新运行 `./install.sh` | `.\setup.ps1 -InstallWebui` |
-| **只停止服务** | `zy-mail webui stop` | `zy-mail webui stop` |
-| **停止并移除注册** | `zy-mail webui uninstall` 或 `node scripts/install-service.js --remove` | `zy-mail webui uninstall` 或 `.\setup.ps1 -UninstallWebui` |
-| **前台调试** | `zy-mail webui` | `zy-mail webui` |
+用户发行包中的 `./install.sh`（macOS/Linux）或 `.\setup.ps1`（Windows）会在配置与认证就绪后注册后台同步服务，并以 `/api/health` 作为安装成功条件。`zy-mail webui start|stop|status|uninstall` 等独立后台服务命令已退役，调用会返回 `WEBUI_SERVICE_RETIRED` 并给出 `zy-mail://open` 引导至原生 App；Windows 的 `-InstallWebui` / `-UninstallWebui` 同样返回 `WEBUI_SERVICE_RETIRED`。
 
-各平台后台机制：macOS 使用 `launchd` Agent，Linux 使用 `systemd` user unit，Windows 使用 Task Scheduler。所有定义只调用稳定 CLI wrapper；注册后必须通过 localhost health 并满足 `registered=true`、`enabled=true`、`active=true`、`healthy=true`。服务维护 Session 与本地邮件缓存。晨间日报的计划归属宿主 Agent 调度器。
-
-`zy-mail webui start` 和安装器会尝试打开已经就绪的工作台。安装提示和 `zy-mail webui status` 显示实际地址，默认端口为 `12345`。无图形环境或不希望弹出浏览器时使用 `--no-open`（Windows 安装器为 `-NoOpen`）。`stop` 只停止进程并保留服务注册，`uninstall` 只移除服务注册和定义文件，不删除用户配置、Session、邮件数据库或附件。
+无头/Linux 环境仍可用 `zy-mail webui` 前台启动仅限本机访问的一次性受保护审批页，默认端口 `12345`；`--no-open` 不自动打开浏览器。该进程不注册常驻服务，审批页关闭即结束。
 
 ## 安装完成度与增强项
 
@@ -348,21 +340,21 @@ zy-mail contacts unbind --name 示例联系人
 **三步流程：**
 
 1. **告诉 Agent 要发什么** — 收件人（可用姓名，Agent 自动查找邮箱）、主题、核心内容
-2. **Agent 撰写并展示草稿** — 完整展示收件人、主题、正文、附件、模式与线程目标，并提供 WebUI 批准入口
-3. **你在 WebUI 批准后发送** — 审校无误后在草稿箱批准；下一回合 Agent 消费该批准并通过 API 投递
+2. **Agent 撰写并展示草稿** — 完整展示收件人、主题、正文、附件、模式与线程目标，并提供原生 Zy-Mail App 的 Deep Link（`next_action.deep_link` / `data.deep_link`）与 `review_url` 审批入口
+3. **你在原生 App 或受保护审批页批准后发送** — 审校无误后在草稿箱批准；下一回合 Agent 消费该批准并通过 API 投递
 
-> ⛔ **安全机制**：Agent 展示预览后结束当前回合；发送前必须由你在 WebUI 批准。聊天确认不能代替界面批准，修改后需重新预览并批准。
+> ⛔ **安全机制**：Agent 展示预览后结束当前回合；发送前必须由你在原生 Zy-Mail App 或一次性受保护审批页批准。聊天确认不能代替界面批准，修改后需重新预览并批准。
 
 ### 两条发送路径
 
 同一封邮件有两条互不干扰的通道，选哪条取决于**由谁来写**：
 
-| 通道 | 谁在写 | 是否进入 WebUI 草稿箱 | 授权方式 |
+| 通道 | 谁在写 | 是否进入原生 App 草稿箱 | 授权方式 |
 | ---- | ------ | --------------------- | -------- |
-| **Agent 草稿（`zy-mail draft`）** | Agent 起草，你在 WebUI 或对话里审校 | 是，可在草稿箱编辑、重新预览、放行或取消 | 预览创建批准请求，你在 WebUI 批准后才可投递 |
-| **人类直写（WebUI「写邮件」）** | 你本人 | 否，走独立的撰写会话 | 你点击发送即视为授权 |
+| **Agent 草稿（`zy-mail draft`）** | Agent 起草，你在原生 App 或对话里审校 | 是，可在草稿箱编辑、重新预览、放行或取消 | 预览创建批准请求，你在原生 App 或受保护审批页批准后才可投递 |
+| **人类直写（原生 App「写邮件」）** | 你本人 | 否，走独立的撰写会话 | 你点击发送即视为授权 |
 
-需要 WebUI 可见、人机共同审阅或暂存待确认的邮件，走 Agent 草稿；你自己动手写信、回复、转发，走 WebUI 直写通道。两者最终都经纯 API 投递，并按同一套回读核验判定结果。
+需要原生 App 可见、人机共同审阅或暂存待确认的邮件，走 Agent 草稿；你自己动手写信、回复、转发，走原生 App 的「写邮件」通道。两者最终都经纯 API 投递，并按同一套回读核验判定结果。
 
 ### 场景示例
 
@@ -372,12 +364,12 @@ zy-mail contacts unbind --name 示例联系人
 你：帮我回复架构管理部，关于AI建设指南的意见
 Agent：（展示完整邮件草稿：收件人/主题/4条意见）
 你：删掉署名
-Agent：（展示更新后的完整预览和 WebUI 批准入口）
-你：（在 WebUI 批准，并在下一回合要求发送）
+Agent：（展示更新后的完整预览和原生 App 的 Deep Link / review_url）
+你：（在原生 App 或受保护审批页批准，并在下一回合要求发送）
 Agent：（发送并报告投递结果）
 ```
 
-WebUI 和 Agent 在模板预览及保存新邮件、回复和转发时，优先使用安装目录下用户定制的 `templates/email/signature.html`。空文件表示无签名。Agent 审批页展示已保存的正文与签名。 [签名配置](specs/office-email-templates.md#邮件签名)
+原生 App 和 Agent 在模板预览及保存新邮件、回复和转发时，优先使用安装目录下用户定制的 `templates/email/signature.html`。空文件表示无签名。Agent 审批页展示已保存的正文与签名。 [签名配置](specs/office-email-templates.md#邮件签名)
 
 回复或转发用原邮件的 Coremail `api_mid` 初始化线程，投递内容由草稿正文和原文引用（`blockquote.ReferenceQuote`）组成。历史签名随引用保留。初始化正文不可用时停止投递。合法引用包含一个顶层引用，历史往来可以在其中嵌套。
 
@@ -418,7 +410,7 @@ zy-mail send --mode threaded-forward --reply-to "2:original-api-mid" --to "sende
 zy-mail draft send <dr_id> --actor local_user --approval-request <approval_req_id> --request-id <delivery_req_id> --agent-json
 ```
 
-通过 `zy-mail webui status --agent-json` 获取真实本机地址，拼接回执 `review_path` 打开批准页面。
+通过 `zy-mail mail preflight --agent-json` 的 `data.webui.review_origin` 获取真实本机地址；优先打开回执的 `next_action.deep_link` / `data.deep_link`（`zy-mail://draft/<dr_id>/approve`）在原生 App 审批，也可拼接 `review_path` 到一次性受保护审批页打开。
 批准绑定你看到的修订、收件人、正文、附件、模式、线程目标与当前策略；任一改变或批准过期，
 都须重新预览并批准。本地附件路径须位于配置的导入目录，导入后的不可变资源纳入批准。
 只起草时交付草稿即可，不要求批准。
@@ -435,8 +427,8 @@ zy-mail draft send <dr_id> --actor local_user --approval-request <approval_req_i
 - **策略来源**：名单由安装器随用户包应用的收件人策略（`~/.zymail/policies/`）提供，带版本与有效期；策略缺失、过期、损坏或校验失败时**失败关闭**——发送被拒绝，而不是按“没有名单”放行。`zy-mail policy status` 只显示状态、版本与有效期，不显示名单内容。
 - **自动拦截**：发送前检查所有收件人（to/cc/bcc），命中策略名单时拒绝发送（exit code 2）。
 - **强制发送**：仅在你**明确坚持**后，在 UI 批准页面显式确认受保护收件人后才能继续。CLI `--force` 不授予发送权限。
-- **WebUI 直写**：命中受保护收件人时先给出风险提示，需要你在页面上再次确认才会发送。
-- **WebUI 维护名单**：侧边栏「收件人保护」页面默认显示当前装好的那份名单（本机安装的策略包里有几人就显示几人），可以搜索、增删、保存，也能一键恢复历史版本。保存即发布一个新的策略包版本，下一次发送立刻生效；这一页只做二次确认，不是把收件人拉黑。页头同时显示策略有效期（已过期会标红，因为过期等于全部拦下）；把名单清空需要再确认一次，因为空名单等于所有人都直接发出。
+- **原生 App 直写**：命中受保护收件人时先给出风险提示，需要你在页面上再次确认才会发送。
+- **原生 App 维护名单**：侧边栏「收件人保护」页面默认显示当前装好的那份名单（本机安装的策略包里有几人就显示几人），可以搜索、增删、保存，也能一键恢复历史版本。保存即发布一个新的策略包版本，下一次发送立刻生效；这一页只做二次确认，不是把收件人拉黑。页头同时显示策略有效期（已过期会标红，因为过期等于全部拦下）；把名单清空需要再确认一次，因为空名单等于所有人都直接发出。
 - **谁改都留痕**：保存按版本号做并发校验，别人刚改过会提示重新加载而不是覆盖；策略过期或未安装时页面转为只读，并说明该找管理员换新策略包。
 - **升级不动你的名单**：重新安装或升级 zy-mail 时，`~/.zymail/policies/recipient-policy.json` 只要已存在且非空就保持原样，即使发行包里带了版本更高的名单；安装器只在收尾提示里告诉你有新包可用。确实要换成随包名单时，用 `zy-mail policy update <zip>`，或安装时加 `--replace-policy`。
 - **缺组织 profile 时会自动补**：如果这台机器只有名单、没装组织 profile，安装器会从同一个随包策略包里补上 profile，名单原样不动——重新跑一次安装器即可，不用先清空名单。
@@ -478,7 +470,7 @@ zy-mail recall --approval-request <approval_request_id> --preview-hash <preview_
 
 ### 为什么需要同步
 
-本地企业通讯录（`oab_contacts` 表）让 `query contacts` 秒级返回全行员工邮箱。常驻 WebUI 服务会**自动同步**它：每 6 小时一次，服务启动后 30 分钟先跑第一次，因此新入职、部门调动等变更会在一个周期内反映到本地。手动同步仍然可用（例如刚收到新人邮件想立刻查到）。
+本地企业通讯录（`oab_contacts` 表）让 `query contacts` 秒级返回全行员工邮箱。常驻后台同步服务会**自动同步**它：每 6 小时一次，服务启动后 30 分钟先跑第一次，因此新入职、部门调动等变更会在一个周期内反映到本地。手动同步仍然可用（例如刚收到新人邮件想立刻查到）。
 
 同步节奏可以在 `~/.zymail/config.toml` 的 `[webui]` 段调整：`contact_sync_hours`（默认 6，设 `0` 关闭自动同步）与 `contact_sync_initial_minutes`（默认 30）。
 
@@ -550,13 +542,13 @@ Agent：开始同步……已完成，共 19579 人，用时 32 秒。建议下�
 
 附件搜索只使用附件名称和数据库中已有的 `content_summary`；每份 `content_summary` 最多 500 字。系统不会为搜索把附件解析全文新增到数据库或 FTS，尚无摘要的附件仍可通过文件名命中。
 
-邮件搜索索引 v2 是可重建的 SQLite FTS5 派生索引，邮件和附件事实数据仍保存在原表中。正常安装或升级启动 WebUI 后台服务后，系统会在同步任务空闲时自动检查并建立或重建索引；构建期间查询自动使用参数化 `LIKE`，安装流程无需等待索引完成，也不要求手工回填。可用以下命令进行只读核验：
+邮件搜索索引 v2 是可重建的 SQLite FTS5 派生索引，邮件和附件事实数据仍保存在原表中。正常安装或升级启动后台同步服务后，系统会在同步任务空闲时自动检查并建立或重建索引；构建期间查询自动使用参数化 `LIKE`，安装流程无需等待索引完成，也不要求手工回填。可用以下命令进行只读核验：
 
 ```bash
 zy-mail search-index status --verify --json
 ```
 
-只有 WebUI 服务未运行，或服务正常但自动重试持续失败且状态诊断要求重建时，才手工执行 `zy-mail search-index rebuild`。主动执行过 `zy-mail search-index disable` 的环境会继续使用 `LIKE`，不会被后台任务自动重新启用。
+只有后台同步服务未运行，或服务正常但自动重试持续失败且状态诊断要求重建时，才手工执行 `zy-mail search-index rebuild`。主动执行过 `zy-mail search-index disable` 的环境会继续使用 `LIKE`，不会被后台任务自动重新启用。
 
 FTS ready 与参数化 `LIKE` 降级使用相同的字段范围、优先级和去重语义。索引正在构建、未就绪、损坏、被禁用或当前 SQLite 不支持 FTS5 时都会自动降级；1–2 字短词也始终使用 `LIKE`：
 
@@ -565,8 +557,7 @@ zy-mail search-index disable
 ```
 
 受控工作区搜索另有独立的 `knowledge_fts` 与 `evidence_fts`。结果会说明命中原因、敏感策略、
-降级类型和 high-water；`LIKE`、缺口或完整性未知的结果不能驱动自动应用。`doctor` 和 WebUI
-status 只显示索引状态、预算与计数，不显示原始 query、正文或物理路径。
+降级类型和 high-water；`LIKE`、缺口或完整性未知的结果不能驱动自动应用。`doctor` 只显示索引状态、预算与计数，不显示原始 query、正文或物理路径。
 
 ---
 
@@ -588,7 +579,7 @@ CLI 是底层原子工具，Agent 按需编排调用。高级用户也可直接�
 | `zy-mail deploy`     | Phase 3 only（Obsidian + 飞书）  |
 | `zy-mail fetch`      | 仅抓取未读邮件                   |
 | `zy-mail extract [opts]` | 仅提取附件（支持 `--id`/`--mid`/`--subject`/`--output-dir`） |
-| `zy-mail webui`      | 前台启动本地 WebUI（默认 `http://127.0.0.1:12345`） |
+| `zy-mail webui`      | 前台启动一次性受保护审批页（无头/Linux 兼容；默认 `http://127.0.0.1:12345`） |
 | `zy-mail search-index <status\|rebuild\|disable>` | 检查、回填或禁用本地全文索引 |
 
 > 说明：日报、INIT 和 mechanical 默认不访问邮件服务端；`--fetch` 是显式的同步准备步骤。`--no-fetch` 作为兼容写法保留。`zy-mail mechanical --init`、`zy-mail deploy --init` 为 INIT 模式（多日回补）的对应变体。
@@ -664,7 +655,7 @@ zy-mail query <command> [options]
 | `zy-mail policy status`          | 查看收件人策略状态、版本与有效期（不显示名单） |
 | `zy-mail identity`               | 只读返回本地配置的发件姓名、邮箱和邮箱用户名 |
 | `zy-mail mail context ...`       | 面向 Agent 的邮件上下文读取（有界输出） |
-| `zy-mail mail preflight`         | 一次只读汇总身份、源码/安装运行时、模板、共享签名、策略和 WebUI 状态 |
+| `zy-mail mail preflight`         | 一次只读汇总身份、源码/安装运行时、模板、共享签名、策略和原生 App 审批状态 |
 | `zy-mail context ...`            | 生成显式本地上下文包（只读）     |
 | `zy-mail topic ...`              | 本地项目/主题上下文管理（关联事项与知识） |
 | `zy-mail situation ...`          | 工作事项状态管理（今日工作台事项的后端契约） |
@@ -703,10 +694,10 @@ zy-mail query <command> [options]
 | `zy-mail todo clear`             | 自动清理已过期超过 7 天的待办    |
 | `zy-mail send-feishu --card`     | 发送飞书卡片                     |
 | `zy-mail fetch-sent`             | 拉取已发送邮件（`--days N` 默认 7 天，`--all` 全量，`--dry-run` 预览） |
-| `make services-install`          | 注册统一 WebUI 常驻服务（含 session 维护） |
-| `make services-uninstall`        | 移除 WebUI 与 legacy keepalive 服务 |
 | `make keepalive-install`         | 注册 legacy 独立保活（仅降级使用） |
 | `make keepalive-uninstall`       | 移除自动保活                     |
+
+独立 WebUI 服务管理目标（`make webui-install` / `webui-uninstall` / `services-install` / `services-uninstall`）与 `zy-mail webui start|stop|status|uninstall` 已退役，会失败或返回 `WEBUI_SERVICE_RETIRED` 并引导至原生 App。
 
 线程存量修复前先运行 `zy-mail sync-threads --local --dry-run` 或默认服务器模式的 dry-run 查看审计计划。正式同步会创建 WAL 安全备份并持有 `$ZYMAIL_HOME/data/thread-maintenance.lock`；WebUI 与邮件捕获遇到维护锁会拒绝写入。`backfill-threads` 仅为兼容别名，不再按主题或 `Re:` 合并邮件。
 
@@ -871,7 +862,7 @@ rank_recency_floor = 0.35
 
 ## Session 管理
 
-Session 保活由安装器注册的常驻 WebUI 服务自动处理，每 60 秒纯 HTTP ping；安装时会移除 legacy keepalive 调度器。
+Session 保活由安装器注册的常驻后台同步服务自动处理，每 60 秒纯 HTTP ping；安装时会移除 legacy keepalive 调度器。
 
 - 浏览器仅在认证时打开（登录 + 2FA），使用独立 profile 不干扰用户浏览器
 - Session 过期时 pipeline 自动刷新，用户无感知
@@ -961,7 +952,7 @@ API 抓取的 Coremail 内嵌图片（粘贴截图、插入图片）会自动解
 
 **Q: 附件没有下载按钮**
 
-WebUI 增量同步在捕获新邮件后自动下载附件二进制，正常情况都会出现下载按钮。历史遗留的元数据行（早期版本只记元数据不下载）点击下载时会自动按需回源 Coremail 补齐本地文件；仅当 Coremail 会话过期或附件标识缺失时才需要 `zy-mail extract --id <邮件ID>` 手动提取。
+后台增量同步在捕获新邮件后自动下载附件二进制，正常情况都会出现下载按钮。历史遗留的元数据行（早期版本只记元数据不下载）点击下载时会自动按需回源 Coremail 补齐本地文件；仅当 Coremail 会话过期或附件标识缺失时才需要 `zy-mail extract --id <邮件ID>` 手动提取。
 
 **Q: 回复时提示主题被拒绝（`SUBJECT_BREAKS_THREAD`）**
 
@@ -969,7 +960,7 @@ Coremail 按主题归并会话，改写过主题的回复/转发会落到另一�
 
 **Q: 草稿显示「审批已过期」**
 
-WebUI 批准有有效期。过期或内容被改写后，需要**重新预览并在 WebUI 批准**；草稿本身不会因此失效。
+原生 App 或受保护审批页的批准有有效期。过期或内容被改写后，需要**重新预览并在原生 App 或受保护审批页重新批准**；草稿本身不会因此失效。
 
 **Q: 发送后显示「邮件可能已发送」或「未完成验证」**
 
@@ -981,7 +972,7 @@ WebUI 批准有有效期。过期或内容被改写后，需要**重新预览并
 
 **Q: Agent 能不能自己批准发送**
 
-不能，而且这不是靠提示词约束的——**CLI 里没有任何能授予批准的命令**。Agent 执行 `zy-mail draft preview` 只拿到"等待人工批准"的批准请求 ID 并停下；你需要在 WebUI 草稿箱里点「批准由 Agent 发送」；之后它才能用 `zy-mail draft send` 消费这份批准。聊天里的确认、`--approved`、token 或 handle 都不能替代界面批准，这条不会因为换了宿主或改了提示词而改变。
+不能，而且这不是靠提示词约束的——**CLI 里没有任何能授予批准的命令**。Agent 执行 `zy-mail draft preview` 只拿到"等待人工批准"的批准请求 ID 并停下；你需要在原生 Zy-Mail App 或一次性受保护审批页里点「批准由 Agent 发送」；之后它才能用 `zy-mail draft send` 消费这份批准。聊天里的确认、`--approved`、token 或 handle 都不能替代界面批准，这条不会因为换了宿主或改了提示词而改变。
 
 **Q: 只读命令被拒是什么样**
 
@@ -993,7 +984,7 @@ WebUI 批准有有效期。过期或内容被改写后，需要**重新预览并
 
 **Q: 发送后一直显示"结果未知"，要不要重发**
 
-**不要重发。** 投递记录会经历 `prepared → remote_started → accepted → verified`，任何一步没走完都会如实显示。`unknown` 表示"可能已投递也可能没有"，此时正确的动作是只读查询或对账，不是再发一次——重发就是重复投递。WebUI 与 CLI 提供的「重新核验」都是只读的。
+**不要重发。** 投递记录会经历 `prepared → remote_started → accepted → verified`，任何一步没走完都会如实显示。`unknown` 表示"可能已投递也可能没有"，此时正确的动作是只读查询或对账，不是再发一次——重发就是重复投递。原生 App 与 CLI 提供的「重新核验」都是只读的。
 
 **Q: 为什么搜中文两个字短词也能排得很准**
 

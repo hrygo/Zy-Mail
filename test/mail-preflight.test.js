@@ -6,7 +6,6 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 import { resolvePlatformPaths } from "../src/platform/paths.js";
-import { writeServiceIdentity } from "../src/install/service-identity.js";
 import { inspectMailPreflight } from "../src/cli/mail-preflight.js";
 import { createEmailTemplateStore } from "../src/services/email-template-profile.js";
 
@@ -90,32 +89,20 @@ test("mail preflight returns one local readiness snapshot", () => {
   }
 });
 
-test("mail preflight inspects the service of the claimed custom data directory",
-  { skip: !["darwin", "linux"].includes(process.platform) }, () => {
-    const fixture = createFixture();
-    try {
-      const home = realpathSync(fixture.home);
-      const dataHome = join(home, "existing-data");
-      mkdirSync(dataHome, { mode: 0o700 });
-      const service = "coremail.test-recovered";
-      writeServiceIdentity({ zymailHome: dataHome }, service);
-      const serviceCommand = process.platform === "darwin" ? "launchctl" : "systemctl";
-      const calls = join(home, "service-calls");
-      writeFileSync(join(home, serviceCommand), [
-        "#!/bin/sh",
-        "printf '%s\\n' \"$*\" >> \"$COREMAIL_TEST_SERVICE_CALLS\"",
-        "test \"$*\" = '--user show-environment'",
-        "",
-      ].join("\n"), { mode: 0o700 });
-      const result = runMailCli(fixture, ["mail", "preflight"], undefined, {
-        ZYMAIL_HOME: dataHome, COREMAIL_TEST_SERVICE_CALLS: calls,
-      });
-      assert.equal(result.status, 0, result.stderr);
-      assert.ok(readFileSync(calls, "utf8").includes(service));
-    } finally {
-      rmSync(fixture.home, { recursive: true, force: true });
-    }
+test("mail preflight reports native app approval readiness from the native probe", async () => {
+  const data = await inspectMailPreflight({
+    identityReader: () => ({ configured: true, name: "预检用户", email: "preflight@example.invalid" }),
+    runtimeInspector: () => ({ mode: "source", installed: false, matches_current: null }),
+    templateEnvironment: () => ({ templates: [] }),
+    policyReader: () => ({ status: "ready", available: true }),
+    nativeAppInspector: () => ({ state: "running", running: true, installed: true }),
   });
+  assert.equal(data.webui.state, "running");
+  assert.equal(data.webui.running, true);
+  assert.equal(data.readiness.approval_ui, true);
+  assert.deepEqual(data.webui.deep_links, { login: "zy-mail://auth/login", open: "zy-mail://open" });
+  assert.equal(data.warnings.some(({ code }) => code === "NATIVE_APP_NOT_RUNNING"), false);
+});
 
 test("mail preflight makes source/installed runtime mismatch explicit without failing", async () => {
   const fixture = createFixture();
@@ -143,11 +130,7 @@ test("mail preflight makes source/installed runtime mismatch explicit without fa
         templates: [{ id: "bank-office", valid: true }],
       }),
       policyReader: () => ({ status: "ready", available: true, policy_version: "2026.11", expires_at: null }),
-      webuiInspector: () => ({
-        state: "running",
-        service: { registered: true, enabled: true, healthy: true },
-        url: "http://127.0.0.1:12345",
-      }),
+      nativeAppInspector: () => ({ state: "running", running: true, installed: true }),
     });
     assert.equal(data.readiness.runtime_compatible, false);
     assert.equal(data.readiness.compose, false);
@@ -176,11 +159,7 @@ test("invalid templates do not block ordinary compose readiness", async () => {
       templates: [{ id: "bank-office", valid: false }],
     }),
     policyReader: () => ({ status: "ready", available: true, policy_version: "2026.11", expires_at: null }),
-    webuiInspector: () => ({
-      state: "running",
-      service: { registered: true, enabled: true, healthy: true },
-      url: "http://127.0.0.1:12345",
-    }),
+    nativeAppInspector: () => ({ state: "running", running: true, installed: true }),
   });
 
   assert.equal(data.readiness.templates, false);
@@ -204,7 +183,7 @@ test("preflight and selected-template render agree on invalid and empty installe
     runtimeInspector: () => ({ installed: false }),
     templateEnvironment: () => store.describe(),
     policyReader: () => ({ available: true }),
-    webuiInspector: () => ({ state: "running", service: { healthy: true } }),
+    nativeAppInspector: () => ({ state: "running", running: true, installed: true }),
   });
   const render = () => runMailCli(fixture, ["template", "render", "bank-office", "--input", "-", "--format", "text"],
     "邮件正文已确认。");

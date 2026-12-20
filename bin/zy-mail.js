@@ -97,6 +97,7 @@ const SCRIPTS = resolve(PKG_ROOT, "scripts/pipeline");
 const PKG_VERSION = JSON.parse(readFileSync(resolve(PKG_ROOT, "package.json"), "utf8")).version;
 const INSTALL_RESUME_COMMAND = process.platform === "win32" ? ".\\setup.ps1 -NoOpen" : "./install.sh --no-open";
 const WEBUI_SERVICE_OPERATIONS = Object.freeze(getCommand("webui").subcommands.map(({ name }) => name));
+const RETIRED_WEBUI_SERVICE_OPERATIONS = Object.freeze(["start", "stop", "status", "uninstall"]);
 
 function parseWebuiServiceInvocation(invocationArgs) {
   const operationIndex = invocationArgs.findIndex((value) => WEBUI_SERVICE_OPERATIONS.includes(value));
@@ -411,6 +412,68 @@ async function runScript(scriptName, extraArgs = []) {
   process.argv = [process.argv[0], scriptPath, ...resolveCallerPaths(extraArgs, scriptName)];
   await import(pathToFileURL(scriptPath).href);
   return null;
+}
+
+/**
+ * `zy-mail login --agent-json` on a desktop with an installed profile prefers
+ * the native App: reuse its AuthBroker, ask a running app to open login via
+ * desktop-ipc, or hand the user the fixed deep link. Linux and the
+ * `--browser-only` / `--update-password` paths keep the browser login flow.
+ */
+async function runNativeLoginHandoff(args) {
+  if (args.includes("--update-password")) return false;
+  const { isNativeAppPlatform, probeNativeApp, loginDeepLink, requestNativeAppAction, NATIVE_APP_DOWNLOAD_URL } = await import("../src/cli/native-app.js");
+  if (!isNativeAppPlatform()) return false;
+  if (!existsSync(paths.profileCurrent)) return false;
+  const probe = await probeNativeApp();
+  if (!probe.platform_supported) return false;
+  const deepLink = loginDeepLink();
+  if (probe.running && probe.auth_broker) {
+    const { formatLoginError, runInteractiveLogin } = await import("../src/auth/login.js");
+    const { exitCode, error } = await runInteractiveLogin({
+      browserOnly: true,
+      logger: { log: console.error, warn: console.error },
+    });
+    let code = "LOGIN_READY";
+    if (exitCode === 130) {
+      code = "AUTH_LOGIN_INTERRUPTED";
+    } else if (exitCode !== 0) {
+      code = /^(?:AUTH_[A-Z0-9_]+|PROFILE_(?:UNAVAILABLE|INVALID))$/.test(error?.code) ? error.code : "AUTH_LOGIN_FAILED";
+    }
+    writeAgentResult(createAgentResult({
+      command: "login",
+      status: exitCode === 0 ? "ready" : "failed",
+      code,
+      message: exitCode === 0 ? "Coremail session was verified and saved" : formatLoginError({ code }),
+      data: exitCode === 0 ? { session_state: "ready", via: "native-app-auth-broker" } : {},
+      sideEffects: invocationSideEffects("login", args),
+      retryable: exitCode !== 0,
+    }), { exitCode });
+    return true;
+  }
+  let ipc = null;
+  if (probe.running) ipc = await requestNativeAppAction({ action: "login_request" });
+  writeAgentResult(createAgentResult({
+    command: "login",
+    status: "needs_user_action",
+    code: "LOGIN_IN_NATIVE_APP",
+    message: probe.installed
+      ? "Open the native Zy-Mail App and complete Coremail login there"
+      : "Install and open the native Zy-Mail App and complete Coremail login there",
+    data: {
+      deep_link: deepLink,
+      native_app: { state: probe.state, installed: probe.installed, running: probe.running, platform_supported: probe.platform_supported },
+      via: ipc?.ok ? "desktop-ipc" : "deep-link",
+      ...(probe.installed ? {} : { download_url: NATIVE_APP_DOWNLOAD_URL }),
+      ...(ipc && !ipc.ok && ipc.code ? { desktop_ipc_code: ipc.code } : {}),
+    },
+    sideEffects: invocationSideEffects("login", args),
+    nextAction: probe.installed
+      ? { code: "OPEN_NATIVE_APP", deep_link: deepLink, description: "Open the native Zy-Mail App at its login screen. After the user completes login, retry the readiness check." }
+      : { code: "INSTALL_NATIVE_APP", deep_link: deepLink, download_url: NATIVE_APP_DOWNLOAD_URL },
+    retryable: true,
+  }), { exitCode: 10 });
+  return true;
 }
 
 async function runRunAll(extraArgs, commandName = "daily") {
@@ -1301,14 +1364,32 @@ if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--
   await runUpdate();
 } else if (cmd === "webui") {
   const serviceInvocation = parseWebuiServiceInvocation(args);
+  const retiredOperation = args.find((value) => RETIRED_WEBUI_SERVICE_OPERATIONS.includes(value));
   if (args.includes("--help") || args.includes("-h")) await showHelp("webui");
+  else if (retiredOperation) {
+    const deepLink = "zy-mail://open";
+    const message = "Standalone WebUI background service commands are retired. Use the native Zy-Mail App; `zy-mail webui` alone remains the headless one-time protected approval page.";
+    if (agentJson) {
+      writeAgentResult(createAgentResult({
+        command: "webui",
+        status: "needs_user_action",
+        code: "WEBUI_SERVICE_RETIRED",
+        message,
+        data: { retired_operation: retiredOperation, deep_link: deepLink },
+        sideEffects: invocationSideEffects("webui", args),
+        nextAction: { code: "OPEN_NATIVE_APP", deep_link: deepLink, description: "Open the native Zy-Mail App; login, draft review and approvals happen there." },
+        retryable: false,
+      }), { exitCode: 10 });
+    } else {
+      console.error(message);
+      process.exitCode = 1;
+    }
+  }
   else if (serviceInvocation) {
     const { operation, operationArgs } = serviceInvocation;
     const json = operationArgs.includes("--json");
-    const noOpen = operationArgs.includes("--no-open");
     const allowedOptions = new Set([
       "--json",
-      ...(operation === "start" ? ["--no-open"] : []),
       ...(operation === "takeover" ? ["--confirm"] : []),
     ]);
     const unknownOption = operationArgs.find((value) => !allowedOptions.has(value));
@@ -1361,36 +1442,6 @@ if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--
             console.log(formatLegacySystemdTakeoverResult(takeover));
             process.exitCode = needsConfirmation ? 10 : ready ? 0 : 1;
           }
-        } else {
-          const { formatWebuiServiceResult, manageWebuiService } = await import("../src/cli/webui-service.js");
-          const serviceResult = await manageWebuiService({
-            operation, installPaths: (await import("../src/platform/paths.js")).resolveCurrentPlatformPaths(),
-          });
-          const ready = serviceResult?.service?.ok === true;
-          if (agentJson) {
-            const result = createAgentResult({
-              command: "webui",
-              status: ready ? "ready" : "failed",
-              code: `WEBUI_${operation.toUpperCase()}_${ready ? "READY" : "FAILED"}`,
-              message: ready ? `WebUI service ${operation} completed` : `WebUI service ${operation} did not complete`,
-              data: serviceResult,
-              sideEffects: invocationSideEffects("webui", args),
-              retryable: !ready,
-            });
-            writeAgentResult(result, { exitCode: ready ? 0 : 1 });
-          } else if (json) {
-            console.log(JSON.stringify(serviceResult, null, 2));
-            process.exitCode = ready ? 0 : 1;
-          } else {
-            console.log(formatWebuiServiceResult(serviceResult));
-            if (operation === "start" && ready && !noOpen) {
-              try {
-                const { openUrl } = await import("../src/platform/open-url.js");
-                openUrl(serviceResult.url);
-              } catch { /* Browser launch is best effort. */ }
-            }
-            process.exitCode = ready ? 0 : 1;
-          }
         }
       } catch (error) {
         if (agentJson) {
@@ -1404,7 +1455,7 @@ if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--
     }
   }
   else if (agentJson) {
-    const result = errorAgentResult({ command: "webui", error: new Error("WebUI is a long-running interactive service; use the text command"), status: "needs_user_action", nextAction: { code: "RUN_WEBUI_INTERACTIVELY" }, sideEffects: { localRead: true } });
+    const result = errorAgentResult({ command: "webui", error: new Error("`zy-mail webui` is the headless one-time protected approval page and needs an interactive terminal; run it directly from your terminal, or use the native Zy-Mail App"), status: "needs_user_action", nextAction: { code: "RUN_WEBUI_INTERACTIVELY", description: "Run zy-mail webui in an interactive terminal for the protected approval page; the native App is the normal approval surface." }, sideEffects: { localRead: true } });
     writeAgentResult(result, { exitCode: 10 });
   } else {
     const { config } = await import("../src/config.js");
@@ -1537,6 +1588,9 @@ if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--
       sideEffects: invocationSideEffects(cmd, args),
       retryable: exitCode !== 0,
     }), { exitCode });
+  } else if (cmd === "login" && agentJson) {
+    const handled = await runNativeLoginHandoff(args);
+    if (!handled) await runScript(cmd, args);
   } else {
     await runScript(cmd, args);
   }

@@ -56,11 +56,14 @@ test("verification entrypoint runs common preflight and Node checks", () => {
   assert.match(checkTarget, /_guard-node-modules/);
 });
 
-test("WebUI install delegates to the health-checked service adapter", () => {
-  const result = dryRun("webui-install");
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /scripts\/install-service\.js/);
-  assert.doesNotMatch(result.stdout, /\/usr\/local\/bin\/zy-mail/);
+test("retired WebUI service install/uninstall targets are gone", () => {
+  const makefile = readFileSync(resolve(repoRoot, "Makefile"), "utf8");
+  for (const target of ["webui-install", "webui-uninstall", "services-install", "services-uninstall"]) {
+    assert.doesNotMatch(makefile, new RegExp(`^${target}:`, "m"), `${target} must be retired`);
+    const result = dryRun(target);
+    assert.notEqual(result.status, 0, `${target} should not exist`);
+  }
+  assert.doesNotMatch(makefile, /scripts\/install-service\.js/);
 });
 
 test("Linux keepalive uninstall removes both legacy and current cron command forms", () => {

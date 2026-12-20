@@ -53,15 +53,15 @@ test("no Skill document recommends the single-turn confirm send to an Agent", ()
 
 test("legacy CLI confirmation cannot authorize sending in any output mode", () => {
   assert.match(sendAndReply, /`--approved`、`--confirm`、`--force`、token\/handle 或取消 `--agent-json` 都不能批准发送/);
-  assert.match(sendAndReply, /用户在 Zy-Mail UI 批准当前修订后/);
+  assert.match(sendAndReply, /用户必须在原生 Zy-Mail App 或一次性受保护审批页批准当前修订/);
 });
 
 test("CLI Skill requires bound UI approval before sending or recalling", () => {
-  assert.match(skill, /交付 Zy-Mail UI 批准入口并结束当前回合/);
-  assert.match(security, /完整预览后，由用户在 Zy-Mail UI 批准当前修订/);
+  assert.match(skill, /交付原生 Zy-Mail App 的 Deep Link[^\n]+并结束当前回合/);
+  assert.match(security, /完整预览后，由用户在原生 Zy-Mail App 或一次性受保护审批页批准当前修订/);
   assert.match(sendAndReply, /结束当前\s*\n?回合|结束当前回合/);
   assert.match(security, /CLI 撤回按\[撤回已发送邮件\]/);
-  assert.match(security, /用户在 Zy-Mail UI 批准其内容指纹，再回原会话确认继续/);
+  assert.match(security, /用户在原生 Zy-Mail App 或受保护审批页批准其内容指纹，再回原会话确认继续/);
   const maintenance = read("skill/references/maintenance.md");
   assert.match(maintenance, /--approval-request <approval_request_id> --preview-hash <preview_hash>/);
   assert.doesNotMatch(maintenance, /--approval-token/);
@@ -129,4 +129,3 @@ test("documented request-id generation separates independent tasks and matches b
   assert.match(sendAndReply, /同一操作重试或恢复时沿用原键与原输入/);
   assert.doesNotMatch(read("skill/references/knowledge-capture.md"), /不含.*0\/1\/8\/9/);
 });
-

@@ -328,7 +328,8 @@ test("Windows bootstrap refreshes PATH, rejects UNC paths, and forwards service 
   assert.match(text, /@\(\$env:Path, \$userPath, \$machinePath\)/, "Windows bootstrap must preserve the active process PATH before refreshed user/machine entries");
   assert.match(text, /UNC|Parallels/i);
   assert.match(text, /WINDOWS_UNC_PATH_UNSUPPORTED/);
-  assert.match(text, /NoOpen.*serviceArgs|serviceArgs.*NoOpen/s);
+  assert.match(text, /if \(\$NoOpen -or \$Agent\) \{ \$installArgs \+= '--no-open' \}/);
+  assert.match(text, /WEBUI_SERVICE_RETIRED/);
   assert.match(text, /if \(\$managedMode\) \{[\s\S]*?\$env:NODE_USE_SYSTEM_CA = '1'[\s\S]*?\}\s*& \$node\.Source @installArgs/);
   assert.match(text, /winget|重新打开|reopen/i);
 });
@@ -359,7 +360,7 @@ test("Windows release smoke test is isolated, non-interactive, and checks the fi
   assert.match(smoke, /GetEnvironmentVariable\(['"]Path['"], ['"]User['"]\)/);
   assert.doesNotMatch(smoke, /\$env:Path\s*=\s*"\$\(Join-Path \$env:APPDATA ['"]npm['"]\);/);
   assert.match(smoke, /setup\.ps1/);
-  assert.match(smoke, /install-service\.js/);
+  assert.match(smoke, /Retired install-service\.js must not be present/);
   assert.match(smoke, /windows-runtime-smoke\.js/);
   assert.match(`${smoke}\n${runtimeSmoke}`, /Credential Manager/i);
   assert.match(runtimeSmoke, /lark-cli\.cmd/);

@@ -6,6 +6,7 @@ export {
   resolveDesktopLocalDir,
   resolveLegacyDesktopLocalDirs,
   discoverDesktopAttach,
+  discoverDesktopControl,
   readInstanceLock,
   validInstanceLock,
 } from "../infrastructure/desktop-ipc/instance-lock.js";

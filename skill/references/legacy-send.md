@@ -8,8 +8,8 @@ zy-mail send --preview --input <request.json> --actor <actor> --request-id <prep
 zy-mail draft send <dr_id> --actor <actor> --approval-request <approval_req_id> --request-id <delivery_req_id> --agent-json
 ```
 
-首条返回 `APPROVAL_PENDING`、`draft_id`、`approval_request_id` 和 `review_path`。
-用户必须在 Zy-Mail UI 批准后才能执行第二条；聊天确认和旧布尔/文件令牌均不能批准。
+首条返回 `APPROVAL_PENDING`、`draft_id`、`approval_request_id`、`review_path`，并在可用时返回 `data.deep_link`（原生 Zy-Mail App）。
+用户必须在原生 Zy-Mail App 或一次性受保护审批页（`review_url`）批准后才能执行第二条；聊天确认和旧布尔/文件令牌均不能批准。
 `--approved`、`--approval-token`、`--force` 无论输出模式均返回 `UI_APPROVAL_REQUIRED`。
 本地附件必须位于配置导入目录；`--attach` 与内容 `attachments` 合并后导入，
 实际批准绑定导入后的附件资源。草稿资源引用请通过草稿命令传递。

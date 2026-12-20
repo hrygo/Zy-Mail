@@ -1,15 +1,7 @@
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { config, reloadConfig } from "../../config.js";
-import { usesBrowserAuth } from "../../auth/mode.js";
-import { configureFromObject } from "../../setup/config-writer.js";
-import { inspectRetainedUpdateSwitch, readRetainedUpdate, readRetainedUpdateReceipt } from "../../update/transaction.js";
-import { installSetupPage } from "./install-setup-page.js";
+import { config } from "../../config.js";
 import { checkForUpdate, readUpdateStatus } from "../../update/check.js";
 import { clearStaleApplyStatus, readWebuiUpdateApplyStatus, startWebuiUpdateApply } from "../../update/webui-apply.js";
 import { newPublicId } from "../../workspace/ids.js";
-
-const CLI_PATH = fileURLToPath(new URL("../../../bin/zy-mail.js", import.meta.url));
 
 const CANDIDATE_ID = /^[a-f0-9]{64}$/u;
 
@@ -59,84 +51,12 @@ export async function updateStatusRoutes(app, {
     if (!sessionService.validateHost(request.headers.host).ok) {
       return sendError(reply, 403, "INVALID_HOST", "Request host is not an actual local listener");
     }
-    if (request.routeOptions.url !== "/setup" && !sessionService.authenticate(request).ok) {
+    if (!sessionService.authenticate(request).ok) {
       return sendError(reply, 401, "LOCAL_SESSION_REQUIRED", "A valid local session is required");
     }
     if (!sameOriginRead(request.headers)) {
       return sendError(reply, 403, "SAME_ORIGIN_REQUIRED", "Update status requires a local same-origin request");
     }
-  });
-
-  function continuation() {
-    if (!usesBrowserAuth(paths.data)) return null;
-    const retained = readRetainedUpdate(paths);
-    if (retained?.state !== "handoff" || !readRetainedUpdateReceipt(paths, retained)?.continue_command
-      || inspectRetainedUpdateSwitch(paths, retained)?.phase !== "completed") return null;
-    return retained.candidate_id;
-  }
-
-  async function setupState() {
-    const candidate = continuation();
-    const checks = candidate ? (await import("../../doctor/index.js")).runSetupChecks().checks : [];
-    const healthy = (id) => checks.some((item) => item.id === id && item.status === "healthy");
-    return { candidate_id: candidate, identity_ready: healthy("configuration.identity"), session_ready: healthy("session.file") };
-  }
-
-  function setupRequest(request, reply) {
-    if (!fromWebuiPage(request, reply)) return false;
-    if (!String(request.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
-      sendError(reply, 403, "SAME_ORIGIN_REQUIRED", "JSON request required");
-      return false;
-    }
-    return true;
-  }
-
-  app.get("/setup", async (request, reply) => {
-    const nonce = sessionService.issueBootstrapNonce(request.headers.host);
-    return reply
-      .type("text/html; charset=utf-8")
-      .header("X-Content-Type-Options", "nosniff")
-      .header("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'`)
-      .send(installSetupPage(nonce));
-  });
-
-  app.get("/api/install/setup", async () => setupState());
-
-  app.post("/api/install/setup/identity", async (request, reply) => {
-    if (!setupRequest(request, reply)) return;
-    if (!continuation()) return sendError(reply, 409, "UPDATE_TRANSACTION_CONFLICT", "Local installation has no pending setup");
-    const body = request.body;
-    if (!body || Object.keys(body).length !== 2 || typeof body.name !== "string" || typeof body.email !== "string") {
-      return sendError(reply, 400, "INPUT_INVALID", "Name and work email are required");
-    }
-    const user = config.user;
-    try {
-      configureFromObject({
-        name: user.name || body.name,
-        email: user.email.includes("@") ? user.email : body.email,
-      });
-      reloadConfig();
-      return reply.send(await setupState());
-    } catch {
-      return sendError(reply, 400, "INPUT_INVALID", "Name or work email could not be saved");
-    }
-  });
-
-  app.post("/api/install/setup/login", async (request, reply) => {
-    if (!setupRequest(request, reply)) return;
-    const setup = await setupState();
-    if (!setup.candidate_id || !setup.identity_ready) {
-      return sendError(reply, 409, "UPDATE_TRANSACTION_CONFLICT", "Complete local identity setup before starting Coremail login");
-    }
-    const exitCode = await new Promise((resolve) => {
-      const child = spawn(process.execPath, [CLI_PATH, "login", "--browser-only", "--agent-json"], {
-        windowsHide: true, stdio: "ignore",
-      });
-      child.once("error", () => resolve(null));
-      child.once("close", resolve);
-    });
-    if (exitCode !== 0) return sendError(reply, 409, "AUTH_LOGIN_REQUIRED", "Coremail login did not complete");
-    return reply.send(await setupState());
   });
 
   app.get("/api/update/status", async (_request, reply) => {

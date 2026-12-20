@@ -1000,25 +1000,12 @@ test("workerEnv strips NODE_OPTIONS/NODE_PATH and Linux worker uses transient sy
   assert.equal(badWorker.status, 2);
 });
 
-test("the local setup page bootstraps its session without exposing setup writes cross-origin", async (t) => {
+test("the retired standalone setup page and setup write routes are not exposed", async (t) => {
   const { app } = await buildFixture(t);
   const page = await app.inject({ url: "/setup", headers: { host: HOST, "sec-fetch-site": "none" } });
-  assert.equal(page.statusCode, 200);
-  assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
-  const nonce = page.body.match(/<script nonce="([A-Za-z0-9_-]+)">/)?.[1];
-  assert.ok(nonce);
-  const origin = `http://${HOST}`;
-  const common = { host: HOST, origin, "content-type": "application/json", "x-zymail-ui": "1", "sec-fetch-site": "same-origin" };
-  const unauthorized = await app.inject({ url: "/api/install/setup", headers: common });
-  assert.equal(unauthorized.statusCode, 401);
-  const session = await app.inject({ method: "POST", url: "/api/local-session/bootstrap", headers: common, payload: { nonce } });
-  assert.equal(session.statusCode, 200);
-  const headers = { ...common, cookie: session.headers["set-cookie"].split(";", 1)[0] };
-  const local = await app.inject({ url: "/api/install/setup", headers });
-  assert.deepEqual(local.json(), { candidate_id: null, identity_ready: false, session_ready: false });
-  const crossSite = await app.inject({
-    method: "POST", url: "/api/install/setup/identity", headers: { ...headers, origin: "https://example.test" },
-    payload: { name: "Fixture", email: "fixture@example.test" },
-  });
-  assert.equal(crossSite.statusCode, 403);
+  assert.doesNotMatch(page.body, /完成 Zy-Mail 邮箱设置|api\/install\/setup/);
+  for (const url of ["/api/install/setup", "/api/install/setup/identity", "/api/install/setup/login"]) {
+    const response = await app.inject({ url, headers: { host: HOST } });
+    assert.notEqual(response.statusCode, 200, `${url} must be retired`);
+  }
 });

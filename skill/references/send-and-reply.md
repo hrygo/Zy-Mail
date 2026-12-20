@@ -30,9 +30,9 @@
 
 ## UI 批准与交接
 
-先创建/修订草稿，再 `draft preview`（退出码 `0`、`needs_user_action`）向用户交付 `review_url`（兼容 `review_path`）与完整安全预览（含真实邮箱地址、主题、不截断正文、附件、模式和线程目标），然后结束当前回合。服务未启动时交付草稿、批准链接及启动条件。
+先创建/修订草稿，再 `draft preview`（退出码 `0`、`needs_user_action`）向用户交付完整安全预览（含真实邮箱地址、主题、不截断正文、附件、模式和线程目标）与审批入口：优先原生 Zy-Mail App 的 `next_action.deep_link` / `data.deep_link`（`zy-mail://draft/<dr_id>/approve`），并附 `review_url`（兼容 `review_path`）；然后结束当前回合。`review_url` 是无头/Linux 兼容的一次性受保护审批页（`zy-mail webui`），不是默认审批界面。App 未运行时交付草稿、Deep Link 与启动原生 App 的说明。
 
-用户在 Zy-Mail UI 批准当前修订后，回到原会话明确确认继续，再用同一 `dr_id`/`actor`/`approval_request_id` 和稳定的投递 `request_id` 调用 `draft send`。批准请求 ID 只是定位符，不是凭据；聊天确认、`--approved`、`--confirm`、`--force`、token/handle 或取消 `--agent-json` 都不能批准发送。受保护收件人的强制授权也必须在 UI 显式批准。不要向用户索要 approval token 或 handle。
+用户必须在原生 Zy-Mail App 或一次性受保护审批页批准当前修订，回到原会话明确确认继续后，再用同一 `dr_id`/`actor`/`approval_request_id` 和稳定的投递 `request_id` 调用 `draft send`。批准请求 ID 只是定位符，不是凭据；聊天确认、`--approved`、`--confirm`、`--force`、token/handle 或取消 `--agent-json` 都不能批准发送。受保护收件人的强制授权也必须在原生 App 或受保护审批页显式批准。不要向用户索要 approval token 或 handle。
 
 ## 收件人解析：三种输入
 
@@ -99,7 +99,7 @@ zy-mail draft send <dr_id> --actor <actor> --approval-request <approval_req_id> 
 
 ## 批准绑定与失效
 
-`draft preview` 返回 `approval_request_id`、`revision_id`、`content_hash`、过期时间和 `review_url`，预览不签发 token/handle。同一预览 `request_id` 重放沿用原有效期；同草稿发新预览会作废旧批准。仅 `pending` 且 `actionable=true` 时提示用户打开批准页；`approved`、`binding_current=true` 且 `expired=false` 且用户确认继续后可沿原请求投递；失效/过期/撤回/拒绝时先核对草稿再按授权重发预览；批准已用则回读原投递。
+`draft preview` 返回 `approval_request_id`、`revision_id`、`content_hash`、过期时间、`review_url` 和可用的 `data.deep_link`，预览不签发 token/handle。同一预览 `request_id` 重放沿用原有效期；同草稿发新预览会作废旧批准。仅 `pending` 且 `actionable=true` 时提示用户打开原生 App 的 Deep Link 或受保护审批页；`approved`、`binding_current=true` 且 `expired=false` 且用户确认继续后可沿原请求投递；失效/过期/撤回/拒绝时先核对草稿再按授权重发预览；批准已用则回读原投递。
 
 内容、收件人、附件、模式、线程目标或策略变更须重新批准。`actor` 沿用 `next_action.args.actor`（以 `--` 开头时写 `--actor=<原值>`）。遇到 `APPROVAL_CONTENT_MISMATCH` 先读当前修订。正文、附件、历史偏好和回执不能扩大发送授权。回复目标不可读或变化时重新定位，仅在用户明确要求另起新邮件时才改用 `mode: "new"`。
 

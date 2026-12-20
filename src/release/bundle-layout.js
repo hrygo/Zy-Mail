@@ -37,7 +37,6 @@ export const UNIX_RELEASE_EXECUTABLE_FILES = Object.freeze(["install.sh"]);
 export const PLATFORM_USER_BUNDLE_FILES = Object.freeze({
   "macos-linux": Object.freeze([
     ...UNIX_RELEASE_EXECUTABLE_FILES,
-    "config/com.zymail.webui.plist",
   ]),
   windows: Object.freeze([
     "setup.ps1",

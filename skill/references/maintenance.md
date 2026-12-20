@@ -21,14 +21,14 @@
 zy-mail recall --preview --id <email_id> --actor <actor> --request-id <req_id> --agent-json
 ```
 
-交付预览里的主题、邮件 ID、时间、缓存的收件人与抄送、已指定的邮箱目录和 `review_url`，然后结束当前回合。`RECALL_APPROVAL_REQUIRED` 和退出码 `10` 表示等待用户批准。用户在 Zy-Mail UI 核对并批准后，回到原会话明确确认执行。
+交付预览里的主题、邮件 ID、时间、缓存的收件人与抄送、已指定的邮箱目录和 `review_url`（一次性受保护审批页；原生 App 可用 `zy-mail://open` 导航），然后结束当前回合。`RECALL_APPROVAL_REQUIRED` 和退出码 `10` 表示等待用户批准。用户必须在原生 Zy-Mail App 或受保护审批页核对并批准，回到原会话明确确认后才执行。
 
 ```text
 zy-mail recall --status <approval_request_id> --agent-json
 zy-mail recall --approval-request <approval_request_id> --preview-hash <preview_hash> --actor <actor> --agent-json
 ```
 
-`--status` 只读。只有 `data.status=approved`、`binding_current=true` 且 `expired=false` 时才用预览回执中的身份和指纹继续。更换目标、内容变化、过期或被拒时按权限重新预览。批准请求 ID 和 `preview_hash` 是定位与绑定字段，实际批准由本机 WebUI 保存。
+`--status` 只读。只有 `data.status=approved`、`binding_current=true` 且 `expired=false` 时才用预览回执中的身份和指纹继续。更换目标、内容变化、过期或被拒时按权限重新预览。批准请求 ID 和 `preview_hash` 是定位与绑定字段，实际批准由原生 App（或受保护审批页）保存。
 
 `RECALL_COMPLETED` 提供 Coremail 的逐收件人状态。`RECALL_UNVERIFIED` 或已消费的批准缺失结果时，请用户在 Coremail 已发送邮件夹核对原邮件，禁止重复提交撤回。
 `RECALL_SESSION_UNAVAILABLE` 表示提交前没有本地会话。恢复登录后用新预览重新批准。

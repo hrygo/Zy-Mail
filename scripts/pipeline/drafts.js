@@ -40,7 +40,8 @@ import { createObjectStore } from "../../src/workspace/object-store.js";
 import { createMailDraftWorkflow } from "../../src/services/mail-draft-workflow.js";
 import { readConfiguredIdentity } from "../../src/cli/identity.js";
 import { readStdinBytesSync, StdinInputTooLargeError } from "../../src/cli/read-stdin.js";
-import { draftReviewPath, draftReviewUrl } from "../../src/cli/webui-url.js";
+import { draftReviewPath, draftReviewUrl } from "../../src/cli/approval-links.js";
+import { draftApprovalDeepLink } from "../../src/cli/native-app.js";
 import { draftApprovalHandoff } from "../../src/cli/draft-approval-handoff.js";
 import { emailTemplateStore } from "../../src/services/email-template-profile.js";
 import {
@@ -938,6 +939,8 @@ function resultFor(subcommand, data, { write = false } = {}) {
 function previewResult(data, warnings = [], localWrite = data?.replayed !== true) {
   const safeData = { ...(data ?? {}) };
   delete safeData.approval_token;
+  const deepLink = draftApprovalDeepLink(safeData.draft_id);
+  if (deepLink) safeData.deep_link = deepLink;
   return createAgentResult({
     command: COMMAND,
     status: safeData.blocking_delivery && safeData.status !== "consumed" ? "blocked" : "needs_user_action",

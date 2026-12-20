@@ -23,7 +23,7 @@ test("command catalog covers the public CLI and exposes stable metadata", () => 
   assert.equal(getCommand("daily").name, "daily");
   assert.equal(canonicalCommand("backfill-threads"), "backfill-threads");
   assert.equal(new Set(COMMAND_CATALOG.map(({ name }) => name)).size, COMMAND_CATALOG.length);
-  assert.deepEqual(getCommand("webui").subcommands.map(({ name }) => name), ["start", "stop", "status", "uninstall", "takeover"]);
+  assert.deepEqual(getCommand("webui").subcommands.map(({ name }) => name), ["takeover"]);
   assert.equal(getCommand("install").group, "install");
   assert.equal(getCommand("install").script, null);
   assert.deepEqual(getCommand("install").options.map(({ flag }) => flag), [

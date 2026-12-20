@@ -154,7 +154,7 @@ Subcommands
 
 ## zy-mail login
 
-浏览器登录
+登录 Coremail 邮箱账号（macOS/Windows 优先原生 App）
 
 - side effects: READ_LOCAL, READ_REMOTE, WRITE_LOCAL
 - supports --agent-json: yes
@@ -350,7 +350,7 @@ Options
 Subcommands
 
 - `context (--email <positive-id> | --thread <thread-id> | --email <id> --thread <same-thread-id>) [--max-chars <1..20000>] [--include-attachments] [--agent-json]` — 读取单封邮件或线程上下文
-- `preflight [--agent-json]` — 只读汇总发件身份、源码/安装运行时、模板、签名、策略和 WebUI 状态
+- `preflight [--agent-json]` — 只读汇总发件身份、源码/安装运行时、模板、签名、策略和原生 App 审批状态
 
 ## zy-mail context
 
@@ -848,7 +848,7 @@ Options
 
 ## zy-mail webui
 
-启动或管理本地邮件 WebUI
+无头兼容的一次性受保护审批页（原生 App 是默认审批界面）
 
 - side effects: READ_LOCAL, WRITE_LOCAL
 - supports --agent-json: yes
@@ -863,10 +863,6 @@ Options
 
 Subcommands
 
-- `start` — 注册/启动后台服务并等待 health
-- `stop` — 停止后台服务但保留注册和用户数据
-- `status` — 查看服务、health、URL 和日志状态
-- `uninstall` — 移除后台服务但保留用户数据
 - `takeover` — 接管旧版 Linux systemd --user WebUI 服务（只读探测；加 --confirm 停用并归档旧单元）
 
 ## zy-mail setup

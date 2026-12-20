@@ -42,7 +42,6 @@ const SOURCE_EXCLUDED_PREFIXES = [
 ];
 const SOURCE_EXCLUDED_FILES = new Set(["AGENTS.md", "CLAUDE.md", "Makefile", INTERNAL_RELEASE_CONFIG]);
 const SOURCE_UNTRACKED_ALLOWLIST = [
-  "config/com.zymail.webui.plist",
   "contracts/private-policy-manifest.schema.json",
   "contracts/product-profile.schema.json",
   "contracts/recipient-policy.schema.json",
@@ -712,7 +711,7 @@ export async function buildRelease({
     ]) copyFileSync(join(ROOT, source), join(commonRoot, "scripts", destination));
 
     const rolldownBin = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "rolldown.cmd" : "rolldown");
-    for (const script of ["install.js", "install-service.js", "check-node.js"]) {
+    for (const script of ["install.js", "check-node.js"]) {
       run(rolldownBin, [
         join(ROOT, "scripts", script),
         "-o", join(commonRoot, "scripts", script),

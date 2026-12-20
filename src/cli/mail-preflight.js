@@ -3,12 +3,11 @@ import { lstatSync } from "node:fs";
 import { config } from "../config.js";
 import { emailTemplateStore, readSharedEmailSignature } from "../services/email-template-profile.js";
 import { validateEmailSignature } from "../services/email-template-validation.js";
-import { resolveCurrentPlatformPaths } from "../platform/paths.js";
 import { getPolicyStatus } from "../policy/package.js";
 import { readConfiguredIdentity } from "./identity.js";
 import { inspectRuntimeContext } from "./runtime-context.js";
-import { webuiOrigin } from "./webui-url.js";
-import { manageWebuiService } from "./webui-service.js";
+import { webuiOrigin } from "./approval-links.js";
+import { loginDeepLink, openAppDeepLink, probeNativeApp } from "./native-app.js";
 
 function missingSignature(path = null) {
   return {
@@ -51,17 +50,19 @@ function warning(code, message) {
   return { code, message };
 }
 
-function normalizeWebui(result, port) {
-  const service = result?.service || {};
-  const state = result?.state || "unknown";
+function normalizeApproval(result, port) {
+  const app = result?.native_app ?? result ?? {};
+  const state = app?.state || "unknown";
+  const running = app?.running === true || state === "running";
   return {
     state,
-    running: state === "running",
-    healthy: Boolean(service.healthy && state === "running"),
-    registered: Boolean(service.registered),
-    enabled: service.enabled ?? null,
-    url: state === "running" && result?.url ? result.url : null,
+    running,
+    healthy: running,
+    installed: app?.installed === true || running,
+    enabled: running ? true : null,
+    url: null,
     review_origin: webuiOrigin(port),
+    deep_links: { login: loginDeepLink(), open: openAppDeepLink() },
   };
 }
 
@@ -75,7 +76,7 @@ export async function inspectMailPreflight({
   runtimeInspector = () => inspectRuntimeContext(),
   templateEnvironment = () => emailTemplateStore.describe(),
   policyReader = () => getPolicyStatus(),
-  webuiInspector = () => manageWebuiService({ operation: "status", installPaths: resolveCurrentPlatformPaths() }),
+  nativeAppInspector = () => probeNativeApp(),
   port = config.webui?.port ?? 12345,
 } = {}) {
   const identity = identityReader();
@@ -96,16 +97,17 @@ export async function inspectMailPreflight({
   }
   let webui;
   try {
-    webui = normalizeWebui(await webuiInspector(), port);
+    webui = normalizeApproval(await nativeAppInspector(), port);
   } catch {
     webui = {
       state: "unknown",
       running: false,
       healthy: false,
-      registered: false,
+      installed: false,
       enabled: null,
       url: null,
       review_origin: webuiOrigin(port),
+      deep_links: { login: loginDeepLink(), open: openAppDeepLink() },
     };
   }
 
@@ -134,7 +136,7 @@ export async function inspectMailPreflight({
     warnings.push(warning("POLICY_UNAVAILABLE", "Recipient policy is unavailable; preview and sending will be refused."));
   }
   if (!webui.running) {
-    warnings.push(warning("WEBUI_NOT_RUNNING", "The approval UI is not running; drafts can be prepared but cannot be approved yet."));
+    warnings.push(warning("NATIVE_APP_NOT_RUNNING", "The native Zy-Mail App is not running; drafts can be prepared but cannot be approved until the App or its protected approval page is opened."));
   }
 
   const runtimeCompatible = !runtime.installed || runtime.matches_current === true;
