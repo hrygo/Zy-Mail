@@ -35,7 +35,7 @@ DSH 接入需要分别识别 bundle、`dsh-mail` 宿主行和 `mcp-zymail` 行�
 | 最终验收 | 在线检查邮箱、策略、服务与增强项 | 完整完成要求 `status=ready`、退出码 0、`completion.overall=ready` |
 | 中断、升级与恢复 | 按回执继续同一安装入口 | 仅剩外部自动化接力时可退出 0，但整体仍为 `needs_user_action`；升级恢复受事务阶段约束 |
 
-安装和完成态契约见 [INSTALL.md](../INSTALL.md)；持久服务检查见 [安装引擎](../../src/install/engine.js)。
+安装和完成态契约见 [INSTALL.md](../INSTALL.md)；持久服务检查见 安装引擎。
 
 ### 2.1 现有完成态的体验落差
 
@@ -139,7 +139,7 @@ Agent 邮件     未启用 / 已注册待验证 / 已连接 / 需要处理 / 状
 
 - Zy-Mail 升级后分别核验活跃 runtime、DSH 加载的 bundle、注册 Skill 与 MCP 子进程的实际版本；按 DSH 回执决定重载或重启，不承诺 `current` 切换会自动更新已加载模块。
 - DSH 插件移除、Zy-Mail 服务停止或卸载是不同操作，界面说明各自作用并保留用户数据。
-- 升级恢复以 `write_intent` 为分界；后续故障可能进入 `recovery_required`，不能无条件承诺自动回滚。相关文案应按实际事务阶段给出恢复动作。见 [升级协调器](../../src/install/upgrade-coordinator.js)。
+- 升级恢复以 `write_intent` 为分界；后续故障可能进入 `recovery_required`，不能无条件承诺自动回滚。相关文案应按实际事务阶段给出恢复动作。见 升级协调器。
 
 ## 6. 实施拆分
 

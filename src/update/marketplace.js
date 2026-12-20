@@ -106,7 +106,7 @@ async function readMarketplaceMigration({ paths, expectedVersion, registry, cand
         candidate !== null && saved.candidate_id !== candidate ||
         saved.marketplace_source?.version !== saved.source_version ||
         !sameManagedInstallSource(active?.identity, saved.marketplace_source)) throw new Error();
-    const { readBoundInstallMigration } = await import("../install/upgrade-coordinator.js");
+    const { readBoundInstallMigration } = await import("../install/install-migration-handoff.js");
     const handoff = readBoundInstallMigration({ paths, jobId: saved.job_id, sourceVersion: saved.source_version,
       targetVersion: expectedVersion, buildId: saved.build_id, packageSha256 });
     const staged = readVersionedReleaseRuntime(realpathSync(handoff.target_runtime));

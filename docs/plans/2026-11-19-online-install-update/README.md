@@ -17,7 +17,7 @@
 
 采用 macOS、Linux、Windows 现有安装入口和 versioned runtime。最低 Node.js 版本为 `22.16.0`，仍以 `node:sqlite` 实际探针和平台约束判断。Coremail 和工作台继续在终端运行。发布源只交付软件制品和发行元数据。企业部署负责环境准备，开通与故障处理由部署方承接。 [现有安装契约](../../INSTALL.md)
 
-当前 `install --payload-only` 在发现跨版本安装时返回 `PAYLOAD_UPGRADE_REQUIRED`。在线引导把完整平台发行目录交给经过核验的目标版本安装器，沿用候选运行时预检、数据库备份与迁移、Skill 更新和原生服务验收。发行目录缺少内层 manifest 会影响完整升级路径的选择。 [载荷入口](../../../src/install/payload.js#L374) · [完整安装引擎](../../../src/install/engine.js#L265)
+当前 `install --payload-only` 在发现跨版本安装时返回 `PAYLOAD_UPGRADE_REQUIRED`。在线引导把完整平台发行目录交给经过核验的目标版本安装器，沿用候选运行时预检、数据库备份与迁移、Skill 更新和原生服务验收。发行目录缺少内层 manifest 会影响完整升级路径的选择。 [载荷入口](../../../src/install/payload.js#L374) · 完整安装引擎
 
 ## 2. 制品和发布协议
 
@@ -48,7 +48,7 @@ node scripts/verify-online-release.js --directory "$output_dir" --version "$vers
   --channel development --key-id "$key_id" --public-key "$public_key"
 ```
 
-离线验签重建两个平台的发行目录，核对清单和应用包字节，并核对离线依赖载荷里的 Zy-Mail 产品文件。发布回读沿用同一校验入口。 [在线制品构建](../../../scripts/build-online-release.js) · [在线制品验收](../../../scripts/verify-online-release.js)
+离线验签重建两个平台的发行目录，核对清单和应用包字节，并核对离线依赖载荷里的 Zy-Mail 产品文件。发布回读沿用同一校验入口。 在线制品构建 · [在线制品验收](../../../scripts/verify-online-release.js)
 
 ### 2.2 签名和版本发现
 
@@ -94,13 +94,13 @@ npm dist-tag add "@zymail-release/index@$version" "$approved_tag" \
 
 发行构建读取开发和企业的 `.env`。企业占位时选 MegaCube `dev`，企业实值通过校验时选企业渠道，部分配置阻断打包。所选渠道随单文件启动器、标准 npm 包和离线载荷交付。受保护的 `updates.json` 具有优先级，由运行账号只读。 [构建输入](../../DEVELOPMENT.md#9-内部发版与-github-actions) · [管理员配置与调用命令](../../INSTALL.md#独立在线引导与设备策略)
 
-发行渠道提供匿名只读。上传和标签写入使用发布方身份。管理员以设备策略接入受限源时，可显式引用 `zy-mail-update` 服务下的系统密钥环条目。 [平台凭据接口](../../../src/platform/credentials/index.js) · [服务环境](../../../src/install/service.js)
+发行渠道提供匿名只读。上传和标签写入使用发布方身份。管理员以设备策略接入受限源时，可显式引用 `zy-mail-update` 服务下的系统密钥环条目。 [平台凭据接口](../../../src/platform/credentials/index.js) · 服务环境
 
 客户端直接读取 npm 私服的包元数据，解析指定标签的版本与 `dist.tarball`。对下载及每次重定向在发请求前核验批准的 HTTPS 主机和路径，按配置的 CA 验证 TLS，并对照签名或摘要核验制品。生产依赖安装使用匿名 HTTPS `dependency_registry_url`、独立工作目录和缓存、空白 `--userconfig` 和 `--globalconfig`，并关闭生命周期脚本、audit 和 fund。未配置依赖镜像时使用经验证的离线依赖载荷。Chromium 使用 `chromium_mirror_url`、已就绪的兼容浏览器或通过发行校验的离线包。 [npm 包元数据](https://github.com/npm/registry/blob/main/docs/responses/package-metadata.md) · [受管依赖与浏览器环境](../../../src/update/npm-context.js)
 
 ### 3.2 启动与旧版接入
 
-签名构建从固定提交生成四件 npm 制品。两平台单文件启动器独立构建并按渠道归档，内嵌选定渠道和官方 Node.js 归档摘要。常规发版回读签名 npm 制品和归档的脚本原件，用同一原件试装候选，验收通过后切换 `dev`。分发新用户时仅交付其操作系统的脚本。 [独立引导构建](../../../scripts/build-online-bootstrap.js) · [MegaCube 发布 Skill](../../../.agents/skills/zymail-megacube-release/SKILL.md)
+签名构建从固定提交生成四件 npm 制品。两平台单文件启动器独立构建并按渠道归档，内嵌选定渠道和官方 Node.js 归档摘要。常规发版回读签名 npm 制品和归档的脚本原件，用同一原件试装候选，验收通过后切换 `dev`。分发新用户时仅交付其操作系统的脚本。 独立引导构建 · [MegaCube 发布 Skill](../../../.agents/skills/zymail-megacube-release/SKILL.md)
 
 ```bash
 node scripts/build-online-bootstrap.js --output "$staging_dir/bootstrap-online.mjs" --launchers "$staging_dir/launchers"
@@ -108,7 +108,7 @@ node scripts/build-online-bootstrap.js --output "$staging_dir/bootstrap-online.m
 
 新用户运行 `Zy-Mail-install.sh` 或 `Zy-Mail-install.ps1`，从启动器内置源匿名首装。启动器核验并准备 Node.js、npm 和 SQLite，辨识活动安装和保留的作业。企业制品随包提供产品配置和收件人策略。设备策略覆盖内置配置，已下发策略的窗口内旧版直接升级，已识别的更早版本执行备份、安装与迁移交接。 [平台调用示例](../../INSTALL.md#受管在线安装)
 
-引导与 CLI 更新共享取包、验签、目录复原和回执验收。macOS/Linux 使用复原目录中的 `install.sh --agent --json --no-open --package <标准包绝对路径>`，Windows 使用 `setup.ps1 -Agent -Json -NoOpen -Package <标准包绝对路径>`。安装回执需要用户完成业务登录或管理员交接时，保留当次签名索引、目标制品和原作业，完成交接后重跑原入口。 [平台入口](../../../install.sh) · [Windows 路径预检](../../../scripts/setup.ps1)
+引导与 CLI 更新共享取包、验签、目录复原和回执验收。macOS/Linux 使用复原目录中的 `install.sh --agent --json --no-open --package <标准包绝对路径>`，Windows 使用 `setup.ps1 -Agent -Json -NoOpen -Package <标准包绝对路径>`。安装回执需要用户完成业务登录或管理员交接时，保留当次签名索引、目标制品和原作业，完成交接后重跑原入口。 平台入口 · [Windows 路径预检](../../../scripts/setup.ps1)
 
 ### 3.3 超出升级窗口的旧版接入
 
@@ -141,7 +141,7 @@ node scripts/build-online-bootstrap.js --output "$staging_dir/bootstrap-online.m
 2. 确认后持独立更新事务锁并记录目标，从固定版本取回制品。以有界、安全的归档解析器暂存，验证签名、摘要、文件清单、权限和本机路径。目录穿越、链接、重复路径、Windows 路径碰撞、未声明条目及体积越界均视为准备失败。
 3. 锁内重新核对安装状态，完整安装器独占既有 `install.lock`。外层协调器使用不同的事务锁。安装器在取得锁后核对确认所绑定的活动身份和已校验目标，再执行窗口预检。获取、验签、平台前置与候选准备均在停服前完成。
 4. 升级归现有协调器。记录 `candidate_id`、目标 `build_id`、应用包 SHA-256、实际安装方式、升级 `job_id`、`phase`、`error.code` 和 `completion.overall`。安全续跑沿用受管引导原命令或同一 `zy-mail update apply --candidate <id>`，仍须由既有 journal 核验阶段和制品身份。到达 `write_intent` 后按原作业和既有协调器恢复契约保护活动数据库及运行指针，报告 `recovery_required` 并保全证据。
-5. 用目标安装回执、活动 CLI、Skill 和实际 loopback 响应验收。health 从进程启动时的实际运行目录取得版本及 `build_id`，验收探针核对工作台响应引用的资源摘要。最终要求安装状态和 `completion.overall` 都为 `ready`，实际服务身份与候选一致。 [安装锁与流程](../../../scripts/install.js) · [升级恢复协调器](../../../src/install/upgrade-coordinator.js) · [服务 health](../../../src/webui/routes/health.js) · [安装验收探针](../../../src/update/verify-install.js)
+5. 用目标安装回执、活动 CLI、Skill 和实际 loopback 响应验收。health 从进程启动时的实际运行目录取得版本及 `build_id`，验收探针核对工作台响应引用的资源摘要。最终要求安装状态和 `completion.overall` 都为 `ready`，实际服务身份与候选一致。 安装锁与流程 · 升级恢复协调器 · [服务 health](../../../src/webui/routes/health.js) · [安装验收探针](../../../src/update/verify-install.js)
 
 ## 5. 实施任务和门禁
 
@@ -185,7 +185,7 @@ node scripts/validate-release-closure.js
 npm run ci
 ```
 
-提交发布输入后，从干净的固定工作树执行发布门禁和实际制品升级矩阵。开发制品使用 `npm run verify -- --skip-internal-config`。获准执行的原生验收使用相同签名制品，观测实际安装回执、原生服务、工作台响应与 Skill。 [升级矩阵入口](../../../scripts/verify-upgrade-matrix.js)
+提交发布输入后，从干净的固定工作树执行发布门禁和实际制品升级矩阵。开发制品使用 `npm run verify -- --skip-internal-config`。获准执行的原生验收使用相同签名制品，观测实际安装回执、原生服务、工作台响应与 Skill。 升级矩阵入口
 
 每次受管发布生成并校验独立启动器。PD 首装验收按明确指令执行。本次在 PD Windows 使用两个隔离环境，分别验证无 Node/npm 的空白机首装与超窗旧版保全数据的首装，保留私服回读、安装回执和原生服务探针。
 

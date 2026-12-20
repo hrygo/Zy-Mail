@@ -87,7 +87,6 @@ describe("Release Gateways (Subproject A)", () => {
       "scripts/github-ci.mjs plan",
       "scripts/github-ci.mjs node-suite --shard ${{ matrix.shard }} --total-shards 4",
       "scripts/github-ci.mjs windows-suite",
-      "scripts/verify-windows-scripts.mjs",
       "scripts/github-ci.mjs summary",
     ]) {
       assert.ok(content.includes(scriptGate), `missing ${scriptGate} script gate`);
@@ -99,5 +98,6 @@ describe("Release Gateways (Subproject A)", () => {
     }
     assert.match(content, /node-version: "22\.16\.0"[\s\S]*node scripts\/knowledge-v2\/validate\.js/);
     assert.doesNotMatch(content, /release-install-upgrade|upgrade-matrix|playwright.*install|test\/\*/);
+    assert.doesNotMatch(content, /scripts\/verify-windows-scripts\.mjs/, "retired Windows script verifier must not return to CI");
   });
 });

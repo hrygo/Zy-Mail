@@ -15,4 +15,4 @@
 | T1 | Style | 重要 | 标明 `scripts/release-private.js` 是规划接口。阶段表写清发布者、验收人员、发布负责人和企业分发负责人的动作。 |
 | T2 | Style | 重要 | 复用在线原件只免重建相同四包及配套原件。离线阶段仍生成签名清单并验证策略、运行时和实际安装。Windows 任务验收明确复用原生检查及新增的用户、运行级别和重新登录证据。 |
 
-现实现中的限制由源码核实。真实 Folib 读写与标签能力、企业 Windows 有效策略、版本切换和运行时健康均纳入上线门禁。 [取包](../../../src/update/service.js#L79) · [构建](../../../scripts/build-online-release.js#L226) · [物理切换](../../../src/upgrade/activate.js#L283) · [开放写入](../../../src/install/upgrade-coordinator.js#L311) · [任务注册](../../../src/install/service.js#L662)
+现实现中的限制由源码核实。真实 Folib 读写与标签能力、企业 Windows 有效策略、版本切换和运行时健康均纳入上线门禁。 [取包](../../../src/update/service.js#L79) · 构建 · [物理切换](../../../src/upgrade/activate.js#L283) · 开放写入 · 任务注册

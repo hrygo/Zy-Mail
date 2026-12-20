@@ -80,7 +80,7 @@ test("every released version string agrees with package.json", () => {
 
   const releaseNotesFiles = readdirSync(resolve(ROOT, "docs")).filter((name) => /^RELEASE_NOTES.*\.md$/u.test(name));
   assert.deepEqual(releaseNotesFiles, ["RELEASE_NOTES.md"]);
-  for (const retired of ["版本更新说明.md", "极速安装与更新指南.md", "一键安装或更新.bat", "一键安装或更新.command"]) {
+  for (const retired of ["版本更新说明.md", "极速安装与更新指南.md", "一键安装或更新.bat", "一键安装或更新.command", "install.sh", "setup.ps1"]) {
     assert.equal(existsSync(resolve(ROOT, retired)), false, `旧交付文件已收敛：${retired}`);
   }
 
@@ -94,8 +94,6 @@ test("every released version string agrees with package.json", () => {
     "README.md",
     "docs/INSTALL.md",
     "docs/QUICK_START.md",
-    "install.sh",
-    "setup.ps1",
   ];
   for (const file of versionFreeFiles) {
     const found = (read(file).match(productVersionPattern) || [])

@@ -11,7 +11,7 @@ import { probeBrowserRuntime } from "../auth/browser-runtime.js";
 import { classify, nodeVersion } from "../../scripts/check-node.js";
 import { installerCommand, installerResumeCommand } from "../install/process.js";
 import { replacePolicyCommand } from "../install/policy-actions.js";
-import { inspectWebuiService } from "../install/service.js";
+import { inspectWebuiService } from "../platform/services/webui-service.js";
 import { createDatabase } from "../db/driver.js";
 import { readSchemaState } from "../db/schema-v2.js";
 import { TOKENIZER_VERSION } from "../knowledge/tokenizer.js";

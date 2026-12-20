@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 import { unzipSync } from "fflate";
 
 import { isStagedMigrationReceipt } from "../install/result.js";
-import { chromiumPackageCandidates } from "../install/chromium-offline.js";
 import { childEnvWithNodePath } from "../install/process.js";
 import { atomicWriteJson } from "../migration-v2/journal.js";
 import { assertManagedPath } from "../upgrade/input.js";
@@ -28,6 +27,21 @@ const WEBUI_HEALTH = /^(http:\/\/127\.0\.0\.1:([1-9]\d{0,4}))\/api\/health\/?$/u
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_CHROMIUM_BYTES = 900 * 1024 * 1024;
 const exec = promisify(execFile);
+
+/** Accepted spellings for the two platform/arch axes seen in the wild. */
+export function chromiumPackageCandidates({ version, platform = process.platform, arch = process.arch } = {}) {
+  const platforms = platform === "win32" ? ["win32", "windows"] : [platform];
+  const arches = arch === "x64" ? ["x64", "amd64"]
+    : arch === "arm64" ? ["arm64", "aarch64"]
+      : [arch];
+  const names = [];
+  for (const candidatePlatform of platforms) {
+    for (const candidateArch of arches) {
+      names.push(`zymail-${version}-chromium-${candidatePlatform}-${candidateArch}.tgz`);
+    }
+  }
+  return names;
+}
 
 function invalid() {
   return updateError("UPDATE_OFFLINE_DELIVERY_INVALID", "The software center delivery is missing or does not match its approval");
@@ -178,7 +192,7 @@ async function readOfflineMigration({ paths, expectedVersion, readPolicy, readRe
     if (!approval || fileDigest(approval) !== saved.approval_sha256 ||
         saved.source?.version !== saved.source_version ||
         !sameManagedInstallSource(active?.identity, saved.source)) throw handoffUnverified();
-    const { readBoundInstallMigration } = await import("../install/upgrade-coordinator.js");
+    const { readBoundInstallMigration } = await import("../install/install-migration-handoff.js");
     const handoff = readBoundInstallMigration({ paths, jobId: saved.job_id, sourceVersion: saved.source_version,
       targetVersion: expectedVersion, buildId: saved.build_id, packageSha256 });
     const staged = readVersionedReleaseRuntime(await realpath(handoff.target_runtime));

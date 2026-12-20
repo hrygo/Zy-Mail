@@ -176,13 +176,13 @@ test("common and platform user bundle file lists are disjoint and assign launche
   const unix = new Set(PLATFORM_USER_BUNDLE_FILES["macos-linux"]);
   const windows = new Set(PLATFORM_USER_BUNDLE_FILES.windows);
 
-  assert.equal(unix.has("install.sh"), true);
+  assert.equal(unix.has("install.sh"), false);
   assert.equal(unix.has("一键安装或更新.command"), false);
   assert.equal(unix.has("config/com.zymail.webui.plist"), false);
   assert.equal(windows.has("config/com.zymail.webui.plist"), false);
-  assert.equal(windows.has("setup.ps1"), true);
+  assert.equal(windows.has("setup.ps1"), false);
   assert.equal(windows.has("一键安装或更新.bat"), false);
-  assert.equal(windows.has("scripts/setup.ps1"), true);
+  assert.equal(windows.has("scripts/setup.ps1"), false);
   assert.equal(windows.has("scripts/windows-runtime-smoke.js"), true);
   assert.equal(common.has("scripts/prepare-webui.js"), false);
 
@@ -261,39 +261,9 @@ test("stagePlatformUserBundle fails fast on missing platform files in a custom s
         version: "1.18.23",
         sourceRoot,
       }),
-      /RELEASE_BUILD_FAILED: missing windows bundle file: setup\.ps1/,
+      /RELEASE_BUILD_FAILED: missing windows bundle file: scripts\/windows-runtime-smoke\.js/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("Windows platform staging binds both signed setup scripts before writing its manifest", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "zymail-signed-platform-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const commonRoot = join(dir, "common");
-  mkdirSync(commonRoot);
-  for (const item of ["package.json", "skill", "contracts"]) cpSync(join(root, item), join(commonRoot, item), { recursive: true });
-  const { version } = JSON.parse(readFileSync(join(commonRoot, "package.json"), "utf8"));
-  const destinationRoot = join(dir, "signed");
-  const identity = computeBuildIdentity({ version, buildKind: "windows", sourceRevision: "a".repeat(40) });
-  const options = { platform: "windows", commonRoot, destinationRoot, version, identity };
-  const signed = [];
-  const signature = "\n# SIG # Begin signature block\n# Zml4dHVyZQ==\n# SIG # End signature block\n";
-  const manifest = stagePlatformUserBundle({ ...options, signWindowsScript: (file) => {
-    assert.equal(existsSync(join(destinationRoot, "release-manifest.json")), false);
-    signed.push(file);
-    appendFileSync(file, signature);
-  } });
-  assert.deepEqual(signed, [join(destinationRoot, "setup.ps1"), join(destinationRoot, "scripts", "setup.ps1")]);
-  for (const path of ["setup.ps1", "scripts/setup.ps1"]) {
-    const bytes = readFileSync(join(destinationRoot, path));
-    assert.ok(bytes.toString("utf8").endsWith(signature));
-    assert.deepEqual(manifest.files.find((file) => file.path === path), {
-      path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
-    });
-  }
-  assert.throws(() => stagePlatformUserBundle({ ...options, destinationRoot: join(dir, "unsafe"),
-    signWindowsScript: (file) => writeFileSync(file, "Write-Output 'changed'\n" + signature),
-  }), /WINDOWS_SCRIPT_SIGNING_FAILED/u);
 });

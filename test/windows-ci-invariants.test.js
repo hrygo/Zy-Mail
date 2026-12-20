@@ -4,15 +4,8 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { STATIC_WINDOWS_SCRIPTS, verifyStaticBomContracts } from "../scripts/verify-windows-scripts.mjs";
-
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (relPath) => readFileSync(resolve(ROOT, relPath), "utf8");
-
-test("all static Windows PowerShell scripts satisfy their UTF-8 BOM contracts", () => {
-  const results = verifyStaticBomContracts(ROOT);
-  assert.equal(results.length, STATIC_WINDOWS_SCRIPTS.length);
-});
 
 test(".gitattributes enforces LF line endings for source, JSON, and script files", () => {
   const attrs = read(".gitattributes");

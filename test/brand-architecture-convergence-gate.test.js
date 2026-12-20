@@ -125,6 +125,27 @@ test("the only desktop holder is coremail-standalone and coordination state live
   assert.match(rust, /RUN_DIR_NAME: &str = "run"/);
 });
 
+test("P4-02 retired standalone-service installer paths stay gone", async () => {
+  const { RETIRED_PATHS } = await import("../scripts/check-zero-legacy.js");
+  const retired = [
+    "install.sh",
+    "setup.ps1",
+    "src/install/service.js",
+    "src/install/engine.js",
+    "src/install/upgrade-service-recovery.js",
+    "src/install/chromium-offline.js",
+    "scripts/online-launcher.sh",
+    "scripts/online-launcher.ps1",
+    "scripts/online-launcher-inputs.js",
+    "scripts/build-online-bootstrap.js",
+    "scripts/build-online-release.js",
+  ];
+  for (const path of retired) {
+    assert.ok(RETIRED_PATHS.includes(path), `${path} must stay in RETIRED_PATHS`);
+    assert.equal(existsSync(join(root, path)), false, `${path} must stay retired`);
+  }
+});
+
 test("the zero-legacy static gate is a required CI fast task", async () => {
   const { checkZeroLegacy } = await import("../scripts/check-zero-legacy.js");
   const result = checkZeroLegacy();

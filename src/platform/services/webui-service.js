@@ -13,16 +13,16 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, posix, win32 } from "node:path";
 import { spawnSync } from "node:child_process";
 
-import { config } from "../config.js";
+import { config } from "../../config.js";
 import {
   DEFAULT_WEBUI_HEALTH_TIMEOUT_MS,
   WINDOWS_WEBUI_HEALTH_TIMEOUT_MS,
   waitForWebuiHealth,
-} from "./health.js";
-import { replacePath } from "./atomic.js";
-import { assertProductProfileAvailable } from "../product-profile.js";
-import { resolveSystemPowerShell, WINDOWS_READER } from "../update/config.js";
-import { readServiceIdentity, removeServiceIdentity, writeServiceIdentity } from "./service-identity.js";
+} from "../../install/health.js";
+import { replacePath } from "../../install/atomic.js";
+import { assertProductProfileAvailable } from "../../product-profile.js";
+import { resolveSystemPowerShell, WINDOWS_READER } from "../../update/config.js";
+import { readServiceIdentity, removeServiceIdentity, writeServiceIdentity } from "../../install/service-identity.js";
 
 const WINDOWS_LEGACY_TASK_NAME = "ZyMail-WebUI";
 const MAX_WINDOWS_SIGNED_SCRIPT_BYTES = 64 * 1024;

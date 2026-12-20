@@ -16,7 +16,7 @@ import {
   removeWebuiService,
   stopWebuiService,
   windowsComInspectScript,
-} from "../src/install/service.js";
+} from "../src/platform/services/webui-service.js";
 import { probeServiceManager as probeWindowsServiceManager } from "../src/platform/services/task-scheduler.js";
 
 let previousProfileTestMode;

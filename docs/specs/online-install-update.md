@@ -36,7 +36,7 @@ status: draft
 
 ### npm 制品与完整安装器
 
-当前安装器已经用 npm 把本地标准 `.tgz` 装进独立的版本目录。完整升级还依赖平台发行目录里的发行清单、升级策略、来源目录和安装脚本。现有 `install --payload-only` 在遇到跨版本切换时会要求完整安装。 [运行时安装](../../src/install/runtime.js#L97) · [升级预检](../../src/install/upgrade.js#L31) · [仅载荷安装](../../src/install/payload.js#L374)
+当前安装器已经用 npm 把本地标准 `.tgz` 装进独立的版本目录。完整升级还依赖平台发行目录里的发行清单、升级策略、来源目录和安装脚本。现有 `install --payload-only` 在遇到跨版本切换时会要求完整安装。 [运行时安装](../../src/install/runtime.js#L97) · 升级预检 · [仅载荷安装](../../src/install/payload.js#L374)
 
 建议让 npm 从当前渠道获取固定版本的标准应用 `.tgz`，并取回同次构建的配套安装材料。配套材料可由同一私服通过固定版本的私有 npm 包提供。引导在暂存区还原现有平台发行目录，复用完整清单和安装器。配套包承载平台脚本、清单、迁移预检材料以及授权范围内的组织 profile、策略和离线载荷。构建时已将同一标准 `.tgz` 放入各平台用户包，正式候选应用包可以原样晋级。 [npm pack](https://docs.npmjs.com/cli/v12/commands/npm-pack/) · [平台制品组装](../../scripts/build-release.js#L597)
 
@@ -44,7 +44,7 @@ status: draft
 
 ### 升级和恢复
 
-完整下载和校验在停服前完成。安装器读取真实数据库，目标运行时可迁移时执行候选库迁移、运行时切换、Skill 更新和服务验收；不能直接转换时只安装独立目标运行时、捕获停机快照并生成 Agent 迁移交接，旧运行时、旧数据库和旧服务保持活动。中断后按原版本和制品身份续跑，`write_intent` 前可成套恢复，达到写入意图后按恢复契约保护活动数据并报告 `recovery_required`。 [能力与恢复契约](release-upgrade-window.md) · [升级协调器](../../src/install/upgrade-coordinator.js#L189)
+完整下载和校验在停服前完成。安装器读取真实数据库，目标运行时可迁移时执行候选库迁移、运行时切换、Skill 更新和服务验收；不能直接转换时只安装独立目标运行时、捕获停机快照并生成 Agent 迁移交接，旧运行时、旧数据库和旧服务保持活动。中断后按原版本和制品身份续跑，`write_intent` 前可成套恢复，达到写入意图后按恢复契约保护活动数据并报告 `recovery_required`。 [能力与恢复契约](release-upgrade-window.md) · 升级协调器
 
 ## 目标与范围
 

@@ -4,17 +4,11 @@ export const DEFAULT_NODE_WORKERS = 12;
 // bounded worker pool starts. It changes order only: every discovered file is
 // still passed to node:test exactly once.
 const LONG_SUITES = [
-  "test/upgrade-resume.test.js",
   "test/upgrade-source-catalog.test.js",
-  "test/upgrade-install-coordinator.test.js",
   "test/daily-automation-guard.test.js",
   "test/agent-eval-harness.test.js",
   "test/upgrade-service.test.js",
-  "test/upgrade-skill.test.js",
-  "test/upgrade-write-intent-tail.test.js",
   "test/upgrade-source.test.js",
-  "test/upgrade-accept-resume.test.js",
-  "test/upgrade-activation.test.js",
   "test/daily-analysis-read.test.js",
   "packages/dsh-mail/test/upgrade-lifecycle.test.mjs",
   "test/mail-draft-cli.test.js",

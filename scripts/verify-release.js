@@ -509,7 +509,7 @@ export function assertPlatformBundleLayout({ platform, root, hostPlatform = proc
       }
     }
   }
-  for (const rel of ["一键安装或更新.command", "一键安装或更新.bat", "极速安装与更新指南.md", "版本更新说明.md"]) {
+  for (const rel of ["install.sh", "setup.ps1", "scripts/setup.ps1", "一键安装或更新.command", "一键安装或更新.bat", "极速安装与更新指南.md", "版本更新说明.md"]) {
     if (existsSync(join(root, rel))) {
       throw new Error(`RELEASE_VERIFY_FAILED: bundle includes retired file ${rel}`);
     }

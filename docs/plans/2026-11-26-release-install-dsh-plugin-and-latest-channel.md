@@ -73,7 +73,7 @@
      - 断言归档内**不包含** `package/bootstrap/`、`package/offline/`、`._*`、`.DS_Store` 及任何内部策略/凭据文件；
      - 返回 `{ name: "dsh-coremail", version: expectedVersion, bytes, sha256 }`。
    - `verifyOnlineArtifacts(...)` 在传入 `dshPluginPath` 时自动执行 `verifyDshPluginPackage`，保持未传入时的旧单测向后兼容。
-2. **扩展在线构建脚本**：[scripts/build-online-release.js](../../scripts/build-online-release.js)
+2. **扩展在线构建脚本**：scripts/build-online-release.js
    - 新增 `packDshPluginArtifact({ sourceDir: join(ROOT, "packages/dsh-mail"), scratch, expectedVersion })`：使用干净隔离缓存执行 `npm pack --ignore-scripts --pack-destination <scratch>`（并设 `COPYFILE_DISABLE=1`），生成 `dsh-coremail-<version>.tgz`。
    - `buildOnlineArtifacts(...)` 在打包并验签四包后，生成并调用 `verifyDshPluginPackage` 校验第 5 包，最终一并复制到 `outputDir` 并在返回 JSON 中输出 `dshPluginPath` 与 `dshPlugin: { name, version, bytes, sha256 }`。
 3. **单元测试**：
@@ -93,7 +93,7 @@
 2. **扩展环境解析与双配置支持**：[scripts/release-update-profile.js](../../scripts/release-update-profile.js)
    - 支持显式指定 `--env-file <path>`（为 Phase 4 统一入口 `release-private.js` 做准备），保留有效 `.env.enterprise` 优先，公网构建默认回退至 `latest`。开发自验启动器显式选择仓库外的受保护开发环境文件。
    - 新增公网个人配置模板（如 `config/update/.env.megacube-latest`），复用 MegaCube 公网 HTTPS 入口、CA、公钥与镜像，仅将 `INDEX_TAG=latest`。
-3. **启动器与交付命令适配**：[scripts/build-online-bootstrap.js](../../scripts/build-online-bootstrap.js)、[scripts/print-install-command.js](../../scripts/print-install-command.js)、[scripts/build-delivery.js](../../scripts/build-delivery.js)
+3. **启动器与交付命令适配**：scripts/build-online-bootstrap.js、[scripts/print-install-command.js](../../scripts/print-install-command.js)、[scripts/build-delivery.js](../../scripts/build-delivery.js)
    - 公网个人交付脚本路径按渠道与修订隔离（如 `/zymail-install/development/latest/` 继续作为公网个人启动器最新修订入口，构建启动器时内置 `INDEX_TAG=latest`）。
    - 交付文案 `Zy-Mail 安装步骤.md` 同时列出 Windows（PowerShell）、macOS / Linux（`sh`）一键命令及 DSH 插件市场安装指引（`dsh-coremail`）。
 4. **存量 `dev` 个人设备迁移路径**：
@@ -153,10 +153,10 @@
 
 **目标**：消除“仅 Windows 试点”的平台差异，让三端用户与 DSH 插件市场拥有一致的零摩擦体验。
 
-1. **三端启动器与设备策略对齐**：[scripts/online-launcher.sh](../../scripts/online-launcher.sh)、[scripts/online-launcher.ps1](../../scripts/online-launcher.ps1)
+1. **三端启动器与设备策略对齐**：scripts/online-launcher.sh、scripts/online-launcher.ps1
    - `online-launcher.sh` 补齐与 Windows 启动器对等的能力：联网前读取对应平台管理员设备策略（macOS `/Library/Application Support/Zy-Mail/updates.json`、Linux `/etc/zy-mail/updates.json`），核验属主/权限/无符号链接劫持，按策略处理 `node_path`/`npm_path` 或停用在线检查提示。
    - 核对 macOS（`arm64`/`x64`）与 Linux（`x64`/`arm64`）冷机 Node 归档校验与 `NODE_MIRROR_URL` 回退。
-2. **三端部署、本机接续与原生服务门禁**：[src/install/engine.js](../../src/install/engine.js)、[src/install/service.js](../../src/install/service.js)、[src/doctor/index.js](../../src/doctor/index.js)
+2. **三端部署、本机接续与原生服务门禁**：src/install/engine.js、src/install/service.js、[src/doctor/index.js](../../src/doctor/index.js)
    - 将已验证部署与浏览器登录拆分为可接续阶段，三端均保存 `job_id`、活动版本与本机续跑入口；
    - 统一浏览器登录模式（`browserOnly`）下安装器、`onboard`、`doctor --online --json`、DSH 面板与工作台的就绪判定；
    - 验证 macOS `launchd`、Linux `systemd --user` 与 Windows Task Scheduler 在重新登录后的自启与健康状态。
