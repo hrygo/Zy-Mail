@@ -297,7 +297,8 @@ test("runTasks terminates timed-out tasks with exit 124 and preserves task.env a
 
 test("runLocalCi runs FAST_TASKS before TEST_TASKS and BUILD_TASKS, and fails fast without resolving Playwright", async (t) => {
   const { BUILD_TASKS, FAST_TASKS, TEST_TASKS, runLocalCi } = await import("../scripts/ci.js");
-  assert.equal(FAST_TASKS.length, 8);
+  assert.equal(FAST_TASKS.length, 9);
+  assert.ok(FAST_TASKS.some((task) => task.name === "Zero-legacy static gate"));
   assert.equal(TEST_TASKS.length, 5);
   assert.equal(BUILD_TASKS.length, 2);
   assert.equal(
@@ -331,7 +332,7 @@ test("runLocalCi runs FAST_TASKS before TEST_TASKS and BUILD_TASKS, and fails fa
   assert.equal(callsFailFast.length, 1);
   assert.deepEqual(failResult.skipped, [...TEST_TASKS, ...BUILD_TASKS].map((task) => task.name));
   const failReport = JSON.parse(readFileSync(join(failResult.output, "results.json"), "utf8"));
-  assert.equal(failReport.total_tasks, 15);
+  assert.equal(failReport.total_tasks, 16);
   assert.equal(failReport.failed_fast, true);
   assert.deepEqual(failReport.skipped, failResult.skipped);
 

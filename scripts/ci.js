@@ -19,6 +19,7 @@ export const FAST_TASKS = [
   node("Upgrade boundary", "scripts/validate-schema-boundary.js"),
   node("Knowledge storage", "scripts/knowledge-v2/validate.js"),
   node("Release source closure", "scripts/validate-release-closure.js"),
+  node("Zero-legacy static gate", "scripts/check-zero-legacy.js"),
 ];
 
 export const TEST_TASKS = [

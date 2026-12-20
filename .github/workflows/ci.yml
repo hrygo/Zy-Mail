@@ -79,6 +79,7 @@ jobs:
           npm run verify:upgrade-window
           node scripts/validate-schema-boundary.js
           node scripts/validate-release-closure.js
+          node scripts/check-zero-legacy.js
           npm run scan:sensitive
           npm run behavior:eval
           npm run docs:build

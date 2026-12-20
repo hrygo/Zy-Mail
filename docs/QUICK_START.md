@@ -11,7 +11,7 @@
   - **macOS**：下载签名、公证且离线装订的 `Zy-Mail-aarch64.dmg`（Apple Silicon）或 `Zy-Mail-x64.dmg`（Intel），拖入「应用程序」双击启动，内置原生 `WKWebView` 登录，无需终端与手工摆放证书。
   - **Windows**：下载 `Zy-Mail-x64-setup.exe`（NSIS `currentUser` 零管理员权限落盘 `%LOCALAPPDATA%\Zy-Mail`；纯无外网终端改用含 WebView2 的 `Zy-Mail-x64-offline-setup.exe`）。首期 Windows 安装包暂未签名，若触发 Windows SmartScreen 提示，请点击 **「更多信息」→「仍要运行」** 放行。
   - **存量 CLI 用户**：首次启动独立桌面端时，确认停用旧后台服务后将原地接管本地邮件库（零拷贝、有效会话免重登）。
-  - **完整性核对**：标准 Release 把原生安装包与在线安装资产统一列入 `SHA256SUMS`；下载完整资产集合后运行 `shasum -a 256 -c SHA256SUMS`。
+  - **完整性核对**：新线 GitHub Release 的 `SHA256SUMS` 覆盖四件原生安装包与 `zymail` / `dsh-coremail` 两个 npm 包，`latest.json` 记录同一组摘要；下载完整资产集合后运行 `shasum -a 256 -c SHA256SUMS`。
 - **已安装用户升级**：直接打开 Zy-Mail 工作台点击左上角版本号在线升级（或终端运行 `zy-mail update check`），无需重新下载安装脚本。
 
 <details>

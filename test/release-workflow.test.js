@@ -15,13 +15,20 @@ import { computeBuildIdentity, releaseBuildSummary } from "../src/release/build-
 import { ONLINE_USER_LAUNCHERS } from "../src/release/bundle-layout.js";
 import { writeInternalReleaseFiles } from "../src/release/internal-config.js";
 import {
-  buildUnifiedChecksumManifest,
-  expectedOnlineAssetNames,
-  expectedStandardAssetNames,
+  CHECKSUM_MANIFEST_NAME,
+  LATEST_METADATA_NAME,
+  NATIVE_ASSET_NAMES,
+  assertNewlineTag,
+  buildChecksumManifest,
+  buildLatestMetadata,
+  expectedPayloadAssetNames,
+  expectedThreeSetAssetNames,
   formatChecksumManifest,
-  loadNativeAssets,
+  loadReleaseArtifacts,
+  parseChecksumManifest,
   sha256Buffer,
   syncDesktopReleaseAssets,
+  validateLatestMetadata,
 } from "../scripts/desktop-release-assets.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -284,7 +291,7 @@ test("release boundary rejects a build identity that is absent, padded or malfor
   }
 });
 
-test("desktop distribution is part of the standard vX.Y.Z Release workflow", () => {
+test("desktop three-set Release workflow builds eight assets and drops the old online asset set", () => {
   const workflow = readFileSync(resolve(root, ".github/workflows/desktop-release.yml"), "utf8");
   assert.match(workflow, /^  push:\n    tags:\n      - "v\*"\n/m);
   assert.doesNotMatch(workflow, /desktop-v/);
@@ -294,76 +301,125 @@ test("desktop distribution is part of the standard vX.Y.Z Release workflow", () 
   assert.match(workflow, /format\('refs\/tags\/\{0\}', inputs\.release_tag\)/);
   assert.match(workflow, /Require signed and notarized release macOS build/);
   assert.match(workflow, /Zy-Mail-x64-offline-setup\.exe/);
+  // The CLI/Skills tarball and the dsh-coremail plugin tarball are built in the
+  // same workflow run; the new line no longer attaches to an existing standard
+  // Release that already carries launchers, installer packages and an index.
+  assert.match(workflow, /^  build-cli-packages:/m);
+  assert.match(workflow, /npm pack[^\n]*--pack-destination release-assets/);
+  assert.match(workflow, /npm pack[^\n]*packages\/dsh-mail/);
+  assert.match(workflow, /scripts\/apply-brand\.mjs --out desktop\/\.cache\/brand/);
   assert.match(workflow, /pattern: zymail-release-\*/);
   assert.match(workflow, /scripts\/desktop-release-assets\.mjs/);
-  assert.match(workflow, /Attach native assets to the existing standard Release and verify 12-asset completeness/);
+  assert.match(workflow, /Publish three-set Release assets and verify 8-asset completeness/);
+  assert.match(workflow, /gh release create[^\n]*--draft[^\n]*--verify-tag/);
+  assert.doesNotMatch(workflow, /Attach native assets to the existing standard Release/);
+  assert.doesNotMatch(workflow, /12-asset/);
+  assert.doesNotMatch(workflow, /Zy-Mail-install\.sh|Zy-Mail-install\.ps1|zymail-release-index|zymail-release-install-unix/);
   assert.doesNotMatch(workflow, /softprops\/action-gh-release|generate_release_notes|draft_release/);
   assert.doesNotMatch(workflow, /SHA256SUMS\.txt/);
 });
 
-test("unified desktop checksums cover every non-checksum standard Release asset", () => {
-  const tag = "v1.30.0";
-  const version = tag.slice(1);
-  const native = new Map([
-    ["Zy-Mail-aarch64.dmg", { sha256: "1".repeat(64), bytes: 100 }],
-    ["Zy-Mail-x64-offline-setup.exe", { sha256: "2".repeat(64), bytes: 200 }],
-    ["Zy-Mail-x64-setup.exe", { sha256: "3".repeat(64), bytes: 300 }],
-    ["Zy-Mail-x64.dmg", { sha256: "4".repeat(64), bytes: 400 }],
-  ]);
-  const online = expectedOnlineAssetNames(version).filter((name) => name !== "SHA256SUMS");
-  const onlineEntries = new Map(online.map((name, index) => [name, sha256Buffer(Buffer.from(`online-${index}`))]));
-  const releaseAssets = online.map((name) => ({
-    id: online.length + 10,
-    name,
-    size: 1,
-    digest: `sha256:${onlineEntries.get(name)}`,
-    state: "uploaded",
-  }));
-  const existingText = formatChecksumManifest(onlineEntries);
-  releaseAssets.push({
-    id: 999,
-    name: "SHA256SUMS",
-    size: Buffer.byteLength(existingText),
-    digest: `sha256:${sha256Buffer(Buffer.from(existingText))}`,
-    state: "uploaded",
-  });
-  const plan = buildUnifiedChecksumManifest({
-    tag,
-    existingText,
-    nativeAssets: native,
-    releaseAssets,
-  });
-  assert.equal(plan.entries.size, 11);
-  assert.equal(plan.changed, true);
-  for (const [name, digest] of onlineEntries) assert.equal(plan.entries.get(name), digest);
-  for (const [name, row] of native) assert.equal(plan.entries.get(name), row.sha256);
-  assert.deepEqual(
-    expectedStandardAssetNames(version),
-    [...online, ...native.keys(), "SHA256SUMS"].sort(),
-  );
-  const rerun = buildUnifiedChecksumManifest({
-    tag,
-    existingText: plan.text,
-    nativeAssets: native,
-    releaseAssets,
-  });
-  assert.equal(rerun.changed, false);
+test("the new-line pipeline starts at v2.0.0 and refuses frozen 1.x tags", () => {
+  const workflow = readFileSync(resolve(root, ".github/workflows/desktop-release.yml"), "utf8");
+  assert.match(workflow, /new-line GitHub Releases start at v2\.0\.0/);
+  assert.throws(() => assertNewlineTag("v1.30.0"), /RELEASE_LINE_UNSUPPORTED/);
+  assert.equal(assertNewlineTag("v2.0.0").version, "2.0.0");
+  assert.equal(assertNewlineTag("v2.1.3").version, "2.1.3");
+  assert.throws(() => assertNewlineTag("v1.29.0"), /RELEASE_LINE_UNSUPPORTED/);
+  assert.throws(() => assertNewlineTag("2.0.0"), /RELEASE_TAG_INVALID/);
 });
 
-test("desktop Release sync uploads native assets and writes a Forge-compatible unified SHA256SUMS", async (t) => {
-  const artifactDirectory = mkdtempSync(join(tmpdir(), "zymail-native-assets-"));
-  const version = "1.30.0";
+test("three-set manifests cover exactly four installers plus the two npm tarballs", () => {
+  const version = "2.0.0";
+  const tag = "v2.0.0";
+  assert.deepEqual(expectedPayloadAssetNames(version), [
+    "Zy-Mail-aarch64.dmg",
+    "Zy-Mail-x64-offline-setup.exe",
+    "Zy-Mail-x64-setup.exe",
+    "Zy-Mail-x64.dmg",
+    "dsh-coremail-2.0.0.tgz",
+    "zymail-2.0.0.tgz",
+  ]);
+  assert.deepEqual(expectedThreeSetAssetNames(version), [
+    "SHA256SUMS",
+    "Zy-Mail-aarch64.dmg",
+    "Zy-Mail-x64-offline-setup.exe",
+    "Zy-Mail-x64-setup.exe",
+    "Zy-Mail-x64.dmg",
+    "dsh-coremail-2.0.0.tgz",
+    "latest.json",
+    "zymail-2.0.0.tgz",
+  ]);
+  const artifacts = new Map([
+    ...NATIVE_ASSET_NAMES.map((name, index) => [name, { name, bytes: 100 + index, sha256: String(index + 1).repeat(64) }]),
+    ["zymail-2.0.0.tgz", { name: "zymail-2.0.0.tgz", bytes: 10, sha256: "a".repeat(64) }],
+    ["dsh-coremail-2.0.0.tgz", { name: "dsh-coremail-2.0.0.tgz", bytes: 20, sha256: "b".repeat(64) }],
+  ]);
+  const checksum = buildChecksumManifest(artifacts);
+  assert.equal(parseChecksumManifest(checksum.text).size, 6);
+  assert.equal(checksum.entries.has("latest.json"), false);
+  assert.equal(checksum.entries.has("SHA256SUMS"), false);
+  const checksumBytes = Buffer.from(checksum.text, "utf8");
+  const checksumRow = {
+    name: CHECKSUM_MANIFEST_NAME,
+    bytes: checksumBytes.length,
+    sha256: sha256Buffer(checksumBytes),
+  };
+  const latest = buildLatestMetadata({
+    tag, sourceRevision: "c".repeat(40), artifacts, checksum: checksumRow,
+  });
+  assert.equal(latest.metadata.schema, "zymail-release-latest-v1");
+  assert.equal(latest.metadata.version, "2.0.0");
+  assert.equal(latest.metadata.assets.length, 6);
+  assert.deepEqual(validateLatestMetadata(JSON.parse(latest.text), {
+    tag, sourceRevision: "c".repeat(40), artifacts, checksum: checksumRow,
+  }), latest.metadata);
+  // Any drift in a digest, a byte count or the identity fails closed.
+  const tampered = JSON.parse(latest.text);
+  tampered.assets[0].sha256 = "0".repeat(64);
+  assert.throws(() => validateLatestMetadata(tampered, {
+    tag, sourceRevision: "c".repeat(40), artifacts, checksum: checksumRow,
+  }), /LATEST_METADATA_INVALID/);
+  const stale = JSON.parse(latest.text);
+  stale.checksum_manifest.sha256 = "0".repeat(64);
+  assert.throws(() => validateLatestMetadata(stale, {
+    tag, sourceRevision: "c".repeat(40), artifacts, checksum: checksumRow,
+  }), /LATEST_METADATA_INVALID/);
+  const wrongSet = new Map(artifacts);
+  wrongSet.delete("zymail-2.0.0.tgz");
+  assert.throws(() => buildLatestMetadata({
+    tag, sourceRevision: "c".repeat(40), artifacts: wrongSet, checksum: checksumRow,
+  }), /LATEST_METADATA_INVALID/);
+});
+
+test("loadReleaseArtifacts requires the exact six-asset payload directory", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "zymail-three-set-dir-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const names = expectedPayloadAssetNames("2.0.0");
+  for (const name of names) writeFileSync(join(directory, name), `payload ${name}\n`);
+  const loaded = loadReleaseArtifacts(directory, "2.0.0");
+  assert.equal(loaded.size, 6);
+  writeFileSync(join(directory, "Zy-Mail-install.sh"), "legacy launcher\n");
+  assert.throws(() => loadReleaseArtifacts(directory, "2.0.0"), /RELEASE_ARTIFACT_SET_INVALID/);
+  rmSync(join(directory, names[0]));
+  assert.throws(() => loadReleaseArtifacts(directory, "2.0.0"), /RELEASE_ARTIFACT_SET_INVALID/);
+});
+
+test("desktop Release sync uploads the three-set assets and writes SHA256SUMS + latest.json", async (t) => {
+  const artifactDirectory = mkdtempSync(join(tmpdir(), "zymail-three-set-assets-"));
+  const version = "2.0.0";
   const tag = `v${version}`;
   const revision = "a".repeat(40);
-  const nativeBuffers = new Map([
+  const payloadBuffers = new Map([
     ["Zy-Mail-aarch64.dmg", Buffer.from("arm64-dmg")],
     ["Zy-Mail-x64-offline-setup.exe", Buffer.from("windows-offline")],
     ["Zy-Mail-x64-setup.exe", Buffer.from("windows-evergreen")],
     ["Zy-Mail-x64.dmg", Buffer.from("x64-dmg")],
+    [`zymail-${version}.tgz`, Buffer.from("zymail-cli")],
+    [`dsh-coremail-${version}.tgz`, Buffer.from("dsh-plugin")],
   ]);
-  for (const [name, value] of nativeBuffers) writeFileSync(join(artifactDirectory, name), value);
+  for (const [name, value] of payloadBuffers) writeFileSync(join(artifactDirectory, name), value);
 
-  const online = expectedOnlineAssetNames(version).filter((name) => name !== "SHA256SUMS");
   const state = {
     nextId: 100,
     release: {
@@ -376,30 +432,6 @@ test("desktop Release sync uploads native assets and writes a Forge-compatible u
     },
     assets: [],
   };
-  const onlineEntries = new Map();
-  for (const [index, name] of online.entries()) {
-    const value = Buffer.from(`online-${index}`);
-    const digest = sha256Buffer(value);
-    onlineEntries.set(name, digest);
-    state.assets.push({
-      id: state.nextId++,
-      name,
-      size: value.length,
-      digest: `sha256:${digest}`,
-      state: "uploaded",
-      content: value,
-    });
-  }
-  const initialChecksums = Buffer.from(formatChecksumManifest(onlineEntries));
-  state.assets.push({
-    id: state.nextId++,
-    name: "SHA256SUMS",
-    size: initialChecksums.length,
-    digest: `sha256:${sha256Buffer(initialChecksums)}`,
-    state: "uploaded",
-    content: initialChecksums,
-  });
-
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
     const sendJson = (status, value) => {
@@ -454,8 +486,7 @@ test("desktop Release sync uploads native assets and writes a Forge-compatible u
     rmSync(artifactDirectory, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-
-  const receipt = await syncDesktopReleaseAssets({
+  const sync = (options = {}) => syncDesktopReleaseAssets({
     apiBase: base,
     uploadsBase: base,
     repository: "hrygo/Zy-Mail",
@@ -464,35 +495,62 @@ test("desktop Release sync uploads native assets and writes a Forge-compatible u
     token: "test-token",
     artifactDirectory,
     allowPublishedUpload: false,
+    ...options,
   });
+
+  // A draft Release starts empty: the eight-asset set is complete without any
+  // of the retired launchers, installer packages or signed online index.
+  const receipt = await sync();
   assert.equal(receipt.status, "verified");
-  assert.equal(receipt.asset_count, 12);
-  assert.equal(receipt.checksum_manifest.covered_assets, 11);
-  assert.equal(receipt.checksum_manifest.replaced, true);
-  assert.equal(state.assets.length, 12);
+  assert.equal(receipt.release_set, "three-set-v1");
+  assert.equal(receipt.asset_count, 8);
+  assert.equal(receipt.checksum_manifest.covered_assets, 6);
+  assert.equal(receipt.checksum_manifest.uploaded, true);
+  assert.equal(receipt.latest_metadata.uploaded, true);
+  assert.equal(state.assets.length, 8);
   assert.equal(state.assets.filter((asset) => asset.name === "SHA256SUMS").length, 1);
+  assert.equal(state.assets.filter((asset) => asset.name === "latest.json").length, 1);
+  assert.deepEqual(state.assets.map((asset) => asset.name).sort(), expectedThreeSetAssetNames(version));
 
-  const checksumRoot = mkdtempSync(join(tmpdir(), "zymail-forge-checksums-"));
-  t.after(() => rmSync(checksumRoot, { recursive: true, force: true }));
-  const checksum = state.assets.find((asset) => asset.name === "SHA256SUMS").content;
-  writeFileSync(join(checksumRoot, "SHA256SUMS"), checksum);
-  await verifyPublisherChecksums({
-    assets: receipt.assets.map(({ name, sha256: digest }) => ({ name, sha256: digest })),
-  }, checksumRoot);
+  const checksumText = state.assets.find((asset) => asset.name === "SHA256SUMS").content.toString("utf8");
+  const entries = parseChecksumManifest(checksumText);
+  for (const [name, value] of payloadBuffers) {
+    assert.equal(entries.get(name), sha256Buffer(value));
+  }
+  const latest = JSON.parse(state.assets.find((asset) => asset.name === "latest.json").content.toString("utf8"));
+  assert.equal(latest.version, version);
+  assert.equal(latest.source_revision, revision);
+  assert.equal(latest.checksum_manifest.sha256, sha256Buffer(Buffer.from(checksumText, "utf8")));
+  assert.equal(latest.assets.length, 6);
 
-  state.assets = state.assets.filter((asset) => !nativeBuffers.has(asset.name));
+  // A re-run reuses every uploaded asset and leaves the bytes untouched.
+  const rerun = await sync();
+  assert.equal(rerun.status, "verified");
+  assert.equal(rerun.checksum_manifest.replaced, false);
+  assert.equal(rerun.checksum_manifest.uploaded, false);
+  assert.equal(rerun.latest_metadata.replaced, false);
+  assert.equal(rerun.latest_metadata.uploaded, false);
+  assert.equal(state.assets.length, 8);
+
+  // Any legacy asset in the Release is rejected rather than silently ignored.
+  state.assets.push({
+    id: state.nextId++, name: "Zy-Mail-install.sh", size: 1, digest: `sha256:${sha256Buffer(Buffer.from("x"))}`,
+    state: "uploaded", content: Buffer.from("x"),
+  });
+  await assert.rejects(sync(), /RELEASE_ASSET_UNEXPECTED/);
+  state.assets.pop();
+
+  // An incomplete published Release is refused without explicit authorization.
   state.release.draft = false;
-  await assert.rejects(
-    syncDesktopReleaseAssets({
-      apiBase: base,
-      uploadsBase: base,
-      repository: "hrygo/Zy-Mail",
-      tag,
-      sourceRevision: revision,
-      token: "test-token",
-      artifactDirectory,
-      allowPublishedUpload: false,
-    }),
-    /RELEASE_ALREADY_PUBLISHED/,
-  );
+  const removed = state.assets.splice(state.assets.findIndex((asset) => asset.name === "zymail-2.0.0.tgz"), 1);
+  await assert.rejects(sync(), /RELEASE_ALREADY_PUBLISHED/);
+  const restored = await sync({ allowPublishedUpload: true });
+  assert.equal(restored.status, "verified");
+  assert.equal(state.assets.length, 8);
+  assert.equal(state.assets.filter((asset) => asset.name === "zymail-2.0.0.tgz").length, 1);
+  assert.equal(removed.length, 1);
+
+  // A source revision that does not match the tag fails before any write.
+  state.release.draft = true;
+  await assert.rejects(sync({ sourceRevision: "b".repeat(40) }), /RELEASE_SOURCE_REVISION_MISMATCH/);
 });
