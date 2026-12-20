@@ -300,7 +300,7 @@ describe("zy-mail:// desktop registration", () => {
     ]) {
       assert.equal(sanitizeDesktopBootstrapNext(next), "/", String(next));
     }
-    const server = src("src/webui/server.js");
+    const server = src("src/adapters/sidecar/server.js");
     assert.match(server, /sanitizeDesktopBootstrapNext\(request\.query\?\.next\)/);
     assert.match(server, /\.header\("Location", nextLocation\)/);
   });

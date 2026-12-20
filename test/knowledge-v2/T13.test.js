@@ -443,7 +443,7 @@ describe("T13 knowledge routes", () => {
 
     // Comments are stripped first: the file explains which layer owns these
     // decisions, and naming that in prose is not doing it.
-    const source = readFileSync(resolve(import.meta.dirname, "../../src/webui/routes/knowledge.js"), "utf8")
+    const source = readFileSync(resolve(import.meta.dirname, "../../src/adapters/sidecar/routes/knowledge.js"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
     assert.doesNotMatch(source, /\bSELECT\b|\bINSERT\b|\bUPDATE\b|\bDELETE\b|\bJOIN\b/i,

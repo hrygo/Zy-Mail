@@ -88,7 +88,7 @@ export const TEST_WEIGHT_HINTS = Object.freeze({
 
 const DOC_ONLY_PREFIX = /^(?:docs\/(?!plans\/2026-10-03-knowledge-v2\/)|issues\/|\.github\/ISSUE_TEMPLATE\/)/u;
 
-const WEBUI_PREFIXES = ["webui/", "src/webui/", "contracts/"];
+const WEBUI_PREFIXES = ["webui/", "src/webui/", "src/adapters/sidecar/", "contracts/"];
 const WEBUI_EXACT = new Set([
   "package.json",
   "package-lock.json",

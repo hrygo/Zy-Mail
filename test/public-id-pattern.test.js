@@ -24,7 +24,7 @@ test("the advertised draft input schema accepts a request id the workspace mints
 });
 
 test("the cli schema imports the shared pattern instead of redeclaring it", () => {
-  const source = readFileSync(resolve(import.meta.dirname, "../src/cli/command-schemas.js"), "utf8");
+  const source = readFileSync(resolve(import.meta.dirname, "../src/adapters/cli/command-schemas.js"), "utf8");
   assert.match(source, /PUBLIC_ID_PATTERN_SOURCE/);
   assert.equal(source.includes('"^[a-z][a-z0-9]_[a-z2-7]{26}$"'), false);
 });

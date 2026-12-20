@@ -216,6 +216,19 @@ export function adapterGroupOf(relativePath) {
 }
 
 /**
+ * P3-03 transitional allowance: delivery adapters may keep importing legacy
+ * `src/**` modules while the shared services/data plane they orchestrate are
+ * still owned by the P3-04 migration. Cross-adapter imports, adapter ->
+ * infrastructure imports, approval-grant reachability and the domain /
+ * application / infrastructure matrices stay fully enforced; the gate test
+ * pins this allowance so it can only shrink as P3-04 lands.
+ */
+export function isLegacyAdapterDependency(relativePath) {
+  const path = normalizeRelative(relativePath);
+  return path.startsWith("src/") && !path.startsWith("src/adapters/");
+}
+
+/**
  * Approval-grant modules are the use-case surface that only the protected UI
  * composition root may assemble. The pattern catches the canonical path
  * (`src/application/draft/approve-draft.js`) and future kebab/camel variants,

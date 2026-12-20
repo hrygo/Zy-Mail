@@ -1,0 +1,472 @@
+import { existsSync, readFileSync } from "node:fs";
+import { paths } from "../../../paths.js";
+import { config } from "../../../config.js";
+import { getSearchIndexStatus, getWebuiSyncState } from "../../../db/index.js";
+import { readSchemaState } from "../../../db/schema-v2.js";
+import { TOKENIZER_VERSION } from "../../../knowledge/tokenizer.js";
+import { isCoremailSessionRejection } from "../../../auth/session-health.js";
+
+const DATA_FLOWS = [
+  {
+    category: "邮件头",
+    local_storage: true,
+    agent_processing: true,
+    feishu_dispatch: "摘要按需",
+    obsidian_write: "摘要按需",
+  },
+  {
+    category: "纯文本正文",
+    local_storage: true,
+    agent_processing: "日报/巡逻时",
+    feishu_dispatch: "默认不直接发送原文",
+    obsidian_write: "仅分析结果",
+  },
+  {
+    category: "附件二进制",
+    local_storage: true,
+    agent_processing: "默认不直接上传",
+    feishu_dispatch: "否",
+    obsidian_write: "否",
+  },
+  {
+    category: "附件解析摘要",
+    local_storage: true,
+    agent_processing: "分析需要时",
+    feishu_dispatch: "摘要按需",
+    obsidian_write: "分析结果按需",
+  },
+  {
+    category: "用户纠错与处置",
+    local_storage: true,
+    agent_processing: "规则建议时",
+    feishu_dispatch: "否",
+    obsidian_write: "否",
+  },
+];
+
+const SYNC_STALE_GRACE_MS = 5 * 60 * 1000;
+const SESSION_FRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function isSyncOverdue(row, nowMillis) {
+  if (!row?.next_run_at) return false;
+  const nextRun = Date.parse(row.next_run_at);
+  return Number.isFinite(nextRun) && nextRun + SYNC_STALE_GRACE_MS < nowMillis;
+}
+
+function newestTimestampMs(...rawValues) {
+  const parsed = rawValues
+    .map((value) => Date.parse(String(value ?? "")))
+    .filter((value) => Number.isFinite(value));
+  return parsed.length > 0 ? Math.max(...parsed) : null;
+}
+
+function workspaceTableExists(db, table) {
+  if (!db) return false;
+  try {
+    return Boolean(db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
+  } catch {
+    return false;
+  }
+}
+
+export function latestDeployCompletion(deployData) {
+  const legacyCompletedAt = deployData?.deployed_at || deployData?.last_run || null;
+  if (legacyCompletedAt) return { date: deployData.date || null, completedAt: legacyCompletedAt };
+
+  const completed = Object.entries(deployData || {})
+    .filter(([, value]) => value && typeof value === "object" && value.status === "done" && value.completed_at)
+    .map(([date, value]) => ({ date, completedAt: value.completed_at }));
+  completed.sort((left, right) => {
+    const timeDifference = Date.parse(right.completedAt) - Date.parse(left.completedAt);
+    return Number.isFinite(timeDifference) && timeDifference !== 0
+      ? timeDifference
+      : right.date.localeCompare(left.date);
+  });
+  return completed[0] || null;
+}
+
+/** Read local evidence of Coremail session health for both WebUI status surfaces. */
+export function getCoremailSessionStatus(syncStates, { nowMs = Date.now(), sessionPath = paths.session } = {}) {
+  const { session, inbound, outbound } = syncStates;
+  let state = "needs_action";
+  let message = "尚未保存任何 Coremail Session，需要登录";
+  let action = "login";
+  let lastSuccess = session?.last_success_at || null;
+  let savedSession;
+  if (existsSync(sessionPath)) {
+    try {
+      savedSession = JSON.parse(readFileSync(sessionPath, "utf-8"));
+      message = "Session 文件凭据不完整，需要登录";
+    } catch {
+      message = "本地 Session 文件损坏";
+    }
+  }
+
+  if (savedSession?.sid && savedSession?.cookieString) {
+    const latestProofMs = newestTimestampMs(
+      lastSuccess, savedSession.savedAt, inbound?.last_success_at, outbound?.last_success_at,
+    );
+    const recentProof = latestProofMs !== null && nowMs - latestProofMs <= SESSION_FRESH_MAX_AGE_MS;
+    const lastAttemptMs = newestTimestampMs(session?.last_attempt_at);
+    const supersededFailure = recentProof && (lastAttemptMs === null || latestProofMs > lastAttemptMs);
+    action = null;
+
+    if ((session?.consecutive_failures ?? 0) > 0 && !supersededFailure) {
+      const error = session.last_error;
+      if (error === "refresh-failed" || error === "refresh-invalid" || isCoremailSessionRejection(error)) {
+        state = "needs_action";
+        message = "Coremail Session 刷新失败，需要重新登录";
+        action = "login";
+      } else {
+        state = "failed";
+        message = "暂时无法验证 Coremail 连接，后台将重试";
+      }
+    } else if (recentProof) {
+      state = "healthy";
+      message = "Coremail Session 已验证有效";
+      lastSuccess = new Date(latestProofMs).toISOString();
+    } else if (latestProofMs !== null) {
+      state = "stale";
+      message = "Coremail Session 维护记录已超过 24 小时";
+    } else {
+      state = "unknown";
+      message = "Session 凭据已保存，尚无可验证心跳记录";
+    }
+  }
+
+  return {
+    id: "coremail.session",
+    state,
+    last_attempt_at: session?.last_attempt_at || lastSuccess,
+    last_success_at: lastSuccess,
+    next_expected_at: session?.next_run_at || null,
+    message,
+    action,
+  };
+}
+
+/**
+ * Computes component status and overall system health without network side effects.
+ *
+ * @param {object} options
+ * @param {import("../../../db/driver.js").Database} options.db
+ * @param {() => Date} [options.now]
+ * @param {string} [options.deployStatePath]
+ * @param {string} [options.sessionPath]
+ * @returns {object}
+ */
+export function getSystemStatus({ db, now = () => new Date(), deployStatePath = paths.deployState, sessionPath = paths.session } = {}) {
+  const syncStates = db ? getWebuiSyncState(db) : {};
+  const components = [];
+  const currentDate = now();
+  const currentMillis = currentDate.getTime();
+  const currentIso = currentDate.toISOString();
+
+  // 1. Local service & database
+  components.push({
+    id: "service.local",
+    state: "healthy",
+    last_attempt_at: currentIso,
+    last_success_at: currentIso,
+    next_expected_at: null,
+    message: "本地 WebUI 服务与数据库连接正常",
+    action: null,
+  });
+
+  components.push(getCoremailSessionStatus(syncStates, { nowMs: currentMillis, sessionPath }));
+  const inboundRow = syncStates.inbound;
+  const outboundRow = syncStates.outbound;
+
+  // 3. Inbound sync
+  let inboundState = "unknown";
+  let inboundMsg = "暂无收件同步记录";
+  if (inboundRow) {
+    if ((inboundRow.consecutive_failures ?? 0) > 0) {
+      inboundState = "failed";
+      inboundMsg = inboundRow.last_error || "最近一次收件同步异常";
+    } else if (inboundRow.last_success_at && isSyncOverdue(inboundRow, currentMillis)) {
+      inboundState = "stale";
+      inboundMsg = "收件增量同步已超过计划时间";
+    } else if (inboundRow.last_success_at) {
+      inboundState = "healthy";
+      inboundMsg = "收件增量同步正常";
+    }
+  }
+  components.push({
+    id: "sync.inbound",
+    state: inboundState,
+    last_attempt_at: inboundRow?.last_attempt_at || null,
+    last_success_at: inboundRow?.last_success_at || null,
+    next_expected_at: inboundRow?.next_run_at || null,
+    message: inboundMsg,
+    action: ["failed", "stale"].includes(inboundState) ? "retry_inbound" : null,
+  });
+
+  // 4. Outbound sync
+  let outboundState = "unknown";
+  let outboundMsg = "暂无发件同步记录";
+  if (outboundRow) {
+    if ((outboundRow.consecutive_failures ?? 0) > 0) {
+      outboundState = "failed";
+      outboundMsg = outboundRow.last_error || "最近一次发件同步异常";
+    } else if (outboundRow.last_success_at && isSyncOverdue(outboundRow, currentMillis)) {
+      outboundState = "stale";
+      outboundMsg = "发件增量同步已超过计划时间";
+    } else if (outboundRow.last_success_at) {
+      outboundState = "healthy";
+      outboundMsg = "发件增量同步正常";
+    }
+  }
+  components.push({
+    id: "sync.outbound",
+    state: outboundState,
+    last_attempt_at: outboundRow?.last_attempt_at || null,
+    last_success_at: outboundRow?.last_success_at || null,
+    next_expected_at: outboundRow?.next_run_at || null,
+    message: outboundMsg,
+    action: ["failed", "stale"].includes(outboundState) ? "retry_outbound" : null,
+  });
+
+  // 5. Daily pipeline (combine deploy-state freshness with pipeline_runs)
+  const latestDailyRun = db.prepare(`
+    SELECT run_id, status, created_at, completed_at
+    FROM pipeline_runs
+    WHERE pipeline = 'daily'
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).get();
+  const deployStateExists = existsSync(deployStatePath);
+  let dailyState = "unknown";
+  let dailyMsg = "暂无日报部署记录";
+  let lastDeployedAt = null;
+  let completionDate = null;
+  if (deployStateExists) {
+    try {
+      const deployData = JSON.parse(readFileSync(deployStatePath, "utf-8"));
+      const completion = latestDeployCompletion(deployData);
+      lastDeployedAt = completion?.completedAt || null;
+      completionDate = completion?.date || null;
+      if (completion) {
+        const cstToday = new Date(currentMillis + 8 * 3600000).toISOString().slice(0, 10);
+        const isToday = completion.date === cstToday;
+        dailyState = isToday ? "healthy" : "stale";
+        dailyMsg = completion.date
+          ? (isToday ? `${completion.date} 日报部署完成` : `最近日报部署于 ${completion.date}（非今日）`)
+          : "最近日报部署正常";
+      }
+    } catch { }
+  }
+  if (latestDailyRun && ["failed", "blocked"].includes(latestDailyRun.status)) {
+    dailyState = "failed";
+    dailyMsg = `最近日报运行（${latestDailyRun.run_id}）状态异常：${latestDailyRun.status}`;
+  } else if (latestDailyRun && latestDailyRun.status !== "completed" && (!completionDate || (latestDailyRun.created_at || "") > (lastDeployedAt || ""))) {
+    dailyState = "degraded";
+    dailyMsg = `存在未完成日报运行（${latestDailyRun.run_id}，状态 ${latestDailyRun.status}）`;
+  }
+  components.push({
+    id: "pipeline.daily",
+    state: dailyState,
+    last_attempt_at: latestDailyRun?.completed_at || latestDailyRun?.created_at || lastDeployedAt,
+    last_success_at: lastDeployedAt,
+    next_expected_at: null,
+    message: dailyMsg,
+    action: null,
+  });
+
+  // 6. Local search index. This is a rebuildable accelerator; LIKE remains
+  // available while it is missing, building, degraded, or failed.
+  const searchIndex = getSearchIndexStatus(db, { probe: true });
+  const searchIndexState = searchIndex.ready
+    ? "healthy"
+    : searchIndex.status === "disabled"
+      ? "disabled"
+      : searchIndex.status === "failed"
+        ? "failed"
+        : searchIndex.status === "degraded"
+          ? "unknown"
+          : "stale";
+  const searchIndexMessage = searchIndex.ready
+    ? "邮件全文索引已就绪"
+    : searchIndex.status === "disabled"
+      ? "全文索引已禁用，当前使用 LIKE 搜索"
+      : searchIndex.status === "building"
+        ? "全文索引正在后台构建，当前使用 LIKE 搜索"
+        : searchIndex.status === "failed"
+          ? "全文索引构建失败，当前使用 LIKE 搜索"
+          : "全文索引尚未就绪，当前使用 LIKE 搜索";
+  components.push({
+    id: "search.index",
+    state: searchIndexState,
+    last_attempt_at: searchIndex.startedAt,
+    last_success_at: searchIndex.completedAt,
+    next_expected_at: null,
+    message: searchIndexMessage,
+    action: null,
+  });
+
+  // 7. Feishu integration
+  const hasFeishu = config.has("feishu");
+  components.push({
+    id: "integration.feishu",
+    state: hasFeishu ? "healthy" : "disabled",
+    last_attempt_at: null,
+    last_success_at: null,
+    next_expected_at: null,
+    message: hasFeishu ? "飞书通知已配置" : "未配置飞书通知 (可选)",
+    action: null,
+  });
+
+  // 8. Obsidian integration
+  const hasObsidian = config.has("obsidian");
+  const dailyDigestEnabled = config.dailyDigestEnabled;
+  components.push({
+    id: "integration.obsidian",
+    state: hasObsidian ? "healthy" : "disabled",
+    last_attempt_at: null,
+    last_success_at: null,
+    next_expected_at: null,
+    message: !hasObsidian
+      ? "未配置 Obsidian Vault (可选)"
+      : dailyDigestEnabled
+        ? "Obsidian Vault 已配置，日报产出邮件摘要笔记"
+        : "Obsidian Vault 已配置，日报不产出笔记 (daily_digest=false)",
+    action: null,
+  });
+
+  // 9. Agent automation
+  components.push({
+    id: "automation.agent",
+    state: "unknown",
+    last_attempt_at: null,
+    last_success_at: null,
+    next_expected_at: null,
+    message: "Agent 自动化由外部调度器管理，未接入运行观测",
+    action: null,
+  });
+
+  // Knowledge and its controlled work area, as epoch 2 describes them.
+  //
+  // These are metadata-only signals: counts, schema state and index freshness,
+  // never source content, physical paths, nonces, cookies or queries. The
+  // retired candidate, shadow, projection and workspace-index state machines
+  // have no component here -- there is nothing left for them to report on, and
+  // a green light for a subsystem that no longer exists is worse than no light.
+  const schemaState = readSchemaState(db);
+  const knowledgeTables = ["knowledge_entries", "knowledge_revisions", "knowledge_sources", "workspace_resources", "workspace_operations", "knowledge_terms"];
+  const knowledgeReady = schemaState.state === "v2" && knowledgeTables.every((table) => workspaceTableExists(db, table));
+  const knowledgeCounts = { entries: {}, revisions: 0, sources: 0, resources: 0 };
+  if (knowledgeReady) {
+    knowledgeCounts.revisions = Number(db.prepare("SELECT COUNT(*) AS count FROM knowledge_revisions").get().count || 0);
+    knowledgeCounts.sources = Number(db.prepare("SELECT COUNT(*) AS count FROM knowledge_sources").get().count || 0);
+    knowledgeCounts.resources = Number(db.prepare("SELECT COUNT(*) AS count FROM workspace_resources").get().count || 0);
+    knowledgeCounts.entries = Object.fromEntries(db.prepare("SELECT status, COUNT(*) AS count FROM knowledge_entries GROUP BY status ORDER BY status").all().map((row) => [row.status, Number(row.count)]));
+  }
+  components.push({
+    id: "knowledge.store",
+    state: knowledgeReady
+      ? "healthy"
+      : schemaState.state === "v1"
+        ? "needs_action"
+        : schemaState.state === "empty"
+          ? "not_started"
+          : "unknown",
+    last_attempt_at: currentIso,
+    last_success_at: knowledgeReady ? currentIso : null,
+    next_expected_at: null,
+    message: knowledgeReady
+      ? "知识库运行在 epoch 2（七张知识表）"
+      : schemaState.state === "v1"
+        ? "本地数据库仍是 V1，需执行知识 V2 离线迁移后才能写入"
+        : schemaState.state === "empty"
+          ? "尚未初始化本地数据库"
+          : "本地数据库 schema 状态无法确认",
+    action: knowledgeReady ? null : schemaState.state === "v1" ? "run_knowledge_v2_migration" : null,
+    details: { schema_state: schemaState.state, epoch: schemaState.epoch, counts: knowledgeCounts },
+  });
+  let indexState = "not_started";
+  let indexMessage = "知识库尚未初始化，暂无可索引内容";
+  let indexDetails = { tokenizer_version: TOKENIZER_VERSION, mismatched_entries: 0, total_entries: 0 };
+  if (knowledgeReady) {
+    const total = Number(db.prepare("SELECT COUNT(*) AS count FROM knowledge_entries").get().count || 0);
+    const mismatched = Number(db.prepare("SELECT COUNT(*) AS count FROM knowledge_entries WHERE index_version <> ?").get(TOKENIZER_VERSION).count || 0);
+    const termless = Number(db.prepare(`SELECT COUNT(*) AS count FROM knowledge_entries AS e
+      WHERE e.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM knowledge_terms AS t WHERE t.entry_id = e.entry_id AND t.revision_id = e.current_revision_id)`).get().count || 0);
+    indexDetails = { tokenizer_version: TOKENIZER_VERSION, mismatched_entries: mismatched, unindexed_entries: termless, total_entries: total };
+    if (mismatched > 0 || termless > 0) {
+      indexState = "stale";
+      indexMessage = "知识索引与当前版本不一致，检索结果可能不完整";
+    } else {
+      indexState = "healthy";
+      indexMessage = "知识索引与当前修订一致";
+    }
+  } else if (schemaState.state === "v1") {
+    indexState = "unknown";
+    indexMessage = "数据库仍为 V1，知识索引状态不适用";
+  }
+  components.push({
+    id: "knowledge.index",
+    state: indexState,
+    last_attempt_at: null,
+    last_success_at: indexState === "healthy" ? currentIso : null,
+    next_expected_at: null,
+    message: indexMessage,
+    action: indexState === "stale" ? "rebuild_knowledge_index" : null,
+    details: indexDetails,
+  });
+  const operationsReady = workspaceTableExists(db, "workspace_operations");
+  let operationsState = "unknown";
+  let operationsMessage = "工作区操作台账尚不可用";
+  let operationsDetails = null;
+  if (operationsReady) {
+    const counts = Object.fromEntries(db.prepare("SELECT status, COUNT(*) AS count FROM workspace_operations GROUP BY status ORDER BY status").all().map((row) => [row.status, Number(row.count)]));
+    const kindCounts = db.prepare("SELECT kind, status, COUNT(*) AS count FROM workspace_operations GROUP BY kind, status ORDER BY kind, status").all().map((row) => ({ kind: row.kind, status: row.status, count: Number(row.count) }));
+    const needsAction = Number(counts.needs_action || 0);
+    const openWork = Number(counts.pending || 0) + Number(counts.running || 0);
+    operationsState = needsAction > 0 ? "needs_action" : "healthy";
+    operationsMessage = needsAction > 0
+      ? "存在结果未知、需要人工核对的操作"
+      : openWork > 0
+        ? "工作区操作台账正常，有排队中的操作"
+        : "工作区操作台账为空";
+    operationsDetails = {
+      status_counts: counts,
+      kind_status_counts: kindCounts,
+      oldest_open_at: db.prepare("SELECT MIN(created_at) AS created_at FROM workspace_operations WHERE status IN ('pending','running')").get()?.created_at || null,
+    };
+  }
+  components.push({
+    id: "workspace.operations",
+    state: operationsState,
+    last_attempt_at: null,
+    last_success_at: operationsState === "healthy" ? currentIso : null,
+    next_expected_at: null,
+    message: operationsMessage,
+    action: operationsState === "needs_action" ? "reconcile_workspace_operations" : null,
+    details: operationsDetails,
+  });
+
+  // Calculate overall status by severity: needs_action > failed > stale > unknown > healthy.
+  // not_started is an intentional first-run state, and automation.agent is externally managed;
+  // neither should make the local service look unhealthy.
+  const criticalComponents = components.filter(
+    (c) => !["disabled", "not_started"].includes(c.state) && c.id !== "automation.agent"
+  );
+  let overall = "healthy";
+
+  if (criticalComponents.some((c) => c.state === "needs_action")) {
+    overall = "needs_action";
+  } else if (criticalComponents.some((c) => c.state === "failed")) {
+    overall = "failed";
+  } else if (criticalComponents.some((c) => c.state === "stale")) {
+    overall = "stale";
+  } else if (criticalComponents.some((c) => c.state === "unknown")) {
+    overall = "unknown";
+  }
+
+  return {
+    overall,
+    components,
+    data_flows: DATA_FLOWS,
+  };
+}
