@@ -1,27 +1,28 @@
 .version-update-trigger {
   position: relative;
-  min-height: var(--button-height-sm);
-  gap: 6px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
+  min-height: var(--native-version-pill-height);
+  gap: 4px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  color: var(--text-placeholder);
   cursor: pointer;
   touch-action: manipulation;
-  font-family: var(--font-mono);
-  font-weight: var(--weight-semibold);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
   transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast);
 }
 
 .version-update-trigger:hover,
 .version-update-trigger[data-open="true"] {
-  background: var(--surface-subtle);
-  border-color: var(--border-hairline);
+  background: var(--native-toolbar-ghost-hover-bg);
+  border-color: var(--color-transparent);
   color: var(--text-primary);
   box-shadow: none;
 }
 
 .version-update-trigger:active {
-  transform: translateY(0.5px);
+  background: var(--native-toolbar-ghost-active-bg);
 }
 
 .version-update-trigger[data-update-state="checking"],
@@ -108,10 +109,10 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding-inline-start: 6px;
+  padding-inline-start: 4px;
   border-left: 1px solid var(--brand-banner-divider);
   font-family: var(--font-sans);
-  font-size: var(--font-xs);
+  font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-none);
 }
@@ -121,8 +122,9 @@
 }
 
 .version-update-trigger__icon--idle {
-  color: var(--text-muted);
-  opacity: 0.78;
+  color: var(--text-placeholder);
+  opacity: 0.45;
+  transition: opacity var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .version-update-trigger:hover .version-update-trigger__icon--idle,
@@ -133,10 +135,10 @@
 
 .version-update-trigger__progress {
   position: absolute;
-  inset-inline: 6px;
-  bottom: 2px;
+  inset-inline: 5px;
+  bottom: 1px;
   display: block;
-  width: calc(100% - 12px);
+  width: calc(100% - 10px);
   height: 2px;
   margin: 0;
   border: 0;
@@ -189,6 +191,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .version-update-trigger,
+  .version-update-trigger__icon--idle,
   .version-update-trigger__progress::-webkit-progress-value {
     transition: none;
   }

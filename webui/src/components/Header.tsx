@@ -89,7 +89,7 @@ export function Header({
       className="zymail-header"
       data-window-drag={embedMode === "desktop" ? "true" : undefined}
     >
-      {/* Brand identity sits directly on the header surface; the mascot is the only accent. */}
+      {/* Brand identity sits seamlessly on the unified toolbar surface; the mascot is the only color accent. */}
       <div
         className="brand-banner-silver"
         data-update-state={updateBadge?.kind}
@@ -100,83 +100,83 @@ export function Header({
             <img
               src="/zymail-mail-icon.png"
               alt="Zy-Mail"
-              width={24}
-              height={24}
+              width={28}
+              height={28}
               className="brand-banner-silver__mail-icon"
             />
           </div>
 
           <div className="brand-banner-silver__wordmark">
-            <h1 className="brand-banner-silver__title">
-              Zy-Mail
-            </h1>
+            <div className="brand-banner-silver__title-row">
+              <h1 className="brand-banner-silver__title">
+                Zy-Mail
+              </h1>
+
+              {embedMode !== "desktop" && onOpenUpdate ? (
+                <button
+                  id="software-update-trigger"
+                  type="button"
+                  className="brand-banner-silver__version version-update-trigger"
+                  data-update-state={updateBadge?.kind}
+                  data-open={updateOpen ? "true" : undefined}
+                  aria-haspopup="dialog"
+                  aria-expanded={updateOpen}
+                  aria-label={updateLabel}
+                  title={updateDetail || "查看软件更新与版本信息"}
+                  onClick={onOpenUpdate}
+                >
+                  <span className="version-update-trigger__version">{APP_VERSION}</span>
+                  {visibleStatusLabel && versionState ? (
+                    <span className="version-update-trigger__status">
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className={versionState.spin ? "version-update-trigger__icon spin-icon" : "version-update-trigger__icon"}
+                        aria-hidden="true"
+                      >
+                        <path d={versionState.icon} />
+                      </svg>
+                      <span className="version-update-trigger__status-label">{visibleStatusLabel}</span>
+                    </span>
+                  ) : (
+                    <svg
+                      width="10"
+                      height="10"
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="version-update-trigger__icon version-update-trigger__icon--idle"
+                      aria-hidden="true"
+                    >
+                      <path d={idleUpdateIcon} />
+                    </svg>
+                  )}
+                  {progressPercent !== undefined && (
+                    <progress
+                      className="version-update-trigger__progress"
+                      max={100}
+                      value={progressPercent}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {showPulse && <span key={pulseCandidate} className="version-update-trigger__pulse" aria-hidden="true" />}
+                </button>
+              ) : (
+                <span className="brand-banner-silver__version" aria-label={`版本 ${APP_VERSION}`}>{APP_VERSION}</span>
+              )}
+            </div>
             <span className="brand-banner-silver__subtitle">本地邮件中心</span>
           </div>
         </div>
-
-        <span className="brand-banner-silver__divider" aria-hidden="true" />
-
-        {embedMode !== "desktop" && onOpenUpdate ? (
-          <button
-            id="software-update-trigger"
-            type="button"
-            className="brand-banner-silver__version version-update-trigger"
-            data-update-state={updateBadge?.kind}
-            data-open={updateOpen ? "true" : undefined}
-            aria-haspopup="dialog"
-            aria-expanded={updateOpen}
-            aria-label={updateLabel}
-            title={updateDetail || "查看软件更新与版本信息"}
-            onClick={onOpenUpdate}
-          >
-            <span className="version-update-trigger__version">{APP_VERSION}</span>
-            {visibleStatusLabel && versionState ? (
-              <span className="version-update-trigger__status">
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={versionState.spin ? "version-update-trigger__icon spin-icon" : "version-update-trigger__icon"}
-                  aria-hidden="true"
-                >
-                  <path d={versionState.icon} />
-                </svg>
-                <span className="version-update-trigger__status-label">{visibleStatusLabel}</span>
-              </span>
-            ) : (
-              <svg
-                width="11"
-                height="11"
-                viewBox="0 0 12 12"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="version-update-trigger__icon version-update-trigger__icon--idle"
-                aria-hidden="true"
-              >
-                <path d={idleUpdateIcon} />
-              </svg>
-            )}
-            {progressPercent !== undefined && (
-              <progress
-                className="version-update-trigger__progress"
-                max={100}
-                value={progressPercent}
-                aria-hidden="true"
-              />
-            )}
-            {showPulse && <span key={pulseCandidate} className="version-update-trigger__pulse" aria-hidden="true" />}
-          </button>
-        ) : (
-          <span className="brand-banner-silver__version" aria-label={`版本 ${APP_VERSION}`}>{APP_VERSION}</span>
-        )}
         <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
       </div>
 
@@ -186,63 +186,66 @@ export function Header({
         </div>
       )}
 
-      {/* Metrics & Sync Widgets in one compact row */}
+      {/* Quiet metrics & native toolbar actions */}
       <div className="zymail-header__actions">
-        {/* Metric stats with high contrast text */}
-        <div className="zymail-header__metrics">
+        <div className="zymail-header__metrics" aria-label="邮件数量统计">
           <span className="zymail-header__metric">
-            总计 <b className="zymail-header__metric-value">{dashboard?.total ?? "—"}</b>
+            <span className="zymail-header__metric-label">总计</span>{" "}
+            <b className="zymail-header__metric-value">{dashboard?.total ?? "—"}</b>
           </span>
-          <span className="zymail-header__metric-separator" aria-hidden="true">|</span>
+          <span className="zymail-header__metric-separator" aria-hidden="true" />
           <span className="zymail-header__metric">
-            收件 <b className="zymail-header__metric-value zymail-header__metric-value--inbound">{inboundCnt}</b>
+            <span className="zymail-header__metric-label">收件</span>{" "}
+            <b className="zymail-header__metric-value zymail-header__metric-value--inbound">{inboundCnt}</b>
           </span>
-          <span className="zymail-header__metric-separator" aria-hidden="true">|</span>
+          <span className="zymail-header__metric-separator" aria-hidden="true" />
           <span className="zymail-header__metric">
-            发件 <b className="zymail-header__metric-value zymail-header__metric-value--outbound">{outboundCnt}</b>
+            <span className="zymail-header__metric-label">发件</span>{" "}
+            <b className="zymail-header__metric-value zymail-header__metric-value--outbound">{outboundCnt}</b>
           </span>
         </div>
 
-        {/* Action buttons */}
         <div className="zymail-header__sync-actions">
           <div className="zymail-header__sync-group" role="group" aria-label="邮件增量同步操作">
             <button
               type="button"
               onClick={() => onSync("fetch")}
               disabled={syncRunning}
-              className={`btn btn-sm zymail-header__btn zymail-header__btn--sync-inbound ${syncRunning && activeJobType === "fetch" ? "btn-tint-blue" : "btn-secondary"}`}
+              className={`btn btn-sm zymail-header__btn zymail-header__btn--sync-inbound${syncRunning && activeJobType === "fetch" ? " zymail-header__btn--active" : ""}`}
               title="立即同步收件箱（增量抓取最新邮件）"
               aria-label="同步收件"
             >
               {syncRunning && activeJobType === "fetch" ? (
-                <svg className="spin-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                <svg className="spin-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 12a9 9 0 1 1-6.219-8.56" />
                 </svg>
               ) : (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 4v12" />
+                  <path d="m7.5 11.5 4.5 4.5 4.5-4.5" />
+                  <path d="M5 19.5h14" />
                 </svg>
               )}
               <span>{syncRunning && activeJobType === "fetch" ? "同步中…" : "同步收件"}</span>
             </button>
+            <span className="zymail-header__sync-divider" aria-hidden="true" />
             <button
               type="button"
               onClick={() => onSync("fetchSent")}
               disabled={syncRunning}
-              className={`btn btn-sm zymail-header__btn zymail-header__btn--sync-outbound ${syncRunning && activeJobType === "fetchSent" ? "btn-tint-blue" : "btn-secondary"}`}
+              className={`btn btn-sm zymail-header__btn zymail-header__btn--sync-outbound${syncRunning && activeJobType === "fetchSent" ? " zymail-header__btn--active" : ""}`}
               title="立即同步发件箱（增量抓取已发送邮件）"
               aria-label="同步发件"
             >
               {syncRunning && activeJobType === "fetchSent" ? (
-                <svg className="spin-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                <svg className="spin-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 12a9 9 0 1 1-6.219-8.56" />
                 </svg>
               ) : (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 16V4" />
+                  <path d="m7.5 8.5 4.5-4.5 4.5 4.5" />
+                  <path d="M5 19.5h14" />
                 </svg>
               )}
               <span>{syncRunning && activeJobType === "fetchSent" ? "同步中…" : "同步发件"}</span>
@@ -252,14 +255,14 @@ export function Header({
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="btn btn-sm btn-secondary zymail-header__btn zymail-header__btn--onboarding"
+              className="btn btn-sm zymail-header__btn zymail-header__btn--onboarding"
               title="查看职场办公上手指南与工作流"
               aria-label="职场办公上手指南"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.25" />
+                <path d="M9.4 9.25a2.65 2.65 0 0 1 5.15.88c0 1.75-2.55 2.32-2.55 3.62" />
+                <circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none" />
               </svg>
               <span>指南</span>
             </button>
