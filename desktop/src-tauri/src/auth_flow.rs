@@ -176,7 +176,8 @@ pub fn open_coremail_login_webview(
 
     #[cfg(target_os = "windows")]
     {
-        builder = builder.data_directory(crate::auth_webview::resolve_windows_webview2_profile_dir());
+        builder =
+            builder.data_directory(crate::auth_webview::resolve_windows_webview2_profile_dir());
     }
 
     let auth_win = match builder.build() {
@@ -323,9 +324,7 @@ pub fn open_coremail_login_webview(
                 &watcher_app,
                 AuthWindowStateEvent {
                     state: "detected",
-                    message: Some(
-                        "已自动检测到登录成功，正在保存会话并启动本地引擎…".to_string(),
-                    ),
+                    message: Some("已自动检测到登录成功，正在保存会话并启动本地引擎…".to_string()),
                     snapshot: None,
                 },
             );
@@ -409,9 +408,7 @@ pub fn open_coremail_login_webview(
                 &watcher_app,
                 AuthWindowStateEvent {
                     state: "timeout",
-                    message: Some(
-                        "登录等待超时，请重新打开原生登录窗口重试。".to_string(),
-                    ),
+                    message: Some("登录等待超时，请重新打开原生登录窗口重试。".to_string()),
                     snapshot: None,
                 },
             );
@@ -436,7 +433,8 @@ pub async fn complete_native_login(
     }
 
     let resource_dir = app.path().resource_dir().ok();
-    let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
+    let assets =
+        resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
 
     let saved_email = payload.canonical_account_email.clone();
     let saved_url = payload.expected_coremail_url.clone();
@@ -515,23 +513,18 @@ pub async fn harvest_native_login_from_auth_window(
         .get_webview_window(AUTH_WINDOW_LABEL)
         .ok_or_else(|| "Coremail login window is not open".to_string())?;
 
-    let (current_url_str, entries) = read_auth_window_state_on_main_thread(
-        &app,
-        &payload.expected_coremail_url,
-    )
-    .await
-    .ok_or_else(|| "Failed to read OS WebView auth window state".to_string())?;
+    let (current_url_str, entries) =
+        read_auth_window_state_on_main_thread(&app, &payload.expected_coremail_url)
+            .await
+            .ok_or_else(|| "Failed to read OS WebView auth window state".to_string())?;
 
     verify_terminal_origin(&current_url_str, &payload.expected_coremail_url)
         .map_err(|e| e.to_string())?;
 
     let now = now_epoch_secs();
-    let cookie_string = filter_and_format_cookies_for_origin(
-        &entries,
-        &payload.expected_coremail_url,
-        now,
-    )
-    .map_err(|e| e.to_string())?;
+    let cookie_string =
+        filter_and_format_cookies_for_origin(&entries, &payload.expected_coremail_url, now)
+            .map_err(|e| e.to_string())?;
     let sid = extract_sid_from_url(&current_url_str)
         .or_else(|| extract_sid_from_cookies(&entries, &payload.expected_coremail_url, now))
         .ok_or_else(|| {
@@ -539,7 +532,8 @@ pub async fn harvest_native_login_from_auth_window(
         })?;
 
     let resource_dir = app.path().resource_dir().ok();
-    let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
+    let assets =
+        resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
 
     let saved_email = payload.canonical_account_email.clone();
     let saved_url = payload.expected_coremail_url.clone();
@@ -660,12 +654,11 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or(AuthBrokerError::InteractiveRequired)?;
-        let target_url = Url::parse(expected_url_str).map_err(|_| {
-            AuthBrokerError::OriginMismatch {
+        let target_url =
+            Url::parse(expected_url_str).map_err(|_| AuthBrokerError::OriginMismatch {
                 expected: expected_url_str.to_string(),
                 actual: String::new(),
-            }
-        })?;
+            })?;
 
         if req.mode == AuthMode::Silent {
             let probe_win = self
@@ -696,10 +689,7 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
                 AUTH_WINDOW_LABEL,
                 WebviewUrl::External(target_url.clone()),
             )
-            .title(format!(
-                "{} — Coremail 登录",
-                crate::brand::DISPLAY_NAME
-            ))
+            .title(format!("{} — Coremail 登录", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
             .center()
             .initialization_script(DOM_PROBE_SCRIPT);
@@ -759,7 +749,8 @@ mod tests {
         assert!(entries[0].secure);
 
         let target = format!("{scheme}://{host}/coremail/index.jsp", scheme = "https");
-        let header = filter_and_format_cookies_for_origin(&entries, &target, 1_700_000_000).unwrap();
+        let header =
+            filter_and_format_cookies_for_origin(&entries, &target, 1_700_000_000).unwrap();
         assert_eq!(header, "Coremail.sid=LIVE_SID_999");
     }
 }

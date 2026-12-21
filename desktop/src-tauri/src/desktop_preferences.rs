@@ -105,7 +105,8 @@ mod tests {
     #[test]
     fn older_preference_files_without_onboarding_flag_stay_uncompleted() {
         let dir = tempfile::tempdir().unwrap();
-        let legacy = r#"{"tray_enabled":false,"autostart_enabled":false,"notifications_enabled":true}"#;
+        let legacy =
+            r#"{"tray_enabled":false,"autostart_enabled":false,"notifications_enabled":true}"#;
         fs::write(dir.path().join(DESKTOP_PREFERENCES_FILE), legacy).unwrap();
         let state = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
         assert!(!state.is_tray_enabled());

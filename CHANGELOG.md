@@ -2,6 +2,20 @@
 
 zy-mail 版本更新记录。
 
+## v2.0.6 (2026-12-21)
+
+本期重点：桌面 App 成为产品、CLI、Skills 与 `dsh-mail` 的唯一真源；替换 App 后自动收敛本机接入，旧用户无需手工重装 CLI、Skill 或 DSH 插件。
+
+✨ 主要功能与改进
+
+- **App 唯一真源与一键升级**：App 启动时先核对 App、内嵌产品包和 `dsh-mail` 版本一致，再自动续期 app-owned `zy-mail` CLI wrapper、同步已识别宿主的 `zy-mail` Skill，并把所有已初始化 DSH profile 的 `dsh-mail` 链接、依赖和 `cordis.patch.yml` 收敛到当前 App bundle。替换 App 并重新打开即可升级；未知文件、用户禁用的插件和非空恢复证据不会被强制覆盖。
+- **静默收敛与可见恢复**：启动任务不阻塞登录和邮箱主流程；CLI、Skills、DSH 的结果写入 `desktop-integration.json`，WebUI 展示分项状态、错误码与处理方式，并支持「重新检查」和导出脱敏诊断。DSH 占用时保留现场并稍后安全重试，不抢锁、不强杀宿主；已打开的 DSH / Agent 会提示完整重启后加载新版本。
+- **环境自动识别**：macOS Finder 启动缺少 `SHELL` 时按现有 zsh、bash、fish 配置识别登录 shell，并提供兜底；Unix PATH 接入补齐 fish，与 zsh、bash 一样幂等写入受管配置块。
+- **旧用户平滑接管**：旧的 `mcp` Skill、独立 DSH 副本、指向 versioned runtime 的 `link:` 依赖与 `cordis.patch.yml` 会收敛到 App bundle；旧 DSH Skill 副本安全移入备份区，空升级事务壳自动清理，历史备份 profile 不再被当成活动 profile。
+- **App 管理的生命周期边界**：向 App 内嵌 CLI 注入当前 bundle 标识后，独立安装与旧更新写回会返回 `DESKTOP_APP_SOURCE_OF_TRUTH`，只提示替换原生 App；普通无 App CLI 安装路径保持可用。
+- **依赖安全更新**：升级 `fastify`、`parse5` 及其受影响的传递依赖，修复当前生产依赖审计中的高危公告，并同步刷新升级策略与运行时 hash。
+- **升级窗口**：2.0.6 支持从 2.0.0、2.0.1、2.0.2、2.0.3、2.0.4、2.0.5 同线升级。
+
 ## v2.0.5 (2026-12-21)
 
 本期重点：恢复原生桌面 WebView 的附件下载、外链/邮件链接与拖拽上传，统一主界面和首次登录的原生 Apple 体验，并修复 dsh-mail 深链唤起与符号链接安装下的 CLI 入口识别。

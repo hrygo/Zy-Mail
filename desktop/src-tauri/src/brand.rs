@@ -32,7 +32,11 @@ mod tests {
             ("PUBLISHER", PUBLISHER),
         ] {
             assert!(!value.trim().is_empty(), "{name} must not be empty");
-            assert_eq!(value, value.trim(), "{name} must not have surrounding whitespace");
+            assert_eq!(
+                value,
+                value.trim(),
+                "{name} must not have surrounding whitespace"
+            );
             assert!(
                 !value.chars().any(char::is_control),
                 "{name} must not contain control characters"

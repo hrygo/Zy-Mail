@@ -1,3 +1,6 @@
+import { lstatSync, readdirSync, rmdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { detectSkillHosts } from "../platform/skills/hosts.js";
 import { finalizeAgentSkill, installAgentSkill, rollbackAgentSkill } from "./skill.js";
 import { sanitizeInstallOutput } from "./result.js";
@@ -42,6 +45,7 @@ export async function convergeAgentEntry({
   validate = false,
   profile = "cli",
   replaceProfile = false,
+  skipUnchanged = false,
 } = {}) {
   if (profile !== "cli") {
     throw new EntryConvergenceError(
@@ -69,6 +73,7 @@ export async function convergeAgentEntry({
       validate,
       profile,
       replaceProfile,
+      skipUnchanged,
     });
     // A skipped install has nothing to commit unless it installed the DSH plugin,
     // and finalizing an empty batch would claim a transaction that never started.
@@ -94,7 +99,52 @@ export async function convergeAgentEntry({
     targets: skill.targets ?? [],
     receipts: skill.receipts ?? [],
     relocated_legacy: skill.relocated_legacy ?? [],
+    ...(skill.unchanged?.length ? { unchanged: skill.unchanged } : {}),
     skipped: skill.skipped ?? [],
     ...(skill.dsh_plugin ? { dsh_plugin: skill.dsh_plugin } : {}),
   });
+}
+
+/**
+ * Remove only empty, installer-owned `upgrade-<job>` transaction directories.
+ *
+ * Historical upgrades moved the staged and original Skill directories out of
+ * these roots but could leave the empty parent behind. Startup convergence
+ * sweeps those empty shells. Anything non-empty, symlinked, or unrecognized is
+ * retained verbatim as recovery evidence.
+ */
+export function cleanupEmptyUpgradeBackups({ home, dshHome = null, env = null } = {}) {
+  const removed = [];
+  const retained = [];
+  for (const host of detectSkillHosts({ home, dshHome, env })) {
+    if (host.deployable === false) continue;
+    const stateRoot = join(host.parent, ".zy-mail-backups", "zy-mail");
+    let entries;
+    try { entries = readdirSync(stateRoot, { withFileTypes: true }); } catch (error) {
+      if (error.code === "ENOENT") continue;
+      retained.push(stateRoot);
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^upgrade-[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(entry.name)) continue;
+      const candidate = join(stateRoot, entry.name);
+      try {
+        if (!lstatSync(candidate).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+      // Empty known child directories are safe to peel first; a populated
+      // child or any unrecognized entry makes the final rmdir fail and retain it.
+      for (const child of ["original", "staged"]) {
+        try { rmdirSync(join(candidate, child)); } catch { /* absent or not empty */ }
+      }
+      try {
+        rmdirSync(candidate);
+        removed.push(candidate);
+      } catch {
+        retained.push(candidate);
+      }
+    }
+  }
+  return { removed, retained };
 }

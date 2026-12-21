@@ -15,6 +15,7 @@ import {
   finalizeSkillBundle,
   installSkillBundle,
   rollbackSkillBundle,
+  skillBundleMatches,
 } from "../platform/skills/installer.js";
 
 const SUPPORTED_PLATFORMS = new Set(["darwin", "linux", "win32"]);
@@ -57,6 +58,7 @@ export function installAgentSkill({
   onlyHosts = null,
   registerCanonicalWhenEmpty = false,
   upgrade = null,
+  skipUnchanged = false,
 } = {}) {
   if (!SUPPORTED_PLATFORMS.has(platform)) {
     throw new Error(`SKILL_INSTALL_UNSUPPORTED: unsupported platform ${platform}`);
@@ -102,8 +104,9 @@ export function installAgentSkill({
       nodePath,
       platform,
       recovery,
+      skipIfCurrent: !recovery && skipUnchanged,
     });
-    return dshResult.status === "installed" || dshResult.status === "deferred" ? dshResult : null;
+    return ["installed", "deferred", "unchanged"].includes(dshResult.status) ? dshResult : null;
   };
   if (upgrade) {
     // The upgrade journal seals one profile, one source and one host list. Every
@@ -157,9 +160,18 @@ export function installAgentSkill({
   }
 
   const installed = [];
+  const unchanged = [];
   let dshPlugin = null;
   try {
     for (const item of planned) {
+      if (skipUnchanged && skillBundleMatches({
+        host: item.host,
+        bundlePath: item.bundlePath,
+        profile: item.profile,
+      })) {
+        unchanged.push(item.host.id);
+        continue;
+      }
       installed.push(installSkillBundle({
         host: item.host,
         bundlePath: item.bundlePath,
@@ -178,6 +190,23 @@ export function installAgentSkill({
     throw error;
   }
 
+  if (installed.length === 0) {
+    return {
+      status: "unchanged",
+      code: "SKILL_ALREADY_CURRENT",
+      entry_profile: profile,
+      profiles: planned.map((item) => item.profile),
+      hosts: [],
+      canonical: hosts.find((host) => host.id === "agents")?.path || null,
+      targets: [],
+      receipts: [],
+      relocated_legacy: [],
+      unchanged,
+      skipped: bundleServed,
+      ...(dshPlugin ? { dsh_plugin: dshPlugin } : {}),
+    };
+  }
+
   return {
     status: "installed",
     entry_profile: profile,
@@ -187,6 +216,7 @@ export function installAgentSkill({
     targets: hosts.map((host) => host.path),
     receipts: installed.map((item) => item.receipt),
     relocated_legacy: installed.flatMap((item) => item.relocated_legacy || []),
+    ...(unchanged.length ? { unchanged } : {}),
     skipped: bundleServed,
     ...(dshPlugin ? { dsh_plugin: dshPlugin } : {}),
   };

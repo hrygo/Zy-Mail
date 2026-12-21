@@ -69,7 +69,9 @@ pub enum IpcError {
     Io(#[from] std::io::Error),
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("UDS socket path exceeds macOS {MACOS_UDS_MAX_BYTES}-byte limit ({len} bytes): {path}")]
+    #[error(
+        "UDS socket path exceeds macOS {MACOS_UDS_MAX_BYTES}-byte limit ({len} bytes): {path}"
+    )]
     UdsPathTooLong { path: String, len: usize },
     #[error("Unauthorized IPC token")]
     Unauthorized,
@@ -98,10 +100,7 @@ pub fn resolve_desktop_local_dir() -> PathBuf {
     resolve_desktop_local_dir_from(explicit.as_deref(), &home)
 }
 
-fn resolve_desktop_local_dir_from(
-    zymail_home: Option<&std::ffi::OsStr>,
-    home: &Path,
-) -> PathBuf {
+fn resolve_desktop_local_dir_from(zymail_home: Option<&std::ffi::OsStr>, home: &Path) -> PathBuf {
     if let Some(raw) = zymail_home {
         let value = raw.to_string_lossy();
         let trimmed = value.trim();
@@ -160,7 +159,10 @@ pub fn build_ipc_socket_path(uid_hint: u32, rand_hex: &str) -> Result<String, Ip
 }
 
 /// Validates Host header for loopback-http emergency fallback.
-pub fn validate_loopback_host_header(host_header: &str, expected_port: u16) -> Result<(), IpcError> {
+pub fn validate_loopback_host_header(
+    host_header: &str,
+    expected_port: u16,
+) -> Result<(), IpcError> {
     let trimmed = host_header.trim();
     let ipv4 = format!("127.0.0.1:{expected_port}");
     let ipv6 = format!("[::1]:{expected_port}");
@@ -218,7 +220,10 @@ impl Drop for InstanceLockGuard {
     }
 }
 
-pub fn write_instance_lock_atomic(lock_path: &Path, record: &InstanceLockV2) -> Result<(), IpcError> {
+pub fn write_instance_lock_atomic(
+    lock_path: &Path,
+    record: &InstanceLockV2,
+) -> Result<(), IpcError> {
     if let Some(parent) = lock_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -238,7 +243,8 @@ pub fn write_instance_lock_atomic(lock_path: &Path, record: &InstanceLockV2) -> 
 }
 
 pub fn read_instance_lock(data_dir: &Path) -> Option<InstanceLockV2> {
-    let content = fs::read_to_string(coordination_run_dir(data_dir).join(INSTANCE_LOCK_FILE)).ok()?;
+    let content =
+        fs::read_to_string(coordination_run_dir(data_dir).join(INSTANCE_LOCK_FILE)).ok()?;
     let parsed: InstanceLockV2 = serde_json::from_str(&content).ok()?;
     if parsed.schema_version != INSTANCE_LOCK_SCHEMA_VERSION {
         return None;
@@ -433,8 +439,8 @@ pub fn start_uds_control_server(
                 if let Ok(n) = stream.read(&mut buf).await {
                     if n > 0 {
                         let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        let resp = tokio::task::spawn_blocking(move || {
-                            match parse_http_request(&text) {
+                        let resp =
+                            tokio::task::spawn_blocking(move || match parse_http_request(&text) {
                                 Some((method, path, headers, body)) => {
                                     dispatch_control_http_request(
                                         &cfg, &method, &path, &headers, &body,
@@ -445,16 +451,15 @@ pub fn start_uds_control_server(
                                     "Bad Request",
                                     r#"{"ok":false,"code":"BAD_REQUEST"}"#,
                                 ),
-                            }
-                        })
-                        .await
-                        .unwrap_or_else(|_| {
-                            format_json_http_response(
-                                500,
-                                "Internal Server Error",
-                                r#"{"ok":false,"code":"INTERNAL_ERROR"}"#,
-                            )
-                        });
+                            })
+                            .await
+                            .unwrap_or_else(|_| {
+                                format_json_http_response(
+                                    500,
+                                    "Internal Server Error",
+                                    r#"{"ok":false,"code":"INTERNAL_ERROR"}"#,
+                                )
+                            });
                         let _ = stream.write_all(resp.as_bytes()).await;
                     }
                 }
@@ -528,8 +533,8 @@ pub fn start_named_pipe_control_server(
                 if let Ok(n) = connected.read(&mut buf).await {
                     if n > 0 {
                         let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        let resp = tokio::task::spawn_blocking(move || {
-                            match parse_http_request(&text) {
+                        let resp =
+                            tokio::task::spawn_blocking(move || match parse_http_request(&text) {
                                 Some((method, path, headers, body)) => {
                                     dispatch_control_http_request(
                                         &cfg, &method, &path, &headers, &body,
@@ -540,16 +545,15 @@ pub fn start_named_pipe_control_server(
                                     "Bad Request",
                                     r#"{"ok":false,"code":"BAD_REQUEST"}"#,
                                 ),
-                            }
-                        })
-                        .await
-                        .unwrap_or_else(|_| {
-                            format_json_http_response(
-                                500,
-                                "Internal Server Error",
-                                r#"{"ok":false,"code":"INTERNAL_ERROR"}"#,
-                            )
-                        });
+                            })
+                            .await
+                            .unwrap_or_else(|_| {
+                                format_json_http_response(
+                                    500,
+                                    "Internal Server Error",
+                                    r#"{"ok":false,"code":"INTERNAL_ERROR"}"#,
+                                )
+                            });
                         let _ = connected.write_all(resp.as_bytes()).await;
                         let _ = connected.flush().await;
                     }
@@ -629,19 +633,26 @@ mod tests {
             pid: 999999,
             started_at_ms: now_epoch_ms(),
             control_socket_path: "/tmp/zm-501-deadbeef.sock".into(),
-            control_token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+            control_token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .into(),
         };
 
-        write_instance_lock_atomic(&coordination_run_dir(dir.path()).join(INSTANCE_LOCK_FILE), &record).unwrap();
+        write_instance_lock_atomic(
+            &coordination_run_dir(dir.path()).join(INSTANCE_LOCK_FILE),
+            &record,
+        )
+        .unwrap();
         assert!(cleanup_stale_lock_if_unlocked(dir.path()).unwrap());
         assert!(read_instance_lock(dir.path()).is_none());
 
         let guard = InstanceLockGuard::try_acquire_and_write(dir.path(), &record)
             .unwrap()
             .expect("should acquire lock");
-        assert!(InstanceLockGuard::try_acquire_and_write(dir.path(), &record)
-            .unwrap()
-            .is_none());
+        assert!(
+            InstanceLockGuard::try_acquire_and_write(dir.path(), &record)
+                .unwrap()
+                .is_none()
+        );
         assert!(!cleanup_stale_lock_if_unlocked(dir.path()).unwrap());
         assert_eq!(read_instance_lock(dir.path()), Some(record));
         drop(guard);
@@ -700,7 +711,10 @@ mod tests {
 
     struct MockAuthHandler;
     impl AuthBrokerHandler for MockAuthHandler {
-        fn handle_auth(&self, req: BrokerAuthRequest) -> Result<BrokerAuthSuccess, AuthBrokerError> {
+        fn handle_auth(
+            &self,
+            req: BrokerAuthRequest,
+        ) -> Result<BrokerAuthSuccess, AuthBrokerError> {
             if req.request_id == "busy" {
                 return Err(AuthBrokerError::InteractiveInProgress);
             }

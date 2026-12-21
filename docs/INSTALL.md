@@ -179,11 +179,15 @@ zy-mail doctor --online --json
 
 安装完成后，Agent 通过 Skill 调用同一个产品 CLI。DeepSeek Harness 还提供邮件面板和只读状态工具。
 
+macOS 与 Windows 的 Zy-Mail App 是产品内容与接入版本的唯一真源。每次启动先校验 App、sidecar 产品包和 `dsh-mail` 版本一致，再静默收敛本机接入：安装或续期指向 App 自带 Node/CLI 的 `zy-mail` wrapper，把已识别宿主的 `zy-mail` Skill 同步到当前 App bundle，并更新已初始化 DSH profile 的 `dsh-mail` 链接与 `cordis.patch.yml`。这些落盘项只是 App bundle 的投影，不会反向采用 `~/.local/share/zy-mail/current` 或其他独立安装。首装和升级都不需要另跑 Skill 命令；替换 App 后重新打开即可。未知的 `zy-mail` 可执行文件不会被覆盖，DSH 插件原有的用户禁用状态会保留。遇到未知 CLI、版本不一致或 DSH profile 正被占用时，邮箱工作台仍可正常打开；App 内状态卡会给出处理方式并支持「重新检查」。App 内嵌 CLI 会拒绝 `install --payload-only` 与 `update apply`，更新只通过替换 App 完成；`zy-mail update check` 保持只读可用。
+
+源码工作区、纯 CLI 环境或排障时可显式运行维护入口：
+
 ```bash
-node scripts/install-skill.js    # 或 make install-skill
+node scripts/install-skill.js --zy-mail-root "$PWD" --node-path "$(command -v node)"
 ```
 
-该命令把 `zy-mail` Skill 同步到已识别的宿主副本，并把 DSH 各 profile 的 `dsh-mail` 链接与 cordis 配置收敛到当前 runtime；DSH 的 Skill 由 `dsh-mail` bundle 提供，不写独立副本。宿主需要完整重启后才会加载新版本。
+该入口把 `zy-mail` Skill 同步到已识别的宿主副本，并把 DSH 各 profile 的 `dsh-mail` 链接与 cordis 配置收敛到指定 bundle；DSH 的 Skill 由 `dsh-mail` bundle 提供，不写独立副本。桌面 App 日常路径使用 `--if-needed`，已一致的副本不会重写。宿主需要完整重启后才会加载新版本；磁盘绑定与运行中宿主加载分别验收。
 
 宿主 Agent 之后通过执行 `zy-mail` 命令读邮件、汇总日报与起草回复；**发送一律由你在原生 Zy-Mail App 或一次性受保护审批页里点击批准**，命令行没有任何自我批准路径。
 

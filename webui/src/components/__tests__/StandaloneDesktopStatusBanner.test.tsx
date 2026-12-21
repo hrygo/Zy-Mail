@@ -778,4 +778,78 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("shows App-managed integration conflicts without blocking the mailbox and retries safely", async () => {
+    const readySnap: DesktopRuntimeSnapshot = {
+      phase: "ready",
+      dataDir: "/Users/test/.coremail-local",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: "alice@example.com",
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const conflicted = {
+      schemaVersion: 1,
+      appVersion: "2.0.6",
+      status: "attention" as const,
+      checkedAtEpochSeconds: 1,
+      cli: {
+        status: "attention",
+        state: "conflict",
+        wrapperPath: "/Users/test/.local/bin/zy-mail",
+        inPath: true,
+        pathIntegration: "not_run",
+        code: "CLI_WRAPPER_CONFLICT",
+      },
+      skills: { status: "unchanged", code: "SKILL_ALREADY_CURRENT", hosts: [], unchanged: ["codex"], skippedHosts: [] },
+      dshPlugin: { status: "unchanged", code: "DSH_PLUGIN_CURRENT", profiles: ["desktop"], hostActivation: "unverified" },
+      hostActivation: "unverified",
+    };
+    const repaired = {
+      ...conflicted,
+      status: "ready" as const,
+      cli: {
+        ...conflicted.cli,
+        status: "ready",
+        state: "installed",
+        pathIntegration: "updated",
+        code: undefined,
+      },
+    };
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_runtime_status") return readySnap;
+      if (cmd === "get_desktop_integration_status") return conflicted;
+      if (cmd === "retry_desktop_integration") return repaired;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    const banner = container.querySelector('[data-testid="desktop-integration-status-banner"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain("原文件已保留，未覆盖");
+    expect(banner?.textContent).toContain("CLI_WRAPPER_CONFLICT");
+
+    const retry = container.querySelector('[data-testid="desktop-integration-retry-btn"]') as HTMLButtonElement;
+    await act(async () => {
+      retry.click();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("retry_desktop_integration", undefined);
+    expect(container.querySelector('[data-testid="desktop-integration-status-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="desktop-integration-ready-banner"]')?.textContent)
+      .toContain("完整重启后加载新版本");
+
+    await act(async () => root.unmount());
+  });
 });

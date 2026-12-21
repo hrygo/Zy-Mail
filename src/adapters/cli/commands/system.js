@@ -14,6 +14,10 @@ import { createAgentResult, errorAgentResult, safeErrorMessage, writeAgentResult
 import { help, showCommandHelp, showHelp } from "../help.js";
 import { parseStrictArgs } from "../../../operations/args.js";
 import { paths, ZYMAIL_HOME_DIR } from "../../../paths.js";
+import {
+  desktopManagedLifecycleError,
+  isDesktopAppManagedRuntime,
+} from "../../../install/runtime-source.js";
 
 const WEBUI_SERVICE_OPERATIONS = Object.freeze(getCommand("webui").subcommands.map(({ name }) => name));
 const RETIRED_WEBUI_SERVICE_OPERATIONS = Object.freeze(["start", "stop", "status", "uninstall"]);
@@ -178,6 +182,22 @@ async function runUpdate() {
   if (operation === "apply") {
     const { UPDATE_CANDIDATE_PATTERN } = await import("../../../cli/command-schemas.js");
     if (!UPDATE_CANDIDATE_PATTERN.test(candidateId ?? "")) return failUpdateInput();
+  }
+
+  if (operation === "apply" && isDesktopAppManagedRuntime({ packageRoot: PKG_ROOT })) {
+    const error = desktopManagedLifecycleError("update");
+    if (agentJson) {
+      return writeAgentResult(errorAgentResult({
+        command: "update",
+        error,
+        status: "needs_user_action",
+        nextAction: error.nextAction,
+        sideEffects: { localRead: true },
+      }), { exitCode: 10 });
+    }
+    console.error(error.message);
+    process.exitCode = 10;
+    return undefined;
   }
 
   if (operation === "apply" && (agentJson || process.stdin.isTTY !== true || process.stdout.isTTY !== true)) {
@@ -391,6 +411,20 @@ async function runWebui() {
 async function runInstall() {
   if (args.includes("--help") || args.includes("-h")) {
     await showHelp("install");
+  } else if (isDesktopAppManagedRuntime({ packageRoot: PKG_ROOT })) {
+    const error = desktopManagedLifecycleError("install");
+    if (agentJson) {
+      writeAgentResult(errorAgentResult({
+        command: "install",
+        error,
+        status: "needs_user_action",
+        nextAction: error.nextAction,
+        sideEffects: { localRead: true },
+      }), { exitCode: 10 });
+    } else {
+      console.error(error.message);
+      process.exitCode = 10;
+    }
   } else {
     const [{ parseInstallArgs, installPayload }, { resolveCurrentPlatformPaths }] = await Promise.all([
       import("../../../install/payload.js"),

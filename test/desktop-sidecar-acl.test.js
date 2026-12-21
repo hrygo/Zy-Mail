@@ -10,6 +10,8 @@ const read = (rel) => readFileSync(resolve(ROOT, rel), "utf8");
 const DESIGN = "docs/specs/design/2026-12-18-native-desktop-first-install-design.md";
 const PRIVILEGED_COMMANDS = [
   "allow-get-desktop-runtime-status",
+  "allow-get-desktop-integration-status",
+  "allow-retry-desktop-integration",
   "allow-save-public-product-profile",
   "allow-enter-desktop-webui",
   "allow-confirm-legacy-cli-takeover",

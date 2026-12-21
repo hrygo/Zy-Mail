@@ -36,7 +36,8 @@ const STATIC_PLAYWRIGHT_IMPORT_RE = /^\s*import\s+[^'"]*?\s+from\s+["']playwrigh
 const STAGE_COPY_DIRS = ["bin", "src", "contracts", "packages/dsh-mail", "skill", "templates", "schemas", "scripts/pipeline"];
 const STAGE_OPTIONAL_DIRS = ["webui/dist", "config"];
 const STAGE_COPY_FILES = ["package.json"];
-const STAGE_HELPER_FILES = ["scripts/check-node.js"];
+const STAGE_HELPER_FILES = ["scripts/check-node.js", "scripts/install-skill.js"];
+const DSH_PACKAGE_EXCLUDED_ROOTS = new Set(["test", "tests", "node_modules", "bootstrap", "offline"]);
 const PLAYWRIGHT_PKG_RE = /^(?:@playwright\/|playwright(?:-|$))/i;
 const TRIM_EXT_RE = /\.(?:map|d\.ts|d\.mts|d\.cts|md|markdown|ts)$/i;
 const TRIM_DIR_SEGMENTS = new Set(["test", "tests", "__tests__", "docs", "example", "examples", "bench", "benchmark"]);
@@ -243,9 +244,15 @@ export function stageDesktopSidecar({
   for (const rel of STAGE_COPY_DIRS) {
     const src = resolve(rootDir, rel);
     if (!existsSync(src)) throw new Error(`MISSING_REQUIRED_STAGE_DIR: ${rel}`);
+    const packageRoot = rel === "packages/dsh-mail" ? src : null;
     cpSync(src, resolve(outDir, rel), {
       recursive: true,
-      filter: (p) => !p.includes(`${join("dsh-mail", "test")}`),
+      filter: (p) => {
+        if (!packageRoot) return true;
+        const packageRelative = relative(packageRoot, p);
+        if (!packageRelative) return true;
+        return !DSH_PACKAGE_EXCLUDED_ROOTS.has(packageRelative.split(/[/\\]/u)[0]);
+      },
     });
   }
   for (const rel of STAGE_OPTIONAL_DIRS) {

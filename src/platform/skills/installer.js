@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmdirSync, rmSync, symlinkSync, readFileSync, writeFileSync, chmodSync, readdirSync, readlinkSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { readSkillEntryProfile, validateSkillBundle } from "../../skill/validator.js";
 
@@ -103,6 +104,26 @@ export function installedProfile(host) {
     return readBundleProfile(target, { allowLegacyMcp: true });
   } catch {
     return null;
+  }
+}
+
+/**
+ * Whether a host already owns an exact, regular-file copy of this bundle.
+ *
+ * App startup calls the convergence entry on every launch. Comparing the
+ * installed tree first keeps an already-current machine read-only: no staging
+ * directory, rollback copy or receipt churn is needed just because the app was
+ * opened again. Symlinks are deliberately not treated as current because the
+ * installer owns independent copies for deployable hosts.
+ */
+export function skillBundleMatches({ host, bundlePath, profile = "cli" } = {}) {
+  const target = hostPath(host);
+  try {
+    if (!lstatSync(target).isDirectory() || lstatSync(target).isSymbolicLink()) return false;
+    if (readBundleProfile(target) !== profile) return false;
+    return isDeepStrictEqual(hashSkillDirectory(target), hashSkillDirectory(bundlePath));
+  } catch {
+    return false;
   }
 }
 

@@ -141,7 +141,8 @@ pub fn normalize_onboarding_email(email: &str) -> Result<String, String> {
 }
 
 fn parse_simple_https_url(value: &str) -> Result<url::Url, String> {
-    let parsed = url::Url::parse(value).map_err(|_| "必须是以 https:// 开头的有效地址".to_string())?;
+    let parsed =
+        url::Url::parse(value).map_err(|_| "必须是以 https:// 开头的有效地址".to_string())?;
     if parsed.scheme() != "https" {
         return Err("必须使用 https:// 地址".to_string());
     }
@@ -241,9 +242,9 @@ fn validate_existing_profile(document: &Value) -> Result<ExistingProfile, String
             .map(|value| {
                 !value.trim().is_empty()
                     && value.len() <= 256
-                    && value
-                        .chars()
-                        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
+                    && value.chars().all(|character| {
+                        character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+                    })
             })
             .unwrap_or(false);
         if !valid {
@@ -407,7 +408,10 @@ mod tests {
         assert_eq!(result.status, "created");
         assert_eq!(result.profile_id, PUBLIC_ONBOARDING_PROFILE_ID);
         assert_eq!(result.webmail_url, "https://mail.acme.example/coremail/");
-        assert_eq!(result.coremail_api_base, "https://mail.acme.example/coremail");
+        assert_eq!(
+            result.coremail_api_base,
+            "https://mail.acme.example/coremail"
+        );
         assert_eq!(
             result.profile_path,
             product_profile_path(&data_dir).to_string_lossy()
@@ -419,16 +423,30 @@ mod tests {
         assert_eq!(document["profile_id"], PUBLIC_ONBOARDING_PROFILE_ID);
         assert_eq!(document["credential_service"], PUBLIC_CREDENTIAL_SERVICE);
         assert_eq!(document["service_name"], PUBLIC_SERVICE_NAME);
-        assert_eq!(document["webmail_url"], "https://mail.acme.example/coremail/");
-        assert_eq!(document["coremail_api_base"], "https://mail.acme.example/coremail");
+        assert_eq!(
+            document["webmail_url"],
+            "https://mail.acme.example/coremail/"
+        );
+        assert_eq!(
+            document["coremail_api_base"],
+            "https://mail.acme.example/coremail"
+        );
         let object = document.as_object().unwrap();
-        assert_eq!(object.len(), 7, "the public onboarding profile has no private extras");
+        assert_eq!(
+            object.len(),
+            7,
+            "the public onboarding profile has no private extras"
+        );
 
         let entries: Vec<String> = fs::read_dir(data_dir.join("policies"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
             .collect();
-        assert_eq!(entries, vec!["product-profile.json".to_string()], "no temp files may remain");
+        assert_eq!(
+            entries,
+            vec!["product-profile.json".to_string()],
+            "no temp files may remain"
+        );
 
         #[cfg(unix)]
         {
@@ -469,8 +487,14 @@ mod tests {
             "user@example.com",
         )
         .unwrap();
-        assert_eq!(result.webmail_url, "https://mail.example.com:8443/webmail/login");
-        assert_eq!(result.coremail_api_base, "https://mail.example.com:8443/coremail");
+        assert_eq!(
+            result.webmail_url,
+            "https://mail.example.com:8443/webmail/login"
+        );
+        assert_eq!(
+            result.coremail_api_base,
+            "https://mail.example.com:8443/coremail"
+        );
 
         let (webmail, base) = normalize_webmail_url("https://mail.example.com").unwrap();
         assert_eq!(webmail, "https://mail.example.com/");
@@ -481,9 +505,20 @@ mod tests {
     fn rejects_invalid_email_and_url_without_writing_anything() {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("fresh");
-        let bad_emails = ["", "not-an-email", "a@b", "a b@example.com", "a@@example.com", "a@-sub.example.com", "a@example"];
+        let bad_emails = [
+            "",
+            "not-an-email",
+            "a@b",
+            "a b@example.com",
+            "a@@example.com",
+            "a@-sub.example.com",
+            "a@example",
+        ];
         for email in bad_emails {
-            assert!(normalize_onboarding_email(email).is_err(), "email must be rejected: {email:?}");
+            assert!(
+                normalize_onboarding_email(email).is_err(),
+                "email must be rejected: {email:?}"
+            );
         }
         let bad_urls = [
             "",
@@ -495,15 +530,22 @@ mod tests {
             "mail.example.com",
         ];
         for url in bad_urls {
-            assert!(normalize_webmail_url(url).is_err(), "url must be rejected: {url:?}");
+            assert!(
+                normalize_webmail_url(url).is_err(),
+                "url must be rejected: {url:?}"
+            );
         }
-        let error = ensure_public_product_profile(&data_dir, "http://mail.example.com/", "a@example.com")
-            .expect_err("http url must fail");
+        let error =
+            ensure_public_product_profile(&data_dir, "http://mail.example.com/", "a@example.com")
+                .expect_err("http url must fail");
         assert!(error.starts_with("PROFILE_ONBOARDING_INVALID:"), "{error}");
         let error = ensure_public_product_profile(&data_dir, "https://mail.example.com/", "nope")
             .expect_err("bad email must fail");
         assert!(error.starts_with("PROFILE_ONBOARDING_INVALID:"), "{error}");
-        assert!(!data_dir.exists(), "validation failures must not create the data dir");
+        assert!(
+            !data_dir.exists(),
+            "validation failures must not create the data dir"
+        );
     }
 
     #[test]
@@ -528,11 +570,17 @@ mod tests {
         });
         let protected_bytes = serde_json::to_vec_pretty(&protected).unwrap();
         fs::write(&target, &protected_bytes).unwrap();
-        let result = ensure_public_product_profile(&data_dir, "https://mail.example.com/", "a@example.com").unwrap();
+        let result =
+            ensure_public_product_profile(&data_dir, "https://mail.example.com/", "a@example.com")
+                .unwrap();
         assert_eq!(result.status, "existing");
         assert_eq!(result.profile_id, "org-private");
         assert_eq!(result.webmail_url, "https://mail.corp.example/");
-        assert_eq!(fs::read(&target).unwrap(), protected_bytes, "existing profile bytes must be preserved");
+        assert_eq!(
+            fs::read(&target).unwrap(),
+            protected_bytes,
+            "existing profile bytes must be preserved"
+        );
 
         let invalid_docs = [
             "not json".to_string(),
@@ -545,7 +593,8 @@ mod tests {
                 "coremail_api_base": "https://mail.corp.example/coremail",
                 "credential_service": "org-service",
                 "service_name": "com.zymail.webui"
-            }).to_string(),
+            })
+            .to_string(),
             json!({
                 "kind": PRODUCT_PROFILE_KIND,
                 "schema_version": 1,
@@ -555,14 +604,23 @@ mod tests {
                 "credential_service": "org-service",
                 "service_name": "com.zymail.webui",
                 "unexpected": true
-            }).to_string(),
+            })
+            .to_string(),
         ];
         for invalid in invalid_docs {
             fs::write(&target, &invalid).unwrap();
-            let error = ensure_public_product_profile(&data_dir, "https://mail.example.com/", "a@example.com")
-                .expect_err("invalid existing profile must fail closed");
+            let error = ensure_public_product_profile(
+                &data_dir,
+                "https://mail.example.com/",
+                "a@example.com",
+            )
+            .expect_err("invalid existing profile must fail closed");
             assert!(error.starts_with("PROFILE_INVALID:"), "{error}");
-            assert_eq!(fs::read_to_string(&target).unwrap(), invalid, "invalid profile must not be overwritten");
+            assert_eq!(
+                fs::read_to_string(&target).unwrap(),
+                invalid,
+                "invalid profile must not be overwritten"
+            );
         }
     }
 }

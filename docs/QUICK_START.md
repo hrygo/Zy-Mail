@@ -47,7 +47,7 @@ node -v      # 需要 v22.16.0 或更高
 
 ### 从原生 App 安装（推荐）
 
-在 Zy-Mail App 菜单选择「安装 zy-mail 命令行工具…」，App 会把 wrapper 写到用户 `PATH`（macOS 为 `~/.local/bin/zy-mail`，Windows 为 `%APPDATA%\npm\zy-mail.cmd`）。新开终端即可使用 `zy-mail`。
+打开 Zy-Mail App 后，启动任务会自动把 wrapper 写到用户 `PATH`（macOS 为 `~/.local/bin/zy-mail`，Windows 为 `%APPDATA%\npm\zy-mail.cmd`，常见 zsh / bash / fish 会写入各自配置），并同步已识别宿主的 Skill 与 DSH 插件绑定。新开终端即可使用 `zy-mail`；菜单中的「重新检查本机 AI 接入…」保留为显式重试入口。
 
 ### 从 CLI 包安装（Linux / 无头环境）
 
@@ -101,8 +101,8 @@ zy-mail policy update <zip>
 
 ## 4. 🤖 接入 Agent 宿主（可选）
 
-- **DeepSeek Harness**：在 DSH 插件市场安装 `dsh-coremail`，或在 Zy-Mail App 中按「安装 zy-mail 命令行工具」完成 CLI 与 Skill。
-- **其他宿主**：安装 `zy-mail` CLI 后，把 `skill/` 分发到识别到的宿主（源码开发环境可执行 `node scripts/install-skill.js` 或 `make install-skill`）。
+- **DeepSeek Harness**：安装 `dsh-coremail`（市场包）或使用 Zy-Mail App；App 启动时会自动把已初始化 profile 的 `dsh-mail` 绑定收敛到自带 bundle。之后完整重启 DSH 使插件与 Skill 重新加载。
+- **其他宿主**：Zy-Mail App 启动时会把 `zy-mail` Skill 同步到已识别的宿主目录。源码开发或纯 CLI 环境可执行 `node scripts/install-skill.js --zy-mail-root "$PWD" --node-path "$(command -v node)"`。
 
 宿主通过 `zy-mail` CLI 读邮件、汇总日报与起草回复。**发送仍要你在原生 Zy-Mail App 或一次性受保护审批页里点击批准**，命令行没有任何命令能替你批准。
 
@@ -119,7 +119,8 @@ zy-mail schema draft send       # 单个命令的输入契约与示例
 
 | 现象 | 处理 |
 |---|---|
-| `command not found: zy-mail` | 在 Zy-Mail App 菜单安装 CLI wrapper，然后新开一个终端窗口 |
+| `command not found: zy-mail` | 重新打开 Zy-Mail App 触发自动修复；仍失败时使用菜单中的「重新检查本机 AI 接入…」，然后新开一个终端窗口 |
+| App 提示本机 AI 接入需要处理 | 按卡片说明处理冲突或关闭正在占用的 DSH，再点「重新检查」；邮箱工作台不受影响 |
 | 认证浏览器被提前关闭 | 重跑 `zy-mail login`，看到「Session 已验证保存」后再关闭 |
 | 想知道还差什么 | `zy-mail doctor --online --json`，看 `completion` 段 |
 | 安装返回 `needs_user_action` | 这是**正常**的接力信号，按终端或 App 提示完成当前步骤后再复查 |
