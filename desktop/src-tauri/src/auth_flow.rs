@@ -169,6 +169,8 @@ pub fn open_coremail_login_webview(
         WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
             .title(format!("登录 {} 邮箱", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
+            .min_inner_size(760.0, 560.0)
+            .center()
             .resizable(true)
             .initialization_script(DOM_PROBE_SCRIPT);
 
