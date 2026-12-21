@@ -2,6 +2,18 @@
 
 zy-mail 版本更新记录。
 
+## v2.0.4 (2026-12-21)
+
+本期重点：桌面壳 WebUI 进入 `embed=desktop` 双态嵌入布局；软件更新改为 GitHub Release `latest.json` 只读发现；dsh-mail 面板回归 1.x 完整功能并联动原生 App；旧线安装器与 npm 发布链退役。
+
+✨ 主要功能与改进
+
+- **桌面壳 WebUI 进入 `embed=desktop` 嵌入式布局**：桌面壳 bootstrap 的 303 跳转（根路径与深链）统一追加 `embed=desktop`；顶栏获得 `data-window-drag` 窗口拖拽区，banner 版本胶囊恢复纯版本展示（不再带更新触发按钮），桌面壳间距生效。
+- **软件更新读取 GitHub Release `latest.json`**：未配置受管渠道时，「软件更新」面板与 `zy-mail update check` 读取 `latest.json`，并用同版本 `SHA256SUMS` 交叉校验摘要，展示目标版本、平台安装包、Release 链接与 SHA-256；只读发现，不自动下载或安装。
+- **dsh-mail 面板回归 1.x 完整能力并与原生 App 联动**：搜索、通知计数、待审阅草稿与固定动作回归；与浏览器联动的入口改为 `desktop-ipc` 或 `zy-mail://` Deep Link；修复品牌化原生 App 的 bundle ID / cli-wrapper 元数据识别。
+- **安装 / 发布口径收口**：旧单文件安装器、在线启动器与旧 npm 发布链退役；安装统一到 GitHub Release 的 8 个原生资产。`zy-mail update apply` 的旧安装器路径已退役。
+- **升级窗口**：2.0.4 支持从 2.0.0、2.0.1、2.0.2、2.0.3 同线升级。
+
 ## v2.0.3 (2026-12-20)
 
 本期重点：修复桌面端每次启动都重新弹出上手指南的问题，引导完成状态改为跨启动持久保存。
