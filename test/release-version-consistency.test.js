@@ -69,7 +69,8 @@ test("every released version string agrees with package.json", () => {
   assert.equal(range[1], expectedStart, "分发区间起点优先锚定上一正式分发版本（last-formal-release.json）");
   assert.ok(compareVersions(range[1], range[2]) < 0, "分发区间起点必须早于终点");
   assert.doesNotMatch(notes, /\.\/install\.sh|\.\\setup\.ps1|单文件在线安装脚本/u, `${notesFile} 安装和升级章节须与当前四件套在线交付口径一致`);
-  assert.match(notes, /zy-mail update apply --candidate/u, `${notesFile} 终端升级说明须包含 update apply 命令`);
+  assert.match(notes, /zy-mail update check/u, `${notesFile} 终端升级说明须包含 update check 命令`);
+  assert.doesNotMatch(notes, /zy-mail update apply/u, `${notesFile} 更新只做只读发现，不得引用已退役的 update apply 入口`);
 
   if (process.env.ZYMAIL_ALLOW_RELEASE_NOTES_TODO !== "1") {
     const currentSection = extractChangelogVersionSection(read("CHANGELOG.md"), version);

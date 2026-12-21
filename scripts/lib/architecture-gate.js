@@ -47,6 +47,8 @@ const SOURCE_EXTENSIONS = /\.(?:m?js|cjs|jsx|mts|cts|tsx?)$/;
 const SKIP_DIRECTORIES = new Set([
   "node_modules", ".git", "dist", "build", "target", "coverage",
   ".worktrees", ".vite", ".turbo", ".cache", ".next", "tmp", ".tmp",
+  // desktop-local-build stages a generated copy of the sidecar under desktop/src-tauri.
+  "staged-sidecar",
 ]);
 
 const PUNCTUATORS = [
