@@ -183,6 +183,8 @@ zy-mail doctor --online --json
 node scripts/install-skill.js    # 或 make install-skill
 ```
 
+该命令把 `zy-mail` Skill 同步到已识别的宿主副本，并把 DSH 各 profile 的 `dsh-mail` 链接与 cordis 配置收敛到当前 runtime；DSH 的 Skill 由 `dsh-mail` bundle 提供，不写独立副本。宿主需要完整重启后才会加载新版本。
+
 宿主 Agent 之后通过执行 `zy-mail` 命令读邮件、汇总日报与起草回复；**发送一律由你在原生 Zy-Mail App 或一次性受保护审批页里点击批准**，命令行没有任何自我批准路径。
 
 DSH 的插件包名为 `dsh-coremail`，宿主插件实例 ID 为 `dsh-mail`。它从产品运行时提供的 `skill/` 注册 Skill（`servedBy: "bundle"`），安装器不向 DSH 写副本。DSH 插件市场可直接安装 `dsh-coremail`；未检测到原生 App 时按面板提示从 GitHub Releases 下载安装。

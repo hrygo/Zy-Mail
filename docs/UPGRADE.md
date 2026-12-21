@@ -133,7 +133,7 @@ zy-mail mail preflight --agent-json  # 查看 data.webui.state 与 deep_links
 
 原生 Zy-Mail App 是默认界面；无头/Linux 环境可运行 `zy-mail webui` 前台启动一次性受保护审批页（`http://127.0.0.1:12345`）。完整验收以 `zy-mail doctor --online --json` 的 `overall=ready` 和 `completion.overall=ready` 为准。
 
-如果这次升级带来了新的命令或新的 Skill 内容，升级后**重新分发一次 Skill**，让宿主里的副本与刚装好的产品一致：源码工作区用 `make install-skill`，桌面端从 GitHub Releases 重新安装原生安装包。之后重启宿主 Agent，让它重新加载新的 Skill 与命令说明。命令契约随时可查：`zy-mail schema <command> <subcommand>`。
+升级后**始终重新分发一次 Skill 并收敛宿主集成**，让宿主里的副本、DSH 插件与刚装好的产品同版本：源码工作区用 `make install-skill`，从 CLI 包安装时运行当前 runtime 的 `scripts/install-skill.js`。该命令把 `zy-mail` Skill 写入已识别的宿主副本，并把 DSH 各 profile 的 `dsh-mail` 链接与 cordis 配置收敛到活动 runtime（DSH 的 Skill 由 `dsh-mail` bundle 提供，不另写副本）。之后完整重启宿主 Agent 与 DSH，让它重新加载新的 Skill、CLI 与插件；磁盘绑定与宿主加载分别验收。命令契约随时可查：`zy-mail schema <command> <subcommand>`。
 
 ---
 
