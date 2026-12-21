@@ -26,6 +26,80 @@ export interface NativeNotificationPayload {
   action: NativeNotificationAction;
 }
 
+const VALID_CATEGORIES = new Set<NativeNotificationCategory>([
+  "new_mail",
+  "sync_completed",
+  "auth_required",
+  "draft_approval_needed",
+  "update_available",
+]);
+
+const VALID_ACTIONS = new Set<NativeNotificationAction["action"]>([
+  "open",
+  "mail",
+  "draft-approve",
+  "auth-login",
+]);
+
+const SAFE_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,96}$/;
+
+export function validateNotificationPayload(payload: NativeNotificationPayload): {
+  ok: boolean;
+  reason?: string;
+} {
+  if (!payload || payload.schema_version !== 1) return { ok: false, reason: "INVALID_SCHEMA_VERSION" };
+  if (!VALID_CATEGORIES.has(payload.category)) return { ok: false, reason: "INVALID_CATEGORY" };
+  if (typeof payload.title !== "string" || payload.title.trim().length === 0 || payload.title.length > 80) {
+    return { ok: false, reason: "INVALID_TITLE" };
+  }
+  if (payload.subtitle !== undefined && payload.subtitle.length > 120) {
+    return { ok: false, reason: "INVALID_SUBTITLE" };
+  }
+  if (payload.body !== undefined && payload.body.length > 240) {
+    return { ok: false, reason: "INVALID_BODY" };
+  }
+  if (payload.threadId !== undefined && !SAFE_ID_RE.test(payload.threadId)) {
+    return { ok: false, reason: "INVALID_THREAD_ID" };
+  }
+
+  const action = payload.action;
+  if (!action || action.schema_version !== 1 || action.scheme !== "zy-mail" || !VALID_ACTIONS.has(action.action)) {
+    return { ok: false, reason: "INVALID_ACTION" };
+  }
+  if ((action.action === "mail" || action.action === "draft-approve") && (!action.targetId || !SAFE_ID_RE.test(action.targetId))) {
+    return { ok: false, reason: "MISSING_TARGET_ID" };
+  }
+  if (action.requestId !== undefined && !SAFE_REQUEST_ID_RE.test(action.requestId)) {
+    return { ok: false, reason: "INVALID_REQUEST_ID" };
+  }
+  return { ok: true };
+}
+
+export function createMailNotificationPayload(input: {
+  category: NativeNotificationCategory;
+  title: string;
+  sender?: string;
+  summary?: string;
+  threadId?: string;
+  action: NativeNotificationAction;
+  silent?: boolean;
+}): NativeNotificationPayload {
+  const subtitle = input.sender ? input.sender.trim().slice(0, 120) : undefined;
+  const body = input.summary ? input.summary.trim().slice(0, 240) : undefined;
+  const payload: NativeNotificationPayload = {
+    schema_version: 1,
+    category: input.category,
+    title: input.title.trim().slice(0, 80) || "新邮件提醒",
+    ...(subtitle ? { subtitle } : {}),
+    ...(body ? { body } : {}),
+    ...(input.threadId && SAFE_ID_RE.test(input.threadId) ? { threadId: input.threadId } : {}),
+    silent: input.silent ?? input.category === "sync_completed",
+    action: input.action,
+  };
+  return payload;
+}
+
 export function buildNotificationDeepLink(action: NativeNotificationAction): string {
   if (action.action === "mail" && action.targetId) {
     return `zy-mail://mail/${encodeURIComponent(action.targetId)}`;
@@ -55,8 +129,82 @@ export interface DispatchNativeNotificationOptions {
 }
 
 export interface DispatchNativeNotificationResult {
-  delivered: "native" | "skipped_disabled" | "skipped_surface" | "skipped_permission";
+  delivered: "native" | "skipped_disabled" | "skipped_surface" | "skipped_permission" | "invalid_payload";
   deepLink: string;
+  reason?: string;
+}
+
+/**
+ * Request or check OS notification permission on standalone-desktop.
+ * Falls back to browser Notification API only when outside Tauri.
+ */
+export async function requestNativeNotificationPermission(options?: {
+  isGranted?: () => Promise<boolean>;
+  request?: () => Promise<string>;
+}): Promise<"granted" | "denied" | "prompt" | "unsupported"> {
+  if (options?.isGranted) {
+    if (await options.isGranted()) return "granted";
+    if (options.request) {
+      const state = await options.request();
+      return state === "granted" ? "granted" : "denied";
+    }
+    return "prompt";
+  }
+  if (typeof window !== "undefined") {
+    const tauriNotif = (window as unknown as {
+      __TAURI__?: {
+        notification?: {
+          isPermissionGranted?: () => Promise<boolean>;
+          requestPermission?: () => Promise<string>;
+        };
+      };
+    }).__TAURI__?.notification;
+    if (tauriNotif?.isPermissionGranted) {
+      if (await tauriNotif.isPermissionGranted()) return "granted";
+      if (tauriNotif.requestPermission) {
+        const res = await tauriNotif.requestPermission();
+        return res === "granted" ? "granted" : "denied";
+      }
+    }
+    if (typeof Notification !== "undefined") {
+      if (Notification.permission === "granted") return "granted";
+      if (Notification.permission === "denied") return "denied";
+      const asked = await Notification.requestPermission();
+      return asked === "granted" ? "granted" : "denied";
+    }
+  }
+  return "unsupported";
+}
+
+/**
+ * Sync unread/action badge count on the native app shell when supported.
+ */
+export async function setAppBadgeCount(
+  surface: HostSurfaceKind,
+  count: number,
+  setBadge?: (value: number | null) => Promise<void> | void,
+): Promise<boolean> {
+  if (surface !== "standalone-desktop") return false;
+  const normalized = Number.isFinite(count) && count > 0 ? Math.min(9999, Math.floor(count)) : null;
+  if (setBadge) {
+    await setBadge(normalized);
+    return true;
+  }
+  if (typeof navigator !== "undefined" && "setAppBadge" in navigator) {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (n?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (normalized === null && nav.clearAppBadge) {
+      await nav.clearAppBadge();
+      return true;
+    }
+    if (normalized !== null && nav.setAppBadge) {
+      await nav.setAppBadge(normalized);
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -67,6 +215,10 @@ export async function dispatchNativeNotification(
   options: DispatchNativeNotificationOptions,
 ): Promise<DispatchNativeNotificationResult> {
   const deepLink = buildNotificationDeepLink(options.payload.action);
+  const validation = validateNotificationPayload(options.payload);
+  if (!validation.ok) {
+    return { delivered: "invalid_payload", deepLink, reason: validation.reason };
+  }
 
   if (options.surface !== "standalone-desktop") {
     return { delivered: "skipped_surface", deepLink };
