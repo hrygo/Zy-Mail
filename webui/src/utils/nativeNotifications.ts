@@ -1,4 +1,4 @@
-import { hasTauriBridge, isTauriShellOrigin, type HostSurfaceKind } from "./hostSurface";
+import { hasTauriBridge, isTauriShellOrigin, type HostSurfaceKind } from "./hostSurface.ts";
 
 export type NativeNotificationCategory =
   | "new_mail"
