@@ -16,8 +16,7 @@ import Database from "../../src/db/driver.js";
 import { createAuxiliaryTables } from "../../src/db/auxiliary-tables.js";
 import { normalizeOrgPath } from "../../src/services/contact-directory.js";
 import { paths } from "../../src/paths.js";
-import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { isMainModule } from "../../src/cli/main-module.js";
 
 const PAGE_SIZE = 500;
 const PAGE_ATTEMPTS = 3;
@@ -188,7 +187,7 @@ async function main() {
   console.log("[sync] Done!");
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   main().catch((e) => {
     console.error("[sync] Error:", e.message);
     process.exit(1);

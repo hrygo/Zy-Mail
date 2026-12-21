@@ -24,7 +24,7 @@ import { assertMessageIdentity } from "../../src/services/attachment-backfill.js
 import { parallelLimit } from "../../src/util.js";
 import { cstDateStr } from "../../src/util.js";
 import { NEXT_FOLDER } from "../../src/auth/api-session.js";
-import { pathToFileURL } from "node:url";
+import { isMainModule } from "../../src/cli/main-module.js";
 
 function printUsageAndExit() {
   console.log("Usage:");
@@ -148,7 +148,7 @@ export function resolveFolderIds(folders = [], includeInbound, includeOutbound) 
 }
 
 export function isDirectInvocation(moduleUrl, argvPath) {
-  return Boolean(argvPath && moduleUrl === pathToFileURL(argvPath).href);
+  return isMainModule(moduleUrl, argvPath);
 }
 
 async function resolveInboxMid(session, needed, opts, includeDirection) {
