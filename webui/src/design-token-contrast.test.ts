@@ -150,7 +150,6 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
       ["--status-danger-fg", "--surface-sync-toast-danger"],
       ["--color-slate-900", "--surface-segmented-hover"],
       ["--color-blue-800", "--surface-mail-draft-thread-anchor"],
-      ["--text-secondary", "--brand-banner-version-bg"],
     ];
     const underlays = ["--surface-app", "--surface-default", "--surface-subtle"];
     for (const [foreground, translucentBackground] of pairs) {

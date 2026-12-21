@@ -89,78 +89,14 @@ export function Header({
       className="zymail-header"
       data-window-drag={embedMode === "desktop" ? "true" : undefined}
     >
-      {/* Brand title: 3D Dynamic Silver & Theme Blue Water Ripple Banner */}
+      {/* Brand identity sits directly on the header surface; the mascot is the only accent. */}
       <div
         className="brand-banner-silver"
         data-update-state={updateBadge?.kind}
         data-update-open={updateOpen ? "true" : undefined}
       >
-        <div className="brand-banner-silver__backdrop" aria-hidden="true">
-          {/* Dynamic Silver-Blue Water Ripple Ambient SVG Waves */}
-          <svg
-            className="brand-banner-silver__waves-bg"
-            viewBox="0 0 320 44"
-            preserveAspectRatio="none"
-          >
-            <defs>
-              {/* Wave 1: Sapphire to Liquid Silver */}
-              <linearGradient id="silver-blue-wave-grad-1" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.38" />
-                <stop offset="35%" stopColor="#93c5fd" stopOpacity="0.25" />
-                <stop offset="70%" stopColor="#e2e8f0" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="#ffffff" stopOpacity="0.6" />
-              </linearGradient>
-              {/* Wave 2: Iridescent Platinum to Azure Glow */}
-              <linearGradient id="silver-blue-wave-grad-2" x1="100%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.7" />
-                <stop offset="40%" stopColor="#cbd5e1" stopOpacity="0.35" />
-                <stop offset="75%" stopColor="#60a5fa" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.2" />
-              </linearGradient>
-              {/* Wave 3: Subtle Translucent Ripple Highlight */}
-              <linearGradient id="silver-blue-wave-grad-3" x1="0%" y1="50%" x2="100%" y2="50%">
-                <stop offset="0%" stopColor="#bfdbfe" stopOpacity="0" />
-                <stop offset="50%" stopColor="#ffffff" stopOpacity="0.5" />
-                <stop offset="100%" stopColor="#93c5fd" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path
-              className="silver-wave-flow-1"
-              d="M-30,22 C40,6 100,36 170,18 C240,2 300,32 370,16 L370,44 L-30,44 Z"
-              fill="url(#silver-blue-wave-grad-1)"
-            />
-            <path
-              className="silver-wave-flow-2"
-              d="M-30,26 C35,38 95,10 165,28 C235,42 295,12 365,24 L365,44 L-30,44 Z"
-              fill="url(#silver-blue-wave-grad-2)"
-            />
-            <path
-              className="silver-wave-flow-3"
-              d="M-30,18 C50,28 120,8 190,24 C260,38 320,16 380,26"
-              fill="none"
-              stroke="url(#silver-blue-wave-grad-3)"
-              strokeWidth="1.5"
-            />
-          </svg>
-        </div>
-
         <div className="brand-banner-silver__identity" title="Zy-Mail 本地邮件中心">
-          {/* 3D Silver-Cobalt Liquid Metal Emblem with Concentric Water Ripples */}
           <div className="brand-banner-silver__icon-wrap">
-            <svg className="brand-banner-silver__ripple-svg" viewBox="0 0 58 58" aria-hidden="true">
-              <defs>
-                <linearGradient id="silver-blue-ripple-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.55" />
-                  <stop offset="45%" stopColor="#93c5fd" stopOpacity="0.4" />
-                  <stop offset="80%" stopColor="#38bdf8" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="#1e40af" stopOpacity="0.15" />
-                </linearGradient>
-              </defs>
-              <circle cx="29" cy="29" r="28" className="silver-ripple-ring-1" vectorEffect="non-scaling-stroke" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
-              <circle cx="29" cy="29" r="28" className="silver-ripple-ring-2" vectorEffect="non-scaling-stroke" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
-              <circle cx="29" cy="29" r="28" className="silver-ripple-ring-3" vectorEffect="non-scaling-stroke" fill="none" stroke="url(#silver-blue-ripple-stroke)" />
-            </svg>
-            <div className="silver-shimmer-sweep" />
             <img
               src="/zymail-mail-icon.png"
               alt="Zy-Mail"
