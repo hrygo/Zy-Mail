@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  NotificationDeduplicator,
   buildNotificationDeepLink,
+  createAuthAlertNotificationPayload,
+  createDraftApprovalNotificationPayload,
   createMailNotificationPayload,
   dispatchNativeNotification,
   requestNativeNotificationPermission,
   setAppBadgeCount,
+  shouldShowNativeBanner,
   validateNotificationPayload,
 } from "../webui/src/utils/nativeNotifications.ts";
 
@@ -78,6 +82,61 @@ test("createMailNotificationPayload truncates safely and defaults sync_completed
   });
   assert.equal(mailPayload.silent, false);
   assert.equal(mailPayload.body?.length, 240);
+
+  const draftPayload = createDraftApprovalNotificationPayload({
+    draftId: "dr_100",
+    subject: "季度汇报",
+    recipientSummary: "lead@example.com",
+    requestId: "req-1",
+  });
+  assert.equal(draftPayload.action.action, "draft-approve");
+  assert.equal(draftPayload.action.targetId, "dr_100");
+
+  const authPayload = createAuthAlertNotificationPayload({ reason: "SID 已过期" });
+  assert.equal(authPayload.action.action, "auth-login");
+});
+
+test("shouldShowNativeBanner and NotificationDeduplicator prevent spam", async () => {
+  const mailPayload = createMailNotificationPayload({
+    category: "new_mail",
+    title: "收到新邮件",
+    threadId: "t-1",
+    action: { schema_version: 1, scheme: "zy-mail", action: "mail", targetId: "1" },
+  });
+  assert.equal(shouldShowNativeBanner(mailPayload, { windowFocused: true }), false);
+  assert.equal(shouldShowNativeBanner(mailPayload, { windowFocused: false }), true);
+
+  const dedup = new NotificationDeduplicator(10_000);
+  const suppressed = await dispatchNativeNotification({
+    surface: "standalone-desktop",
+    notificationsEnabled: true,
+    windowFocused: true,
+    payload: mailPayload,
+  });
+  assert.equal(suppressed.delivered, "suppressed_foreground");
+
+  let count = 0;
+  const first = await dispatchNativeNotification({
+    surface: "standalone-desktop",
+    notificationsEnabled: true,
+    deduplicator: dedup,
+    nowMs: 1_000,
+    payload: mailPayload,
+    sendPermissionGranted: async () => true,
+    sendNotification: () => { count += 1; },
+  });
+  const second = await dispatchNativeNotification({
+    surface: "standalone-desktop",
+    notificationsEnabled: true,
+    deduplicator: dedup,
+    nowMs: 5_000,
+    payload: mailPayload,
+    sendPermissionGranted: async () => true,
+    sendNotification: () => { count += 1; },
+  });
+  assert.equal(first.delivered, "native");
+  assert.equal(second.delivered, "deduplicated");
+  assert.equal(count, 1);
 });
 
 test("dispatchNativeNotification respects surface, preference toggle, permission, and payload validity", async () => {

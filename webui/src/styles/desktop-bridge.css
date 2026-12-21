@@ -128,12 +128,18 @@
   transform: translateY(-1px);
 }
 
+.zm-desktop-card--info {
+  border-left: 3px solid var(--color-blue-600);
+}
+
 .zm-desktop-card--warn {
   background: var(--status-warning-bg);
+  border-left: 3px solid var(--status-warning-fg);
 }
 
 .zm-desktop-card--error {
   background: var(--surface-default);
+  border-left: 3px solid var(--status-danger-fg);
 }
 
 .zm-desktop-card-header {

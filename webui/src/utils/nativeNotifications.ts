@@ -87,7 +87,7 @@ export function createMailNotificationPayload(input: {
 }): NativeNotificationPayload {
   const subtitle = input.sender ? input.sender.trim().slice(0, 120) : undefined;
   const body = input.summary ? input.summary.trim().slice(0, 240) : undefined;
-  const payload: NativeNotificationPayload = {
+  return {
     schema_version: 1,
     category: input.category,
     title: input.title.trim().slice(0, 80) || "新邮件提醒",
@@ -97,7 +97,94 @@ export function createMailNotificationPayload(input: {
     silent: input.silent ?? input.category === "sync_completed",
     action: input.action,
   };
-  return payload;
+}
+
+export function createDraftApprovalNotificationPayload(input: {
+  draftId: string;
+  subject?: string;
+  recipientSummary?: string;
+  requestId?: string;
+}): NativeNotificationPayload {
+  const cleanSubject = (input.subject ?? "").trim().slice(0, 120);
+  const cleanRecipients = (input.recipientSummary ?? "").trim().slice(0, 200);
+  return createMailNotificationPayload({
+    category: "draft_approval_needed",
+    title: "草稿待人工审阅批准",
+    ...(cleanSubject ? { sender: cleanSubject } : {}),
+    ...(cleanRecipients ? { summary: `收件人：${cleanRecipients}` } : {}),
+    action: {
+      schema_version: 1,
+      scheme: "zy-mail",
+      action: "draft-approve",
+      targetId: input.draftId,
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+    },
+    silent: false,
+  });
+}
+
+export function createAuthAlertNotificationPayload(input?: {
+  reason?: string;
+  requestId?: string;
+}): NativeNotificationPayload {
+  return createMailNotificationPayload({
+    category: "auth_required",
+    title: "邮箱会话已失效，请重新登录",
+    ...(input?.reason ? { summary: input.reason.trim().slice(0, 200) } : {}),
+    action: {
+      schema_version: 1,
+      scheme: "zy-mail",
+      action: "auth-login",
+      ...(input?.requestId ? { requestId: input.requestId } : {}),
+    },
+    silent: false,
+  });
+}
+
+/** Decide whether a native banner should appear based on category and focus state. */
+export function shouldShowNativeBanner(
+  payload: Pick<NativeNotificationPayload, "category" | "silent">,
+  { windowFocused = false } = {},
+): boolean {
+  if (payload.silent) return false;
+  if (payload.category === "sync_completed") return false;
+  if (windowFocused && payload.category === "new_mail") return false;
+  return true;
+}
+
+/** Sliding-window deduplicator to avoid duplicate OS banners during polling/sync. */
+export class NotificationDeduplicator {
+  private readonly windowMs: number;
+  private readonly seen = new Map<string, number>();
+
+  constructor(windowMs = 15_000) {
+    this.windowMs = Math.max(1_000, windowMs);
+  }
+
+  private keyOf(payload: NativeNotificationPayload): string {
+    return [
+      payload.category,
+      payload.threadId ?? "",
+      payload.action.action,
+      payload.action.targetId ?? "",
+      payload.title.trim(),
+    ].join("|");
+  }
+
+  shouldEmit(payload: NativeNotificationPayload, nowMs = Date.now()): boolean {
+    const key = this.keyOf(payload);
+    const prev = this.seen.get(key);
+    if (prev !== undefined && nowMs - prev < this.windowMs) {
+      return false;
+    }
+    this.seen.set(key, nowMs);
+    if (this.seen.size > 256) {
+      for (const [entryKey, ts] of this.seen.entries()) {
+        if (nowMs - ts >= this.windowMs) this.seen.delete(entryKey);
+      }
+    }
+    return true;
+  }
 }
 
 export function buildNotificationDeepLink(action: NativeNotificationAction): string {
@@ -117,6 +204,9 @@ export interface DispatchNativeNotificationOptions {
   surface: HostSurfaceKind;
   notificationsEnabled: boolean;
   payload: NativeNotificationPayload;
+  windowFocused?: boolean;
+  deduplicator?: NotificationDeduplicator;
+  nowMs?: number;
   sendPermissionGranted?: () => Promise<boolean>;
   requestPermission?: () => Promise<string>;
   sendNotification?: (opts: {
@@ -129,7 +219,14 @@ export interface DispatchNativeNotificationOptions {
 }
 
 export interface DispatchNativeNotificationResult {
-  delivered: "native" | "skipped_disabled" | "skipped_surface" | "skipped_permission" | "invalid_payload";
+  delivered:
+    | "native"
+    | "skipped_disabled"
+    | "skipped_surface"
+    | "skipped_permission"
+    | "invalid_payload"
+    | "deduplicated"
+    | "suppressed_foreground";
   deepLink: string;
   reason?: string;
 }
@@ -225,6 +322,12 @@ export async function dispatchNativeNotification(
   }
   if (!options.notificationsEnabled) {
     return { delivered: "skipped_disabled", deepLink };
+  }
+  if (!shouldShowNativeBanner(options.payload, { windowFocused: options.windowFocused })) {
+    return { delivered: "suppressed_foreground", deepLink };
+  }
+  if (options.deduplicator && !options.deduplicator.shouldEmit(options.payload, options.nowMs)) {
+    return { delivered: "deduplicated", deepLink };
   }
 
   const hasBridge = isTauriShellOrigin() && hasTauriBridge();
