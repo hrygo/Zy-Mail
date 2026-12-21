@@ -35,9 +35,115 @@ pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "allow-uninstall-cli-wrapper",
 ];
 
+/// What the main window should do with a top-level (or iframe) navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainWindowNavigation {
+    /// Own-shell content and the exact-granted WebUI origin stay in the window.
+    Allow,
+    /// Web and mail links leave the app and go to the system browser/mail handler.
+    OpenExternal,
+    /// Everything else (javascript:, file:, unknown schemes) is cancelled.
+    Block,
+}
+
 /// Exact loopback origin granted at runtime (if any); the remote capability is
 /// never widened to a second origin within one shell process.
 static WEBUI_REMOTE_CAPABILITY_ORIGIN: Mutex<Option<String>> = Mutex::new(None);
+
+fn is_bundled_shell_url(url: &Url) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        // Tauri's custom protocol is http://tauri.localhost on Windows.
+        "http" | "https" => url.host_str() == Some("tauri.localhost"),
+        _ => false,
+    }
+}
+
+fn is_internal_frame_url(url: &Url) -> bool {
+    // `on_navigation` covers subframes too. The WebUI renders mail and draft
+    // previews in `<iframe srcdoc>` and sandboxed attachment frames, whose
+    // initial navigations are about:srcdoc / about:blank.
+    matches!(url.as_str(), "about:srcdoc" | "about:blank")
+}
+
+fn is_externally_openable_url(url: &Url) -> bool {
+    match url.scheme() {
+        "http" | "https" => url.host_str().is_some(),
+        "mailto" | "tel" => !url.path().is_empty(),
+        _ => false,
+    }
+}
+
+fn classify_main_window_navigation_with_origin(
+    url: &Url,
+    granted_origin: Option<&str>,
+) -> MainWindowNavigation {
+    if is_bundled_shell_url(url) || is_internal_frame_url(url) {
+        return MainWindowNavigation::Allow;
+    }
+    if granted_origin
+        .is_some_and(|origin| loopback_origin_for_capability(url).as_deref() == Some(origin))
+    {
+        return MainWindowNavigation::Allow;
+    }
+    if is_externally_openable_url(url) {
+        MainWindowNavigation::OpenExternal
+    } else {
+        MainWindowNavigation::Block
+    }
+}
+
+/// Classifies a navigation against the exact WebUI origin granted for this
+/// process. Nothing outside the bundled shell, that origin, or the two
+/// internal iframe URLs may stay in the privileged main window.
+pub fn classify_main_window_navigation(url: &Url) -> MainWindowNavigation {
+    let granted = WEBUI_REMOTE_CAPABILITY_ORIGIN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    classify_main_window_navigation_with_origin(url, granted.as_deref())
+}
+
+/// Sends an allowed web/mail link to the system default handler. Unknown or
+/// dangerous schemes are never handed to the OS. Never log the URL itself:
+/// email links can contain signed-in tokens or personal query parameters.
+pub fn open_external_url(url: &Url) -> bool {
+    if !is_externally_openable_url(url) {
+        return false;
+    }
+    // Use the plugin's Rust helper without registering its IPC commands, so
+    // the WebUI never gains a generic "open any URL" command from this change.
+    match tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
+        Ok(()) => true,
+        Err(_) => {
+            // The opener's Display text can include the URL; log only the scheme.
+            tracing::warn!(
+                scheme = url.scheme(),
+                "Could not open external URL with the system handler"
+            );
+            false
+        }
+    }
+}
+
+/// Main-window `on_navigation`: keep the shell/WebUI local, route web links
+/// to the system browser, and cancel everything else.
+pub fn allow_main_window_navigation(url: &Url) -> bool {
+    match classify_main_window_navigation(url) {
+        MainWindowNavigation::Allow => true,
+        MainWindowNavigation::OpenExternal => {
+            let _ = open_external_url(url);
+            false
+        }
+        MainWindowNavigation::Block => {
+            tracing::warn!(
+                scheme = url.scheme(),
+                "Blocked a main-window navigation to an unsupported URL scheme"
+            );
+            false
+        }
+    }
+}
 
 
 /// Navigates the main window to the sidecar's desktop bootstrap entry.
@@ -267,5 +373,84 @@ mod tests {
             allow_count, expected_allow_count,
             "the allowlist must stay limited to the desktop shell commands"
         );
+    }
+
+    #[test]
+    fn main_window_navigation_stays_on_the_shell_and_the_exact_webui_origin() {
+        for allowed in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/index.html",
+            "about:srcdoc",
+            "about:blank",
+        ] {
+            assert_eq!(
+                classify_main_window_navigation_with_origin(&Url::parse(allowed).unwrap(), None),
+                MainWindowNavigation::Allow,
+                "{allowed} must stay inside the main window"
+            );
+        }
+
+        let origin = Some("http://127.0.0.1:43123");
+        for allowed in [
+            "http://127.0.0.1:43123/",
+            "http://127.0.0.1:43123/?view=mail&mail_id=42",
+            "http://127.0.0.1:43123/assets/app.js",
+            "http://127.0.0.1:43123/api/attachment/1?download=1",
+        ] {
+            assert_eq!(
+                classify_main_window_navigation_with_origin(&Url::parse(allowed).unwrap(), origin),
+                MainWindowNavigation::Allow,
+                "{allowed} is the granted WebUI origin"
+            );
+        }
+        for denied in [
+            "http://127.0.0.1:43124/",
+            "http://localhost:43123/",
+            "https://127.0.0.1:43123/",
+            "http://127.0.0.1.evil.test:43123/",
+            "http://127.0.0.1:43123@evil.test/",
+        ] {
+            assert_ne!(
+                classify_main_window_navigation_with_origin(&Url::parse(denied).unwrap(), origin),
+                MainWindowNavigation::Allow,
+                "{denied} must not keep the privileged main window"
+            );
+        }
+    }
+
+    #[test]
+    fn main_window_navigation_routes_web_and_mail_links_outside_the_app() {
+        for external in [
+            "https://example.test/path?q=1",
+            "http://example.test/",
+            "mailto:someone@example.test",
+            "tel:+4901234",
+        ] {
+            assert_eq!(
+                classify_main_window_navigation_with_origin(&Url::parse(external).unwrap(), None),
+                MainWindowNavigation::OpenExternal,
+                "{external} must leave the main window through the system handler"
+            );
+        }
+    }
+
+    #[test]
+    fn main_window_navigation_blocks_non_web_schemes_instead_of_handing_them_to_the_os() {
+        for blocked in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hello",
+            "blob:https://example.test/opaque",
+            "about:config",
+            "custom-scheme:payload",
+        ] {
+            let parsed = Url::parse(blocked).unwrap();
+            assert_eq!(
+                classify_main_window_navigation_with_origin(&parsed, None),
+                MainWindowNavigation::Block,
+                "{blocked} must be blocked"
+            );
+            assert!(!is_externally_openable_url(&parsed));
+        }
     }
 }
