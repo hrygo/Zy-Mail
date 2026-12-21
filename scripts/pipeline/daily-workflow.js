@@ -1,8 +1,7 @@
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createAgentResult, errorAgentResult, writeAgentResult } from '../../src/cli/agent-result.js';
 import { schemaForSubcommand } from '../../src/cli/command-schemas.js';
 import { readCommandJsonRequest, validateCommandInput } from '../../src/cli/json-input.js';
+import { isMainModule } from '../../src/cli/main-module.js';
 
 const command = 'daily-workflow';
 function mayWriteLocal(input) {
@@ -157,6 +156,6 @@ export async function runDailyWorkflowCommand(argv, { delegate } = {}) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   await runDailyWorkflowCommand(process.argv.slice(2));
 }
