@@ -8,6 +8,7 @@ const searchCss = readFileSync(resolve(process.cwd(), "webui/src/styles/search.c
 const mailWorkspaceCss = readFileSync(resolve(process.cwd(), "webui/src/styles/mail-workspace.css"), "utf8").replace(/\r\n/g, "\n");
 const draftsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/drafts.css"), "utf8").replace(/\r\n/g, "\n");
 const workbenchCss = readFileSync(resolve(process.cwd(), "webui/src/styles/workbench.css"), "utf8").replace(/\r\n/g, "\n");
+const desktopBridgeCss = readFileSync(resolve(process.cwd(), "webui/src/styles/desktop-bridge.css"), "utf8").replace(/\r\n/g, "\n");
 
 describe("responsive layout architecture contract", () => {
   it("uses dynamic viewport height and percentage width on the app shell root", () => {
@@ -89,5 +90,15 @@ describe("responsive layout architecture contract", () => {
 
     expect(workbenchCss).toMatch(/\.workspace-surface\[data-workspace-surface="knowledge-library"\] > \.workspace-split\s*\{[^}]*grid-template-columns:\s*var\(--shell-split-rail\)\s*minmax\(0,\s*1fr\);/);
     expect(workbenchCss).toMatch(/@media \(max-width: 760px\)\s*\{[\s\S]*?\.workspace-surface\[data-workspace-surface="knowledge-library"\] > \.workspace-split\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  });
+
+  it("keeps the desktop bootstrap shell scrollable at the minimum window height and labels out of its drag region", () => {
+    const shell = /^\s*\.zm-desktop-shell\s*\{([^}]*)\}/m.exec(desktopBridgeCss)?.[1] ?? "";
+    expect(shell).toContain("justify-content: flex-start;");
+    expect(desktopBridgeCss).toMatch(/\.app-shell-root\.zm-desktop-shell\s*\{[^}]*overflow-y:\s*auto;/);
+    expect(desktopBridgeCss).toMatch(/\.zm-desktop-shell\s*>\s*:first-child\s*\{[^}]*margin-top:\s*auto;/);
+    expect(desktopBridgeCss).toMatch(/\.zm-desktop-shell\s*>\s*:last-child\s*\{[^}]*margin-bottom:\s*auto;/);
+    expect(desktopBridgeCss).toMatch(/\.zm-desktop-shell\[data-window-drag="true"\]\s+label\s*,/);
+    expect(desktopBridgeCss).toMatch(/\.zm-desktop-card-body\s*>\s*\.zm-desktop-actions\s*\{[^}]*margin-top:\s*var\(--space-3\);/);
   });
 });

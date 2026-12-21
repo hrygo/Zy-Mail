@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-height: 100vh;
   min-height: 100dvh;
   padding: var(--space-10) var(--space-6);
@@ -17,6 +17,21 @@
   -webkit-user-select: none;
 }
 
+/* .app-shell-root pins the height and hides overflow. The shell itself has to
+   scroll instead, and auto margins center short content while letting taller
+   content start at the top (justify-content:center would clip its top edge). */
+.app-shell-root.zm-desktop-shell {
+  overflow-y: auto;
+}
+
+.zm-desktop-shell > :first-child {
+  margin-top: auto;
+}
+
+.zm-desktop-shell > :last-child {
+  margin-bottom: auto;
+}
+
 .zm-desktop-shell[data-window-drag="true"] {
   -webkit-app-region: drag;
 }
@@ -25,6 +40,7 @@
 .zm-desktop-shell[data-window-drag="true"] a,
 .zm-desktop-shell[data-window-drag="true"] input,
 .zm-desktop-shell[data-window-drag="true"] select,
+.zm-desktop-shell[data-window-drag="true"] label,
 .zm-desktop-shell[data-window-drag="true"] details,
 .zm-desktop-shell[data-window-drag="true"] summary,
 .zm-desktop-shell[data-window-drag="true"] pre,
@@ -414,6 +430,11 @@
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+/* The render-error fallback still uses the non-gap card body. */
+.zm-desktop-card-body > .zm-desktop-actions {
+  margin-top: var(--space-3);
 }
 
 .zm-desktop-btn-primary,

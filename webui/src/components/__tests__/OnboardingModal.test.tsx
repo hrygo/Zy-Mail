@@ -64,6 +64,17 @@ describe("OnboardingModal host surface isolation", () => {
     expect(prefs?.textContent).toContain("启用系统新邮件通知");
     expect(invokeMock).toHaveBeenCalledWith("get_desktop_preferences", undefined);
 
+    const autostartLabel = Array.from(container.querySelectorAll<HTMLLabelElement>("label.onboarding-pref-row"))
+      .find((label) => label.textContent?.includes("开机自动启动 Zy-Mail"));
+    const autostartToggle = autostartLabel?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(autostartToggle?.checked).toBe(true);
+    expect(autostartToggle?.closest("label")).toBe(autostartLabel);
+    await act(async () => {
+      autostartLabel?.click();
+    });
+    expect(autostartToggle?.checked).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("set_autostart_enabled", { enabled: false });
+
     const exportBtn = container.querySelector('[data-testid="standalone-export-diagnostics"]') as HTMLButtonElement | null;
     expect(exportBtn).not.toBeNull();
     await act(async () => {
