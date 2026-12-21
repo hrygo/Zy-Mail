@@ -122,20 +122,11 @@ describe("Native WebView visual effects", () => {
     expect(violations).toEqual([]);
   });
 
-  it("keeps brand ripples on composited transforms and uses units for SVG geometry keyframes", () => {
+  it("keeps the brand flat without ripple layers and uses units for SVG geometry keyframes", () => {
     const header = readFileSync(join(root, "components/Header.tsx"), "utf8");
-    const rings = [...header.matchAll(/<circle\b[^>]*className="silver-ripple-ring-[123]"[^>]*\/>/gu)];
-    expect(rings).toHaveLength(3);
-    for (const [ring] of rings) {
-      expect(ring).toContain('r="28"');
-      expect(ring).toContain('vectorEffect="non-scaling-stroke"');
-    }
-
-    const ripple = indexCss.match(/@keyframes silverRipplePulse\s*\{([\s\S]*?)\n\}/u)?.[1] ?? "";
-    expect(ripple).not.toBe("");
-    const animatedProperties = [...ripple.matchAll(/^\s*([a-z-]+)\s*:/gmu)].map((match) => match[1]);
-    expect([...new Set(animatedProperties)].sort()).toEqual(["opacity", "transform"]);
-    expect(indexCss).toMatch(/\.silver-ripple-ring-1,\s*\.silver-ripple-ring-2,\s*\.silver-ripple-ring-3\s*\{[\s\S]*?transform-box:\s*fill-box;[\s\S]*?transform-origin:\s*center;/u);
+    expect(header).not.toContain("brand-banner-silver__backdrop");
+    expect(header).not.toContain("silver-ripple-ring");
+    expect(indexCss).not.toMatch(/@keyframes silver(?:RipplePulse|WaveFlow|Sweep)\b/u);
 
     const geometryProperties = new Set(["r", "cx", "cy", "x", "y", "rx", "ry"]);
     const violations: string[] = [];

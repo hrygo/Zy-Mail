@@ -144,7 +144,22 @@ export function GlobalMailSearch({
             <option value="inbound">收件</option>
             <option value="outbound">发件</option>
           </select>
+          <svg
+            className="global-mail-search__scope-chevron"
+            width="10"
+            height="10"
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m3 4.75 3 2.75 3-2.75" />
+          </svg>
         </div>
+        <span className="global-mail-search__divider" aria-hidden="true" />
         <div className="global-mail-search__mode-wrapper sr-only">
           <select
             className="global-mail-search__mode"
@@ -156,9 +171,9 @@ export function GlobalMailSearch({
             <option value="all_words">全部词</option>
           </select>
         </div>
-        <svg className="global-mail-search__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <svg className="global-mail-search__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-4-4" />
+          <path d="m20 20-3.8-3.8" />
         </svg>
         <input
           ref={inputRef}

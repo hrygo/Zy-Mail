@@ -454,12 +454,8 @@
   --border-dark-surface: rgba(255, 255, 255, 0.15);
   --text-recipient-cc: var(--color-purple-800);
   --text-thread-category: var(--color-indigo-900);
-  --brand-banner-border: rgba(147, 197, 253, 0.72);
-  --brand-banner-border-hover: rgba(96, 165, 250, 0.9);
   --brand-banner-icon-border: rgba(30, 64, 175, 0.55);
   --brand-banner-divider: rgba(148, 163, 184, 0.35);
-  --brand-banner-version-border: rgba(203, 213, 225, 0.85);
-  --brand-banner-version-bg: rgba(248, 250, 252, 0.92);
   --link-color: var(--color-blue-600);
   --control-border: var(--color-slate-500);
   --control-border-muted: #7b8794;
@@ -503,14 +499,9 @@
   --action-agent-copied-border: var(--status-success-fg);
 
   /* Deliberate gradients with centralized color stops */
-  --gradient-brand-banner-default: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.92) 35%, rgba(239, 246, 255, 0.72) 70%, rgba(248, 250, 252, 0.85) 100%);
-  --gradient-brand-banner-hover: linear-gradient(135deg, rgba(255, 255, 255, 0.99) 0%, rgba(248, 250, 252, 0.95) 35%, rgba(239, 246, 255, 0.85) 70%, rgba(248, 250, 252, 0.92) 100%);
-  --gradient-brand-banner-waves-mask: linear-gradient(to right, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.75) 65%, rgba(0, 0, 0, 0.2) 100%);
-  --gradient-brand-banner-shimmer: linear-gradient(60deg, var(--color-transparent) 38%, rgba(255, 255, 255, 0.42) 50%, var(--color-transparent) 62%);
   --gradient-workspace-app: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-slate-200) 100%);
   --gradient-agent-action: linear-gradient(135deg, var(--color-indigo-600) 0%, var(--color-indigo-700) 100%);
   --gradient-brand-icon: linear-gradient(135deg, var(--color-blue-500) 0%, var(--color-blue-600) 35%, var(--color-blue-700) 70%, var(--color-blue-900) 100%);
-  --gradient-brand-title: linear-gradient(125deg, var(--color-slate-900) 0%, var(--color-blue-900) 25%, var(--color-blue-600) 50%, var(--color-blue-600) 65%, var(--color-blue-600) 78%, var(--color-blue-900) 90%, var(--color-slate-900) 100%);
   --gradient-jobs-status-current: linear-gradient(135deg, var(--color-blue-50), var(--bg-surface));
   --gradient-surface-fade: linear-gradient(180deg, var(--color-slate-50) 0%, var(--color-slate-100) 100%);
   --gradient-skeleton-sheen: linear-gradient(90deg, var(--color-white) 0%, var(--color-slate-100) 50%, var(--color-white) 100%);
@@ -547,10 +538,7 @@
   --shadow-detail-popover: 0 2px 8px rgba(0, 0, 0, 0.06);
   --shadow-control-inset: inset 0 1px 2px rgba(0, 0, 0, 0.03);
   --shadow-segmented-active: 0 1px 3px rgba(15, 23, 42, 0.08);
-  --shadow-brand-banner: 0 2px 8px rgba(37, 99, 235, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  --shadow-brand-banner-hover: 0 4px 14px rgba(37, 99, 235, 0.08), 0 0 14px rgba(219, 234, 254, 0.6), inset 0 1px 0 rgba(255, 255, 255, 1);
   --shadow-brand-banner-icon: 0 2px 6px rgba(29, 78, 216, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1.5px rgba(15, 23, 42, 0.35);
-  --shadow-brand-banner-title: 0 1px 1px rgba(255, 255, 255, 0.95);
   --shadow-success-toast: 0 4px 12px rgba(5, 150, 105, 0.25);
   --shadow-mailbox-switch-thumb: 0 1px 3px rgba(15, 23, 42, 0.1);
   --shadow-thread-message: 0 1px 2px rgba(15, 23, 42, 0.025);
@@ -605,6 +593,31 @@
   --native-toolbar-btn-hover-border: var(--border-card);
   --native-toolbar-btn-hover-fg: var(--text-primary);
   --native-toolbar-btn-active-bg: var(--color-slate-200);
+
+  /* 2b. Unified macOS Toolbar Material, Brand Identity & Integrated Search */
+  --native-toolbar-height: 48px;
+  --native-toolbar-surface: rgba(255, 255, 255, 0.84);
+  --native-toolbar-divider: rgba(15, 23, 42, 0.1);
+  --native-toolbar-search-bg: rgba(15, 23, 42, 0.045);
+  --native-toolbar-search-hover-bg: rgba(15, 23, 42, 0.068);
+  --native-toolbar-search-border: rgba(15, 23, 42, 0.06);
+  --native-toolbar-kbd-bg: rgba(255, 255, 255, 0.72);
+  --native-toolbar-kbd-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
+  --native-toolbar-group-bg: rgba(15, 23, 42, 0.038);
+  --native-toolbar-group-border: rgba(15, 23, 42, 0.06);
+  --native-toolbar-ghost-hover-bg: rgba(15, 23, 42, 0.055);
+  --native-toolbar-ghost-active-bg: rgba(15, 23, 42, 0.095);
+  --shadow-none: none;
+  --native-search-height: 32px;
+  --native-action-height: 28px;
+  --native-version-pill-height: 18px;
+  --native-brand-icon-size: 28px;
+  --native-brand-subtitle-size: 10.5px;
+  --native-search-clear-size: 16px;
+  --native-divider-height: 12px;
+  --native-search-divider-height: 14px;
+  --native-select-padding-end: 18px;
+  --native-sync-btn-height: 24px;
 
   /* 3. Refined Desktop Control Borders & Micro-Elevation (crisp, non-bouncing) */
   --native-control-border: var(--color-slate-300);
