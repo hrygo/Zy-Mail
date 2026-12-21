@@ -352,11 +352,7 @@
 
   /* Onboarding UI overlays, badges, and action elevations */
   --onboarding-overlay-scrim: rgba(15, 23, 42, 0.65);
-  --onboarding-badge-bg: rgba(239, 246, 255, 0.95);
   --shadow-onboarding-card: var(--shadow-panel), 0 30px 60px -15px rgba(15, 23, 42, 0.3);
-  --shadow-onboarding-step-active: 0 0 10px rgba(37, 99, 235, 0.45);
-  --shadow-onboarding-primary: 0 2px 8px rgba(37, 99, 235, 0.28);
-  --shadow-onboarding-primary-hover: 0 4px 14px rgba(37, 99, 235, 0.38);
 
   --indicator-sm: 7px;
   --indicator-xs: 6px;
@@ -513,7 +509,6 @@
   --gradient-compose-surface-info: linear-gradient(135deg, var(--color-blue-50), var(--bg-card));
   --gradient-compose-surface-warning: linear-gradient(135deg, var(--color-amber-50), var(--bg-card));
   --gradient-compose-action-bar-sent: linear-gradient(180deg, var(--color-transparent), var(--color-emerald-50));
-  --gradient-onboarding-header: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-blue-50) 100%);
   --gradient-avatar-emerald: linear-gradient(135deg, var(--color-emerald-500) 0%, var(--color-emerald-600) 100%);
   --gradient-avatar-sky: linear-gradient(135deg, var(--color-sky-600) 0%, var(--color-sky-700) 100%);
   --gradient-avatar-indigo: linear-gradient(135deg, var(--color-indigo-500) 0%, var(--color-indigo-700) 100%);
@@ -655,17 +650,25 @@
   --shadow-native-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.14), -2px 0 8px -2px rgba(15, 23, 42, 0.06);
 
   /* ==========================================================================
-     Standalone Desktop Bridge (blue mail-first identity on native surfaces)
+     Standalone Desktop Bridge & First-Login Native Sheet Tokens
      ========================================================================== */
   --gradient-desktop-surface:
-    radial-gradient(680px 420px at 14% 10%, rgba(59, 130, 246, 0.08), transparent 62%),
-    radial-gradient(560px 360px at 88% 88%, rgba(37, 99, 235, 0.06), transparent 60%),
-    var(--gradient-workspace-app);
-  --gradient-desktop-logo: linear-gradient(135deg, var(--color-white) 0%, var(--color-blue-50) 100%);
-  --gradient-desktop-progress: linear-gradient(90deg, var(--color-blue-500) 0%, var(--color-blue-700) 100%);
-  --gradient-desktop-primary: linear-gradient(180deg, var(--color-blue-500) 0%, var(--color-blue-600) 100%);
-  --shadow-desktop-logo:
-    0 10px 22px -10px rgba(37, 99, 235, 0.24),
-    0 2px 6px -2px rgba(15, 23, 42, 0.06);
-  --shadow-desktop-input-focus: 0 0 0 3px rgba(37, 99, 235, 0.16);
+    radial-gradient(640px 380px at 50% 0%, rgba(255, 255, 255, 0.72), transparent 68%),
+    var(--surface-app);
+  --gradient-desktop-progress: linear-gradient(90deg, var(--color-blue-500) 0%, var(--color-blue-600) 100%);
+  --desktop-card-max-width: 500px;
+  --desktop-card-surface: rgba(255, 255, 255, 0.92);
+  --desktop-input-bg: rgba(15, 23, 42, 0.032);
+  --desktop-input-hover-bg: rgba(15, 23, 42, 0.05);
+  --desktop-meta-bg: rgba(15, 23, 42, 0.035);
+  --desktop-step-bg: rgba(15, 23, 42, 0.04);
+  --desktop-switch-track-off: var(--color-slate-300);
+  --desktop-switch-track-on: var(--color-blue-600);
+  --shadow-desktop-card:
+    0 18px 42px -16px rgba(15, 23, 42, 0.14),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-desktop-switch-thumb: 0 1px 3px rgba(15, 23, 42, 0.22);
+  --shadow-desktop-btn-primary: 0 1px 2px rgba(29, 78, 216, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --shadow-desktop-logo: 0 8px 20px -8px rgba(15, 23, 42, 0.18);
 }

@@ -195,9 +195,13 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
         <div className="onboarding-header">
           <div className="onboarding-header__top">
             <span className="onboarding-badge">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-              </svg>
+              <img
+                src="/zymail-mail-icon.png"
+                alt=""
+                width={20}
+                height={20}
+                className="onboarding-badge__icon"
+              />
               Zy-Mail 职场办公上手指南
             </span>
             <button
@@ -207,7 +211,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               aria-label="关闭指南"
               title="关闭指南 (Esc)"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M18 6 6 18M6 6l12 12" />
               </svg>
             </button>
@@ -285,7 +289,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               <div className="onboarding-gesture-list">
                 <div className="onboarding-gesture-card">
                   <div className="onboarding-gesture-header">
-                    <span style={{ color: "var(--color-emerald-600)" }}>✓ 事情办完了？点「完成」</span>
+                    <span className="onboarding-gesture-label--done">✓ 事情办完了？点「完成」</span>
                   </div>
                   <p className="onboarding-gesture-detail">
                     随手勾掉即刻移出今日视图，进度实时推进，心里格外踏实。
@@ -293,7 +297,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                 </div>
                 <div className="onboarding-gesture-card">
                   <div className="onboarding-gesture-header">
-                    <span style={{ color: "var(--color-amber-600)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span className="onboarding-gesture-label--snooze">
                       <UiIcon name="clock" size={14} /> 今天顾不上？点「稍后提醒」
                     </span>
                   </div>
@@ -318,7 +322,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               <div className="onboarding-card-grid">
                 <div className="onboarding-feature-item onboarding-feature-item--accent">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <circle cx="12" cy="12" r="10" />
                       <polyline points="12 6 12 12 16 14" />
                     </svg>
@@ -333,7 +337,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item onboarding-feature-item--highlight">
                   <div className="onboarding-feature-icon onboarding-feature-icon--green">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
                     </svg>
                   </div>
@@ -347,7 +351,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <rect width="18" height="18" x="3" y="3" rx="2" />
                       <path d="M9 12l2 2 4-4" />
                     </svg>
@@ -362,7 +366,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon onboarding-feature-icon--amber">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                       <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                     </svg>
@@ -391,7 +395,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               <div className="onboarding-card-grid">
                 <div className="onboarding-feature-item onboarding-feature-item--accent">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                     </svg>
                   </div>
@@ -405,7 +409,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item onboarding-feature-item--highlight">
                   <div className="onboarding-feature-icon onboarding-feature-icon--green">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z" />
                     </svg>
                   </div>
@@ -419,7 +423,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                     </svg>
                   </div>
@@ -433,7 +437,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <circle cx="11" cy="11" r="8" />
                       <line x1="21" y1="21" x2="16.65" y2="16.65" />
                     </svg>
@@ -462,7 +466,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               <div className="onboarding-card-grid">
                 <div className="onboarding-feature-item onboarding-feature-item--highlight">
                   <div className="onboarding-feature-icon onboarding-feature-icon--green">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M9 11l3 3L22 4" />
                       <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
                     </svg>
@@ -477,7 +481,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item onboarding-feature-item--accent">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12 20h9" />
                       <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                     </svg>
@@ -492,7 +496,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon onboarding-feature-icon--indigo">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                       <polyline points="14 2 14 8 20 8" />
                       <line x1="16" y1="13" x2="8" y2="13" />
@@ -509,7 +513,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <circle cx="12" cy="12" r="10" />
                       <path d="m9 12 2 2 4-4" />
                     </svg>
@@ -538,7 +542,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               <div className="onboarding-card-grid">
                 <div className="onboarding-feature-item onboarding-feature-item--highlight">
                   <div className="onboarding-feature-icon onboarding-feature-icon--green">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                     </svg>
                   </div>
@@ -552,7 +556,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item onboarding-feature-item--accent">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <rect width="20" height="16" x="2" y="4" rx="2" />
                       <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
                     </svg>
@@ -567,7 +571,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                       <line x1="16" y1="13" x2="8" y2="13" />
                       <line x1="16" y1="17" x2="8" y2="17" />
@@ -584,7 +588,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                     </svg>
                   </div>
@@ -598,7 +602,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
 
                 <div className="onboarding-feature-item">
                   <div className="onboarding-feature-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z" />
                       <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z" />
                     </svg>
@@ -613,14 +617,18 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
               </div>
 
               {showStandaloneDesktopControls && (
-                <div className="onboarding-callout" data-testid="standalone-desktop-preferences">
-                  <div style={{ width: "100%" }}>
+                <div className="onboarding-prefs-group" data-testid="standalone-desktop-preferences">
+                  <div className="onboarding-prefs-group__header">
                     <h4 className="onboarding-callout-title">桌面端常驻偏好（仅独立桌面端）</h4>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 8 }}>
-                      {surfaceInfo?.desktopCapabilities.tray && (
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                  </div>
+                  <div className="onboarding-prefs-list">
+                    {surfaceInfo?.desktopCapabilities.tray && (
+                      <label className="onboarding-pref-row">
+                        <span className="onboarding-pref-row__label">关闭窗口时最小化到系统托盘</span>
+                        <span className="onboarding-switch">
                           <input
                             type="checkbox"
+                            className="onboarding-switch__input"
                             checked={trayEnabled}
                             onChange={(e) => {
                               const enabled = e.target.checked;
@@ -628,13 +636,17 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                               void updateDesktopPreference("tray", enabled, surfaceInfo).catch(() => {});
                             }}
                           />
-                          <span>关闭窗口时最小化到系统托盘</span>
-                        </label>
-                      )}
-                      {surfaceInfo?.desktopCapabilities.autostart && (
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                          <span className="onboarding-switch__track" aria-hidden="true" />
+                        </span>
+                      </label>
+                    )}
+                    {surfaceInfo?.desktopCapabilities.autostart && (
+                      <label className="onboarding-pref-row">
+                        <span className="onboarding-pref-row__label">开机自动启动 Zy-Mail</span>
+                        <span className="onboarding-switch">
                           <input
                             type="checkbox"
+                            className="onboarding-switch__input"
                             checked={autostartEnabled}
                             onChange={(e) => {
                               const enabled = e.target.checked;
@@ -642,13 +654,17 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                               void updateDesktopPreference("autostart", enabled, surfaceInfo).catch(() => {});
                             }}
                           />
-                          <span>开机自动启动 Zy-Mail</span>
-                        </label>
-                      )}
-                      {surfaceInfo?.desktopCapabilities.nativeNotifications && (
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                          <span className="onboarding-switch__track" aria-hidden="true" />
+                        </span>
+                      </label>
+                    )}
+                    {surfaceInfo?.desktopCapabilities.nativeNotifications && (
+                      <label className="onboarding-pref-row">
+                        <span className="onboarding-pref-row__label">启用系统新邮件通知</span>
+                        <span className="onboarding-switch">
                           <input
                             type="checkbox"
+                            className="onboarding-switch__input"
                             checked={notificationsEnabled}
                             onChange={(e) => {
                               const enabled = e.target.checked;
@@ -656,15 +672,23 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                               void updateDesktopPreference("notifications", enabled, surfaceInfo).catch(() => {});
                             }}
                           />
-                          <span>启用系统新邮件通知</span>
-                        </label>
-                      )}
-                    </div>
+                          <span className="onboarding-switch__track" aria-hidden="true" />
+                        </span>
+                      </label>
+                    )}
                     {surfaceInfo?.desktopCapabilities.diagnosticExport && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
+                      <div className="onboarding-pref-row onboarding-pref-row--action">
+                        <span className="onboarding-pref-row__meta">
+                          <span className="onboarding-pref-row__label">诊断日志</span>
+                          {diagnosticExportMessage && (
+                            <span className="onboarding-callout-text" data-testid="standalone-export-diagnostics-status">
+                              {diagnosticExportMessage}
+                            </span>
+                          )}
+                        </span>
                         <button
                           type="button"
-                          className="onboarding-btn-secondary"
+                          className="btn btn-sm btn-secondary"
                           data-testid="standalone-export-diagnostics"
                           onClick={() => {
                             void exportDesktopDiagnostics(surfaceInfo)
@@ -678,11 +702,6 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                         >
                           导出脱敏诊断日志
                         </button>
-                        {diagnosticExportMessage && (
-                          <span className="onboarding-callout-text" data-testid="standalone-export-diagnostics-status">
-                            {diagnosticExportMessage}
-                          </span>
-                        )}
                       </div>
                     )}
                   </div>
@@ -707,8 +726,8 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
           <div className="onboarding-footer-left">
             <div className="onboarding-footer-step-text">
               <span>0{currentStep + 1} / 0{totalSteps}</span>
-              <span style={{ color: "var(--border-card)" }}>·</span>
-              <span style={{ color: "var(--text-secondary)", fontWeight: "var(--weight-bold)" }}>
+              <span className="onboarding-footer-dot" aria-hidden="true">·</span>
+              <span className="onboarding-footer-step-name">
                 {STEPS[currentStep].label}
               </span>
             </div>
