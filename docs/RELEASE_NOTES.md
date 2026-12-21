@@ -12,6 +12,7 @@ Zy-Mail 2.0.6 将桌面 App 确立为产品、CLI、Skills 与 `dsh-mail` 的唯
 - **旧用户无手工迁移**：旧的 `mcp` Skill、独立 DSH 插件副本、指向 versioned runtime 的依赖和配置会自动收敛到当前 App bundle；旧 DSH Skill 副本安全移入备份区，空升级事务壳自动清理，历史备份 profile 不参与活动安装。
 - **可见但不打断邮箱**：CLI、Skills、DSH 的收敛结果显示在 App 状态卡中，支持「重新检查」和导出脱敏诊断。DSH profile 正忙时不会抢锁或强杀宿主，稍后可安全重试；已打开的 DSH / Agent 需完整重启后加载新版本。
 - **更完整的 shell 识别**：macOS Finder 启动、zsh、bash、fish 与 Windows 用户 PATH 均按现有环境自动识别并幂等写入受管配置块；CLI wrapper 继续可脱离全局 Node 执行。
+- **依赖安全更新**：升级 `fastify`、`parse5` 及其受影响的传递依赖，修复当前生产依赖审计中的高危公告。
 - **升级窗口**：2.0.6 支持从 2.0.0、2.0.1、2.0.2、2.0.3、2.0.4、2.0.5 同线升级。
 
 ## 安装和升级

@@ -13,6 +13,7 @@ zy-mail 版本更新记录。
 - **环境自动识别**：macOS Finder 启动缺少 `SHELL` 时按现有 zsh、bash、fish 配置识别登录 shell，并提供兜底；Unix PATH 接入补齐 fish，与 zsh、bash 一样幂等写入受管配置块。
 - **旧用户平滑接管**：旧的 `mcp` Skill、独立 DSH 副本、指向 versioned runtime 的 `link:` 依赖与 `cordis.patch.yml` 会收敛到 App bundle；旧 DSH Skill 副本安全移入备份区，空升级事务壳自动清理，历史备份 profile 不再被当成活动 profile。
 - **App 管理的生命周期边界**：向 App 内嵌 CLI 注入当前 bundle 标识后，独立安装与旧更新写回会返回 `DESKTOP_APP_SOURCE_OF_TRUTH`，只提示替换原生 App；普通无 App CLI 安装路径保持可用。
+- **依赖安全更新**：升级 `fastify`、`parse5` 及其受影响的传递依赖，修复当前生产依赖审计中的高危公告，并同步刷新升级策略与运行时 hash。
 - **升级窗口**：2.0.6 支持从 2.0.0、2.0.1、2.0.2、2.0.3、2.0.4、2.0.5 同线升级。
 
 ## v2.0.5 (2026-12-21)
