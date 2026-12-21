@@ -52,7 +52,7 @@ node scripts/run-behavior-eval.js
 
 开发环境使用 `make dev-setup` 或 `dev-link`。最终用户安装只用 GitHub Release 的原生安装包，见 [INSTALL.md](INSTALL.md) 与 [QUICK_START.md](QUICK_START.md)。
 
-- 原生 App 用 `npm run desktop:build` 构建；App 菜单「安装 zy-mail 命令行工具…」安装自带 `zy-mail` wrapper（`desktop/src-tauri/src/cli_installer.rs`，Unix `~/.local/bin/zy-mail`，Windows `%APPDATA%\npm\zy-mail.cmd`）。
+- 原生 App 用 `npm run desktop:build` 构建；启动任务自动安装/续期自带 `zy-mail` wrapper 并静默收敛宿主 Skill 与 DSH `dsh-mail` 绑定（`desktop/src-tauri/src/desktop_integration.rs`、`cli_installer.rs`；Unix `~/.local/bin/zy-mail`，Windows `%APPDATA%\npm\zy-mail.cmd`）。菜单「重新检查本机 AI 接入…」保留为显式重试入口；冲突、DSH 锁定和版本不一致由 App 内状态卡解释，不阻塞邮箱。
 - 无头 / 源码运行态用 `zy-mail install --payload-only` 安装 versioned runtime 与 CLI wrapper；它不注册服务、不 onboard/login、不迁移数据库。
 - CLI 运行时与 `~/.zymail/` 用户数据分离；新版本先在 staging 验证再切换 `current`；同版本只允许相同身份重装。
 - migration dry-run 与正式迁移必须由**待安装的候选 runtime** 执行；Agent stdout 是单一 JSON，错误与日志不含秘密。
@@ -234,9 +234,9 @@ node scripts/apply-brand.mjs --out desktop/.cache/brand
 
 ### 桌面 App 内置 zy-mail CLI wrapper
 
-`desktop/src-tauri/src/cli_installer.rs` 在用户确认后安装 App 自有 wrapper：Unix 写 `~/.local/bin/zy-mail` 并把该目录加入 shell profile；Windows 写 `%APPDATA%\npm\zy-mail.cmd` 并追加到 HKCU 用户 PATH（不需要管理员权限，也不依赖符号链接）。wrapper 记录 App 版本、Node、CLI 入口与 App 可执行文件路径到 `<data_dir>/cli-wrapper.json`，直接指向随 App 分发的 Node 与 `bin/zy-mail.js`，不依赖全局 Node。
+`desktop/src-tauri/src/cli_installer.rs` 在 App 启动时幂等安装或续期自有 wrapper：Unix 写 `~/.local/bin/zy-mail` 并把该目录加入 zsh、bash 或 fish 的对应用户配置；Windows 写 `%APPDATA%\npm\zy-mail.cmd` 并追加到 HKCU 用户 PATH（不需要管理员权限，也不依赖符号链接）。wrapper 记录 App 版本、Node、CLI 入口与 App 可执行文件路径到 `<data_dir>/cli-wrapper.json`，直接指向随 App 分发的 Node 与 `bin/zy-mail.js`，不依赖全局 Node；同时通过 `ZYMAIL_DESKTOP_BUNDLE_ROOT` 声明 App 真源，使内嵌 CLI 拒绝独立安装与 `update apply`。已知旧版 standalone Zy-Mail wrapper 会先备份再安全接管；未知文件保持 `conflict`，不自动覆盖。
 
-相关命令：`get_cli_wrapper_status`、`install_cli_wrapper`（可选 `force`，仅在用户明确确认后才能替换外部安装）、`renew_cli_wrapper`、`uninstall_cli_wrapper`；macOS 应用菜单与托盘菜单提供「安装 zy-mail 命令行工具…」入口。已有非 App 创建的 `zy-mail` 时状态为 `conflict`，只有 `force` 才备份并覆盖；App 升级或移动后状态为 `needs_renewal`，`renew_cli_wrapper` 更新绑定；卸载只移除 App 自有的 wrapper 与 metadata，不触碰外部 CLI。
+相关命令：`get_cli_wrapper_status`、`install_cli_wrapper`（可选 `force`，仅在用户明确确认后才能替换外部安装）、`renew_cli_wrapper`、`uninstall_cli_wrapper`、`get_desktop_integration_status` 与 `retry_desktop_integration`；macOS 应用菜单与托盘菜单提供「重新检查本机 AI 接入…」显式重试入口。`desktop_integration.rs` 先核对 App、sidecar 产品包与 `dsh-mail` 版本，再调用 `sync_cli_wrapper` 自动处理缺失、过期与已知旧式 Zy-Mail wrapper；未知文件保持 `conflict`，只有显式 `force` 才备份并覆盖。随后以 App 自带 Node 运行 staged `scripts/install-skill.js --zy-mail-root <bundle> --node-path <node> --if-needed`，同步已识别宿主 Skill 与 DSH profile 绑定，并把非秘密状态写入 `<data_dir>/desktop-integration.json`。`retry_desktop_integration` 与启动任务串行执行同一逻辑；短暂的 `DSH_PROFILE_BUSY`、`DSH_PLUGIN_MANAGER_BUSY` 或超时以 `attention` 暴露并可重试，不抢占锁。App bundle 是这些落盘投影的唯一来源，`install-skill.js` 默认使用执行脚本所属 bundle，不会优先读取 `~/.local/share/zy-mail/current`。卸载只移除 App 自有的 wrapper 与 metadata，不触碰外部 CLI。
 
 ---
 

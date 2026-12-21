@@ -12,6 +12,8 @@
     "autostart:allow-is-enabled",
     "notification:default",
     "allow-get-desktop-runtime-status",
+    "allow-get-desktop-integration-status",
+    "allow-retry-desktop-integration",
     "allow-save-public-product-profile",
     "allow-enter-desktop-webui",
     "allow-confirm-legacy-cli-takeover",

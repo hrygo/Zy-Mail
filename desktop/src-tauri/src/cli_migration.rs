@@ -41,7 +41,12 @@ pub const MAX_SCHEMA_EPOCH: i64 = 2;
 pub const V1_SCHEMA_HEAD: &str = "031-cli-ui-approval";
 pub const V2_SCHEMA_EPOCH_MARKER: &str = "epoch-2-knowledge-v2";
 pub const V2_SCHEMA_HEAD: &str = "v2-005-priority-rule-history";
-pub const V1_REQUIRED_TABLES: &[&str] = &["emails", "attachments", "pipeline_cursors", "schema_migrations"];
+pub const V1_REQUIRED_TABLES: &[&str] = &[
+    "emails",
+    "attachments",
+    "pipeline_cursors",
+    "schema_migrations",
+];
 pub const V2_REQUIRED_TABLES: &[&str] = &[
     "emails",
     "attachments",
@@ -104,7 +109,9 @@ pub enum MigrationError {
     StopServiceFailed(String),
     #[error("Read-only SQLite schema check failed: {0}")]
     SchemaCheckFailed(String),
-    #[error("Refusing takeover: database schema epoch {found} is newer than supported epoch {max}")]
+    #[error(
+        "Refusing takeover: database schema epoch {found} is newer than supported epoch {max}"
+    )]
     FutureSchemaEpoch { found: i64, max: i64 },
     #[error("Refusing takeover while two mail databases exist: {0}")]
     DualDatabase(String),
@@ -327,7 +334,11 @@ pub struct OsLegacyServiceController {
 
 impl OsLegacyServiceController {
     pub fn new(home_dir: PathBuf) -> Self {
-        Self::with_runner_and_platform(home_dir, Arc::new(ProcessCommandRunner), default_host_platform())
+        Self::with_runner_and_platform(
+            home_dir,
+            Arc::new(ProcessCommandRunner),
+            default_host_platform(),
+        )
     }
 
     pub fn with_runner(home_dir: PathBuf, runner: Arc<dyn SystemCommandRunner>) -> Self {
@@ -358,11 +369,7 @@ impl OsLegacyServiceController {
     }
 
     fn macos_target(&self) -> String {
-        format!(
-            "gui/{}/{}",
-            current_uid(),
-            MACOS_LEGACY_LAUNCH_AGENT_LABEL
-        )
+        format!("gui/{}/{}", current_uid(), MACOS_LEGACY_LAUNCH_AGENT_LABEL)
     }
 
     fn invoke(&self, program: &str, args: &[&str]) -> CommandOutput {
@@ -632,8 +639,10 @@ fn migration_ids(conn: &Connection) -> Result<Vec<String>, MigrationError> {
 }
 
 fn count_rows(conn: &Connection, table: &str) -> Result<i64, MigrationError> {
-    conn.query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| row.get(0))
-        .map_err(|error| MigrationError::SchemaCheckFailed(format!("count {table}: {error}")))
+    conn.query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| {
+        row.get(0)
+    })
+    .map_err(|error| MigrationError::SchemaCheckFailed(format!("count {table}: {error}")))
 }
 
 /// Performs a strictly read-only SQLite validation of an existing mail database and
@@ -691,7 +700,11 @@ pub fn inspect_schema_state_readonly(db_path: &Path) -> Result<SchemaInspection,
         if !table_exists(&conn, table)? {
             return Err(MigrationError::SchemaCheckFailed(format!(
                 "{table} table is missing from the {} schema",
-                if epoch == SCHEMA_EPOCH_V1 { "V1 legacy" } else { "V2" }
+                if epoch == SCHEMA_EPOCH_V1 {
+                    "V1 legacy"
+                } else {
+                    "V2"
+                }
             )));
         }
     }
@@ -731,8 +744,8 @@ pub fn inspect_schema_state_readonly(db_path: &Path) -> Result<SchemaInspection,
                 }
             }
         }
-        let recognized_head = head == V2_SCHEMA_EPOCH_MARKER
-            || V2_KNOWN_MIGRATIONS.contains(&head.as_str());
+        let recognized_head =
+            head == V2_SCHEMA_EPOCH_MARKER || V2_KNOWN_MIGRATIONS.contains(&head.as_str());
         if !recognized_head {
             return Err(MigrationError::SchemaCheckFailed(format!(
                 "V2 incremental head {head:?} is not a known migration"
@@ -842,12 +855,9 @@ pub fn read_legacy_anchor_readonly(
         })?
         .to_string();
     let read_path = |key: &str| -> Result<PathBuf, MigrationError> {
-        let value = object
-            .get(key)
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| {
-                MigrationError::LegacyAnchorInvalid(format!("anchor {key} is not a string"))
-            })?;
+        let value = object.get(key).and_then(|v| v.as_str()).ok_or_else(|| {
+            MigrationError::LegacyAnchorInvalid(format!("anchor {key} is not a string"))
+        })?;
         let path = PathBuf::from(value);
         if !path.is_absolute() || value.contains('\0') {
             return Err(MigrationError::LegacyAnchorInvalid(format!(
@@ -997,7 +1007,10 @@ fn migrate_legacy_data_root(
     if !paths.data_root.exists() {
         if let Some(parent) = paths.data_root.parent() {
             fs::create_dir_all(parent).map_err(|error| {
-                MigrationError::DataRootMigrationFailed(format!("create {}: {error}", parent.display()))
+                MigrationError::DataRootMigrationFailed(format!(
+                    "create {}: {error}",
+                    parent.display()
+                ))
             })?;
         }
         move_path(legacy, &paths.data_root).map_err(|error| {
@@ -1014,10 +1027,7 @@ fn migrate_legacy_data_root(
     Ok(Some(legacy.display().to_string()))
 }
 
-fn archive_anchor(
-    paths: &LegacyTakeoverPaths,
-    archive_dir: &Path,
-) -> Result<bool, MigrationError> {
+fn archive_anchor(paths: &LegacyTakeoverPaths, archive_dir: &Path) -> Result<bool, MigrationError> {
     let Some(anchor_path) = &paths.anchor_path else {
         return Ok(false);
     };
@@ -1048,7 +1058,9 @@ fn purge_plaintext_session(paths: &LegacyTakeoverPaths) -> Result<bool, Migratio
     if !metadata.file_type().is_file() {
         // A symlink is not followed; remove only the link itself.
         fs::remove_file(&path).map_err(|error| {
-            MigrationError::SessionCleanupFailed(format!("remove non-regular session path: {error}"))
+            MigrationError::SessionCleanupFailed(format!(
+                "remove non-regular session path: {error}"
+            ))
         })?;
         return Ok(true);
     }
@@ -1096,7 +1108,9 @@ fn write_takeover_marker(
 ) -> Result<(), MigrationError> {
     let data_dir = paths.data_root.join("data");
     fs::create_dir_all(&data_dir).map_err(|error| {
-        MigrationError::ArchiveFailed(format!("create data directory for takeover marker: {error}"))
+        MigrationError::ArchiveFailed(format!(
+            "create data directory for takeover marker: {error}"
+        ))
     })?;
     let marker = TakeoverMarker {
         schema: 1,
@@ -1203,8 +1217,10 @@ mod tests {
         )
         .unwrap();
         if epoch == 2 {
-            conn.execute_batch("CREATE TABLE knowledge_entries (id TEXT PRIMARY KEY); PRAGMA user_version = 2;")
-                .unwrap();
+            conn.execute_batch(
+                "CREATE TABLE knowledge_entries (id TEXT PRIMARY KEY); PRAGMA user_version = 2;",
+            )
+            .unwrap();
             conn.execute(
                 "INSERT INTO schema_migrations (id, applied_at, checksum, app_version) VALUES (?1, '2026-01-01T00:00:00Z', 'sha256:00', '2.0.0')",
                 [V2_SCHEMA_EPOCH_MARKER],
@@ -1223,12 +1239,21 @@ mod tests {
             [head],
         )
         .unwrap();
-        conn.execute("INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')", [])
-            .unwrap();
-        conn.execute("INSERT INTO attachments (email_id, stored_name) VALUES (1, 'x'), (2, 'y')", [])
-            .unwrap();
-        conn.execute("INSERT INTO pipeline_cursors (name, value) VALUES ('patrol', '7')", [])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO attachments (email_id, stored_name) VALUES (1, 'x'), (2, 'y')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pipeline_cursors (name, value) VALUES ('patrol', '7')",
+            [],
+        )
+        .unwrap();
         conn.close().unwrap();
     }
 
@@ -1251,19 +1276,29 @@ mod tests {
              PRAGMA user_version = 2;"
         )
         .unwrap();
-        for id in std::iter::once(V2_SCHEMA_EPOCH_MARKER).chain(V2_KNOWN_MIGRATIONS.iter().copied()) {
+        for id in std::iter::once(V2_SCHEMA_EPOCH_MARKER).chain(V2_KNOWN_MIGRATIONS.iter().copied())
+        {
             conn.execute(
                 "INSERT INTO schema_migrations (id, applied_at, checksum, app_version) VALUES (?1, '2026-01-01T00:00:00Z', 'sha256:00', '2.0.0')",
                 [id],
             )
             .unwrap();
         }
-        conn.execute("INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')", [])
-            .unwrap();
-        conn.execute("INSERT INTO attachments (email_id, stored_name) VALUES (1, 'x'), (2, 'y')", [])
-            .unwrap();
-        conn.execute("INSERT INTO pipeline_cursors (name, value) VALUES ('patrol', '7')", [])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO attachments (email_id, stored_name) VALUES (1, 'x'), (2, 'y')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pipeline_cursors (name, value) VALUES ('patrol', '7')",
+            [],
+        )
+        .unwrap();
         conn.close().unwrap();
     }
 
@@ -1315,7 +1350,9 @@ mod tests {
             let mut remaining = self.fail_stops.lock().unwrap();
             if *remaining > 0 {
                 *remaining -= 1;
-                return Err(MigrationError::StopServiceFailed("simulated stop failure".into()));
+                return Err(MigrationError::StopServiceFailed(
+                    "simulated stop failure".into(),
+                ));
             }
             self.stopped
                 .lock()
@@ -1343,12 +1380,19 @@ mod tests {
             legacy_data_root: None,
             anchor_path: None,
         };
-        let outcome = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::CancelAndExit).unwrap();
+        let outcome =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::CancelAndExit).unwrap();
         assert_eq!(outcome, MigrationOutcome::CancelledByUser);
         assert_eq!(ctrl.stops(), 0);
         assert_eq!(fs::read(&db).unwrap(), before);
-        assert_eq!(fs::read_to_string(&session).unwrap(), "{\"sid\":\"secret\"}");
-        assert!(!data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME).exists());
+        assert_eq!(
+            fs::read_to_string(&session).unwrap(),
+            "{\"sid\":\"secret\"}"
+        );
+        assert!(!data_root
+            .join("data")
+            .join(TAKEOVER_MARKER_FILE_NAME)
+            .exists());
     }
 
     #[test]
@@ -1356,33 +1400,52 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let v1 = dir.path().join("v1.db");
         make_v1_db(&v1);
-        assert_eq!(inspect_sqlite_schema_readonly(&v1).unwrap(), SCHEMA_EPOCH_V1);
+        assert_eq!(
+            inspect_sqlite_schema_readonly(&v1).unwrap(),
+            SCHEMA_EPOCH_V1
+        );
         let state = inspect_schema_state_readonly(&v1).unwrap();
         assert_eq!(state.migration_head, V1_SCHEMA_HEAD);
         assert_eq!(state.counts.emails, 3);
 
         let v2 = dir.path().join("v2.db");
         make_v2_db(&v2);
-        assert_eq!(inspect_sqlite_schema_readonly(&v2).unwrap(), SCHEMA_EPOCH_V2);
-        assert_eq!(inspect_schema_state_readonly(&v2).unwrap().migration_head, V2_SCHEMA_HEAD);
+        assert_eq!(
+            inspect_sqlite_schema_readonly(&v2).unwrap(),
+            SCHEMA_EPOCH_V2
+        );
+        assert_eq!(
+            inspect_schema_state_readonly(&v2).unwrap().migration_head,
+            V2_SCHEMA_HEAD
+        );
 
         let future = dir.path().join("future.db");
         let conn = Connection::open(&future).unwrap();
-        conn.execute_batch("PRAGMA user_version = 3; CREATE TABLE emails (id INTEGER PRIMARY KEY);")
-            .unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version = 3; CREATE TABLE emails (id INTEGER PRIMARY KEY);",
+        )
+        .unwrap();
         let error = inspect_sqlite_schema_readonly(&future).unwrap_err();
         assert_eq!(
             error,
-            MigrationError::FutureSchemaEpoch { found: 3, max: MAX_SCHEMA_EPOCH }
+            MigrationError::FutureSchemaEpoch {
+                found: 3,
+                max: MAX_SCHEMA_EPOCH
+            }
         );
         let ctrl = MockController::new(Some(service()));
         let paths = LegacyTakeoverPaths::isolated(dir.path());
         fs::create_dir_all(dir.path().join("data")).unwrap();
         fs::copy(&future, dir.path().join("data").join("mail.db")).unwrap();
-        let error = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap_err();
+        let error =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap_err();
         assert!(matches!(error, MigrationError::FutureSchemaEpoch { .. }));
-        assert_eq!(ctrl.stops(), 0, "future epoch must fail closed before stopping the service");
+        assert_eq!(
+            ctrl.stops(),
+            0,
+            "future epoch must fail closed before stopping the service"
+        );
     }
 
     #[test]
@@ -1398,7 +1461,7 @@ mod tests {
         let conn = Connection::open(&missing).unwrap();
         conn.execute_batch(
             "CREATE TABLE schema_migrations (id TEXT PRIMARY KEY);
-             INSERT INTO schema_migrations VALUES ('031-cli-ui-approval');"
+             INSERT INTO schema_migrations VALUES ('031-cli-ui-approval');",
         )
         .unwrap();
         assert!(matches!(
@@ -1414,7 +1477,7 @@ mod tests {
              CREATE TABLE pipeline_cursors (id INTEGER PRIMARY KEY);
              CREATE TABLE knowledge_entries (id TEXT PRIMARY KEY);
              INSERT INTO schema_migrations VALUES ('v2-005-priority-rule-history');
-             PRAGMA user_version = 2;"
+             PRAGMA user_version = 2;",
         )
         .unwrap();
         assert!(matches!(
@@ -1438,8 +1501,9 @@ mod tests {
             legacy_data_root: Some(legacy_root.clone()),
             anchor_path: None,
         };
-        let error = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap_err();
+        let error =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap_err();
         assert!(matches!(error, MigrationError::DualDatabase(_)));
         assert_eq!(ctrl.stops(), 0);
         assert!(data_root.join("data").join("mail.db").is_file());
@@ -1459,16 +1523,21 @@ mod tests {
         *ctrl.fail_stops.lock().unwrap() = 1;
         let paths = LegacyTakeoverPaths::isolated(data_root);
 
-        let first = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap_err();
+        let first =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap_err();
         assert!(matches!(first, MigrationError::StopServiceFailed(_)));
         // Failed stop must not revive or pretend success; data/session stay untouched.
         assert!(ctrl.detect().is_some());
         assert!(session.exists());
-        assert!(!data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME).exists());
+        assert!(!data_root
+            .join("data")
+            .join(TAKEOVER_MARKER_FILE_NAME)
+            .exists());
 
-        let second = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap();
+        let second =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap();
         match second {
             MigrationOutcome::TakenOverInPlace { session_purged, .. } => assert!(session_purged),
             other => panic!("unexpected outcome: {other:?}"),
@@ -1476,7 +1545,10 @@ mod tests {
         assert!(ctrl.detect().is_none());
         assert!(!session.exists());
         assert_eq!(counts(&db), before);
-        assert!(data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME).is_file());
+        assert!(data_root
+            .join("data")
+            .join(TAKEOVER_MARKER_FILE_NAME)
+            .is_file());
     }
 
     #[test]
@@ -1491,11 +1563,15 @@ mod tests {
         let preview = probe_legacy_takeover(&ctrl, &paths).unwrap().unwrap();
         assert!(preview.plaintext_session_present);
         assert!(preview.requires_relogin);
-        let outcome = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap();
+        let outcome =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap();
         assert!(matches!(
             outcome,
-            MigrationOutcome::TakenOverInPlace { session_purged: true, .. }
+            MigrationOutcome::TakenOverInPlace {
+                session_purged: true,
+                ..
+            }
         ));
         assert!(!session.exists());
         let mut leftovers = Vec::new();
@@ -1518,7 +1594,8 @@ mod tests {
                 assert!(!content.contains("PLAINTEXT_SESSION_SECRET_123"));
             }
         }
-        let marker = fs::read_to_string(data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME)).unwrap();
+        let marker =
+            fs::read_to_string(data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME)).unwrap();
         assert!(!marker.contains("PLAINTEXT_SESSION_SECRET_123"));
     }
 
@@ -1550,8 +1627,9 @@ mod tests {
             legacy_data_root: Some(legacy_root.clone()),
             anchor_path: Some(anchor.clone()),
         };
-        let outcome = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap();
+        let outcome =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap();
         match outcome {
             MigrationOutcome::TakenOverInPlace {
                 schema_version,
@@ -1560,16 +1638,27 @@ mod tests {
                 ..
             } => {
                 assert_eq!(schema_version, SCHEMA_EPOCH_V1);
-                assert_eq!(migrated_from.as_deref(), Some(legacy_root.display().to_string().as_str()));
+                assert_eq!(
+                    migrated_from.as_deref(),
+                    Some(legacy_root.display().to_string().as_str())
+                );
                 assert!(anchor_archived);
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
-        assert!(!legacy_root.exists(), "the old data root must stop existing after migration");
+        assert!(
+            !legacy_root.exists(),
+            "the old data root must stop existing after migration"
+        );
         assert!(!anchor.exists());
         assert_eq!(counts(&data_root.join("data").join("mail.db")).emails, 3);
-        assert!(data_root.join("data").join("takeover-archive").join(LEGACY_ANCHOR_FILE_NAME).is_file());
-        let marker = fs::read_to_string(data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME)).unwrap();
+        assert!(data_root
+            .join("data")
+            .join("takeover-archive")
+            .join(LEGACY_ANCHOR_FILE_NAME)
+            .is_file());
+        let marker =
+            fs::read_to_string(data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME)).unwrap();
         assert!(marker.contains("migratedFrom"));
         assert!(!data_root.join("data").join("api-session.json").exists());
     }
@@ -1589,8 +1678,9 @@ mod tests {
             legacy_data_root: None,
             anchor_path: Some(anchor.clone()),
         };
-        let error = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap_err();
+        let error =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap_err();
         assert!(matches!(error, MigrationError::LegacyAnchorInvalid(_)));
         assert_eq!(ctrl.stops(), 0);
         assert!(anchor.exists());
@@ -1641,11 +1731,7 @@ mod tests {
     }
 
     impl SystemCommandRunner for FakeRunner {
-        fn run(
-            &self,
-            program: &str,
-            args: &[String],
-        ) -> std::io::Result<CommandOutput> {
+        fn run(&self, program: &str, args: &[String]) -> std::io::Result<CommandOutput> {
             self.calls
                 .lock()
                 .unwrap()
@@ -1700,14 +1786,23 @@ mod tests {
                             } else {
                                 String::new()
                             },
-                            stderr: if present { "" } else { "ERROR: The system cannot find the file specified." }.to_string(),
+                            stderr: if present {
+                                ""
+                            } else {
+                                "ERROR: The system cannot find the file specified."
+                            }
+                            .to_string(),
                         });
                     }
                     "/Query" => {
                         let present = *self.windows_task_present.lock().unwrap();
                         return Ok(CommandOutput {
                             success: present,
-                            stdout: if present { "TaskName: Zy-Mail WebUI".to_string() } else { String::new() },
+                            stdout: if present {
+                                "TaskName: Zy-Mail WebUI".to_string()
+                            } else {
+                                String::new()
+                            },
                             stderr: String::new(),
                         });
                     }
@@ -1759,21 +1854,29 @@ mod tests {
             runner.clone(),
             LegacyHostPlatform::Macos,
         );
-        assert_eq!(ctrl.detect().unwrap().kind, LegacyServiceKind::MacosLaunchAgent);
+        assert_eq!(
+            ctrl.detect().unwrap().kind,
+            LegacyServiceKind::MacosLaunchAgent
+        );
         assert!(ctrl.detect().unwrap().active);
 
         let paths = LegacyTakeoverPaths::isolated(&data_root);
-        let first = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap_err();
+        let first =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap_err();
         assert!(matches!(first, MigrationError::StopServiceFailed(_)));
         // A failed bootout leaves the plist and the loaded job detectable for retry.
         assert!(plist.is_file());
         assert!(ctrl.detect().is_some());
         assert!(ctrl.detect().unwrap().active);
-        assert!(!data_root.join("data").join(TAKEOVER_MARKER_FILE_NAME).exists());
+        assert!(!data_root
+            .join("data")
+            .join(TAKEOVER_MARKER_FILE_NAME)
+            .exists());
 
-        let outcome = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap();
+        let outcome =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap();
         assert!(matches!(outcome, MigrationOutcome::TakenOverInPlace { .. }));
         assert!(!plist.exists(), "plist must leave LaunchAgents");
         let archive = data_root
@@ -1781,14 +1884,21 @@ mod tests {
             .join(TAKEOVER_ARCHIVE_DIR_NAME)
             .join("launchd")
             .join(MACOS_LEGACY_PLIST_NAME);
-        assert_eq!(fs::read_to_string(&archive).unwrap(), "<plist>legacy</plist>");
+        assert_eq!(
+            fs::read_to_string(&archive).unwrap(),
+            "<plist>legacy</plist>"
+        );
         assert!(ctrl.detect().is_none());
         assert_eq!(counts(&data_root.join("data").join("mail.db")), before);
 
         let target = ctrl.macos_target();
         assert!(runner.has_call(
             "launchctl",
-            &["bootout", &format!("gui/{}", current_uid()), &plist.display().to_string()]
+            &[
+                "bootout",
+                &format!("gui/{}", current_uid()),
+                &plist.display().to_string()
+            ]
         ));
         assert!(runner.has_call("launchctl", &["disable", &target]));
     }
@@ -1807,13 +1917,20 @@ mod tests {
             runner.clone(),
             LegacyHostPlatform::Windows,
         );
-        assert_eq!(ctrl.detect().unwrap().kind, LegacyServiceKind::WindowsScheduledTask);
+        assert_eq!(
+            ctrl.detect().unwrap().kind,
+            LegacyServiceKind::WindowsScheduledTask
+        );
         let paths = LegacyTakeoverPaths::isolated(&data_root);
-        let outcome = run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
-            .unwrap();
+        let outcome =
+            run_legacy_takeover(&ctrl, &paths, |_| TakeoverDecision::ConfirmStopAndTakeover)
+                .unwrap();
         assert!(matches!(
             outcome,
-            MigrationOutcome::TakenOverInPlace { stopped_service: Some(LegacyServiceKind::WindowsScheduledTask), .. }
+            MigrationOutcome::TakenOverInPlace {
+                stopped_service: Some(LegacyServiceKind::WindowsScheduledTask),
+                ..
+            }
         ));
         assert!(ctrl.detect().is_none());
         let xml = data_root
@@ -1829,6 +1946,9 @@ mod tests {
         let end = runner.position_of("schtasks.exe", "/End").unwrap();
         let delete = runner.position_of("schtasks.exe", "/Delete").unwrap();
         assert!(first_query < end && end < delete);
-        assert!(runner.has_call("schtasks.exe", &["/Delete", "/TN", WINDOWS_LEGACY_TASK_NAME, "/F"]));
+        assert!(runner.has_call(
+            "schtasks.exe",
+            &["/Delete", "/TN", WINDOWS_LEGACY_TASK_NAME, "/F"]
+        ));
     }
 }

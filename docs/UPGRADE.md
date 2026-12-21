@@ -133,7 +133,9 @@ zy-mail mail preflight --agent-json  # 查看 data.webui.state 与 deep_links
 
 原生 Zy-Mail App 是默认界面；无头/Linux 环境可运行 `zy-mail webui` 前台启动一次性受保护审批页（`http://127.0.0.1:12345`）。完整验收以 `zy-mail doctor --online --json` 的 `overall=ready` 和 `completion.overall=ready` 为准。
 
-升级后**始终重新分发一次 Skill 并收敛宿主集成**，让宿主里的副本、DSH 插件与刚装好的产品同版本：源码工作区用 `make install-skill`，从 CLI 包安装时运行当前 runtime 的 `scripts/install-skill.js`。该命令把 `zy-mail` Skill 写入已识别的宿主副本，并把 DSH 各 profile 的 `dsh-mail` 链接与 cordis 配置收敛到活动 runtime（DSH 的 Skill 由 `dsh-mail` bundle 提供，不另写副本）。之后完整重启宿主 Agent 与 DSH，让它重新加载新的 Skill、CLI 与插件；磁盘绑定与宿主加载分别验收。命令契约随时可查：`zy-mail schema <command> <subcommand>`。
+使用原生 Zy-Mail App 时，升级只需替换 App 并重新打开。App 自带 bundle 是唯一真源：启动任务先核对 App、产品包和 `dsh-mail` 版本一致，再自动续期 app-owned `zy-mail` CLI wrapper、同步已识别宿主的 `zy-mail` Skill，并把 DSH 各 profile 的 `dsh-mail` 链接、依赖和 `cordis.patch.yml` 收敛到同一个 bundle；无需手工运行 Skill 命令。CLI wrapper、Skill 副本与 DSH 配置不从 versioned `current` 或其他独立安装取得内容。App 内嵌 CLI 拒绝 `install --payload-only` 与 `update apply`，不会反向覆盖 App 管理的入口。未知 `zy-mail` 文件仍作为冲突保留，DSH 中用户明确禁用的插件保持禁用，旧 `*.bak-*` / `*.backup*` profile 目录不会被当作活动 profile。若升级后状态卡提示 DSH profile 正被占用，关闭 DSH 或稍后点「重新检查」即可；已同步项保持只读，不会重复改写。
+
+源码工作区、纯 CLI 或无 App 的排障场景可运行 `node scripts/install-skill.js --zy-mail-root <bundle> --node-path <node>`（维护入口同时支持 `--if-needed`）。完成后完整重启宿主 Agent 与 DSH，让运行中进程重新加载新的 Skill、CLI 与插件；磁盘绑定与宿主加载分别验收。命令契约随时可查：`zy-mail schema <command> <subcommand>`。
 
 ---
 

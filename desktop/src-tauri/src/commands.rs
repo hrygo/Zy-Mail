@@ -8,12 +8,11 @@
 //! `webui_navigation.rs`, native login flows in `auth_flow.rs`, preferences in
 //! `desktop_preferences.rs` and diagnostics export in `diagnostics.rs`.
 
-use crate::auth_flow::{
-    CompleteNativeLoginPayload, HarvestNativeLoginPayload,
-};
+use crate::auth_flow::{CompleteNativeLoginPayload, HarvestNativeLoginPayload};
 use crate::auth_webview::InteractiveAuthGate;
 use crate::cli_installer;
 use crate::cli_migration::{MigrationOutcome, OsLegacyServiceController, TakeoverDecision};
+use crate::desktop_integration::{self, DesktopIntegrationStatus};
 use crate::desktop_preferences::{DesktopPreferences, DesktopPreferencesState};
 use crate::keychain::OsKeyringBackend;
 use crate::sidecar::resolve_bundled_sidecar_paths;
@@ -35,6 +34,34 @@ pub fn get_desktop_runtime_status(
     runtime: State<'_, DesktopRuntimeManager>,
 ) -> Result<DesktopRuntimeSnapshot, String> {
     runtime.snapshot().map_err(|e| e.to_string())
+}
+
+/// Read the latest non-secret App integration receipt. The startup task writes
+/// this after converging the CLI wrapper, host Skills and DSH bindings; an
+/// absent or stale-version receipt is reported as `null` while that task runs.
+#[tauri::command]
+pub fn get_desktop_integration_status(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<Option<DesktopIntegrationStatus>, String> {
+    let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
+    let path = PathBuf::from(snapshot.data_dir).join(desktop_integration::DESKTOP_INTEGRATION_FILE);
+    desktop_integration::read_status_file(&path, &app.package_info().version.to_string())
+}
+
+/// Re-run the same silent convergence used at App startup. This never forces an
+/// unknown CLI replacement or steals a busy DSH profile lock; it only retries
+/// the safe, idempotent projections and returns the new visible status.
+#[tauri::command]
+pub async fn retry_desktop_integration(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntimeManager>,
+) -> Result<DesktopIntegrationStatus, String> {
+    let data_dir = {
+        let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
+        PathBuf::from(snapshot.data_dir)
+    };
+    Ok(desktop_integration::converge_startup_integration(&app, &data_dir).await)
 }
 
 /// Public-default first-install onboarding: persist the validated Webmail URL
@@ -264,8 +291,8 @@ fn cli_wrapper_context(
     let resource_dir = app.path().resource_dir().ok();
     let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref())
         .map_err(|error| error.to_string())?;
-    let executable = std::env::current_exe()
-        .unwrap_or_else(|_| std::path::PathBuf::from("zy-mail"));
+    let executable =
+        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("zy-mail"));
     Ok(cli_installer::CliInstallContext::new(
         &app.package_info().version.to_string(),
         &data_dir,
@@ -275,7 +302,9 @@ fn cli_wrapper_context(
     ))
 }
 
-fn ensure_cli_path_for_current_user(context: &cli_installer::CliInstallContext) -> Result<(), String> {
+fn ensure_cli_path_for_current_user(
+    context: &cli_installer::CliInstallContext,
+) -> Result<(), String> {
     let Some(home) = cli_installer::home_directory() else {
         return Ok(());
     };

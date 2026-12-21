@@ -32,6 +32,12 @@ Host + Client 集成层：把本机 Zy-Mail 的邮件入口、状态面板、固
 
 `cordis.patch.yml` 的 `name` 必须是相对本 patch 的 `./src/index.mjs`：宿主按 `name` 解析插件模块，市场安装目录名是 `dsh-coremail`；裸 `dsh-mail` 会抛 `ERR_MODULE_NOT_FOUND`。默认启用（`disabled: false`）；升级与重装保留用户明确禁用的状态。
 
+## 安装、升级与 profile 归属
+
+原生 Zy-Mail App 是桌面侧 `dsh-mail` 与 Skill 内容的唯一真源。App 启动时先核对 App、产品包和插件版本一致，再自动收敛已初始化的 DSH profile：`node_modules/dsh-mail` 链接、`package.json` 的 `link:` 依赖与 `dsh.profile.bundles`，以及 `cordis.patch.yml` 中的 `zyMailRoot` / `nodePath` 都指向 App 当前 bundle；不会从 versioned `current` 或其他独立安装取得内容。替换 App 后重新打开会更新绑定；运行中的 DSH 需完整重启才会加载新版本。未知或非 Zy-Mail 拥有的文件不会被覆盖，用户明确禁用的插件保持禁用。
+
+profile 发现只接受 `<dshHome>/profiles/<name>/package.json` 已初始化的目录；名称形如 `*.bak`、`*.bak-*`、`*.backup`、`*.backup-*`、`*.backup.*` 的历史备份目录会被忽略，不能作为活动 profile 参与安装或验收。源码与纯 CLI 场景使用 `node scripts/install-skill.js --zy-mail-root <bundle> --node-path <node>` 复用同一收敛逻辑。
+
 ## 状态机
 
 `createSetupService({ runner, status, resolveProduct, guideUrl, platform, home, env, now, nativeApp, discoverStandalone, readChannel, ipcClientFor, openDeepLink })` 返回 `{ state, clearCache, performAction, applyIdentity, startLogin }`（另保留 1.x 的面板入口名）。`state()` 生成 `schema_version: 1`（1.x 面板契约）：

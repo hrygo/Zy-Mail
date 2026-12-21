@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -98,6 +98,7 @@ test("stage-desktop-sidecar passes static Playwright import audit, budget <= 15 
     assert.equal(manifest.smoke.surface, "standalone-desktop");
     assert.equal(manifest.smoke.playwrightDisabled, true);
     assert.ok(manifest.payloadBytes <= manifest.budgetBytes);
+    assert.equal(existsSync(join(scratch, "scripts", "install-skill.js")), true);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

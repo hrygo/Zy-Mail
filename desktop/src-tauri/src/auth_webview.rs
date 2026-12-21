@@ -113,15 +113,19 @@ pub fn resolve_windows_webview2_profile_dir() -> PathBuf {
 }
 
 /// Strictly compares `scheme + host + port` for terminal credential harvesting.
-pub fn verify_terminal_origin(final_url: &str, expected_coremail_url: &str) -> Result<(), AuthBrokerError> {
+pub fn verify_terminal_origin(
+    final_url: &str,
+    expected_coremail_url: &str,
+) -> Result<(), AuthBrokerError> {
     let actual = Url::parse(final_url).map_err(|_| AuthBrokerError::OriginMismatch {
         expected: expected_coremail_url.to_string(),
         actual: final_url.to_string(),
     })?;
-    let expected = Url::parse(expected_coremail_url).map_err(|_| AuthBrokerError::OriginMismatch {
-        expected: expected_coremail_url.to_string(),
-        actual: final_url.to_string(),
-    })?;
+    let expected =
+        Url::parse(expected_coremail_url).map_err(|_| AuthBrokerError::OriginMismatch {
+            expected: expected_coremail_url.to_string(),
+            actual: final_url.to_string(),
+        })?;
     if actual.origin() != expected.origin() {
         return Err(AuthBrokerError::OriginMismatch {
             expected: expected.origin().ascii_serialization(),
@@ -167,8 +171,7 @@ where
 }
 
 /// Single-flight lock preventing concurrent interactive login windows (`409 AUTH_INTERACTIVE_IN_PROGRESS`).
-#[derive(Default)]
-#[derive(Debug)]
+#[derive(Default, Debug)]
 pub struct InteractiveAuthGate {
     in_flight: AtomicBool,
 }
@@ -213,7 +216,6 @@ pub fn timeout_for_mode(mode: AuthMode) -> Duration {
     }
 }
 
-
 /// Platform-neutral representation of a cookie extracted from WKHTTPCookieStore or WebView2.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,7 +230,10 @@ pub struct CookieEntry {
 }
 
 fn cookie_domain_matches(cookie_domain: &str, target_host: &str) -> bool {
-    let cd = cookie_domain.trim().trim_start_matches('.').to_ascii_lowercase();
+    let cd = cookie_domain
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
     let th = target_host.trim().to_ascii_lowercase();
     if cd.is_empty() || th.is_empty() {
         return false;
@@ -243,10 +248,11 @@ pub fn filter_and_format_cookies_for_origin(
     expected_coremail_url: &str,
     now_epoch_secs: i64,
 ) -> Result<String, AuthBrokerError> {
-    let parsed = Url::parse(expected_coremail_url).map_err(|_| AuthBrokerError::OriginMismatch {
-        expected: expected_coremail_url.to_string(),
-        actual: String::new(),
-    })?;
+    let parsed =
+        Url::parse(expected_coremail_url).map_err(|_| AuthBrokerError::OriginMismatch {
+            expected: expected_coremail_url.to_string(),
+            actual: String::new(),
+        })?;
     let target_host = parsed.host_str().unwrap_or("");
     let is_https = parsed.scheme() == "https";
 
@@ -338,14 +344,21 @@ mod tests {
             "https://mail.corp.example/coremail/",
         )
         .unwrap_err();
-        assert_eq!(err.http_status_and_code(), (403, "COREMAIL_ORIGIN_MISMATCH"));
+        assert_eq!(
+            err.http_status_and_code(),
+            (403, "COREMAIL_ORIGIN_MISMATCH")
+        );
 
         assert_eq!(
-            extract_sid_from_url("https://mail.corp.example/coremail/XT5/index.jsp?sid=BAx123#mail"),
+            extract_sid_from_url(
+                "https://mail.corp.example/coremail/XT5/index.jsp?sid=BAx123#mail"
+            ),
             Some("BAx123".to_string())
         );
         assert_eq!(
-            extract_sid_from_url("https://mail.corp.example/coremail/XT5/index.jsp#/mail?sid=FRAG456"),
+            extract_sid_from_url(
+                "https://mail.corp.example/coremail/XT5/index.jsp#/mail?sid=FRAG456"
+            ),
             Some("FRAG456".to_string())
         );
     }
@@ -366,7 +379,10 @@ mod tests {
         let gate = InteractiveAuthGate::default();
         let guard = gate.try_enter().unwrap();
         let err = gate.try_enter().unwrap_err();
-        assert_eq!(err.http_status_and_code(), (409, "AUTH_INTERACTIVE_IN_PROGRESS"));
+        assert_eq!(
+            err.http_status_and_code(),
+            (409, "AUTH_INTERACTIVE_IN_PROGRESS")
+        );
         drop(guard);
         assert!(gate.try_enter().is_ok());
     }
@@ -418,7 +434,10 @@ mod tests {
             now,
         )
         .unwrap_err();
-        assert_eq!(missing_sid.http_status_and_code(), (409, "AUTH_INTERACTIVE_REQUIRED"));
+        assert_eq!(
+            missing_sid.http_status_and_code(),
+            (409, "AUTH_INTERACTIVE_REQUIRED")
+        );
     }
 
     #[test]
@@ -453,6 +472,9 @@ mod tests {
             extract_sid_from_cookies(&cookies[..1], &target, now).as_deref(),
             Some("FALLBACK_SID")
         );
-        assert_eq!(extract_sid_from_cookies(&cookies, &target, now + 1000), None);
+        assert_eq!(
+            extract_sid_from_cookies(&cookies, &target, now + 1000),
+            None
+        );
     }
 }

@@ -208,6 +208,44 @@ export interface DesktopRuntimeSnapshot {
   lastError: string | null;
 }
 
+export interface CliIntegrationStatus {
+  status: string;
+  state: string;
+  wrapperPath: string;
+  inPath: boolean;
+  pathIntegration: string;
+  code?: string | null;
+  detail?: string | null;
+}
+
+export interface SkillsIntegrationStatus {
+  status: string;
+  code?: string | null;
+  hosts: string[];
+  unchanged: string[];
+  skippedHosts: string[];
+  detail?: string | null;
+}
+
+export interface DshPluginIntegrationStatus {
+  status: string;
+  code?: string | null;
+  profiles: string[];
+  hostActivation: string;
+  detail?: string | null;
+}
+
+export interface DesktopIntegrationStatus {
+  schemaVersion: number;
+  appVersion: string;
+  status: "ready" | "attention" | "degraded" | string;
+  checkedAtEpochSeconds: number;
+  cli: CliIntegrationStatus;
+  skills: SkillsIntegrationStatus;
+  dshPlugin: DshPluginIntegrationStatus;
+  hostActivation: string;
+}
+
 export interface DesktopPreferences {
   tray_enabled: boolean;
   autostart_enabled: boolean;
@@ -259,6 +297,28 @@ export async function fetchDesktopRuntimeStatus(
 ): Promise<DesktopRuntimeSnapshot | null> {
   return invokeDesktopCommand<DesktopRuntimeSnapshot>(
     "get_desktop_runtime_status",
+    undefined,
+    surfaceOverride,
+  );
+}
+
+/** Read the App-owned CLI, Skills and DSH convergence receipt. */
+export async function fetchDesktopIntegrationStatus(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopIntegrationStatus | null> {
+  return invokeDesktopCommand<DesktopIntegrationStatus | null>(
+    "get_desktop_integration_status",
+    undefined,
+    surfaceOverride,
+  ).then((value) => value ?? null);
+}
+
+/** Retry the same safe, idempotent convergence used when the App starts. */
+export async function retryDesktopIntegration(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopIntegrationStatus | null> {
+  return invokeDesktopCommand<DesktopIntegrationStatus>(
+    "retry_desktop_integration",
     undefined,
     surfaceOverride,
   );

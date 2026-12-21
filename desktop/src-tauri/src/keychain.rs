@@ -63,7 +63,10 @@ impl KeyringBackend for OsKeyringBackend {
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(keyring::Error::PlatformFailure(err)) => {
                 let msg = err.to_string();
-                if msg.to_lowercase().contains("denied") || msg.contains("-25293") || msg.contains("-128") {
+                if msg.to_lowercase().contains("denied")
+                    || msg.contains("-25293")
+                    || msg.contains("-128")
+                {
                     Err(KeychainError::AccessDenied(msg))
                 } else {
                     Err(KeychainError::Backend(msg))

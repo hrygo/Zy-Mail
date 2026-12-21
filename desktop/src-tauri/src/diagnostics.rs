@@ -107,12 +107,16 @@ mod diagnostics_export_tests {
         // Re-exporting must not include the previously written sanitized bundle itself.
         let second = export_sanitized_diagnostics_from(&log_dir).unwrap();
         let content2 = fs::read_to_string(&second).unwrap();
-        assert_eq!(content.matches("=== ").count(), content2.matches("=== ").count());
+        assert_eq!(
+            content.matches("=== ").count(),
+            content2.matches("=== ").count()
+        );
     }
 
     #[test]
     fn redacts_sid_and_tokens_from_diagnostic_logs() {
-        let sample = "GET /coremail?sid=SECRET12345\ncookieString: Coremail.sid=abc\nnormal info line";
+        let sample =
+            "GET /coremail?sid=SECRET12345\ncookieString: Coremail.sid=abc\nnormal info line";
         let redacted = redact_sensitive_log_lines(sample);
         assert!(!redacted.contains("SECRET12345"));
         assert!(!redacted.contains("Coremail.sid=abc"));
@@ -122,7 +126,8 @@ mod diagnostics_export_tests {
 
     #[test]
     fn redacts_desktop_bootstrap_token_query_from_diagnostic_logs() {
-        let sample = "GET /__zymail/desktop-bootstrap?token=SECRET_BOOTSTRAP\nlocal_api_token: LEAK";
+        let sample =
+            "GET /__zymail/desktop-bootstrap?token=SECRET_BOOTSTRAP\nlocal_api_token: LEAK";
         let redacted = redact_sensitive_log_lines(sample);
         assert!(!redacted.contains("SECRET_BOOTSTRAP"));
         assert!(!redacted.contains("LEAK"));

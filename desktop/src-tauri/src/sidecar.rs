@@ -183,7 +183,10 @@ pub fn serialize_handshake_line(handshake: &RuntimeStdinHandshake) -> Result<Str
 
 pub fn restart_backoff_for_attempt(attempt: u32) -> Option<Duration> {
     let idx = attempt as usize;
-    BACKOFF_DELAYS_MS.get(idx).copied().map(Duration::from_millis)
+    BACKOFF_DELAYS_MS
+        .get(idx)
+        .copied()
+        .map(Duration::from_millis)
 }
 
 /// Stateful exponential backoff tracker for Sidecar crash recovery (1s -> 2s -> 4s -> exhausted).
@@ -388,7 +391,6 @@ fn bind_windows_job_object(child: &Child) -> Result<windows_job::JobObject, Side
     windows_job::JobObject::create_and_assign(raw)
         .map_err(|err| SidecarError::JobObject(err.to_string()))
 }
-
 
 /// Sends SIGTERM to the sidecar process. Returns `false` when the child has no
 /// PID anymore (already reaped), which callers treat as a clean no-op.
@@ -676,7 +678,9 @@ pub fn spawn_sidecar_supervisor<H: SidecarSupervisionHost>(
 
             match ManagedSidecar::spawn(&spec).await {
                 Ok(new_sidecar) => {
-                    match wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS).await {
+                    match wait_for_health_ready(port, &local_api_token, HEALTH_READY_TIMEOUT_MS)
+                        .await
+                    {
                         Ok(()) => {
                             if !host.on_supervisor_restarted(new_sidecar) {
                                 break;
@@ -740,7 +744,10 @@ mod tests {
         assert!(args.contains(&"--stdin-handshake".to_string()));
 
         let env = build_sidecar_env(&spec);
-        assert_eq!(env.get(ENV_DISABLE_PLAYWRIGHT).map(String::as_str), Some("1"));
+        assert_eq!(
+            env.get(ENV_DISABLE_PLAYWRIGHT).map(String::as_str),
+            Some("1")
+        );
         assert!(env.contains_key(ENV_NODE_EXTRA_CA_CERTS));
         assert!(!env.contains_key("NODE_TLS_REJECT_UNAUTHORIZED"));
 
@@ -751,9 +758,18 @@ mod tests {
 
     #[test]
     fn enforces_three_step_exponential_backoff() {
-        assert_eq!(restart_backoff_for_attempt(0), Some(Duration::from_millis(1_000)));
-        assert_eq!(restart_backoff_for_attempt(1), Some(Duration::from_millis(2_000)));
-        assert_eq!(restart_backoff_for_attempt(2), Some(Duration::from_millis(4_000)));
+        assert_eq!(
+            restart_backoff_for_attempt(0),
+            Some(Duration::from_millis(1_000))
+        );
+        assert_eq!(
+            restart_backoff_for_attempt(1),
+            Some(Duration::from_millis(2_000))
+        );
+        assert_eq!(
+            restart_backoff_for_attempt(2),
+            Some(Duration::from_millis(4_000))
+        );
         assert_eq!(restart_backoff_for_attempt(3), None);
     }
 
@@ -786,7 +802,9 @@ mod tests {
 
     #[tokio::test]
     async fn polls_health_endpoint_until_ready() {
-        let listener = TcpListener::bind(format!("{LOOPBACK_IPV4}:0")).await.unwrap();
+        let listener = TcpListener::bind(format!("{LOOPBACK_IPV4}:0"))
+            .await
+            .unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move {
             if let Ok((mut stream, _)) = listener.accept().await {
@@ -817,7 +835,10 @@ mod tests {
 
         let resolved = resolve_bundled_sidecar_paths(Some(dir.path())).unwrap();
         assert_eq!(resolved.node_binary, sidecar.join(node_name));
-        assert_eq!(resolved.entry_script, sidecar.join("bin").join("zy-mail.js"));
+        assert_eq!(
+            resolved.entry_script,
+            sidecar.join("bin").join("zy-mail.js")
+        );
         assert!(resolved.bundled_ca_pem.is_some());
     }
     #[test]
@@ -878,7 +899,9 @@ mod tests {
             "a SIGTERM handler should let the child exit before escalation"
         );
         assert_eq!(
-            std::fs::read_to_string(&graceful).unwrap_or_default().trim(),
+            std::fs::read_to_string(&graceful)
+                .unwrap_or_default()
+                .trim(),
             "graceful",
             "the child must receive SIGTERM and run its handler before the grace period expires"
         );
@@ -958,7 +981,9 @@ mod tests {
             .unwrap();
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(
-            std::fs::read_to_string(&graceful).unwrap_or_default().trim(),
+            std::fs::read_to_string(&graceful)
+                .unwrap_or_default()
+                .trim(),
             "graceful"
         );
     }
