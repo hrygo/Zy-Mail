@@ -113,6 +113,7 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 - 首次启动向导收集 Webmail URL 与邮箱地址并写 `policies/product-profile.json`，登录在原生 WKWebView 中完成。桌面端不依赖 Playwright，也不注册常驻 WebUI 服务；CLI 与无头环境使用 `zy-mail install --payload-only`、`zy-mail onboard --if-needed`、`zy-mail login` 和 `zy-mail doctor --online --json` 验收。
 - 安装完成同时要求退出码 0、`status=ready`、`completion.overall=ready`。安装结果用 `needs_user_action` 与 `phase` 表达交接，仅剩 `HANDOFF_AUTOMATION_TO_AGENT` 时允许退出 0，整体仍为待接力。用户身份与增强偏好写入已确认值。外部自动化创建并回读后才登记 provider、计划 ID 和验证时间。
 - 桌面 App 内置 `zy-mail` CLI wrapper（菜单「安装 zy-mail 命令行工具…」）；版本化 runtime 与升级切换沿用现有安装事务，以活动版本响应和 `zy-mail doctor --online --json` 为验收证据。
+- **本机升级范围**。本机升级或替换时，桌面 App、CLI versioned runtime、宿主 `zy-mail` Skill 副本与 DSH 宿主插件 `dsh-mail` 一并切到目标版本：`scripts/install-skill.js` 同步已识别宿主的 Skill，并把 DSH 各 profile 的 `dsh-mail` 链接与 cordis 配置收敛到活动 runtime；DSH 的 Skill 由 `dsh-mail` bundle 提供，不写独立副本。DSH 完整重启后才算宿主加载验收。
 
 ### 发行与升级门禁
 
