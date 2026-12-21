@@ -258,4 +258,32 @@ describe("Header", () => {
     expect(versionButton?.textContent).toBe(`v${packageJson.version}`);
     expect(versionButton?.getAttribute("aria-label")).toBe(`软件更新，当前版本 v${packageJson.version}`);
   });
+
+  it("applies the desktop embed layout: header drag region and compact version badge", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenJobs={() => {}}
+          syncRunning={false}
+          embedMode="desktop"
+          onOpenUpdate={() => {}}
+        />
+      );
+    });
+
+    const header = container.querySelector("header");
+    expect(header?.getAttribute("data-window-drag")).toBe("true");
+    expect(container.querySelector("#software-update-trigger")).toBeNull();
+    const versionBadge = container.querySelector(".brand-banner-silver__version");
+    expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
+    expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+  });
 });

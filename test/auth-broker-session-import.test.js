@@ -261,7 +261,7 @@ describe("WebUI localApiToken & /api/auth/session-import", () => {
         headers: { host: "127.0.0.1:12345" },
       });
       assert.equal(bootstrap.statusCode, 303);
-      assert.equal(bootstrap.headers.location, "/");
+      assert.equal(bootstrap.headers.location, "/?embed=desktop");
       assert.equal(bootstrap.headers["cache-control"], "no-store");
       assert.equal(bootstrap.headers["referrer-policy"], "no-referrer");
       const setCookie = String(bootstrap.headers["set-cookie"]);
@@ -345,8 +345,8 @@ describe("WebUI localApiToken & /api/auth/session-import", () => {
       return response.headers.location;
     };
     try {
-      assert.equal(await location("/?view=mail&mail_id=42"), "/?view=mail&mail_id=42");
-      assert.equal(await location("/?mail_draft_id=dr_abc123"), "/?mail_draft_id=dr_abc123");
+      assert.equal(await location("/?view=mail&mail_id=42"), "/?view=mail&mail_id=42&embed=desktop");
+      assert.equal(await location("/?mail_draft_id=dr_abc123"), "/?mail_draft_id=dr_abc123&embed=desktop");
       for (const next of [
         "https://evil.example/",
         "//evil.example/",
@@ -358,7 +358,7 @@ describe("WebUI localApiToken & /api/auth/session-import", () => {
         "/api/health",
         "",
       ]) {
-        assert.equal(await location(next), "/", next);
+        assert.equal(await location(next), "/?embed=desktop", next);
       }
     } finally {
       await app.close();
