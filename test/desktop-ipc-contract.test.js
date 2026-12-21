@@ -314,6 +314,36 @@ describe("zy-mail:// desktop registration", () => {
   });
 });
 
+describe("desktop main-window webview capability presets", () => {
+  it("leaves HTML5 drag/drop to the attachment dropzones on every platform", () => {
+    const config = JSON.parse(src("desktop/src-tauri/tauri.conf.json"));
+    const main = config.app.windows.find((window) => window.label === "main");
+    assert.ok(main);
+    assert.equal(main.create, false);
+    assert.equal(main.dragDropEnabled, false, "Tauri's native file-drop interception must not swallow the WebUI's HTML5 drop events");
+
+    const compose = src("webui/src/components/ComposeMailView.tsx");
+    assert.match(compose, /onDrop=\{handleDrop\}/);
+    assert.match(compose, /event\.dataTransfer\.files/);
+    assert.doesNotMatch(compose, /onDragDropEvent|tauri:\/\/drag/, "the WebUI expects browser drag/drop, not Tauri's native drop events");
+  });
+
+  it("keeps shell navigations local and sends external/new-window links to the system handler", () => {
+    const lib = src("desktop/src-tauri/src/lib.rs");
+    const navigation = src("desktop/src-tauri/src/webui_navigation.rs");
+    const cargo = src("desktop/src-tauri/Cargo.toml");
+
+    assert.match(lib, /\.on_navigation\(webui_navigation::allow_main_window_navigation\)/);
+    assert.match(lib, /\.on_new_window\(\|url, _features\|/);
+    assert.match(lib, /tauri::webview::NewWindowResponse::Deny/);
+    assert.match(navigation, /pub fn classify_main_window_navigation/);
+    assert.match(navigation, /tauri_plugin_opener::open_url/);
+    assert.match(navigation, /MainWindowNavigation::Block/);
+    assert.match(navigation, /about:srcdoc/);
+    assert.match(cargo, /tauri-plugin-opener = "~2\.5\.5"/, "pin the 2.5 line to keep the declared Rust 1.80 MSRV");
+  });
+});
+
 describe("desktop main-window download handling", () => {
   it("builds the main window in setup from config so it can install a download handler", () => {
     const config = JSON.parse(src("desktop/src-tauri/tauri.conf.json"));
