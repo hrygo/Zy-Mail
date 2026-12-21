@@ -313,3 +313,25 @@ describe("zy-mail:// desktop registration", () => {
     assert.equal(withDesktopEmbedMode("/?mail_draft_id=dr_abc123"), "/?mail_draft_id=dr_abc123&embed=desktop");
   });
 });
+
+describe("desktop main-window download handling", () => {
+  it("builds the main window in setup from config so it can install a download handler", () => {
+    const config = JSON.parse(src("desktop/src-tauri/tauri.conf.json"));
+    const main = config.app.windows.find((window) => window.label === "main");
+    assert.ok(main, "main window config must remain present for branding and sizing");
+    assert.equal(main.create, false, "config must not auto-create the main window before the handler is attached");
+    assert.equal(main.width, 1280);
+    assert.equal(main.height, 840);
+    assert.equal(main.minWidth, 960);
+    assert.equal(main.minHeight, 640);
+
+    const lib = src("desktop/src-tauri/src/lib.rs");
+    assert.match(lib, /pub mod downloads;/);
+    assert.match(lib, /WebviewWindowBuilder::from_config\(app\.handle\(\), &main_window_config\)\?/);
+    assert.match(lib, /\.on_download\(downloads::handle_main_window_download\)/);
+    const downloads = src("desktop/src-tauri/src/downloads.rs");
+    assert.match(downloads, /DownloadEvent::Requested \{ destination, \.\. \}/);
+    assert.match(downloads, /available_download_destination\(destination\)/);
+    assert.match(downloads, /DownloadEvent::Finished \{ success, \.\. \}/);
+  });
+});

@@ -7,6 +7,7 @@ pub mod commands;
 pub mod deep_link;
 pub mod desktop_preferences;
 pub mod diagnostics;
+pub mod downloads;
 pub mod ipc_server;
 pub mod keychain;
 pub mod onboarding;
@@ -248,6 +249,21 @@ pub fn run() {
                 data_dir = %local_dir.display(),
                 "standalone desktop shell initializing"
             );
+            // The download handler is only available on the window builder, so
+            // the main window is declared with `create: false` in tauri.conf.json
+            // and built here with `from_config` to preserve its configured size
+            // and branding.
+            let main_window_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .cloned()
+                .expect("main window config is missing");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &main_window_config)?
+                .on_download(downloads::handle_main_window_download)
+                .build()?;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title(brand::DISPLAY_NAME);
             }
