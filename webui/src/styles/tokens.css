@@ -594,6 +594,31 @@
   --native-toolbar-btn-hover-fg: var(--text-primary);
   --native-toolbar-btn-active-bg: var(--color-slate-200);
 
+  /* 2b. Unified macOS Toolbar Material, Brand Identity & Integrated Search */
+  --native-toolbar-height: 48px;
+  --native-toolbar-surface: rgba(255, 255, 255, 0.84);
+  --native-toolbar-divider: rgba(15, 23, 42, 0.1);
+  --native-toolbar-search-bg: rgba(15, 23, 42, 0.045);
+  --native-toolbar-search-hover-bg: rgba(15, 23, 42, 0.068);
+  --native-toolbar-search-border: rgba(15, 23, 42, 0.06);
+  --native-toolbar-kbd-bg: rgba(255, 255, 255, 0.72);
+  --native-toolbar-kbd-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
+  --native-toolbar-group-bg: rgba(15, 23, 42, 0.038);
+  --native-toolbar-group-border: rgba(15, 23, 42, 0.06);
+  --native-toolbar-ghost-hover-bg: rgba(15, 23, 42, 0.055);
+  --native-toolbar-ghost-active-bg: rgba(15, 23, 42, 0.095);
+  --shadow-none: none;
+  --native-search-height: 32px;
+  --native-action-height: 28px;
+  --native-version-pill-height: 18px;
+  --native-brand-icon-size: 28px;
+  --native-brand-subtitle-size: 10.5px;
+  --native-search-clear-size: 16px;
+  --native-divider-height: 12px;
+  --native-search-divider-height: 14px;
+  --native-select-padding-end: 18px;
+  --native-sync-btn-height: 24px;
+
   /* 3. Refined Desktop Control Borders & Micro-Elevation (crisp, non-bouncing) */
   --native-control-border: var(--color-slate-300);
   --native-control-border-hover: var(--color-slate-400);
