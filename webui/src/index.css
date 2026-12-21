@@ -357,7 +357,7 @@ time, .tabular-nums, [data-tabular="true"] {
 }
 
 /* ==========================================================================
-   Dynamic Silver & Theme Blue Water Ripple Banner (3D 银蓝动态水波纹 Banner)
+   Integrated toolbar brand
    ========================================================================== */
 
 .brand-banner-silver {
@@ -367,221 +367,28 @@ time, .tabular-nums, [data-tabular="true"] {
   white-space: nowrap;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1);
-  border-radius: var(--radius-lg);
-  background: var(--gradient-brand-banner-default);
-  border: 1px solid var(--brand-banner-border);
-  box-shadow: var(--shadow-brand-banner);
-  user-select: none;
-  transition: border-color var(--transition-normal), background var(--transition-normal), box-shadow var(--transition-normal);
-}
-
-.brand-banner-silver:has(.version-update-trigger:hover),
-.brand-banner-silver:focus-within,
-.brand-banner-silver[data-update-open="true"] {
-  background: var(--gradient-brand-banner-hover);
-  box-shadow: var(--shadow-brand-banner-hover);
-}
-
-.brand-banner-silver:not([data-update-state]):has(.version-update-trigger:hover),
-.brand-banner-silver:not([data-update-state]):focus-within,
-.brand-banner-silver:not([data-update-state])[data-update-open="true"] {
-  border-color: var(--brand-banner-border-hover);
-}
-
-.brand-banner-silver[data-update-state="checking"],
-.brand-banner-silver[data-update-state="available"],
-.brand-banner-silver[data-update-state="running"] {
-  border-color: var(--status-info-border);
-}
-
-.brand-banner-silver[data-update-state="checking"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="checking"]:focus-within,
-.brand-banner-silver[data-update-state="checking"][data-update-open="true"],
-.brand-banner-silver[data-update-state="available"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="available"]:focus-within,
-.brand-banner-silver[data-update-state="available"][data-update-open="true"],
-.brand-banner-silver[data-update-state="running"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="running"]:focus-within,
-.brand-banner-silver[data-update-state="running"][data-update-open="true"] {
-  border-color: var(--status-info-hover-border);
-}
-
-.brand-banner-silver[data-update-state="ready"] {
-  border-color: var(--status-success-border);
-}
-
-.brand-banner-silver[data-update-state="ready"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="ready"]:focus-within,
-.brand-banner-silver[data-update-state="ready"][data-update-open="true"] {
-  border-color: var(--status-success-hover-border);
-}
-
-.brand-banner-silver[data-update-state="resumable"],
-.brand-banner-silver[data-update-state="migration"] {
-  border-color: var(--status-warning-border);
-}
-
-.brand-banner-silver[data-update-state="resumable"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="resumable"]:focus-within,
-.brand-banner-silver[data-update-state="resumable"][data-update-open="true"],
-.brand-banner-silver[data-update-state="migration"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="migration"]:focus-within,
-.brand-banner-silver[data-update-state="migration"][data-update-open="true"] {
-  border-color: var(--status-warning-hover-border);
-}
-
-.brand-banner-silver[data-update-state="needs_support"] {
-  border-color: var(--status-danger-border);
-}
-
-.brand-banner-silver[data-update-state="needs_support"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="needs_support"]:focus-within,
-.brand-banner-silver[data-update-state="needs_support"][data-update-open="true"] {
-  border-color: var(--status-danger-hover-border);
-}
-
-.brand-banner-silver[data-update-state="unavailable"] {
-  border-color: var(--status-neutral-border);
-}
-
-.brand-banner-silver[data-update-state="unavailable"]:has(.version-update-trigger:hover),
-.brand-banner-silver[data-update-state="unavailable"]:focus-within,
-.brand-banner-silver[data-update-state="unavailable"][data-update-open="true"] {
-  border-color: var(--control-border);
-}
-
-.brand-banner-silver__backdrop {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.brand-banner-silver__waves-bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  opacity: 0.42;
-  -webkit-mask-image: var(--gradient-brand-banner-waves-mask);
-  mask-image: var(--gradient-brand-banner-waves-mask);
-}
-
-.brand-banner-silver__icon-wrap {
-  position: relative;
-  width: 30px;
-  height: 30px;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--gradient-brand-icon);
-  border: 1px solid var(--brand-banner-icon-border);
-  box-shadow: var(--shadow-brand-banner-icon);
-  color: var(--color-white);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.brand-banner-silver__ripple-svg {
-  position: absolute;
-  inset: -14px;
-  width: 58px;
-  height: 58px;
-  pointer-events: none;
-}
-
-.silver-ripple-ring-1,
-.silver-ripple-ring-2,
-.silver-ripple-ring-3 {
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: scale(var(--ripple-rest-scale));
-  opacity: 0.55;
-  stroke-width: 1.25px;
-}
-
-.silver-ripple-ring-1 {
-  --ripple-rest-scale: 0.3214;
-  animation: silverRipplePulse 4.2s ease-in-out infinite;
-}
-
-.silver-ripple-ring-2 {
-  --ripple-rest-scale: 0.5;
-  animation: silverRipplePulse 4.2s ease-in-out infinite 1.4s;
-}
-
-.silver-ripple-ring-3 {
-  --ripple-rest-scale: 0.6786;
-  animation: silverRipplePulse 4.2s ease-in-out infinite 2.8s;
-}
-
-.silver-wave-flow-1 {
-  animation: silverWaveFlow 8s ease-in-out infinite alternate;
-}
-
-.silver-wave-flow-2 {
-  animation: silverWaveFlow 12s ease-in-out infinite alternate-reverse;
-}
-
-.silver-wave-flow-3 {
-  animation: silverWaveFlow 15s ease-in-out infinite alternate;
-}
-
-.silver-shimmer-sweep {
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: var(--gradient-brand-banner-shimmer);
-  pointer-events: none;
-  animation: silverSweep 4.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes silverRipplePulse {
-  0% {
-    transform: scale(0.2143);
-    opacity: 0.95;
-  }
-  50% {
-    transform: scale(0.6429);
-    opacity: 0.45;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-
-@keyframes silverWaveFlow {
-  0% {
-    transform: translateX(0) translateY(0);
-  }
-  100% {
-    transform: translateX(-24px) translateY(3px);
-  }
-}
-
-@keyframes silverSweep {
-  0% {
-    transform: translateX(-120%) rotate(25deg);
-  }
-  30%, 100% {
-    transform: translateX(140%) rotate(25deg);
-  }
+  background: var(--color-transparent);
+  box-shadow: none;
+  user-select: none;
 }
 
 .brand-banner-silver__identity {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-2);
   min-width: 0;
+}
+
+.brand-banner-silver__icon-wrap {
+  display: flex;
+  width: var(--button-height-sm);
+  height: var(--button-height-sm);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
 }
 
 .brand-banner-silver__wordmark {
@@ -593,60 +400,37 @@ time, .tabular-nums, [data-tabular="true"] {
 
 .brand-banner-silver__title {
   margin: 0;
+  color: var(--text-primary);
   font-size: var(--font-lg);
   line-height: var(--leading-none);
   font-weight: var(--weight-extrabold);
   letter-spacing: var(--tracking-tighter);
-  display: inline-block;
-  background: var(--gradient-brand-title);
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: var(--color-transparent);
-  filter: drop-shadow(var(--shadow-brand-banner-title));
-  animation: textFluidFlow 7s ease-in-out infinite;
-}
-
-@keyframes textFluidFlow {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
 }
 
 .brand-banner-silver__subtitle {
   display: block;
+  color: var(--text-muted);
   font-size: var(--font-2xs);
-  line-height: var(--leading-tight);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-wide);
-  color: var(--text-muted);
+  line-height: var(--leading-tight);
 }
 
 .brand-banner-silver__divider {
-  position: relative;
-  z-index: 1;
   flex: 0 0 1px;
   width: 1px;
   height: 18px;
-  background: var(--brand-banner-divider);
+  background: var(--shell-divider);
 }
 
 .brand-banner-silver__version {
-  position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   min-height: var(--button-height-sm);
   padding: 0 var(--space-2);
-  border: 1px solid var(--brand-banner-version-border);
+  border: 1px solid var(--color-transparent);
   border-radius: var(--radius-md);
-  background: var(--brand-banner-version-bg);
+  background: var(--color-transparent);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--font-xs);
@@ -655,21 +439,6 @@ time, .tabular-nums, [data-tabular="true"] {
   letter-spacing: var(--tracking-wide);
   line-height: var(--leading-none);
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .brand-banner-silver,
-  .silver-wave-flow-1,
-  .silver-wave-flow-2,
-  .silver-wave-flow-3,
-  .silver-ripple-ring-1,
-  .silver-ripple-ring-2,
-  .silver-ripple-ring-3,
-  .silver-shimmer-sweep,
-  .brand-banner-silver__title {
-    animation: none;
-    transition: none;
-  }
 }
 
 /* Action Items Panel Unified Styling */

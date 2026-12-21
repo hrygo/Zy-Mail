@@ -702,7 +702,7 @@ describe("Global Design Token Architecture & System Integrity", () => {
       .raw { color: #123456; border-radius: 7px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
       .gradient { background-image: linear-gradient(#fff, var(--color-slate-50)); }
       .stop-only-gradient { background: linear-gradient(var(--color-white), var(--color-slate-50)); }
-      .token-gradient { background: var(--gradient-brand-banner-default); }
+      .token-gradient { background: var(--gradient-today-progress); }
       .filter { filter: drop-shadow(0 1px 2px #000); }
       .mail-content { color: #fff; }
       .rich-email-body { color: #0f172a; }
@@ -1106,19 +1106,15 @@ describe("Global Design Token Architecture & System Integrity", () => {
     }
   });
 
-  it("keeps every brand-banner title gradient stop at 4.5:1 on its light surfaces", () => {
-    const tokenName = readCssDeclaration(".brand-banner-silver__title", "background", indexCss)
-      .match(/var\(\s*(--gradient-[a-zA-Z0-9_-]+)/)?.[1];
-    expect(tokenName).toBeDefined();
-    const gradient = tokensCss.match(new RegExp(`${tokenName}\\s*:\\s*([^;]+);`))?.[1] ?? "";
-    const stops = [...gradient.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)].map((match) => match[1]);
-    const surfaces = ["--surface-default", "--surface-subtle", "--color-blue-50", "--surface-thread-highlight"];
-    expect(stops.length).toBeGreaterThan(1);
-    for (const stop of stops) {
-      for (const surface of surfaces) {
-        expect(contrastRatio(stop, surface), `${stop} against ${surface}`).toBeGreaterThanOrEqual(4.5);
-      }
-    }
+  it("keeps the brand on the header surface with shared ink and no banner chrome", () => {
+    expect(readCssDeclaration(".brand-banner-silver", "border", indexCss)).toBe("0");
+    expect(readCssDeclaration(".brand-banner-silver", "background", indexCss)).toBe("var(--color-transparent)");
+    expect(readCssDeclaration(".brand-banner-silver", "box-shadow", indexCss)).toBe("none");
+
+    const tokenName = readCssDeclaration(".brand-banner-silver__title", "color", indexCss)
+      .match(/var\(\s*(--[a-zA-Z0-9_-]+)/)?.[1];
+    expect(tokenName).toBe("--text-primary");
+    expect(contrastRatio(tokenName!, "--surface-default")).toBeGreaterThanOrEqual(4.5);
   });
 
   it("uses shared button sizes and radius roles in Today and Workbench", () => {

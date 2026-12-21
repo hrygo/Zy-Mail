@@ -14,10 +14,10 @@
 
 .version-update-trigger:hover,
 .version-update-trigger[data-open="true"] {
-  background: var(--surface-default);
-  border-color: var(--status-info-border);
+  background: var(--surface-subtle);
+  border-color: var(--border-hairline);
   color: var(--text-primary);
-  box-shadow: var(--shadow-xs);
+  box-shadow: none;
 }
 
 .version-update-trigger:active {

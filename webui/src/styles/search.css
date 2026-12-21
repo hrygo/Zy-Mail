@@ -14,12 +14,18 @@
 }
 
 .brand-banner-silver__mail-icon {
-  position: relative;
-  z-index: var(--layer-raised);
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
+  display: block;
+  width: var(--button-height-sm);
+  height: var(--button-height-sm);
+  border-radius: var(--radius-md);
+  object-fit: contain;
+}
+
+@media (max-width: 1280px) {
+  .brand-banner-silver__mail-icon {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 .zymail-header__actions,
