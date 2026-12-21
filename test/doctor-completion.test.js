@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { runCompletionChecks } from "../src/doctor/completion.js";
+import { checkWebuiHealth, runCompletionChecks } from "../src/doctor/completion.js";
 
 const readyLocalReport = { status: "ready", checks: [] };
 const disabledEnhancements = {
@@ -18,9 +18,15 @@ function readyOptions(overrides = {}) {
     session: { sid: "sid-value", cookieString: "cookie-value" },
     pingImpl: async () => ({ ok: true, reason: "ok" }),
     webuiHealthImpl: async () => ({ ok: true, url: "http://127.0.0.1:12345/api/health" }),
+    desktopAttachImpl: async () => null,
     serviceReadyImpl: () => ({ ok: true, registered: true, enabled: true, active: true }),
     skillReadyImpl: () => true,
     configImpl: disabledEnhancements,
+    pathsImpl: {
+      home: "/tmp/zymail-doctor-test-home",
+      data: "/tmp/zymail-doctor-test-home/data",
+      attachments: "/tmp/zymail-doctor-test-home/data/attachments",
+    },
     policyStatusImpl: () => ({ status: "ready", available: true, policy_version: "1.0.0", expires_at: null }),
     profileStatusImpl: () => ({ status: "ready", available: true, profile_id: "test" }),
     now: () => new Date("2026-08-26T12:00:00+08:00"),
@@ -115,6 +121,47 @@ test("baseline requires both the installed Skill and localhost WebUI health", as
     report.baseline.checks.map((item) => [item.id, item.status]),
     [["skill.registration", "needs_action"], ["webui.service", "ready"], ["webui.health", "needs_action"]],
   );
+});
+
+test("a live App-managed WebUI satisfies the service check and health uses its authenticated port", async () => {
+  let attachArgs;
+  let healthArgs;
+  const report = await runCompletionChecks(readyOptions({
+    serviceReadyImpl: undefined,
+    desktopAttachImpl: async (args) => {
+      attachArgs = args;
+      return { port: 43210, localApiToken: "local-test-token" };
+    },
+    webuiHealthImpl: async (args) => {
+      healthArgs = args;
+      return { ok: true, url: "http://127.0.0.1:43210/api/health" };
+    },
+  }));
+
+  assert.equal(report.baseline.status, "ready");
+  assert.equal(report.core_ready, true);
+  assert.equal(report.baseline.checks.find(({ id }) => id === "webui.service").status, "ready");
+  assert.match(report.baseline.checks.find(({ id }) => id === "webui.service").message, /App 内嵌服务/);
+  assert.deepEqual(attachArgs, { dataDir: "/tmp/zymail-doctor-test-home/run" });
+  assert.deepEqual(healthArgs, { port: 43210, localApiToken: "local-test-token" });
+  assert.equal(JSON.stringify(report).includes("local-test-token"), false);
+});
+
+test("WebUI health check sends the desktop local token only as a request header", async () => {
+  let request;
+  const result = await checkWebuiHealth({
+    port: 43210,
+    localApiToken: "local-test-token",
+    fetchImpl: async (url, init) => {
+      request = { url, init };
+      return { ok: true, json: async () => ({ status: "ok" }) };
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(request.url, "http://127.0.0.1:43210/api/health");
+  assert.equal(request.init.headers["x-coremail-local-token"], "local-test-token");
+  assert.equal(request.url.includes("local-test-token"), false);
 });
 
 test("an incompatible local migration blocks completion and points to read-only diagnostics", async () => {

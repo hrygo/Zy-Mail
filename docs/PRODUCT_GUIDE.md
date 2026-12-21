@@ -1,6 +1,6 @@
 # Email Agent — 产品手册
 
-> v2.0.6 · AI Agent 驱动的企业邮件智能处理系统 · HotPlex 团队出品
+> v2.0.7 · AI Agent 驱动的企业邮件智能处理系统 · HotPlex 团队出品
 
 ## 目录
 

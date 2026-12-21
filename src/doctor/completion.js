@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { config } from "../config.js";
 import { paths } from "../paths.js";
+import { discoverDesktopAttach } from "../auth/desktop-attach.js";
 import { usesBrowserAuth } from "../auth/mode.js";
 import { pingSession } from "../auth/session-health.js";
 import { discoverInstalledLarkCli, isAllowedLarkCli } from "../integrations/lark-cli.js";
@@ -45,12 +46,19 @@ function readSession(pathsImpl) {
   }
 }
 
-async function checkWebuiHealth({ port, fetchImpl = globalThis.fetch, timeoutMs = 5_000 } = {}) {
+export async function checkWebuiHealth({ port, localApiToken, fetchImpl = globalThis.fetch, timeoutMs = 5_000 } = {}) {
   const url = `http://127.0.0.1:${port}/api/health`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(url, { signal: controller.signal, redirect: "error" });
+    const headers = typeof localApiToken === "string" && localApiToken
+      ? { "x-coremail-local-token": localApiToken }
+      : undefined;
+    const response = await fetchImpl(url, {
+      signal: controller.signal,
+      redirect: "error",
+      ...(headers ? { headers } : {}),
+    });
     if (!response.ok) return { ok: false, url, error: `HTTP ${response.status}` };
     const body = await response.json();
     return body?.status === "ok"
@@ -208,6 +216,7 @@ export async function runCompletionChecks({
   session,
   pingImpl = pingSession,
   webuiHealthImpl = checkWebuiHealth,
+  desktopAttachImpl = discoverDesktopAttach,
   serviceReadyImpl,
   skillReadyImpl = installedSkillReady,
   configImpl = config,
@@ -289,9 +298,24 @@ export async function runCompletionChecks({
   baselineChecks.push(skillReadyImpl()
     ? { id: "skill.registration", status: "ready", message: "AI 助手技能（Agent Skill）已注册", action: null }
     : { id: "skill.registration", status: "needs_action", message: "AI 助手技能（Agent Skill）需要重新注册", action: installCommand });
+  let desktopAttach = null;
+  if (profile.status === "ready" && !serviceReadyImpl) {
+    try {
+      desktopAttach = await desktopAttachImpl({ dataDir: join(pathsImpl.home, "run") });
+    } catch {
+      desktopAttach = null;
+    }
+  }
+  const attachedPort = Number.isInteger(desktopAttach?.port) && desktopAttach.port > 0
+    ? desktopAttach.port : null;
+  const attachedToken = typeof desktopAttach?.localApiToken === "string" && desktopAttach.localApiToken
+    ? desktopAttach.localApiToken : null;
+  const attachedService = Boolean(attachedPort && attachedToken);
   const serviceState = profile.status !== "ready"
     ? { ok: false, code: "PROFILE_UNAVAILABLE", registered: false, enabled: false, active: false }
-    : await (serviceReadyImpl
+    : attachedService
+      ? { ok: true, manager: "desktop-app", registered: true, enabled: true, active: true }
+      : await (serviceReadyImpl
       ? serviceReadyImpl()
       : readUserServiceStatus({
         paths: installPaths({
@@ -306,14 +330,24 @@ export async function runCompletionChecks({
   const nativeServiceReady = serviceState?.ok && (!browserOnly ||
     serviceState.registered === true && serviceState.enabled === true && serviceState.active === true);
   baselineChecks.push(nativeServiceReady
-    ? { id: "webui.service", status: "ready", message: `WebUI ${serviceState.manager} 服务已注册、启用并运行`, action: null }
+    ? {
+      id: "webui.service",
+      status: "ready",
+      message: attachedService
+        ? "WebUI App 内嵌服务正在运行"
+        : `WebUI ${serviceState.manager} 服务已注册、启用并运行`,
+      action: null,
+    }
     : {
       id: "webui.service",
       status: "needs_action",
       message: `WebUI 后台服务还没就绪（已注册=${Boolean(serviceState?.registered)}，开机自启=${Boolean(serviceState?.enabled)}，运行中=${Boolean(serviceState?.active)}）`,
        action: installCommand,
     });
-  const webui = await webuiHealthImpl({ port: configImpl.webui?.port ?? 12345 });
+  const webui = await webuiHealthImpl({
+    port: attachedService ? attachedPort : configImpl.webui?.port ?? 12345,
+    ...(attachedService ? { localApiToken: attachedToken } : {}),
+  });
   baselineChecks.push(webui?.ok
     ? { id: "webui.health", status: "ready", message: "WebUI 页面服务健康检查通过", action: null }
     : { id: "webui.health", status: "needs_action", message: "WebUI 服务需要修复", action: installCommand });
