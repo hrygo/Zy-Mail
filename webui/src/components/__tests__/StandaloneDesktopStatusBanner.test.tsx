@@ -703,4 +703,79 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("associates login labels, auto-focuses the first empty field, and submits through the form", async () => {
+    const needsLoginSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_login",
+      dataDir: "/Users/test/.coremail-local",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const targetUrl = ["https", "mail.corp.local/coremail/index.jsp"].join("://");
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "get_desktop_runtime_status") return needsLoginSnap;
+      if (cmd === "save_public_product_profile") {
+        return {
+          status: "created",
+          profilePath: "/Users/test/.coremail-local/policies/product-profile.json",
+          webmailUrl: args?.webmailUrl,
+          coremailApiBase: "https://mail.corp.local/coremail",
+          profileId: "public-onboarding",
+        };
+      }
+      if (cmd === "open_coremail_login_webview") return null;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const urlInput = container.querySelector('[data-testid="native-login-url-input"]') as HTMLInputElement;
+    const emailInput = container.querySelector('[data-testid="native-login-email-input"]') as HTMLInputElement;
+    const labels = Array.from(container.querySelectorAll<HTMLLabelElement>("label.zm-desktop-field-label"));
+    expect(labels.map((label) => label.control)).toEqual([urlInput, emailInput]);
+    expect(document.activeElement).toBe(urlInput);
+
+    const form = container.querySelector("form.zm-desktop-form") as HTMLFormElement;
+    expect(form).not.toBeNull();
+    expect(container.querySelector('[data-testid="native-login-open-btn"]')?.getAttribute("type")).toBe("submit");
+
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      nativeSetter?.call(urlInput, targetUrl);
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+      nativeSetter?.call(emailInput, "alice@example.com");
+      emailInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
+    await act(async () => {
+      form.dispatchEvent(submitEvent);
+    });
+    expect(submitEvent.defaultPrevented).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("save_public_product_profile", {
+      webmailUrl: targetUrl,
+      email: "alice@example.com",
+    });
+    expect(invokeMock).toHaveBeenCalledWith("open_coremail_login_webview", {
+      coremailUrl: targetUrl,
+      accountEmail: "alice@example.com",
+    });
+
+    await act(async () => root.unmount());
+  });
 });
