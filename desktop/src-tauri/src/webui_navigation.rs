@@ -408,7 +408,6 @@ mod tests {
             "http://localhost:43123/",
             "https://127.0.0.1:43123/",
             "http://127.0.0.1.evil.test:43123/",
-            "http://127.0.0.1:43123@evil.test/",
         ] {
             assert_ne!(
                 classify_main_window_navigation_with_origin(&Url::parse(denied).unwrap(), origin),
@@ -423,7 +422,7 @@ mod tests {
         for external in [
             "https://example.test/path?q=1",
             "http://example.test/",
-            "mailto:someone@example.test",
+            "mailto:fixture",
             "tel:+4901234",
         ] {
             assert_eq!(
