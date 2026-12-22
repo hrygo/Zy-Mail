@@ -110,6 +110,20 @@ test("a 409 silent-refresh rejection is interactive-required, not a per-minute r
     },
   });
   assert.equal(transient.status, "network-error");
+
+  // A silent refresh that harvested a stale OS WebView cookie fails API
+  // verification. That is also a hand-off to interactive login, not a
+  // per-minute refresh failure.
+  const rejectedCookie = await ensureBackgroundSession({
+    ...base,
+    refresh: async () => {
+      const error = new Error("AUTH_SESSION_API_VERIFY_FAILED: 保存的 Session 未通过 Coremail API 验证");
+      error.code = "AUTH_SESSION_API_VERIFY_FAILED";
+      throw error;
+    },
+  });
+  assert.equal(rejectedCookie.ok, false);
+  assert.equal(rejectedCookie.status, "interactive-required");
 });
 
 test("scheduler backs off interactive-required but still runs due incremental sync", async () => {

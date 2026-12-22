@@ -4,11 +4,12 @@
 //! - Only stores the 32-byte Key Encryption Key (Base64-encoded, 44 chars) in the OS keychain.
 //! - NEVER stores raw Coremail cookies or localStorage payloads in Windows Credential Manager
 //!   (which has a 2560-byte blob limit).
-//! - When the OS keychain denies access (for example an ad-hoc signed build after an update),
-//!   fall back to an owner-only (0600) local KEK file beside the encrypted session so the
-//!   login survives restarts and updates. Only if that file cannot be written either does the
-//!   shell degrade to `sessionKey = null` (pure in-memory session).
-//! - The local fallback stores only the 32-byte KEK, never the session cookies themselves.
+//! - Ad-hoc signed macOS builds get a fresh code signature per release, so the OS keychain
+//!   namespace does not survive an update. The owner-only (0600) local KEK file beside the
+//!   encrypted session is therefore the durable store; a keychain key is adopted and mirrored
+//!   into it for signed installs, and the keychain is written best effort. Only if neither the
+//!   local file nor the keychain can be written does the shell degrade to `sessionKey = null`.
+//! - The local file stores only the 32-byte KEK, never the session cookies themselves.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use std::path::{Path, PathBuf};
@@ -185,42 +186,6 @@ fn write_local_kek(path: &Path, secret: &str) -> Result<(), KeychainError> {
     Ok(())
 }
 
-fn local_fallback_resolution(path: &Path, rotated: bool) -> Result<KekResolution, KeychainError> {
-    match read_local_kek(path) {
-        Ok(Some(existing)) => Ok(KekResolution {
-            session_key_b64: Some(existing),
-            degraded_permission_denied: true,
-            rotated_after_corruption: rotated,
-        }),
-        Ok(None) => {
-            let fresh = generate_kek_b64()?;
-            match write_local_kek(path, &fresh) {
-                Ok(()) => Ok(KekResolution {
-                    session_key_b64: Some(fresh),
-                    degraded_permission_denied: true,
-                    rotated_after_corruption: rotated,
-                }),
-                Err(err) => {
-                    tracing::warn!("Local KEK fallback unavailable ({err}); degrading sessionKey to null");
-                    Ok(KekResolution {
-                        session_key_b64: None,
-                        degraded_permission_denied: true,
-                        rotated_after_corruption: rotated,
-                    })
-                }
-            }
-        }
-        Err(err) => {
-            tracing::warn!("Local KEK fallback read failed ({err}); degrading sessionKey to null");
-            Ok(KekResolution {
-                session_key_b64: None,
-                degraded_permission_denied: true,
-                rotated_after_corruption: rotated,
-            })
-        }
-    }
-}
-
 /// Loads or creates the 32-byte KEK for `RuntimeStdinHandshake.sessionKey`.
 pub fn resolve_or_create_kek(backend: &dyn KeyringBackend) -> Result<KekResolution, KeychainError> {
     match backend.get_password() {
@@ -281,58 +246,103 @@ pub fn resolve_or_create_kek(backend: &dyn KeyringBackend) -> Result<KekResoluti
     }
 }
 
-/// Same as [`resolve_or_create_kek`], but when the OS keychain denies access it
-/// persists the KEK in an owner-only local file at `local_path` instead of
-/// dropping to an in-memory session. The local file is read first on every
-/// denied launch, so the same key survives app updates and restarts.
+/// Loads or creates the 32-byte KEK for `RuntimeStdinHandshake.sessionKey`,
+/// keeping it stable across ad-hoc signed app updates.
+///
+/// The owner-only local KEK file at `local_path` is the durable source of
+/// truth. macOS keys a keychain item to the code signature, and every ad-hoc
+/// signed release build gets a fresh signature: a key written to the keychain
+/// by one build is invisible (`NoEntry`) to the next, so the keychain alone
+/// silently rotated the KEK on every update and stranded the encrypted
+/// session. The keychain is still used as a migration source for existing
+/// signed installs and as a best-effort mirror.
+///
+/// Resolution order:
+/// 1. A valid key from the local KEK file (the durable store shared by all
+///    builds of this install).
+/// 2. A valid key from the OS keychain (signed installs upgrading from an
+///    older build that only stored the KEK there); it is mirrored locally.
+/// 3. A freshly generated key, always written to the local file and, when the
+///    keychain is reachable, also stored there.
+///
+/// `degraded_permission_denied` is true when the OS keychain denied access and
+/// the key had to be created or read from the local file instead.
 pub fn resolve_or_create_kek_with_fallback(
     backend: &dyn KeyringBackend,
     local_path: &Path,
 ) -> Result<KekResolution, KeychainError> {
-    match backend.get_password() {
-        Ok(Some(existing)) => match validate_kek_b64(&existing) {
-            Ok(_) => Ok(KekResolution {
-                session_key_b64: Some(existing.trim().to_string()),
+    // 1. The durable store. Every build reads and writes the same file, so an
+    //    update resolves the exact key that encrypted the managed session.
+    match read_local_kek(local_path) {
+        Ok(Some(existing)) => {
+            return Ok(KekResolution {
+                session_key_b64: Some(existing),
                 degraded_permission_denied: false,
                 rotated_after_corruption: false,
-            }),
+            });
+        }
+        Ok(None) => {}
+        Err(err) => {
+            tracing::warn!("Local KEK read failed ({err}); falling back to the OS keychain");
+        }
+    }
+
+    // 2. No local key yet: adopt the keychain key of a signed install, or note
+    //    that the keychain denied access so the caller can surface the warning.
+    let mut keychain_denied = false;
+    let mut rotated = false;
+    match backend.get_password() {
+        Ok(Some(existing)) => match validate_kek_b64(&existing) {
+            Ok(_) => {
+                let key = existing.trim().to_string();
+                if write_local_kek(local_path, &key).is_err() {
+                    tracing::warn!("Failed to mirror the keychain KEK to the local KEK file");
+                }
+                return Ok(KekResolution {
+                    session_key_b64: Some(key),
+                    degraded_permission_denied: false,
+                    rotated_after_corruption: false,
+                });
+            }
             Err(KeychainError::CorruptedKey) => {
                 tracing::warn!("Corrupted KEK in OS keychain; rotating key and requiring re-login");
                 let _ = backend.delete_password();
-                let fresh = generate_kek_b64()?;
-                match backend.set_password(&fresh) {
-                    Ok(()) => Ok(KekResolution {
-                        session_key_b64: Some(fresh),
-                        degraded_permission_denied: false,
-                        rotated_after_corruption: true,
-                    }),
-                    Err(KeychainError::AccessDenied(_)) => local_fallback_resolution(local_path, true),
-                    Err(err) => Err(err),
-                }
+                rotated = true;
             }
-            Err(err) => Err(err),
+            Err(err) => return Err(err),
         },
-        Ok(None) => {
-            let fresh = generate_kek_b64()?;
-            match backend.set_password(&fresh) {
-                Ok(()) => Ok(KekResolution {
-                    session_key_b64: Some(fresh),
-                    degraded_permission_denied: false,
-                    rotated_after_corruption: false,
-                }),
-                Err(KeychainError::AccessDenied(_)) => {
-                    tracing::warn!("Keychain write denied; falling back to the owner-only local KEK file");
-                    local_fallback_resolution(local_path, false)
-                }
-                Err(err) => Err(err),
-            }
-        }
+        Ok(None) => {}
         Err(KeychainError::AccessDenied(_)) => {
-            tracing::warn!("Keychain read denied; falling back to the owner-only local KEK file");
-            local_fallback_resolution(local_path, false)
+            keychain_denied = true;
         }
-        Err(err) => Err(err),
+        Err(err) => return Err(err),
     }
+
+    // 3. Generate a fresh key. The local file is required so the next update
+    //    keeps the same key; the keychain write is best effort.
+    let fresh = generate_kek_b64()?;
+    let stored_in_keychain = if keychain_denied {
+        false
+    } else {
+        backend.set_password(&fresh).is_ok()
+    };
+    let wrote_local = write_local_kek(local_path, &fresh).is_ok();
+    if !wrote_local && !stored_in_keychain {
+        tracing::warn!("No KEK storage available; degrading sessionKey to null");
+        return Ok(KekResolution {
+            session_key_b64: None,
+            degraded_permission_denied: true,
+            rotated_after_corruption: rotated,
+        });
+    }
+    if !stored_in_keychain {
+        tracing::warn!("Keychain unavailable; using the owner-only local KEK file");
+    }
+    Ok(KekResolution {
+        session_key_b64: Some(fresh),
+        degraded_permission_denied: !stored_in_keychain,
+        rotated_after_corruption: rotated,
+    })
 }
 
 #[cfg(test)]
@@ -431,11 +441,58 @@ mod tests {
         // The next launch (for example after an unsigned app update) reads the same key back.
         let second = resolve_or_create_kek_with_fallback(&mock, &path).unwrap();
         assert_eq!(second.session_key_b64, Some(key));
-        assert!(second.degraded_permission_denied);
+        // The local KEK file is the durable store, so a later launch is no longer degraded.
+        assert!(!second.degraded_permission_denied);
     }
 
     #[test]
-    fn keychain_key_wins_over_an_existing_local_fallback_file() {
+    fn local_kek_file_survives_a_fresh_keychain_namespace() {
+        // Reproduces an ad-hoc signed update: each build sees an empty keychain
+        // namespace (`NoEntry`) even though the previous build persisted a key.
+        let dir = tempfile::tempdir().unwrap();
+        let path = local_kek_path(dir.path());
+        let old_build = MockKeyring {
+            stored: RefCell::new(None),
+            deny_read: false,
+            deny_write: false,
+        };
+        let first = resolve_or_create_kek_with_fallback(&old_build, &path).unwrap();
+        let key = first.session_key_b64.clone().expect("first launch must persist a KEK");
+
+        // A new build: brand-new keychain namespace, same data directory.
+        let new_build = MockKeyring {
+            stored: RefCell::new(None),
+            deny_read: false,
+            deny_write: false,
+        };
+        let resolved = resolve_or_create_kek_with_fallback(&new_build, &path).unwrap();
+        assert_eq!(resolved.session_key_b64, Some(key));
+        assert!(!resolved.degraded_permission_denied);
+    }
+
+    #[test]
+    fn adopts_and_mirrors_a_keychain_key_when_no_local_file_exists() {
+        // Signed installs upgrading from a build that only stored the KEK in
+        // the keychain keep their existing key and gain the local mirror.
+        let dir = tempfile::tempdir().unwrap();
+        let path = local_kek_path(dir.path());
+        let keychain_key = generate_kek_b64().unwrap();
+        let allowed = MockKeyring {
+            stored: RefCell::new(Some(keychain_key.clone())),
+            deny_read: false,
+            deny_write: false,
+        };
+
+        let resolved = resolve_or_create_kek_with_fallback(&allowed, &path).unwrap();
+        assert_eq!(resolved.session_key_b64, Some(keychain_key.clone()));
+        assert!(!resolved.degraded_permission_denied);
+        assert_eq!(read_local_kek(&path).unwrap(), Some(keychain_key));
+    }
+
+    #[test]
+    fn local_kek_file_wins_over_a_different_keychain_key() {
+        // The local file is what encrypted the managed session; a keychain key
+        // from another build namespace must not replace it.
         let dir = tempfile::tempdir().unwrap();
         let path = local_kek_path(dir.path());
         let denied = MockKeyring {
@@ -452,8 +509,8 @@ mod tests {
         };
 
         let resolved = resolve_or_create_kek_with_fallback(&allowed, &path).unwrap();
-        assert_eq!(resolved.session_key_b64, Some(keychain_key));
-        assert_ne!(resolved.session_key_b64, local.session_key_b64);
+        assert_eq!(resolved.session_key_b64, local.session_key_b64);
+        assert_ne!(resolved.session_key_b64, Some(keychain_key));
         assert!(!resolved.degraded_permission_denied);
     }
 }
