@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureBackgroundSession } from "../../../auth/session-maintainer.js";
+import { serializeRuntimeHandshake } from "../../../auth/runtime-handshake.js";
 import { sanitizeJobText } from "../routes/jobs.js";
 import { resolveNodeExecutable } from "./node-runtime.js";
 
@@ -63,12 +64,20 @@ export function spawnContactsSync({ spawnProcess = spawn, repoRoot = REPO_ROOT, 
     let child;
     try {
       const nodeExecutable = resolveNodeExecutable({ processExecPath, nodePathExists });
+      const handshakeLine = serializeRuntimeHandshake();
       child = spawnProcess(nodeExecutable, [resolve(repoRoot, "bin/zy-mail.js"), "sync-contacts"], {
         cwd: repoRoot,
         shell: false,
         windowsHide: true,
         signal,
+        ...(handshakeLine ? { env: { ...process.env, ZYMAIL_STDIN_HANDSHAKE: "1" } } : {}),
       });
+      if (handshakeLine) {
+        try {
+          child.stdin?.on?.("error", () => {});
+          child.stdin?.end?.(`${handshakeLine}\n`);
+        } catch { /* child fell back to the CLI session store */ }
+      }
     } catch (error) {
       finish({ ok: false, tail: error instanceof Error ? error.message : String(error) });
       return;
@@ -121,7 +130,7 @@ function persistSessionCheck(db, result, nextRunAt) {
 // 早期写法 `runContactsSync=spawnContactsSync()` 会在构造调度器时就 spawn 一次
 // （服务启动即整库重拉全部联系人），而到期时 `runContactsSync()` 拿到的是 Promise，
 // 调用直接抛 TypeError，周期同步因此永远不生效、只剩每轮一条告警。
-export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgroundSession,heartbeatMs=60000,inboxIntervalMs=120000,sentIntervalMs=300000,contactsEnabled=true,contactsIntervalMs=6*60*60*1000,contactsInitialDelayMs=30*60*1000,contactsRetryDelayMs=30*60*1000,contactsLastSyncMs=readContactsLastSyncMs,contactsNeedsHierarchyBackfill=readContactsNeedHierarchyBackfill,runContactsSync=spawnContactsSync,random=Math.random,clock=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,logger=console}={}){
+export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgroundSession,heartbeatMs=60000,interactiveRequiredBackoffMs=5*60*1000,inboxIntervalMs=120000,sentIntervalMs=300000,contactsEnabled=true,contactsIntervalMs=6*60*60*1000,contactsInitialDelayMs=30*60*1000,contactsRetryDelayMs=30*60*1000,contactsLastSyncMs=readContactsLastSyncMs,contactsNeedsHierarchyBackfill=readContactsNeedHierarchyBackfill,runContactsSync=spawnContactsSync,random=Math.random,clock=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,logger=console}={}){
   if (!db || !jobManager) throw new Error("sync scheduler requires db and jobManager");
   let stopped = true;
   let timer = null;
@@ -161,15 +170,24 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
       const session = await maintainSession({ signal });
       if (signal.aborted) return;
       const nowMs = clock();
-      persistSessionCheck(db, session, new Date(nowMs + heartbeatMs).toISOString());
-      if (!session.ok || jobManager.current()?.status === "running") return;
+      // An interactive-required hand-off cannot succeed on a one-minute
+      // heartbeat; back off so the status stays honest without hammering the
+      // AuthBroker. A fresh login clears the row through recordVerifiedSessionState.
+      const nextHeartbeatMs = session.status === "interactive-required" ? interactiveRequiredBackoffMs : heartbeatMs;
+      persistSessionCheck(db, session, new Date(nowMs + nextHeartbeatMs).toISOString());
+      // Session probes and mailbox sync are independent paths: the child sync
+      // job resolves its own session (managed handshake or CLI plaintext). A
+      // failed probe must not freeze incremental mail sync while the user can
+      // still receive mail. The contacts subtask stays gated on a live session
+      // because its child may launch a browser.
+      if (jobManager.current()?.status === "running") return;
       if (nowMs >= inboxDue) {
         jobManager.start("fetch", { trigger: "schedule" });
         inboxDue = nowMs + jitter(inboxIntervalMs, random);
       } else if (nowMs >= sentDue) {
         jobManager.start("fetchSent", { trigger: "schedule" });
         sentDue = nowMs + jitter(sentIntervalMs, random);
-      } else if (contactsEnabled && !contactsRun && nowMs >= contactsDue) {
+      } else if (session.ok && contactsEnabled && !contactsRun && nowMs >= contactsDue) {
         runContacts(signal);
       }
     } catch (error) {

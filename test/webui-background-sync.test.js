@@ -137,9 +137,12 @@ test("scheduler records connection failure without overwriting a newer verified 
   const attemptedAt = "2026-08-12T02:00:00.000Z";
   const verifiedAt = "2026-08-12T02:00:01.000Z";
   let verifyDuringProbe = false;
+  const starts = [];
   const scheduler = createSyncScheduler({
     db,
-    jobManager: { start: () => assert.fail("failed health check must not schedule sync") },
+    // A failed session probe is reported, but the child sync job resolves its
+    // own session and must still run for due mailboxes.
+    jobManager: { current: () => null, start: (...args) => starts.push(args) },
     maintainSession: async () => {
       if (verifyDuringProbe) recordVerifiedSessionState(db, { attemptedAt: verifiedAt });
       return { ok: false, status: "network-error", attemptedAt, error: "fetch failed" };
@@ -156,6 +159,7 @@ test("scheduler records connection failure without overwriting a newer verified 
   await scheduler.tickNow();
   assert.equal(sessionRow().last_error, "network-error");
   assert.equal(sessionRow().consecutive_failures, 1);
+  assert.deepEqual(starts.map((args) => args[0]), ["fetch"]);
 
   verifyDuringProbe = true;
   await scheduler.tickNow();
@@ -175,9 +179,10 @@ test("scheduler records an unsuccessful probe started after the refreshed sessio
   const postRefreshProbeAt = "2026-08-12T02:00:02.000Z";
   let now = "2026-08-12T02:00:00.000Z";
   let saved = { sid: "expired", cookieString: "old-cookie" };
+  const starts = [];
   const scheduler = createSyncScheduler({
     db,
-    jobManager: { start: () => assert.fail("failed probe must not schedule sync") },
+    jobManager: { current: () => null, start: (...args) => starts.push(args) },
     clock: () => Date.parse(now),
     maintainSession: () => ensureBackgroundSession({
       load: () => saved,
@@ -206,6 +211,7 @@ test("scheduler records an unsuccessful probe started after the refreshed sessio
   assert.equal(readState().last_success_at, verifiedAt);
   assert.equal(readState().last_error, "network-error");
   assert.equal(readState().next_run_at, "2026-08-12T02:01:02.000Z");
+  assert.deepEqual(starts.map((args) => args[0]), ["fetch"]);
   recordVerifiedSessionState(db, { attemptedAt: verifiedAt });
   assert.equal(readState().last_error, "network-error");
 });

@@ -71,7 +71,7 @@ function integrationStatusLabel(status: string): string {
  * Displays standalone-desktop-only runtime banners:
  * - Decision D5: Legacy 1.29.0 CLI LaunchAgent / Scheduled Task takeover confirmation (zero-copy in-place).
  * - Decision D3 (Scheme B): Native OS WebView Coremail login trigger + HttpOnly cookie harvest.
- * - OS Keychain permission degraded warning (`sessionKey = null` memory-only mode).
+ * - OS Keychain permission degraded warning (owner-only local KEK fallback; session still persists).
  *
  * Strictly renders `null` and issues zero IPC calls in `browser-cli`.
  */
@@ -909,9 +909,9 @@ export function StandaloneDesktopStatusBanner({
               </svg>
             </span>
             <div className="zm-desktop-card-heading">
-              <h4 className="zm-desktop-card-title">系统钥匙串权限受限（仅内存会话模式）</h4>
+              <h4 className="zm-desktop-card-title">系统钥匙串权限受限（已改用本机密钥文件）</h4>
               <p className="zm-desktop-card-text">
-                当前系统钥匙串拒绝了加密密钥访问，登录会话仅保存在内存中，重启应用后需重新登录。请在系统钥匙串授权 Zy-Mail 访问权限。
+                当前系统钥匙串拒绝了加密密钥访问，登录会话已改用仅当前用户可读的本机密钥文件保存，更新和重启后无需重新登录。在系统钥匙串授权 Zy-Mail 后可恢复钥匙串保护。
               </p>
             </div>
           </div>

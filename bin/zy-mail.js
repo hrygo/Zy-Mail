@@ -13,8 +13,21 @@ import { CoremailGateway } from "../src/infrastructure/coremail/coremail-gateway
 import { createDesktopIpcAuthBroker } from "../src/infrastructure/desktop-ipc/auth-broker.js";
 import { assertSupportedNode } from "../src/adapters/cli/preflight.js";
 import { dispatchCliCommand } from "../src/adapters/cli/router.js";
+import { readRuntimeStdinHandshake } from "../src/auth/runtime-handshake.js";
 
 assertSupportedNode();
+
+// Sidecar-owned jobs (webui-sync, sync-contacts) receive the parent's
+// RuntimeStdinHandshake on stdin so they read/write the same managed encrypted
+// session store as the desktop shell. A plain CLI invocation never sets this
+// variable and keeps its documented plaintext session behaviour.
+if (process.env.ZYMAIL_STDIN_HANDSHAKE === "1") {
+  try {
+    await readRuntimeStdinHandshake(process.stdin, { timeoutMs: 3000 });
+  } catch {
+    // Fall back to the CLI session store when the parent did not deliver one.
+  }
+}
 
 // Headless container: only non-approval ports are wired. The import closure
 // (enforced by scripts/check-imports.js) has no path to the ApproveDraft use

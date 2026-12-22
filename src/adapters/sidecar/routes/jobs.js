@@ -7,6 +7,7 @@ import { config } from "../../../config.js";
 import { requireSameOriginMutation } from "../request-security.js";
 import { sanitizeSummary } from "../services/attachment-reader.js";
 import { resolveNodeExecutable } from "../services/node-runtime.js";
+import { serializeRuntimeHandshake } from "../../../auth/runtime-handshake.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const ALLOWED_JOBS = {
@@ -307,7 +308,18 @@ export function createJobManager({
       let child;
       try {
         const nodeExecutable = resolveNodeExecutable({ processExecPath, nodePathExists });
-        child = spawnProcess(nodeExecutable, [resolve(root, "bin/zy-mail.js"), ...ALLOWED_JOBS[type]], { cwd: root, shell: false });
+        const handshakeLine = serializeRuntimeHandshake();
+        child = spawnProcess(nodeExecutable, [resolve(root, "bin/zy-mail.js"), ...ALLOWED_JOBS[type]], {
+          cwd: root,
+          shell: false,
+          ...(handshakeLine ? { env: { ...process.env, ZYMAIL_STDIN_HANDSHAKE: "1" } } : {}),
+        });
+        if (handshakeLine) {
+          try {
+            child.stdin?.on?.("error", () => {});
+            child.stdin?.end?.(`${handshakeLine}\n`);
+          } catch { /* child fell back to the CLI session store */ }
+        }
         child.stdout?.on("data", onOutput);
         child.stderr?.on("data", onOutput);
         child.on("error", (error) => finish("failed", null, error?.message || "Unable to start sync"));

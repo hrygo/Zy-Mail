@@ -105,6 +105,30 @@ export function clearRuntimeHandshake() {
   activeHandshake = null;
 }
 
+/**
+ * Serialize the active (already validated) handshake for an owned child
+ * process. The child reads this single JSON line from stdin and installs it
+ * with `readRuntimeStdinHandshake`, so it resolves the same managed encrypted
+ * session store as its parent instead of falling back to the CLI plaintext
+ * file. Returns `null` when the parent itself has no handshake (plain CLI).
+ */
+export function serializeRuntimeHandshake(handshake = activeHandshake) {
+  if (!handshake) return null;
+  return JSON.stringify({
+    shellId: handshake.shellId,
+    canonicalAccountEmail: handshake.canonicalAccountEmail,
+    authBroker: {
+      transport: handshake.authBroker.transport,
+      ...(handshake.authBroker.socketPath ? { socketPath: handshake.authBroker.socketPath } : {}),
+      ...(handshake.authBroker.brokerUrl ? { brokerUrl: handshake.authBroker.brokerUrl } : {}),
+      brokerToken: handshake.authBroker.brokerToken,
+    },
+    sessionImportToken: handshake.sessionImportToken,
+    ...(handshake.localApiToken ? { localApiToken: handshake.localApiToken } : {}),
+    sessionKey: handshake.sessionKey ?? null,
+  });
+}
+
 export async function readRuntimeStdinHandshake(stdin = process.stdin, { timeoutMs = 5000 } = {}) {
   if (!stdin || stdin.isTTY) return null;
   const chunks = [];

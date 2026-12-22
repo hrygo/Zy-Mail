@@ -368,6 +368,29 @@ pub fn run() {
                                 "Delivered queued zy-mail:// deep link after the desktop runtime became ready"
                             );
                         }
+                        if effective_snap.phase.is_webui_ready() {
+                            let data_dir = PathBuf::from(&effective_snap.data_dir);
+                            let coremail_url = effective_snap
+                                .saved_coremail_url
+                                .clone()
+                                .or_else(|| {
+                                    state_machine::read_desktop_profile(&data_dir)
+                                        .and_then(|profile| profile.coremail_url)
+                                });
+                            if let (Some(url), Some(window)) =
+                                (coremail_url, app_handle.get_webview_window("main"))
+                            {
+                                let injected = auth_flow::seed_cookie_store_from_saved_session(
+                                    &window, &data_dir, &url,
+                                );
+                                if injected > 0 {
+                                    tracing::info!(
+                                        cookies = injected,
+                                        "Seeded saved Coremail session cookies into the OS WebView store"
+                                    );
+                                }
+                            }
+                        }
                         if effective_snap.phase.is_webui_ready()
                             && flushed == 0
                             && webui_navigation::navigate_main_to_webui(&app_handle, &runtime)

@@ -150,7 +150,7 @@ status: reference
 
 - `canonicalAccountEmail` 必须为非空字符串（方案 B 保证登录成功后再 spawn Sidecar）。
 - `authBroker.transport` 取值 `"uds"`（macOS，路径严格 `< 104` 字节，权限 `0600`，启动前清理残留 stale socket）、`"named-pipe"`（Windows，`\\.\pipe\zymail-broker-<rand16>`，强制 `FILE_FLAG_FIRST_PIPE_INSTANCE` + 仅当前用户 SID SDDL）或 `"loopback-http"`（仅限异常降级，提供 `brokerUrl`，强制 256-bit Token + `Host` 头精确匹配 + 审计日志）。
-- `sessionKey` 为 32 字节 KEK 的标准 Base64 字符串（由 `keychain.rs` 生成并托管于 macOS Keychain / Windows Credential Manager）；严禁将 Cookie 或 `localStorage` 原文写入 Windows Credential Manager（规避 2560 字节上限）。若 Keychain 拒绝访问，记录告警并将 `sessionKey` 置为 `null`：`session-store.js` 随即进入 `memoryOnly: true` 的纯内存会话（重启即丢失，需重新登录并提示用户授权），**绝不把明文 sid/cookie 写入磁盘**。
+- `sessionKey` 为 32 字节 KEK 的标准 Base64 字符串（由 `keychain.rs` 生成并托管于 macOS Keychain / Windows Credential Manager）；严禁将 Cookie 或 `localStorage` 原文写入 Windows Credential Manager（规避 2560 字节上限）。若 Keychain 拒绝访问（例如未签名构建更新后签名标识变化），`keychain.rs` 改用与受管会话同目录的仅当前用户可读（`0600`）KEK 文件 `data/.session-kek` 持久化同一把 32 字节密钥，并保留告警标记；受管会话仍是 AES-256-GCM 密文，**绝不把明文 sid/cookie 写入磁盘**。只有本地 KEK 文件也无法写入时，才将 `sessionKey` 置为 `null`：`session-store.js` 随即进入 `memoryOnly: true` 的纯内存会话（重启即丢失，需重新登录并提示用户授权）。
 
 #### 2.2 `instance-lock.json` v2（位于 `resolveDesktopLocalDir()`，辅以 OS 级文件锁 `flock` / `LockFileEx`）
 
@@ -262,7 +262,7 @@ status: reference
 6. **`desktop/src-tauri/src/auth_webview.rs` (Create)**
    - 实现方案 B 原生登录窗与续期隐藏窗：固定持久化存储分区（Windows `%LOCALAPPDATA%\Zy-Mail\webview2-auth` / macOS 独立持久 `WKWebsiteDataStore`）；协议级登录成功判定（Origin + `sid=` + Cookie + 探活）辅以主文档 `DOM_PROBE_SCRIPT`；ObjC 主线程 `WKHTTPCookieStore` / Windows COM STA `ICoreWebView2CookieManager` 异步提取；等待校验成功后销毁窗口；完整映射 `401/403/409/499/503/504` 错误码与超时强制关窗。
 7. **`desktop/src-tauri/src/keychain.rs`, `desktop/src-tauri/src/cli_migration.rs`, `desktop/src-tauri/src/commands.rs` (Create)**
-   - `keychain.rs`：管理 32 字节 KEK（macOS Keychain / Windows Credential Manager），输出 Base64 给 `RuntimeStdinHandshake.sessionKey`，提供访问被拒时的显式降级与密钥损坏重登路径。
+   - `keychain.rs`：管理 32 字节 KEK（macOS Keychain / Windows Credential Manager），输出 Base64 给 `RuntimeStdinHandshake.sessionKey`；访问被拒时降级为 `data/.session-kek`（`0600`）持久密钥，仅当该文件也不可用才退到纯内存会话；密钥损坏时轮换并走重新登录路径。
    - `cli_migration.rs`：单一责任模块，探测 `~/Library/LaunchAgents/com.zymail.webui.plist` / Windows 计划任务，驱动“确认停用并原地接管 / 取消退出”状态机，执行只读 SQLite schema 版本检查，不拷贝或删除原 12 GB 数据。
    - `commands.rs`：暴露托盘、开机自启、系统通知与脱敏诊断日志导出的 Tauri Commands。
 8. **`scripts/stage-desktop-sidecar.mjs` & `.github/workflows/desktop-release.yml` (Create)**
