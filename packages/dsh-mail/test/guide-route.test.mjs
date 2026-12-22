@@ -17,7 +17,7 @@ test("guide route returns bundled static HTML with CSP and no Connection", async
   assert.equal(response.headers.get("x-frame-options"), "DENY");
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   const html = await response.text();
-  assert.match(html, /Zy-Mail/u);
+  assert.match(html, /小原 Mail/u);
   assert.doesNotMatch(html, /<script/iu);
   assert.doesNotMatch(html, /<form/iu);
 });
@@ -37,7 +37,7 @@ test("guide HTML documents the native-app path and carries no external assets or
   assert.ok(guideHtml.includes("plugin_manager action=set_plugin target=include:dsh-mail enabled=true"));
   assert.ok(guideHtml.includes("默认启用"));
   assert.ok(guideHtml.includes("zy-mail doctor --agent-json"));
-  assert.ok(guideHtml.includes("批准与发送只在 Zy-Mail 原生 App 内完成"));
+  assert.ok(guideHtml.includes("批准与发送只在 小原 Mail 原生 App 内完成"));
   assert.doesNotMatch(guideHtml, /zy-mail onboard|zy-mail login|zy-mail webui stop|在浏览器中登录|准备并启动/u);
   assert.doesNotMatch(guideHtml, /\/zymail/u);
 });

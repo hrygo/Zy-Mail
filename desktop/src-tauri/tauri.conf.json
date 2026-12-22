@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Zy-Mail",
+  "productName": "小原 Mail",
   "version": "2.0.11",
   "identifier": "com.zymail.desktop",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Zy-Mail",
+        "title": "小原 Mail",
         "width": 1280,
         "height": 840,
         "minWidth": 960,

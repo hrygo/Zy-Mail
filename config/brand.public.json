@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "displayName": "Zy-Mail",
-  "shortName": "Zy-Mail",
-  "description": "Local-first mail and workspace desktop client",
-  "publisher": "Zy-Mail Contributors"
+  "displayName": "小原 Mail",
+  "shortName": "小原 Mail",
+  "description": "本地优先智能邮件工作台",
+  "publisher": "小原 Mail"
 }
