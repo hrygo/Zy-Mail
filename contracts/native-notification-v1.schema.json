@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zymail.local/contracts/native-notification-v1.schema.json",
+  "title": "NativeNotificationV1",
+  "description": "Bounded native notification payload for the standalone desktop shell. Must never carry credentials, full email bodies, or approval/send authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "category",
+    "title",
+    "action"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "new_mail",
+        "sync_completed",
+        "auth_required",
+        "draft_approval_needed",
+        "update_available"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "subtitle": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "body": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "threadId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$"
+    },
+    "silent": {
+      "type": "boolean",
+      "default": false
+    },
+    "action": {
+      "$ref": "./deep-link-v1.schema.json"
+    }
+  }
+}
