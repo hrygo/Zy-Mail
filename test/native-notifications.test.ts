@@ -12,6 +12,7 @@ import {
   setAppBadgeCount,
   shouldShowNativeBanner,
   validateNotificationPayload,
+  type NativeNotificationPayload,
 } from "../webui/src/utils/nativeNotifications.ts";
 
 test("buildNotificationDeepLink maps only whitelisted zy-mail:// routes", () => {
@@ -140,7 +141,7 @@ test("shouldShowNativeBanner and NotificationDeduplicator prevent spam", async (
 });
 
 test("dispatchNativeNotification respects surface, preference toggle, permission, and payload validity", async () => {
-  const payload = {
+  const payload: NativeNotificationPayload = {
     schema_version: 1,
     category: "new_mail" as const,
     title: "收到 2 封高优先级邮件",
@@ -172,18 +173,19 @@ test("dispatchNativeNotification respects surface, preference toggle, permission
   });
   assert.equal(denied.delivered, "skipped_permission");
 
-  let sent: { title: string; body?: string; silent?: boolean; threadId?: string } | null = null;
+  const sent: Array<{ title: string; body?: string; silent?: boolean; threadId?: string }> = [];
   const ok = await dispatchNativeNotification({
     surface: "standalone-desktop",
     notificationsEnabled: true,
     payload,
     sendPermissionGranted: async () => true,
-    sendNotification: (opts) => { sent = opts; },
+    sendNotification: (opts) => { sent.push(opts); },
   });
   assert.equal(ok.delivered, "native");
   assert.equal(ok.deepLink, "zy-mail://mail/99");
-  assert.equal(sent?.title, "收到 2 封高优先级邮件");
-  assert.equal(sent?.threadId, "thread-1");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.title, "收到 2 封高优先级邮件");
+  assert.equal(sent[0]?.threadId, "thread-1");
 
   const invalid = await dispatchNativeNotification({
     surface: "standalone-desktop",
