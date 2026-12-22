@@ -166,7 +166,7 @@ pub fn open_coremail_login_webview(
 
     #[allow(unused_mut)]
     let mut builder =
-        WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
+        WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed.clone()))
             .title(format!("登录 {} 邮箱", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
             .min_inner_size(760.0, 560.0)
@@ -232,6 +232,17 @@ pub fn open_coremail_login_webview(
 
     let watcher_app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // A previously saved session (for example the SID seeded into the OS
+        // WebView store at startup) leaves an unexpired `Coremail.sid` cookie
+        // behind. The watcher would harvest that stale SID as soon as the
+        // window reaches the Coremail origin and close the window before the
+        // user can sign in. Drop it first so only a fresh login is detected.
+        let cleared = clear_stale_coremail_session_cookies(&watcher_app, &parsed);
+        if cleared > 0 {
+            append_auth_trace(&format!(
+                "auth_stale_session_cookies_cleared count={cleared}"
+            ));
+        }
         let deadline = std::time::Instant::now() + INTERACTIVE_TIMEOUT;
         let mut awaiting_email_emitted = false;
         let mut last_trace_key = String::new();
@@ -560,6 +571,44 @@ pub fn seed_cookie_store_from_saved_session(
     injected
 }
 
+/// Cookie names that carry a Coremail session id. Mirrors what
+/// [`crate::auth_webview::extract_sid_from_cookies`] accepts as a session.
+pub fn is_coremail_session_cookie_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed == "Coremail.sid" || trimmed == "sid"
+}
+
+/// Deletes previously stored Coremail session cookies from the shared OS
+/// WebView cookie store before an interactive login window opens.
+///
+/// Both the startup seed ([`seed_cookie_store_from_saved_session`]) and earlier
+/// interactive logins leave an unexpired `Coremail.sid` cookie behind. The
+/// login watchers treat any unexpired SID on the Coremail origin as a finished
+/// login, so that stale cookie closed the login window almost immediately and
+/// the import failed API verification. Clearing it first means only a fresh
+/// login can be harvested. Returns the number of cookies removed.
+pub fn clear_stale_coremail_session_cookies(app: &AppHandle, target: &Url) -> usize {
+    let Some(win) = app
+        .get_webview_window("main")
+        .or_else(|| app.get_webview_window(AUTH_WINDOW_LABEL))
+    else {
+        return 0;
+    };
+    let Ok(cookies) = win.cookies_for_url(target.clone()) else {
+        return 0;
+    };
+    let mut cleared = 0;
+    for cookie in cookies {
+        if !is_coremail_session_cookie_name(cookie.name()) {
+            continue;
+        }
+        if win.delete_cookie(cookie).is_ok() {
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
 /// Harvests terminal URL `sid` and HttpOnly/Secure cookies directly from the native OS WebView
 /// cookie store (`WKHTTPCookieStore` on macOS / `ICoreWebView2CookieManager` on Windows),
 /// starts the Node 24 LTS Sidecar (Scheme B), imports the session, and navigates `main` to WebUI.
@@ -738,6 +787,16 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
         let auth_gate = self.app.state::<InteractiveAuthGate>();
         let _guard = auth_gate.try_enter()?;
 
+        // Drop a stale SID (saved session or an earlier login) before the
+        // interactive window loads so the harvest loop cannot mistake it for
+        // a completed login and close the window before the user signs in.
+        let cleared = clear_stale_coremail_session_cookies(&self.app, &target_url);
+        if cleared > 0 {
+            append_auth_trace(&format!(
+                "auth_stale_session_cookies_cleared count={cleared}"
+            ));
+        }
+
         if let Some(existing) = self.app.get_webview_window(AUTH_WINDOW_LABEL) {
             let _ = existing.navigate(target_url.clone());
             let _ = existing.show();
@@ -820,5 +879,14 @@ mod tests {
         assert_eq!(pairs.len(), 2);
         assert_eq!(pairs[0], ("Coremail.sid".to_string(), "abc=def==".to_string()));
         assert_eq!(pairs[1], ("Coremail".to_string(), "xyz".to_string()));
+    }
+
+    #[test]
+    fn stale_session_cookie_predicate_matches_only_session_ids() {
+        assert!(is_coremail_session_cookie_name("Coremail.sid"));
+        assert!(is_coremail_session_cookie_name(" sid "));
+        assert!(!is_coremail_session_cookie_name("Coremail"));
+        assert!(!is_coremail_session_cookie_name("Coremail.sid.extra"));
+        assert!(!is_coremail_session_cookie_name(""));
     }
 }
