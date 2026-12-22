@@ -94,7 +94,7 @@ test("the bundled guide describes the native-app journey, not a browser workbenc
   assert.match(guide, /原生 App/u);
   assert.match(guide, /zy-mail:\/\/open/u);
   assert.match(guide, /desktop-ipc/u);
-  assert.match(guide, /批准与发送只在 Zy-Mail 原生 App 内完成/u);
+  assert.match(guide, /批准与发送只在 小原 Mail 原生 App 内完成/u);
   assert.doesNotMatch(guide, /zy-mail onboard|zy-mail login|zy-mail webui stop|在浏览器中登录|焦点邮件直达条|交互式范围筛选栏/u);
 });
 
@@ -230,7 +230,7 @@ function buildIsolatedProductFiles() {
   if (existsSync(webuiIndex)) {
     copyRepoFile("webui/dist/index.html");
   } else {
-    addFile("webui/dist/index.html", "<!doctype html><html><body>Zy-Mail</body></html>\n");
+    addFile("webui/dist/index.html", "<!doctype html><html><body>小原 Mail</body></html>\n");
   }
 
   addFile("policies/product-profile.json", `${JSON.stringify({
