@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Zy-Mail · DSH 邮件集成与原生 App 指南</title>
+<title>小原 Mail · DSH 邮件集成与原生 App 指南</title>
 <style>
   :root {
     --paper: #f5f2ea; --card: #fcfbf8; --ink: #1b1916; --ink-2: #4a453d; --muted: #6e675d;
@@ -82,7 +82,7 @@
 <body>
 <div class="shell">
   <header>
-    <div class="brand"><span class="mark" aria-hidden="true">✉</span><span>Zy-Mail · DSH 邮件集成</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">✉</span><span>小原 Mail · DSH 邮件集成</span></div>
     <nav aria-label="本页导航">
       <a href="#how">工作方式</a>
       <a href="#install">安装与首次使用</a>
@@ -95,10 +95,10 @@
   <main>
     <section class="hero">
       <span class="kicker">DSH plugin · Native app</span>
-      <h1>在 DSH 里看邮件，<br>在 Zy-Mail 原生 App 里完成工作台。</h1>
-      <p class="lede">dsh-mail 是 DeepSeek Harness 的入口适配层：输入框旁的「邮件」胶囊、就地摘要、只读状态与固定动作。完整工作台、登录、草稿审阅与批准、投递全部留在 Zy-Mail 原生 App；DSH 插件不启动 WebUI，不读写凭据，也不持有数据库。</p>
+      <h1>在 DSH 里看邮件，<br>在小原 Mail 原生 App 里完成工作台。</h1>
+      <p class="lede">dsh-mail 是 DeepSeek Harness 的入口适配层：输入框旁的「邮件」胶囊、就地摘要、只读状态与固定动作。完整工作台、登录、草稿审阅与批准、投递全部留在 小原 Mail 原生 App；DSH 插件不启动 WebUI，不读写凭据，也不持有数据库。</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hrygo/Zy-Mail/releases/latest" rel="noopener noreferrer">下载 Zy-Mail 原生 App</a>
+        <a class="btn primary" href="https://github.com/hrygo/Zy-Mail/releases/latest" rel="noopener noreferrer">下载 小原 Mail 原生 App</a>
         <a class="btn" href="#install">查看安装步骤</a>
       </div>
     </section>
@@ -111,7 +111,7 @@
         <div class="card"><h3>就地摘要</h3><p>面板读取经过版本校验的 zy-mail CLI：最近来信、未读、P0/P1 高优、待办与待审批草稿。只展示受控摘要，不返回正文、凭据或原始日志。</p></div>
         <div class="card"><h3>Agent 辅助</h3><p>「今日邮件摘要」「梳理待办」「协助起草回复」把只读提示词插入 DSH 输入框，由 Agent 通过随包 cli profile 的 zy-mail Skill 继续处理。</p></div>
       </div>
-      <div class="note">偏好设置与登录都在 Zy-Mail 原生 App 中完成。DSH 面板不接收密码、验证码、Cookie 或会话令牌；也不提供配置/登录表单。</div>
+      <div class="note">偏好设置与登录都在 小原 Mail 原生 App 中完成。DSH 面板不接收密码、验证码、Cookie 或会话令牌；也不提供配置/登录表单。</div>
     </section>
 
     <section id="install">
@@ -119,12 +119,12 @@
       <p class="sub">插件默认启用，安装后即可在输入框旁看到「邮件」胶囊。</p>
       <ol class="steps">
         <li>
-          <h3>下载并安装 Zy-Mail 原生 App</h3>
+          <h3>下载并安装 小原 Mail 原生 App</h3>
           <p>前往 <a href="https://github.com/hrygo/Zy-Mail/releases/latest" rel="noopener noreferrer">GitHub Releases</a> 下载当前平台的安装包并完成安装。macOS 与 Windows 提供原生 App；尚未提供原生 App 的平台请使用 <code>zy-mail</code> CLI。</p>
         </li>
         <li>
           <h3>在原生 App 中完成配置与登录</h3>
-          <p>首次启动后在 Zy-Mail 原生 App 内填写姓名与工作邮箱，并完成 Coremail 密码与 2FA 登录。凭据由系统密钥环保护，不进入 DSH。装载后回到 DSH 面板点「刷新」，即可看到原生 App 的运行状态。</p>
+          <p>首次启动后在 小原 Mail 原生 App 内填写姓名与工作邮箱，并完成 Coremail 密码与 2FA 登录。凭据由系统密钥环保护，不进入 DSH。装载后回到 DSH 面板点「刷新」，即可看到原生 App 的运行状态。</p>
         </li>
         <li>
           <h3>在 DSH 中启用插件（默认已启用）</h3>
@@ -152,7 +152,7 @@
           <tr><td>审阅草稿</td><td><code>draft_open_review</code></td><td><code>zy-mail://draft/{draftId}/approve</code></td></tr>
         </tbody>
       </table>
-      <p>Deep Link 只负责导航：<code>zy-mail://draft/…/approve</code> 仅打开 Zy-Mail 的受保护审阅界面，<strong>批准与发送只在 Zy-Mail 原生 App 内完成</strong>。DSH 不授予批准、不发送、不改写邮件。</p>
+      <p>Deep Link 只负责导航：<code>zy-mail://draft/…/approve</code> 仅打开 小原 Mail 的受保护审阅界面，<strong>批准与发送只在 小原 Mail 原生 App 内完成</strong>。DSH 不授予批准、不发送、不改写邮件。</p>
       <p>Host 先尝试本机 <code>desktop-ipc</code> 控制通道（<code>/control/desktop-ipc</code>，协议 <code>desktop-ipc-v1</code>）；当原生端尚未提供该端点或连接失败时，自动回退到 <code>zy-mail://</code> Deep Link，并在面板给出结果与错误码。</p>
       <p class="sub">撤销网络或原生 App 未运行：面板仍可读取状态；动作将返回明确的错误码（如 <code>EMAIL_APP_NOT_INSTALLED</code>、<code>EMAIL_DEEP_LINK_OPEN_FAILED</code>）。</p>
     </section>
@@ -168,12 +168,12 @@
       <table>
         <thead><tr><th>现象</th><th>处理</th></tr></thead>
         <tbody>
-          <tr><td><code>INSTALL_APP</code> / 面板提示未安装</td><td>下载并安装当前平台的 Zy-Mail 原生 App，然后点面板「刷新」。</td></tr>
+          <tr><td><code>INSTALL_APP</code> / 面板提示未安装</td><td>下载并安装当前平台的 小原 Mail 原生 App，然后点面板「刷新」。</td></tr>
           <tr><td><code>EMAIL_APP_NOT_INSTALLED</code></td><td>动作时未发现原生 App；先安装；Linux 暂无原生 App 时请改用 CLI。</td></tr>
           <tr><td><code>EMAIL_DEEP_LINK_OPEN_FAILED</code></td><td>确认原生 App 已安装、系统已注册 <code>zy-mail://</code> 协议；检查系统默认应用。</td></tr>
           <tr><td><code>EMAIL_SETUP_BUSY</code></td><td>上一个动作尚未完成，稍候重试。</td></tr>
           <tr><td>状态显示 <code>NODE_UNAVAILABLE</code></td><td>宿主未提供受支持的 Node 运行时（需 ≥22.16 且可用 <code>node:sqlite</code>）；按提示升级 DSH 或设置 <code>nodePath</code>。</td></tr>
-          <tr><td>版本不一致 <code>VERSION_MISMATCH</code></td><td>按 Zy-Mail 标准升级流程对齐插件与运行时版本；DSH 不会自动升级。</td></tr>
+          <tr><td>版本不一致 <code>VERSION_MISMATCH</code></td><td>按 小原 Mail 标准升级流程对齐插件与运行时版本；DSH 不会自动升级。</td></tr>
         </tbody>
       </table>
       <p class="sub">DSH 只报告状态与下一步，不自动安装、升级或重启任何服务。完整状态字段见 <code>docs/specs/dsh-mail-host-surface.md</code>。</p>
@@ -183,17 +183,17 @@
       <h2>安全与架构边界</h2>
       <p class="sub">dsh-mail 是外部原生 App 与插件，不是内嵌运行时。</p>
       <div class="grid">
-        <div class="card"><h3>凭据不进 DSH</h3><p>密码、验证码与会话令牌只在 Zy-Mail 原生 App 与系统密钥环之间流转；插件不读取 Cookie、密钥环或凭据文件。</p></div>
+        <div class="card"><h3>凭据不进 DSH</h3><p>密码、验证码与会话令牌只在 小原 Mail 原生 App 与系统密钥环之间流转；插件不读取 Cookie、密钥环或凭据文件。</p></div>
         <div class="card"><h3>只读探针</h3><p>Forge 合作入口 <code>/dsh-mail/forge-probe</code> 与 <code>/dsh-mail/forge-integration</code> 只返回安装/健康指引，不含邮件数据、路径或令牌。</p></div>
         <div class="card"><h3>无内嵌运行时</h3><p>模式 <code>external-native-and-plugin</code>：不允许内嵌运行时、禁止直连数据库、禁止凭据访问、禁止授予批准。</p></div>
         <div class="card"><h3>本机回环</h3><p>Host 状态接口只走 DSH 的 Connection 校验；引导页为静态页面，带严格 CSP（无脚本、无表单）。</p></div>
       </div>
-      <div class="note ok">面板与 Agent 只能读到状态摘要；批准、发送、撤回等副作用始终由 Zy-Mail 原生 App 中的你本人完成。</div>
+      <div class="note ok">面板与 Agent 只能读到状态摘要；批准、发送、撤回等副作用始终由 小原 Mail 原生 App 中的你本人完成。</div>
     </section>
   </main>
 
   <footer>
-    <span>Zy-Mail · 本地单用户智能邮件工作台 · DSH 邮件集成</span>
+    <span>小原 Mail · 本地单用户智能邮件工作台 · DSH 邮件集成</span>
     <span>本页为 dsh-mail 内置纯静态指南（严格 CSP 沙箱）。</span>
   </footer>
 </div>

@@ -65,24 +65,24 @@ describe("scripts/apply-brand.mjs build-time brand generator", () => {
       assert.deepEqual(JSON.parse(readFileSync(join(outDir, "brand.json"), "utf8")), publicBrand);
 
       const constants = readFileSync(join(outDir, "brand.constants.rs"), "utf8");
-      assert.match(constants, /pub const DISPLAY_NAME: &str = "Zy-Mail";/);
-      assert.match(constants, /pub const SHORT_NAME: &str = "Zy-Mail";/);
-      assert.match(constants, /pub const DESCRIPTION: &str = "Local-first mail and workspace desktop client";/);
-      assert.match(constants, /pub const PUBLISHER: &str = "Zy-Mail Contributors";/);
+      assert.match(constants, /pub const DISPLAY_NAME: &str = "小原 Mail";/);
+      assert.match(constants, /pub const SHORT_NAME: &str = "小原 Mail";/);
+      assert.match(constants, /pub const DESCRIPTION: &str = "本地优先智能邮件工作台";/);
+      assert.match(constants, /pub const PUBLISHER: &str = "小原 Mail";/);
 
       const overlay = JSON.parse(readFileSync(join(outDir, "tauri.brand.conf.json"), "utf8"));
-      assert.equal(overlay.productName, "Zy-Mail");
+      assert.equal(overlay.productName, "小原 Mail");
       assert.equal(overlay.app.windows.length, 1);
       assert.equal(overlay.app.windows[0].label, "main");
-      assert.equal(overlay.app.windows[0].title, "Zy-Mail");
+      assert.equal(overlay.app.windows[0].title, "小原 Mail");
       assert.equal(overlay.app.windows[0].width, 1280);
-      assert.equal(overlay.bundle.publisher, "Zy-Mail Contributors");
+      assert.equal(overlay.bundle.publisher, "小原 Mail");
       assert.equal(overlay.bundle.shortDescription, publicBrand.description);
       assert.equal(overlay.bundle.icon, undefined);
 
       const define = JSON.parse(readFileSync(join(outDir, "vite.define.json"), "utf8"));
-      assert.equal(JSON.parse(define.__ZYMAIL_BRAND_DISPLAY_NAME__), "Zy-Mail");
-      assert.equal(JSON.parse(define.__ZYMAIL_BRAND_SHORT_NAME__), "Zy-Mail");
+      assert.equal(JSON.parse(define.__ZYMAIL_BRAND_DISPLAY_NAME__), "小原 Mail");
+      assert.equal(JSON.parse(define.__ZYMAIL_BRAND_SHORT_NAME__), "小原 Mail");
       assert.equal(JSON.parse(define.__ZYMAIL_BRAND_DESCRIPTION__), publicBrand.description);
       assert.equal(JSON.parse(define.__ZYMAIL_BRAND_PUBLISHER__), publicBrand.publisher);
 
@@ -124,7 +124,7 @@ describe("scripts/apply-brand.mjs build-time brand generator", () => {
       assert.equal(brand.displayName, "Acme Mail");
       assert.equal(brand.shortName, "Acme");
       assert.equal(brand.publisher, "Acme Corp");
-      assert.equal(brand.description, "Local-first mail and workspace desktop client");
+      assert.equal(brand.description, "本地优先智能邮件工作台");
       assert.equal(brand.iconSet, "acme-dark");
 
       const constants = readFileSync(join(outDir, "brand.constants.rs"), "utf8");
@@ -152,11 +152,11 @@ describe("scripts/apply-brand.mjs build-time brand generator", () => {
 
       const stagedZh = JSON.parse(readFileSync(join(outDir, "plugin/locale/zh.json"), "utf8"));
       const serialized = JSON.stringify(stagedZh);
-      assert.equal(serialized.includes("Zy-Mail"), false, "plugin display text must be rebranded");
+      assert.equal(serialized.includes("小原 Mail") || serialized.includes("Zy-Mail"), false, "plugin display text must be rebranded");
       assert.equal(serialized.includes("Acme Mail 邮件集成"), true);
       assert.equal(serialized.includes("zy-mail"), true, "technical CLI identifier must remain unchanged");
       const stagedEn = JSON.parse(readFileSync(join(outDir, "plugin/locale/en.json"), "utf8"));
-      assert.equal(JSON.stringify(stagedEn).includes("Zy-Mail"), false);
+      assert.equal(JSON.stringify(stagedEn).includes("小原 Mail") || JSON.stringify(stagedEn).includes("Zy-Mail"), false);
       assert.equal(JSON.stringify(stagedEn).includes("Acme Mail mail integration"), true);
     });
   });

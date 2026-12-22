@@ -67,15 +67,20 @@ test("deep links never carry query, fragment, credentials or mail content", () =
 
 test("native app candidate paths cover macOS and Windows and nothing on Linux", () => {
   const darwin = nativeAppCandidatePaths({ platform: "darwin", home: "/Users/someone" });
-  assert.deepEqual(darwin, ["/Applications/Zy-Mail.app", "/Users/someone/Applications/Zy-Mail.app"]);
+  assert.deepEqual(darwin, [
+    "/Applications/小原 Mail.app",
+    "/Users/someone/Applications/小原 Mail.app",
+    "/Applications/Zy-Mail.app",
+    "/Users/someone/Applications/Zy-Mail.app",
+  ]);
 
   const windows = nativeAppCandidatePaths({ platform: "win32", home: "C:\\Users\\someone", env: { LOCALAPPDATA: "C:\\Users\\someone\\AppData\\Local" } });
-  assert.equal(windows.length, 3);
-  assert.ok(windows.every((entry) => /Zy-Mail\.exe$/u.test(entry)));
-  assert.ok(windows[0].includes("Local") && windows[0].includes("Zy-Mail"));
+  assert.equal(windows.length, 5);
+  assert.ok(windows.every((entry) => /(?:小原 Mail|Zy-Mail)\.exe$/u.test(entry)));
+  assert.ok(windows[0].includes("Local") && windows[0].includes("小原 Mail"));
 
   const windowsFallback = nativeAppCandidatePaths({ platform: "win32", home: "C:\\Users\\someone", env: {} });
-  assert.ok(windowsFallback[0].includes("AppData") && windowsFallback[0].includes("Local") && windowsFallback[0].includes("Zy-Mail"));
+  assert.ok(windowsFallback[0].includes("AppData") && windowsFallback[0].includes("Local") && windowsFallback[0].includes("小原 Mail"));
 
   assert.deepEqual(nativeAppCandidatePaths({ platform: "linux", home: "/home/someone" }), []);
 });
@@ -83,7 +88,12 @@ test("native app candidate paths cover macOS and Windows and nothing on Linux", 
 test("detectNativeAppInstalled probes only the bounded candidate list", () => {
   const seen = [];
   assert.equal(detectNativeAppInstalled({ platform: "darwin", home: "/Users/someone", exists: (path) => { seen.push(path); return path === "/Users/someone/Applications/Zy-Mail.app"; } }), true);
-  assert.deepEqual(seen, ["/Applications/Zy-Mail.app", "/Users/someone/Applications/Zy-Mail.app"]);
+  assert.deepEqual(seen, [
+    "/Applications/小原 Mail.app",
+    "/Users/someone/Applications/小原 Mail.app",
+    "/Applications/Zy-Mail.app",
+    "/Users/someone/Applications/Zy-Mail.app",
+  ]);
 
   assert.equal(detectNativeAppInstalled({ platform: "darwin", home: "/Users/someone", exists: () => false }), false);
   assert.equal(detectNativeAppInstalled({ platform: "linux", home: "/home/someone", exists: () => { throw new Error("must not probe"); } }), false);
@@ -175,7 +185,7 @@ test("a running native app is discovered through its attach channel", async () =
 test("an installed-but-stopped app is installed; an absent one is missing", async () => {
   const installed = createNativeAppService({
     platform: "darwin", home: "/Users/someone", discover: async () => null,
-    exists: (path) => path === "/Applications/Zy-Mail.app",
+    exists: (path) => path === "/Applications/小原 Mail.app",
   });
   const stopped = await installed.probe();
   assert.equal(stopped.state, "installed");
