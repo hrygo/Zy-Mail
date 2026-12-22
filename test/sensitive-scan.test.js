@@ -57,14 +57,20 @@ test("sensitive scanner reports organization identifiers without returning match
   const organizationName = ["Zy", "bank"].join("");
   const mailboxLabel = ["\u4e2d\u539f", "\u90ae\u7bb1"].join("");
   const legacyPlatform = ["he", "luo"].join("");
-  const legacyDesktop = ["xiao", "yuan"].join("");
-  const legacyDesktopChinese = "\u5c0f\u539f";
-  writeFileSync(file, `internal ${organizationName}, ${mailboxLabel}, ${legacyPlatform}, ${legacyDesktop} and ${legacyDesktopChinese} references\n`);
+  writeFileSync(file, `internal ${organizationName}, ${mailboxLabel}, and ${legacyPlatform} references\n`);
   const findings = scanSensitiveContent(root, { ignoredPrefixes: [] });
   assert.deepEqual(findings, [
     { file: "notes.md", rule: "organization-identifier" },
   ]);
   assert.doesNotMatch(JSON.stringify(findings), /organization-name|mailbox-label/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("sensitive scanner allows the public product brand name", () => {
+  const root = mkdtempSync(join(tmpdir(), "zymail-sensitive-brand-"));
+  writeFileSync(join(root, "brand.md"), "# 小原 Mail\n\n使用 `zy-mail` CLI 管理本地邮件。\n");
+
+  assert.deepEqual(scanSensitiveContent(root, { ignoredPrefixes: [] }), []);
   rmSync(root, { recursive: true, force: true });
 });
 

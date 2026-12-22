@@ -17,16 +17,19 @@
 
 use crate::cli_migration::{
     probe_legacy_takeover, record_takeover_failure, run_legacy_takeover, LegacyServiceController,
-    LegacyServiceDetection, LegacyTakeoverPaths, MigrationError, MigrationOutcome, TakeoverDecision,
-    TakeoverPreview,
+    LegacyServiceDetection, LegacyTakeoverPaths, MigrationError, MigrationOutcome,
+    TakeoverDecision, TakeoverPreview,
 };
 use crate::ipc_server::{
     build_ipc_socket_path, cleanup_stale_lock_if_unlocked, generate_hex_token_32, now_epoch_ms,
     read_instance_lock, AttachInfoResponse, AuthBrokerDescriptor, AuthBrokerHandler,
-    ControlServerConfig, DefaultAuthBrokerHandler, IpcError, InstanceLockGuard, InstanceLockV2,
+    ControlServerConfig, DefaultAuthBrokerHandler, InstanceLockGuard, InstanceLockV2, IpcError,
     INSTANCE_LOCK_SCHEMA_VERSION, SHELL_ID_STANDALONE,
 };
-use crate::keychain::{resolve_or_create_kek, KekResolution, KeychainError, KeyringBackend};
+use crate::keychain::{
+    local_kek_path, resolve_or_create_kek_with_fallback, KekResolution, KeychainError,
+    KeyringBackend,
+};
 use crate::sidecar::{
     post_session_import, spawn_sidecar_supervisor, wait_for_health_ready, ManagedSidecar,
     RuntimeStdinHandshake, SessionImportRequest, SidecarError, SidecarLaunchSpec,
@@ -77,7 +80,10 @@ pub fn read_desktop_profile(data_dir: &Path) -> Option<DesktopProfile> {
     })
 }
 
-pub fn save_desktop_profile(data_dir: &Path, profile: &DesktopProfile) -> Result<(), std::io::Error> {
+pub fn save_desktop_profile(
+    data_dir: &Path,
+    profile: &DesktopProfile,
+) -> Result<(), std::io::Error> {
     let email = profile.canonical_account_email.trim().to_lowercase();
     if email.is_empty() {
         return Err(std::io::Error::new(
@@ -284,7 +290,10 @@ impl DesktopRuntimeManager {
         &self,
         handler: std::sync::Arc<dyn AuthBrokerHandler>,
     ) -> Result<(), BootstrapError> {
-        let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| BootstrapError::LockPoisoned)?;
         guard.auth_handler = handler;
         Ok(())
     }
@@ -300,7 +309,10 @@ impl DesktopRuntimeManager {
     /// only carried in the native navigation URL and is exchanged by the
     /// sidecar for an HttpOnly host-only cookie; it never enters snapshots.
     pub fn webui_bootstrap_url(&self) -> Result<Option<String>, BootstrapError> {
-        let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        let guard = self
+            .inner
+            .lock()
+            .map_err(|_| BootstrapError::LockPoisoned)?;
         let target = match (guard.resources.as_ref(), guard.attached_webui.as_ref()) {
             (Some(res), _) => Some((res.port, res.local_api_token.as_str())),
             (None, Some(attached)) => Some((attached.port, attached.local_api_token.as_str())),
@@ -326,7 +338,10 @@ impl DesktopRuntimeManager {
         keyring_backend: &(dyn KeyringBackend + Sync),
     ) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
         let (data_dir, legacy_paths) = {
-            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
             (
                 PathBuf::from(&guard.snapshot.data_dir),
                 guard.legacy_paths.clone(),
@@ -335,7 +350,10 @@ impl DesktopRuntimeManager {
 
         match probe_legacy_takeover(legacy_ctrl, &legacy_paths) {
             Ok(Some(preview)) => {
-                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
                 guard.snapshot.legacy_service = preview.service.clone();
                 guard.snapshot.legacy_takeover = Some(preview);
@@ -348,7 +366,10 @@ impl DesktopRuntimeManager {
                 // intact, surface the read-only precheck failure and let diagnostics run.
                 let message = format!("Legacy takeover precheck failed: {error}");
                 record_takeover_failure(&data_dir, &message);
-                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::Error;
                 guard.snapshot.legacy_service = None;
                 guard.snapshot.legacy_takeover = None;
@@ -369,7 +390,10 @@ impl DesktopRuntimeManager {
         keyring_backend: &(dyn KeyringBackend + Sync),
     ) -> Result<(MigrationOutcome, DesktopRuntimeSnapshot), BootstrapError> {
         let (data_dir, legacy_paths) = {
-            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
             (
                 PathBuf::from(&guard.snapshot.data_dir),
                 guard.legacy_paths.clone(),
@@ -383,7 +407,10 @@ impl DesktopRuntimeManager {
                 // surface a retryable failure phase; the UI offers retry + diagnostics.
                 let message = error.to_string();
                 record_takeover_failure(&data_dir, &message);
-                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::LegacyTakeoverFailed;
                 guard.snapshot.last_error = Some(message.clone());
                 return Ok((
@@ -394,14 +421,20 @@ impl DesktopRuntimeManager {
         };
         match outcome {
             MigrationOutcome::CancelledByUser => {
-                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::NeedsLegacyMigration;
                 guard.snapshot.last_error = None;
                 Ok((outcome, guard.snapshot.clone()))
             }
             MigrationOutcome::NoLegacyService | MigrationOutcome::TakenOverInPlace { .. } => {
                 {
-                    let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    let mut guard = self
+                        .inner
+                        .lock()
+                        .map_err(|_| BootstrapError::LockPoisoned)?;
                     guard.snapshot.legacy_service = None;
                     guard.snapshot.legacy_takeover = None;
                     guard.snapshot.last_error = None;
@@ -412,7 +445,10 @@ impl DesktopRuntimeManager {
                 Ok((outcome, snap))
             }
             MigrationOutcome::StopFailed { .. } => {
-                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::LegacyTakeoverFailed;
                 Ok((outcome, guard.snapshot.clone()))
             }
@@ -450,7 +486,10 @@ impl DesktopRuntimeManager {
                 if let Ok(info) =
                     crate::ipc_server::probe_attach_info_uds(&sock, &existing.control_token).await
                 {
-                    let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    let mut guard = self
+                        .inner
+                        .lock()
+                        .map_err(|_| BootstrapError::LockPoisoned)?;
                     guard.attached_webui = Some(AttachedWebuiTarget {
                         port: info.port,
                         local_api_token: info.local_api_token,
@@ -471,7 +510,10 @@ impl DesktopRuntimeManager {
                 )
                 .await
                 {
-                    let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                    let mut guard = self
+                        .inner
+                        .lock()
+                        .map_err(|_| BootstrapError::LockPoisoned)?;
                     guard.attached_webui = Some(AttachedWebuiTarget {
                         port: info.port,
                         local_api_token: info.local_api_token,
@@ -486,7 +528,7 @@ impl DesktopRuntimeManager {
             }
         }
 
-        let kek = resolve_or_create_kek(keyring_backend)?;
+        let kek = resolve_or_create_kek_with_fallback(keyring_backend, &local_kek_path(data_dir))?;
         let port = allocate_ephemeral_loopback_port()?;
         let origin = format_loopback_origin(port);
         let control_token = generate_hex_token_32()?;
@@ -508,7 +550,10 @@ impl DesktopRuntimeManager {
             Some(g) => g,
             None => {
                 // Another process acquired the lock concurrently; surface Attached/Error cleanly.
-                let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| BootstrapError::LockPoisoned)?;
                 guard.snapshot.phase = DesktopPhase::Error;
                 guard.snapshot.last_error =
                     Some("Another Zy-Mail desktop instance holds the exclusive lock".to_string());
@@ -535,7 +580,10 @@ impl DesktopRuntimeManager {
         };
 
         let auth_handler = {
-            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
             std::sync::Arc::clone(&guard.auth_handler)
         };
 
@@ -557,7 +605,10 @@ impl DesktopRuntimeManager {
         )?);
 
         let saved_profile = read_desktop_profile(data_dir);
-        let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| BootstrapError::LockPoisoned)?;
         guard.snapshot.phase = DesktopPhase::NeedsLogin;
         guard.snapshot.holder = Some(SHELL_ID_STANDALONE.to_string());
         guard.snapshot.webui_port = Some(port);
@@ -606,7 +657,10 @@ impl DesktopRuntimeManager {
         }
 
         let (spec, local_api_token, session_import_token, port, sidecar_running) = {
-            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
             let res = guard
                 .resources
                 .as_mut()
@@ -669,7 +723,10 @@ impl DesktopRuntimeManager {
                     return Err(BootstrapError::Sidecar(err));
                 }
             }
-            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
             guard.snapshot.phase = DesktopPhase::Ready;
             guard.snapshot.last_error = None;
             return Ok(guard.snapshot.clone());
@@ -702,7 +759,10 @@ impl DesktopRuntimeManager {
             local_api_token,
         );
 
-        let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| BootstrapError::LockPoisoned)?;
         if let Some(res) = guard.resources.as_mut() {
             if let Some(old_sup) = res.supervisor_task.take() {
                 old_sup.abort();
@@ -731,7 +791,10 @@ impl DesktopRuntimeManager {
         coremail_url: Option<String>,
     ) -> Result<(), BootstrapError> {
         let data_dir = {
-            let mut guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
             if let Some(url) = coremail_url
                 .as_deref()
                 .map(str::trim)
@@ -761,8 +824,14 @@ impl DesktopRuntimeManager {
         bundled_ca_pem: Option<PathBuf>,
     ) -> Result<Option<DesktopRuntimeSnapshot>, BootstrapError> {
         let (phase, data_dir) = {
-            let guard = self.inner.lock().map_err(|_| BootstrapError::LockPoisoned)?;
-            (guard.snapshot.phase, PathBuf::from(&guard.snapshot.data_dir))
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
+            (
+                guard.snapshot.phase,
+                PathBuf::from(&guard.snapshot.data_dir),
+            )
         };
         if phase != DesktopPhase::NeedsLogin {
             return Ok(None);
@@ -981,8 +1050,11 @@ mod tests {
             )
             .unwrap();
         }
-        conn.execute("INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')", [])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO emails (subject) VALUES ('a'), ('b'), ('c')",
+            [],
+        )
+        .unwrap();
         conn.execute("INSERT INTO attachments (email_id) VALUES (1), (2)", [])
             .unwrap();
         conn.execute("INSERT INTO pipeline_cursors (name) VALUES ('patrol')", [])
@@ -1097,10 +1169,7 @@ mod tests {
         };
         assert!(!token.is_empty());
 
-        let url = mgr
-            .webui_bootstrap_url()
-            .unwrap()
-            .expect("bootstrap url");
+        let url = mgr.webui_bootstrap_url().unwrap().expect("bootstrap url");
         assert_eq!(
             url,
             format!(
@@ -1205,11 +1274,8 @@ mod tests {
             .unwrap();
         {
             let mut guard = mgr.inner.lock().unwrap();
-            guard
-                .resources
-                .as_mut()
-                .unwrap()
-                .sidecar = Some(ManagedSidecar::from_test_child(child));
+            guard.resources.as_mut().unwrap().sidecar =
+                Some(ManagedSidecar::from_test_child(child));
         }
 
         // If the manager tried to spawn a new sidecar it would fail on the
@@ -1290,7 +1356,10 @@ mod tests {
     #[test]
     fn legacy_mail_db_path_is_data_mail_db_under_the_data_root() {
         let root = Path::new("/tmp/zymail-data-root");
-        assert_eq!(desktop_mail_db_path(root), root.join("data").join("mail.db"));
+        assert_eq!(
+            desktop_mail_db_path(root),
+            root.join("data").join("mail.db")
+        );
     }
 
     #[tokio::test]
@@ -1376,9 +1445,16 @@ mod tests {
         assert!(matches!(outcome, MigrationOutcome::StopFailed { .. }));
         assert_eq!(failed.phase, DesktopPhase::LegacyTakeoverFailed);
         assert!(failed.last_error.is_some());
-        assert!(legacy_ctrl.service.lock().unwrap().is_some(), "no revival/removal claims on failed stop");
+        assert!(
+            legacy_ctrl.service.lock().unwrap().is_some(),
+            "no revival/removal claims on failed stop"
+        );
         assert!(read_instance_lock(dir.path()).is_none());
-        assert!(dir.path().join("logs").join("desktop-takeover.log").is_file());
+        assert!(dir
+            .path()
+            .join("logs")
+            .join("desktop-takeover.log")
+            .is_file());
 
         let (retry, recovered) = mgr
             .confirm_legacy_takeover(
@@ -1405,7 +1481,10 @@ mod tests {
             DesktopPhase::StartingSidecar,
             DesktopPhase::Error,
         ] {
-            assert!(!phase.is_webui_ready(), "{phase:?} must not navigate to WebUI");
+            assert!(
+                !phase.is_webui_ready(),
+                "{phase:?} must not navigate to WebUI"
+            );
         }
         assert!(DesktopPhase::Ready.is_webui_ready());
         assert!(DesktopPhase::AttachedToExisting.is_webui_ready());

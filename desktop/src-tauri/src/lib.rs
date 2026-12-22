@@ -5,6 +5,7 @@ pub mod cli_installer;
 pub mod cli_migration;
 pub mod commands;
 pub mod deep_link;
+pub mod desktop_integration;
 pub mod desktop_preferences;
 pub mod diagnostics;
 pub mod downloads;
@@ -48,18 +49,29 @@ fn export_diagnostics_from_tray() {
     }
 }
 
-/// Install the app-owned zy-mail CLI wrapper from an explicit native menu
-/// click. Never forces over an independent CLI install: a conflict is logged
-/// and reported to the WebUI via the status event.
-fn handle_cli_wrapper_menu_install(app: &tauri::AppHandle) {
-    match commands::install_cli_wrapper_from_menu(app) {
-        Ok(status) => tracing::info!(
-            state = ?status.state,
-            wrapper_path = %status.wrapper_path,
-            "zy-mail CLI wrapper menu action completed"
-        ),
-        Err(error) => tracing::warn!(error = %error, "zy-mail CLI wrapper menu action failed"),
-    }
+/// Re-run the same safe startup convergence from a native menu click. This is
+/// a recovery shortcut, not a separate install path: it never replaces an
+/// unknown CLI or takes a busy DSH profile lock, and the WebUI shows any item
+/// that still needs attention.
+fn handle_desktop_integration_menu_retry(app: &tauri::AppHandle) {
+    focus_main_window(app);
+    let data_dir = app
+        .state::<DesktopRuntimeManager>()
+        .snapshot()
+        .map(|snapshot| PathBuf::from(snapshot.data_dir))
+        .unwrap_or_else(|_| ipc_server::resolve_desktop_local_dir());
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let status =
+            desktop_integration::converge_startup_integration(&app_handle, &data_dir).await;
+        tracing::info!(
+            overall = %status.status,
+            cli = %status.cli.status,
+            skills = %status.skills.status,
+            dsh_plugin = %status.dsh_plugin.status,
+            "Desktop integration menu retry completed"
+        );
+    });
 }
 
 #[cfg(target_os = "macos")]
@@ -87,7 +99,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
         .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
         .separator()
-        .item(&MenuItemBuilder::with_id("menu_install_cli", "安装 zy-mail 命令行工具…").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_install_cli", "重新检查本机 AI 接入…").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::quit(
             app,
@@ -105,11 +117,9 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::select_all(app, Some("全选"))?)
         .build()?;
 
-    let window_show = MenuItemBuilder::with_id(
-        "menu_show",
-        format!("显示 {}", brand::DISPLAY_NAME),
-    )
-    .build(app)?;
+    let window_show =
+        MenuItemBuilder::with_id("menu_show", format!("显示 {}", brand::DISPLAY_NAME))
+            .build(app)?;
     let window_menu = SubmenuBuilder::new(app, "窗口")
         .item(&window_show)
         .separator()
@@ -127,7 +137,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "menu_show" => focus_main_window(app),
-        "menu_install_cli" => handle_cli_wrapper_menu_install(app),
+        "menu_install_cli" => handle_desktop_integration_menu_retry(app),
         _ => {}
     });
     Ok(())
@@ -148,10 +158,9 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
     .build(app)?;
     let show_item = MenuItemBuilder::with_id("tray_show", format!("显示 {}", brand::DISPLAY_NAME))
         .build(app)?;
-    let diag_item =
-        MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
-    let cli_install_item = MenuItemBuilder::with_id("tray_install_cli", "安装 zy-mail 命令行工具…")
-        .build(app)?;
+    let diag_item = MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
+    let cli_install_item =
+        MenuItemBuilder::with_id("tray_install_cli", "重新检查本机 AI 接入…").build(app)?;
     let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
         .build(app)?;
     let menu = MenuBuilder::new(app)
@@ -170,7 +179,7 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => focus_main_window(app),
             "tray_diagnostics" => export_diagnostics_from_tray(),
-            "tray_install_cli" => handle_cli_wrapper_menu_install(app),
+            "tray_install_cli" => handle_desktop_integration_menu_retry(app),
             "tray_quit" => {
                 app.state::<DesktopRuntimeManager>().shutdown_sync();
                 app.exit(0);
@@ -226,6 +235,8 @@ pub fn run() {
         ))
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_runtime_status,
+            commands::get_desktop_integration_status,
+            commands::retry_desktop_integration,
             commands::save_public_product_profile,
             commands::get_cli_wrapper_status,
             commands::install_cli_wrapper,
@@ -287,6 +298,27 @@ pub fn run() {
             // arrive before the sidecar is ready are queued for a later flush.
             deep_link::install(app.handle());
 
+            // Convergence is independent of login and sidecar startup. Launching
+            // or replacing the app is the single user action that renews the
+            // CLI wrapper and aligns host Skills plus dsh-mail bindings.
+            let integration_app = app.handle().clone();
+            let integration_dir = local_dir.clone();
+            tauri::async_runtime::spawn(async move {
+                let status = desktop_integration::converge_startup_integration(
+                    &integration_app,
+                    &integration_dir,
+                )
+                .await;
+                tracing::info!(
+                    overall = %status.status,
+                    cli = %status.cli.status,
+                    skills = %status.skills.status,
+                    dsh_plugin = %status.dsh_plugin.status,
+                    host_activation = %status.host_activation,
+                    "Desktop integration convergence completed"
+                );
+            });
+
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let home = std::env::var_os("HOME")
@@ -336,6 +368,29 @@ pub fn run() {
                                 "Delivered queued zy-mail:// deep link after the desktop runtime became ready"
                             );
                         }
+                        if effective_snap.phase.is_webui_ready() {
+                            let data_dir = PathBuf::from(&effective_snap.data_dir);
+                            let coremail_url = effective_snap
+                                .saved_coremail_url
+                                .clone()
+                                .or_else(|| {
+                                    state_machine::read_desktop_profile(&data_dir)
+                                        .and_then(|profile| profile.coremail_url)
+                                });
+                            if let (Some(url), Some(window)) =
+                                (coremail_url, app_handle.get_webview_window("main"))
+                            {
+                                let injected = auth_flow::seed_cookie_store_from_saved_session(
+                                    &window, &data_dir, &url,
+                                );
+                                if injected > 0 {
+                                    tracing::info!(
+                                        cookies = injected,
+                                        "Seeded saved Coremail session cookies into the OS WebView store"
+                                    );
+                                }
+                            }
+                        }
                         if effective_snap.phase.is_webui_ready()
                             && flushed == 0
                             && webui_navigation::navigate_main_to_webui(&app_handle, &runtime)
@@ -379,16 +434,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building desktop shell");
 
-    app.run(|app_handle, event| {
-        match event {
-            #[cfg(target_os = "macos")]
-            RunEvent::Reopen { .. } => {
-                focus_main_window(app_handle);
-            }
-            RunEvent::Exit => {
-                app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
-            }
-            _ => {}
+    app.run(|app_handle, event| match event {
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            focus_main_window(app_handle);
         }
+        RunEvent::Exit => {
+            app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
+        }
+        _ => {}
     });
 }

@@ -5,6 +5,32 @@ import { pingSession } from "./session-health.js";
 
 const RETRY_DELAY_MS = 1000;
 
+// The native AuthBroker answers 409 AUTH_INTERACTIVE_REQUIRED when the OS
+// WebView cookie store cannot silently renew the session. That is an explicit
+// hand-off to interactive login, not a transient refresh failure: retrying it
+// every heartbeat cannot succeed, and reporting it as `refresh-failed` made the
+// status card claim the saved session was broken even when it was still valid.
+const INTERACTIVE_REQUIRED_CODES = new Set([
+  "AUTH_INTERACTIVE_REQUIRED",
+  "AUTH_INTERACTIVE_IN_PROGRESS",
+  "PLAYWRIGHT_DISABLED_IN_DESKTOP",
+  // The silent refresh harvested cookies from the OS WebView store, but the
+  // Coremail API rejected them (or the identity no longer matches). Retrying
+  // the same silent path every minute cannot succeed; the user must sign in
+  // again. Without these the card kept reporting a generic refresh failure.
+  "AUTH_SESSION_API_VERIFY_FAILED",
+  "AUTH_SESSION_INVALID",
+  "AUTH_ACCOUNT_MISMATCH",
+]);
+const TRANSIENT_REFRESH_CODES = new Set(["AUTH_NETWORK_UNREACHABLE", "AUTH_TIMEOUT"]);
+
+function classifyRefreshFailure(error) {
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (INTERACTIVE_REQUIRED_CODES.has(code)) return "interactive-required";
+  if (TRANSIENT_REFRESH_CODES.has(code)) return "network-error";
+  return "refresh-failed";
+}
+
 function isTransientProbeFailure(result) {
   return result?.reason === "request-error" || result?.reason === "invalid-response";
 }
@@ -72,7 +98,7 @@ export async function ensureBackgroundSession({
     return failure("refresh-invalid", health?.code || health?.reason || "validation failed");
   } catch (error) {
     if (!isCurrent()) return superseded();
-    const status = isTransientProbeFailure(error) ? "network-error" : "refresh-failed";
+    const status = isTransientProbeFailure(error) ? "network-error" : classifyRefreshFailure(error);
     return failure(status, error instanceof Error ? error.message : String(error));
   }
 }

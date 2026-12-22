@@ -5,18 +5,25 @@
  * monolithic bin/zy-mail.js). Command modules import these read-only values.
  */
 import { resolve, dirname, isAbsolute } from "node:path";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { isRegisteredDraftAttachmentReference } from "../../operations/draft-attachment-reference.js";
 
+function canonicalPath(value) {
+  try { return realpathSync(value); } catch { return value; }
+}
+
 // Keep the package root anchored to the CLI entry point: a caller may copy
 // bin/zy-mail.js into a sandbox with a different scripts/ tree (tests do) and
 // symlink src/. Before P3-03 the monolithic bin computed this itself.
+// Canonicalize it: Node resolves import.meta.url through symlinks while
+// process.argv[1] keeps the installed current/... path. A non-canonical root
+// makes every spawned script path miss its main-module guard.
 const ENTRY_ROOT = process.argv[1] && /[\\/]bin[\\/]zy-mail\.js$/u.test(process.argv[1])
-  ? resolve(dirname(process.argv[1]), "..")
+  ? canonicalPath(resolve(dirname(process.argv[1]), ".."))
   : null;
-export const PKG_ROOT = ENTRY_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+export const PKG_ROOT = ENTRY_ROOT ?? canonicalPath(resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
 
 // Options whose value is a filesystem path supplied by the caller.
 const PATH_VALUE_OPTIONS = new Set([

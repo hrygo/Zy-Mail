@@ -137,6 +137,10 @@
   border-left: 3px solid var(--status-warning-fg);
 }
 
+.zm-desktop-card--success {
+  background: var(--status-success-bg);
+}
+
 .zm-desktop-card--error {
   background: var(--surface-default);
   border-left: 3px solid var(--status-danger-fg);
@@ -174,6 +178,11 @@
 .zm-desktop-card-icon--error {
   color: var(--status-danger-fg);
   background: var(--status-danger-bg);
+}
+
+.zm-desktop-card-icon--success {
+  color: var(--status-success-fg);
+  background: var(--surface-default);
 }
 
 .zm-desktop-card-heading,
@@ -314,6 +323,39 @@
 .zm-desktop-detail-row strong {
   color: var(--text-primary);
   font-weight: var(--weight-semibold);
+}
+
+.zm-desktop-integration-row + .zm-desktop-integration-row {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.zm-desktop-integration-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+}
+
+.zm-desktop-integration-row-head span {
+  color: var(--text-muted);
+}
+
+.zm-desktop-integration-row p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+}
+
+.zm-desktop-integration-row code {
+  display: inline-block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-2xs);
+  word-break: break-word;
 }
 
 .zm-desktop-builtin {

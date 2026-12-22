@@ -15,6 +15,7 @@ import {
   readlinkSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   statSync,
@@ -41,6 +42,16 @@ const PROFILE_ORDER = new Map([
   ["headless", 2],
   ["tui", 3],
 ]);
+
+// Old profile backup directories may still contain a package.json, so probing
+// only for that file used to turn backups such as legacy-desktop.bak-0132 into
+// live profiles. Keep this deliberately narrow: names such as "bakery" must
+// remain valid profiles.
+const BACKUP_PROFILE_SUFFIX = /\.(?:bak|backup)(?:[-.].*)?$/iu;
+
+export function isDshProfileBackupName(name) {
+  return typeof name === "string" && BACKUP_PROFILE_SUFFIX.test(name);
+}
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -145,7 +156,10 @@ export function detectDshProfiles({
     throw error;
   }
   return entries
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules")
+    .filter((entry) => entry.isDirectory()
+      && !entry.name.startsWith(".")
+      && entry.name !== "node_modules"
+      && !isDshProfileBackupName(entry.name))
     .map((entry) => {
       const dir = join(profilesRoot, entry.name);
       return {
@@ -511,6 +525,7 @@ export function installDshPlugin({
   nodePath = process.execPath,
   platform = process.platform,
   recovery = null,
+  skipIfCurrent = false,
 } = {}) {
   const resolvedDshHome = resolveDshHome({ home, dshHome, env });
   if (!existsSync(resolvedDshHome)) {
@@ -529,6 +544,29 @@ export function installDshPlugin({
   if (profiles.length === 0 && !recovery) {
     return { status: "deferred", code: "DSH_PROFILE_NOT_INITIALIZED", dsh_home: resolvedDshHome,
       bundle_path: bundleDir, zy_mail_root: resolvedRoot, profiles: [], receipts: [], relocated_legacy_skill: null };
+  }
+  if (skipIfCurrent && !recovery) {
+    const inspection = inspectDshPlugin({
+      home,
+      dshHome: resolvedDshHome,
+      env,
+      zyMailRoot: resolvedRoot,
+      expectedNodePath: nodePath,
+    });
+    const ownedLegacy = installerOwnedSkill(resolvedDshHome, join(resolvedDshHome, "skills", "zy-mail"));
+    if (inspection.bindings_ready && !ownedLegacy) {
+      return {
+        status: "unchanged",
+        code: "DSH_PLUGIN_CURRENT",
+        host_activation: "unverified",
+        dsh_home: resolvedDshHome,
+        bundle_path: bundleDir,
+        zy_mail_root: resolvedRoot,
+        profiles: profiles.map((profile) => profile.name),
+        receipts: [],
+        relocated_legacy_skill: null,
+      };
+    }
   }
   return withProfileLocks(profiles, () => {
     const stateRoot = join(resolvedDshHome, ".zy-mail-backups", "dsh-mail");
@@ -733,6 +771,13 @@ export function finalizeDshPlugin({ dshPlugin } = {}) {
   for (const receipt of Array.isArray(dshPlugin.receipts) ? dshPlugin.receipts : []) {
     if (receipt?.backup_dir) {
       try { rmSync(receipt.backup_dir, { recursive: true, force: true }); } catch {}
+      let current = dirname(receipt.backup_dir);
+      for (let depth = 0; depth < 3; depth += 1) {
+        try { rmdirSync(current); } catch { break; }
+        const parent = dirname(current);
+        if (parent === current) break;
+        current = parent;
+      }
     }
   }
   return { ok: true };

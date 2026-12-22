@@ -1,6 +1,6 @@
 # Email Agent — 产品手册
 
-> v2.0.4 · AI Agent 驱动的企业邮件智能处理系统 · HotPlex 团队出品
+> v2.0.11 · AI Agent 驱动的企业邮件智能处理系统 · HotPlex 团队出品
 
 ## 目录
 
@@ -417,7 +417,7 @@ AI 分析产出的行动项除了写入 Obsidian，还会输出结构化 JSON，
 
 首次安装从 GitHub Releases 下载对应平台的原生 Zy-Mail 安装包：macOS 用签名公证的 `Zy-Mail-aarch64.dmg` 或 `Zy-Mail-x64.dmg`，Windows 用 `Zy-Mail-x64-setup.exe`（纯离线环境用 `Zy-Mail-x64-offline-setup.exe`），Linux 用 CLI 包 `zymail-<version>.tgz`。打开 App 后按首次启动向导填写 Webmail URL 与邮箱地址，并在原生登录窗口完成 Coremail 认证。 [快速上手](QUICK_START.md)
 
-在 App 菜单里安装 zy-mail 命令行工具（或从 CLI 包执行 `zy-mail install --payload-only`），即可在终端使用 `zy-mail doctor --online --json` 验收。已安装用户可点击 App 内更新提示或运行 `zy-mail update check` 发现新版本；更新只做发现，下载与安装请回到 GitHub Releases 获取对应平台的原生安装包。`zy-mail onboard --enhancements` 可按需设置 Lark、Obsidian 等增强项；源码开发环境下可执行 `make install-skill` 补发 Skill。升级见 [UPGRADE.md](UPGRADE.md)。
+打开原生 App 后，它会自动安装或续期 `zy-mail` 命令行入口，并把已识别宿主的 Skill 与 DSH `dsh-mail` 绑定收敛到当前 App bundle；无需另跑安装命令。替换 App 并重新打开即可完成本机升级，DSH 与宿主 Agent 完整重启后加载新版本。未知 `zy-mail` 文件不会被自动覆盖；冲突、DSH 占用或版本不一致会在 App 内显示，并可点「重新检查」安全重试，菜单中的同名动作只是显式入口。App 内嵌 CLI 拒绝独立安装与 `update apply`，不会反向替换 App 管理的版本。无头环境仍可从 CLI 包执行 `zy-mail install --payload-only`，再用 `zy-mail doctor --online --json` 验收。更新发现可点击 App 内提示或运行 `zy-mail update check`；下载仍回到 GitHub Releases。`zy-mail onboard --enhancements` 可按需设置 Lark、Obsidian 等增强项；源码开发环境可执行 `make install-skill`。升级见 [UPGRADE.md](UPGRADE.md)。
 
 ### 技术指标
 

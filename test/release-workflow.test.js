@@ -345,7 +345,12 @@ test("desktop Release sync uploads the three-set assets and writes SHA256SUMS + 
     };
     const publicAsset = ({ content, ...asset }) => asset;
     if (request.method === "GET" && url.pathname === `/repos/hrygo/Zy-Mail/releases/tags/${tag}`) {
-      return sendJson(200, state.release);
+      // The real API never exposes draft Releases by tag name.
+      return state.release.draft ? sendJson(404, { message: "Not Found" }) : sendJson(200, state.release);
+    }
+    if (request.method === "GET" && url.pathname === "/repos/hrygo/Zy-Mail/releases") {
+      // Draft Releases are visible to authenticated push tokens via the list endpoint.
+      return sendJson(200, [state.release]);
     }
     if (request.method === "GET" && url.pathname === `/repos/hrygo/Zy-Mail/commits/${tag}`) {
       return sendJson(200, { sha: revision });

@@ -8,9 +8,7 @@
  * opens a browser, schedules an Agent or invokes a remote service.
  */
 import { lstatSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { TextDecoder } from "node:util";
-import { fileURLToPath } from "node:url";
 
 import {
   createAgentResult,
@@ -31,6 +29,7 @@ import {
   MIN_BUNDLE_MAX_CHARS,
   readContextBundle,
 } from "../../src/services/agent-context-bundle.js";
+import { isMainModule } from "../../src/cli/main-module.js";
 
 const COMMAND = "context";
 const MAX_INPUT_BYTES = 1024 * 1024;
@@ -466,7 +465,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     fail(error, { localRead: false });
   });

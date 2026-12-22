@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, win32 } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, win32 } from "node:path";
 import { spawnSync } from "node:child_process";
 import { replacePath } from "./atomic.js";
 
@@ -13,7 +13,20 @@ function profilesFor({ home, shell }) {
     const login = existsSync(join(home, ".bash_profile")) ? join(home, ".bash_profile") : join(home, ".profile");
     return [login, join(home, ".bashrc")];
   }
+  if (name === "fish") return [join(home, ".config", "fish", "config.fish")];
   return [join(home, ".profile")];
+}
+
+function fishSingleQuote(value) {
+  return `'${String(value).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+}
+
+function pathBlock({ shell, binDir }) {
+  if (basename(shell || "") === "fish") {
+    const quoted = fishSingleQuote(binDir);
+    return `${START}\nif type -q fish_add_path\n    fish_add_path --global --prepend ${quoted}\nelse\n    contains ${quoted} $PATH; or set -gx PATH ${quoted} $PATH\nend\n${END}\n`;
+  }
+  return `${START}\ncase ":$PATH:" in\n  *":$HOME/.local/bin:"*) ;;\n  *) export PATH="$HOME/.local/bin:$PATH" ;;\nesac\n${END}\n`;
 }
 
 function windowsPathEntries(value) {
@@ -70,7 +83,7 @@ export function ensureCliPath({
   }
   const binDir = join(home, ".local", "bin");
   const profiles = [...new Set(profilesFor({ home, shell }))];
-  const block = `${START}\ncase ":$PATH:" in\n  *":$HOME/.local/bin:"*) ;;\n  *) export PATH="$HOME/.local/bin:$PATH" ;;\nesac\n${END}\n`;
+  const block = pathBlock({ shell, binDir });
   let changed = false;
   for (const profile of profiles) {
     const present = existsSync(profile);
@@ -78,6 +91,7 @@ export function ensureCliPath({
     if (existing.includes(START)) continue;
     if (present) writeFileSync(`${profile}.zymail-backup`, existing, { encoding: "utf8", mode: 0o600 });
     const temporary = `${profile}.tmp-${process.pid}-${Date.now()}`;
+    mkdirSync(dirname(profile), { recursive: true });
     writeFileSync(temporary, `${existing}${existing && !existing.endsWith("\n") ? "\n" : ""}${block}`, { encoding: "utf8", mode: 0o600 });
     replacePath(temporary, profile, { platform });
     changed = true;

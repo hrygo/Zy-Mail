@@ -20,9 +20,9 @@ import { downloadImagesForEmail } from "../../src/webui/services/image-proxy.js"
 import { persistEmailAndSenderExactlyOnce } from "../../src/services/mail-capture-store.js";
 import { priorityRuleStore } from "../../src/services/priority-rule-store.js";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildUnreadFetchRecord } from "./fetch-unread-record.js";
+import { isMainModule } from "../../src/cli/main-module.js";
 
 export async function fetchUnread({ session = new ApiSession() } = {}) {
   const isInit = process.argv.includes("--init");
@@ -242,6 +242,6 @@ export async function fetchUnread({ session = new ApiSession() } = {}) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   fetchUnread().catch(e => { console.error("Fatal:", e); process.exitCode = 1; });
 }

@@ -80,6 +80,9 @@ test("detectDshProfiles returns only initialized profiles with package.json in c
   const dshHome = join(home, ".dsh");
   createFakeDshProfile(dshHome, "web");
   createFakeDshProfile(dshHome, "desktop");
+  createFakeDshProfile(dshHome, "legacy-desktop.bak-0132");
+  createFakeDshProfile(dshHome, "web.backup");
+  createFakeDshProfile(dshHome, "desktop.backup.json");
   // Uninitialized directory without package.json must be ignored so DSH's own initProfile is not broken.
   mkdirSync(join(dshHome, "profiles", "headless"), { recursive: true });
 
@@ -519,6 +522,32 @@ test("separate installations retain independent profile backups", () => {
   finalizeDshPlugin({ dshPlugin: first });
   assert.equal(existsSync(second.receipts[0].backup_dir), true);
   assert.equal(rollbackDshPlugin({ dshPlugin: second }).ok, true);
+});
+
+test("startup convergence leaves already-current DSH bindings read-only", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-dsh-current-"));
+  try {
+    createFakeDshProfile(join(home, ".dsh"), "desktop");
+    const first = installDshPlugin({ home, zyMailRoot: REPO_ROOT, nodePath: process.execPath });
+    finalizeDshPlugin({ dshPlugin: first });
+    const manifestPath = join(home, ".dsh", "profiles", "desktop", "package.json");
+    const patchPath = join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml");
+    const manifest = readFileSync(manifestPath, "utf8");
+    const patch = readFileSync(patchPath, "utf8");
+
+    const second = installDshPlugin({
+      home,
+      zyMailRoot: REPO_ROOT,
+      nodePath: process.execPath,
+      skipIfCurrent: true,
+    });
+    assert.equal(second.status, "unchanged");
+    assert.equal(second.code, "DSH_PLUGIN_CURRENT");
+    assert.deepEqual(second.receipts, []);
+    assert.equal(readFileSync(manifestPath, "utf8"), manifest);
+    assert.equal(readFileSync(patchPath, "utf8"), patch);
+    assert.equal(existsSync(join(home, ".dsh", ".zy-mail-backups", "dsh-mail", "profiles")), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("staged DSH host skill bundle contains email-digest-template-v2.md identical to templates/email-digest-v2.md", async () => {

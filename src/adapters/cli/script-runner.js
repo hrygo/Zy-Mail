@@ -118,7 +118,12 @@ function runAgentScript(scriptPath, commandName, extraArgs = [], stdin = null) {
       }
       const resultStatus = statusFromChild(status ?? 1, payload);
       const effects = invocationSideEffects(commandName, extraArgs);
-      if (!payload && resultStatus === "failed") {
+      // A legacy script may print plain text and let this wrapper synthesize
+      // its envelope. But an exit-0 child that printed nothing has produced no
+      // result at all: it used to become "ready" with data:{} (and all
+      // declared side effects), hiding a main-module guard that never ran.
+      // Keep the explicit failure paths and fail closed for that empty case.
+      if (!payload && (resultStatus === "failed" || (resultStatus === "ready" && !stdout.trim()))) {
         finish(missingAgentScriptResult(commandName, effects), 1);
         return;
       }

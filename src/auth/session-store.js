@@ -13,6 +13,33 @@ const ENVELOPE_ALG = "aes-256-gcm";
 // (e.g. Linux without libsecret). Never writes plaintext sid/cookies to disk.
 const memorySessions = new Map();
 
+function isUsableSession(session) {
+  return Boolean(session
+    && typeof session.sid === "string" && session.sid
+    && typeof session.cookieString === "string" && session.cookieString);
+}
+
+function sessionFreshness(session) {
+  const parsed = Date.parse(session?.savedAt ?? "");
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * The managed encrypted file and the CLI plaintext file are two writers of the
+ * same session: the desktop shell/its child jobs use the managed store, while
+ * an external `zy-mail login`/`webui-sync` process writes the plaintext store.
+ * Prefer whichever copy carries the newer `savedAt` so neither side can pin a
+ * stale session after the other one refreshed it.
+ */
+function pickNewerSession(primary, fallback) {
+  if (!isUsableSession(primary)) return isUsableSession(fallback) ? fallback : null;
+  if (!isUsableSession(fallback)) return primary;
+  const primaryAt = sessionFreshness(primary);
+  const fallbackAt = sessionFreshness(fallback);
+  if (primaryAt !== null && fallbackAt !== null && fallbackAt > primaryAt) return fallback;
+  return primary;
+}
+
 export function resolveSessionFilePath({ shellId = getRuntimeHandshake()?.shellId, baseSessionPath = SESSION_FILE } = {}) {
   if (typeof shellId === "string" && shellId.trim()) {
     return join(dirname(baseSessionPath), `api-session.${shellId.trim()}.json`);
@@ -40,6 +67,10 @@ function resolveStorageMode(options = {}) {
   const hasExplicitShell = Object.prototype.hasOwnProperty.call(options, "shellId");
   const shellId = hasExplicitShell ? options.shellId : handshake?.shellId ?? null;
   const sessionFile = options.sessionFile ?? resolveSessionFilePath({ shellId });
+  // Only the default on-disk layout has a CLI plaintext mirror beside the
+  // managed ciphertext. Tests and callers that inject an explicit sessionFile
+  // stay isolated to that file.
+  const mirrorFile = options.sessionFile === undefined && sessionFile !== SESSION_FILE ? SESSION_FILE : null;
 
   if (hasExplicitKey) {
     const keyBuf = resolveKeyBuffer(options.sessionKey);
@@ -49,6 +80,7 @@ function resolveStorageMode(options = {}) {
       keyBuf,
       shellId: shellId || "default",
       sessionFile,
+      mirrorFile,
     };
   }
 
@@ -59,6 +91,7 @@ function resolveStorageMode(options = {}) {
       keyBuf: handshake.sessionKeyBuffer,
       shellId: handshake.shellId,
       sessionFile,
+      mirrorFile,
     };
   }
 
@@ -68,6 +101,7 @@ function resolveStorageMode(options = {}) {
     keyBuf: null,
     shellId: null,
     sessionFile,
+    mirrorFile: null,
   };
 }
 
@@ -142,9 +176,44 @@ export function loadSession(options = {}) {
   const mode = resolveStorageMode(options);
   if (mode.memoryOnly) {
     // Never read or delete undecryptable disk ciphertext in memory-only mode.
-    return memorySessions.get(mode.shellId) ?? null;
+    // The CLI plaintext session is a separate, already-existing contract: when
+    // the managed key is unavailable, fall back to it read-only so a valid
+    // session is still honoured instead of being reported as missing.
+    const remembered = memorySessions.get(mode.shellId);
+    if (remembered) return remembered;
+    if (mode.mirrorFile) {
+      const mirrored = readSessionFile(mode.mirrorFile, { managed: false, keyBuf: null });
+      if (isUsableSession(mirrored)) return mirrored;
+    }
+    return null;
+  }
+  if (mode.managed && mode.mirrorFile) {
+    const managed = readSessionFile(mode.sessionFile, mode);
+    const mirrored = readSessionFile(mode.mirrorFile, { managed: false, keyBuf: null });
+    return pickNewerSession(managed, mirrored);
   }
   return readSessionFile(mode.sessionFile, mode);
+}
+
+/** Stage an owner-only plaintext mirror for the CLI/doctor contract. */
+function stageMirrorFile(record, mirrorPath) {
+  const mirrorDir = dirname(mirrorPath);
+  mkdirSync(mirrorDir, { recursive: true, mode: 0o700 });
+  chmodSync(mirrorDir, 0o700);
+  const mirrorTemp = `${mirrorPath}.mirror-${randomUUID()}`;
+  try {
+    writeFileSync(mirrorTemp, JSON.stringify(record, null, 2), {
+      encoding: "utf-8",
+      flag: "wx",
+      mode: 0o600,
+      flush: true,
+    });
+    chmodSync(mirrorTemp, 0o600);
+  } catch (error) {
+    try { removeSessionFile(mirrorTemp); } catch { /* preserve the original write error */ }
+    throw error;
+  }
+  return mirrorTemp;
 }
 
 /** Stage an owner-only file in the same directory as the active Session. */
@@ -186,7 +255,17 @@ export function createSessionCandidate(session, options = {}) {
   }
   return {
     read: () => readSessionFile(candidatePath, mode),
-    publish: () => renameSync(candidatePath, mode.sessionFile),
+    publish: () => {
+      const mirrorTemp = mode.mirrorFile ? stageMirrorFile(record, mode.mirrorFile) : null;
+      try {
+        renameSync(candidatePath, mode.sessionFile);
+        if (mirrorTemp) renameSync(mirrorTemp, mode.mirrorFile);
+      } finally {
+        if (mirrorTemp) {
+          try { removeSessionFile(mirrorTemp); } catch { /* already renamed or best-effort cleanup */ }
+        }
+      }
+    },
     dispose: () => removeSessionFile(candidatePath),
   };
 }
@@ -204,7 +283,9 @@ export function clearSession(options = {}) {
   const mode = resolveStorageMode(options);
   if (mode.memoryOnly) {
     memorySessions.delete(mode.shellId);
+    if (mode.mirrorFile) removeSessionFile(mode.mirrorFile);
     return;
   }
   removeSessionFile(mode.sessionFile);
+  if (mode.mirrorFile && mode.mirrorFile !== mode.sessionFile) removeSessionFile(mode.mirrorFile);
 }

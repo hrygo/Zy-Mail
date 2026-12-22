@@ -48,6 +48,90 @@
       ],
       "migrated_fixture_revision": null,
       "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.4",
+      "revision": "d8f73894df78e4ab6a2b7dd77bee6249cb3a861d",
+      "tag": "v2.0.4",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:d8f73894df78e4ab6a2b7dd77bee6249cb3a861d:package.json",
+        "tag:v2.0.4"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.5",
+      "revision": "ff4462ee88dc26c13c273f3289499f3f2c40cba2",
+      "tag": "v2.0.5",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:ff4462ee88dc26c13c273f3289499f3f2c40cba2:package.json",
+        "tag:v2.0.5"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.6",
+      "revision": "445f5eb2cd16c5021211d1e30e7f8b4bba693983",
+      "tag": "v2.0.6",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:445f5eb2cd16c5021211d1e30e7f8b4bba693983:package.json",
+        "tag:v2.0.6"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.7",
+      "revision": "8b9d55407ee9cc4e77045c7bd42bd126d08f3dc2",
+      "tag": "v2.0.7",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:8b9d55407ee9cc4e77045c7bd42bd126d08f3dc2:package.json",
+        "tag:v2.0.7"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.8",
+      "revision": "7ab270ce6e8741ada7ce2d940ab98b907f0ec30b",
+      "tag": "v2.0.8",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:7ab270ce6e8741ada7ce2d940ab98b907f0ec30b:package.json",
+        "tag:v2.0.8"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.9",
+      "revision": "9a3f3fca5844d2b34e75b4c0fed3d7ed24f083da",
+      "tag": "v2.0.9",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:9a3f3fca5844d2b34e75b4c0fed3d7ed24f083da:package.json",
+        "tag:v2.0.9"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.0.10",
+      "revision": "65795276d0ac5acf9b9888136f3310a9f346267f",
+      "tag": "v2.0.10",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:65795276d0ac5acf9b9888136f3310a9f346267f:package.json",
+        "tag:v2.0.10"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
     }
   ],
   "profiles": [

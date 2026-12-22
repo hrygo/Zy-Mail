@@ -10,7 +10,7 @@ Zy-Mail 是面向 Coremail XT5 企业邮箱的单用户本地工作台，支持 
 
 首次启动向导会请你填写 Webmail URL 与邮箱地址，随后在原生 WKWebView 窗口完成 Coremail 登录和二次验证。桌面端不依赖 Playwright，也不注册后台服务。已有 CLI 安装的用户首次启动时原地接管本地邮件库。 [安装与恢复](docs/INSTALL.md)
 
-在 App 菜单选择「安装 zy-mail 命令行工具…」，新开终端后运行：
+App 自带 bundle 是唯一真源。App 启动时会先核对版本，再静默安装或续期 `zy-mail` 命令行入口，并把已识别宿主的 Skill 与 DSH `dsh-mail` 绑定收敛到该 bundle。新开终端后运行：
 
 ```sh
 zy-mail doctor --online --json  # 完成验收时检查 overall=ready

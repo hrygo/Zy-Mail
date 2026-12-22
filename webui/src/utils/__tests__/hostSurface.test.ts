@@ -5,6 +5,7 @@ import {
   enterDesktopWebui,
   exportDesktopDiagnostics,
   fallbackRuntimeSurface,
+  fetchDesktopIntegrationStatus,
   fetchDesktopRuntimeStatus,
   harvestNativeLoginFromAuthWindow,
   isTauriBootstrapOrigin,
@@ -13,6 +14,7 @@ import {
   normalizeRuntimeSurface,
   openCoremailLoginWebview,
   resetRuntimeSurfaceCacheForTests,
+  retryDesktopIntegration,
   savePublicProductProfile,
   updateDesktopPreference,
 } from "../hostSurface";
@@ -126,6 +128,34 @@ describe("hostSurface", () => {
     });
     expect(await enterDesktopWebui(standaloneSurface)).toBe(true);
     expect(invokeMock).toHaveBeenCalledWith("enter_desktop_webui", undefined);
+  });
+
+  it("reads and retries App integration status only on standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_integration_status") return { status: "attention" };
+      if (cmd === "retry_desktop_integration") return { status: "ready" };
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli", holder: null });
+    expect(await fetchDesktopIntegrationStatus(browserSurface)).toBeNull();
+    expect(await retryDesktopIntegration(browserSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: {
+        tray: true,
+        autostart: true,
+        nativeNotifications: true,
+        diagnosticExport: true,
+      },
+    });
+    expect(await fetchDesktopIntegrationStatus(standaloneSurface)).toEqual({ status: "attention" });
+    expect(await retryDesktopIntegration(standaloneSurface)).toEqual({ status: "ready" });
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "get_desktop_integration_status", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "retry_desktop_integration", undefined);
   });
 
   it("gates openCoremailLoginWebview and completeNativeLogin strictly to standalone-desktop", async () => {

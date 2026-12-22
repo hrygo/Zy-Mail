@@ -112,7 +112,8 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 - 正式安装来源是 GitHub Release 的 8 个资产：四件原生安装包（`Zy-Mail-aarch64.dmg`、`Zy-Mail-x64.dmg`、`Zy-Mail-x64-setup.exe`、`Zy-Mail-x64-offline-setup.exe`）、`zymail-<version>.tgz`、`dsh-coremail-<version>.tgz`、`SHA256SUMS`、`latest.json`。macOS 用 dmg 拖入「应用程序」；Windows 用 NSIS `currentUser` 安装到 `%LOCALAPPDATA%\Zy-Mail`，未签名时按 SmartScreen 放行；Linux 没有原生 App，使用 CLI 包。
 - 首次启动向导收集 Webmail URL 与邮箱地址并写 `policies/product-profile.json`，登录在原生 WKWebView 中完成。桌面端不依赖 Playwright，也不注册常驻 WebUI 服务；CLI 与无头环境使用 `zy-mail install --payload-only`、`zy-mail onboard --if-needed`、`zy-mail login` 和 `zy-mail doctor --online --json` 验收。
 - 安装完成同时要求退出码 0、`status=ready`、`completion.overall=ready`。安装结果用 `needs_user_action` 与 `phase` 表达交接，仅剩 `HANDOFF_AUTOMATION_TO_AGENT` 时允许退出 0，整体仍为待接力。用户身份与增强偏好写入已确认值。外部自动化创建并回读后才登记 provider、计划 ID 和验证时间。
-- 桌面 App 内置 `zy-mail` CLI wrapper（菜单「安装 zy-mail 命令行工具…」）；版本化 runtime 与升级切换沿用现有安装事务，以活动版本响应和 `zy-mail doctor --online --json` 为验收证据。
+- **桌面 App 是唯一真源**。正常个人安装与升级只需替换并重新打开桌面 App；App 自带 sidecar bundle 是产品、`dsh-mail` 与 Skill 内容的唯一来源，CLI wrapper、宿主 Skill 副本和 DSH profile 绑定都是它的投影，不得由 `~/.local/share/zy-mail/current` 或另一套独立安装反向覆盖。启动任务先校验 App、sidecar 产品包与 `dsh-mail` 版本一致，再自动安装/续期 app-owned `zy-mail` CLI wrapper、同步已识别宿主的 Skill，并把 DSH 各已初始化 profile 的 `dsh-mail` 链接、依赖与 `cordis.patch.yml` 收敛到该 bundle（`zyMailRoot` 与 `nodePath` 均指向 App 自带内容）。App 内嵌 CLI 拒绝 `install --payload-only` 与 `update apply`，只保留只读更新发现。结果写入 `desktop-integration.json`，App 内显示冲突或可重试状态且不阻塞邮箱。未知 `zy-mail` wrapper 保留为冲突；用户明确禁用的 DSH 插件保持禁用；备份目录不参与 profile 发现。DSH 与宿主 Agent 完整重启后才算加载验收，磁盘绑定成功不等于运行中宿主已重载。
+- `scripts/install-skill.js` 保留为源码、纯 CLI 与排障入口，默认只使用执行该脚本所属的 bundle，支持 `--zy-mail-root`、`--node-path`、`--home`、`--dsh-home` 与 `--if-needed`；App 启动复用该入口并传入自身 bundle。DSH 的 Skill 由 `dsh-mail` bundle 提供，不写独立副本。版本化 runtime 与 CLI 包安装事务只服务无 App 场景，以活动版本响应和 `zy-mail doctor --online --json` 为验收证据。
 
 ### 发行与升级门禁
 

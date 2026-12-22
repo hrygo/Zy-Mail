@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { ensureCliPath } from "../src/install/path-integration.js";
 import { finalizeAgentSkill, installAgentSkill } from "../src/install/skill.js";
+import { installSkillBundle } from "../src/platform/skills/installer.js";
+
+const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const INSTALL_SKILL_SCRIPT = fileURLToPath(new URL("../scripts/install-skill.js", import.meta.url));
+
+function isolatedCommandEnv(home) {
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home,
+    ZYMAIL_HOME: join(home, ".zymail"), npm_config_cache: join(home, "npm-cache") };
+  if (process.platform === "win32") {
+    for (const key of ["SystemRoot", "WINDIR", "ComSpec", "PATHEXT"]) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+  }
+  return env;
+}
 
 test("Unix PATH integration is idempotent and preserves existing profile content", () => {
   const home = mkdtempSync(join(tmpdir(), "zymail-path-"));
@@ -46,6 +61,22 @@ test("bash PATH integration covers login and interactive shells without double-p
     assert.match(content, /case ":\$PATH:"/);
     assert.equal(content.match(/>>> zy-mail >>>/g)?.length, 1);
   }
+});
+
+test("fish PATH integration writes only fish-native config and is idempotent", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-path-fish-"));
+  const config = join(home, ".config", "fish", "config.fish");
+  const first = ensureCliPath({ home, platform: "darwin", shell: "/opt/homebrew/bin/fish" });
+  const second = ensureCliPath({ home, platform: "darwin", shell: "/opt/homebrew/bin/fish" });
+
+  assert.equal(first.changed, true);
+  assert.deepEqual(first.profiles, [config]);
+  assert.equal(second.changed, false);
+  const content = readFileSync(config, "utf8");
+  assert.match(content, /fish_add_path --global --prepend/);
+  assert.match(content, /set -gx PATH/);
+  assert.equal(content.match(/>>> zy-mail >>>/g)?.length, 1);
+  assert.equal(existsSync(join(home, ".zprofile")), false);
 });
 
 test("Windows PATH integration persists the wrapper directory instead of assuming setup preconfigured it", () => {
@@ -232,4 +263,207 @@ test("Skill installer accepts only an explicit cli profile and rejects missing v
       assert.equal(existsSync(join(home, ".codex", "skills", "zy-mail", "SKILL.md")), expectedStatus === 0);
     } finally { rmSync(home, { recursive: true, force: true }); }
   }
+});
+
+test("install-skill accepts the app bundle root/node and becomes read-only when current", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-app-converge-"));
+  try {
+    mkdirSync(join(home, ".agents"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    const profile = join(home, ".dsh", "profiles", "desktop");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, "package.json"), `${JSON.stringify({
+      name: "dsh-profile-desktop",
+      dependencies: {},
+      dsh: { profile: { bundles: [] } },
+    }, null, 2)}\n`);
+    const env = isolatedCommandEnv(home);
+    const args = [INSTALL_SKILL_SCRIPT, "--zy-mail-root", REPO_ROOT, "--node-path", process.execPath,
+      "--home", home, "--profile", "cli", "--if-needed"];
+
+    const first = spawnSync(process.execPath, args, { env, encoding: "utf8" });
+    assert.equal(first.status, 0, first.stderr);
+    const firstResult = JSON.parse(first.stdout);
+    assert.equal(firstResult.status, "installed");
+    assert.equal(firstResult.dsh_plugin?.status, "installed");
+    assert.match(readFileSync(join(profile, "cordis.patch.yml"), "utf8"), new RegExp(JSON.stringify(REPO_ROOT).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(readFileSync(join(profile, "cordis.patch.yml"), "utf8"), new RegExp(JSON.stringify(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    const manifest = readFileSync(join(profile, "package.json"), "utf8");
+    const patch = readFileSync(join(profile, "cordis.patch.yml"), "utf8");
+
+    const second = spawnSync(process.execPath, args, { env, encoding: "utf8" });
+    assert.equal(second.status, 0, second.stderr);
+    const secondResult = JSON.parse(second.stdout);
+    assert.equal(secondResult.status, "unchanged");
+    assert.deepEqual([...secondResult.unchanged].sort(), ["agents", "codex"]);
+    assert.equal(secondResult.dsh_plugin?.status, "unchanged");
+    assert.equal(readFileSync(join(profile, "package.json"), "utf8"), manifest);
+    assert.equal(readFileSync(join(profile, "cordis.patch.yml"), "utf8"), patch);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("install-skill uses its executing bundle and never prefers a versioned current runtime", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-app-source-of-truth-"));
+  try {
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    const profile = join(home, ".dsh", "profiles", "desktop");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, "package.json"), `${JSON.stringify({
+      name: "dsh-profile-desktop",
+      dependencies: {},
+      dsh: { profile: { bundles: [] } },
+    }, null, 2)}\n`);
+
+    const currentRoot = process.platform === "win32"
+      ? join(home, "AppData", "Local", "ZyMail", "app", "current")
+      : join(home, ".local", "share", "zy-mail", "current");
+    const fakeRuntime = join(currentRoot, "node_modules", "zymail");
+    const version = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version;
+    mkdirSync(join(fakeRuntime, "packages", "dsh-mail"), { recursive: true });
+    writeFileSync(join(fakeRuntime, "package.json"), JSON.stringify({ name: "zymail", version }));
+    writeFileSync(join(fakeRuntime, "packages", "dsh-mail", "package.json"),
+      JSON.stringify({ name: "dsh-coremail", version }));
+
+    const run = spawnSync(process.execPath, [INSTALL_SKILL_SCRIPT,
+      "--node-path", process.execPath, "--home", home, "--if-needed"],
+    { env: isolatedCommandEnv(home), encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    const result = JSON.parse(run.stdout);
+    assert.equal(result.dsh_plugin?.status, "installed");
+    assert.equal(result.dsh_plugin?.zy_mail_root, REPO_ROOT);
+    assert.doesNotMatch(readFileSync(join(profile, "cordis.patch.yml"), "utf8"), /node_modules[\\/]zymail/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("an old MCP Skill, legacy DSH copy and current-runtime binding converge to the App bundle", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-app-takeover-e2e-"));
+  try {
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    mkdirSync(join(home, ".agents"), { recursive: true });
+    const oldSkill = skillBundle(join(home, ".codex", "skills", "zy-mail"), "mcp");
+    writeFileSync(join(oldSkill, "SKILL.md"), "---\nname: zy-mail\ndescription: old\nx-entry-profile: mcp\n---\n\n# old\n");
+
+    const dshHome = join(home, ".dsh");
+    const profile = join(dshHome, "profiles", "desktop");
+    const oldRuntime = join(home, ".local", "share", "zy-mail", "current", "node_modules", "zymail");
+    const oldBundle = join(oldRuntime, "packages", "dsh-mail");
+    mkdirSync(oldBundle, { recursive: true });
+    writeFileSync(join(oldRuntime, "package.json"), JSON.stringify({ name: "zymail", version: "1.30.0" }));
+    writeFileSync(join(oldBundle, "package.json"), JSON.stringify({ name: "dsh-mail", version: "1.30.0" }));
+    mkdirSync(join(profile, "node_modules"), { recursive: true });
+    writeFileSync(join(profile, "package.json"), `${JSON.stringify({
+      name: "dsh-profile-desktop",
+      dependencies: { "dsh-mail": `link:${oldBundle}` },
+      dsh: { profile: { bundles: ["dsh-mail"] } },
+    }, null, 2)}\n`);
+    writeFileSync(join(profile, "cordis.patch.yml"), [
+      "- id: dsh-mail",
+      "  config:",
+      `    zyMailRoot: ${JSON.stringify(oldRuntime)}`,
+      `    nodePath: ${JSON.stringify(join(home, "old-node"))}`,
+      "  disabled: false",
+      "",
+    ].join("\n"));
+    symlinkSync(oldBundle, join(profile, "node_modules", "dsh-mail"), process.platform === "win32" ? "junction" : "dir");
+
+    const legacyDshSkill = join(dshHome, "skills", "zy-mail");
+    installSkillBundle({
+      host: { id: "dsh", parent: dshHome, path: legacyDshSkill },
+      bundlePath: join(REPO_ROOT, "skill"),
+    });
+    assert.equal(existsSync(join(legacyDshSkill, "SKILL.md")), true);
+
+    const args = [INSTALL_SKILL_SCRIPT, "--zy-mail-root", REPO_ROOT,
+      "--node-path", process.execPath, "--home", home, "--profile", "cli", "--if-needed"];
+    const first = spawnSync(process.execPath, args, { env: isolatedCommandEnv(home), encoding: "utf8" });
+    assert.equal(first.status, 0, first.stderr);
+    const result = JSON.parse(first.stdout);
+    assert.equal(result.status, "installed");
+    assert.equal(result.dsh_plugin?.status, "installed");
+    assert.deepEqual(result.dsh_plugin?.profiles, ["desktop"]);
+
+    const manifest = JSON.parse(readFileSync(join(profile, "package.json"), "utf8"));
+    assert.equal(manifest.dependencies["dsh-mail"], `link:${join(REPO_ROOT, "packages", "dsh-mail")}`);
+    assert.equal(
+      realpathSync(join(profile, "node_modules", "dsh-mail")),
+      realpathSync(join(REPO_ROOT, "packages", "dsh-mail")),
+    );
+    const patch = readFileSync(join(profile, "cordis.patch.yml"), "utf8");
+    assert.match(patch, new RegExp(JSON.stringify(REPO_ROOT).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.doesNotMatch(patch, /node_modules[\\/]zymail/);
+    assert.match(readFileSync(join(home, ".codex", "skills", "zy-mail", "SKILL.md"), "utf8"), /entry-profile: cli/);
+    assert.equal(readFileSync(join(home, ".agents", "skills", "zy-mail", "SKILL.md"), "utf8"),
+      readFileSync(join(REPO_ROOT, "skill", "SKILL.md"), "utf8"));
+    assert.equal(existsSync(legacyDshSkill), false);
+    assert.equal(existsSync(oldRuntime), true, "the obsolete standalone runtime is not destructively deleted");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("install-skill rejects an invalid app root or incompatible node runtime", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-app-invalid-"));
+  try {
+    const env = isolatedCommandEnv(home);
+    const missingRoot = spawnSync(process.execPath, [INSTALL_SKILL_SCRIPT,
+      "--zy-mail-root", join(home, "missing"), "--node-path", process.execPath, "--home", home],
+    { env, encoding: "utf8" });
+    assert.equal(missingRoot.status, 2);
+    assert.match(missingRoot.stderr, /--zy-mail-root/);
+
+    const missingNode = spawnSync(process.execPath, [INSTALL_SKILL_SCRIPT,
+      "--zy-mail-root", REPO_ROOT, "--node-path", join(home, "missing-node"), "--home", home],
+    { env, encoding: "utf8" });
+    assert.equal(missingNode.status, 2);
+    assert.match(missingNode.stderr, /--node-path/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("the App-managed CLI refuses standalone install/update and keeps the App as source of truth", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-app-managed-cli-"));
+  const cli = join(REPO_ROOT, "bin", "zy-mail.js");
+  const env = { ...isolatedCommandEnv(home), ZYMAIL_DESKTOP_BUNDLE_ROOT: REPO_ROOT };
+  try {
+    for (const args of [
+      ["install", "--payload-only", "--agent-json"],
+      ["update", "apply", "--candidate", "a".repeat(64), "--agent-json"],
+    ]) {
+      const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: "utf8" });
+      assert.equal(result.status, 10, result.stderr);
+      const envelope = JSON.parse(result.stdout);
+      assert.equal(envelope.status, "needs_user_action");
+      assert.equal(envelope.code, "DESKTOP_APP_SOURCE_OF_TRUTH");
+      assert.equal(envelope.retryable, false);
+      assert.equal(envelope.next_action.code, "UPDATE_NATIVE_APP");
+      assert.equal(envelope.next_action.command, "zy-mail update check");
+    }
+    assert.equal(existsSync(join(home, ".local", "share", "zy-mail")), false);
+    assert.equal(existsSync(join(home, ".local", "bin", "zy-mail")), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("convergence removes only empty upgrade transaction shells", () => {
+  const home = mkdtempSync(join(tmpdir(), "zymail-upgrade-shells-"));
+  try {
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    const backups = join(home, ".codex", ".zy-mail-backups", "zy-mail");
+    const emptyUpgrade = join(backups, "upgrade-empty");
+    const emptyChildren = join(backups, "upgrade-empty-children");
+    const retainedUpgrade = join(backups, "upgrade-retained");
+    mkdirSync(join(emptyUpgrade), { recursive: true });
+    mkdirSync(join(emptyChildren, "original"), { recursive: true });
+    mkdirSync(join(emptyChildren, "staged"), { recursive: true });
+    mkdirSync(join(retainedUpgrade, "original"), { recursive: true });
+    writeFileSync(join(retainedUpgrade, "original", "SKILL.md"), "recovery evidence\n");
+
+    const run = spawnSync(process.execPath, [INSTALL_SKILL_SCRIPT,
+      "--zy-mail-root", REPO_ROOT, "--node-path", process.execPath, "--home", home, "--if-needed"],
+    { env: isolatedCommandEnv(home), encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    const result = JSON.parse(run.stdout);
+    assert.equal(result.cleanup.removed.includes(emptyUpgrade), true);
+    assert.equal(result.cleanup.removed.includes(emptyChildren), true);
+    assert.equal(existsSync(emptyUpgrade), false);
+    assert.equal(existsSync(emptyChildren), false);
+    assert.equal(existsSync(join(retainedUpgrade, "original", "SKILL.md")), true);
+    assert.equal(result.cleanup.retained.includes(retainedUpgrade), true);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

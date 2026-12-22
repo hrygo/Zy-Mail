@@ -45,12 +45,18 @@ const DATA_FLOWS = [
 ];
 
 const SYNC_STALE_GRACE_MS = 5 * 60 * 1000;
+// When a row predates next_run_at bookkeeping we still have last_success_at.
+// Inbound runs every 2 minutes and outbound every 5, so 15 minutes without a
+// success is stale even when no next_run_at was ever recorded.
+const SYNC_STALE_FALLBACK_MS = 15 * 60 * 1000;
 const SESSION_FRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 function isSyncOverdue(row, nowMillis) {
-  if (!row?.next_run_at) return false;
-  const nextRun = Date.parse(row.next_run_at);
-  return Number.isFinite(nextRun) && nextRun + SYNC_STALE_GRACE_MS < nowMillis;
+  const nextRun = Date.parse(row?.next_run_at ?? "");
+  if (Number.isFinite(nextRun)) return nextRun + SYNC_STALE_GRACE_MS < nowMillis;
+  const lastSuccess = Date.parse(row?.last_success_at ?? "");
+  if (!Number.isFinite(lastSuccess)) return false;
+  return lastSuccess + SYNC_STALE_FALLBACK_MS < nowMillis;
 }
 
 function newestTimestampMs(...rawValues) {
@@ -113,7 +119,11 @@ export function getCoremailSessionStatus(syncStates, { nowMs = Date.now(), sessi
 
     if ((session?.consecutive_failures ?? 0) > 0 && !supersededFailure) {
       const error = session.last_error;
-      if (error === "refresh-failed" || error === "refresh-invalid" || isCoremailSessionRejection(error)) {
+      if (error === "interactive-required") {
+        state = "needs_action";
+        message = "Coremail Session 无法静默续期，需要重新登录";
+        action = "login";
+      } else if (error === "refresh-failed" || error === "refresh-invalid" || isCoremailSessionRejection(error)) {
         state = "needs_action";
         message = "Coremail Session 刷新失败，需要重新登录";
         action = "login";

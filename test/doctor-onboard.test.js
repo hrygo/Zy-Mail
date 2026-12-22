@@ -50,6 +50,20 @@ describe("Doctor & Onboarding (Subproject C)", () => {
       assert.match(agentCheck.message, /外部/);
     });
 
+    it("does not require Playwright Chromium inside the App-managed runtime", () => {
+      let probed = false;
+      const report = runDoctorChecks({
+        browserReadyImpl: () => { probed = true; return false; },
+        desktopManagedRuntimeImpl: () => true,
+      });
+      const browser = report.checks.find((check) => check.id === "browser.chromium");
+      assert.equal(browser?.status, "healthy");
+      assert.equal(browser?.required, false);
+      assert.equal(browser?.action, null);
+      assert.match(browser?.message || "", /系统 WebView/);
+      assert.equal(probed, false);
+    });
+
     it("formats human readable terminal report", () => {
       const report = runDoctorChecks({ browserReadyImpl: () => true });
       const formatted = formatDoctorReport(report);

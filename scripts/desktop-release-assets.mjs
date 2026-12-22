@@ -296,23 +296,48 @@ async function requestJson(url, { token, method = "GET", body, expected = [200],
   return text ? JSON.parse(text) : null;
 }
 
+async function findReleaseByTag({ apiBase, repository, tag, token }) {
+  try {
+    return await requestJson(
+      `${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
+      { token },
+    );
+  } catch (error) {
+    // GET /releases/tags/{tag} is documented not to return draft Releases, so
+    // fall through to the list endpoint that includes drafts for push tokens.
+    if (error?.status !== 404) throw error;
+  }
+  for (let page = 1; page <= 10; page += 1) {
+    const rows = await requestJson(
+      `${apiBase}/repos/${repository}/releases?per_page=100&page=${page}`,
+      { token },
+    );
+    if (!Array.isArray(rows) || rows.length > 100) {
+      throw fail("RELEASES_INVALID", "invalid release page");
+    }
+    const match = rows.find((row) => row?.tag_name === tag);
+    if (match) return match;
+    if (rows.length < 100) return null;
+  }
+  return null;
+}
+
 async function waitForRelease({ apiBase, repository, tag, token, waitSeconds, pollSeconds = 10 }) {
   const deadline = Date.now() + Math.max(0, waitSeconds) * 1000;
   let lastError;
   for (;;) {
     try {
-      return await requestJson(
-        `${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
-        { token },
-      );
+      const release = await findReleaseByTag({ apiBase, repository, tag, token });
+      if (release) return release;
+      lastError = fail("RELEASE_NOT_FOUND", `release ${tag} not found`);
     } catch (error) {
       lastError = error;
       const retryable = error?.status === 404 || error?.status >= 500 || error?.code === "GITHUB_REQUEST_FAILED";
-      if (!retryable || Date.now() >= deadline) throw error;
-      await sleep(Math.min(pollSeconds * 1000, Math.max(0, deadline - Date.now())));
+      if (!retryable) throw error;
     }
+    if (Date.now() >= deadline) throw lastError;
+    await sleep(Math.min(pollSeconds * 1000, Math.max(0, deadline - Date.now())));
   }
-  throw lastError;
 }
 
 async function downloadAssetBuffer({ apiBase, repository, asset, token }) {
@@ -585,10 +610,8 @@ export async function syncDesktopReleaseAssets({
   const checksumUpsert = await upsertMetadata(CHECKSUM_MANIFEST_NAME, checksumBuffer);
   const latestUpsert = await upsertMetadata(LATEST_METADATA_NAME, latestBuffer);
 
-  const freshRelease = await requestJson(
-    `${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
-    { token },
-  );
+  const freshRelease = await findReleaseByTag({ apiBase, repository, tag, token });
+  if (!freshRelease) throw fail("RELEASE_NOT_FOUND", `release ${tag} not found after metadata upload`);
   ({ rawAssets, assets } = await listAssets({ apiBase, repository, releaseId: freshRelease.id, token }));
   const actualNames = [...assets.keys()].sort();
   if (actualNames.length !== expectedNames.length

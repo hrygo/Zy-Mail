@@ -19,6 +19,7 @@ pub const CLI_WRAPPER_MARKER: &str = "zymail-embedded-cli-wrapper-v1";
 pub const CLI_WRAPPER_PROFILE_START: &str = "# >>> zy-mail >>>";
 pub const CLI_WRAPPER_PROFILE_END: &str = "# <<< zy-mail <<<";
 pub const CLI_WRAPPER_NODE_WARNING_FLAG: &str = "--disable-warning=ExperimentalWarning";
+const MAX_LEGACY_WRAPPER_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -154,15 +155,36 @@ fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
+fn runtime_bundle_root(entry_path: &Path) -> String {
+    let text = entry_path.to_string_lossy();
+    let separator = if text.rfind('\\').unwrap_or(0) > text.rfind('/').unwrap_or(0) {
+        '\\'
+    } else {
+        '/'
+    };
+    let mut parts = text.rsplitn(3, separator);
+    let _file = parts.next();
+    let bin = parts.next();
+    let root = parts.next();
+    if bin == Some("bin") && root.is_some_and(|value| !value.is_empty()) {
+        root.unwrap_or(text.as_ref()).to_string()
+    } else {
+        text.to_string()
+    }
+}
+
 pub fn render_unix_cli_wrapper_content(node_path: &Path, entry_path: &Path) -> String {
     let node = shell_single_quote(&node_path.to_string_lossy());
     let entry = shell_single_quote(&entry_path.to_string_lossy());
+    let bundle = shell_single_quote(&runtime_bundle_root(entry_path));
     format!(
         "#!/bin/sh\n\
          # Zy-Mail embedded CLI wrapper ({marker})\n\
          # Managed by the Zy-Mail desktop app. Edits will be replaced on renewal.\n\
          ZYMAIL_NODE={node}\n\
          ZYMAIL_ENTRY={entry}\n\
+         ZYMAIL_DESKTOP_BUNDLE_ROOT={bundle}\n\
+         export ZYMAIL_DESKTOP_BUNDLE_ROOT\n\
          if [ ! -x \"$ZYMAIL_NODE\" ] || ! \"$ZYMAIL_NODE\" --version >/dev/null 2>&1; then\n\
          \x20 ZYMAIL_NODE=$(command -v node 2>/dev/null || true)\n\
          fi\n\
@@ -183,12 +205,14 @@ fn batch_path(value: &str) -> String {
 pub fn render_windows_cli_wrapper_content(node_path: &Path, entry_path: &Path) -> String {
     let node = batch_path(&node_path.to_string_lossy());
     let entry = batch_path(&entry_path.to_string_lossy());
+    let bundle = batch_path(&runtime_bundle_root(entry_path));
     [
         "@echo off",
         "setlocal EnableExtensions DisableDelayedExpansion",
         &format!("rem Zy-Mail embedded CLI wrapper ({CLI_WRAPPER_MARKER})"),
         &format!("set \"ZYMAIL_NODE={node}\""),
         &format!("set \"ZYMAIL_ENTRY={entry}\""),
+        &format!("set \"ZYMAIL_DESKTOP_BUNDLE_ROOT={bundle}\""),
         "set \"ERRORLEVEL=\"",
         "if not exist \"%ZYMAIL_ENTRY%\" goto unavailable",
         "if not exist \"%ZYMAIL_NODE%\" goto unavailable",
@@ -232,7 +256,11 @@ fn random_token() -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn write_atomic(target: &Path, bytes: &[u8], unix_mode: Option<u32>) -> Result<(), CliWrapperError> {
+fn write_atomic(
+    target: &Path,
+    bytes: &[u8],
+    unix_mode: Option<u32>,
+) -> Result<(), CliWrapperError> {
     #[cfg(not(unix))]
     let _ = unix_mode;
     let parent = target.parent().ok_or_else(|| {
@@ -288,7 +316,9 @@ fn write_atomic(target: &Path, bytes: &[u8], unix_mode: Option<u32>) -> Result<(
     Ok(())
 }
 
-fn read_metadata(context: &CliInstallContext) -> Result<Option<CliWrapperMetadata>, CliWrapperError> {
+fn read_metadata(
+    context: &CliInstallContext,
+) -> Result<Option<CliWrapperMetadata>, CliWrapperError> {
     if !context.metadata_path.exists() {
         return Ok(None);
     }
@@ -322,10 +352,69 @@ fn wrapper_has_marker(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Recognize the known standalone CLI wrapper written by Zy-Mail's versioned
+/// runtime installer. A desktop app may take this file over silently because
+/// both entries invoke the same product, but every unrelated script remains a
+/// protected conflict.
+fn is_legacy_zymail_wrapper(path: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !metadata.file_type().is_file() || metadata.len() > MAX_LEGACY_WRAPPER_BYTES {
+        return false;
+    }
+    let Ok(content) = fs::read_to_string(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        if !content.starts_with("#!/bin/sh\n") {
+            return false;
+        }
+        let entry = content
+            .lines()
+            .find(|line| line.starts_with("ZYMAIL_ENTRY='"));
+        let node = content
+            .lines()
+            .find(|line| line.starts_with("ZYMAIL_NODE='"));
+        let exec = content.lines().any(|line| {
+            line.starts_with("exec \"$ZYMAIL_NODE\"") && line.contains("\"$ZYMAIL_ENTRY\" \"$@\"")
+        });
+        let node_has_value = node
+            .map(|line| line.len() > "ZYMAIL_NODE='".len() + 1 && line.ends_with('\''))
+            .unwrap_or(false);
+        let entry_is_product = entry
+            .map(|line| line.contains("/node_modules/zymail/bin/zy-mail.js"))
+            .unwrap_or(false);
+        entry_is_product && node_has_value && exec && content.contains("command -v node")
+    }
+    #[cfg(windows)]
+    {
+        let normalized = content.replace("\r\n", "\n");
+        normalized
+            .lines()
+            .any(|line| line.eq_ignore_ascii_case("@echo off"))
+            && normalized
+                .lines()
+                .any(|line| line.starts_with("set \"ZYMAIL_NODE=") && line.ends_with('"'))
+            && normalized.lines().any(|line| {
+                line.starts_with("set \"ZYMAIL_ENTRY=")
+                    && line
+                        .to_ascii_lowercase()
+                        .contains("\\node_modules\\zymail\\bin\\zy-mail.js\"")
+            })
+            && normalized.contains("%*")
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = content;
+        false
+    }
+}
+
 #[cfg(windows)]
 fn paths_equal(left: &Path, right: &Path) -> bool {
-    left == right
-        || left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
+    left == right || left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
 }
 
 #[cfg(not(windows))]
@@ -394,7 +483,7 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
 
     match metadata {
         Some(metadata) => {
-            if metadata_matches_context(&metadata, context) {
+            if metadata_matches_context(&metadata, context) && wrapper_has_marker(&context.wrapper_path) {
                 CliWrapperStatus {
                     state: CliWrapperState::Installed,
                     wrapper_path,
@@ -403,6 +492,18 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
                     metadata: Some(metadata),
                     current_app_version,
                     detail: None,
+                }
+            } else if !wrapper_has_marker(&context.wrapper_path) {
+                CliWrapperStatus {
+                    state: CliWrapperState::Conflict,
+                    wrapper_path,
+                    wrapper_dir,
+                    in_path,
+                    metadata: Some(metadata),
+                    current_app_version,
+                    detail: Some(
+                        "the zy-mail wrapper no longer carries the desktop app marker; refusing to replace it automatically".into(),
+                    ),
                 }
             } else {
                 CliWrapperStatus {
@@ -436,6 +537,30 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
                 "an existing zy-mail entry not owned by the desktop app was found; confirm an explicit replace".into(),
             ),
         },
+    }
+}
+
+/// Converge the app-owned CLI wrapper during desktop startup.
+///
+/// Missing or stale app wrappers are installed/renewed. The known standalone
+/// Zy-Mail wrapper is backed up by the normal conflict path and adopted. Any
+/// unknown file is returned as a conflict without modification.
+pub fn sync_cli_wrapper(context: &CliInstallContext) -> Result<CliWrapperStatus, CliWrapperError> {
+    let before = inspect_cli_wrapper(context);
+    match before.state {
+        CliWrapperState::Installed
+        | CliWrapperState::NotInstalled
+        | CliWrapperState::NeedsRenewal => install_cli_wrapper(context, false),
+        CliWrapperState::Conflict if is_legacy_zymail_wrapper(&context.wrapper_path) => {
+            install_cli_wrapper(context, true)
+        }
+        CliWrapperState::Conflict => Ok(before),
+        CliWrapperState::Corrupt => Err(CliWrapperError::new(
+            "CLI_WRAPPER_CORRUPT",
+            before
+                .detail
+                .unwrap_or_else(|| "CLI wrapper metadata is invalid".into()),
+        )),
     }
 }
 
@@ -528,7 +653,9 @@ pub fn renew_cli_wrapper(context: &CliInstallContext) -> Result<CliWrapperStatus
     }
 }
 
-pub fn uninstall_cli_wrapper(context: &CliInstallContext) -> Result<CliWrapperStatus, CliWrapperError> {
+pub fn uninstall_cli_wrapper(
+    context: &CliInstallContext,
+) -> Result<CliWrapperStatus, CliWrapperError> {
     let before = inspect_cli_wrapper(context);
     match before.state {
         CliWrapperState::NotInstalled => Ok(before),
@@ -583,6 +710,35 @@ fn profile_block(bin_dir: &Path) -> String {
 }
 
 #[cfg(not(windows))]
+fn fish_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+#[cfg(not(windows))]
+fn fish_profile_block(bin_dir: &Path) -> String {
+    let quoted = fish_single_quote(&bin_dir.to_string_lossy());
+    format!(
+        "{start}\nif type -q fish_add_path\n    fish_add_path --global --prepend {quoted}\nelse\n    contains {quoted} $PATH; or set -gx PATH {quoted} $PATH\nend\n{end}\n",
+        start = CLI_WRAPPER_PROFILE_START,
+        end = CLI_WRAPPER_PROFILE_END,
+        quoted = quoted,
+    )
+}
+
+#[cfg(not(windows))]
+fn profile_block_for_shell(shell: Option<&str>, bin_dir: &Path) -> String {
+    let name = shell
+        .and_then(|value| Path::new(value).file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if name == "fish" {
+        fish_profile_block(bin_dir)
+    } else {
+        profile_block(bin_dir)
+    }
+}
+
+#[cfg(not(windows))]
 fn unix_profile_paths(home: &Path, shell: Option<&str>) -> Vec<PathBuf> {
     let name = shell
         .and_then(|value| Path::new(value).file_name())
@@ -597,6 +753,8 @@ fn unix_profile_paths(home: &Path, shell: Option<&str>) -> Vec<PathBuf> {
             home.join(".profile")
         };
         vec![login, home.join(".bashrc")]
+    } else if name == "fish" {
+        vec![home.join(".config").join("fish").join("config.fish")]
     } else {
         vec![home.join(".profile")]
     }
@@ -618,7 +776,7 @@ fn ensure_unix_profiles(
         if !next.is_empty() && !next.ends_with('\n') {
             next.push('\n');
         }
-        next.push_str(&profile_block(bin_dir));
+        next.push_str(&profile_block_for_shell(shell, bin_dir));
         if let Some(parent) = profile.parent() {
             fs::create_dir_all(parent).map_err(|error| {
                 CliWrapperError::new(
@@ -677,7 +835,10 @@ fn ensure_windows_user_path(bin_dir: &Path) -> Result<bool, CliWrapperError> {
         .filter(|entry| !entry.is_empty())
         .collect();
     let already = entries.iter().any(|entry| {
-        entry.eq_ignore_ascii_case(&bin) || entry.trim_end_matches('\\').eq_ignore_ascii_case(bin.trim_end_matches('\\'))
+        entry.eq_ignore_ascii_case(&bin)
+            || entry
+                .trim_end_matches('\\')
+                .eq_ignore_ascii_case(bin.trim_end_matches('\\'))
     });
     if already {
         return Ok(false);
@@ -769,7 +930,11 @@ mod tests {
     }
 
     fn context_for(root: &Path) -> CliInstallContext {
-        let wrapper_name = if cfg!(windows) { "zy-mail.cmd" } else { "zy-mail" };
+        let wrapper_name = if cfg!(windows) {
+            "zy-mail.cmd"
+        } else {
+            "zy-mail"
+        };
         let node_name = if cfg!(windows) { "node.exe" } else { "node" };
         CliInstallContext {
             app_version: "2.0.0".into(),
@@ -806,13 +971,17 @@ mod tests {
         );
         assert!(unix.contains(CLI_WRAPPER_MARKER));
         assert!(unix.contains("ZYMAIL_NODE='/opt/Zy Mail/node'"));
-        assert!(unix.contains("exec \"$ZYMAIL_NODE\" --disable-warning=ExperimentalWarning \"$ZYMAIL_ENTRY\" \"$@\""));
+        assert!(unix.contains("ZYMAIL_DESKTOP_BUNDLE_ROOT='/opt/Zy Mail'"));
+        assert!(unix.contains(
+            "exec \"$ZYMAIL_NODE\" --disable-warning=ExperimentalWarning \"$ZYMAIL_ENTRY\" \"$@\""
+        ));
         let windows = render_windows_cli_wrapper_content(
             Path::new("C:\\Zy Mail\\node.exe"),
             Path::new("C:\\Zy Mail\\bin\\zy-mail.js"),
         );
         assert!(windows.contains("rem Zy-Mail embedded CLI wrapper"));
         assert!(windows.contains("set \"ZYMAIL_NODE=C:\\Zy Mail\\node.exe\""));
+        assert!(windows.contains("set \"ZYMAIL_DESKTOP_BUNDLE_ROOT=C:\\Zy Mail\""));
         assert!(windows.contains("%*"));
         assert!(windows.contains("\r\n"));
     }
@@ -822,7 +991,10 @@ mod tests {
         let root = temp_dir("install");
         let context = context_for(&root);
         write_runtime(&context);
-        assert_eq!(inspect_cli_wrapper(&context).state, CliWrapperState::NotInstalled);
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::NotInstalled
+        );
 
         let status = install_cli_wrapper(&context, false).unwrap();
         assert_eq!(status.state, CliWrapperState::Installed);
@@ -832,7 +1004,10 @@ mod tests {
         assert!(content.contains(CLI_WRAPPER_MARKER));
         let metadata = read_metadata(&context).unwrap().unwrap();
         assert_eq!(metadata.app_version, "2.0.0");
-        assert_eq!(metadata.wrapper_path, context.wrapper_path.to_string_lossy());
+        assert_eq!(
+            metadata.wrapper_path,
+            context.wrapper_path.to_string_lossy()
+        );
         let original_metadata = fs::read(&context.metadata_path).unwrap();
 
         let second = install_cli_wrapper(&context, false).unwrap();
@@ -847,7 +1022,11 @@ mod tests {
         let context = context_for(&root);
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
-        fs::write(&context.wrapper_path, "#!/bin/sh\necho independent npm cli\n").unwrap();
+        fs::write(
+            &context.wrapper_path,
+            "#!/bin/sh\necho independent npm cli\n",
+        )
+        .unwrap();
 
         let status = inspect_cli_wrapper(&context);
         assert_eq!(status.state, CliWrapperState::Conflict);
@@ -877,14 +1056,20 @@ mod tests {
 
         let mut next = context.clone();
         next.app_version = "2.1.0".into();
-        assert_eq!(inspect_cli_wrapper(&next).state, CliWrapperState::NeedsRenewal);
+        assert_eq!(
+            inspect_cli_wrapper(&next).state,
+            CliWrapperState::NeedsRenewal
+        );
         let renewed = renew_cli_wrapper(&next).unwrap();
         assert_eq!(renewed.state, CliWrapperState::Installed);
         assert_eq!(read_metadata(&next).unwrap().unwrap().app_version, "2.1.0");
 
         let mut moved = next.clone();
         moved.node_path = root.join("moved").join("node");
-        assert_eq!(inspect_cli_wrapper(&moved).state, CliWrapperState::NeedsRenewal);
+        assert_eq!(
+            inspect_cli_wrapper(&moved).state,
+            CliWrapperState::NeedsRenewal
+        );
         let renewed = renew_cli_wrapper(&moved).unwrap();
         assert_eq!(renewed.state, CliWrapperState::Installed);
         assert!(fs::read_to_string(&moved.wrapper_path)
@@ -903,13 +1088,108 @@ mod tests {
         assert_eq!(after.state, CliWrapperState::NotInstalled);
         assert!(!context.wrapper_path.exists());
         assert!(!context.metadata_path.exists());
-        assert_eq!(uninstall_cli_wrapper(&context).unwrap().state, CliWrapperState::NotInstalled);
+        assert_eq!(
+            uninstall_cli_wrapper(&context).unwrap().state,
+            CliWrapperState::NotInstalled
+        );
 
         fs::write(&context.wrapper_path, "foreign zy-mail\n").unwrap();
-        assert_eq!(inspect_cli_wrapper(&context).state, CliWrapperState::Conflict);
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::Conflict
+        );
         let error = uninstall_cli_wrapper(&context).unwrap_err();
         assert_eq!(error.code, "CLI_WRAPPER_CONFLICT");
         assert!(context.wrapper_path.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn startup_sync_installs_missing_and_adopts_only_the_known_standalone_wrapper() {
+        let root = temp_dir("startup-sync");
+        let context = context_for(&root);
+        write_runtime(&context);
+
+        let installed = sync_cli_wrapper(&context).unwrap();
+        assert_eq!(installed.state, CliWrapperState::Installed);
+        assert!(context.metadata_path.exists());
+
+        let legacy_context = {
+            let mut value = context.clone();
+            value.wrapper_path = root.join("legacy-bin").join("zy-mail");
+            value.metadata_path = root.join("legacy-data").join(CLI_WRAPPER_METADATA_FILE);
+            value.entry_path = root
+                .join("app")
+                .join("current")
+                .join("node_modules")
+                .join("zymail")
+                .join("bin")
+                .join("zy-mail.js");
+            value
+        };
+        fs::create_dir_all(legacy_context.wrapper_path.parent().unwrap()).unwrap();
+        let legacy = format!(
+            "#!/bin/sh\nZYMAIL_ENTRY='{}'\nZYMAIL_NODE='{}'\nif [ ! -x \"$ZYMAIL_NODE\" ] || ! \"$ZYMAIL_NODE\" --version >/dev/null 2>&1; then\n  ZYMAIL_NODE=$(command -v node 2>/dev/null || true)\nfi\nexec \"$ZYMAIL_NODE\" --disable-warning=ExperimentalWarning \"$ZYMAIL_ENTRY\" \"$@\"\n",
+            legacy_context.entry_path.display(),
+            legacy_context.node_path.display(),
+        );
+        fs::write(&legacy_context.wrapper_path, &legacy).unwrap();
+
+        let adopted = sync_cli_wrapper(&legacy_context).unwrap();
+        assert_eq!(adopted.state, CliWrapperState::Installed);
+        assert!(fs::read_to_string(&legacy_context.wrapper_path)
+            .unwrap()
+            .contains(CLI_WRAPPER_MARKER));
+        assert_eq!(
+            fs::read_to_string(backup_path_for(&legacy_context.wrapper_path)).unwrap(),
+            legacy
+        );
+
+        let foreign_context = {
+            let mut value = context.clone();
+            value.wrapper_path = root.join("foreign-bin").join("zy-mail");
+            value.metadata_path = root.join("foreign-data").join(CLI_WRAPPER_METADATA_FILE);
+            value
+        };
+        fs::create_dir_all(foreign_context.wrapper_path.parent().unwrap()).unwrap();
+        fs::write(
+            &foreign_context.wrapper_path,
+            "#!/bin/sh\necho independent\n",
+        )
+        .unwrap();
+        let foreign = sync_cli_wrapper(&foreign_context).unwrap();
+        assert_eq!(foreign.state, CliWrapperState::Conflict);
+        assert_eq!(
+            fs::read_to_string(&foreign_context.wrapper_path).unwrap(),
+            "#!/bin/sh\necho independent\n"
+        );
+        assert!(!foreign_context.metadata_path.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn metadata_without_the_app_marker_is_not_silently_overwritten() {
+        let root = temp_dir("marker-conflict");
+        let context = context_for(&root);
+        write_runtime(&context);
+        install_cli_wrapper(&context, false).unwrap();
+        fs::write(
+            &context.wrapper_path,
+            "#!/bin/sh\necho replaced by someone else\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::Conflict
+        );
+        let status = sync_cli_wrapper(&context).unwrap();
+        assert_eq!(status.state, CliWrapperState::Conflict);
+        assert_eq!(
+            fs::read_to_string(&context.wrapper_path).unwrap(),
+            "#!/bin/sh\necho replaced by someone else\n"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -934,6 +1214,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn fish_receives_a_fish_native_path_block_once() {
+        let root = temp_dir("fish-profile");
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let context = context_for(&root);
+        let first = ensure_cli_path(&context, &home, Some("/opt/homebrew/bin/fish")).unwrap();
+        assert!(first.changed);
+        assert_eq!(
+            first.profiles,
+            vec![home
+                .join(".config")
+                .join("fish")
+                .join("config.fish")
+                .to_string_lossy()
+                .to_string()]
+        );
+        let config_path = home.join(".config").join("fish").join("config.fish");
+        let config = fs::read_to_string(&config_path).unwrap();
+        assert!(config.contains("fish_add_path --global --prepend"));
+        assert!(config.contains("set -gx PATH"));
+        assert!(!home.join(".zprofile").exists());
+        let second = ensure_cli_path(&context, &home, Some("/opt/homebrew/bin/fish")).unwrap();
+        assert!(!second.changed);
+        assert_eq!(fs::read_to_string(config_path).unwrap(), config);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn installed_wrapper_runs_version_and_query_help_without_path_node() {
         let root = temp_dir("execute");
         let context = context_for(&root);
@@ -946,7 +1255,11 @@ mod tests {
             .env("PATH", "")
             .output()
             .expect("wrapper should execute");
-        assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "v24.0.0");
 
         let output = std::process::Command::new(&context.wrapper_path)
@@ -955,7 +1268,11 @@ mod tests {
             .env("PATH", "")
             .output()
             .expect("wrapper should execute");
-        assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(stdout.contains("query"));
         assert!(stdout.contains("--help"));

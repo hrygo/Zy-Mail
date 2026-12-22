@@ -166,7 +166,7 @@ pub fn open_coremail_login_webview(
 
     #[allow(unused_mut)]
     let mut builder =
-        WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
+        WebviewWindowBuilder::new(&app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed.clone()))
             .title(format!("登录 {} 邮箱", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
             .min_inner_size(760.0, 560.0)
@@ -176,7 +176,8 @@ pub fn open_coremail_login_webview(
 
     #[cfg(target_os = "windows")]
     {
-        builder = builder.data_directory(crate::auth_webview::resolve_windows_webview2_profile_dir());
+        builder =
+            builder.data_directory(crate::auth_webview::resolve_windows_webview2_profile_dir());
     }
 
     let auth_win = match builder.build() {
@@ -231,6 +232,17 @@ pub fn open_coremail_login_webview(
 
     let watcher_app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // A previously saved session (for example the SID seeded into the OS
+        // WebView store at startup) leaves an unexpired `Coremail.sid` cookie
+        // behind. The watcher would harvest that stale SID as soon as the
+        // window reaches the Coremail origin and close the window before the
+        // user can sign in. Drop it first so only a fresh login is detected.
+        let cleared = clear_stale_coremail_session_cookies(&watcher_app, &parsed);
+        if cleared > 0 {
+            append_auth_trace(&format!(
+                "auth_stale_session_cookies_cleared count={cleared}"
+            ));
+        }
         let deadline = std::time::Instant::now() + INTERACTIVE_TIMEOUT;
         let mut awaiting_email_emitted = false;
         let mut last_trace_key = String::new();
@@ -323,9 +335,7 @@ pub fn open_coremail_login_webview(
                 &watcher_app,
                 AuthWindowStateEvent {
                     state: "detected",
-                    message: Some(
-                        "已自动检测到登录成功，正在保存会话并启动本地引擎…".to_string(),
-                    ),
+                    message: Some("已自动检测到登录成功，正在保存会话并启动本地引擎…".to_string()),
                     snapshot: None,
                 },
             );
@@ -409,9 +419,7 @@ pub fn open_coremail_login_webview(
                 &watcher_app,
                 AuthWindowStateEvent {
                     state: "timeout",
-                    message: Some(
-                        "登录等待超时，请重新打开原生登录窗口重试。".to_string(),
-                    ),
+                    message: Some("登录等待超时，请重新打开原生登录窗口重试。".to_string()),
                     snapshot: None,
                 },
             );
@@ -436,7 +444,8 @@ pub async fn complete_native_login(
     }
 
     let resource_dir = app.path().resource_dir().ok();
-    let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
+    let assets =
+        resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
 
     let saved_email = payload.canonical_account_email.clone();
     let saved_url = payload.expected_coremail_url.clone();
@@ -502,6 +511,104 @@ pub fn convert_tauri_cookies(
         .collect()
 }
 
+/// Split a stored `Cookie:` header into `(name, value)` pairs. Values may
+/// contain `=` (base64 tokens do), so only the first separator counts.
+pub fn parse_cookie_header(cookie_string: &str) -> Vec<(String, String)> {
+    cookie_string
+        .split(';')
+        .filter_map(|pair| {
+            let pair = pair.trim();
+            let (name, value) = pair.split_once('=')?;
+            let name = name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            Some((name.to_string(), value.trim().to_string()))
+        })
+        .collect()
+}
+
+/// Seed the OS WebView cookie store from the saved session mirror so silent
+/// renewal can still harvest the HttpOnly `Coremail.sid` after an app restart.
+///
+/// WKWebView does not persist session-scoped HttpOnly cookies across launches;
+/// without this the AuthBroker answers `409 AUTH_INTERACTIVE_REQUIRED` even
+/// though the saved API session is still valid. Returns the number of cookies
+/// accepted by the WebView. Never logs cookie names or values.
+pub fn seed_cookie_store_from_saved_session(
+    win: &tauri::WebviewWindow,
+    data_dir: &std::path::Path,
+    coremail_url: &str,
+) -> usize {
+    let Ok(parsed_url) = Url::parse(coremail_url) else {
+        return 0;
+    };
+    let Some(host) = parsed_url.host_str() else {
+        return 0;
+    };
+    let session_path = data_dir.join("data").join("api-session.json");
+    let Ok(raw) = fs::read_to_string(&session_path) else {
+        return 0;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return 0;
+    };
+    let Some(cookie_string) = value.get("cookieString").and_then(|v| v.as_str()) else {
+        return 0;
+    };
+    let secure = parsed_url.scheme() == "https";
+    let mut injected = 0;
+    for (name, cookie_value) in parse_cookie_header(cookie_string) {
+        let mut cookie = tauri::webview::Cookie::new(name, cookie_value);
+        cookie.set_domain(host.to_string());
+        cookie.set_path("/");
+        cookie.set_secure(secure);
+        cookie.set_http_only(true);
+        if win.set_cookie(cookie).is_ok() {
+            injected += 1;
+        }
+    }
+    injected
+}
+
+/// Cookie names that carry a Coremail session id. Mirrors what
+/// [`crate::auth_webview::extract_sid_from_cookies`] accepts as a session.
+pub fn is_coremail_session_cookie_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed == "Coremail.sid" || trimmed == "sid"
+}
+
+/// Deletes previously stored Coremail session cookies from the shared OS
+/// WebView cookie store before an interactive login window opens.
+///
+/// Both the startup seed ([`seed_cookie_store_from_saved_session`]) and earlier
+/// interactive logins leave an unexpired `Coremail.sid` cookie behind. The
+/// login watchers treat any unexpired SID on the Coremail origin as a finished
+/// login, so that stale cookie closed the login window almost immediately and
+/// the import failed API verification. Clearing it first means only a fresh
+/// login can be harvested. Returns the number of cookies removed.
+pub fn clear_stale_coremail_session_cookies(app: &AppHandle, target: &Url) -> usize {
+    let Some(win) = app
+        .get_webview_window("main")
+        .or_else(|| app.get_webview_window(AUTH_WINDOW_LABEL))
+    else {
+        return 0;
+    };
+    let Ok(cookies) = win.cookies_for_url(target.clone()) else {
+        return 0;
+    };
+    let mut cleared = 0;
+    for cookie in cookies {
+        if !is_coremail_session_cookie_name(cookie.name()) {
+            continue;
+        }
+        if win.delete_cookie(cookie).is_ok() {
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
 /// Harvests terminal URL `sid` and HttpOnly/Secure cookies directly from the native OS WebView
 /// cookie store (`WKHTTPCookieStore` on macOS / `ICoreWebView2CookieManager` on Windows),
 /// starts the Node 24 LTS Sidecar (Scheme B), imports the session, and navigates `main` to WebUI.
@@ -515,23 +622,18 @@ pub async fn harvest_native_login_from_auth_window(
         .get_webview_window(AUTH_WINDOW_LABEL)
         .ok_or_else(|| "Coremail login window is not open".to_string())?;
 
-    let (current_url_str, entries) = read_auth_window_state_on_main_thread(
-        &app,
-        &payload.expected_coremail_url,
-    )
-    .await
-    .ok_or_else(|| "Failed to read OS WebView auth window state".to_string())?;
+    let (current_url_str, entries) =
+        read_auth_window_state_on_main_thread(&app, &payload.expected_coremail_url)
+            .await
+            .ok_or_else(|| "Failed to read OS WebView auth window state".to_string())?;
 
     verify_terminal_origin(&current_url_str, &payload.expected_coremail_url)
         .map_err(|e| e.to_string())?;
 
     let now = now_epoch_secs();
-    let cookie_string = filter_and_format_cookies_for_origin(
-        &entries,
-        &payload.expected_coremail_url,
-        now,
-    )
-    .map_err(|e| e.to_string())?;
+    let cookie_string =
+        filter_and_format_cookies_for_origin(&entries, &payload.expected_coremail_url, now)
+            .map_err(|e| e.to_string())?;
     let sid = extract_sid_from_url(&current_url_str)
         .or_else(|| extract_sid_from_cookies(&entries, &payload.expected_coremail_url, now))
         .ok_or_else(|| {
@@ -539,7 +641,8 @@ pub async fn harvest_native_login_from_auth_window(
         })?;
 
     let resource_dir = app.path().resource_dir().ok();
-    let assets = resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
+    let assets =
+        resolve_bundled_sidecar_paths(resource_dir.as_deref()).map_err(|e| e.to_string())?;
 
     let saved_email = payload.canonical_account_email.clone();
     let saved_url = payload.expected_coremail_url.clone();
@@ -660,12 +763,11 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or(AuthBrokerError::InteractiveRequired)?;
-        let target_url = Url::parse(expected_url_str).map_err(|_| {
-            AuthBrokerError::OriginMismatch {
+        let target_url =
+            Url::parse(expected_url_str).map_err(|_| AuthBrokerError::OriginMismatch {
                 expected: expected_url_str.to_string(),
                 actual: String::new(),
-            }
-        })?;
+            })?;
 
         if req.mode == AuthMode::Silent {
             let probe_win = self
@@ -685,6 +787,16 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
         let auth_gate = self.app.state::<InteractiveAuthGate>();
         let _guard = auth_gate.try_enter()?;
 
+        // Drop a stale SID (saved session or an earlier login) before the
+        // interactive window loads so the harvest loop cannot mistake it for
+        // a completed login and close the window before the user signs in.
+        let cleared = clear_stale_coremail_session_cookies(&self.app, &target_url);
+        if cleared > 0 {
+            append_auth_trace(&format!(
+                "auth_stale_session_cookies_cleared count={cleared}"
+            ));
+        }
+
         if let Some(existing) = self.app.get_webview_window(AUTH_WINDOW_LABEL) {
             let _ = existing.navigate(target_url.clone());
             let _ = existing.show();
@@ -696,10 +808,7 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
                 AUTH_WINDOW_LABEL,
                 WebviewUrl::External(target_url.clone()),
             )
-            .title(format!(
-                "{} — Coremail 登录",
-                crate::brand::DISPLAY_NAME
-            ))
+            .title(format!("{} — Coremail 登录", crate::brand::DISPLAY_NAME))
             .inner_size(980.0, 720.0)
             .center()
             .initialization_script(DOM_PROBE_SCRIPT);
@@ -759,7 +868,25 @@ mod tests {
         assert!(entries[0].secure);
 
         let target = format!("{scheme}://{host}/coremail/index.jsp", scheme = "https");
-        let header = filter_and_format_cookies_for_origin(&entries, &target, 1_700_000_000).unwrap();
+        let header =
+            filter_and_format_cookies_for_origin(&entries, &target, 1_700_000_000).unwrap();
         assert_eq!(header, "Coremail.sid=LIVE_SID_999");
+    }
+
+    #[test]
+    fn parses_stored_cookie_header_without_truncating_values() {
+        let pairs = parse_cookie_header("Coremail.sid=abc=def==; Coremail=xyz; ; broken");
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0], ("Coremail.sid".to_string(), "abc=def==".to_string()));
+        assert_eq!(pairs[1], ("Coremail".to_string(), "xyz".to_string()));
+    }
+
+    #[test]
+    fn stale_session_cookie_predicate_matches_only_session_ids() {
+        assert!(is_coremail_session_cookie_name("Coremail.sid"));
+        assert!(is_coremail_session_cookie_name(" sid "));
+        assert!(!is_coremail_session_cookie_name("Coremail"));
+        assert!(!is_coremail_session_cookie_name("Coremail.sid.extra"));
+        assert!(!is_coremail_session_cookie_name(""));
     }
 }

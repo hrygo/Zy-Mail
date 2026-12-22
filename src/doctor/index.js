@@ -8,6 +8,7 @@ import { config } from "../config.js";
 import { usesBrowserAuth } from "../auth/mode.js";
 import { getPassword } from "../auth/credentials.js";
 import { probeBrowserRuntime } from "../auth/browser-runtime.js";
+import { isDesktopAppManagedRuntime } from "../install/runtime-source.js";
 import { classify, nodeVersion } from "../../scripts/check-node.js";
 import { installerCommand, installerResumeCommand } from "../install/process.js";
 import { replacePolicyCommand } from "../install/policy-actions.js";
@@ -240,7 +241,7 @@ export function runSetupChecks() {
   return { checks: checks.map(({ id, status }) => ({ id, status })) };
 }
 
-export function runDoctorChecks({ packageRoot = PKG_ROOT, browserReadyImpl = chromiumLaunchReady, passwordImpl = getPassword, platform = process.platform, pendingDatabaseCutover = false, workspaceDb, hindsightConfig = config.hindsight, hindsightAccount = config.credentials.account, hindsightStatePath = paths.hindsightSyncState } = {}) {
+export function runDoctorChecks({ packageRoot = PKG_ROOT, browserReadyImpl = chromiumLaunchReady, desktopManagedRuntimeImpl = isDesktopAppManagedRuntime, passwordImpl = getPassword, platform = process.platform, pendingDatabaseCutover = false, workspaceDb, hindsightConfig = config.hindsight, hindsightAccount = config.credentials.account, hindsightStatePath = paths.hindsightSyncState } = {}) {
   const installCommand = installerCommand(platform);
   const checks = [];
 
@@ -353,14 +354,18 @@ export function runDoctorChecks({ packageRoot = PKG_ROOT, browserReadyImpl = chr
     action: nodeHealthy ? null : "node scripts/check-node.js",
   });
 
-  // 2. Playwright must launch, not merely expose an executable path.
-  const browserReady = nodeHealthy && browserReadyImpl(packageRoot);
+  // 2. The App bundle uses system WebView; standalone CLI installs still need
+  // a real Playwright launch, not merely an executable path.
+  const desktopManagedRuntime = desktopManagedRuntimeImpl({ packageRoot });
+  const browserReady = !desktopManagedRuntime && nodeHealthy && browserReadyImpl(packageRoot);
   checks.push({
     id: "browser.chromium",
-    status: browserReady ? "healthy" : "needs_action",
-    required: true,
-    message: browserReady ? "浏览器组件实际启动验证通过" : "浏览器组件无法启动",
-    action: browserReady ? null : installCommand,
+    status: desktopManagedRuntime ? "healthy" : browserReady ? "healthy" : "needs_action",
+    required: !desktopManagedRuntime,
+    message: desktopManagedRuntime
+      ? "桌面 App 使用系统 WebView，不依赖 Playwright Chromium"
+      : browserReady ? "浏览器组件实际启动验证通过" : "浏览器组件无法启动",
+    action: desktopManagedRuntime || browserReady ? null : installCommand,
   });
 
   checks.push(...checkConfiguration());

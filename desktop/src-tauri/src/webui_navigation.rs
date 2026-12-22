@@ -17,6 +17,8 @@ pub const WEBUI_REMOTE_CAPABILITY_IDENTIFIER: &str = "desktop-webui-origin";
 pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "core:default",
     "allow-get-desktop-runtime-status",
+    "allow-get-desktop-integration-status",
+    "allow-retry-desktop-integration",
     "allow-save-public-product-profile",
     "allow-enter-desktop-webui",
     "allow-confirm-legacy-cli-takeover",
@@ -145,7 +147,6 @@ pub fn allow_main_window_navigation(url: &Url) -> bool {
     }
 }
 
-
 /// Navigates the main window to the sidecar's desktop bootstrap entry.
 /// The ephemeral local API token only rides in the native navigation URL; the
 /// sidecar exchanges it for an HttpOnly, SameSite=Lax cookie and redirects
@@ -176,13 +177,17 @@ pub(crate) fn navigate_main_to_webui_with_next(
     };
     if let Some(next) = next {
         if !crate::deep_link::is_allowed_webui_route(next) {
-            tracing::warn!("Refusing to navigate main window: deep-link next route is not allowlisted");
+            tracing::warn!(
+                "Refusing to navigate main window: deep-link next route is not allowlisted"
+            );
             return false;
         }
         parsed.query_pairs_mut().append_pair("next", next);
     }
     if !ensure_webui_remote_capability(app, &parsed) {
-        tracing::warn!("Refusing to navigate main window: scoped desktop capability was not granted");
+        tracing::warn!(
+            "Refusing to navigate main window: scoped desktop capability was not granted"
+        );
         return false;
     }
     if main_win.navigate(parsed).is_err() {
@@ -242,14 +247,14 @@ fn ensure_webui_remote_capability(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn webui_capability_origin_requires_exact_loopback_http_host() {
-        let ok = Url::parse("http://127.0.0.1:43123/__zymail/desktop-bootstrap?token=secret").unwrap();
+        let ok =
+            Url::parse("http://127.0.0.1:43123/__zymail/desktop-bootstrap?token=secret").unwrap();
         assert_eq!(
             loopback_origin_for_capability(&ok).as_deref(),
             Some("http://127.0.0.1:43123")
@@ -328,11 +333,9 @@ mod tests {
             .map(|permission| (*permission).to_string())
             .collect();
         assert_eq!(granted, expected);
-        assert!(
-            !granted
-                .iter()
-                .any(|p| p.starts_with("autostart:") || p.starts_with("notification:"))
-        );
+        assert!(!granted
+            .iter()
+            .any(|p| p.starts_with("autostart:") || p.starts_with("notification:")));
     }
 
     #[test]
@@ -343,8 +346,14 @@ mod tests {
             capability.get("remote").is_none(),
             "static default capability must not grant any remote origin"
         );
-        assert!(!raw.contains("127.0.0.1:*"), "no wildcard loopback port may remain");
-        assert!(!raw.contains("localhost:*"), "no wildcard localhost port may remain");
+        assert!(
+            !raw.contains("127.0.0.1:*"),
+            "no wildcard loopback port may remain"
+        );
+        assert!(
+            !raw.contains("localhost:*"),
+            "no wildcard localhost port may remain"
+        );
         assert_ne!(
             capability.get("local").and_then(serde_json::Value::as_bool),
             Some(false),
@@ -364,7 +373,10 @@ mod tests {
                 "local capability lost {permission}"
             );
         }
-        let allow_count = permissions.iter().filter(|p| p.starts_with("allow-")).count();
+        let allow_count = permissions
+            .iter()
+            .filter(|p| p.starts_with("allow-"))
+            .count();
         let expected_allow_count = WEBUI_REMOTE_PERMISSIONS
             .iter()
             .filter(|p| p.starts_with("allow-"))

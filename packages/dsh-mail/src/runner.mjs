@@ -10,6 +10,7 @@
  * diagnostics, service lifecycle and the honest login handoff. Mail content
  * operations use the CLI through the Agent's own command environment.
  */
+import { homedir } from "node:os";
 import { LaunchError } from "./launch.mjs";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -172,7 +173,11 @@ export function createCliRunner(ctx, {
       const argv = deepLinkOpenerArgv(platform, url);
       if (argv === null) return { ok: false, code: DEEP_LINK_URL.test(String(url)) ? "DEEP_LINK_UNSUPPORTED_PLATFORM" : "DEEP_LINK_INVALID" };
       try {
-        const result = await runProgram(argv, { timeoutMs: budget });
+        // The subprocess contract requires an explicit working directory, and
+        // the provider validates `cwd` before spawning (an undefined cwd throws
+        // inside the provider and is swallowed below as an open failure). The
+        // opener does not depend on the host process cwd, so use the home dir.
+        const result = await runProgram(argv, { timeoutMs: budget, cwd: homedir() });
         const ok = result.exitCode === 0 && result.timedOut !== true && result.aborted !== true;
         return { ok, code: ok ? "DEEP_LINK_OPENED" : "DEEP_LINK_OPEN_FAILED", exitCode: result.exitCode ?? null };
       } catch {
