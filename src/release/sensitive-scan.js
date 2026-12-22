@@ -15,8 +15,6 @@ const ORGANIZATION_PATTERNS = [
   [new RegExp(`\\b${["zy", "bank"].join("")}\\b`, "i"), "organization-identifier"],
   [new RegExp(`\\b${["z", "y", "b"].join("")}\\b`, "i"), "organization-identifier"],
   [new RegExp(["he", "luo"].join(""), "i"), "organization-identifier"],
-  [new RegExp(["xiao", "yuan"].join(""), "i"), "organization-identifier"],
-  [new RegExp("\\u5c0f\\u539f", "u"), "organization-identifier"],
   [new RegExp([
     "\\u4e2d\\u539f\\u94f6\\u884c",
     "\\u4e2d\\u539f\\u90ae\\u7bb1",
