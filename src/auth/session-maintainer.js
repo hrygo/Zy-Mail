@@ -14,6 +14,13 @@ const INTERACTIVE_REQUIRED_CODES = new Set([
   "AUTH_INTERACTIVE_REQUIRED",
   "AUTH_INTERACTIVE_IN_PROGRESS",
   "PLAYWRIGHT_DISABLED_IN_DESKTOP",
+  // The silent refresh harvested cookies from the OS WebView store, but the
+  // Coremail API rejected them (or the identity no longer matches). Retrying
+  // the same silent path every minute cannot succeed; the user must sign in
+  // again. Without these the card kept reporting a generic refresh failure.
+  "AUTH_SESSION_API_VERIFY_FAILED",
+  "AUTH_SESSION_INVALID",
+  "AUTH_ACCOUNT_MISMATCH",
 ]);
 const TRANSIENT_REFRESH_CODES = new Set(["AUTH_NETWORK_UNREACHABLE", "AUTH_TIMEOUT"]);
 

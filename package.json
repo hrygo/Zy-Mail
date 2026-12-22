@@ -1,6 +1,6 @@
 {
   "name": "zymail",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "Coremail email automation — Agent-driven pipeline",
   "type": "module",
   "files": [
