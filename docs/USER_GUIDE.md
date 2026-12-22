@@ -1,6 +1,6 @@
 # zy-mail 用户手册
 
-> **版本**: v2.0.8 · **更新日期**: 2026-12-21 · 安装方式见 [INSTALL.md](INSTALL.md) · 升级见 [UPGRADE.md](UPGRADE.md)
+> **版本**: v2.0.9 · **更新日期**: 2026-12-22 · 安装方式见 [INSTALL.md](INSTALL.md) · 升级见 [UPGRADE.md](UPGRADE.md)
 
 ---
 

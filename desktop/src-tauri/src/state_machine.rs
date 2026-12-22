@@ -26,7 +26,10 @@ use crate::ipc_server::{
     ControlServerConfig, DefaultAuthBrokerHandler, InstanceLockGuard, InstanceLockV2, IpcError,
     INSTANCE_LOCK_SCHEMA_VERSION, SHELL_ID_STANDALONE,
 };
-use crate::keychain::{resolve_or_create_kek, KekResolution, KeychainError, KeyringBackend};
+use crate::keychain::{
+    local_kek_path, resolve_or_create_kek_with_fallback, KekResolution, KeychainError,
+    KeyringBackend,
+};
 use crate::sidecar::{
     post_session_import, spawn_sidecar_supervisor, wait_for_health_ready, ManagedSidecar,
     RuntimeStdinHandshake, SessionImportRequest, SidecarError, SidecarLaunchSpec,
@@ -525,7 +528,7 @@ impl DesktopRuntimeManager {
             }
         }
 
-        let kek = resolve_or_create_kek(keyring_backend)?;
+        let kek = resolve_or_create_kek_with_fallback(keyring_backend, &local_kek_path(data_dir))?;
         let port = allocate_ephemeral_loopback_port()?;
         let origin = format_loopback_origin(port);
         let control_token = generate_hex_token_32()?;

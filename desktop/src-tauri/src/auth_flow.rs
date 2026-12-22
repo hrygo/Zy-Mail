@@ -500,6 +500,66 @@ pub fn convert_tauri_cookies(
         .collect()
 }
 
+/// Split a stored `Cookie:` header into `(name, value)` pairs. Values may
+/// contain `=` (base64 tokens do), so only the first separator counts.
+pub fn parse_cookie_header(cookie_string: &str) -> Vec<(String, String)> {
+    cookie_string
+        .split(';')
+        .filter_map(|pair| {
+            let pair = pair.trim();
+            let (name, value) = pair.split_once('=')?;
+            let name = name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            Some((name.to_string(), value.trim().to_string()))
+        })
+        .collect()
+}
+
+/// Seed the OS WebView cookie store from the saved session mirror so silent
+/// renewal can still harvest the HttpOnly `Coremail.sid` after an app restart.
+///
+/// WKWebView does not persist session-scoped HttpOnly cookies across launches;
+/// without this the AuthBroker answers `409 AUTH_INTERACTIVE_REQUIRED` even
+/// though the saved API session is still valid. Returns the number of cookies
+/// accepted by the WebView. Never logs cookie names or values.
+pub fn seed_cookie_store_from_saved_session(
+    win: &tauri::WebviewWindow,
+    data_dir: &std::path::Path,
+    coremail_url: &str,
+) -> usize {
+    let Ok(parsed_url) = Url::parse(coremail_url) else {
+        return 0;
+    };
+    let Some(host) = parsed_url.host_str() else {
+        return 0;
+    };
+    let session_path = data_dir.join("data").join("api-session.json");
+    let Ok(raw) = fs::read_to_string(&session_path) else {
+        return 0;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return 0;
+    };
+    let Some(cookie_string) = value.get("cookieString").and_then(|v| v.as_str()) else {
+        return 0;
+    };
+    let secure = parsed_url.scheme() == "https";
+    let mut injected = 0;
+    for (name, cookie_value) in parse_cookie_header(cookie_string) {
+        let mut cookie = tauri::webview::Cookie::new(name, cookie_value);
+        cookie.set_domain(host.to_string());
+        cookie.set_path("/");
+        cookie.set_secure(secure);
+        cookie.set_http_only(true);
+        if win.set_cookie(cookie).is_ok() {
+            injected += 1;
+        }
+    }
+    injected
+}
+
 /// Harvests terminal URL `sid` and HttpOnly/Secure cookies directly from the native OS WebView
 /// cookie store (`WKHTTPCookieStore` on macOS / `ICoreWebView2CookieManager` on Windows),
 /// starts the Node 24 LTS Sidecar (Scheme B), imports the session, and navigates `main` to WebUI.
@@ -752,5 +812,13 @@ mod tests {
         let header =
             filter_and_format_cookies_for_origin(&entries, &target, 1_700_000_000).unwrap();
         assert_eq!(header, "Coremail.sid=LIVE_SID_999");
+    }
+
+    #[test]
+    fn parses_stored_cookie_header_without_truncating_values() {
+        let pairs = parse_cookie_header("Coremail.sid=abc=def==; Coremail=xyz; ; broken");
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0], ("Coremail.sid".to_string(), "abc=def==".to_string()));
+        assert_eq!(pairs[1], ("Coremail".to_string(), "xyz".to_string()));
     }
 }
