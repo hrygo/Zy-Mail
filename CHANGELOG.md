@@ -2,6 +2,16 @@
 
 zy-mail 版本更新记录。
 
+## v2.0.8 (2026-12-21)
+
+本期重点：完成 App 唯一真源下的 `doctor` 验收收口，App 内嵌运行时不再要求 Playwright Chromium。
+
+🔧 稳定性与修复
+
+- **App 运行时跳过 Playwright 门禁**：从 App 自带 CLI 执行 `doctor` 时，桌面 App 使用系统 WebView，不再探测或要求 Playwright Chromium；无头 CLI 安装仍保留真实 Chromium 启动验证。
+- **完整端到端验收**：App 正在运行时，`webui.service` 与 `webui.health` 通过 App 控制通道验收；浏览器检查按系统 WebView 口径通过，`doctor` 不再因已退役的桌面 Playwright 依赖误报。
+- **升级窗口**：2.0.8 支持从 2.0.0、2.0.1、2.0.2、2.0.3、2.0.4、2.0.5、2.0.6、2.0.7 同线升级。
+
 ## v2.0.7 (2026-12-21)
 
 本期重点：修复 App 成为唯一真源后的 `doctor` 验收误报，让运行中的 App 内嵌 WebUI 被正确识别为就绪。
