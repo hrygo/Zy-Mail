@@ -16,6 +16,7 @@ import {
   type WorkbenchUpdateStatus,
 } from "../update/workbench-update-state";
 import { StatusBadge } from "./ui";
+import { BRAND_DISPLAY_NAME } from "../brand";
 
 export {
   canStartNewUpdate,
@@ -553,7 +554,7 @@ export function SoftwareUpdateModal({
                   <li>
                     <div>
                       <strong>在本机终端运行</strong>
-                      <p>打开终端，粘贴命令并回车。Zy-Mail 会启动独立的 Playwright 认证浏览器，不会占用你日常 Chrome 的标签页或登录状态。</p>
+                      <p>打开终端，粘贴命令并回车。{BRAND_DISPLAY_NAME} 会启动独立的 Playwright 认证浏览器，不会占用你日常 Chrome 的标签页或登录状态。</p>
                     </div>
                   </li>
                   <li>

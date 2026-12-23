@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { handoffAgentPrompt } from "../agent-handoff";
 import "../styles/daily-schedule-guide.css";
+import { BRAND_DISPLAY_NAME } from "../brand";
 
 type DailyScheduleGuideProps = {
   onSkip?: () => void;
@@ -23,7 +24,7 @@ type Instruction = "setup" | "change" | "pause" | "verify";
 type ManagementAction = Exclude<Instruction, "setup">;
 
 const DEFAULT_SCHEDULE: Schedule = { repeat: "weekdays", time: "08:00", timeZone: "Asia/Shanghai" };
-const RECURRING_TASK = "使用 Zy-Mail Skill 完成今天的邮件日报，并按本机已授权的设置交付。";
+const RECURRING_TASK = `使用 ${BRAND_DISPLAY_NAME} Skill 完成今天的邮件日报，并按本机已授权的设置交付。`;
 const COMMON_TIME_ZONES = new Map([
   ["Asia/Shanghai", "北京时间（Asia/Shanghai）"],
   ["Asia/Hong_Kong", "香港时间（Asia/Hong_Kong）"],
@@ -78,13 +79,13 @@ function scheduleSummary({ repeat, time, timeZone }: Schedule) {
 }
 
 function setupRequest(summary: string) {
-  return `请帮我设置 Zy-Mail 晨间日报，${summary}运行。`;
+  return `请帮我设置 ${BRAND_DISPLAY_NAME} 晨间日报，${summary}运行。`;
 }
 
 function buildInstruction(instruction: Instruction, summary: string, source: string) {
-  const samePlan = "请用 Zy-Mail Skill 核对这个工作台和邮箱的原晨间日报计划。若归属不明确，请先让我辨认。";
+  const samePlan = `请用 ${BRAND_DISPLAY_NAME} Skill 核对这个工作台和邮箱的原晨间日报计划。若归属不明确，请先让我辨认。`;
   const prompts: Record<Instruction, string> = {
-    setup: `${setupRequest(summary)}请用 Zy-Mail Skill 先查找这个邮箱的日报任务。有符合安排的任务就沿用。如果已有任务的安排不同，告诉我当前安排，先问我再改。没有任务就帮我创建一条。每次运行的任务正文如下。\n\n「${RECURRING_TASK}」\n\n请按 Skill 的流程核对并登记任务，再告诉我实际的重复规则、时间和时区。这次只设置定时任务。`,
+    setup: `${setupRequest(summary)}请用 ${BRAND_DISPLAY_NAME} Skill 先查找这个邮箱的日报任务。有符合安排的任务就沿用。如果已有任务的安排不同，告诉我当前安排，先问我再改。没有任务就帮我创建一条。每次运行的任务正文如下。\n\n「${RECURRING_TASK}」\n\n请按 Skill 的流程核对并登记任务，再告诉我实际的重复规则、时间和时区。这次只设置定时任务。`,
     change: `${samePlan}请在原计划上改期为${summary}。请按 Skill 的自动化接力流程回读并登记同一计划，告诉我实际的重复规则、运行时间和时区。找不到原计划就告诉我。这次只改期。`,
     pause: `${samePlan}请停用原计划并回读，确认停用后按 Skill 的自动化接力流程清空本地登记。找不到原计划就告诉我。这次只暂停计划。`,
     verify: `${samePlan}请按 Skill 的自动化接力流程回读并核对原计划，再登记已核实的计划，告诉我实际的启用状态和运行节奏。找不到原计划就告诉我。请保留原计划和节奏。这次只核对计划。`,
@@ -419,7 +420,7 @@ export function DailyScheduleGuide({
         <>
           <h3 id={headingId}>在我的 Agent 中设置晨间日报</h3>
           {!notConfirmed && status?.status === "disabled" && initialExpanded && managementAction !== "pause" && <p>本机尚无有效登记。</p>}
-          <p>在这台电脑上打开已接入 Zy-Mail、支持定时任务的 Agent。你可以用自己的话，带上页面显示的来源工作台和脱敏邮箱，也可以复制设置消息。</p>
+          <p>在这台电脑上打开已接入 {BRAND_DISPLAY_NAME}、支持定时任务的 Agent。你可以用自己的话，带上页面显示的来源工作台和脱敏邮箱，也可以复制设置消息。</p>
           <ScheduleFields schedule={schedule} onChange={updateSchedule} focusOnOpen={focusSetup} />
           <p>所选时区决定触发时间，日报归属日期按北京时间计算。</p>
           <ol className="daily-schedule__steps">
@@ -462,8 +463,8 @@ export function DailyScheduleGuide({
       {!setup && source && prompt && <p className="daily-schedule__source">{source}</p>}
 
       {prompt && (
-        <HelpDisclosure label="Agent 找不到 Zy-Mail">
-          <p>请切换到安装 Zy-Mail 的这台电脑，在能使用 Zy-Mail Skill 的 Agent 会话里重新发送。</p>
+        <HelpDisclosure label={`Agent 找不到 ${BRAND_DISPLAY_NAME}`}>
+          <p>请切换到安装 {BRAND_DISPLAY_NAME} 的这台电脑，在能使用 {BRAND_DISPLAY_NAME} Skill 的 Agent 会话里重新发送。</p>
         </HelpDisclosure>
       )}
       {manualVerifyPrompt && (

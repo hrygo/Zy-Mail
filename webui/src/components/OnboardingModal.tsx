@@ -3,6 +3,7 @@ import "../styles/onboarding.css";
 import { ONBOARDING_STORAGE_KEY } from "../onboarding-state";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
+import { BRAND_DISPLAY_NAME } from "../brand";
 import {
   exportDesktopDiagnostics,
   fetchDesktopPreferences,
@@ -202,7 +203,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                 height={20}
                 className="onboarding-badge__icon"
               />
-              Zy-Mail 职场办公上手指南
+              {BRAND_DISPLAY_NAME} 职场办公上手指南
             </span>
             <button
               type="button"
@@ -642,7 +643,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
                     )}
                     {surfaceInfo?.desktopCapabilities.autostart && (
                       <label className="onboarding-pref-row">
-                        <span className="onboarding-pref-row__label">开机自动启动 Zy-Mail</span>
+                        <span className="onboarding-pref-row__label">开机自动启动 {BRAND_DISPLAY_NAME}</span>
                         <span className="onboarding-switch">
                           <input
                             type="checkbox"

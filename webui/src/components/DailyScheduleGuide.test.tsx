@@ -29,7 +29,7 @@ const readyStatus = {
   verified_at: "2026-12-02T08:30:00+08:00",
 };
 
-const recurringTask = "使用 Zy-Mail Skill 完成今天的邮件日报，并按本机已授权的设置交付。";
+const recurringTask = "使用 小原 Mail Skill 完成今天的邮件日报，并按本机已授权的设置交付。";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -105,7 +105,7 @@ describe("DailyScheduleGuide", () => {
     await render();
     await click("设置定时日报");
     expect(document.activeElement).toBe(field("重复"));
-    const example = "请帮我设置 Zy-Mail 晨间日报，每周一至周五 08:00（Asia/Shanghai）运行。";
+    const example = "请帮我设置 小原 Mail 晨间日报，每周一至周五 08:00（Asia/Shanghai）运行。";
     const source = `来源工作台 ${window.location.origin} · 邮箱 ${initialStatus.mailbox_hint}`;
     expect(container.textContent).toContain("你可以用自己的话");
     expect(container.querySelector(".daily-schedule__steps")?.textContent).toContain(`${example} ${source}`);
@@ -123,7 +123,7 @@ describe("DailyScheduleGuide", () => {
     await change(field<HTMLSelectElement>("重复"), "daily");
     await change(field<HTMLInputElement>("时间"), "09:15");
     await change(field<HTMLSelectElement>("时区"), "Asia/Tokyo");
-    expect(container.textContent).toContain("请帮我设置 Zy-Mail 晨间日报，每天 09:15（Asia/Tokyo）运行。");
+    expect(container.textContent).toContain("请帮我设置 小原 Mail 晨间日报，每天 09:15（Asia/Tokyo）运行。");
     expect(container.textContent).not.toContain("已复制。");
     await click("查看指令全文");
     expect(container.querySelector("textarea")?.value).toContain("每天 09:15（Asia/Tokyo）");
