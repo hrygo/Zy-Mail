@@ -8,6 +8,33 @@ use std::sync::Mutex;
 
 pub const DESKTOP_PREFERENCES_FILE: &str = "desktop-preferences.json";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgeMode {
+    #[default]
+    PriorityAndApprovals,
+    AllUnread,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationPrivacyMode {
+    #[default]
+    Summary,
+    Minimal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopPreferences {
     pub tray_enabled: bool,
@@ -19,6 +46,14 @@ pub struct DesktopPreferences {
     /// origin (and therefore localStorage) change on every launch.
     #[serde(default)]
     pub onboarding_completed: bool,
+    #[serde(default)]
+    pub badge_mode: BadgeMode,
+    #[serde(default)]
+    pub notification_privacy_mode: NotificationPrivacyMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dnd_until_epoch_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_bounds: Option<WindowBounds>,
 }
 
 impl Default for DesktopPreferences {
@@ -28,6 +63,10 @@ impl Default for DesktopPreferences {
             autostart_enabled: false,
             notifications_enabled: true,
             onboarding_completed: false,
+            badge_mode: BadgeMode::PriorityAndApprovals,
+            notification_privacy_mode: NotificationPrivacyMode::Summary,
+            dnd_until_epoch_ms: None,
+            window_bounds: None,
         }
     }
 }
@@ -74,6 +113,15 @@ impl DesktopPreferencesState {
             .map(|guard| guard.tray_enabled)
             .unwrap_or(true)
     }
+
+    pub fn is_dnd_active(&self, now_ms: u64) -> bool {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.dnd_until_epoch_ms)
+            .map(|until| until > now_ms)
+            .unwrap_or(false)
+    }
 }
 
 #[cfg(test)]
@@ -91,15 +139,30 @@ mod tests {
             autostart_enabled: true,
             notifications_enabled: false,
             onboarding_completed: true,
+            badge_mode: BadgeMode::AllUnread,
+            notification_privacy_mode: NotificationPrivacyMode::Minimal,
+            dnd_until_epoch_ms: Some(2_000_000_000_000),
+            window_bounds: Some(WindowBounds {
+                x: 120,
+                y: 80,
+                width: 1440,
+                height: 900,
+                maximized: false,
+            }),
         };
         state.persist(&updated);
 
         let reloaded = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
         assert!(!reloaded.is_tray_enabled());
+        assert!(reloaded.is_dnd_active(1_000_000_000_000));
+        assert!(!reloaded.is_dnd_active(2_500_000_000_000));
         let inner = reloaded.inner.lock().unwrap();
         assert!(inner.autostart_enabled);
         assert!(!inner.notifications_enabled);
         assert!(inner.onboarding_completed);
+        assert_eq!(inner.badge_mode, BadgeMode::AllUnread);
+        assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Minimal);
+        assert_eq!(inner.window_bounds.unwrap().width, 1440);
     }
 
     #[test]
@@ -110,6 +173,11 @@ mod tests {
         fs::write(dir.path().join(DESKTOP_PREFERENCES_FILE), legacy).unwrap();
         let state = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
         assert!(!state.is_tray_enabled());
-        assert!(!state.inner.lock().unwrap().onboarding_completed);
+        assert!(!state.is_dnd_active(1_700_000_000_000));
+        let inner = state.inner.lock().unwrap();
+        assert!(!inner.onboarding_completed);
+        assert_eq!(inner.badge_mode, BadgeMode::PriorityAndApprovals);
+        assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Summary);
+        assert!(inner.window_bounds.is_none());
     }
 }
