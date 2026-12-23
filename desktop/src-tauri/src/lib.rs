@@ -29,9 +29,8 @@ use desktop_preferences::DesktopPreferencesState;
 use keychain::OsKeyringBackend;
 use state_machine::{DesktopPhase, DesktopRuntimeManager};
 use std::path::PathBuf;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
 #[cfg(target_os = "macos")]
-use tauri::menu::{PredefinedMenuItem, SubmenuBuilder};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 

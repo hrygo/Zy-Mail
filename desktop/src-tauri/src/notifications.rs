@@ -663,14 +663,14 @@ fn fnv1a64(value: &str, offset: u64) -> u64 {
 }
 
 async fn deliver_native(
-    app: &AppHandle,
+    _app: &AppHandle,
     key: &str,
     event: &NotificationEvent,
     deep_link: &str,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        return deliver_macos(app, key, event, deep_link).await;
+        return deliver_macos(_app, key, event, deep_link).await;
     }
     #[cfg(target_os = "windows")]
     {
@@ -678,10 +678,11 @@ async fn deliver_native(
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        show_via_plugin(app, event, deep_link)
+        show_via_plugin(_app, event, deep_link)
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn show_via_plugin(
     app: &AppHandle,
     event: &NotificationEvent,
@@ -855,7 +856,7 @@ fn deliver_windows(key: &str, event: &NotificationEvent, deep_link: &str) -> Res
     .map_err(|_| "WINDOWS_NOTIFICATION_DELIVERY_FAILED")?;
     notifier
         .Show(&toast)
-        .map_err(|_| "WINDOWS_NOTIFICATION_DELIVERY_FAILED")
+        .map_err(|_| "WINDOWS_NOTIFICATION_DELIVERY_FAILED".to_string())
 }
 
 async fn dismiss_platform(_app: &AppHandle, keys: &[String]) -> usize {
