@@ -36,14 +36,14 @@ const RECIPIENT_SPLIT_PATTERN = /[,;，；\n]/u;
 const EMAIL_PATTERN = /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)*$/iu;
 const FIELD_LABELS: Record<RecipientField, string> = { to: "收件人", cc: "抄送", bcc: "密送" };
 
-function normalizeRecipient(value: string): string | null {
+export function normalizeRecipient(value: string): string | null {
   const trimmed = value.trim();
   const match = trimmed.match(/<([^<>]+)>$/u);
   const address = (match ? match[1] : trimmed).trim().toLowerCase();
   return EMAIL_PATTERN.test(address) ? address : null;
 }
 
-function splitDraft(value: string): string[] {
+export function splitDraft(value: string): string[] {
   return value.split(/[,;，；\n]/u).map((item) => item.trim()).filter(Boolean);
 }
 
