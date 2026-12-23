@@ -39,6 +39,7 @@ const CONTRACT_VERSIONS = Object.freeze({
   "deep-link-v1": "1.0",
   "forge-integration-v1": "1.0",
   "desktop-ipc-v1": "1.0",
+  "native-notification-v1": "1.0",
 });
 
 export function contractVersion(name) {

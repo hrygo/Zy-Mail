@@ -121,11 +121,20 @@
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-desktop-card);
-  transition: box-shadow var(--native-transition-fast);
+  transition: transform var(--native-transition-fast), box-shadow var(--native-transition-fast);
+}
+
+.zm-desktop-card:hover {
+  transform: translateY(-1px);
+}
+
+.zm-desktop-card--info {
+  border-left: 3px solid var(--color-blue-600);
 }
 
 .zm-desktop-card--warn {
   background: var(--status-warning-bg);
+  border-left: 3px solid var(--status-warning-fg);
 }
 
 .zm-desktop-card--success {
@@ -134,6 +143,7 @@
 
 .zm-desktop-card--error {
   background: var(--surface-default);
+  border-left: 3px solid var(--status-danger-fg);
 }
 
 .zm-desktop-card-header {
@@ -221,51 +231,45 @@
 
 .zm-desktop-progress-bar {
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 0;
   width: 42%;
   border-radius: var(--radius-full);
   background: var(--gradient-desktop-progress);
-  animation: zm-desktop-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: zm-desktop-progress 1.4s ease-in-out infinite;
 }
 
-@keyframes zm-desktop-indeterminate {
-  0% { transform: translateX(-110%); }
-  100% { transform: translateX(250%); }
+@keyframes zm-desktop-progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(330%); }
 }
 
 .zm-desktop-steps {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--desktop-step-bg);
-  font-size: var(--font-xs);
-  color: var(--text-placeholder);
   flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .zm-desktop-step {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-2-5);
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  background: var(--desktop-meta-bg);
   color: var(--text-muted);
 }
 
 .zm-desktop-step--active,
 .zm-desktop-step--waiting {
-  color: var(--text-primary);
-  font-weight: var(--weight-semibold);
-}
-
-.zm-desktop-step--done {
-  color: var(--status-success-fg);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
   font-weight: var(--weight-medium);
 }
 
-.zm-desktop-step-arrow {
-  color: var(--text-disabled);
-  font-size: var(--font-xs);
+.zm-desktop-step--done {
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
 }
 
 .zm-desktop-step-num {
@@ -491,7 +495,7 @@
   font-size: var(--font-sm);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast), color var(--native-transition-fast), opacity var(--native-transition-fast);
+  transition: transform var(--native-transition-fast), background-color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast), color var(--native-transition-fast), opacity var(--native-transition-fast);
 }
 
 .zm-desktop-btn-primary {
@@ -508,6 +512,7 @@
 
 .zm-desktop-btn-primary:active:not(:disabled) {
   background: var(--color-blue-800);
+  transform: scale(0.985);
 }
 
 .zm-desktop-btn-primary:focus-visible {
@@ -537,6 +542,7 @@
 
 .zm-desktop-btn-secondary:active:not(:disabled) {
   background: var(--surface-hover);
+  transform: scale(0.985);
 }
 
 .zm-desktop-btn-secondary:focus-visible {
@@ -593,6 +599,12 @@
   .zm-desktop-btn-primary,
   .zm-desktop-btn-secondary {
     transition: none;
+  }
+
+  .zm-desktop-card:hover,
+  .zm-desktop-btn-primary:active:not(:disabled),
+  .zm-desktop-btn-secondary:active:not(:disabled) {
+    transform: none;
   }
 
   .zm-desktop-spin,
