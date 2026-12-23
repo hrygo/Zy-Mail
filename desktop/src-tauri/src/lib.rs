@@ -252,6 +252,12 @@ pub fn run() {
             commands::set_autostart_enabled,
             commands::set_notifications_enabled,
             commands::set_onboarding_completed,
+            commands::set_badge_mode,
+            commands::set_notification_privacy_mode,
+            commands::set_dnd_until,
+            commands::sync_desktop_badge,
+            commands::dismiss_native_notifications,
+            commands::reveal_downloaded_file,
             commands::export_sanitized_diagnostics,
         ])
         .setup(move |app| {

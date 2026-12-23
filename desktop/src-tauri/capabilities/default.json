@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Local-only capability set for the bundled Zy-Mail standalone desktop shell; the exact sidecar loopback origin is added at runtime",
+  "description": "Local-only capability set for the bundled 小原 Mail standalone desktop shell; the exact sidecar loopback origin is added at runtime",
   "windows": [
     "main"
   ],
@@ -25,6 +25,12 @@
     "allow-set-autostart-enabled",
     "allow-set-notifications-enabled",
     "allow-set-onboarding-completed",
+    "allow-set-badge-mode",
+    "allow-set-notification-privacy-mode",
+    "allow-set-dnd-until",
+    "allow-sync-desktop-badge",
+    "allow-dismiss-native-notifications",
+    "allow-reveal-downloaded-file",
     "allow-export-sanitized-diagnostics",
     "allow-get-cli-wrapper-status",
     "allow-install-cli-wrapper",

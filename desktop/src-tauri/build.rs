@@ -120,6 +120,12 @@ fn main() {
             "set_autostart_enabled",
             "set_notifications_enabled",
             "set_onboarding_completed",
+            "set_badge_mode",
+            "set_notification_privacy_mode",
+            "set_dnd_until",
+            "sync_desktop_badge",
+            "dismiss_native_notifications",
+            "reveal_downloaded_file",
             "export_sanitized_diagnostics",
         ]),
     ))

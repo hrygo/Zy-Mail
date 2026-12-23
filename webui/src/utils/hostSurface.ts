@@ -251,6 +251,28 @@ export interface DesktopPreferences {
   autostart_enabled: boolean;
   notifications_enabled: boolean;
   onboarding_completed: boolean;
+  badge_mode?: DesktopBadgeMode;
+  notification_privacy_mode?: DesktopNotificationPrivacyMode;
+  dnd_until_epoch_ms?: number | null;
+  window_bounds?: DesktopWindowBounds | null;
+}
+
+export type DesktopBadgeMode = "priority_and_approvals" | "all_unread" | "off";
+
+export type DesktopNotificationPrivacyMode = "summary" | "minimal";
+
+export interface DesktopWindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized?: boolean;
+}
+
+export interface DesktopBadgeCounts {
+  unreadPriority: number;
+  unreadTotal: number;
+  awaitingApprovals: number;
 }
 
 export interface LegacyTakeoverResponse {
@@ -356,6 +378,76 @@ export async function fetchDesktopPreferences(
   return invokeDesktopCommand<DesktopPreferences>(
     "get_desktop_preferences",
     undefined,
+    surfaceOverride,
+  );
+}
+
+export async function setDesktopBadgeMode(
+  mode: DesktopBadgeMode,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  return invokeDesktopCommand<DesktopPreferences>(
+    "set_badge_mode",
+    { mode },
+    surfaceOverride,
+  );
+}
+
+export async function setDesktopNotificationPrivacyMode(
+  mode: DesktopNotificationPrivacyMode,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  return invokeDesktopCommand<DesktopPreferences>(
+    "set_notification_privacy_mode",
+    { mode },
+    surfaceOverride,
+  );
+}
+
+export async function setDesktopDndUntil(
+  epochMs: number | null,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  return invokeDesktopCommand<DesktopPreferences>(
+    "set_dnd_until",
+    { epochMs },
+    surfaceOverride,
+  );
+}
+
+export async function syncDesktopBadge(
+  counts: DesktopBadgeCounts,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<number | null> {
+  return invokeDesktopCommand<number | null>(
+    "sync_desktop_badge",
+    {
+      unreadPriority: counts.unreadPriority,
+      unreadTotal: counts.unreadTotal,
+      awaitingApprovals: counts.awaitingApprovals,
+    },
+    surfaceOverride,
+  );
+}
+
+export async function dismissNativeNotifications(
+  keys: string[],
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<number | null> {
+  return invokeDesktopCommand<number>(
+    "dismiss_native_notifications",
+    { keys },
+    surfaceOverride,
+  );
+}
+
+export async function revealDownloadedFile(
+  path: string,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<void | null> {
+  return invokeDesktopCommand<void>(
+    "reveal_downloaded_file",
+    { path },
     surfaceOverride,
   );
 }

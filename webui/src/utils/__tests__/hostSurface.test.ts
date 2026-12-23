@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   completeNativeLogin,
   confirmLegacyCliTakeover,
+  dismissNativeNotifications,
   enterDesktopWebui,
   exportDesktopDiagnostics,
   fallbackRuntimeSurface,
@@ -14,8 +15,13 @@ import {
   normalizeRuntimeSurface,
   openCoremailLoginWebview,
   resetRuntimeSurfaceCacheForTests,
+  revealDownloadedFile,
   retryDesktopIntegration,
   savePublicProductProfile,
+  setDesktopBadgeMode,
+  setDesktopDndUntil,
+  setDesktopNotificationPrivacyMode,
+  syncDesktopBadge,
   updateDesktopPreference,
 } from "../hostSurface";
 
@@ -128,6 +134,53 @@ describe("hostSurface", () => {
     });
     expect(await enterDesktopWebui(standaloneSurface)).toBe(true);
     expect(invokeMock).toHaveBeenCalledWith("enter_desktop_webui", undefined);
+  });
+
+  it("gates native preference, badge, notification and file bridge commands", async () => {
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => ({ cmd, args }));
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    const standaloneSurface = normalizeRuntimeSurface({ surface: "standalone-desktop" });
+
+    expect(await setDesktopBadgeMode("all_unread", browserSurface)).toBeNull();
+    expect(await setDesktopNotificationPrivacyMode("minimal", browserSurface)).toBeNull();
+    expect(await setDesktopDndUntil(1234, browserSurface)).toBeNull();
+    expect(
+      await syncDesktopBadge(
+        { unreadPriority: 2, unreadTotal: 9, awaitingApprovals: 1 },
+        browserSurface,
+      ),
+    ).toBeNull();
+    expect(await dismissNativeNotifications(["mail-1"], browserSurface)).toBeNull();
+    expect(await revealDownloadedFile("/tmp/a.pdf", browserSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    await setDesktopBadgeMode("all_unread", standaloneSurface);
+    await setDesktopNotificationPrivacyMode("minimal", standaloneSurface);
+    await setDesktopDndUntil(1234, standaloneSurface);
+    await syncDesktopBadge(
+      { unreadPriority: 2, unreadTotal: 9, awaitingApprovals: 1 },
+      standaloneSurface,
+    );
+    await dismissNativeNotifications(["mail-1"], standaloneSurface);
+    await revealDownloadedFile("/tmp/a.pdf", standaloneSurface);
+
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "set_badge_mode", { mode: "all_unread" });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "set_notification_privacy_mode", {
+      mode: "minimal",
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "set_dnd_until", { epochMs: 1234 });
+    expect(invokeMock).toHaveBeenNthCalledWith(4, "sync_desktop_badge", {
+      unreadPriority: 2,
+      unreadTotal: 9,
+      awaitingApprovals: 1,
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(5, "dismiss_native_notifications", {
+      keys: ["mail-1"],
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(6, "reveal_downloaded_file", {
+      path: "/tmp/a.pdf",
+    });
   });
 
   it("reads and retries App integration status only on standalone-desktop", async () => {
