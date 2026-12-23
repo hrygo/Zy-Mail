@@ -19,7 +19,7 @@
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
-| [2026-12-23-native-desktop-messaging-capabilities-plan.md](2026-12-23-native-desktop-messaging-capabilities-plan.md) | 小原 Mail 原生桌面能力与消息体验优化方案 | 对标 Apple Mail / Mimestream / Spark / Slack 桌面端最佳实践，明确消息提醒与通知中心、Dock/任务栏徽标与托盘菜单、窗口生命周期与 HIG 交互质感、权限引导与优雅降级、附件/外链/钥匙串系统集成及 P1–P3 分期落地路线。 |
+| [2026-12-23-native-desktop-messaging-capabilities-plan.md](2026-12-23-native-desktop-messaging-capabilities-plan.md) | 小原 Mail 原生桌面能力与 AI 消息联动优化方案 | 结合 macOS/Windows 原生最佳实践、消息类应用规范与 AI 原生审批/DSH 联动，下沉后台事件与通知/徽标策略至 Rust 主进程（macOS `UNUserNotificationCenter` + `set_badge_count`、Windows AUMID Toast + `set_overlay_icon`），涵盖休眠风暴折叠、已读撤回、托盘 AI 健康态、多屏恢复及 P1–P3 详细实施与验收矩阵。 |
 | [2026-12-19-mail-brand-architecture-convergence-plan.md](2026-12-19-mail-brand-architecture-convergence-plan.md) | 【品牌化 Mail】架构收敛与全面优化实施方案 | 退役独立常驻 WebUI 服务与 Forge 内置融合运行时，全权收回 `dsh-mail` 控制权；旧线冻结由新线一次性接管，按 Clean Architecture/DRY/SOLID 分四阶段实施全面优化，并与 Forge 保持轻量安装引导与原生互动。 |
 | [2026-12-07-daily-system-performance.md](2026-12-07-daily-system-performance.md) | Zy-Mail 邮件日报系统性提速实施方案 | 宿主分段计时、程序接管日报续步、紧凑分析契约、附件证据及真实宿主配对验收。 |
 | [2026-12-02-coremail-unified-installation.md](2026-12-02-coremail-unified-installation.md) | Coremail 单一安装与数据源落地方案 | 已有独立安装原地接入，Forge 首装复用标准安装，统一邮箱数据根、授权和升级，记录双 profile、撤回、故障恢复和原生平台验收。 |
@@ -105,7 +105,7 @@
 | [2026-08-11-thread-reply-send.md](2026-08-11-thread-reply-send.md) | Threaded reply sending | Make email sending distinguish ordinary new mail from replies. A reply must initialize a… |
 | [2026-08-12-reply-quote-and-thread-integrity-repair.md](2026-08-12-reply-quote-and-thread-integrity-repair.md) | Coremail 回复原文与线程完整性修复方案 | 已发送回复 fixture-reply 的 `html_body` 只有 172 字节，只包含新回复正文，不含 `blockquote.ReferenceQuote`，确认不是… |
 | [2026-08-25-webui-files-ux.md](2026-08-25-webui-files-ux.md) | WebUI Local Files User Experience Implementation Plan | Reorder and rename the WebUI local file roots from the user's perspective, make `邮件附件` t… |
-| [2026-08-26-installation-completion-profiles.md](2026-08-26-installation-科 completion-profiles.md) | Installation Completion Profiles Implementation Plan | Give human users and installation Agents one resumable path to an honest final receipt c… |
+| [2026-08-26-installation-completion-profiles.md](2026-08-26-installation-completion-profiles.md) | Installation Completion Profiles Implementation Plan | Give human users and installation Agents one resumable path to an honest final receipt c… |
 | [2026-08-26-installation-config-ownership.md](2026-08-26-installation-config-ownership.md) | Installation Configuration Ownership Implementation Plan | Make every installation value have one explicit owner so human and Agent installation bo… |
 | [2026-08-26-installation-experience.md](2026-08-26-installation-experience.md) | Installation Experience Implementation Plan | Deliver a resumable one-command installer for humans and a non-interactive JSON installe… |
 | [2026-08-26-installation-terminal-readiness.md](2026-08-26-installation-terminal-readiness.md) | Installation Terminal Readiness Implementation Plan | Make the distributed human and Agent installers reach an honest mandatory ready state an… |
