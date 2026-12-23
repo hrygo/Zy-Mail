@@ -26,8 +26,11 @@ import {
   hasTauriBridge,
   openCoremailLoginWebview,
   subscribeTrayCommand,
+  revealDownloadedFile,
+  subscribeDownloadFinished,
   type RuntimeSurfaceInfo,
 } from "./utils/hostSurface";
+import { presentDownloadFinished } from "./utils/downloadFeedback";
 import {
   getEmbedMode,
   readSidebarPreference,
@@ -1146,6 +1149,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   useEffect(() => subscribeTrayCommand((event) => {
     if (event.action === "sync_inbox") requestSyncRef.current("fetch");
+  }), []);
+
+  useEffect(() => subscribeDownloadFinished((event) => {
+    presentDownloadFinished(event, {
+      setToast: setSyncToast,
+      reveal: revealDownloadedFile,
+    });
   }), []);
 
   const refreshHealthNow = useCallback(async () => {

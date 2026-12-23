@@ -231,14 +231,58 @@ export interface DispatchNativeNotificationResult {
   reason?: string;
 }
 
+export type NativeNotificationPermissionState = "granted" | "denied" | "prompt" | "unsupported";
+
+function permissionStateFromNotificationApi(
+  permission: NotificationPermission | undefined,
+): NativeNotificationPermissionState | null {
+  if (permission === "granted") return "granted";
+  if (permission === "denied") return "denied";
+  if (permission === "default") return "prompt";
+  return null;
+}
+
 /**
- * Request or check OS notification permission on standalone-desktop.
- * Falls back to browser Notification API only when outside Tauri.
+ * Read the current permission state without asking the user. Tauri's plugin
+ * cannot distinguish an undecided state from a denied one, so a native false
+ * is reported as `prompt` unless the Web Notification API exposes `denied`.
+ */
+export async function getNativeNotificationPermissionState(options?: {
+  isGranted?: () => Promise<boolean>;
+}): Promise<NativeNotificationPermissionState> {
+  if (options?.isGranted) return (await options.isGranted()) ? "granted" : "prompt";
+  if (typeof window !== "undefined") {
+    const tauriNotif = (window as unknown as {
+      __TAURI__?: {
+        notification?: {
+          isPermissionGranted?: () => Promise<boolean>;
+        };
+      };
+    }).__TAURI__?.notification;
+    if (tauriNotif?.isPermissionGranted) {
+      if (await tauriNotif.isPermissionGranted()) return "granted";
+      if (typeof Notification !== "undefined") {
+        const state = permissionStateFromNotificationApi(Notification.permission);
+        if (state) return state;
+      }
+      return "prompt";
+    }
+    if (typeof Notification !== "undefined") {
+      return permissionStateFromNotificationApi(Notification.permission) ?? "prompt";
+    }
+  }
+  return "unsupported";
+}
+
+/**
+ * Request OS notification permission on standalone-desktop. The caller decides
+ * when the user-facing prompt is appropriate; merely opening settings must use
+ * `getNativeNotificationPermissionState` instead.
  */
 export async function requestNativeNotificationPermission(options?: {
   isGranted?: () => Promise<boolean>;
   request?: () => Promise<string>;
-}): Promise<"granted" | "denied" | "prompt" | "unsupported"> {
+}): Promise<NativeNotificationPermissionState> {
   if (options?.isGranted) {
     if (await options.isGranted()) return "granted";
     if (options.request) {
@@ -262,6 +306,7 @@ export async function requestNativeNotificationPermission(options?: {
         const res = await tauriNotif.requestPermission();
         return res === "granted" ? "granted" : "denied";
       }
+      return "prompt";
     }
     if (typeof Notification !== "undefined") {
       if (Notification.permission === "granted") return "granted";
