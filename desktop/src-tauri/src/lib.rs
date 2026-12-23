@@ -17,6 +17,7 @@ pub mod onboarding;
 pub mod sidecar;
 pub mod state_machine;
 pub mod webui_navigation;
+pub mod window_state;
 
 use auth_flow::{AuthWindowWatchState, AUTH_WINDOW_LABEL};
 use auth_webview::InteractiveAuthGate;
@@ -232,6 +233,7 @@ pub fn run() {
         .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())
         .manage(notifications::NotificationEngineState::default())
+        .manage(window_state::WindowStateTracker::default())
         .manage(DesktopRuntimeManager::with_legacy_paths(
             local_dir.clone(),
             legacy_takeover_paths,
@@ -294,6 +296,7 @@ pub fn run() {
                 .build()?;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title(brand::DISPLAY_NAME);
+                window_state::restore_main_window(&window);
             }
             if let Err(err) = setup_app_menu(app) {
                 tracing::warn!(error = %err, "Failed to initialize native app menu");
@@ -425,12 +428,21 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    let prefs = window.app_handle().state::<DesktopPreferencesState>();
-                    if prefs.is_tray_enabled() {
-                        api.prevent_close();
-                        let _ = window.hide();
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        let prefs = window.app_handle().state::<DesktopPreferencesState>();
+                        if prefs.is_tray_enabled() {
+                            api.prevent_close();
+                            let _ = window.hide();
+                        }
                     }
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                        window_state::track_window_geometry(window);
+                    }
+                    WindowEvent::ThemeChanged(theme) => {
+                        window_state::apply_platform_theme(window, *theme);
+                    }
+                    _ => {}
                 }
             } else if window.label() == AUTH_WINDOW_LABEL {
                 if let WindowEvent::Destroyed = event {

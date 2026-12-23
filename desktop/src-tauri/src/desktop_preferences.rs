@@ -122,6 +122,23 @@ impl DesktopPreferencesState {
             .map(|until| until > now_ms)
             .unwrap_or(false)
     }
+
+    pub fn window_bounds(&self) -> Option<WindowBounds> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.window_bounds)
+    }
+
+    pub fn set_window_bounds(&self, bounds: WindowBounds) {
+        let updated = self.inner.lock().ok().map(|mut guard| {
+            guard.window_bounds = Some(bounds);
+            guard.clone()
+        });
+        if let Some(preferences) = updated {
+            self.persist(&preferences);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -156,13 +173,13 @@ mod tests {
         assert!(!reloaded.is_tray_enabled());
         assert!(reloaded.is_dnd_active(1_000_000_000_000));
         assert!(!reloaded.is_dnd_active(2_500_000_000_000));
+        assert_eq!(reloaded.window_bounds().unwrap().width, 1440);
         let inner = reloaded.inner.lock().unwrap();
         assert!(inner.autostart_enabled);
         assert!(!inner.notifications_enabled);
         assert!(inner.onboarding_completed);
         assert_eq!(inner.badge_mode, BadgeMode::AllUnread);
         assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Minimal);
-        assert_eq!(inner.window_bounds.unwrap().width, 1440);
     }
 
     #[test]
