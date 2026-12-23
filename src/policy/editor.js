@@ -135,6 +135,63 @@ function readInstalledProfile(profilePath) {
 }
 
 /**
+ * Initialize a default empty recipient policy (`1.0.0`) when no policy file
+ * exists yet. Existing valid or corrupted policy files are never overwritten
+ * so fail-closed protection cannot be bypassed.
+ */
+export async function initializeProtectedRecipients({
+  policyRoot = paths.policyRoot,
+  policyPath = paths.policyCurrent,
+  profilePath = null,
+  now = new Date(),
+  appVersion = null,
+  repositoryRoot = PACKAGE_ROOT,
+  installImpl = installPolicyPackage,
+  packImpl = packPolicyPackage,
+} = {}) {
+  const root = resolve(policyRoot);
+  const target = resolve(policyPath);
+  const targetProfile = resolve(profilePath || join(root, PROFILE_FILE));
+  if (existsSync(target)) {
+    readRecipientPolicyDocument({ policyPath: target });
+    throw editorError("POLICY_ALREADY_INSTALLED", "private recipient policy is already installed", { retryable: false });
+  }
+
+  const document = validateRecipientPolicyDocument({
+    kind: RECIPIENT_POLICY_KIND,
+    schema_version: RECIPIENT_POLICY_SCHEMA_VERSION,
+    policy_version: "1.0.0",
+    issued_at: new Date(now).toISOString(),
+    protected_recipients: [],
+  });
+
+  const stage = mkdtempSync(join(tmpdir(), "zymail-policy-init-"));
+  const archivePath = join(stage, "zymail-private-policy.zip");
+  try {
+    writeFileSync(join(stage, "recipient-policy.json"), `${JSON.stringify(document, null, 2)}\n`, { mode: 0o600 });
+    const profile = readInstalledProfile(targetProfile);
+    if (profile) writeFileSync(join(stage, PROFILE_FILE), `${JSON.stringify(profile, null, 2)}\n`, { mode: 0o600 });
+    await packImpl({ inputDir: stage, outputPath: archivePath, repositoryRoot, now });
+    const installed = await installImpl({
+      packagePath: archivePath,
+      policyRoot: root,
+      policyPath: target,
+      profilePath: targetProfile,
+      update: false,
+      now,
+      appVersion,
+    });
+    return {
+      status: installed.status,
+      policy_version: installed.version,
+      recipients: document.protected_recipients,
+    };
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+/**
  * Replace the protected-recipient list by publishing a new policy package
  * version. The caller passes the version it read so a concurrent edit cannot
  * be silently overwritten.
