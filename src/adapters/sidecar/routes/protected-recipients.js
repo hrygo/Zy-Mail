@@ -1,4 +1,5 @@
 import {
+  initializeProtectedRecipients,
   readProtectedRecipientsSnapshot,
   replaceProtectedRecipients,
   rollbackProtectedRecipients,
@@ -23,6 +24,11 @@ const EXPIRED = Object.freeze({
 const UNAVAILABLE = Object.freeze({
   code: "PROTECTED_RECIPIENTS_UNAVAILABLE",
   message: "Protected recipients are unavailable",
+});
+
+const INVALID_POLICY = Object.freeze({
+  code: "PROTECTED_RECIPIENTS_INVALID",
+  message: "The installed protection policy is invalid",
 });
 
 const VERSION_UNAVAILABLE = Object.freeze({
@@ -60,6 +66,8 @@ function sendEditorError(reply, error) {
       return reply.code(400).send(INVALID_REQUEST);
     case "POLICY_UNAVAILABLE":
       return reply.code(503).send(UNAVAILABLE);
+    case "POLICY_INVALID":
+      return reply.code(409).send(INVALID_POLICY);
     case "POLICY_VERSION_UNAVAILABLE":
       return reply.code(404).send(VERSION_UNAVAILABLE);
     case "POLICY_ALREADY_INSTALLED":
@@ -73,6 +81,7 @@ function sendEditorError(reply, error) {
 
 export function buildProtectedRecipientRoutes({
   snapshotImpl = readProtectedRecipientsSnapshot,
+  initializeImpl = initializeProtectedRecipients,
   replaceImpl = replaceProtectedRecipients,
   rollbackImpl = rollbackProtectedRecipients,
   policyRoot,
@@ -103,6 +112,15 @@ export function buildProtectedRecipientRoutes({
           recipients: request.body.recipients,
           expectedPolicyVersion: request.body.policy_version,
         });
+      } catch (error) {
+        return sendEditorError(reply, error);
+      }
+    });
+
+    app.post("/api/protected-recipients/initialize", async (request, reply) => {
+      if (!requireSameOriginMutation(request, reply)) return;
+      try {
+        return await initializeImpl(scope);
       } catch (error) {
         return sendEditorError(reply, error);
       }
