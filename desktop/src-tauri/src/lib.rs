@@ -6,7 +6,9 @@ pub mod cli_installer;
 pub mod cli_migration;
 pub mod commands;
 pub mod deep_link;
+pub mod desktop_events;
 pub mod desktop_integration;
+pub mod desktop_ipc;
 pub mod desktop_preferences;
 pub mod diagnostics;
 pub mod downloads;
@@ -39,6 +41,94 @@ pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Native `desktop-ipc-v1` handler: the only two side effects a local caller
+/// can request are focusing the main window and opening the protected draft
+/// review page. Approval and sending never happen here.
+struct TauriDesktopIpcHandler {
+    app: tauri::AppHandle,
+}
+
+impl TauriDesktopIpcHandler {
+    fn new(app: tauri::AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl desktop_ipc::DesktopIpcHandler for TauriDesktopIpcHandler {
+    fn execute(
+        &self,
+        command: desktop_ipc::DesktopIpcCommand,
+    ) -> Result<(), desktop_ipc::DesktopIpcFailure> {
+        if self.app.get_webview_window("main").is_none() {
+            return Err(desktop_ipc::DesktopIpcFailure::not_ready(
+                "Main window is not available",
+            ));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let app = self.app.clone();
+        self.app
+            .run_on_main_thread(move || {
+                let _ = tx.send(apply_desktop_ipc_command(&app, command));
+            })
+            .map_err(|_| {
+                desktop_ipc::DesktopIpcFailure::internal(
+                    "Could not schedule the desktop IPC action on the main thread",
+                )
+            })?;
+        rx.recv().map_err(|_| {
+            desktop_ipc::DesktopIpcFailure::internal(
+                "Desktop IPC action did not report an outcome",
+            )
+        })?
+    }
+}
+
+fn apply_desktop_ipc_command(
+    app: &tauri::AppHandle,
+    command: desktop_ipc::DesktopIpcCommand,
+) -> Result<(), desktop_ipc::DesktopIpcFailure> {
+    let now_ms = ipc_server::now_epoch_ms();
+    match command {
+        desktop_ipc::DesktopIpcCommand::FocusWindow => {
+            let keys = desktop_events::suppress_for_desktop_ipc(
+                app,
+                "focus_window",
+                None,
+                None,
+                now_ms,
+            );
+            focus_main_window(app);
+            dismiss_desktop_ipc_notifications(app, keys);
+        }
+        desktop_ipc::DesktopIpcCommand::OpenDraftReview { draft_id } => {
+            let keys = desktop_events::suppress_for_desktop_ipc(
+                app,
+                "draft_open_review",
+                Some(&draft_id),
+                None,
+                now_ms,
+            );
+            // The deep link only navigates to the protected review page; the
+            // draft id was already validated by desktop-ipc-v1 and again here.
+            let link = format!("zy-mail://draft/{draft_id}/approve");
+            deep_link::handle_incoming_url(app, &link);
+            dismiss_desktop_ipc_notifications(app, keys);
+        }
+    }
+    Ok(())
+}
+
+fn dismiss_desktop_ipc_notifications(app: &tauri::AppHandle, keys: Vec<String>) {
+    if keys.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let engine = app.state::<notifications::NotificationEngineState>();
+        let _ = engine.dismiss(&app, &keys).await;
+    });
 }
 
 #[cfg(target_os = "macos")]
@@ -143,6 +233,8 @@ pub fn run() {
         .manage(deep_link::DeepLinkState::default())
         .manage(notifications::NotificationEngineState::default())
         .manage(window_state::WindowStateTracker::default())
+        .manage(desktop_events::DesktopEventRuntimeState::default())
+        .manage(desktop_events::DesktopEventSubscriptionState::default())
         .manage(DesktopRuntimeManager::with_legacy_paths(
             local_dir.clone(),
             legacy_takeover_paths,
@@ -219,6 +311,17 @@ pub fn run() {
             // arrive before the sidecar is ready are queued for a later flush.
             deep_link::install(app.handle());
             notifications::install_fallback_handler(app.handle());
+            let _ = app
+                .state::<DesktopRuntimeManager>()
+                .set_desktop_ipc_handler(std::sync::Arc::new(TauriDesktopIpcHandler::new(
+                    app.handle().clone(),
+                )));
+            let event_runtime = app
+                .state::<DesktopRuntimeManager>()
+                .inner()
+                .clone();
+            app.state::<desktop_events::DesktopEventSubscriptionState>()
+                .start(app.handle().clone(), event_runtime);
 
             // Convergence is independent of login and sidecar startup. Launching
             // or replacing the app is the single user action that renews the
@@ -374,6 +477,9 @@ pub fn run() {
             focus_main_window(app_handle);
         }
         RunEvent::Exit => {
+            app_handle
+                .state::<desktop_events::DesktopEventSubscriptionState>()
+                .stop();
             app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
         }
         _ => {}
