@@ -1,3 +1,5 @@
+import { normalizeDesktopEvent } from "./desktop-events.js";
+
 function tableExists(db, name) {
   try {
     return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
@@ -5,6 +7,8 @@ function tableExists(db, name) {
     return false;
   }
 }
+
+const DESKTOP_EVENT_NAMES = new Set(["desktop_event"]);
 
 function isMissingSchemaError(error) {
   return /no such (?:table|column)/i.test(String(error?.message || ""));
@@ -91,6 +95,8 @@ export function createRealtimeBus({
   pollIntervalMs = 1000,
   heartbeatMs = 25_000,
   maxClients = 32,
+  onDataChange = null,
+  desktopSnapshot = null,
 } = {}) {
   const clients = new Set();
   const statements = Object.create(null);
@@ -135,6 +141,23 @@ export function createRealtimeBus({
     }
   }
 
+  function runDataChangeHook(type) {
+    if (typeof onDataChange !== "function") return;
+    try {
+      onDataChange(type);
+    } catch {
+      // Auxiliary desktop summaries must never break mailbox realtime.
+    }
+  }
+
+  function publish(eventName, payload) {
+    if (closed || !DESKTOP_EVENT_NAMES.has(eventName)) return false;
+    const event = normalizeDesktopEvent(payload);
+    if (!event) return false;
+    broadcast(eventName, event);
+    return true;
+  }
+
   function updateBaseline(token = readChangeToken(db, statements)) {
     const next = readSnapshot(db, statements);
     // A writer can commit during the snapshot. Keep the earlier token as the
@@ -169,6 +192,7 @@ export function createRealtimeBus({
       ...(refreshMailbox ? { refreshMailbox } : {}),
       ts: new Date().toISOString(),
     });
+    runDataChangeHook(type);
   }
 
   function ensureTimers() {
@@ -220,6 +244,7 @@ export function createRealtimeBus({
       ...(refreshMailbox ? { refreshMailbox } : {}),
       ts: new Date().toISOString(),
     });
+    runDataChangeHook(effectiveType);
   }
 
   function subscribe(request, reply) {
@@ -268,6 +293,14 @@ export function createRealtimeBus({
       ts,
     };
     writeEvent(client, "ready", payload);
+    if (typeof desktopSnapshot === "function") {
+      try {
+        const snapshot = desktopSnapshot();
+        if (snapshot) writeEvent(client, "desktop_snapshot", snapshot);
+      } catch {
+        // The mailbox stream remains usable when summary queries are unavailable.
+      }
+    }
     if (pendingExternalChange?.type && existingClients.length > 0) {
       broadcast("change", { type: pendingExternalChange.type, ...payload }, existingClients);
     }
@@ -294,6 +327,7 @@ export function createRealtimeBus({
 
   return Object.freeze({
     notify,
+    publish,
     subscribe,
     close,
     get clientCount() {

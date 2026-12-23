@@ -25,6 +25,7 @@ import {
   getCachedRuntimeSurface,
   hasTauriBridge,
   openCoremailLoginWebview,
+  subscribeTrayCommand,
   type RuntimeSurfaceInfo,
 } from "./utils/hostSurface";
 import {
@@ -433,6 +434,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [syncRunning, setSyncRunning] = useState<boolean>(false);
   const syncLockRef = useRef<boolean>(false);
+  const requestSyncRef = useRef<(type: "fetch" | "fetchSent") => void>(() => {});
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
   const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
@@ -877,6 +879,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       }, 1500);
     });
   };
+  requestSyncRef.current = requestSync;
 
   const parseSyncJobSummary = (log?: string): { inserted: number; enriched: number; failed: number } | null => {
     if (!log) return null;
@@ -1140,6 +1143,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       unsubscribeRealtime?.();
     };
   }, []);
+
+  useEffect(() => subscribeTrayCommand((event) => {
+    if (event.action === "sync_inbox") requestSyncRef.current("fetch");
+  }), []);
 
   const refreshHealthNow = useCallback(async () => {
     try {

@@ -6,7 +6,9 @@ pub mod cli_installer;
 pub mod cli_migration;
 pub mod commands;
 pub mod deep_link;
+pub mod desktop_events;
 pub mod desktop_integration;
+pub mod desktop_ipc;
 pub mod desktop_preferences;
 pub mod diagnostics;
 pub mod downloads;
@@ -16,7 +18,9 @@ pub mod notifications;
 pub mod onboarding;
 pub mod sidecar;
 pub mod state_machine;
+pub mod tray;
 pub mod webui_navigation;
+pub mod window_state;
 
 use auth_flow::{AuthWindowWatchState, AUTH_WINDOW_LABEL};
 use auth_webview::InteractiveAuthGate;
@@ -28,7 +32,6 @@ use std::path::PathBuf;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 #[cfg(target_os = "macos")]
 use tauri::menu::{PredefinedMenuItem, SubmenuBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
@@ -40,39 +43,91 @@ pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn export_diagnostics_from_tray() {
-    match commands::export_sanitized_diagnostics() {
-        Ok(path) => {
-            tracing::info!(path = %path, "Exported sanitized diagnostics from system tray");
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, "Failed to export diagnostics from system tray");
-        }
+/// Native `desktop-ipc-v1` handler: the only two side effects a local caller
+/// can request are focusing the main window and opening the protected draft
+/// review page. Approval and sending never happen here.
+struct TauriDesktopIpcHandler {
+    app: tauri::AppHandle,
+}
+
+impl TauriDesktopIpcHandler {
+    fn new(app: tauri::AppHandle) -> Self {
+        Self { app }
     }
 }
 
-/// Re-run the same safe startup convergence from a native menu click. This is
-/// a recovery shortcut, not a separate install path: it never replaces an
-/// unknown CLI or takes a busy DSH profile lock, and the WebUI shows any item
-/// that still needs attention.
-fn handle_desktop_integration_menu_retry(app: &tauri::AppHandle) {
-    focus_main_window(app);
-    let data_dir = app
-        .state::<DesktopRuntimeManager>()
-        .snapshot()
-        .map(|snapshot| PathBuf::from(snapshot.data_dir))
-        .unwrap_or_else(|_| ipc_server::resolve_desktop_local_dir());
-    let app_handle = app.clone();
+impl desktop_ipc::DesktopIpcHandler for TauriDesktopIpcHandler {
+    fn execute(
+        &self,
+        command: desktop_ipc::DesktopIpcCommand,
+    ) -> Result<(), desktop_ipc::DesktopIpcFailure> {
+        if self.app.get_webview_window("main").is_none() {
+            return Err(desktop_ipc::DesktopIpcFailure::not_ready(
+                "Main window is not available",
+            ));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let app = self.app.clone();
+        self.app
+            .run_on_main_thread(move || {
+                let _ = tx.send(apply_desktop_ipc_command(&app, command));
+            })
+            .map_err(|_| {
+                desktop_ipc::DesktopIpcFailure::internal(
+                    "Could not schedule the desktop IPC action on the main thread",
+                )
+            })?;
+        rx.recv().map_err(|_| {
+            desktop_ipc::DesktopIpcFailure::internal(
+                "Desktop IPC action did not report an outcome",
+            )
+        })?
+    }
+}
+
+fn apply_desktop_ipc_command(
+    app: &tauri::AppHandle,
+    command: desktop_ipc::DesktopIpcCommand,
+) -> Result<(), desktop_ipc::DesktopIpcFailure> {
+    let now_ms = ipc_server::now_epoch_ms();
+    match command {
+        desktop_ipc::DesktopIpcCommand::FocusWindow => {
+            let keys = desktop_events::suppress_for_desktop_ipc(
+                app,
+                "focus_window",
+                None,
+                None,
+                now_ms,
+            );
+            focus_main_window(app);
+            dismiss_desktop_ipc_notifications(app, keys);
+        }
+        desktop_ipc::DesktopIpcCommand::OpenDraftReview { draft_id } => {
+            let keys = desktop_events::suppress_for_desktop_ipc(
+                app,
+                "draft_open_review",
+                Some(&draft_id),
+                None,
+                now_ms,
+            );
+            // The deep link only navigates to the protected review page; the
+            // draft id was already validated by desktop-ipc-v1 and again here.
+            let link = format!("zy-mail://draft/{draft_id}/approve");
+            deep_link::handle_incoming_url(app, &link);
+            dismiss_desktop_ipc_notifications(app, keys);
+        }
+    }
+    Ok(())
+}
+
+fn dismiss_desktop_ipc_notifications(app: &tauri::AppHandle, keys: Vec<String>) {
+    if keys.is_empty() {
+        return;
+    }
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let status =
-            desktop_integration::converge_startup_integration(&app_handle, &data_dir).await;
-        tracing::info!(
-            overall = %status.status,
-            cli = %status.cli.status,
-            skills = %status.skills.status,
-            dsh_plugin = %status.dsh_plugin.status,
-            "Desktop integration menu retry completed"
-        );
+        let engine = app.state::<notifications::NotificationEngineState>();
+        let _ = engine.dismiss(&app, &keys).await;
     });
 }
 
@@ -139,7 +194,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "menu_show" => focus_main_window(app),
-        "menu_install_cli" => handle_desktop_integration_menu_retry(app),
+        "menu_install_cli" => tray::handle_desktop_integration_menu_retry(app),
         _ => {}
     });
     Ok(())
@@ -147,63 +202,6 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg(not(target_os = "macos"))]
 fn setup_app_menu(_app: &tauri::App) -> tauri::Result<()> {
-    Ok(())
-}
-
-fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
-    let version = app.package_info().version.to_string();
-    let version_item = MenuItemBuilder::with_id(
-        "tray_version",
-        format!("{} v{version}", brand::DISPLAY_NAME),
-    )
-    .enabled(false)
-    .build(app)?;
-    let show_item = MenuItemBuilder::with_id("tray_show", format!("显示 {}", brand::DISPLAY_NAME))
-        .build(app)?;
-    let diag_item = MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
-    let cli_install_item =
-        MenuItemBuilder::with_id("tray_install_cli", "重新检查本机 AI 接入…").build(app)?;
-    let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
-        .build(app)?;
-    let menu = MenuBuilder::new(app)
-        .item(&version_item)
-        .separator()
-        .item(&show_item)
-        .item(&diag_item)
-        .item(&cli_install_item)
-        .separator()
-        .item(&quit_item)
-        .build()?;
-
-    let mut builder = TrayIconBuilder::with_id("zymail-tray")
-        .menu(&menu)
-        .tooltip(format!("{} v{version}", brand::DISPLAY_NAME))
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "tray_show" => focus_main_window(app),
-            "tray_diagnostics" => export_diagnostics_from_tray(),
-            "tray_install_cli" => handle_desktop_integration_menu_retry(app),
-            "tray_quit" => {
-                app.state::<DesktopRuntimeManager>().shutdown_sync();
-                app.exit(0);
-            }
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                focus_main_window(tray.app_handle());
-            }
-        });
-
-    if let Some(icon) = app.default_window_icon().cloned() {
-        builder = builder.icon(icon);
-    }
-
-    let _tray = builder.build(app)?;
     Ok(())
 }
 
@@ -228,10 +226,15 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
+        .manage(tray::DesktopCountersState::default())
+        .manage(tray::TrayVisualState::default())
         .manage(InteractiveAuthGate::default())
         .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())
         .manage(notifications::NotificationEngineState::default())
+        .manage(window_state::WindowStateTracker::default())
+        .manage(desktop_events::DesktopEventRuntimeState::default())
+        .manage(desktop_events::DesktopEventSubscriptionState::default())
         .manage(DesktopRuntimeManager::with_legacy_paths(
             local_dir.clone(),
             legacy_takeover_paths,
@@ -294,11 +297,12 @@ pub fn run() {
                 .build()?;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title(brand::DISPLAY_NAME);
+                window_state::restore_main_window(&window);
             }
             if let Err(err) = setup_app_menu(app) {
                 tracing::warn!(error = %err, "Failed to initialize native app menu");
             }
-            if let Err(err) = setup_system_tray(app) {
+            if let Err(err) = tray::setup_system_tray(app) {
                 tracing::warn!(error = %err, "Failed to initialize system tray icon");
             }
 
@@ -307,6 +311,17 @@ pub fn run() {
             // arrive before the sidecar is ready are queued for a later flush.
             deep_link::install(app.handle());
             notifications::install_fallback_handler(app.handle());
+            let _ = app
+                .state::<DesktopRuntimeManager>()
+                .set_desktop_ipc_handler(std::sync::Arc::new(TauriDesktopIpcHandler::new(
+                    app.handle().clone(),
+                )));
+            let event_runtime = app
+                .state::<DesktopRuntimeManager>()
+                .inner()
+                .clone();
+            app.state::<desktop_events::DesktopEventSubscriptionState>()
+                .start(app.handle().clone(), event_runtime);
 
             // Convergence is independent of login and sidecar startup. Launching
             // or replacing the app is the single user action that renews the
@@ -327,6 +342,7 @@ pub fn run() {
                     host_activation = %status.host_activation,
                     "Desktop integration convergence completed"
                 );
+                tray::refresh_system_tray(&integration_app);
             });
 
             let app_handle = app.handle().clone();
@@ -407,6 +423,7 @@ pub fn run() {
                         {
                             tracing::info!("Navigated main window to the desktop WebUI bootstrap entry");
                         }
+                        tray::refresh_system_tray(&app_handle);
                         // Only now allow hot delivery. Any route that arrived
                         // during the final initialization step is still gated
                         // and is consumed exactly once by this flush.
@@ -415,6 +432,7 @@ pub fn run() {
                     }
                     Err(err) => {
                         tracing::error!(error = %err, "Desktop runtime bootstrap failed");
+                        tray::refresh_system_tray(&app_handle);
                         deep_link::enable_dispatch(&app_handle);
                     }
                 }
@@ -425,12 +443,21 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    let prefs = window.app_handle().state::<DesktopPreferencesState>();
-                    if prefs.is_tray_enabled() {
-                        api.prevent_close();
-                        let _ = window.hide();
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        let prefs = window.app_handle().state::<DesktopPreferencesState>();
+                        if prefs.is_tray_enabled() {
+                            api.prevent_close();
+                            let _ = window.hide();
+                        }
                     }
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                        window_state::track_window_geometry(window);
+                    }
+                    WindowEvent::ThemeChanged(theme) => {
+                        window_state::apply_platform_theme(window, *theme);
+                    }
+                    _ => {}
                 }
             } else if window.label() == AUTH_WINDOW_LABEL {
                 if let WindowEvent::Destroyed = event {
@@ -450,6 +477,9 @@ pub fn run() {
             focus_main_window(app_handle);
         }
         RunEvent::Exit => {
+            app_handle
+                .state::<desktop_events::DesktopEventSubscriptionState>()
+                .stop();
             app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
         }
         _ => {}

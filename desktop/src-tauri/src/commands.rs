@@ -19,6 +19,7 @@ use crate::desktop_preferences::{
 use crate::keychain::OsKeyringBackend;
 use crate::sidecar::resolve_bundled_sidecar_paths;
 use crate::state_machine::{DesktopPhase, DesktopRuntimeManager, DesktopRuntimeSnapshot};
+use crate::tray::DesktopCounters;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
@@ -63,7 +64,9 @@ pub async fn retry_desktop_integration(
         let snapshot = runtime.snapshot().map_err(|error| error.to_string())?;
         PathBuf::from(snapshot.data_dir)
     };
-    Ok(desktop_integration::converge_startup_integration(&app, &data_dir).await)
+    let status = desktop_integration::converge_startup_integration(&app, &data_dir).await;
+    crate::tray::refresh_system_tray(&app);
+    Ok(status)
 }
 
 /// Public-default first-install onboarding: persist the validated Webmail URL
@@ -238,8 +241,10 @@ pub fn set_onboarding_completed(
 
 #[tauri::command]
 pub fn set_badge_mode(
+    app: AppHandle,
     mode: BadgeMode,
     state: State<'_, DesktopPreferencesState>,
+    counters: State<'_, crate::tray::DesktopCountersState>,
 ) -> Result<DesktopPreferences, String> {
     let mut guard = state
         .inner
@@ -249,6 +254,7 @@ pub fn set_badge_mode(
     let updated = guard.clone();
     drop(guard);
     state.persist(&updated);
+    apply_desktop_badge(&app, &state, counters.snapshot())?;
     Ok(updated)
 }
 
@@ -270,18 +276,48 @@ pub fn set_notification_privacy_mode(
 
 #[tauri::command]
 pub fn set_dnd_until(
+    app: AppHandle,
     epoch_ms: Option<u64>,
     state: State<'_, DesktopPreferencesState>,
+    counters: State<'_, crate::tray::DesktopCountersState>,
 ) -> Result<DesktopPreferences, String> {
-    let mut guard = state
+    state.set_dnd_until_epoch_ms(epoch_ms);
+    let updated = state
         .inner
         .lock()
-        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
-    guard.dnd_until_epoch_ms = epoch_ms.filter(|value| *value != 0);
-    let updated = guard.clone();
-    drop(guard);
-    state.persist(&updated);
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?
+        .clone();
+    apply_desktop_badge(&app, &state, counters.snapshot())?;
+    crate::tray::refresh_system_tray(&app);
     Ok(updated)
+}
+
+/// Compute and render the effective badge from the latest bounded counters.
+/// Shared by WebUI syncs, tray DND toggles and background event updates.
+pub fn apply_desktop_badge(
+    app: &AppHandle,
+    state: &DesktopPreferencesState,
+    counters: DesktopCounters,
+) -> Result<Option<u32>, String> {
+    let (mode, dnd_until_epoch_ms) = state
+        .inner
+        .lock()
+        .map(|guard| (guard.badge_mode, guard.dnd_until_epoch_ms))
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default();
+    let dnd_active = dnd_until_epoch_ms.is_some_and(|until| until > now_ms);
+    let count = crate::badge::compute_effective_badge(
+        mode,
+        dnd_active,
+        counters.unread_priority,
+        counters.unread_total,
+        counters.awaiting_approvals,
+    );
+    crate::badge::apply_badge(app, count);
+    Ok(count)
 }
 
 /// Derive the visible badge count without letting stale or malformed counts
@@ -293,27 +329,11 @@ pub fn sync_desktop_badge(
     unread_total: u32,
     awaiting_approvals: u32,
     state: State<'_, DesktopPreferencesState>,
+    counters: State<'_, crate::tray::DesktopCountersState>,
 ) -> Result<Option<u32>, String> {
-    let (mode, dnd_active) = state
-        .inner
-        .lock()
-        .map(|guard| (guard.badge_mode, guard.dnd_until_epoch_ms.is_some()))
-        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
-    let dnd_active = dnd_active
-        && state.is_dnd_active(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.as_millis() as u64)
-                .unwrap_or_default(),
-        );
-    let count = crate::badge::compute_effective_badge(
-        mode,
-        dnd_active,
-        unread_priority,
-        unread_total,
-        awaiting_approvals,
-    );
-    crate::badge::apply_badge(&app, count);
+    let latest = counters.update(unread_priority, unread_total, awaiting_approvals);
+    let count = apply_desktop_badge(&app, &state, latest)?;
+    crate::tray::refresh_system_tray(&app);
     Ok(count)
 }
 
