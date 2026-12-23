@@ -3060,3 +3060,212 @@ test("supports subject one-click clear, zen-mode footer exit, shortcuts close bu
   expect(container.querySelector(".compose-snippets-popover")).not.toBeNull();
   expect(container.querySelector(".compose-snippets-empty")).toBeNull();
 });
+
+test("sends in a single click right after editing by flushing unsaved changes first", async () => {
+  const updatedSession = {
+    ...session,
+    version: 2,
+    subject: "更新后的主题",
+    html_body: "<p>正文内容</p>",
+    text_body: "正文内容",
+  };
+  const updateHumanCompose = vi.fn().mockResolvedValue(updatedSession);
+  const sendHumanCompose = vi.fn().mockResolvedValue({
+    compose_id: updatedSession.compose_id,
+    status: "sent_verified",
+    send_id: "send_single_click_1",
+    sent_api_mid: "mid_single_click_1",
+    session: { ...updatedSession, status: "sent_verified" },
+  });
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(session),
+    updateHumanCompose,
+    sendHumanCompose,
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={session.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const subjectInput = container.querySelector<HTMLInputElement>("#compose-subject")!;
+  const sendBtn = container.querySelector<HTMLButtonElement>('[data-testid="compose-send"]')!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+
+  await act(async () => {
+    setter?.call(subjectInput, "更新后的主题");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Immediately after typing (dirty = true, before autosave debounce), Send stays enabled.
+  expect(sendBtn.disabled).toBe(false);
+  expect(sendBtn.textContent).toContain("发送");
+
+  await act(async () => {
+    sendBtn.click();
+  });
+
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+  expect(updateHumanCompose).toHaveBeenCalledWith(
+    session.compose_id,
+    expect.objectContaining({ expected_version: 1, subject: "更新后的主题" }),
+    undefined,
+    expect.any(Object),
+  );
+  expect(sendHumanCompose).toHaveBeenCalledTimes(1);
+  expect(sendHumanCompose).toHaveBeenCalledWith(
+    session.compose_id,
+    expect.objectContaining({ expected_version: 2 }),
+    expect.any(AbortSignal),
+  );
+});
+
+test("sends in a single Cmd+Enter keypress right after editing without requiring a second press", async () => {
+  const updatedSession = {
+    ...session,
+    version: 2,
+    subject: "快捷键直发主题",
+    html_body: "<p>正文内容</p>",
+    text_body: "正文内容",
+  };
+  const updateHumanCompose = vi.fn().mockResolvedValue(updatedSession);
+  const sendHumanCompose = vi.fn().mockResolvedValue({
+    compose_id: updatedSession.compose_id,
+    status: "sent_verified",
+    send_id: "send_shortcut_1",
+    sent_api_mid: "mid_shortcut_1",
+    session: { ...updatedSession, status: "sent_verified" },
+  });
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(session),
+    updateHumanCompose,
+    sendHumanCompose,
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={session.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const subjectInput = container.querySelector<HTMLInputElement>("#compose-subject")!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(subjectInput, "快捷键直发主题");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => {
+    subjectInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
+  });
+
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+  expect(sendHumanCompose).toHaveBeenCalledTimes(1);
+  expect(sendHumanCompose).toHaveBeenCalledWith(
+    session.compose_id,
+    expect.objectContaining({ expected_version: 2 }),
+    expect.any(AbortSignal),
+  );
+});
+
+test("commits a valid unconfirmed recipient and sends a fresh draft in a single click", async () => {
+  const createdSession = {
+    ...session,
+    compose_id: "cmp_fresh_1",
+    version: 1,
+    to: ["alice@example.com"],
+    subject: "新邮件主题",
+    html_body: "<p>测试正文</p>",
+    text_body: "测试正文",
+  };
+  const createHumanCompose = vi.fn().mockResolvedValue(createdSession);
+  const sendHumanCompose = vi.fn().mockResolvedValue({
+    compose_id: createdSession.compose_id,
+    status: "sent_verified",
+    send_id: "send_fresh_1",
+    sent_api_mid: "mid_fresh_1",
+    session: { ...createdSession, status: "sent_verified" },
+  });
+  const api = createApi({
+    createHumanCompose,
+    sendHumanCompose,
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView api={api} undoBufferMs={0} />);
+  });
+
+  const toInput = container.querySelector<HTMLInputElement>('input[aria-label="收件人"]')!;
+  const subjectInput = container.querySelector<HTMLInputElement>("#compose-subject")!;
+  const editor = container.querySelector<HTMLDivElement>(".compose-editor")!;
+  const sendBtn = container.querySelector<HTMLButtonElement>('[data-testid="compose-send"]')!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+
+  // Type subject and body first, then type a valid recipient WITHOUT pressing Enter.
+  await act(async () => {
+    setter?.call(subjectInput, "新邮件主题");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.innerHTML = "<p>测试正文</p>";
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    setter?.call(toInput, "alice@example.com");
+    toInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  expect(sendBtn.disabled).toBe(false);
+
+  await act(async () => {
+    sendBtn.click();
+  });
+
+  expect(createHumanCompose).toHaveBeenCalledTimes(1);
+  expect(createHumanCompose).toHaveBeenCalledWith(
+    expect.objectContaining({
+      to: ["alice@example.com"],
+      subject: "新邮件主题",
+    }),
+    undefined,
+    expect.any(Object),
+  );
+  expect(sendHumanCompose).toHaveBeenCalledTimes(1);
+  expect(sendHumanCompose).toHaveBeenCalledWith(
+    "cmp_fresh_1",
+    expect.objectContaining({ expected_version: 1 }),
+    expect.any(AbortSignal),
+  );
+});
+
+test("keeps Send disabled when an unconfirmed recipient input is invalid", async () => {
+  const sendHumanCompose = vi.fn();
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(session),
+    sendHumanCompose,
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={session.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const toInput = container.querySelector<HTMLInputElement>('input[aria-label="收件人"]')!;
+  const sendBtn = container.querySelector<HTMLButtonElement>('[data-testid="compose-send"]')!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+
+  await act(async () => {
+    setter?.call(toInput, "未完成的地址");
+    toInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  expect(sendBtn.disabled).toBe(true);
+  await act(async () => {
+    sendBtn.click();
+  });
+  expect(sendHumanCompose).not.toHaveBeenCalled();
+});
