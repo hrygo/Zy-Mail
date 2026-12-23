@@ -23,7 +23,7 @@ async function compactDoctorData(report, baseReport = report, migrationState = {
     import("../../../platform/skills/dsh-plugin.js"),
     import("../../../platform/skills/installer.js"),
     import("../../../skill/validator.js"),
-    import("../../../../scripts/validate-skill.js"),
+    import("../../../../scripts/validate-skill.js").catch(() => ({ validatePublishedArtifact: null })),
   ]);
   const checkMap = new Map((baseReport.checks || []).map((item) => [item.id, item]));
   for (const item of report.checks || []) checkMap.set(item.id, item);
@@ -139,6 +139,7 @@ async function compactDoctorData(report, baseReport = report, migrationState = {
           ? false
           : skillHosts.some((host) => host.status === "served_by_bundle") ? null : true,
       contracts_hash_matches: (() => {
+        if (typeof validatePublishedArtifact !== "function") return null;
         try {
           const published = validatePublishedArtifact({ releaseRoot: PKG_ROOT });
           return published.contracts?.ok === true && published.release?.ok !== false;

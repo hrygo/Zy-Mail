@@ -878,7 +878,49 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     });
   };
 
+  const parseSyncJobSummary = (log?: string): { inserted: number; enriched: number; failed: number } | null => {
+    if (!log) return null;
+    const start = log.lastIndexOf("{");
+    const end = log.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    try {
+      const parsed = JSON.parse(log.slice(start, end + 1)) as Record<string, unknown>;
+      if (typeof parsed.inserted !== "number") return null;
+      return {
+        inserted: parsed.inserted,
+        enriched: typeof parsed.enriched === "number" ? parsed.enriched : 0,
+        failed: typeof parsed.failed === "number" ? parsed.failed : 0,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const formatSyncOutcomeMessage = (
+    job: { status: string; log?: string; error?: string },
+    jobType: "fetch" | "fetchSent" | null,
+  ): string => {
+    const label = jobType === "fetchSent" ? "发件" : "收件";
+    if (job.status === "succeeded") {
+      const summary = parseSyncJobSummary(job.log);
+      if (!summary) return `${label}同步成功`;
+      if (summary.inserted > 0 && summary.failed > 0) {
+        return `${label}同步完成：新增 ${summary.inserted} 封，${summary.failed} 封待重试`;
+      }
+      if (summary.inserted > 0) {
+        return `${label}同步成功：新增 ${summary.inserted} 封邮件`;
+      }
+      if (summary.failed > 0) {
+        return `${label}同步完成：暂无新邮件，${summary.failed} 封待重试`;
+      }
+      return `${label}同步完成：暂无新邮件`;
+    }
+    const detail = job.error?.trim();
+    return detail ? `${label}同步失败：${detail}` : `${label}同步失败`;
+  };
+
   const executeSync = async (type: "fetch" | "fetchSent") => {
+    setSyncMsg(null);
     setSyncRunning(true);
     setActiveJobType(type);
     setSyncToast({
@@ -953,11 +995,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             setSyncRunning(false);
             const isSuccess = job.status === "succeeded";
             const jobType = activeJobTypeRef.current;
+            const outcomeMessage = formatSyncOutcomeMessage(job, jobType);
+            if (!isSuccess) {
+              setSyncMsg(outcomeMessage);
+            }
             setSyncToast({
               id: String(Date.now()),
-              message: isSuccess
-                ? `${jobType === "fetchSent" ? "发件" : "收件"}同步成功`
-                : `${jobType === "fetchSent" ? "发件" : "收件"}同步失败`,
+              message: outcomeMessage,
               type: isSuccess ? "success" : "error",
               syncKind: jobType || "fetch",
             });
