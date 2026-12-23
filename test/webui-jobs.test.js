@@ -386,3 +386,64 @@ test("lease recovery reclaims a dead owner and allows a new job", () => {
   child.emit("close", 0);
   db.close();
 });
+
+test("failed sync jobs populate actionable job.error from child stderr (readonly database and expired session)", () => {
+  const db = createDatabase(":memory:");
+  initSchema(db);
+  let child;
+  const manager = createJobManager({
+    db,
+    spawnProcess: () => { child = fakeChild(); return child; },
+  });
+
+  manager.start("fetch");
+  child.stderr.emit("data", "Error: attempt to write a readonly database\n    at DatabaseSync.prepare (node:sqlite)\n");
+  child.emit("close", 1);
+  assert.equal(manager.current().status, "failed");
+  assert.match(manager.current().error, /只读/);
+
+  manager.start("fetch");
+  child.stderr.emit("data", "Error: Session unavailable: interactive-required\n");
+  child.emit("close", 1);
+  assert.equal(manager.current().status, "failed");
+  assert.match(manager.current().error, /会话已失效/);
+  db.close();
+});
+
+test("POST /api/jobs returns 503 DB_READONLY with an actionable message when SQLite rejects writes as readonly", async (t) => {
+  const db = createDatabase(":memory:");
+  initSchema(db);
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    if (/INSERT INTO webui_jobs/i.test(sql)) {
+      return {
+        run() {
+          const err = new Error("attempt to write a readonly database");
+          err.code = "ERR_SQLITE_ERROR";
+          err.errcode = 8;
+          throw err;
+        },
+      };
+    }
+    return originalPrepare(sql);
+  };
+
+  const distDir = mkdtempSync(join(tmpdir(), "zymail-webui-jobs-ro-"));
+  writeFileSync(join(distDir, "index.html"), "<!doctype html><title>ZyMail</title>");
+  const app = await buildWebuiServer({ distDir, db, backgroundSync: false });
+  t.after(async () => {
+    await app.close();
+    db.close();
+    rmSync(distDir, { recursive: true, force: true });
+  });
+
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/jobs",
+    headers: { "x-zymail-ui": "1", "content-type": "application/json" },
+    payload: { type: "fetch" },
+  });
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.json().code, "DB_READONLY");
+  assert.match(res.json().message, /只读/);
+});
