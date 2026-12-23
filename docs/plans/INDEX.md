@@ -4,7 +4,7 @@
 
 命名一律 `YYYY-MM-DD-<主题>.md`；同一主题的多份产物收敛到 `YYYY-MM-DD-<主题>/` 目录。
 
-共 88 份单文件方案 + 4 个主题包，按月份分组。
+共 89 份单文件方案 + 4 个主题包，按月份分组。
 
 ## 主题包
 
@@ -19,6 +19,7 @@
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
+| [2026-12-23-native-desktop-implementation-runbook.md](2026-12-23-native-desktop-implementation-runbook.md) | 小原 Mail 原生桌面能力 — 详细实施手册与依赖规划（团队执行版） | 面向一线实施团队的手把手级执行剧本：明确命名红线与 7 条防踩坑铁律，将 #98/#99/#100 拆解为 Wave 0–3 共 10 张原子任务卡（T01–T10）及并行依赖拓扑，逐卡列出改动文件、函数签名、必写单测、本地验证命令与 PR 自查清单。 |
 | [2026-12-23-native-desktop-messaging-capabilities-plan.md](2026-12-23-native-desktop-messaging-capabilities-plan.md) | 小原 Mail 原生桌面能力与 AI 消息联动优化方案 | 结合 macOS/Windows 原生最佳实践、消息类应用规范与 AI 原生审批/DSH 联动，下沉后台事件与通知/徽标策略至 Rust 主进程（macOS `UNUserNotificationCenter` + `set_badge_count`、Windows AUMID Toast + `set_overlay_icon`），涵盖休眠风暴折叠、已读撤回、托盘 AI 健康态、多屏恢复及 P1–P3 详细实施与验收矩阵。 |
 | [2026-12-19-mail-brand-architecture-convergence-plan.md](2026-12-19-mail-brand-architecture-convergence-plan.md) | 【品牌化 Mail】架构收敛与全面优化实施方案 | 退役独立常驻 WebUI 服务与 Forge 内置融合运行时，全权收回 `dsh-mail` 控制权；旧线冻结由新线一次性接管，按 Clean Architecture/DRY/SOLID 分四阶段实施全面优化，并与 Forge 保持轻量安装引导与原生互动。 |
 | [2026-12-07-daily-system-performance.md](2026-12-07-daily-system-performance.md) | Zy-Mail 邮件日报系统性提速实施方案 | 宿主分段计时、程序接管日报续步、紧凑分析契约、附件证据及真实宿主配对验收。 |
