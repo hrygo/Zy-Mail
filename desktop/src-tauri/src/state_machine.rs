@@ -20,6 +20,7 @@ use crate::cli_migration::{
     LegacyServiceDetection, LegacyTakeoverPaths, MigrationError, MigrationOutcome,
     TakeoverDecision, TakeoverPreview,
 };
+use crate::desktop_ipc::{DesktopIpcHandler, DesktopIpcService};
 use crate::ipc_server::{
     build_ipc_socket_path, cleanup_stale_lock_if_unlocked, generate_hex_token_32, now_epoch_ms,
     read_instance_lock, AttachInfoResponse, AuthBrokerDescriptor, AuthBrokerHandler,
@@ -190,6 +191,14 @@ struct ActiveShellResources {
     sidecar: Option<ManagedSidecar>,
 }
 
+/// Loopback credentials needed only by the shell-owned background event
+/// subscriber. Values stay in process memory and are never serialized.
+#[derive(Clone)]
+pub struct BackgroundSidecarConnection {
+    pub port: u16,
+    pub local_api_token: String,
+}
+
 /// Loopback target discovered from an already-running desktop shell. The
 /// attached shell never owns the Sidecar, but it still needs the holder's
 /// ephemeral `local_api_token` to authorize its WebView navigation.
@@ -203,6 +212,7 @@ struct RuntimeInner {
     resources: Option<ActiveShellResources>,
     attached_webui: Option<AttachedWebuiTarget>,
     auth_handler: std::sync::Arc<dyn AuthBrokerHandler>,
+    desktop_ipc_handler: Option<std::sync::Arc<dyn DesktopIpcHandler>>,
     legacy_paths: LegacyTakeoverPaths,
 }
 
@@ -280,6 +290,7 @@ impl DesktopRuntimeManager {
                 resources: None,
                 attached_webui: None,
                 auth_handler: std::sync::Arc::new(DefaultAuthBrokerHandler),
+                desktop_ipc_handler: None,
                 legacy_paths,
             })),
         }
@@ -298,11 +309,38 @@ impl DesktopRuntimeManager {
         Ok(())
     }
 
+    /// Registers the native `desktop-ipc-v1` handler (focus + draft review)
+    /// before `initialize_shell` starts the local control server.
+    pub fn set_desktop_ipc_handler(
+        &self,
+        handler: std::sync::Arc<dyn DesktopIpcHandler>,
+    ) -> Result<(), BootstrapError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| BootstrapError::LockPoisoned)?;
+        guard.desktop_ipc_handler = Some(handler);
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> Result<DesktopRuntimeSnapshot, BootstrapError> {
         self.inner
             .lock()
             .map(|g| g.snapshot.clone())
             .map_err(|_| BootstrapError::LockPoisoned)
+    }
+
+    /// Returns the live primary Sidecar target for the native SSE subscriber.
+    /// Attached shells intentionally return `None`: the primary holder owns
+    /// background event consumption and notification delivery.
+    pub fn background_connection(&self) -> Option<BackgroundSidecarConnection> {
+        let guard = self.inner.lock().ok()?;
+        let resources = guard.resources.as_ref()?;
+        resources.sidecar.as_ref()?;
+        Some(BackgroundSidecarConnection {
+            port: resources.port,
+            local_api_token: resources.local_api_token.clone(),
+        })
     }
 
     /// Bootstrap entry point for the native WebView. The token is
@@ -586,12 +624,20 @@ impl DesktopRuntimeManager {
                 .map_err(|_| BootstrapError::LockPoisoned)?;
             std::sync::Arc::clone(&guard.auth_handler)
         };
+        let desktop_ipc_handler = {
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| BootstrapError::LockPoisoned)?;
+            guard.desktop_ipc_handler.clone()
+        };
 
         let server_cfg = std::sync::Arc::new(ControlServerConfig {
             control_token: control_token.clone(),
             broker_token: broker_token.clone(),
             attach_info,
             auth_handler,
+            desktop_ipc: std::sync::Arc::new(DesktopIpcService::new(desktop_ipc_handler)),
         });
         #[cfg(unix)]
         let ipc_server_task = Some(crate::ipc_server::start_uds_control_server(

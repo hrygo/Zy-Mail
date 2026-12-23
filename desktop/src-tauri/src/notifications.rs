@@ -620,7 +620,7 @@ fn dedupe_key(event: &NotificationEvent) -> String {
     )
 }
 
-fn notification_key(event: &NotificationEvent) -> String {
+pub(crate) fn notification_key(event: &NotificationEvent) -> String {
     match event.category {
         NotificationCategory::DraftApprovalNeeded => event
             .action
