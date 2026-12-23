@@ -1,7 +1,7 @@
 import { compareVersions } from "../upgrade/policy.js";
 
 export const RELEASE_NOTES_FILE = "docs/RELEASE_NOTES.md";
-export const RELEASE_NOTES_HEADING = /^# (?:Coremail|Zy-Mail) 版本升级说明（V(\d+\.\d+\.\d+) → V(\d+\.\d+\.\d+)）$/u;
+export const RELEASE_NOTES_HEADING = /^# (?:小原 Mail|Coremail|Zy-Mail) 版本(?:更新|升级)说明（V(\d+\.\d+\.\d+) → V(\d+\.\d+\.\d+)）$/u;
 
 export function resolveReleaseNotesRangeStart({
   targetVersion,
