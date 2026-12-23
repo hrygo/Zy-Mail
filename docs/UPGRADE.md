@@ -1,21 +1,16 @@
-# Zy-Mail 升级方案（交给 Agent 执行）
+# 小原 Mail 升级方案（交给 Agent 执行）
 
-> **读者**：把升级交给 Agent 做的同事。**基线**：核验日期 2026-11-24。
+> **读者**：把升级交给 Agent 做的同事。**基线**：核验日期 2026-12-22。
 > **原则**：能直接迁移就直接升级；无法由目标运行时安全转换时，旧版本继续运行，由 Agent 使用确定性迁移工具在隔离副本完成迁移。升级不卸载旧版本、不删除 `~/.zymail`、不手工改数据库。
-本次用户可见变更见 [版本更新说明](RELEASE_NOTES.md)。完整安装状态机见 [安装契约](INSTALL.md)。
+> 本次用户可见变更见 [版本更新说明](RELEASE_NOTES.md)。完整安装状态机见 [安装契约](INSTALL.md)。
 
 升级来源是 GitHub Release。先看下面的「v2.x GitHub Release 更新提示」，再按「一、目标运行时的实际判定」继续。 [安装契约](INSTALL.md)
 
 ---
 
-## 未接入受管渠道：v2.x GitHub Release 更新提示
-
-未配置受管更新渠道时（`zy-mail update status` 为 `not_configured`），「软件更新」面板与 `zy-mail update check` 会读取 GitHub Release 的 `latest.json`，并用同版本 `SHA256SUMS` 交叉校验资产摘要后给出结果（强制 HTTPS、8 秒超时、响应体大小上限；成功结果缓存 15 分钟，手动「检查更新」绕过缓存）。发现新版时面板展示当前/目标版本、对应平台安装包与 Release 页面链接及 SHA-256 校验信息；按页面提示下载并安装即可完成升级。该路径只提供只读发现与安装引导，不写入受管渠道缓存，也不会自动下载或代替用户安装。
-
-
 ## v2.x GitHub Release 更新提示
 
-「软件更新」面板与 `zy-mail update check` 会读取 GitHub Release 的 `latest.json`，并用同版 `SHA256SUMS` 交叉校验资产摘要后给出结果（强制 HTTPS、8 秒超时、响应体大小上限；成功结果缓存 15 分钟，手动「检查更新」绕过缓存）。发现新版时，面板展示当前/目标版本、对应平台安装包、Release 页面链接与 SHA-256 校验信息。
+未配置受管更新渠道时（`zy-mail update status` 为 `not_configured`），「软件更新」面板与 `zy-mail update check` 会读取 GitHub Release 的 `latest.json`，并用同版本 `SHA256SUMS` 交叉校验资产摘要后给出结果（强制 HTTPS、8 秒超时、响应体大小上限；成功结果缓存 15 分钟，手动「检查更新」绕过缓存）。发现新版时，面板展示当前/目标版本、对应平台安装包、Release 页面链接与 SHA-256 校验信息。
 
 ```bash
 zy-mail update check
@@ -52,7 +47,7 @@ zy-mail --version
 
 1. 从 GitHub Releases 下载对应平台的原生安装包：macOS 用 `Zy-Mail-aarch64.dmg` / `Zy-Mail-x64.dmg`，Windows 用 `Zy-Mail-x64-setup.exe`。
 2. **保持旧版本可用**。升级不需要你停用或卸载它；装好后由升级事务验证通过才切换。
-3. 也可靠 `zy-mail update check` 在终端查看是否有新版本。
+3. 也可运行 `zy-mail update check` 在终端查看是否有新版本。
 
 ---
 
@@ -60,7 +55,7 @@ zy-mail --version
 
 把下面这段话复制给 Agent：
 
-> 请从 GitHub Releases 下载并安装 Zy-Mail 最新版原生安装包，完成首次启动向导。请按返回的 `phase` 和 `next_actions` 逐步推进；需要我本人完成的动作（本机登录、二次验证）请直接告诉我该做什么。全部完成后运行 `zy-mail doctor --online --json`。核对活动 CLI 已切换到目标版本，在线诊断退出码为 0 且 `overall=ready`，并把升级前后版本号、最终状态和遗留待办汇报给我。
+> 请从 GitHub Releases 下载并安装小原 Mail 最新版原生安装包，完成首次启动向导。请按返回的 `phase` 和 `next_actions` 逐步推进；需要我本人完成的动作（本机登录、二次验证）请直接告诉我该做什么。全部完成后运行 `zy-mail doctor --online --json`。核对活动 CLI 已切换到目标版本，在线诊断退出码为 0 且 `overall=ready`，并把升级前后版本号、最终状态和遗留待办汇报给我。
 
 Agent 会依次完成：
 
@@ -131,9 +126,9 @@ zy-mail policy status             # 关注策略版本与有效期（不会显�
 zy-mail mail preflight --agent-json  # 查看 data.webui.state 与 deep_links
 ```
 
-原生 Zy-Mail App 是默认界面；无头/Linux 环境可运行 `zy-mail webui` 前台启动一次性受保护审批页（`http://127.0.0.1:12345`）。完整验收以 `zy-mail doctor --online --json` 的 `overall=ready` 和 `completion.overall=ready` 为准。
+小原 Mail 原生 App 是默认界面；无头/Linux 环境可运行 `zy-mail webui` 前台启动一次性受保护审批页（`http://127.0.0.1:12345`）。完整验收以 `zy-mail doctor --online --json` 的 `overall=ready` 和 `completion.overall=ready` 为准。
 
-使用原生 Zy-Mail App 时，升级只需替换 App 并重新打开。App 自带 bundle 是唯一真源：启动任务先核对 App、产品包和 `dsh-mail` 版本一致，再自动续期 app-owned `zy-mail` CLI wrapper、同步已识别宿主的 `zy-mail` Skill，并把 DSH 各 profile 的 `dsh-mail` 链接、依赖和 `cordis.patch.yml` 收敛到同一个 bundle；无需手工运行 Skill 命令。CLI wrapper、Skill 副本与 DSH 配置不从 versioned `current` 或其他独立安装取得内容。App 内嵌 CLI 拒绝 `install --payload-only` 与 `update apply`，不会反向覆盖 App 管理的入口。未知 `zy-mail` 文件仍作为冲突保留，DSH 中用户明确禁用的插件保持禁用，旧 `*.bak-*` / `*.backup*` profile 目录不会被当作活动 profile。若升级后状态卡提示 DSH profile 正被占用，关闭 DSH 或稍后点「重新检查」即可；已同步项保持只读，不会重复改写。
+使用小原 Mail 原生 App 时，升级只需替换 App 并重新打开。App 自带 bundle 是唯一真源：启动任务先核对 App、产品包和 `dsh-mail` 版本一致，再自动续期 app-owned `zy-mail` CLI wrapper、同步已识别宿主的 `zy-mail` Skill，并把 DSH 各 profile 的 `dsh-mail` 链接、依赖和 `cordis.patch.yml` 收敛到同一个 bundle；无需手工运行 Skill 命令。CLI wrapper、Skill 副本与 DSH 配置不从 versioned `current` 或其他独立安装取得内容。App 内嵌 CLI 拒绝 `install --payload-only` 与 `update apply`，不会反向覆盖 App 管理的入口。未知 `zy-mail` 文件仍作为冲突保留，DSH 中用户明确禁用的插件保持禁用，旧 `*.bak-*` / `*.backup*` profile 目录不会被当作活动 profile。若升级后状态卡提示 DSH profile 正被占用，关闭 DSH 或稍后点「重新检查」即可；已同步项保持只读，不会重复改写。
 
 源码工作区、纯 CLI 或无 App 的排障场景可运行 `node scripts/install-skill.js --zy-mail-root <bundle> --node-path <node>`（维护入口同时支持 `--if-needed`）。完成后完整重启宿主 Agent 与 DSH，让运行中进程重新加载新的 Skill、CLI 与插件；磁盘绑定与宿主加载分别验收。命令契约随时可查：`zy-mail schema <command> <subcommand>`。
 
@@ -174,7 +169,7 @@ zy-mail policy update <zip>
 
 空文件、损坏文件、过期策略和已有记录均保留。回执报告 `POLICY_INVALID` 或 `POLICY_EXPIRED` 与 `policy_ready: false`，发送在有效策略恢复之前保持阻断。
 
-本机缺组织 profile 时，从 GitHub Releases 重新安装 Zy-Mail 原生安装包并完成首次启动向导，由向导补齐 `product-profile.json`。
+本机缺组织 profile 时，从 GitHub Releases 重新安装小原 Mail 原生安装包并完成首次启动向导，由向导补齐 `product-profile.json`。
 
 ---
 
@@ -186,7 +181,7 @@ zy-mail policy update <zip>
 | 认证中断、浏览器被提前关闭 | 先在本机终端 `zy-mail login` 完成登录与二次验证，再运行 `zy-mail doctor --online --json` |
 | 迁移停在未知 migration、checksum 不匹配或源数据已变化 | **不要手工改数据库**。先通过交接的 `target_cli` 运行 `migration status`；源数据变化时执行 `refresh` 后重新 `prepare`，未知结构交回维护者处理 |
 | 提示 `needs_user_action` | 这是正常接力信号，不是失败。按 `next_actions` 做完那一步再用 `zy-mail doctor --online --json` 复查 |
-| 升级中途退出或断电 | 重新打开 Zy-Mail 原生 App 或运行 `zy-mail doctor --online --json` 查看真实状态后恢复 |
+| 升级中途退出或断电 | 重新打开小原 Mail 原生 App 或运行 `zy-mail doctor --online --json` 查看真实状态后恢复 |
 
 **任何情况下都不要**：删除 `~/.zymail`、手工编辑数据库、手工改 `current` 版本链接、用 `--force` 之外的手段绕过预检。
 

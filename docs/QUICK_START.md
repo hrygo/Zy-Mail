@@ -1,6 +1,6 @@
-# 📬 Zy-Mail 安装与快速上手
+# 📬 小原 Mail 安装与快速上手
 
-> **关于 Zy-Mail**：面向 Coremail XT5 企业邮箱的本地邮件数据平面。内置原生 Zy-Mail App（默认界面）与无头审批页、邮件智能巡逻、晨间日报，以及 CLI 与 Skill 两个 Agent 接口。
+> **关于小原 Mail**：面向 Coremail XT5 企业邮箱的本地邮件数据平面（命令行与内部技术名 `zy-mail`）。内置小原 Mail 原生 App（默认界面）与无头审批页、邮件智能巡逻、晨间日报，以及 CLI 与 Skill 两个 Agent 接口。
 > 完整安装以安装回执的 `completion.overall=ready` 和 `zy-mail doctor --online --json` 的 `overall=ready` 为准。
 
 ---
@@ -11,19 +11,19 @@
 
 | 平台 | 下载 | 说明 |
 |---|---|---|
-| macOS（Apple Silicon） | `Zy-Mail-aarch64.dmg` | 签名、公证且离线装订，拖入「应用程序」后双击启动 |
+| macOS（Apple Silicon） | `Zy-Mail-aarch64.dmg` | 拖入「应用程序」后双击启动，桌面展示名为「小原 Mail」 |
 | macOS（Intel） | `Zy-Mail-x64.dmg` | 同上 |
-| Windows | `Zy-Mail-x64-setup.exe` | NSIS `currentUser`，零管理员权限，落到 `%LOCALAPPDATA%\Zy-Mail` |
+| Windows | `Zy-Mail-x64-setup.exe` | NSIS `currentUser`，零管理员权限，落到 `%LOCALAPPDATA%\小原 Mail` |
 | Windows（离线） | `Zy-Mail-x64-offline-setup.exe` | 内含 WebView2，适合纯无外网终端 |
 | Linux | `zymail-<version>.tgz` | 没有原生 App，使用 CLI 包（见 §4 命令行） |
 
 - **Windows 首期安装包暂未签名**：若触发 Windows SmartScreen，请点击 **「更多信息」→「仍要运行」**。
 - **完整性核对**：`SHA256SUMS` 覆盖四件原生安装包与 `zymail` / `dsh-coremail` 两个 npm 包，`latest.json` 记录同一组摘要。下载完整资产集合后运行 `shasum -a 256 -c SHA256SUMS`。
-- **已安装用户**：打开 Zy-Mail App 查看更新提示，或终端运行 `zy-mail update check`。更新只做发现，下载安装请回到 GitHub Releases 取对应平台的原生安装包。
+- **已安装用户**：打开小原 Mail 原生 App 查看更新提示，或终端运行 `zy-mail update check`。更新只做发现，下载安装请回到 GitHub Releases 取对应平台的原生安装包。
 
 ### 首次启动向导
 
-1. 打开 Zy-Mail App，按欢迎页提示填写 **Webmail URL** 与邮箱地址。
+1. 打开小原 Mail App，按欢迎页提示填写 **Webmail URL** 与邮箱地址。
 2. App 把组织配置写入 `policies/product-profile.json`，然后在原生 WKWebView 窗口里完成 Coremail 登录与二次验证。
 3. 登录成功时界面显示 **Session 已验证保存**，Coremail API 验证通过。之后邮件、待办与知识工作区即可使用。
 
@@ -43,11 +43,11 @@ node -v      # 需要 v22.16.0 或更高
 
 ---
 
-## 2. 安装 zy-mail 命令行
+## 2. 安装 `zy-mail` 命令行
 
 ### 从原生 App 安装（推荐）
 
-打开 Zy-Mail App 后，启动任务会自动把 wrapper 写到用户 `PATH`（macOS 为 `~/.local/bin/zy-mail`，Windows 为 `%APPDATA%\npm\zy-mail.cmd`，常见 zsh / bash / fish 会写入各自配置），并同步已识别宿主的 Skill 与 DSH 插件绑定。新开终端即可使用 `zy-mail`；菜单中的「重新检查本机 AI 接入…」保留为显式重试入口。
+打开小原 Mail App 后，启动任务会自动把 wrapper 写到用户 `PATH`（macOS 为 `~/.local/bin/zy-mail`，Windows 为 `%APPDATA%\npm\zy-mail.cmd`，常见 zsh / bash / fish 会写入各自配置），并同步已识别宿主的 Skill 与 DSH 插件绑定。新开终端即可使用 `zy-mail`；菜单中的「重新检查本机 AI 接入…」保留为显式重试入口。
 
 ### 从 CLI 包安装（Linux / 无头环境）
 
@@ -57,7 +57,7 @@ node -v      # 需要 v22.16.0 或更高
 zy-mail install --payload-only
 ```
 
-该命令只安装/修复 versioned runtime 与 zy-mail wrapper：不注册常驻服务，不 onboard/login，不安装 Chromium，不迁移数据库。
+该命令只安装/修复 versioned runtime 与 `zy-mail` wrapper：不注册常驻服务，不 onboard/login，不安装 Chromium，不迁移数据库。
 
 ### 配置非秘密项
 
@@ -77,7 +77,7 @@ zy-mail configure --stdin-json               # 由 Agent 写入用户确认的�
 zy-mail doctor --online --json  # 在线体检，确认 overall=ready、completion.overall=ready
 ```
 
-- **原生 Zy-Mail App**：默认登录、草稿审阅与批准界面。`zy-mail mail preflight --agent-json` 的 `data.webui.deep_links` 给出 App 唤起入口。
+- **小原 Mail 原生 App**：默认登录、草稿审阅与批准界面。`zy-mail mail preflight --agent-json` 的 `data.webui.deep_links` 给出 App 唤起入口。
 - **无头 / Linux 审批页**：运行 `zy-mail webui` 前台启动仅限本机访问的一次性受保护审批页（默认 **http://127.0.0.1:12345**）；`--no-open` 不自动打开浏览器。`zy-mail webui start|stop|status|uninstall` 等常驻后台服务命令已退役。
 
 ### 认证中断了怎么办
@@ -87,7 +87,7 @@ zy-mail login
 zy-mail doctor --online --json
 ```
 
-`zy-mail login` 只负责邮箱认证；重新打开 Zy-Mail 原生 App 或运行 `zy-mail doctor --online --json` 即可查看剩余待办。
+`zy-mail login` 只负责邮箱认证；重新打开小原 Mail 原生 App 或运行 `zy-mail doctor --online --json` 即可查看剩余待办。
 
 ### 组织策略
 
@@ -101,10 +101,10 @@ zy-mail policy update <zip>
 
 ## 4. 🤖 接入 Agent 宿主（可选）
 
-- **DeepSeek Harness**：安装 `dsh-coremail`（市场包）或使用 Zy-Mail App；App 启动时会自动把已初始化 profile 的 `dsh-mail` 绑定收敛到自带 bundle。之后完整重启 DSH 使插件与 Skill 重新加载。
-- **其他宿主**：Zy-Mail App 启动时会把 `zy-mail` Skill 同步到已识别的宿主目录。源码开发或纯 CLI 环境可执行 `node scripts/install-skill.js --zy-mail-root "$PWD" --node-path "$(command -v node)"`。
+- **DeepSeek Harness**：安装 `dsh-coremail`（市场包）或使用小原 Mail App；App 启动时会自动把已初始化 profile 的 `dsh-mail` 绑定收敛到自带 bundle。之后完整重启 DSH 使插件与 Skill 重新加载。
+- **其他宿主**：小原 Mail App 启动时会把 `zy-mail` Skill 同步到已识别的宿主目录。源码开发或纯 CLI 环境可执行 `node scripts/install-skill.js --zy-mail-root "$PWD" --node-path "$(command -v node)"`。
 
-宿主通过 `zy-mail` CLI 读邮件、汇总日报与起草回复。**发送仍要你在原生 Zy-Mail App 或一次性受保护审批页里点击批准**，命令行没有任何命令能替你批准。
+宿主通过 `zy-mail` CLI 读邮件、汇总日报与起草回复。**发送仍要你在小原 Mail 原生 App 或一次性受保护审批页里点击批准**，命令行没有任何命令能替你批准。
 
 ```bash
 zy-mail help                    # 命令目录
@@ -119,7 +119,7 @@ zy-mail schema draft send       # 单个命令的输入契约与示例
 
 | 现象 | 处理 |
 |---|---|
-| `command not found: zy-mail` | 重新打开 Zy-Mail App 触发自动修复；仍失败时使用菜单中的「重新检查本机 AI 接入…」，然后新开一个终端窗口 |
+| `command not found: zy-mail` | 重新打开小原 Mail App 触发自动修复；仍失败时使用菜单中的「重新检查本机 AI 接入…」，然后新开一个终端窗口 |
 | App 提示本机 AI 接入需要处理 | 按卡片说明处理冲突或关闭正在占用的 DSH，再点「重新检查」；邮箱工作台不受影响 |
 | 认证浏览器被提前关闭 | 重跑 `zy-mail login`，看到「Session 已验证保存」后再关闭 |
 | 想知道还差什么 | `zy-mail doctor --online --json`，看 `completion` 段 |
