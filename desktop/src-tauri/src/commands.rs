@@ -13,12 +13,14 @@ use crate::auth_webview::InteractiveAuthGate;
 use crate::cli_installer;
 use crate::cli_migration::{MigrationOutcome, OsLegacyServiceController, TakeoverDecision};
 use crate::desktop_integration::{self, DesktopIntegrationStatus};
-use crate::desktop_preferences::{DesktopPreferences, DesktopPreferencesState};
+use crate::desktop_preferences::{
+    BadgeMode, DesktopPreferences, DesktopPreferencesState, NotificationPrivacyMode,
+};
 use crate::keychain::OsKeyringBackend;
 use crate::sidecar::resolve_bundled_sidecar_paths;
 use crate::state_machine::{DesktopPhase, DesktopRuntimeManager, DesktopRuntimeSnapshot};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -235,6 +237,151 @@ pub fn set_onboarding_completed(
 }
 
 #[tauri::command]
+pub fn set_badge_mode(
+    mode: BadgeMode,
+    state: State<'_, DesktopPreferencesState>,
+) -> Result<DesktopPreferences, String> {
+    let mut guard = state
+        .inner
+        .lock()
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    guard.badge_mode = mode;
+    let updated = guard.clone();
+    drop(guard);
+    state.persist(&updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_notification_privacy_mode(
+    mode: NotificationPrivacyMode,
+    state: State<'_, DesktopPreferencesState>,
+) -> Result<DesktopPreferences, String> {
+    let mut guard = state
+        .inner
+        .lock()
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    guard.notification_privacy_mode = mode;
+    let updated = guard.clone();
+    drop(guard);
+    state.persist(&updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_dnd_until(
+    epoch_ms: Option<u64>,
+    state: State<'_, DesktopPreferencesState>,
+) -> Result<DesktopPreferences, String> {
+    let mut guard = state
+        .inner
+        .lock()
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    guard.dnd_until_epoch_ms = epoch_ms.filter(|value| *value != 0);
+    let updated = guard.clone();
+    drop(guard);
+    state.persist(&updated);
+    Ok(updated)
+}
+
+fn compute_badge_count(
+    mode: BadgeMode,
+    unread_priority: u32,
+    unread_total: u32,
+    awaiting_approvals: u32,
+) -> Option<u32> {
+    let count = match mode {
+        BadgeMode::Off => return None,
+        BadgeMode::PriorityAndApprovals => unread_priority.saturating_add(awaiting_approvals),
+        BadgeMode::AllUnread => unread_total.saturating_add(awaiting_approvals),
+    };
+    (count > 0).then_some(count.min(9_999))
+}
+
+/// Derive the visible badge count without letting stale or malformed counts
+/// overflow or expose a zero badge. Platform rendering is added by P2.
+#[tauri::command]
+pub fn sync_desktop_badge(
+    unread_priority: u32,
+    unread_total: u32,
+    awaiting_approvals: u32,
+    state: State<'_, DesktopPreferencesState>,
+) -> Result<Option<u32>, String> {
+    let mode = state
+        .inner
+        .lock()
+        .map(|guard| guard.badge_mode)
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    Ok(compute_badge_count(
+        mode,
+        unread_priority,
+        unread_total,
+        awaiting_approvals,
+    ))
+}
+
+fn validate_notification_keys(keys: &[String]) -> Result<(), String> {
+    if keys.len() > 64 {
+        return Err("INVALID_NOTIFICATION_KEY".to_string());
+    }
+    for key in keys {
+        let valid_length = (1..=128).contains(&key.len());
+        let valid_chars = key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+        if !valid_length || !valid_chars {
+            return Err("INVALID_NOTIFICATION_KEY".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Validate notification identifiers before any OS center receives them. P1
+/// validates the complete batch and is intentionally a no-op; P2 binds this
+/// command to the native notification engine.
+#[tauri::command]
+pub fn dismiss_native_notifications(keys: Vec<String>) -> Result<usize, String> {
+    validate_notification_keys(&keys)?;
+    Ok(0)
+}
+
+fn has_parent_directory_component(path: &Path) -> bool {
+    path.components()
+        .any(|component| matches!(component, Component::ParentDir))
+}
+
+fn validate_path_within_dir(target: &Path, downloads: &Path) -> Result<PathBuf, String> {
+    if has_parent_directory_component(target) || has_parent_directory_component(downloads) {
+        return Err("DOWNLOAD_PATH_OUT_OF_BOUNDS".to_string());
+    }
+
+    let canonical_downloads =
+        std::fs::canonicalize(downloads).map_err(|_| "DOWNLOADS_DIR_UNAVAILABLE".to_string())?;
+    let canonical_target =
+        std::fs::canonicalize(target).map_err(|_| "DOWNLOADED_FILE_NOT_FOUND".to_string())?;
+    if canonical_target == canonical_downloads
+        || !canonical_target.starts_with(&canonical_downloads)
+        || !canonical_target.is_file()
+    {
+        return Err("DOWNLOAD_PATH_OUT_OF_BOUNDS".to_string());
+    }
+
+    Ok(canonical_target)
+}
+
+/// Reveal only a real file inside the current user's Downloads directory. Both
+/// sides are canonicalized so a symlink cannot escape the approved root.
+#[tauri::command]
+pub fn reveal_downloaded_file(app: AppHandle, path: String) -> Result<(), String> {
+    let downloads = app
+        .path()
+        .download_dir()
+        .map_err(|_| "DOWNLOADS_DIR_UNAVAILABLE".to_string())?;
+    let target = validate_path_within_dir(Path::new(&path), &downloads)?;
+    tauri_plugin_opener::reveal_item_in_dir(&target).map_err(|_| "REVEAL_DOWNLOAD_FAILED".into())
+}
+
+#[tauri::command]
 pub fn export_sanitized_diagnostics() -> Result<String, String> {
     crate::diagnostics::export_sanitized_diagnostics()
 }
@@ -383,4 +530,94 @@ pub fn install_cli_wrapper_from_menu(
 ) -> Result<cli_installer::CliWrapperStatus, String> {
     let runtime = app.state::<DesktopRuntimeManager>();
     install_cli_wrapper_with(app, runtime.inner(), false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dismiss_native_notifications_rejects_unsafe_keys() {
+        assert_eq!(
+            dismiss_native_notifications(vec!["contains space".to_string()]),
+            Err("INVALID_NOTIFICATION_KEY".to_string())
+        );
+        assert_eq!(
+            dismiss_native_notifications(vec!["../escape".to_string()]),
+            Err("INVALID_NOTIFICATION_KEY".to_string())
+        );
+        assert_eq!(
+            dismiss_native_notifications(vec!["x".repeat(129)]),
+            Err("INVALID_NOTIFICATION_KEY".to_string())
+        );
+        assert_eq!(
+            dismiss_native_notifications((0..65).map(|i| format!("k{i}")).collect()),
+            Err("INVALID_NOTIFICATION_KEY".to_string())
+        );
+    }
+
+    #[test]
+    fn dismiss_native_notifications_accepts_safe_keys() {
+        assert_eq!(
+            dismiss_native_notifications(vec!["thread.A-1_ok".to_string()]),
+            Ok(0)
+        );
+    }
+
+    #[test]
+    fn validate_path_within_dir_rejects_outside_and_parent_traversal() {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("Downloads");
+        let outside = root.path().join("outside.txt");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(&outside, "outside").unwrap();
+
+        assert_eq!(
+            validate_path_within_dir(&outside, &downloads),
+            Err("DOWNLOAD_PATH_OUT_OF_BOUNDS".to_string())
+        );
+
+        let inside = downloads.join("report.pdf");
+        std::fs::write(&inside, "download").unwrap();
+        let traversal = downloads.join("nested").join("..").join("report.pdf");
+        assert_eq!(
+            validate_path_within_dir(&traversal, &downloads),
+            Err("DOWNLOAD_PATH_OUT_OF_BOUNDS".to_string())
+        );
+    }
+
+    #[test]
+    fn validate_path_within_dir_allows_a_real_file_in_downloads() {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("Downloads");
+        let file = downloads.join("report.pdf");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(&file, "download").unwrap();
+
+        assert_eq!(
+            validate_path_within_dir(&file, &downloads).unwrap(),
+            std::fs::canonicalize(&file).unwrap()
+        );
+    }
+
+    #[test]
+    fn compute_badge_count_obeys_mode_floor_and_cap() {
+        assert_eq!(compute_badge_count(BadgeMode::Off, 9, 99, 10), None);
+        assert_eq!(
+            compute_badge_count(BadgeMode::PriorityAndApprovals, 3, 40, 2),
+            Some(5)
+        );
+        assert_eq!(
+            compute_badge_count(BadgeMode::AllUnread, 3, 40, 2),
+            Some(42)
+        );
+        assert_eq!(
+            compute_badge_count(BadgeMode::PriorityAndApprovals, 0, 40, 0),
+            None
+        );
+        assert_eq!(
+            compute_badge_count(BadgeMode::AllUnread, 0, u32::MAX, 1),
+            Some(9_999)
+        );
+    }
 }
