@@ -1,5 +1,6 @@
 pub mod auth_flow;
 pub mod auth_webview;
+pub mod badge;
 pub mod brand;
 pub mod cli_installer;
 pub mod cli_migration;

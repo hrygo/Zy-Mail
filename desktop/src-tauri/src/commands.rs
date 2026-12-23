@@ -284,40 +284,37 @@ pub fn set_dnd_until(
     Ok(updated)
 }
 
-fn compute_badge_count(
-    mode: BadgeMode,
-    unread_priority: u32,
-    unread_total: u32,
-    awaiting_approvals: u32,
-) -> Option<u32> {
-    let count = match mode {
-        BadgeMode::Off => return None,
-        BadgeMode::PriorityAndApprovals => unread_priority.saturating_add(awaiting_approvals),
-        BadgeMode::AllUnread => unread_total.saturating_add(awaiting_approvals),
-    };
-    (count > 0).then_some(count.min(9_999))
-}
-
 /// Derive the visible badge count without letting stale or malformed counts
-/// overflow or expose a zero badge. Platform rendering is added by P2.
+/// overflow or expose a zero badge, then hand it to the native renderer.
 #[tauri::command]
 pub fn sync_desktop_badge(
+    app: AppHandle,
     unread_priority: u32,
     unread_total: u32,
     awaiting_approvals: u32,
     state: State<'_, DesktopPreferencesState>,
 ) -> Result<Option<u32>, String> {
-    let mode = state
+    let (mode, dnd_active) = state
         .inner
         .lock()
-        .map(|guard| guard.badge_mode)
+        .map(|guard| (guard.badge_mode, guard.dnd_until_epoch_ms.is_some()))
         .map_err(|_| "desktop preferences lock poisoned".to_string())?;
-    Ok(compute_badge_count(
+    let dnd_active = dnd_active
+        && state.is_dnd_active(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_millis() as u64)
+                .unwrap_or_default(),
+        );
+    let count = crate::badge::compute_effective_badge(
         mode,
+        dnd_active,
         unread_priority,
         unread_total,
         awaiting_approvals,
-    ))
+    );
+    crate::badge::apply_badge(&app, count);
+    Ok(count)
 }
 
 fn validate_notification_keys(keys: &[String]) -> Result<(), String> {
@@ -597,27 +594,6 @@ mod tests {
         assert_eq!(
             validate_path_within_dir(&file, &downloads).unwrap(),
             std::fs::canonicalize(&file).unwrap()
-        );
-    }
-
-    #[test]
-    fn compute_badge_count_obeys_mode_floor_and_cap() {
-        assert_eq!(compute_badge_count(BadgeMode::Off, 9, 99, 10), None);
-        assert_eq!(
-            compute_badge_count(BadgeMode::PriorityAndApprovals, 3, 40, 2),
-            Some(5)
-        );
-        assert_eq!(
-            compute_badge_count(BadgeMode::AllUnread, 3, 40, 2),
-            Some(42)
-        );
-        assert_eq!(
-            compute_badge_count(BadgeMode::PriorityAndApprovals, 0, 40, 0),
-            None
-        );
-        assert_eq!(
-            compute_badge_count(BadgeMode::AllUnread, 0, u32::MAX, 1),
-            Some(9_999)
         );
     }
 }
