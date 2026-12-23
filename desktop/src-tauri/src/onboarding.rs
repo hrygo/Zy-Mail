@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PRODUCT_PROFILE_KIND: &str = "zymail-product-profile";
 pub const PRODUCT_PROFILE_SCHEMA_VERSION: u64 = 1;
@@ -18,6 +19,11 @@ pub const PUBLIC_ONBOARDING_PROFILE_ID: &str = "public-onboarding";
 pub const PUBLIC_CREDENTIAL_SERVICE: &str = "zymail-public";
 pub const PUBLIC_SERVICE_NAME: &str = "com.zymail.webui";
 pub const PRODUCT_PROFILE_FILE: &str = "product-profile.json";
+pub const RECIPIENT_POLICY_KIND: &str = "zymail-recipient-policy";
+pub const RECIPIENT_POLICY_SCHEMA_VERSION: u64 = 1;
+pub const RECIPIENT_POLICY_DEFAULT_VERSION: &str = "1.0.0";
+pub const RECIPIENT_POLICY_MATCH_MODE: &str = "exact_email";
+pub const RECIPIENT_POLICY_FILE: &str = "recipient-policy.json";
 
 const PRODUCT_PROFILE_ALLOWED_KEYS: [&str; 8] = [
     "kind",
@@ -38,6 +44,14 @@ pub struct PublicProfileOnboardingResult {
     pub webmail_url: String,
     pub coremail_api_base: String,
     pub profile_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipientPolicyInitResult {
+    pub status: String,
+    pub policy_path: String,
+    pub policy_version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,14 +297,103 @@ fn onboarding_result(
     }
 }
 
+pub fn recipient_policy_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("policies").join(RECIPIENT_POLICY_FILE)
+}
+
+/// Convert a UTC `SystemTime` into an ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SS.000Z`)
+/// using Howard Hinnant's civil-from-days algorithm so no external date crate is required.
+fn format_utc_iso_timestamp(now: SystemTime) -> String {
+    let secs = now
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let days = (secs / 86_400) as i64;
+    let time_of_day = secs % 86_400;
+    let hour = time_of_day / 3_600;
+    let minute = (time_of_day % 3_600) / 60;
+    let second = time_of_day % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if month <= 2 { 1 } else { 0 };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.000Z")
+}
+
+fn build_default_recipient_policy_document() -> Value {
+    json!({
+        "kind": RECIPIENT_POLICY_KIND,
+        "schema_version": RECIPIENT_POLICY_SCHEMA_VERSION,
+        "policy_version": RECIPIENT_POLICY_DEFAULT_VERSION,
+        "match_mode": RECIPIENT_POLICY_MATCH_MODE,
+        "issued_at": format_utc_iso_timestamp(SystemTime::now()),
+        "protected_recipients": [],
+    })
+}
+
+fn validate_existing_recipient_policy(document: &Value) -> Result<String, String> {
+    let object = document
+        .as_object()
+        .ok_or_else(|| "POLICY_INVALID: 现有收件人保护策略必须是 JSON 对象".to_string())?;
+    if object.get("kind").and_then(Value::as_str) != Some(RECIPIENT_POLICY_KIND) {
+        return Err("POLICY_INVALID: 现有收件人保护策略 kind 无效".to_string());
+    }
+    if object.get("schema_version").and_then(Value::as_u64) != Some(RECIPIENT_POLICY_SCHEMA_VERSION)
+    {
+        return Err("POLICY_INVALID: 现有收件人保护策略 schema_version 无效".to_string());
+    }
+    let policy_version = object
+        .get("policy_version")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "POLICY_INVALID: 现有收件人保护策略缺少 policy_version".to_string())?
+        .to_string();
+    if let Some(mode) = object.get("match_mode") {
+        if mode.as_str() != Some(RECIPIENT_POLICY_MATCH_MODE) {
+            return Err("POLICY_INVALID: 现有收件人保护策略 match_mode 无效".to_string());
+        }
+    }
+    let recipients = object
+        .get("protected_recipients")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "POLICY_INVALID: 现有收件人保护策略缺少 protected_recipients 数组".to_string())?;
+    if !recipients.iter().all(|entry| entry.is_string()) {
+        return Err("POLICY_INVALID: 现有收件人保护策略包含非字符串收件人".to_string());
+    }
+    Ok(policy_version)
+}
+
+fn read_existing_recipient_policy(target: &Path) -> Result<Option<String>, String> {
+    if !target.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(target)
+        .map_err(|error| format!("POLICY_INVALID: 无法读取现有收件人保护策略: {error}"))?;
+    let document: Value = serde_json::from_str(&raw)
+        .map_err(|error| format!("POLICY_INVALID: 现有收件人保护策略不是有效 JSON: {error}"))?;
+    Ok(Some(validate_existing_recipient_policy(&document)?))
+}
+
 /// Write bytes to a private temporary sibling and rename it into place. Returns
-/// false (without overwriting) when a profile appeared concurrently.
-fn write_private_atomic(target: &Path, bytes: &[u8]) -> Result<bool, String> {
+/// false (without overwriting) when the target appeared concurrently.
+fn write_private_atomic_with_prefix(
+    target: &Path,
+    temp_prefix: &str,
+    err_code: &str,
+    bytes: &[u8],
+) -> Result<bool, String> {
     let parent = target
         .parent()
-        .ok_or_else(|| "PROFILE_WRITE_FAILED: invalid profile path".to_string())?;
+        .ok_or_else(|| format!("{err_code}: invalid target path"))?;
     fs::create_dir_all(parent)
-        .map_err(|error| format!("PROFILE_WRITE_FAILED: 无法创建配置目录: {error}"))?;
+        .map_err(|error| format!("{err_code}: 无法创建配置目录: {error}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -298,13 +401,9 @@ fn write_private_atomic(target: &Path, bytes: &[u8]) -> Result<bool, String> {
     }
     let mut random = [0u8; 8];
     getrandom::getrandom(&mut random)
-        .map_err(|error| format!("PROFILE_WRITE_FAILED: 无法生成临时文件名: {error}"))?;
+        .map_err(|error| format!("{err_code}: 无法生成临时文件名: {error}"))?;
     let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let staging = parent.join(format!(
-        ".product-profile.{}.{}.tmp",
-        std::process::id(),
-        token
-    ));
+    let staging = parent.join(format!("{temp_prefix}.{}.{}.tmp", std::process::id(), token));
 
     let created = (|| -> std::io::Result<()> {
         let mut options = fs::OpenOptions::new();
@@ -321,9 +420,7 @@ fn write_private_atomic(target: &Path, bytes: &[u8]) -> Result<bool, String> {
     })();
     if let Err(error) = created {
         let _ = fs::remove_file(&staging);
-        return Err(format!(
-            "PROFILE_WRITE_FAILED: 无法写入本机邮箱配置: {error}"
-        ));
+        return Err(format!("{err_code}: 无法写入文件: {error}"));
     }
     if target.exists() {
         let _ = fs::remove_file(&staging);
@@ -331,11 +428,61 @@ fn write_private_atomic(target: &Path, bytes: &[u8]) -> Result<bool, String> {
     }
     if let Err(error) = fs::rename(&staging, target) {
         let _ = fs::remove_file(&staging);
-        return Err(format!(
-            "PROFILE_WRITE_FAILED: 无法保存本机邮箱配置: {error}"
-        ));
+        return Err(format!("{err_code}: 无法保存文件: {error}"));
     }
     Ok(true)
+}
+
+fn write_private_atomic(target: &Path, bytes: &[u8]) -> Result<bool, String> {
+    write_private_atomic_with_prefix(target, ".product-profile", "PROFILE_WRITE_FAILED", bytes)
+}
+
+/// Ensure a valid recipient-policy.json exists for this data directory.
+///
+/// - Missing policy: atomically write a default empty recipient policy
+///   (0600 file, 0700 policy directory on Unix) so fresh public installs are
+///   editable and able to send.
+/// - Existing valid policy: never overwrite (provisioned or user-edited lists win).
+/// - Existing invalid policy: fail closed without touching the file.
+pub fn ensure_public_recipient_policy(data_dir: &Path) -> Result<RecipientPolicyInitResult, String> {
+    let target = recipient_policy_path(data_dir);
+    if let Some(version) = read_existing_recipient_policy(&target)? {
+        return Ok(RecipientPolicyInitResult {
+            status: "existing".to_string(),
+            policy_path: target.to_string_lossy().to_string(),
+            policy_version: version,
+        });
+    }
+
+    let document = build_default_recipient_policy_document();
+    let serialized = serde_json::to_string_pretty(&document)
+        .map_err(|error| format!("POLICY_WRITE_FAILED: 无法序列化默认收件人保护策略: {error}"))?;
+    let wrote = match write_private_atomic_with_prefix(
+        &target,
+        ".recipient-policy",
+        "POLICY_WRITE_FAILED",
+        format!("{serialized}\n").as_bytes(),
+    ) {
+        Ok(wrote) => wrote,
+        Err(error) => {
+            if let Some(version) = read_existing_recipient_policy(&target)? {
+                return Ok(RecipientPolicyInitResult {
+                    status: "existing".to_string(),
+                    policy_path: target.to_string_lossy().to_string(),
+                    policy_version: version,
+                });
+            }
+            return Err(error);
+        }
+    };
+
+    let persisted_version = read_existing_recipient_policy(&target)?
+        .ok_or_else(|| "POLICY_WRITE_FAILED: 默认收件人保护策略写入后未能读回".to_string())?;
+    Ok(RecipientPolicyInitResult {
+        status: if wrote { "created" } else { "existing" }.to_string(),
+        policy_path: target.to_string_lossy().to_string(),
+        policy_version: persisted_version,
+    })
 }
 
 /// Ensure the public-default product profile exists for this data directory.
@@ -353,6 +500,7 @@ pub fn ensure_public_product_profile(
     let target = product_profile_path(data_dir);
 
     if let Some(existing) = read_existing_profile(&target)? {
+        ensure_public_recipient_policy(data_dir)?;
         return Ok(onboarding_result("existing", &target, existing));
     }
 
@@ -363,6 +511,7 @@ pub fn ensure_public_product_profile(
         Err(error) => {
             // If a concurrent writer won the race, use its valid profile.
             if let Some(existing) = read_existing_profile(&target)? {
+                ensure_public_recipient_policy(data_dir)?;
                 return Ok(onboarding_result("existing", &target, existing));
             }
             return Err(error);
@@ -378,6 +527,7 @@ pub fn ensure_public_product_profile(
     {
         return Err("PROFILE_WRITE_FAILED: 本机邮箱配置写入后校验不一致".to_string());
     }
+    ensure_public_recipient_policy(data_dir)?;
     Ok(onboarding_result(
         if wrote { "created" } else { "existing" },
         &target,
@@ -438,13 +588,17 @@ mod tests {
             "the public onboarding profile has no private extras"
         );
 
-        let entries: Vec<String> = fs::read_dir(data_dir.join("policies"))
+        let mut entries: Vec<String> = fs::read_dir(data_dir.join("policies"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
             .collect();
+        entries.sort();
         assert_eq!(
             entries,
-            vec!["product-profile.json".to_string()],
+            vec![
+                "product-profile.json".to_string(),
+                "recipient-policy.json".to_string(),
+            ],
             "no temp files may remain"
         );
 
@@ -456,12 +610,18 @@ mod tests {
                 .permissions()
                 .mode()
                 & 0o777;
+            let policy_mode = fs::metadata(recipient_policy_path(&data_dir))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             let dir_mode = fs::metadata(data_dir.join("policies"))
                 .unwrap()
                 .permissions()
                 .mode()
                 & 0o777;
             assert_eq!(file_mode, 0o600);
+            assert_eq!(policy_mode, 0o600);
             assert_eq!(dir_mode, 0o700);
         }
 
@@ -622,5 +782,57 @@ mod tests {
                 "invalid profile must not be overwritten"
             );
         }
+    }
+
+    #[test]
+    fn creates_default_empty_recipient_policy_on_first_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let result = ensure_public_recipient_policy(&data_dir).unwrap();
+        assert_eq!(result.status, "created");
+        assert_eq!(result.policy_version, RECIPIENT_POLICY_DEFAULT_VERSION);
+
+        let raw = fs::read_to_string(recipient_policy_path(&data_dir)).unwrap();
+        let doc: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(doc["kind"], RECIPIENT_POLICY_KIND);
+        assert_eq!(doc["schema_version"], RECIPIENT_POLICY_SCHEMA_VERSION);
+        assert_eq!(doc["policy_version"], RECIPIENT_POLICY_DEFAULT_VERSION);
+        assert_eq!(doc["match_mode"], RECIPIENT_POLICY_MATCH_MODE);
+        assert_eq!(doc["protected_recipients"], json!([]));
+        assert!(doc["issued_at"].as_str().unwrap().ends_with('Z'));
+
+        let second = ensure_public_recipient_policy(&data_dir).unwrap();
+        assert_eq!(second.status, "existing");
+    }
+
+    #[test]
+    fn preserves_existing_recipient_policy_and_rejects_corrupted_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let policies = data_dir.join("policies");
+        fs::create_dir_all(&policies).unwrap();
+        let target = recipient_policy_path(&data_dir);
+
+        let custom = json!({
+            "kind": RECIPIENT_POLICY_KIND,
+            "schema_version": 1,
+            "policy_version": "2.3.4",
+            "match_mode": "exact_email",
+            "issued_at": "2026-01-01T00:00:00.000Z",
+            "protected_recipients": ["ceo@example.com"]
+        })
+        .to_string();
+        fs::write(&target, &custom).unwrap();
+        let reused = ensure_public_recipient_policy(&data_dir).unwrap();
+        assert_eq!(reused.status, "existing");
+        assert_eq!(reused.policy_version, "2.3.4");
+        assert_eq!(fs::read_to_string(&target).unwrap(), custom);
+
+        let corrupted = "{invalid json";
+        fs::write(&target, corrupted).unwrap();
+        let error = ensure_public_recipient_policy(&data_dir)
+            .expect_err("corrupted recipient policy must fail closed");
+        assert!(error.starts_with("POLICY_INVALID:"), "{error}");
+        assert_eq!(fs::read_to_string(&target).unwrap(), corrupted);
     }
 }

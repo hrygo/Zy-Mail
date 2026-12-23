@@ -425,3 +425,51 @@ test("distinguishes a refused rollback from a failed save", async () => {
   expect(container?.textContent).toContain("名单已在别处更新");
   expect(container?.textContent).not.toContain("保存保护名单失败");
 });
+
+test("allows one-click initialization of an empty default policy when absent", async () => {
+  let initialized = false;
+  const calls: Array<{ method: string; url: string }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method || "GET";
+    calls.push({ method, url });
+    if (method === "POST" && url === "/api/protected-recipients/initialize") {
+      initialized = true;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ status: "installed", policy_version: "1.0.0", recipients: [] }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => (initialized
+        ? { schema_version: 1, available: true, status: "ready", policy_version: "1.0.0", expires_at: null, profile_present: true, recipients: [], history: ["1.0.0"] }
+        : { schema_version: 1, available: false, status: "unavailable", policy_version: null, expires_at: null, profile_present: true, recipients: [], history: [] }),
+    };
+  }));
+
+  await renderPanel();
+  expect(container?.textContent).toContain("本机还没有收件人保护策略");
+  expect(addInput()?.disabled).toBe(true);
+
+  const initBtn = buttonByText("初始化空名单");
+  expect(initBtn).not.toBeNull();
+  await act(async () => {
+    initBtn?.click();
+    await flush();
+  });
+
+  expect(calls.some((call) => call.method === "POST" && call.url === "/api/protected-recipients/initialize")).toBe(true);
+  expect(addInput()?.disabled).toBe(false);
+  expect(container?.textContent).toContain("名单是空的");
+});
+
+test("keeps a corrupted policy fail-closed without offering one-click initialization", async () => {
+  stubApi({ snapshot: { available: false, status: "invalid", policy_version: null, recipients: [], history: [] } });
+  await renderPanel();
+
+  expect(container?.textContent).toContain("本机收件人保护策略已损坏或格式无效");
+  expect(buttonByText("初始化空名单")).toBeUndefined();
+  expect(addInput()?.disabled).toBe(true);
+});
