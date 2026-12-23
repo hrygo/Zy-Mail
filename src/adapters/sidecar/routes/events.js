@@ -1,7 +1,13 @@
 import { newPublicId } from "../../../workspace/ids.js";
+import { constantTimeEqualToken } from "../../../auth/runtime-handshake.js";
 import { isLoopbackOriginForHost } from "../request-security.js";
 
-export async function eventsRoutes(app, { realtimeBus, sessionService, strictHost = false } = {}) {
+export async function eventsRoutes(app, {
+  realtimeBus,
+  sessionService,
+  strictHost = false,
+  localApiToken = null,
+} = {}) {
   app.get("/api/events", (request, reply) => {
     const origin = request.headers.origin;
     if (origin && !isLoopbackOriginForHost(origin, request.headers.host)) {
@@ -10,7 +16,10 @@ export async function eventsRoutes(app, { realtimeBus, sessionService, strictHos
         message: "Local same-origin request required",
       });
     }
-    if (strictHost && sessionService) {
+    const nativeToken = request.headers["x-coremail-local-token"];
+    const nativeAuthorized = Boolean(localApiToken)
+      && constantTimeEqualToken(nativeToken, localApiToken);
+    if (strictHost && sessionService && !nativeAuthorized) {
       const sessionResult = sessionService.authenticate(request);
       if (!sessionResult.ok) {
         const requestId = newPublicId("req");
