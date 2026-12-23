@@ -1090,7 +1090,11 @@ pub fn spawn_background_subscriber(
     app: AppHandle,
     runtime: DesktopRuntimeManager,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    // `setup` runs on the main thread without a Tokio reactor context, so
+    // spawning through `tokio::spawn` panics the whole app at launch. Spawn
+    // through Tauri's managed runtime handle instead; it enters the runtime
+    // before creating the task.
+    tauri::async_runtime::handle().inner().spawn(async move {
         let mut reconnect_delay_ms = RECONNECT_MIN_MS;
         loop {
             let Some(connection) = runtime.background_connection() else {
