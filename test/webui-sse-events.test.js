@@ -17,7 +17,7 @@ test.after(() => {
   rmSync(isolatedHome, { recursive: true, force: true });
 });
 
-async function startTestServer(t, { pollMs = 40 } = {}) {
+async function startTestServer(t, { pollMs = 40, localApiToken } = {}) {
   const distDir = mkdtempSync(join(isolatedHome, "dist-"));
   const { writeFileSync } = await import("node:fs");
   writeFileSync(join(distDir, "index.html"), "<!doctype html><html><head><title>ZyMail</title></head><body></body></html>");
@@ -35,6 +35,7 @@ async function startTestServer(t, { pollMs = 40 } = {}) {
     backgroundSync: false,
     realtimePollMs: pollMs,
     realtimeHeartbeatMs: 60_000,
+    ...(localApiToken ? { localApiToken } : {}),
   });
   await app.listen({ host: "127.0.0.1", port: 0 });
   const address = app.server.address();
@@ -137,6 +138,32 @@ test("GET /api/events requires LocalSession authentication and blocks cross-orig
   });
   assert.equal(evil.status, 403);
   assert.equal((await evil.json()).code, "FORBIDDEN");
+});
+
+test("GET /api/events accepts only the native shell local token without a browser session", async (t) => {
+  const localApiToken = "n".repeat(64);
+  const { baseUrl, hostHeader } = await startTestServer(t, { localApiToken });
+
+  const wrong = await fetch(`${baseUrl}/api/events`, {
+    headers: { host: hostHeader, "x-coremail-local-token": "w".repeat(64) },
+  });
+  assert.equal(wrong.status, 403);
+  assert.equal((await wrong.json()).code, "INVALID_LOCAL_TOKEN");
+
+  const { req, res } = await openSseStream(`${baseUrl}/api/events`, {
+    host: hostHeader,
+    "x-coremail-local-token": localApiToken,
+    "x-zymail-ui": "1",
+  });
+  t.after(() => {
+    try { req.destroy(); } catch {}
+    try { res.destroy(); } catch {}
+  });
+  assert.equal(res.statusCode, 200);
+  const snapshot = await waitForSseEvent(res, (evt) => evt.event === "desktop_snapshot");
+  assert.equal(snapshot.data.type, "desktop_snapshot");
+  assert.equal(typeof snapshot.data.unread_total, "number");
+  assert.equal(JSON.stringify(snapshot).includes("SENSITIVE_SSE"), false);
 });
 
 test("GET /api/events streams ready, local mutations, and external SQLite updates without leaking mail fields", async (t) => {

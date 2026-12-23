@@ -21,6 +21,7 @@ import {
   setDesktopBadgeMode,
   setDesktopDndUntil,
   setDesktopNotificationPrivacyMode,
+  subscribeTrayCommand,
   syncDesktopBadge,
   updateDesktopPreference,
 } from "../hostSurface";
@@ -209,6 +210,35 @@ describe("hostSurface", () => {
     expect(await retryDesktopIntegration(standaloneSurface)).toEqual({ status: "ready" });
     expect(invokeMock).toHaveBeenNthCalledWith(1, "get_desktop_integration_status", undefined);
     expect(invokeMock).toHaveBeenNthCalledWith(2, "retry_desktop_integration", undefined);
+  });
+
+  it("subscribes to bounded tray commands only on the standalone desktop surface", async () => {
+    const handlers: Array<(event: { payload?: unknown }) => void> = [];
+    const unlisten = vi.fn();
+    const listen = vi.fn(async (name: string, cb: (event: { payload?: unknown }) => void) => {
+      expect(name).toBe("zymail://tray-command");
+      handlers.push(cb);
+      return unlisten;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      core: { invoke: vi.fn() },
+      event: { listen },
+    };
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    subscribeTrayCommand(vi.fn(), browserSurface);
+    expect(listen).not.toHaveBeenCalled();
+
+    const received: unknown[] = [];
+    const stop = subscribeTrayCommand((event) => received.push(event), {
+      ...browserSurface,
+      surface: "standalone-desktop",
+    });
+    await Promise.resolve();
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "sync_inbox" } });
+    handlers[0]?.({ payload: { schemaVersion: 2, action: "sync_inbox" } });
+    expect(received).toEqual([{ schemaVersion: 1, action: "sync_inbox" }]);
+    stop();
+    expect(unlisten).toHaveBeenCalledOnce();
   });
 
   it("gates openCoremailLoginWebview and completeNativeLogin strictly to standalone-desktop", async () => {

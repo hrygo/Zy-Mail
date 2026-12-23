@@ -6,6 +6,7 @@
 //! - `src/auth/runtime-handshake.js` (`RuntimeStdinHandshake`)
 
 use crate::auth_webview::{AuthBrokerError, BrokerAuthRequest, BrokerAuthSuccess};
+use crate::desktop_ipc::DesktopIpcService;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -25,6 +26,7 @@ pub const SHELL_ID_STANDALONE: &str = "coremail-standalone";
 pub const HEADER_CONTROL_TOKEN: &str = "x-coremail-control-token";
 pub const HEADER_AUTH_BROKER_TOKEN: &str = "x-coremail-auth-broker-token";
 pub const PATH_CONTROL_ATTACH_INFO: &str = "/control/attach-info";
+pub const PATH_CONTROL_DESKTOP_IPC: &str = "/control/desktop-ipc";
 pub const PATH_INTERNAL_COREMAIL_AUTH: &str = "/internal/coremail-auth";
 pub const MACOS_UDS_MAX_BYTES: usize = 104;
 pub const ATTACH_PROBE_TIMEOUT_MS: u64 = 1_500;
@@ -312,6 +314,7 @@ pub struct ControlServerConfig {
     pub broker_token: String,
     pub attach_info: AttachInfoResponse,
     pub auth_handler: Arc<dyn AuthBrokerHandler>,
+    pub desktop_ipc: Arc<DesktopIpcService>,
 }
 
 fn parse_http_request(raw: &str) -> Option<(String, String, HashMap<String, String>, String)> {
@@ -373,6 +376,25 @@ pub fn dispatch_control_http_request(
         }
         let resp_body = serde_json::to_string(&config.attach_info)
             .unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
+        return format_json_http_response(200, "OK", &resp_body);
+    }
+
+    if method == "POST" && path == PATH_CONTROL_DESKTOP_IPC {
+        let provided = headers.get(HEADER_CONTROL_TOKEN).map(String::as_str);
+        if verify_control_token(provided, &config.control_token).is_err() {
+            return format_json_http_response(
+                401,
+                "Unauthorized",
+                r#"{"ok":false,"code":"CONTROL_UNAUTHORIZED"}"#,
+            );
+        }
+        // Every authenticated desktop-ipc request gets a schema-shaped
+        // envelope at HTTP 200; protocol and idempotency failures live inside
+        // `ok: false, error.code` so callers can distinguish them from a
+        // transport outage and fall back to the deep link accordingly.
+        let resp_body = config
+            .desktop_ipc
+            .handle_request_json(body, now_epoch_ms());
         return format_json_http_response(200, "OK", &resp_body);
     }
 
@@ -697,6 +719,7 @@ mod tests {
             broker_token,
             attach_info: expected.clone(),
             auth_handler: Arc::new(DefaultAuthBrokerHandler),
+            desktop_ipc: Arc::new(DesktopIpcService::new(None)),
         });
 
         let handle = start_uds_control_server(&sock, cfg).unwrap();
@@ -749,6 +772,7 @@ mod tests {
                 },
             },
             auth_handler: Arc::new(MockAuthHandler),
+            desktop_ipc: Arc::new(DesktopIpcService::new(None)),
         };
 
         let raw_ok = format!(
@@ -766,5 +790,54 @@ mod tests {
         let resp_busy = dispatch_control_http_request(&cfg, &m2, &p2, &h2, &b2);
         assert!(resp_busy.starts_with("HTTP/1.1 409 Conflict"));
         assert!(resp_busy.contains("AUTH_INTERACTIVE_IN_PROGRESS"));
+    }
+
+    #[test]
+    fn desktop_ipc_route_requires_control_token_and_answers_negotiate() {
+        let control_token = generate_hex_token_32().unwrap();
+        let broker_token = generate_hex_token_32().unwrap();
+        let cfg = ControlServerConfig {
+            control_token: control_token.clone(),
+            broker_token: broker_token.clone(),
+            attach_info: AttachInfoResponse {
+                ok: true,
+                holder: SHELL_ID_STANDALONE.into(),
+                port: 18423,
+                origin: format!("{}://{}:18423", "http", "127.0.0.1"),
+                local_api_token: "d".repeat(64),
+                auth_broker: AuthBrokerDescriptor {
+                    transport: "uds".into(),
+                    socket_path: Some("/tmp/zm-test.sock".into()),
+                    broker_url: None,
+                    broker_token,
+                },
+            },
+            auth_handler: Arc::new(DefaultAuthBrokerHandler),
+            desktop_ipc: Arc::new(DesktopIpcService::new(None)),
+        };
+
+        let body = r#"{"schema_version":1,"protocol":"desktop-ipc-v1","protocol_version":"1.0","kind":"request","request_id":"req_route_1","principal":{"kind":"dsh-mail"},"action":"negotiate","timeout_ms":2000,"capabilities":["focus_window","draft_open_review"]}"#;
+        let raw_ok = format!(
+            "POST {PATH_CONTROL_DESKTOP_IPC} HTTP/1.1\r\nHost: localhost\r\n{HEADER_CONTROL_TOKEN}: {control_token}\r\n\r\n{body}"
+        );
+        let (m, p, h, b) = parse_http_request(&raw_ok).unwrap();
+        let response = dispatch_control_http_request(&cfg, &m, &p, &h, &b);
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        let (_, payload) = response.split_once("\r\n\r\n").unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(payload).unwrap();
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["action"], "negotiate");
+        assert_eq!(
+            parsed["result"]["capabilities"],
+            serde_json::json!(["focus_window", "draft_open_review"])
+        );
+
+        let raw_bad = format!(
+            "POST {PATH_CONTROL_DESKTOP_IPC} HTTP/1.1\r\nHost: localhost\r\n{HEADER_CONTROL_TOKEN}: wrong-token\r\n\r\n{body}"
+        );
+        let (m, p, h, b) = parse_http_request(&raw_bad).unwrap();
+        let response = dispatch_control_http_request(&cfg, &m, &p, &h, &b);
+        assert!(response.starts_with("HTTP/1.1 401 Unauthorized"));
+        assert!(!response.contains("capabilities"));
     }
 }

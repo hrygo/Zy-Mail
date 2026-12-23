@@ -19,6 +19,7 @@ import { constantTimeEqualToken, getRuntimeHandshake, readRuntimeStdinHandshake 
 import { statusRoutes } from "./routes/status.js";
 import { eventsRoutes } from "./routes/events.js";
 import { createRealtimeBus } from "./realtime-bus.js";
+import { createDesktopEventPublisher } from "./desktop-events.js";
 import { updateStatusRoutes } from "./routes/update-status.js";
 import { fileRoutes } from "./routes/files.js";
 import { mailRoutes } from "./routes/mail.js";
@@ -198,10 +199,17 @@ export async function buildWebuiServer({
   } catch {
     /* ignore if schema not yet initialized */
   }
-  const realtimeBus = createRealtimeBus({
+  let realtimeBus = null;
+  const desktopEvents = createDesktopEventPublisher({
+    db: appDb,
+    onEvent: (event) => realtimeBus?.publish("desktop_event", event),
+  });
+  realtimeBus = createRealtimeBus({
     db: appDb,
     ...(realtimePollMs !== undefined ? { pollIntervalMs: realtimePollMs } : {}),
     ...(realtimeHeartbeatMs !== undefined ? { heartbeatMs: realtimeHeartbeatMs } : {}),
+    desktopSnapshot: () => desktopEvents.snapshot(),
+    onDataChange: () => desktopEvents.poll(),
   });
   const manager = jobManager || createJobManager({
     db: appDb,
@@ -453,6 +461,11 @@ export async function buildWebuiServer({
       // keeps these reads loopback-only; state-changing requests and the SSE
       // stream remain session-protected below.
       if (pathname !== "/api/events" && (request.method === "GET" || request.method === "HEAD")) return;
+      // The native shell owns the ephemeral local API token and authenticates
+      // its background SSE reader with that header instead of a browser
+      // session cookie. No browser page can read or forge this token.
+      if (pathname === "/api/events"
+        && constantTimeEqualToken(request.headers["x-coremail-local-token"], effectiveLocalApiToken)) return;
 
       const sessionResult = sessionService.authenticate(request);
       if (sessionResult.ok) return;
@@ -484,7 +497,7 @@ export async function buildWebuiServer({
   await app.register(healthRoutes, { db: appDb, runtimeIdentity: RUNNING_RUNTIME_IDENTITY });
   await app.register(runtimeSurfaceRoutes);
   await app.register(authSessionImportRoutes, { sessionService, sessionImportToken, canonicalAccountEmail, db: appDb });
-  await app.register(eventsRoutes, { realtimeBus, sessionService, strictHost });
+  await app.register(eventsRoutes, { realtimeBus, sessionService, strictHost, localApiToken: effectiveLocalApiToken });
   await app.register(statusRoutes, { db: appDb });
   await app.register(updateStatusRoutes, {
     sessionService,
@@ -725,6 +738,7 @@ export async function buildWebuiServer({
   });
 
   app.addHook("preClose", async () => {
+    desktopEvents.close();
     realtimeBus.close();
     await updateScheduler?.stop();
     await manager.stop?.();
