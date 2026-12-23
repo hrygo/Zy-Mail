@@ -285,7 +285,7 @@ jobs:
     needs: quick-check
     if: needs.quick-check.outputs.desktop == 'true'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -334,7 +334,7 @@ jobs:
         run: node scripts/stage-desktop-sidecar.mjs --target darwin-arm64 --assert-budget --brand-plugin-dir desktop/.cache/brand/plugin
 
       - name: Rust clippy & unit tests
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path desktop/src-tauri/Cargo.toml

@@ -48,7 +48,7 @@ describe("Release Gateways (Subproject A)", () => {
     assert.match(jobs, /knowledge-and-probes:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 8/);
     assert.match(jobs, /node-suite:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 12[\s\S]*?fail-fast: false[\s\S]*?shard: \[1, 2, 3, 4\]/);
     assert.match(jobs, /windows-smoke:[\s\S]*?needs: quick-check[\s\S]*?runs-on: windows-2025\n    timeout-minutes: 15/);
-    assert.match(jobs, /desktop-check:[\s\S]*?needs: quick-check[\s\S]*?if: needs\.quick-check\.outputs\.desktop == 'true'[\s\S]*?runs-on: macos-15\n    timeout-minutes: 20/);
+    assert.match(jobs, /desktop-check:[\s\S]*?needs: quick-check[\s\S]*?if: needs\.quick-check\.outputs\.desktop == 'true'[\s\S]*?runs-on: macos-15\n    timeout-minutes: 35/);
     assert.match(jobs, /desktop-check:[\s\S]*?cargo clippy --manifest-path desktop\/src-tauri\/Cargo\.toml[\s\S]*?cargo test --manifest-path desktop\/src-tauri\/Cargo\.toml/);
     assert.match(jobs, /fetch-depth: 2\n          persist-credentials: false/);
     assert.match(jobs, /node-version: "24\.x"/);
