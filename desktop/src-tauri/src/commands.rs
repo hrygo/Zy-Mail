@@ -317,29 +317,16 @@ pub fn sync_desktop_badge(
     Ok(count)
 }
 
-fn validate_notification_keys(keys: &[String]) -> Result<(), String> {
-    if keys.len() > 64 {
-        return Err("INVALID_NOTIFICATION_KEY".to_string());
-    }
-    for key in keys {
-        let valid_length = (1..=128).contains(&key.len());
-        let valid_chars = key
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
-        if !valid_length || !valid_chars {
-            return Err("INVALID_NOTIFICATION_KEY".to_string());
-        }
-    }
-    Ok(())
-}
-
-/// Validate notification identifiers before any OS center receives them. P1
-/// validates the complete batch and is intentionally a no-op; P2 binds this
-/// command to the native notification engine.
+/// Validate a bounded batch of notification identifiers, then remove the
+/// corresponding entries from the OS notification center.
 #[tauri::command]
-pub fn dismiss_native_notifications(keys: Vec<String>) -> Result<usize, String> {
-    validate_notification_keys(&keys)?;
-    Ok(0)
+pub async fn dismiss_native_notifications(
+    app: AppHandle,
+    keys: Vec<String>,
+    engine: State<'_, crate::notifications::NotificationEngineState>,
+) -> Result<usize, String> {
+    crate::notifications::validate_dismiss_keys(&keys)?;
+    Ok(engine.dismiss(&app, &keys).await)
 }
 
 fn has_parent_directory_component(path: &Path) -> bool {
@@ -536,19 +523,21 @@ mod tests {
     #[test]
     fn dismiss_native_notifications_rejects_unsafe_keys() {
         assert_eq!(
-            dismiss_native_notifications(vec!["contains space".to_string()]),
+            crate::notifications::validate_dismiss_keys(&["contains space".to_string()]),
             Err("INVALID_NOTIFICATION_KEY".to_string())
         );
         assert_eq!(
-            dismiss_native_notifications(vec!["../escape".to_string()]),
+            crate::notifications::validate_dismiss_keys(&["../escape".to_string()]),
             Err("INVALID_NOTIFICATION_KEY".to_string())
         );
         assert_eq!(
-            dismiss_native_notifications(vec!["x".repeat(129)]),
+            crate::notifications::validate_dismiss_keys(&["x".repeat(129)]),
             Err("INVALID_NOTIFICATION_KEY".to_string())
         );
         assert_eq!(
-            dismiss_native_notifications((0..65).map(|i| format!("k{i}")).collect()),
+            crate::notifications::validate_dismiss_keys(
+                &(0..65).map(|i| format!("k{i}")).collect::<Vec<_>>()
+            ),
             Err("INVALID_NOTIFICATION_KEY".to_string())
         );
     }
@@ -556,8 +545,8 @@ mod tests {
     #[test]
     fn dismiss_native_notifications_accepts_safe_keys() {
         assert_eq!(
-            dismiss_native_notifications(vec!["thread.A-1_ok".to_string()]),
-            Ok(0)
+            crate::notifications::validate_dismiss_keys(&["thread.A-1_ok".to_string()]),
+            Ok(())
         );
     }
 

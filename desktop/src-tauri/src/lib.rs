@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod downloads;
 pub mod ipc_server;
 pub mod keychain;
+pub mod notifications;
 pub mod onboarding;
 pub mod sidecar;
 pub mod state_machine;
@@ -230,6 +231,7 @@ pub fn run() {
         .manage(InteractiveAuthGate::default())
         .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())
+        .manage(notifications::NotificationEngineState::default())
         .manage(DesktopRuntimeManager::with_legacy_paths(
             local_dir.clone(),
             legacy_takeover_paths,
@@ -304,6 +306,7 @@ pub fn run() {
             // (or a URL already recorded by the plugin from argv). Routes that
             // arrive before the sidecar is ready are queued for a later flush.
             deep_link::install(app.handle());
+            notifications::install_fallback_handler(app.handle());
 
             // Convergence is independent of login and sidecar startup. Launching
             // or replacing the app is the single user action that renews the
