@@ -16,6 +16,7 @@ pub mod notifications;
 pub mod onboarding;
 pub mod sidecar;
 pub mod state_machine;
+pub mod tray;
 pub mod webui_navigation;
 pub mod window_state;
 
@@ -29,7 +30,6 @@ use std::path::PathBuf;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 #[cfg(target_os = "macos")]
 use tauri::menu::{PredefinedMenuItem, SubmenuBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
@@ -39,42 +39,6 @@ pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
-}
-
-fn export_diagnostics_from_tray() {
-    match commands::export_sanitized_diagnostics() {
-        Ok(path) => {
-            tracing::info!(path = %path, "Exported sanitized diagnostics from system tray");
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, "Failed to export diagnostics from system tray");
-        }
-    }
-}
-
-/// Re-run the same safe startup convergence from a native menu click. This is
-/// a recovery shortcut, not a separate install path: it never replaces an
-/// unknown CLI or takes a busy DSH profile lock, and the WebUI shows any item
-/// that still needs attention.
-fn handle_desktop_integration_menu_retry(app: &tauri::AppHandle) {
-    focus_main_window(app);
-    let data_dir = app
-        .state::<DesktopRuntimeManager>()
-        .snapshot()
-        .map(|snapshot| PathBuf::from(snapshot.data_dir))
-        .unwrap_or_else(|_| ipc_server::resolve_desktop_local_dir());
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let status =
-            desktop_integration::converge_startup_integration(&app_handle, &data_dir).await;
-        tracing::info!(
-            overall = %status.status,
-            cli = %status.cli.status,
-            skills = %status.skills.status,
-            dsh_plugin = %status.dsh_plugin.status,
-            "Desktop integration menu retry completed"
-        );
-    });
 }
 
 #[cfg(target_os = "macos")]
@@ -140,7 +104,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "menu_show" => focus_main_window(app),
-        "menu_install_cli" => handle_desktop_integration_menu_retry(app),
+        "menu_install_cli" => tray::handle_desktop_integration_menu_retry(app),
         _ => {}
     });
     Ok(())
@@ -148,63 +112,6 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg(not(target_os = "macos"))]
 fn setup_app_menu(_app: &tauri::App) -> tauri::Result<()> {
-    Ok(())
-}
-
-fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
-    let version = app.package_info().version.to_string();
-    let version_item = MenuItemBuilder::with_id(
-        "tray_version",
-        format!("{} v{version}", brand::DISPLAY_NAME),
-    )
-    .enabled(false)
-    .build(app)?;
-    let show_item = MenuItemBuilder::with_id("tray_show", format!("显示 {}", brand::DISPLAY_NAME))
-        .build(app)?;
-    let diag_item = MenuItemBuilder::with_id("tray_diagnostics", "导出脱敏诊断日志").build(app)?;
-    let cli_install_item =
-        MenuItemBuilder::with_id("tray_install_cli", "重新检查本机 AI 接入…").build(app)?;
-    let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
-        .build(app)?;
-    let menu = MenuBuilder::new(app)
-        .item(&version_item)
-        .separator()
-        .item(&show_item)
-        .item(&diag_item)
-        .item(&cli_install_item)
-        .separator()
-        .item(&quit_item)
-        .build()?;
-
-    let mut builder = TrayIconBuilder::with_id("zymail-tray")
-        .menu(&menu)
-        .tooltip(format!("{} v{version}", brand::DISPLAY_NAME))
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "tray_show" => focus_main_window(app),
-            "tray_diagnostics" => export_diagnostics_from_tray(),
-            "tray_install_cli" => handle_desktop_integration_menu_retry(app),
-            "tray_quit" => {
-                app.state::<DesktopRuntimeManager>().shutdown_sync();
-                app.exit(0);
-            }
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                focus_main_window(tray.app_handle());
-            }
-        });
-
-    if let Some(icon) = app.default_window_icon().cloned() {
-        builder = builder.icon(icon);
-    }
-
-    let _tray = builder.build(app)?;
     Ok(())
 }
 
@@ -229,6 +136,8 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
+        .manage(tray::DesktopCountersState::default())
+        .manage(tray::TrayVisualState::default())
         .manage(InteractiveAuthGate::default())
         .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())
@@ -301,7 +210,7 @@ pub fn run() {
             if let Err(err) = setup_app_menu(app) {
                 tracing::warn!(error = %err, "Failed to initialize native app menu");
             }
-            if let Err(err) = setup_system_tray(app) {
+            if let Err(err) = tray::setup_system_tray(app) {
                 tracing::warn!(error = %err, "Failed to initialize system tray icon");
             }
 
@@ -330,6 +239,7 @@ pub fn run() {
                     host_activation = %status.host_activation,
                     "Desktop integration convergence completed"
                 );
+                tray::refresh_system_tray(&integration_app);
             });
 
             let app_handle = app.handle().clone();
@@ -410,6 +320,7 @@ pub fn run() {
                         {
                             tracing::info!("Navigated main window to the desktop WebUI bootstrap entry");
                         }
+                        tray::refresh_system_tray(&app_handle);
                         // Only now allow hot delivery. Any route that arrived
                         // during the final initialization step is still gated
                         // and is consumed exactly once by this flush.
@@ -418,6 +329,7 @@ pub fn run() {
                     }
                     Err(err) => {
                         tracing::error!(error = %err, "Desktop runtime bootstrap failed");
+                        tray::refresh_system_tray(&app_handle);
                         deep_link::enable_dispatch(&app_handle);
                     }
                 }

@@ -494,6 +494,11 @@ export interface AuthWindowStateEvent {
   snapshot?: DesktopRuntimeSnapshot | null;
 }
 
+export interface TrayCommandEvent {
+  schemaVersion: number;
+  action: "sync_inbox";
+}
+
 export interface PublicProfileOnboardingResult {
   status: "created" | "existing";
   profilePath: string;
@@ -562,6 +567,47 @@ export function subscribeAuthWindowState(
   let unlisten: (() => void) | null = null;
   void listen("zymail://auth-window-state", (e) => {
     if (!disposed && e?.payload) handler(e.payload);
+  })
+    .then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    if (unlisten) unlisten();
+  };
+}
+
+/**
+ * Subscribe to bounded commands selected from the native tray. The tray never
+ * sends mail content, credentials or approval grants; the WebUI applies its
+ * normal in-page action guards after receiving the event.
+ */
+export function subscribeTrayCommand(
+  handler: (event: TrayCommandEvent) => void,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): () => void {
+  if (surfaceOverride && surfaceOverride.surface !== "standalone-desktop") {
+    return () => {};
+  }
+  if (typeof window === "undefined") return () => {};
+  const listen = (window as unknown as {
+    __TAURI__?: {
+      event?: {
+        listen?: (
+          name: string,
+          cb: (event: { payload?: TrayCommandEvent }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }).__TAURI__?.event?.listen;
+  if (typeof listen !== "function") return () => {};
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen("zymail://tray-command", (event) => {
+    if (disposed || event?.payload?.schemaVersion !== 1) return;
+    handler(event.payload);
   })
     .then((fn) => {
       if (disposed) fn();
