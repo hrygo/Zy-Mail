@@ -276,12 +276,19 @@ export function tauriBrandOverlay({ brand, tauriConf, iconPaths = null } = {}) {
   };
 }
 
-function replaceBrandDisplayName(value, displayName) {
-  if (typeof value === "string") return value.split("Zy-Mail").join(displayName);
-  if (Array.isArray(value)) return value.map((item) => replaceBrandDisplayName(item, displayName));
+function replaceBrandDisplayName(value, displayName, sourceDisplayNames = []) {
+  if (typeof value === "string") {
+    let replaced = value;
+    for (const source of [...sourceDisplayNames, "Zy-Mail"]) {
+      if (typeof source !== "string" || source === "" || source === displayName) continue;
+      replaced = replaced.split(source).join(displayName);
+    }
+    return replaced;
+  }
+  if (Array.isArray(value)) return value.map((item) => replaceBrandDisplayName(item, displayName, sourceDisplayNames));
   if (value !== null && typeof value === "object") {
     const result = {};
-    for (const [key, entry] of Object.entries(value)) result[key] = replaceBrandDisplayName(entry, displayName);
+    for (const [key, entry] of Object.entries(value)) result[key] = replaceBrandDisplayName(entry, displayName, sourceDisplayNames);
     return result;
   }
   return value;
@@ -390,6 +397,7 @@ export function writeBrandOutputs({
   publicPath = DEFAULT_PUBLIC_CONFIG,
   schemaPath = DEFAULT_SCHEMA,
   overrideApplied = false,
+  sourceDisplayNames = [],
   tempRoot = tmpdir(),
 } = {}) {
   const safeOut = assertSafeBrandOutDir(outDir, { rootDir, tempRoot });
@@ -432,7 +440,7 @@ export function writeBrandOutputs({
     const sourcePath = join(localeSourceDir, locale + ".json");
     if (!existsSync(sourcePath)) continue;
     const original = readJsonFile(sourcePath, "BRAND_PLUGIN_SOURCE_INVALID", "plugin locale " + locale);
-    const rebranded = replaceBrandDisplayName(original, brand.displayName);
+    const rebranded = replaceBrandDisplayName(original, brand.displayName, sourceDisplayNames);
     writeOutput("plugin/locale/" + locale + ".json", JSON.stringify(rebranded, null, 2) + "\n");
   }
   writeOutput("plugin/brand.json", JSON.stringify({
@@ -505,6 +513,7 @@ export function applyBrand({
     publicPath: resolve(publicPath),
     schemaPath: resolve(schemaPath),
     overrideApplied: resolved.overrideApplied,
+    sourceDisplayNames: [resolved.publicBrand.displayName],
   });
   return { ...outputs, brand: resolved.brand, overrideApplied: resolved.overrideApplied };
 }
