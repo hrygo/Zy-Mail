@@ -635,6 +635,14 @@ async fn converge_startup_integration_locked(
     app: &AppHandle,
     data_dir: &Path,
 ) -> DesktopIntegrationStatus {
+    if crate::onboarding::product_profile_path(data_dir).exists() {
+        if let Err(error) = crate::onboarding::ensure_public_recipient_policy(data_dir) {
+            tracing::warn!(
+                error = %error,
+                "failed to converge default recipient policy during desktop startup"
+            );
+        }
+    }
     let app_version = app.package_info().version.to_string();
     let resource_dir = app.path().resource_dir().ok();
     let assets = match sidecar::resolve_bundled_sidecar_paths(resource_dir.as_deref()) {

@@ -7,6 +7,7 @@ import { ConfirmModal } from "./ConfirmModal";
 const LOAD_ERROR_MESSAGE = "收件人保护名单暂时无法读取，当前为只读状态。";
 const SAVE_ERROR_MESSAGE = "保存保护名单失败，请稍后重试。";
 const RESTORE_ERROR_MESSAGE = "恢复历史版本失败，请稍后重试。";
+const INITIALIZE_ERROR_MESSAGE = "初始化默认保护名单失败，请稍后重试。";
 const ADD_ERROR_MESSAGE = "请输入完整的邮箱地址，例如 name@example.com。";
 const DUPLICATE_ERROR_MESSAGE = "这个邮箱已经在名单里了。";
 const EMPTY_CONFIRM_MESSAGE = "保存后名单会变成空的：任何收件人都会不加确认直接发送。确认要清空吗？";
@@ -97,8 +98,10 @@ export function ProtectedRecipientsPanel({
   const [draft, setDraft] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [initializing, setInitializing] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [policyMissing, setPolicyMissing] = useState(false);
+  const [policyInvalid, setPolicyInvalid] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -130,7 +133,8 @@ export function ProtectedRecipientsPanel({
       setSnapshot(next);
       setDraft([...next.recipients]);
       setUnavailable(!next.available);
-      setPolicyMissing(!next.available);
+      setPolicyInvalid(!next.available && next.status === "invalid");
+      setPolicyMissing(!next.available && next.status !== "invalid");
       setConflictMessage(null);
       setSuccessMessage(null);
       setReloadHint(false);
@@ -145,6 +149,7 @@ export function ProtectedRecipientsPanel({
       if (!mounted.current) return;
       setUnavailable(true);
       setPolicyMissing(false);
+      setPolicyInvalid(false);
       setErrorMessage(LOAD_ERROR_MESSAGE);
     } finally {
       if (mounted.current) setLoading(false);
@@ -165,10 +170,10 @@ export function ProtectedRecipientsPanel({
   const draftKey = useMemo(() => [...draft].sort().join("\n"), [draft]);
   const isDirty = snapshot !== null && savedKey !== draftKey;
   const expired = snapshot?.status === "expired";
-  const canEdit = !loading && !saving && !unavailable && snapshot !== null && snapshot.available && !expired;
+  const canEdit = !loading && !saving && !initializing && !unavailable && snapshot !== null && snapshot.available && !expired;
   const expiresAtLabel = formatExpiryDate(snapshot?.expires_at);
   navigationDirtyRef.current = isDirty;
-  navigationBusyRef.current = saving || restoring !== null;
+  navigationBusyRef.current = saving || initializing || restoring !== null;
 
   useEffect(() => {
     onNavigationGuardChange?.(async () => {
@@ -280,7 +285,8 @@ export function ProtectedRecipientsPanel({
     setSnapshot(next);
     setDraft([...next.recipients]);
     setUnavailable(!next.available);
-    setPolicyMissing(!next.available);
+    setPolicyInvalid(!next.available && next.status === "invalid");
+    setPolicyMissing(!next.available && next.status !== "invalid");
     return next;
   };
 
@@ -291,9 +297,12 @@ export function ProtectedRecipientsPanel({
    */
   const adoptConfirmedSave = (recipients: string[], version: string | null) => {
     setSnapshot((current) => (current
-      ? { ...current, recipients: [...recipients].sort(), policy_version: version ?? current.policy_version }
+      ? { ...current, available: true, status: "ready", recipients: [...recipients].sort(), policy_version: version ?? current.policy_version }
       : current));
     setDraft([...recipients].sort());
+    setUnavailable(false);
+    setPolicyMissing(false);
+    setPolicyInvalid(false);
     setReloadHint(true);
   };
 
@@ -382,6 +391,43 @@ export function ProtectedRecipientsPanel({
       setErrorMessage(RESTORE_ERROR_MESSAGE);
     } finally {
       setRestoring(null);
+    }
+  };
+
+  const initializeDefaultPolicy = async () => {
+    setInitializing(true);
+    setErrorMessage(null);
+    setConflictMessage(null);
+    setSuccessMessage(null);
+    setReloadHint(false);
+    try {
+      const response = await fetch("/api/protected-recipients/initialize", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: "{}",
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          setConflictMessage("本机策略状态已变化，请重新检查后再试。");
+        } else {
+          setErrorMessage(INITIALIZE_ERROR_MESSAGE);
+        }
+        return;
+      }
+      const result = await response.json();
+      const version = typeof result?.policy_version === "string" ? result.policy_version : "1.0.0";
+      try {
+        await refresh();
+        setReloadHint(false);
+        setSuccessMessage(`已初始化默认空名单（版本 ${version}），现在可以正常发信或添加受保护收件人。`);
+      } catch {
+        adoptConfirmedSave([], version);
+        setSuccessMessage(`已初始化默认空名单（版本 ${version}），但重新读取名单失败，请点「重新加载名单」确认。`);
+      }
+    } catch {
+      setErrorMessage(INITIALIZE_ERROR_MESSAGE);
+    } finally {
+      if (mounted.current) setInitializing(false);
     }
   };
 
@@ -591,7 +637,36 @@ export function ProtectedRecipientsPanel({
           <div className="protected-recipients-state-icon" aria-hidden="true">i</div>
           <div className="protected-recipients-state-copy">
             <strong>本机还没有收件人保护策略</strong>
-            <span>名单由策略包提供，不是你在这里填的。请联系管理员拿一份最新的策略包并安装，然后再回到这一页编辑。</span>
+            <span>公开版桌面端可一键初始化默认空名单以启用编辑和发信；若组织提供了统一策略包，也可安装后点击重新检查。</span>
+          </div>
+          <div className="protected-recipients-state-actions">
+            <button
+              type="button"
+              className="btn btn-md btn-primary"
+              disabled={initializing}
+              onClick={() => void initializeDefaultPolicy()}
+            >
+              {initializing && <span className="protected-recipients-spinner" aria-hidden="true" />}
+              {initializing ? "初始化中…" : "初始化空名单"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-md btn-secondary"
+              disabled={initializing}
+              onClick={() => void loadSnapshot()}
+            >
+              重新检查
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!loading && policyInvalid && (
+        <div className="protected-recipients-state protected-recipients-state--error" role="alert">
+          <div className="protected-recipients-state-icon" aria-hidden="true">!</div>
+          <div className="protected-recipients-state-copy">
+            <strong>本机收件人保护策略已损坏或格式无效</strong>
+            <span>为避免跳过发信保护，系统不会自动覆盖异常策略文件。请修复或重新安装策略包后点击重新检查。</span>
           </div>
           <button type="button" className="btn btn-md btn-secondary" onClick={() => void loadSnapshot()}>
             重新检查
@@ -599,7 +674,7 @@ export function ProtectedRecipientsPanel({
         </div>
       )}
 
-      {!loading && unavailable && !policyMissing && (
+      {!loading && unavailable && !policyMissing && !policyInvalid && (
         <div className="protected-recipients-state protected-recipients-state--error" role="status">
           <div className="protected-recipients-state-icon" aria-hidden="true">!</div>
           <div className="protected-recipients-state-copy">

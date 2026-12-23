@@ -266,3 +266,61 @@ test("GET /api/protected-recipients reports an absent policy as unavailable", as
   assert.equal(response.json().available, false);
   assert.deepEqual(response.json().recipients, []);
 });
+
+test("POST /api/protected-recipients/initialize creates a default empty policy when absent and refuses to overwrite existing or corrupted policies", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "zymail-webui-protected-init-"));
+  const db = createDatabase(":memory:");
+  initSchema(db);
+  const app = await buildWebuiServer({
+    distDir: createFixtureDist(),
+    db,
+    backgroundSync: false,
+    protectedRecipientPolicyPaths: {
+      policyRoot: root,
+      policyPath: join(root, "recipient-policy.json"),
+      profilePath: join(root, "product-profile.json"),
+    },
+  });
+  t.after(async () => {
+    await app.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // 1. Initializes a valid empty 1.0.0 policy when absent.
+  const initRes = await app.inject({
+    method: "POST",
+    url: "/api/protected-recipients/initialize",
+    headers: mutationHeaders(),
+    payload: {},
+  });
+  assert.equal(initRes.statusCode, 200);
+  assert.equal(initRes.json().policy_version, "1.0.0");
+  assert.deepEqual(initRes.json().recipients, []);
+
+  const loaded = loadRecipientPolicy({ policyPath: join(root, "recipient-policy.json") });
+  assert.equal(loaded.available, true);
+  assert.equal(loaded.status, "ready");
+  assert.equal(loaded.recipients.size, 0);
+
+  // 2. Refuses to overwrite an already-installed policy.
+  const secondRes = await app.inject({
+    method: "POST",
+    url: "/api/protected-recipients/initialize",
+    headers: mutationHeaders(),
+    payload: {},
+  });
+  assert.equal(secondRes.statusCode, 409);
+
+  // 3. Refuses to overwrite a corrupted policy (fail-closed).
+  const corrupted = "{not valid json";
+  writeFileSync(join(root, "recipient-policy.json"), corrupted);
+  const corruptRes = await app.inject({
+    method: "POST",
+    url: "/api/protected-recipients/initialize",
+    headers: mutationHeaders(),
+    payload: {},
+  });
+  assert.equal(corruptRes.statusCode, 409);
+  assert.equal(readFileSync(join(root, "recipient-policy.json"), "utf8"), corrupted);
+});
