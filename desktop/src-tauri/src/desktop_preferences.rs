@@ -114,11 +114,30 @@ impl DesktopPreferencesState {
             .unwrap_or(true)
     }
 
-    pub fn is_dnd_active(&self, now_ms: u64) -> bool {
+    pub fn dnd_until_epoch_ms(&self) -> Option<u64> {
         self.inner
             .lock()
             .ok()
             .and_then(|guard| guard.dnd_until_epoch_ms)
+    }
+
+    /// Update and persist only the DND deadline, returning the stored value.
+    /// Zero is normalized to `None`, matching the existing IPC command contract.
+    pub fn set_dnd_until_epoch_ms(&self, epoch_ms: Option<u64>) -> Option<u64> {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.dnd_until_epoch_ms = epoch_ms.filter(|value| *value != 0);
+        let stored = guard.dnd_until_epoch_ms;
+        let updated = guard.clone();
+        drop(guard);
+        self.persist(&updated);
+        stored
+    }
+
+    pub fn is_dnd_active(&self, now_ms: u64) -> bool {
+        self.dnd_until_epoch_ms()
             .map(|until| until > now_ms)
             .unwrap_or(false)
     }
@@ -144,6 +163,22 @@ impl DesktopPreferencesState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dnd_helper_persists_and_normalizes_zero_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
+        assert_eq!(state.set_dnd_until_epoch_ms(Some(1_700_000_000_000)), Some(1_700_000_000_000));
+
+        let reloaded = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
+        assert_eq!(reloaded.dnd_until_epoch_ms(), Some(1_700_000_000_000));
+        assert!(reloaded.is_dnd_active(1_600_000_000_000));
+
+        assert_eq!(reloaded.set_dnd_until_epoch_ms(Some(0)), None);
+        let cleared = DesktopPreferencesState::load_or_default(dir.path().to_path_buf());
+        assert_eq!(cleared.dnd_until_epoch_ms(), None);
+        assert!(!cleared.is_dnd_active(0));
+    }
 
     #[test]
     fn persists_and_reloads_desktop_preferences() {
