@@ -16,7 +16,7 @@ import { createWorkspaceApi, newWorkspaceRequestId, WorkspaceApi, WorkspaceApiEr
 import { upsertWaitingSituation, type TrackProgressApiSubset } from "../workspace/track-progress";
 import type { MatchedOpenSituation } from "../types";
 import { ComposeParticipantPicker } from "./ComposeParticipantPicker";
-import { RecipientPicker, type RecipientField } from "./RecipientPicker";
+import { normalizeRecipient, RecipientPicker, splitDraft, type RecipientField } from "./RecipientPicker";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
 import type {
   ContactCandidate,
@@ -149,19 +149,20 @@ export const QUICK_SNIPPETS: QuickSnippet[] = [
   },
 ];
 
-export function calculateTextStats(html: string): { words: number; readingMinutes: number } {
-  let text = "";
+function extractPlainText(html: string): string {
   if (typeof DOMParser !== "undefined") {
     try {
       const doc = new DOMParser().parseFromString(html, "text/html");
-      text = doc.body.textContent || "";
+      return doc.body.textContent || "";
     } catch {
-      text = html.replace(/<[^>]+>/g, " ");
+      return html.replace(/<[^>]+>/g, " ");
     }
-  } else {
-    text = html.replace(/<[^>]+>/g, " ");
   }
-  const clean = text.trim();
+  return html.replace(/<[^>]+>/g, " ");
+}
+
+export function calculateTextStats(html: string): { words: number; readingMinutes: number } {
+  const clean = extractPlainText(html).trim();
   if (!clean) return { words: 0, readingMinutes: 0 };
   const chineseChars = clean.match(/[\u4e00-\u9fa5]/g) || [];
   const nonChinese = clean.replace(/[\u4e00-\u9fa5]/g, " ").trim();
@@ -169,6 +170,53 @@ export function calculateTextStats(html: string): { words: number; readingMinute
   const totalWords = chineseChars.length + englishWords.length;
   const readingMinutes = Math.max(1, Math.ceil(totalWords / 250));
   return { words: totalWords, readingMinutes };
+}
+
+function parsePendingRecipients(drafts: Record<RecipientField, string>): {
+  valid: RecipientLists;
+  invalid: string[];
+  hasAny: boolean;
+  hasValid: boolean;
+  hasInvalid: boolean;
+} {
+  const valid: RecipientLists = { to: [], cc: [], bcc: [] };
+  const invalid: string[] = [];
+  for (const field of ["to", "cc", "bcc"] as RecipientField[]) {
+    const raw = drafts[field] || "";
+    if (!raw.trim()) continue;
+    for (const token of splitDraft(raw)) {
+      const address = normalizeRecipient(token);
+      if (address) {
+        if (!valid[field].includes(address)) valid[field].push(address);
+      } else {
+        invalid.push(token);
+      }
+    }
+  }
+  const hasValid = valid.to.length > 0 || valid.cc.length > 0 || valid.bcc.length > 0;
+  const hasInvalid = invalid.length > 0;
+  return { valid, invalid, hasAny: hasValid || hasInvalid, hasValid, hasInvalid };
+}
+
+function mergeRecipients(base: RecipientLists, additions: RecipientLists): RecipientLists {
+  const mergeField = (existing: string[], extra: string[]): string[] => {
+    if (extra.length === 0) return existing;
+    const seen = new Set(existing.map((item) => normalizeRecipient(item) || item.trim().toLowerCase()));
+    const next = [...existing];
+    for (const address of extra) {
+      const key = normalizeRecipient(address) || address.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        next.push(address);
+      }
+    }
+    return next;
+  };
+  return {
+    to: mergeField(base.to, additions.to),
+    cc: mergeField(base.cc, additions.cc),
+    bcc: mergeField(base.bcc, additions.bcc),
+  };
 }
 
 function initialRecipients(): RecipientLists {
@@ -431,6 +479,7 @@ export function ComposeMailView({
   const draftsMenuRef = useRef<HTMLDivElement | null>(null);
   const draftsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [sendBusy, setSendBusy] = useState(false);
+  const [sendPreparing, setSendPreparing] = useState(false);
   const [sendActivity, setSendActivity] = useState<"send" | "verify" | "refresh">("send");
   const deliveryNotifications = useRef(new Set<string>());
   const deliveryListener = useRef(onDeliverySettled);
@@ -459,6 +508,7 @@ export function ComposeMailView({
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const attachmentInFlight = useRef(false);
   const sendInFlight = useRef(false);
+  const sendPreparingRef = useRef(false);
   const draftSwitchInFlight = useRef(false);
   const [showCc, setShowCc] = useState(false);
   const [showBcc, setShowBcc] = useState(false);
@@ -560,10 +610,11 @@ export function ComposeMailView({
     session: HumanComposeSession | null;
     dirty: boolean;
     recipients: RecipientLists;
+    recipientDrafts: Record<RecipientField, string>;
     subject: string;
     htmlBody: string;
-  }>({ session: null, dirty: false, recipients: initialRecipients(), subject: "", htmlBody: "" });
-  latestDraftRef.current = { session, dirty, recipients, subject, htmlBody };
+  }>({ session: null, dirty: false, recipients: initialRecipients(), recipientDrafts: { to: "", cc: "", bcc: "" }, subject: "", htmlBody: "" });
+  latestDraftRef.current = { session, dirty, recipients, recipientDrafts, subject, htmlBody };
   /** Intent for the lazily created row, so a reply/forward keeps its origin when it is first saved. */
   const createIntentRef = useRef<Omit<HumanComposeCreateInput, "to" | "cc" | "bcc" | "subject" | "html_body">>({ mode: "new" });
 
@@ -802,18 +853,35 @@ export function ComposeMailView({
     return [...duplicates];
   }, [recipients]);
   const hasPendingRecipient = Object.values(recipientDrafts).some((draft) => draft.trim().length > 0);
+  const pendingRecipients = useMemo(() => parsePendingRecipients(recipientDrafts), [recipientDrafts]);
+  const effectiveRecipients = useMemo(
+    () => mergeRecipients(recipients, pendingRecipients.valid),
+    [recipients, pendingRecipients.valid],
+  );
+  const effectiveCrossFieldDuplicates = useMemo(() => {
+    const owners = new Map<string, RecipientField>();
+    const duplicates = new Set<string>();
+    for (const field of ["to", "cc", "bcc"] as RecipientField[]) {
+      for (const address of effectiveRecipients[field]) {
+        const owner = owners.get(address);
+        if (owner && owner !== field) duplicates.add(address);
+        else owners.set(address, field);
+      }
+    }
+    return [...duplicates];
+  }, [effectiveRecipients]);
 
   // A reload/closed tab must not silently drop a recipient that has not become a chip yet,
   // nor interrupt an upload or delivery. Internal return waits for an acknowledged save below.
   useEffect(() => {
-    if (!dirty && !hasPendingRecipient && saveState !== "saving" && !attachmentBusy && !sendBusy && !emailTemplateBusy && undoCountdown === null) return;
+    if (!dirty && !hasPendingRecipient && saveState !== "saving" && !attachmentBusy && !sendBusy && !sendPreparing && !emailTemplateBusy && undoCountdown === null) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [attachmentBusy, dirty, emailTemplateBusy, hasPendingRecipient, saveState, sendBusy, undoCountdown]);
+  }, [attachmentBusy, dirty, emailTemplateBusy, hasPendingRecipient, saveState, sendBusy, sendPreparing, undoCountdown]);
 
   const isCcVisible = showCc || recipients.cc.length > 0;
   const isBccVisible = showBcc || recipients.bcc.length > 0;
@@ -979,7 +1047,7 @@ export function ComposeMailView({
   }, [api, applySession, composeVersion, ensureSession, refreshVersion]);
 
   useEffect(() => {
-    if (!session || !dirty || sendBusy || attachmentBusy || session.status === "sending" || conflictLock.current) return undefined;
+    if (!session || !dirty || sendBusy || sendPreparing || attachmentBusy || session.status === "sending" || conflictLock.current) return undefined;
     // Only one save may be in flight: a second request with an already-used expected_version is
     // always a self-inflicted conflict. The running save re-arms this effect when it settles.
     if (saveInFlight.current) return undefined;
@@ -1106,7 +1174,7 @@ export function ComposeMailView({
     }
   }, [htmlBody]);
 
-  const editable = Boolean(session && isEditableStatus(session.status) && !sendBusy && !exitBusy && undoCountdown === null);
+  const editable = Boolean(session && isEditableStatus(session.status) && !sendBusy && !sendPreparing && !exitBusy && undoCountdown === null);
 
   const updateActiveFormats = useCallback(() => {
     if (!editorRef.current) return;
@@ -2387,43 +2455,117 @@ export function ComposeMailView({
       return;
     }
     const current = sessionRef.current || session;
-    if (!current || !editable || attachmentBusy || sendInFlight.current) return;
-    if (!current.compose_id) {
-      // Nothing was saved yet, so there is no revision on the server to send from.
-      setGeneralError("请等待自动保存完成后再发送");
-      return;
-    }
+    if (!current || !editable || attachmentBusy || sendInFlight.current || sendPreparingRef.current) return;
     if (conflictLock.current || saveState === "conflict") {
       setGeneralError("请先处理草稿版本冲突，再发送");
       return;
     }
-    if (dirty || saveState === "saving") {
-      setGeneralError("请等待自动保存完成后再发送");
+
+    const latest = latestDraftRef.current;
+    const latestPending = parsePendingRecipients(latest.recipientDrafts);
+    if (latestPending.hasInvalid) {
+      setGeneralError("收件人地址格式不正确，请修正后再发送");
       return;
     }
-    if (hasPendingRecipient) {
-      setGeneralError("请先按回车确认收件人地址，或修正无效地址");
-      return;
+    const mergedRecipients = mergeRecipients(latest.recipients, latestPending.valid);
+    const duplicateOwners = new Map<string, RecipientField>();
+    let hasCrossFieldDuplicate = false;
+    for (const field of ["to", "cc", "bcc"] as RecipientField[]) {
+      for (const address of mergedRecipients[field]) {
+        const owner = duplicateOwners.get(address);
+        if (owner && owner !== field) {
+          hasCrossFieldDuplicate = true;
+          break;
+        }
+        duplicateOwners.set(address, field);
+      }
+      if (hasCrossFieldDuplicate) break;
     }
-    if (crossFieldDuplicates.length > 0) {
+    if (hasCrossFieldDuplicate) {
       setGeneralError("同一地址出现在多个收件人栏，请先合并重复地址");
       return;
     }
-    if (recipients.to.length === 0) {
+    if (mergedRecipients.to.length === 0) {
       setGeneralError("发送前至少需要一个收件人");
       return;
     }
-    if (!subject.trim()) {
+    if (!latest.subject.trim()) {
       setGeneralError("发送前必须填写主题");
       return;
     }
-    if (!current.text_body.trim()) {
+    const sanitizedHtml = sanitizeEmailHtml(latest.htmlBody);
+    if (!hasVisibleBodyContent(sanitizedHtml) && !current.text_body.trim()) {
       setGeneralError("发送前正文不能为空");
       return;
     }
 
+    if (latestPending.hasValid) {
+      setRecipients(mergedRecipients);
+      clearRecipientDrafts();
+      if (mergedRecipients.cc.length > 0) setShowCc(true);
+      if (mergedRecipients.bcc.length > 0) setShowBcc(true);
+      editSeq.current += 1;
+      if (pendingSince.current === null) pendingSince.current = Date.now();
+      setDirty(true);
+      latestDraftRef.current = {
+        ...latest,
+        dirty: true,
+        recipients: mergedRecipients,
+        recipientDrafts: { to: "", cc: "", bcc: "" },
+      };
+    }
+
+    const needsSave = !current.compose_id
+      || pendingSince.current !== null
+      || latest.dirty
+      || saveInFlight.current
+      || saveState === "saving"
+      || saveState === "failed"
+      || latestPending.hasValid;
+
+    if (needsSave) {
+      sendPreparingRef.current = true;
+      setSendPreparing(true);
+      setGeneralError(null);
+      try {
+        if (saveSettled.current) await saveSettled.current;
+        if (!mountedRef.current) return;
+        if (conflictLock.current) {
+          setGeneralError("请先处理草稿版本冲突，再发送");
+          return;
+        }
+        if (saveRetryPending.current) {
+          setGeneralError("草稿正在重试保存，请稍后再发送");
+          return;
+        }
+        const latestSession = sessionRef.current;
+        if (!latestSession) return;
+        if (!latestSession.compose_id || pendingSince.current !== null || saveState === "failed") {
+          await pushSave(latestSession, {
+            to: mergedRecipients.to,
+            cc: mergedRecipients.cc,
+            bcc: mergedRecipients.bcc,
+            subject: latest.subject,
+            html_body: sanitizedHtml,
+          }, editSeq.current);
+        }
+        if (!mountedRef.current) return;
+        const savedSession = sessionRef.current;
+        if (!savedSession?.compose_id || pendingSince.current !== null || conflictLock.current || saveRetryPending.current || saveInFlight.current) {
+          setGeneralError(conflictLock.current ? "请先处理草稿版本冲突，再发送" : "自动保存失败，请重试后再发送");
+          return;
+        }
+      } finally {
+        sendPreparingRef.current = false;
+        if (mountedRef.current) setSendPreparing(false);
+      }
+    }
+
+    const readySession = sessionRef.current || current;
+    const plainBody = readySession.text_body.trim() || extractPlainText(sanitizedHtml);
+
     // 智能遗漏附件检查
-    if (!attachmentGuardBypassed && !bypassGuard && !force && hasForgottenAttachment(subject, current.text_body, current.attachments.length)) {
+    if (!attachmentGuardBypassed && !bypassGuard && !force && hasForgottenAttachment(latest.subject, plainBody, readySession.attachments.length)) {
       setAttachmentGuardOpen(true);
       return;
     }
@@ -2459,18 +2601,14 @@ export function ComposeMailView({
   }, [
     attachmentBusy,
     attachmentGuardBypassed,
+    clearRecipientDrafts,
     clearUndoTimers,
-    crossFieldDuplicates.length,
-    dirty,
     editable,
     emailTemplatesOpen,
     executeSend,
-    hasPendingRecipient,
-    recipients.to.length,
+    pushSave,
     saveState,
-    sendBusy,
     session,
-    subject,
     undoBufferMs,
   ]);
 
@@ -2911,28 +3049,17 @@ export function ComposeMailView({
           : "请先关闭模板面板，再发送邮件。");
         return;
       }
-      if (!editable || attachmentBusy || saveState === "saving" || sendBusy || conflictLock.current) {
+      if (!editable || attachmentBusy || sendBusy || sendPreparingRef.current || conflictLock.current) {
         return;
       }
-      if (hasPendingRecipient || crossFieldDuplicates.length > 0 || !readyToSend) {
-        if (recipients.to.length === 0 || hasPendingRecipient || crossFieldDuplicates.length > 0) {
+      if (pendingRecipients.hasInvalid || effectiveCrossFieldDuplicates.length > 0 || !readyToSend) {
+        if (effectiveRecipients.to.length === 0 || pendingRecipients.hasInvalid || effectiveCrossFieldDuplicates.length > 0) {
           formRef.current?.querySelector<HTMLInputElement>('input[aria-label="收件人"]')?.focus();
         } else if (!subject.trim()) {
           formRef.current?.querySelector<HTMLInputElement>("#compose-subject")?.focus();
         } else {
           editorRef.current?.focus();
         }
-        return;
-      }
-      if (dirty && session && isEditableStatus(session.status)) {
-        const payload = {
-          to: recipients.to,
-          cc: recipients.cc,
-          bcc: recipients.bcc,
-          subject,
-          html_body: sanitizeEmailHtml(htmlBody),
-        };
-        void pushSave(session, payload, editSeq.current);
         return;
       }
       void handleSend();
@@ -2981,23 +3108,23 @@ export function ComposeMailView({
   }, [
     attachmentBusy,
     attachmentGuardOpen,
-    crossFieldDuplicates.length,
     dirty,
     discardConfirm,
     editable,
+    effectiveCrossFieldDuplicates.length,
+    effectiveRecipients.to.length,
     emailTemplatesOpen,
     handleSend,
     handleUndoSend,
-    hasPendingRecipient,
     htmlBody,
     insertTodayDate,
     linkPopoverOpen,
     openLinkPopover,
+    pendingRecipients.hasInvalid,
     protectedConfirm,
     pushSave,
     recipients,
     runEditorCommand,
-    saveState,
     sendBusy,
     session,
     shortcutsOpen,
@@ -3022,7 +3149,7 @@ export function ComposeMailView({
     );
   }
 
-  const locked = sendBusy || exitBusy || emailTemplateBusy || undoCountdown !== null || session.status === "sending";
+  const locked = sendBusy || sendPreparing || exitBusy || emailTemplateBusy || undoCountdown !== null || session.status === "sending";
   const statusClass = session.status === "sent_verified"
     ? "sent"
     : session.status === "sent_unverified"
@@ -3040,10 +3167,12 @@ export function ComposeMailView({
       ? "邮件可能已经发送，请勿重复发送"
       : session.status === "discarded"
         ? "已放弃"
-        : sendBusy || session.status === "sending"
-          ? "正在发送…"
-          : saveState === "saving"
-            ? "正在保存…"
+        : sendPreparing
+          ? "正在保存并准备发送…"
+          : sendBusy || session.status === "sending"
+            ? "正在发送…"
+            : saveState === "saving"
+              ? "正在保存…"
             : saveState === "saved"
               ? `已保存于 ${formatTime(session.updated_at)}`
               : saveError || (dirty ? "尚未保存 · 正在自动保存" : "尚未保存 · 开始输入后自动保存");
@@ -3063,7 +3192,7 @@ export function ComposeMailView({
       : undefined;
   const selectedEmailTemplate = emailTemplateOptions.find((template) => template.id === selectedEmailTemplateId) || null;
   const readiness = [
-    { id: "recipients", label: "收件人", complete: recipients.to.length > 0 && !hasPendingRecipient && crossFieldDuplicates.length === 0, target: 'input[aria-label="收件人"]' },
+    { id: "recipients", label: "收件人", complete: effectiveRecipients.to.length > 0 && !pendingRecipients.hasInvalid && effectiveCrossFieldDuplicates.length === 0, target: 'input[aria-label="收件人"]' },
     { id: "subject", label: "主题", complete: subject.trim().length > 0, target: "#compose-subject" },
     { id: "body", label: "正文", complete: textStats.words > 0, target: ".compose-editor" },
   ];
@@ -3071,25 +3200,27 @@ export function ComposeMailView({
   const readyToSend = incompleteFields.length === 0;
   const sendHint = emailTemplateBusy
     ? "模板处理中，请等待完成或取消预览后再发送"
-    : undoCountdown !== null
-    ? "准备发送中；取消发送后可继续修改"
-    : hasPendingRecipient
-      ? "请按 Enter 确认收件人地址，或清除未完成输入"
-      : crossFieldDuplicates.length > 0
-        ? "请先合并重复收件人"
-        : !readyToSend
-          ? `待补充：${incompleteFields.map((item) => item.label).join("、")}`
-          : saveState === "conflict"
-            ? "请先处理草稿版本冲突"
-            : saveState === "failed"
-              ? "保存未完成，请重试后再发送"
-              : attachmentBusy
-                ? "附件处理完成后即可发送"
-                : dirty || saveState === "saving"
-                  ? "正在保存你的修改，保存完成后即可发送"
-                  : undoBufferMs > 0
-                    ? `已就绪 · 点击发送后 ${Math.ceil(undoBufferMs / 1000)} 秒内可取消发送`
-                    : "已就绪 · 核对后即可发送";
+    : sendPreparing
+      ? "正在保存最新修改并准备发送…"
+      : undoCountdown !== null
+        ? "准备发送中；取消发送后可继续修改"
+        : pendingRecipients.hasInvalid
+          ? "收件人地址格式不正确，请修正后再发送"
+          : effectiveCrossFieldDuplicates.length > 0
+            ? "请先合并重复收件人"
+            : !readyToSend
+              ? `待补充：${incompleteFields.map((item) => item.label).join("、")}`
+              : saveState === "conflict"
+                ? "请先处理草稿版本冲突"
+                : attachmentBusy
+                  ? "附件处理完成后即可发送"
+                  : saveState === "failed"
+                    ? "上次保存未完成 · 点击发送将自动重试保存并发送"
+                    : dirty || saveState === "saving" || pendingRecipients.hasValid
+                      ? "已就绪 · 点击发送将自动保存最新修改"
+                      : undoBufferMs > 0
+                        ? `已就绪 · 点击发送后 ${Math.ceil(undoBufferMs / 1000)} 秒内可取消发送`
+                        : "已就绪 · 核对后即可发送";
 
   return (
     <section
@@ -4524,7 +4655,7 @@ export function ComposeMailView({
                     className="btn btn-primary btn-md compose-send-btn"
                     type="submit"
                     data-testid="compose-send"
-                    disabled={!editable || emailTemplateBusy || !readyToSend || dirty || saveState === "saving" || saveState === "failed" || saveState === "conflict" || attachmentBusy}
+                    disabled={!editable || emailTemplateBusy || !readyToSend || saveState === "conflict" || attachmentBusy || sendPreparing}
                     aria-describedby={isEditableStatus(session.status) ? "compose-send-hint" : undefined}
                     title={sendHint}
                   >
@@ -4533,13 +4664,16 @@ export function ComposeMailView({
                         <span className="compose-undo-spinner" aria-hidden="true" />
                         <span>准备发送中 ({undoCountdown}s)…</span>
                       </>
+                    ) : sendPreparing ? (
+                      <>
+                        <span className="compose-send-spinner" aria-hidden="true" />
+                        <span>正在保存并发送…</span>
+                      </>
                     ) : sendBusy ? (
                       <>
                         <span className="compose-send-spinner" aria-hidden="true" />
                         <span>正在发送…</span>
                       </>
-                    ) : dirty || saveState === "saving" ? (
-                      <span>{saveState === "failed" ? "保存失败" : "保存后可发送"}</span>
                     ) : (
                       <>
                         <span>发送</span>
