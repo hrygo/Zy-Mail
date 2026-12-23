@@ -54,6 +54,37 @@ export function sanitizeJobText(value) {
   return sanitizeSummary(text);
 }
 
+const SQLITE_READONLY = 8;
+
+function isReadOnlyDatabaseError(error) {
+  if (!error) return false;
+  if (error.code === "DB_WRITES_BLOCKED" || error.code === "DB_READONLY") return true;
+  if (error.code === "ERR_SQLITE_ERROR" && (Number(error.errcode) & 0xff) === SQLITE_READONLY) return true;
+  return /readonly database/i.test(String(error.message || ""));
+}
+
+export function summarizeJobFailure(log, exitCode = null) {
+  const text = sanitizeJobText(log || "").trim();
+  if (/readonly database/i.test(text)) {
+    return "本地邮件数据库当前为只读，无法写入同步结果，请检查数据目录权限或迁移状态";
+  }
+  if (/Session unavailable:|Validated session was not persisted/i.test(text)) {
+    return "登录会话已失效，请重新登录后再同步";
+  }
+  if (/Maintenance lock/i.test(text)) {
+    return "本地数据库正在维护中，请稍后再试";
+  }
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("at ") && !/^Node\.js v\d+/i.test(line));
+  const tail = lines[lines.length - 1];
+  if (tail) return tail.length > 200 ? `${tail.slice(0, 199)}…` : tail;
+  return exitCode !== null && exitCode !== undefined
+    ? `同步任务异常退出 (exit ${exitCode})`
+    : "同步任务执行失败";
+}
+
 function tailByBytes(value, maxBytes = MAX_LOG_BYTES) {
   const buffer = Buffer.from(String(value));
   if (buffer.length <= maxBytes) return buffer.toString();
@@ -259,6 +290,11 @@ export function createJobManager({
             runningError.code = "JOB_RUNNING";
             throw runningError;
           }
+          if (isReadOnlyDatabaseError(error)) {
+            const roError = new Error("本地邮件数据库当前为只读，无法启动同步，请检查数据目录权限或迁移状态");
+            roError.code = "DB_READONLY";
+            throw roError;
+          }
           throw error;
         }
         job = publicJob(db.prepare("SELECT * FROM webui_jobs WHERE id = ?").get(Number(result.lastInsertRowid)));
@@ -286,7 +322,8 @@ export function createJobManager({
         job.status = status;
         job.exitCode = exitCode;
         job.finishedAt = now();
-        if (errorMessage) job.error = sanitizeJobText(errorMessage);
+        const resolvedError = errorMessage || (status === "failed" ? summarizeJobFailure(job.log, exitCode) : null);
+        if (resolvedError) job.error = sanitizeJobText(resolvedError);
         if (db) {
           db.prepare("UPDATE webui_jobs SET status = ?, finished_at = ?, exit_code = ?, log = ?, error = ?, heartbeat_at = ? WHERE id = ? AND owner_id = ?")
             .run(status, job.finishedAt, exitCode, sanitizeJobText(job.log || ""), job.error || null, job.finishedAt, job.id, ownerId);
@@ -356,7 +393,7 @@ export async function jobRoutes(app, { jobManager, db: providedDb } = {}) {
         ? 409
         : code === "UNSUPPORTED_JOB"
           ? 400
-          : code === "DB_WRITES_BLOCKED"
+          : code === "DB_WRITES_BLOCKED" || code === "DB_READONLY"
             ? 503
             : 500;
       return reply.code(status).send({ code, message: error?.message || "Unable to start sync" });
