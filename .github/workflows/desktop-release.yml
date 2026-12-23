@@ -492,7 +492,7 @@ jobs:
             echo "::notice::Reusing the existing GitHub Release for $RELEASE_TAG"
           else
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --title "Zy-Mail $RELEASE_VERSION" --notes-file docs/RELEASE_NOTES.md
+              --title "小原 Mail $RELEASE_VERSION" --notes-file docs/RELEASE_NOTES.md
           fi
       - name: Publish three-set Release assets and verify 8-asset completeness
         env:
