@@ -228,6 +228,7 @@ pub fn run() {
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
         .manage(tray::DesktopCountersState::default())
         .manage(tray::TrayVisualState::default())
+        .manage(downloads::DownloadTracker::default())
         .manage(InteractiveAuthGate::default())
         .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())

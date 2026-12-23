@@ -21,6 +21,7 @@ import {
   setDesktopBadgeMode,
   setDesktopDndUntil,
   setDesktopNotificationPrivacyMode,
+  subscribeDownloadFinished,
   subscribeTrayCommand,
   syncDesktopBadge,
   updateDesktopPreference,
@@ -237,6 +238,49 @@ describe("hostSurface", () => {
     handlers[0]?.({ payload: { schemaVersion: 1, action: "sync_inbox" } });
     handlers[0]?.({ payload: { schemaVersion: 2, action: "sync_inbox" } });
     expect(received).toEqual([{ schemaVersion: 1, action: "sync_inbox" }]);
+    stop();
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+
+  it("subscribes to bounded download completion events only for the desktop surface", async () => {
+    const handlers: Array<(event: { payload?: unknown }) => void> = [];
+    const unlisten = vi.fn();
+    const listen = vi.fn(async (name: string, cb: (event: { payload?: unknown }) => void) => {
+      expect(name).toBe("zymail://download-finished");
+      handlers.push(cb);
+      return unlisten;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      core: { invoke: vi.fn() },
+      event: { listen },
+    };
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    expect(subscribeDownloadFinished(vi.fn(), browserSurface)).toBeTypeOf("function");
+    expect(listen).not.toHaveBeenCalled();
+
+    const received: unknown[] = [];
+    const stop = subscribeDownloadFinished((event) => received.push(event), {
+      ...browserSurface,
+      surface: "standalone-desktop",
+    });
+    await Promise.resolve();
+    expect(listen).toHaveBeenCalledOnce();
+    handlers[0]?.({
+      payload: {
+        schemaVersion: 1,
+        success: true,
+        path: "/Users/tester/Downloads/report.pdf",
+        fileName: "report.pdf",
+      },
+    });
+    expect(received).toEqual([
+      {
+        schemaVersion: 1,
+        success: true,
+        path: "/Users/tester/Downloads/report.pdf",
+        fileName: "report.pdf",
+      },
+    ]);
     stop();
     expect(unlisten).toHaveBeenCalledOnce();
   });
