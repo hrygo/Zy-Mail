@@ -4,6 +4,7 @@ import { Dashboard, Health } from "../types";
 import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
 import { GlobalMailSearch, GlobalMailSearchProps } from "./GlobalMailSearch";
+import { BRAND_DISPLAY_NAME } from "../brand";
 
 export type HeaderUpdateBadge = {
   kind: UpdateBadgeKind;
@@ -95,11 +96,11 @@ export function Header({
         data-update-state={updateBadge?.kind}
         data-update-open={updateOpen ? "true" : undefined}
       >
-        <div className="brand-banner-silver__identity" title="Zy-Mail 本地邮件中心">
+        <div className="brand-banner-silver__identity" title={`${BRAND_DISPLAY_NAME} 本地邮件中心`}>
           <div className="brand-banner-silver__icon-wrap">
             <img
               src="/zymail-mail-icon.png"
-              alt="Zy-Mail"
+              alt={BRAND_DISPLAY_NAME}
               width={28}
               height={28}
               className="brand-banner-silver__mail-icon"
@@ -109,7 +110,7 @@ export function Header({
           <div className="brand-banner-silver__wordmark">
             <div className="brand-banner-silver__title-row">
               <h1 className="brand-banner-silver__title">
-                Zy-Mail
+                {BRAND_DISPLAY_NAME}
               </h1>
 
               {embedMode !== "desktop" && onOpenUpdate ? (

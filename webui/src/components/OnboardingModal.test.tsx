@@ -50,7 +50,7 @@ describe("OnboardingModal", () => {
     await act(async () => {
       root?.render(<OnboardingModal isOpen={true} onClose={vi.fn()} />);
     });
-    expect(container?.textContent).toContain("Zy-Mail 职场办公上手指南");
+    expect(container?.textContent).toContain("小原 Mail 职场办公上手指南");
     expect(container?.textContent).toContain("早晨开工：告别信息轰炸，只看今日必办");
     expect(container?.textContent).toContain("今天要做");
     expect(container?.textContent).toContain("下一步 →");

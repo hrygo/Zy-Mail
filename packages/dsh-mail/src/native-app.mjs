@@ -1,5 +1,5 @@
 /**
- * Native Zy-Mail desktop app integration.
+ * Native 小原 Mail (zy-mail) desktop app integration.
  *
  * The plugin no longer opens a browser workbench or starts a long-running
  * service. Its human actions ask the installed native app to come to the front
@@ -78,13 +78,20 @@ export function deepLinkFor(action, targetId = null, requestId = null) {
 /** Where the native app is normally installed on each supported platform. */
 export function nativeAppCandidatePaths({ platform = process.platform, home = homedir(), env = process.env } = {}) {
   if (platform === "darwin") {
-    return [join("/Applications", "Zy-Mail.app"), join(home, "Applications", "Zy-Mail.app")];
+    return [
+      join("/Applications", "小原 Mail.app"),
+      join(home, "Applications", "小原 Mail.app"),
+      join("/Applications", "Zy-Mail.app"),
+      join(home, "Applications", "Zy-Mail.app"),
+    ];
   }
   if (platform === "win32") {
     const localAppData = typeof env.LOCALAPPDATA === "string" && env.LOCALAPPDATA.trim() !== ""
       ? env.LOCALAPPDATA
       : join(home, "AppData", "Local");
     return [
+      join(localAppData, "小原 Mail", "小原 Mail.exe"),
+      join(localAppData, "Programs", "小原 Mail", "小原 Mail.exe"),
       join(localAppData, "Zy-Mail", "Zy-Mail.exe"),
       join(localAppData, "Programs", "Zy-Mail", "Zy-Mail.exe"),
       join(localAppData, "ZyMail", "app", "Zy-Mail.exe"),

@@ -45,5 +45,5 @@ export function brandDisplayNameFromDefine(define) {
       // fall through to the public default
     }
   }
-  return "Zy-Mail";
+  return "小原 Mail";
 }

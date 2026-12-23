@@ -23,6 +23,7 @@ import {
   readBuildOrgMailDefaults,
   type OrgMailDefaults,
 } from "../utils/orgMailDefaults";
+import { BRAND_DISPLAY_NAME } from "../brand";
 
 export interface StandaloneDesktopStatusBannerProps {
   surfaceOverride?: RuntimeSurfaceInfo | null;
@@ -35,7 +36,7 @@ export interface StandaloneDesktopStatusBannerProps {
 }
 
 const INTEGRATION_MESSAGES: Record<string, string> = {
-  CLI_WRAPPER_CONFLICT: "发现不是 Zy-Mail App 管理的 zy-mail 命令。原文件已保留，未覆盖；请移走或重命名后重新检查。",
+  CLI_WRAPPER_CONFLICT: `发现不是 ${BRAND_DISPLAY_NAME} App 管理的 zy-mail 命令。原文件已保留，未覆盖；请移走或重命名后重新检查。`,
   CLI_WRAPPER_CORRUPT: "zy-mail 命令的管理记录损坏，已停止改写。请导出脱敏诊断后处理旧记录。",
   CLI_WRAPPER_WRITE_FAILED: "无法写入 zy-mail 命令，请检查用户主目录权限。",
   CLI_WRAPPER_PATH_UPDATE_FAILED: "zy-mail 命令已写入，但无法更新 PATH；请检查 shell 配置权限。",
@@ -45,9 +46,9 @@ const INTEGRATION_MESSAGES: Record<string, string> = {
   DSH_PROFILE_INVALID: "某个 DSH profile 的 package.json 无效，已保留原文件。",
   DSH_PATCH_UNSUPPORTED: "某个 DSH profile 的 cordis.patch.yml 格式无法安全更新，已保留原文件。",
   DSH_PLUGIN_VERIFY_FAILED: "dsh-mail 写入后未通过校验，已回滚本次改动。",
-  SIDECAR_VERSION_MISMATCH: "App、产品包与 dsh-mail 版本不一致。请重新安装完整的 Zy-Mail App。",
-  SIDECAR_ASSETS_UNAVAILABLE: "App 内嵌组件不完整。请重新安装完整的 Zy-Mail App。",
-  DESKTOP_INTEGRATION_ROOT_MISSING: "App 内嵌组件目录不完整。请重新安装完整的 Zy-Mail App。",
+  SIDECAR_VERSION_MISMATCH: `App、产品包与 dsh-mail 版本不一致。请重新安装完整的 ${BRAND_DISPLAY_NAME} App。`,
+  SIDECAR_ASSETS_UNAVAILABLE: `App 内嵌组件不完整。请重新安装完整的 ${BRAND_DISPLAY_NAME} App。`,
+  DESKTOP_INTEGRATION_ROOT_MISSING: `App 内嵌组件目录不完整。请重新安装完整的 ${BRAND_DISPLAY_NAME} App。`,
   DESKTOP_INTEGRATION_TIMEOUT: "本次本机接入检查超时。可稍后重新检查。",
 };
 
@@ -496,7 +497,7 @@ export function StandaloneDesktopStatusBanner({
               </svg>
             </span>
             <div className="zm-desktop-card-heading">
-              <h4 className="zm-desktop-card-title">正在启动 Zy-Mail 本地引擎…</h4>
+              <h4 className="zm-desktop-card-title">正在启动 {BRAND_DISPLAY_NAME} 本地引擎…</h4>
               <p className="zm-desktop-card-text">
                 正在检查本地会话与数据目录，完成后将自动进入邮箱工作台。
               </p>
@@ -562,7 +563,7 @@ export function StandaloneDesktopStatusBanner({
             </span>
             <div className="zm-desktop-card-heading">
               <h4 className="zm-desktop-card-title" data-testid="legacy-migration-title">
-                {needsMigrationRetry ? "旧版服务接管未完成" : "检测到旧版 Zy-Mail 1.29.0 后台服务"}
+                {needsMigrationRetry ? "旧版服务接管未完成" : `检测到旧版 ${BRAND_DISPLAY_NAME} 1.29.0 后台服务`}
               </h4>
               {needsMigrationRetry && snapshot.lastError ? (
                 <p className="zm-desktop-card-text" data-testid="legacy-migration-error">
@@ -870,7 +871,7 @@ export function StandaloneDesktopStatusBanner({
             <div className="zm-desktop-card-heading">
               <h4 className="zm-desktop-card-title">本机 AI 接入已同步</h4>
               <p className="zm-desktop-card-text">
-                CLI、宿主 Skills 与 dsh-mail 都已指向当前 Zy-Mail App。
+                CLI、宿主 Skills 与 dsh-mail 都已指向当前 {BRAND_DISPLAY_NAME} App。
                 {integrationStatus?.dshPlugin.profiles.length ? " 已打开的 DSH / Agent 需完整重启后加载新版本。" : ""}
               </p>
             </div>
@@ -911,7 +912,7 @@ export function StandaloneDesktopStatusBanner({
             <div className="zm-desktop-card-heading">
               <h4 className="zm-desktop-card-title">系统钥匙串权限受限（已改用本机密钥文件）</h4>
               <p className="zm-desktop-card-text">
-                当前系统钥匙串拒绝了加密密钥访问，登录会话已改用仅当前用户可读的本机密钥文件保存，更新和重启后无需重新登录。在系统钥匙串授权 Zy-Mail 后可恢复钥匙串保护。
+                当前系统钥匙串拒绝了加密密钥访问，登录会话已改用仅当前用户可读的本机密钥文件保存，更新和重启后无需重新登录。在系统钥匙串授权 {BRAND_DISPLAY_NAME} 后可恢复钥匙串保护。
               </p>
             </div>
           </div>

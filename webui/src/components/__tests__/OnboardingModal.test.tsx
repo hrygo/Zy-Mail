@@ -60,12 +60,12 @@ describe("OnboardingModal host surface isolation", () => {
     const prefs = container.querySelector('[data-testid="standalone-desktop-preferences"]');
     expect(prefs).not.toBeNull();
     expect(prefs?.textContent).toContain("关闭窗口时最小化到系统托盘");
-    expect(prefs?.textContent).toContain("开机自动启动 Zy-Mail");
+    expect(prefs?.textContent).toContain("开机自动启动 小原 Mail");
     expect(prefs?.textContent).toContain("启用系统新邮件通知");
     expect(invokeMock).toHaveBeenCalledWith("get_desktop_preferences", undefined);
 
     const autostartLabel = Array.from(container.querySelectorAll<HTMLLabelElement>("label.onboarding-pref-row"))
-      .find((label) => label.textContent?.includes("开机自动启动 Zy-Mail"));
+      .find((label) => label.textContent?.includes("开机自动启动 小原 Mail"));
     const autostartToggle = autostartLabel?.querySelector<HTMLInputElement>('input[type="checkbox"]');
     expect(autostartToggle?.checked).toBe(true);
     expect(autostartToggle?.closest("label")).toBe(autostartLabel);
