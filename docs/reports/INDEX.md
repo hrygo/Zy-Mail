@@ -4,10 +4,11 @@
 
 **结论不随时间自动更新**，复用前须重新核验；本目录不进源码包（`build-release.js` 的 `SOURCE_EXCLUDED_PREFIXES` 排除 `docs/reports/`）。
 
-共 46 份报告 + 7 组证据。
+共 47 份报告 + 7 组证据。
 
 | 文件 | 标题 | 要点 |
 |------|------|------|
+| [2026-12-23-native-desktop-t10-acceptance.md](2026-12-23-native-desktop-t10-acceptance.md) | 小原 Mail 原生桌面能力 T10 双端验收 | macOS / Windows V1–V8：后台事件→通知/徽标链路、DND/隐私、NSIS currentUser 与 HKCU 协议；记录 #117 启动 panic 与 Windows 编译修复及未覆盖项。 |
 | [2026-11-25-release-install-journey-review/consolidated_review_report.md](2026-11-25-release-install-journey-review/consolidated_review_report.md) | Zy-Mail 发布与用户旅程 Goldfish 复核 | 五阶段审查追溯、最佳实践依据、晋级前后验收、Folib 离线接力、Windows 整链策略及恢复边界。 |
 | [2026-11-23-daily-receipt-recovery/cost-and-host-output-limits.md](2026-11-23-daily-receipt-recovery/cost-and-host-output-limits.md) | 日报 703 秒运行的成本归因与宿主输出上限实测 | 复核失败链；推理 433.9s、命令参数生成 174.4s、工具 7.05s；单次输出上限 10,000 token，52,671 字节单页会被截断，32 KiB 两页可完整交付。 |
 | [2026-11-23-daily-receipt-recovery/goldfish_review_report.md](2026-11-23-daily-receipt-recovery/goldfish_review_report.md) | 日报回执会话方案 EGM 审查与优化报告 | 记录原生 Goldfish 额度限制、独立替代审查、8 项设计修正、5 项驳斥意见和宿主 64 KiB 等实施前验证风险。 |
