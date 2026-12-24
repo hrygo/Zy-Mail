@@ -2012,7 +2012,7 @@ describe("Today restore latch", () => {
   });
 
 
-  it("plan drawer supports search clear, Escape-to-clear, empty-filter recovery, and snooze menu supports arrow navigation", async () => {
+  it("plan drawer opens without a search box, closes on Escape, and snooze menu supports arrow navigation", async () => {
     const cardA: FocusCard = {
       key: "action:601",
       section: "today",
@@ -2073,7 +2073,7 @@ describe("Today restore latch", () => {
     expect(container.querySelector(".today-snooze-menu")).toBeNull();
     expect(document.activeElement).toBe(snoozeTrigger);
 
-    // 2. Test plan drawer filter empty recovery + Escape clears query without closing drawer
+    // 2. Test plan drawer renders without a search box and closes on Escape
     const planBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
       (b) => b.textContent?.trim() === "规划今天",
     );
@@ -2081,27 +2081,10 @@ describe("Today restore latch", () => {
       planBtn?.click();
       await Promise.resolve();
     });
-    const drawerInput = container.querySelector<HTMLInputElement>(".today-plan-drawer__search input");
-    expect(drawerInput).not.toBeNull();
-
-    const setVal = (val: string) => {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-      setter?.call(drawerInput, val);
-      drawerInput!.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-
-    await act(async () => setVal("不存在的关键词"));
-    expect(container.querySelector(".today-plan-empty-filter")).not.toBeNull();
-    expect(container.querySelector(".today-plan-drawer__search-clear")).not.toBeNull();
-
-    // First Escape clears filter without closing drawer
-    await act(async () => {
-      drawerInput!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
-    expect(drawerInput?.value).toBe("");
     expect(container.querySelector(".today-plan-drawer")).not.toBeNull();
+    expect(container.querySelector(".today-plan-drawer__search")).toBeNull();
+    expect(container.querySelector('input[type="search"]')).toBeNull();
 
-    // Second Escape closes drawer
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });

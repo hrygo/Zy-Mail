@@ -542,18 +542,7 @@ export function ComposeMailView({
   const savedSelectionRange = useRef<Range | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
-  const [snippetQuery, setSnippetQuery] = useState("");
-  const snippetSearchRef = useRef<HTMLInputElement | null>(null);
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!snippetsOpen) return;
-    setSnippetQuery("");
-    const raf = window.requestAnimationFrame(() => {
-      snippetSearchRef.current?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [snippetsOpen]);
   const [emailTemplatesOpen, setEmailTemplatesOpen] = useState(false);
   const [emailTemplatesLoading, setEmailTemplatesLoading] = useState(false);
   const [emailTemplateOptions, setEmailTemplateOptions] = useState<EmailTemplateSummary[]>([]);
@@ -4310,20 +4299,7 @@ export function ComposeMailView({
                   </button>
                 </div>
 
-                {snippetsOpen && (() => {
-                  const normalizedQuery = snippetQuery.trim().toLowerCase();
-                  const filteredCategories = QUICK_SNIPPETS.map((category) => ({
-                    ...category,
-                    items: normalizedQuery
-                      ? category.items.filter(
-                          (item) =>
-                            item.title.toLowerCase().includes(normalizedQuery) ||
-                            item.text.toLowerCase().includes(normalizedQuery) ||
-                            category.category.toLowerCase().includes(normalizedQuery),
-                        )
-                      : category.items,
-                  })).filter((category) => category.items.length > 0);
-                  return (
+                {snippetsOpen && (
                   <div ref={snippetsPanelRef} className="compose-snippets-popover" role="dialog" aria-label="高频常用语与模板">
                     <div className="compose-snippets-popover__header">
                       <h4 className="compose-snippets-popover__title">高频常用语与回复模板</h4>
@@ -4339,53 +4315,8 @@ export function ComposeMailView({
                         ×
                       </button>
                     </div>
-                    <div className="compose-snippets-search">
-                      <input
-                        ref={snippetSearchRef}
-                        type="search"
-                        className="compose-snippets-search__input"
-                        aria-label="筛选常用语"
-                        placeholder="筛选常用语…"
-                        value={snippetQuery}
-                        onChange={(e) => setSnippetQuery(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape" && snippetQuery) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setSnippetQuery("");
-                          }
-                        }}
-                      />
-                      {snippetQuery && (
-                        <button
-                          type="button"
-                          className="compose-snippets-search__clear"
-                          aria-label="清空常用语筛选"
-                          onClick={() => {
-                            setSnippetQuery("");
-                            snippetSearchRef.current?.focus();
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
                     <div className="compose-snippets-popover__content">
-                      {filteredCategories.length === 0 ? (
-                        <div className="compose-snippets-empty" role="status">
-                          <span>未找到匹配“{snippetQuery.trim()}”的常用语</span>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            onClick={() => {
-                              setSnippetQuery("");
-                              snippetSearchRef.current?.focus();
-                            }}
-                          >
-                            清空筛选
-                          </button>
-                        </div>
-                      ) : filteredCategories.map((category) => (
+                      {QUICK_SNIPPETS.map((category) => (
                         <div key={category.category} className="compose-snippets-group">
                           <div className="compose-snippets-group__title">{category.category}</div>
                           <div className="compose-snippets-group__list">
@@ -4406,8 +4337,7 @@ export function ComposeMailView({
                       ))}
                     </div>
                   </div>
-                  );
-                })()}
+                )}
 
                 {linkPopoverOpen && (
                   <div ref={linkPopoverRef} className="compose-link-popover" role="dialog" aria-label="插入超链接">

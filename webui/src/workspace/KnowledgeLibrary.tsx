@@ -1,6 +1,4 @@
-import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-import { CountText } from "../components/ui";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UiIcon } from "../components/ui/SvgIcon";
 import { WorkspaceBadge } from "../components/workspace/WorkspaceBadge";
 import { WorkspaceDetail } from "../components/workspace/WorkspaceDetail";
@@ -109,8 +107,6 @@ function unwrapRead(items: KnowledgeReadItem[], view: string): KnowledgeReadItem
 export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelectEntry }: KnowledgeLibraryProps) {
   const api = useMemo(() => providedApi || createWorkspaceApi(), [providedApi]);
 
-  const [query, setQuery] = useState("");
-  const [submittedQuery, setSubmittedQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("active");
   const [kindFilter, setKindFilter] = useState("");
   const [reviewDueOnly, setReviewDueOnly] = useState(false);
@@ -162,11 +158,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     (signal: AbortSignal, cursor: string | null) =>
       api.knowledgeSearch(
         {
-          ...(submittedQuery ? { query: submittedQuery } : {}),
-          // A typed query is a recall; an empty box is a listing. Asking for a
-          // `recall` with no query would ask the service to judge relevance
-          // over nothing and report whatever order it felt like.
-          purpose: submittedQuery ? "recall" : "browse",
+          purpose: "browse",
           status: [statusFilter as "active"],
           ...(kindFilter ? { kinds: [kindFilter as KnowledgeKind] } : {}),
           limit: PAGE_SIZE,
@@ -174,7 +166,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
         },
         signal,
       ),
-    [api, kindFilter, statusFilter, submittedQuery],
+    [api, kindFilter, statusFilter],
   );
 
   const loadFirstPage = useCallback(() => {
@@ -287,11 +279,6 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     setOpenCitation(null);
   }, [selectedId]);
 
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    setSubmittedQuery(query.trim());
-  };
-
   const document_ = detail && detail.view === "document" ? detail : null;
   const selectedSummary = items.find((item) => item.entry_id === selectedId) ?? null;
   const visibleItems = useMemo(
@@ -333,7 +320,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     setItems((current) => {
       const known = current.some((item) => item.entry_id === entryId);
       if (known) return current.map((item) => (item.entry_id === entryId ? summary : item));
-      if (wasCreate && !submittedQuery && summary.status === statusFilter
+      if (wasCreate && summary.status === statusFilter
         && (!kindFilter || summary.kind === kindFilter)) return [summary, ...current];
       return current;
     });
@@ -446,34 +433,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
 
   return (
     <div className="workspace-surface" data-workspace-surface="knowledge-library">
-      <form className="workspace-search" role="search" onSubmit={submitSearch}>
-        <div className="workspace-search__controls">
-          <div className="workspace-search__input-wrapper">
-            <span className="workspace-search__icon" aria-hidden="true"><UiIcon name="search" size={14} /></span>
-            <label className="workspace-search__label" htmlFor="knowledge-search">检索知识</label>
-            <input
-              id="knowledge-search"
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="按结论、主题或关键词检索知识库…"
-            />
-          </div>
-          <button type="submit" className="workspace-search__submit">{loading ? "检索中" : "检索"}</button>
-          {submittedQuery && (
-            <button type="button" className="workspace-search__clear" onClick={() => { setQuery(""); setSubmittedQuery(""); }}>
-              清除
-            </button>
-          )}
-          {submittedQuery && (
-            <CountText
-              className="workspace-search__count"
-              value={items.length}
-              unit="knowledge_entry"
-              scope={nextCursor ? "loaded" : "matching-query"}
-            />
-          )}
-        </div>
+      <div className="workspace-search">
         <div className="workspace-search__filters">
           <div className="workspace-search__filter-item">
             <label htmlFor="knowledge-status-filter">状态</label>
@@ -511,7 +471,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             新建知识
           </button>
         </div>
-      </form>
+      </div>
 
       {editing !== null && (
         <div
@@ -574,10 +534,8 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       {!loading && items.length === 0 && selectedId === null && !listError && editing === null && (
         <WorkspaceState
           kind="empty"
-          title={submittedQuery ? "没有匹配结果" : "还没有知识"}
-          detail={submittedQuery
-            ? "换一个关键词，或清除检索查看全部。"
-            : "Agent 会在每日日报中沉淀值得长期复用的结论，你也可以直接新建一条。"}
+          title="还没有知识"
+          detail="Agent 会在每日日报中沉淀值得长期复用的结论，你也可以直接新建一条。"
           action={<button type="button" onClick={startCreate}>新建知识</button>}
         />
       )}

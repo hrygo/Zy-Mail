@@ -1111,7 +1111,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     };
   });
   const [summaries, setSummaries] = useState<MailDraftSummary[]>([]);
-  const [listSearchQuery, setListSearchQuery] = useState("");
   const [humanSessions, setHumanSessions] = useState<HumanComposeSession[]>([]);
   const [humanSessionsLoading, setHumanSessionsLoading] = useState(Boolean(api.humanComposeSessions));
   const [humanSessionsError, setHumanSessionsError] = useState<string | null>(null);
@@ -1418,7 +1417,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     if (previous !== filter) setPage(1);
   }, [filter]);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [candidateQuery, setCandidateQuery] = useState("");
   const [candidates, setCandidates] = useState<AttachmentCandidate[]>([]);
   const [candidateStatus, setCandidateStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [candidateError, setCandidateError] = useState<string | null>(null);
@@ -1490,7 +1488,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       setPickerOpen(false);
       return;
     }
-    setCandidateQuery("");
     setPickerOpen(true);
     void loadAttachmentCandidates("");
   };
@@ -2394,8 +2391,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     }
   }, [listLoading, humanSessionsLoading, awaitingCount, personalCount, regularDraftCount]);
 
-  const normalizedListQuery = listSearchQuery.trim().toLowerCase();
-
   const filteredSummaries = useMemo(() => {
     let list = activeSummaries;
     if (filter === "awaiting") {
@@ -2405,24 +2400,10 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     } else if (filter === "done") {
       list = list.filter((item) => ["sending", "sent", "sent_unverified"].includes(item.status));
     }
-    if (normalizedListQuery) {
-      list = list.filter((item) => {
-        const subject = (item.subject || "").toLowerCase();
-        const recipients = [...item.to, ...item.cc, ...item.bcc].join(" ").toLowerCase();
-        return subject.includes(normalizedListQuery) || recipients.includes(normalizedListQuery);
-      });
-    }
     return sortDraftSummaries(list);
-  }, [activeSummaries, filter, normalizedListQuery]);
+  }, [activeSummaries, filter]);
 
-  const filteredHumanSessions = useMemo(() => {
-    if (!normalizedListQuery) return humanSessions;
-    return humanSessions.filter((session) => {
-      const subject = (session.subject || "").toLowerCase();
-      const recipients = [...session.to, ...session.cc, ...session.bcc].join(" ").toLowerCase();
-      return subject.includes(normalizedListQuery) || recipients.includes(normalizedListQuery);
-    });
-  }, [humanSessions, normalizedListQuery]);
+  const filteredHumanSessions = humanSessions;
 
   const total = filter === "personal" ? filteredHumanSessions.length : filteredSummaries.length;
   const pageCount = Math.max(1, Math.ceil(total / limit));
@@ -2735,19 +2716,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 </button>
               );
             })}
-          </div>
-          <div className="mail-drafts-search-row">
-            <input
-              type="search"
-              className="mail-drafts-search-input"
-              aria-label="快搜草稿或投递记录"
-              placeholder="按主题或收件人快速过滤…"
-              value={listSearchQuery}
-              onChange={(event) => {
-                setListSearchQuery(event.target.value);
-                setPage(1);
-              }}
-            />
           </div>
           {filter === "personal" && (
             <p className="mail-drafts-scope" id="mail-drafts-scope">
@@ -3714,18 +3682,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       </button>
                       {pickerOpen && (
                         <div className="mail-draft-attachment-picker-body" id="mail-draft-attachment-picker">
-                          <input
-                            type="search"
-                            className="mail-draft-attachment-picker-search"
-                            value={candidateQuery}
-                            onChange={(event) => {
-                              setCandidateQuery(event.target.value);
-                              void loadAttachmentCandidates(event.target.value);
-                            }}
-                            placeholder="按文件名搜索已收邮件附件…"
-                            aria-label="搜索已收邮件附件"
-                            disabled={busy}
-                          />
                           {candidateStatus === "loading" && (
                             <p className="mail-draft-muted" role="status">正在加载候选附件…</p>
                           )}

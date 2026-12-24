@@ -566,35 +566,26 @@ test("a restricted entry cannot be edited down to a weaker sensitivity", async (
   expect((field("knowledge-editor-sensitivity") as HTMLSelectElement).value).toBe("restricted");
 });
 
-test("search, status and kind filters each change what is asked for", async () => {
+test("status and kind filters each change what is asked for without an in-page search box", async () => {
   const knowledgeSearch = vi.fn().mockResolvedValue(searchResult([]));
   await mount({ knowledgeSearch, knowledgeRead: vi.fn() });
 
   const empty = knowledgeSearch.mock.calls[0]?.[0];
   expect(empty).toMatchObject({ purpose: "browse", status: ["active"] });
-
-  await act(async () => {
-    setValue(field("knowledge-search"), "部署窗口");
-  });
-  await act(async () => {
-    container?.querySelector("form[role=search]")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  await flush();
-  expect(knowledgeSearch.mock.calls[1]?.[0]).toMatchObject({ purpose: "recall", query: "部署窗口" });
+  expect(container?.querySelector('input[type="search"]')).toBeNull();
+  expect(container?.querySelector("form[role=search]")).toBeNull();
 
   await act(async () => {
     setValue(field("knowledge-kind-filter"), "rule");
   });
   await flush();
-  expect(knowledgeSearch.mock.calls[2]?.[0]).toMatchObject({ kinds: ["rule"] });
+  expect(knowledgeSearch.mock.calls[1]?.[0]).toMatchObject({ purpose: "browse", kinds: ["rule"] });
 
   await act(async () => {
     setValue(field("knowledge-status-filter"), "archived");
   });
   await flush();
-  expect(knowledgeSearch.mock.calls[3]?.[0]).toMatchObject({ status: ["archived"] });
+  expect(knowledgeSearch.mock.calls[2]?.[0]).toMatchObject({ purpose: "browse", status: ["archived"] });
 });
 
 test("a budget-limited search says it is incomplete instead of implying it is all", async () => {
