@@ -47,7 +47,7 @@ Git 保留方案、契约、参考 SQL、测试与工具，以及验证工具依
 
 ## 现在能够运行的验证
 
-下面只使用参考脚本和隔离数据库，不对用户实际数据库进行迁移。`SOURCE_ROOT` 指向解开的源码目录；所有命令从本实施包根目录运行。Node 当前验证环境为 22.16.0，SQLite 3.49.1。
+下面只使用参考脚本和隔离数据库，不对用户实际数据库进行迁移。`SOURCE_ROOT` 指向解开的源码目录；所有命令从本实施包根目录运行。其中 `evidence/reproduce-baseline.mjs` 面向实施前上传的 1.17.12 源码快照运行；脚本与任务清单中的 `src/services/knowledge-entries.js` 等实现期路径已在后续代码清理中退役，不适用于当前仓库 HEAD。Node 当前验证环境为 22.16.0，SQLite 3.49.1。
 
 ```bash
 node tests/schema-smoke.mjs

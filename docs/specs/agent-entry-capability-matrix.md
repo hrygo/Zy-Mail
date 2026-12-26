@@ -17,7 +17,7 @@ status: superseded
 - CLI：`src/cli/command-catalog.js`、`bin/zy-mail.js`、相关 pipeline/service。
 - MCP：`src/mcp/tools.js`、`src/mcp/runtime.js`。
 - Skill：`skill/SKILL.md` 与 `skill/references/`。
-- 实施前现场：`2026-10-01-agent-entry-evidence-freeze.md`（本机留存于 `docs/plans/`，不入库）。
+- 实施前现场：`2026-10-01-agent-entry-evidence-freeze.md`（实施前快照，未纳入当前仓库保留范围）。
 
 状态定义：
 
@@ -56,7 +56,7 @@ status: superseded
 | C08 | 联系人候选解析 | Yes | `query contacts` | `zymail_resolve_contacts` | 覆盖 | 已共用 `resolveContactQuery`：全量判歧义、绑定消费、输出裁剪同一处；显式邮箱两入口均可达 |
 | C09 | 联系人绑定读取与维护 | Yes | `contacts bindings/bind/unbind` | 无（决定二：CLI 入口流程） | 已声明 | 注册表无条目，由脚本按名分发。已在 `skill-src/SKILL.md` 的 `profile:mcp` 区域与 `docs/MCP.md` §4.3 显式声明为 CLI 入口流程，并写明"不得为省一轮而临时拼 shell"。绑定消费仍由共享解析层完成（C08） |
 | C10 | 角色/槽位收件人解析 | Yes | `knowledge find/show` + 历史外发交叉确认 | `zymail_find_knowledge` + `zymail_knowledge{show}` + `zymail_search_mail{direction:"outbound"}` | 覆盖 | 工具侧三段阶梯实测可达（`probe-slot-resolution.mjs` 12/12），`show` 带回成员地址、判定 observation 与来源 `api_mid`。指令侧随 `ec17247` 一并落地：MCP 产物的阶梯改为 `zymail_find_knowledge` → `zymail_knowledge_show`，CLI 侧保留 `knowledge find` → `knowledge show`；写错命令名的那份 `send-and-reply.md` 已从 MCP 产物剔除。打分器另修（`9f255e8`）：`query`/`body_markdown` 两个已发布选择器此前被接受后丢弃，按名字检索返回成功但空的结果，在阶梯第 1 级会被读成"本机无此记录"。推断只进预览，不产生批准或发送 |
-| C11 | 知识读取 | Yes | `knowledge list/find/show/revision` | `zymail_knowledge{list,show,revision}`、`zymail_find_knowledge` | 覆盖 | 列表分页形状已提为共享服务 `src/services/knowledge-entries.js`；读工具在 `read-only` profile 中可用 |
+| C11 | 知识读取 | Yes | `knowledge list/find/show/revision` | `zymail_knowledge{list,show,revision}`、`zymail_find_knowledge` | 覆盖 | 列表与分页形状由共享服务提供；读工具在 `read-only` profile 中可用 |
 | C12 | 知识写入与修订 | Yes | `knowledge create/revise` | `zymail_knowledge_edit{create,revise}` | 覆盖 | 复用同一 schema、修订链与审计；写工具只在 `full` profile 注册；过期修订返回 `REVISION_CONFLICT` |
 | C13 | 邮件附件读取 | Yes | `get_attachment` 语义、`query show/thread`、`extract` | `zymail_get_attachment` | 覆盖 | 二进制、metadata、提取路径和失败状态一致；不把本地路径交给远端 |
 | C14 | 附件注册与本地导入 | Yes | `attachment register/import` | `zymail_import_attachment`、`zymail_prepare_draft` | 覆盖 | `prepare` 以 `derivedRequestId(parent, "attachment", path)` 为每个附件派生导入请求 id，重跑因此命中同一导入而非新建；草稿侧由真实 `mail-draft-service` 按 `request_id` 去重。探针 `probe-attachment-idempotency.mjs` 15/15 实测：干净重放返回同一 `rs_` 与同一 `dr_`、不写第二行；第二个附件缺失时第一个已落库且无草稿，重试复用该资源并 `replayed: true`；同字节异名报 `ATTACHMENT_NAME_CONFLICT` 并带既有 `resource_id`，不覆盖首个导入的名字。目录不被展开（调用方指一个文件就导一个） |
@@ -134,5 +134,4 @@ CLI 是默认 profile，因此上述 CLI 路径是首个完整交付基线。MCP
 
 验收模式在分母不全时**直接拒绝通过**（`capability_denominator_ok`），筛查模式照常输出该字段
 但不据此失败。**因此在这 12 项补上用例之前，第 22 项的整轮验收（2520 次调用）不可能通过**，
-这应当先于花钱跑验收被决定。补齐设计见
-`docs/specs/agent-entry-handoff.md` §4b.5。
+这应当先于花钱跑验收被决定。该 12 项的补齐设计未随当前仓库保留，补齐前不应启动整轮验收。

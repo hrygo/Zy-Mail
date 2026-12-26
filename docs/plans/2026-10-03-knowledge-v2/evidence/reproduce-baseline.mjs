@@ -1,4 +1,7 @@
 // Read-only against the uploaded source; all domain mutations use isolated in-memory databases.
+// Targets the uploaded 1.17.12 source snapshot passed as SOURCE_ROOT, not the current
+// repository HEAD: implementation-time paths such as src/services/knowledge-entries.js
+// were retired by later code cleanups.
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const root=resolve(process.argv[2] || '/mnt/data/zymail-source');

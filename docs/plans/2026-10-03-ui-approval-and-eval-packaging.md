@@ -59,9 +59,7 @@ UI 中用户直接撰写邮件的人工发送流程保留；外部 CLI/MCP 请�
 | `src/services/mail-draft-workflow.js` 与现有批准/投递服务 | 本轮共享批准闭环已验收 |
 | `src/db/migrations/definitions.js` | 031已新增；历史校验和保留，实际库恢复另评审 |
 | `scripts/agent-eval/` | 同仓内部模块；不进入安装包，保留源码审计能力 |
-| `docs/specs/takeover-status.md` | 当前阶段状态；U5/U9本机范围完成 |
 | `docs/specs/knowledge-track-scheduling.md` | 知识域独立排期，不与评测拆分混做 |
-| `docs/reports/2026-10-03-ui-approval-delivery.md` | 验收、事故记录与精确清理目标 |
 | `dist/` | 已验收本地制品，含私有策略，不代表已发布 |
 
 先决定4条测试记录有界清理；再按用户选择安排真人UI/Coremail与跨平台验收、
