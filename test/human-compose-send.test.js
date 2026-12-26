@@ -528,6 +528,7 @@ test("session initialization failure is recoverable before Coremail acceptance",
   assert.equal(result.status, "failed_before_accept");
   assert.equal(result.server_accepted, false);
   assert.equal(result.session.status, "failed");
+  assert.equal(result.attempt.error_message, "session expired");
   assert.equal(calls.filter((call) => call.kind === "send").length, 0);
   assert.equal(created.status, "editing");
 });
