@@ -9,6 +9,9 @@ const mailWorkspaceCss = readFileSync(resolve(process.cwd(), "webui/src/styles/m
 const draftsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/drafts.css"), "utf8").replace(/\r\n/g, "\n");
 const workbenchCss = readFileSync(resolve(process.cwd(), "webui/src/styles/workbench.css"), "utf8").replace(/\r\n/g, "\n");
 const desktopBridgeCss = readFileSync(resolve(process.cwd(), "webui/src/styles/desktop-bridge.css"), "utf8").replace(/\r\n/g, "\n");
+const todayCss = readFileSync(resolve(process.cwd(), "webui/src/styles/today.css"), "utf8").replace(/\r\n/g, "\n");
+const composeCss = readFileSync(resolve(process.cwd(), "webui/src/styles/compose.css"), "utf8").replace(/\r\n/g, "\n");
+const onboardingCss = readFileSync(resolve(process.cwd(), "webui/src/styles/onboarding.css"), "utf8").replace(/\r\n/g, "\n");
 
 describe("responsive layout architecture contract", () => {
   it("uses dynamic viewport height and percentage width on the app shell root", () => {
@@ -100,5 +103,66 @@ describe("responsive layout architecture contract", () => {
     expect(desktopBridgeCss).toMatch(/\.zm-desktop-shell\s*>\s*:last-child\s*\{[^}]*margin-bottom:\s*auto;/);
     expect(desktopBridgeCss).toMatch(/\.zm-desktop-shell\[data-window-drag="true"\]\s+label\s*,/);
     expect(desktopBridgeCss).toMatch(/\.zm-desktop-card-body\s*>\s*\.zm-desktop-actions\s*\{[^}]*margin-top:\s*var\(--space-3\);/);
+  });
+
+  it("preserves Apple-grade native desktop ergonomics across 960x640 to 1280x840 windows", () => {
+    // Prevent WKWebView rubber-band bounce behind app chrome
+    const rootBlock = /html,\s*body,\s*#root\s*\{([^}]*)\}/.exec(indexCss)?.[1] ?? "";
+    expect(rootBlock).toContain("overscroll-behavior: none;");
+
+    // Exclude interactive popovers, roles, labels, and search widget from desktop window drag region
+    expect(indexCss).toContain('html[data-embed="desktop"] [data-window-drag] .global-mail-search');
+    expect(indexCss).toContain('html[data-embed="desktop"] [data-window-drag] [role="listbox"]');
+
+    // Keep full toolbar chrome at default 1280x840 native window
+    expect(searchCss).toContain("@media (min-width: 1200px) and (max-width: 1280px)");
+    expect(searchCss).toContain('html[data-embed="desktop"] .global-mail-search__control > .global-mail-search__shortcut');
+
+    // Keep Today command bar single-row and split-toggle visible at default 1280x840 (~1088px container)
+    expect(todayCss).toContain("@container today-page (min-width: 980px)");
+    expect(todayCss).toContain("@container today-page (min-width: 860px)");
+
+    // Compact vertical ergonomics for 960x640 minimum native window height
+    expect(indexCss).toMatch(/@media \(max-height: 740px\)\s*\{[\s\S]*?html\[data-embed="desktop"\] \.app-shell-root/);
+    expect(composeCss).toMatch(/@media \(max-height: 740px\)\s*\{[\s\S]*?\.compose-shell__header/);
+    expect(onboardingCss).toContain("max-height: min(90dvh, calc(100dvh - var(--space-6)));");
+    expect(desktopBridgeCss).not.toMatch(/\.zm-desktop-card:hover\s*\{[^}]*translateY/);
+
+    // Expanded sidebar scrolls safely in short native windows while collapsed popover stays unclipped and compact
+    expect(searchCss).toMatch(/\.workspace-sidebar-nav\[data-collapsed="false"\]\s*\{[^}]*overflow-y:\s*auto;/);
+    expect(searchCss).toMatch(/\.workspace-sidebar-nav\[data-collapsed="true"\]\s*\{[^}]*overflow:\s*visible;/);
+    expect(searchCss).toMatch(/\.sidebar-more-popover\s*\{[^}]*width:\s*min\(236px,/);
+    expect(indexCss).toMatch(/\.sync-toast-container\s*\{[^}]*width:\s*min\(420px,\s*calc\(100% - var\(--space-8\)\)\);/);
+
+    // M3 & M4: mailbox list & detail/thread native ergonomics
+    expect(indexCss).toMatch(/\.mailbox-list-scroll\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(indexCss).toMatch(/\.thread-detail__timeline\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(indexCss).toMatch(/\.mail-detail__native-header\s*\{[^}]*-webkit-user-select:\s*none;/);
+    expect(indexCss).toMatch(/\.mail-batch-bar\s*\{[^}]*-webkit-user-select:\s*none;/);
+    expect(indexCss).not.toMatch(/\.mail-detail__priority-btn:hover\s*\{[^}]*translateY/);
+    expect(indexCss).not.toContain("max-width: calc(100vw - 24px)");
+
+    // M5 & M6: Today drawers & Compose native scroll/selection ergonomics
+    expect(todayCss).toMatch(/\.today-plan-drawer__body\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(todayCss).toMatch(/\.today-report-drawer__body\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(todayCss).toMatch(/\.today-command-bar,\s*\.today-page-header\s*\{[^}]*-webkit-user-select:\s*none;/);
+    expect(composeCss).toMatch(/\.compose-form\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(composeCss).toMatch(/\.compose-editor\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(composeCss).toMatch(/\.compose-template-sheet__body\s*\{[^}]*overscroll-behavior:\s*contain;/);
+
+    // M7, M8 & M9: Drafts/Recall, SearchView, ActionItems & LinkedActionsDialog native ergonomics
+    expect(draftsCss).toMatch(/\.mail-drafts-list-scroll\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(indexCss).toMatch(/\.mail-recall-review-shell\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(searchCss).toMatch(/\.search-view__results-scroll\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(searchCss).toMatch(/\.search-view__header\s*\{[^}]*-webkit-user-select:\s*none;/);
+    expect(todayCss).toMatch(/\.linked-actions-backdrop\s*\{[^}]*-webkit-backdrop-filter:\s*blur\(6px\);/);
+    expect(todayCss).toMatch(/\.linked-actions-dialog\s*\{[^}]*max-height:\s*min\(84dvh,/);
+
+    // M10, M11 & M12: Workbench, Governance & Global Modals native ergonomics
+    expect(workbenchCss).toMatch(/\.workspace-modal-container\s*\{[^}]*max-height:\s*calc\(100dvh - var\(--space-8\)\);/);
+    expect(workbenchCss).toMatch(/\.workspace-merge-modal\s*\{[^}]*max-height:\s*calc\(100dvh - var\(--space-8\)\);/);
+    expect(workbenchCss).toMatch(/\.controlled-files__content\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(desktopBridgeCss).toMatch(/\.app-shell-root\.zm-desktop-shell\s*\{[^}]*overscroll-behavior:\s*contain;/);
+    expect(indexCss).toMatch(/\.confirm-modal,\s*\.hotkeys-modal,\s*\.status-modal-content\s*\{[^}]*max-height:\s*min\(86dvh,/);
   });
 });

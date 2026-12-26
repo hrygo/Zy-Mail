@@ -5,15 +5,18 @@
 html, body, #root {
   height: 100%;
   max-height: 100vh;
+  max-height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   font-family: var(--font-sans);
   letter-spacing: var(--tracking-ui);
   background-color: var(--color-slate-50);
   color: var(--color-slate-900);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
 }
 
@@ -81,6 +84,7 @@ time, .tabular-nums, [data-tabular="true"] {
   border: 1px solid var(--color-transparent);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   white-space: nowrap;
   text-decoration: none;
   box-sizing: border-box;
@@ -163,7 +167,7 @@ time, .tabular-nums, [data-tabular="true"] {
   }
 
   .zymail-lightbox-toolbar {
-    max-width: calc(100vw - 24px);
+    max-width: calc(100% - 24px);
   }
 }
 
@@ -321,6 +325,7 @@ time, .tabular-nums, [data-tabular="true"] {
   border-radius: var(--radius-md);
   gap: 2px;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .segmented-btn {
@@ -340,6 +345,7 @@ time, .tabular-nums, [data-tabular="true"] {
   cursor: pointer;
   transition: background var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
   user-select: none;
+  -webkit-user-select: none;
   white-space: nowrap;
 }
 
@@ -489,6 +495,7 @@ time, .tabular-nums, [data-tabular="true"] {
   justify-content: space-between;
   gap: var(--space-3);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .jobs-panel__eyebrow {
@@ -627,6 +634,7 @@ time, .tabular-nums, [data-tabular="true"] {
   flex-direction: column;
   gap: 6px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .jobs-panel__history-item {
@@ -676,6 +684,7 @@ time, .tabular-nums, [data-tabular="true"] {
   padding-bottom: var(--space-3);
   margin-bottom: var(--space-3);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .action-items-title {
@@ -713,6 +722,7 @@ time, .tabular-nums, [data-tabular="true"] {
   background: var(--native-segmented-track-bg);
   box-shadow: none;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .action-items-status-option {
@@ -732,6 +742,7 @@ time, .tabular-nums, [data-tabular="true"] {
   line-height: normal;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   white-space: nowrap;
   transition: background-color var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
 }
@@ -787,6 +798,7 @@ time, .tabular-nums, [data-tabular="true"] {
   line-height: normal;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   white-space: nowrap;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
 }
@@ -965,6 +977,7 @@ time, .tabular-nums, [data-tabular="true"] {
   line-height: normal;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   white-space: nowrap;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
 }
@@ -1263,6 +1276,7 @@ time, .tabular-nums, [data-tabular="true"] {
   position: relative;
   box-shadow: none;
   user-select: none;
+  -webkit-user-select: none;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
@@ -1437,14 +1451,10 @@ time, .tabular-nums, [data-tabular="true"] {
 }
 
 .mail-detail__priority-btn {
-  transition: opacity 0.15s ease, filter 0.15s ease, transform 0.1s ease;
+  transition: opacity 0.15s ease, filter 0.15s ease;
 }
 .mail-detail__priority-btn:hover {
   filter: brightness(0.95);
-  transform: translateY(-0.5px);
-}
-.mail-detail__priority-btn:active {
-  transform: translateY(0);
 }
 
 /* Typed mailbox and thread workspace */
@@ -1497,6 +1507,12 @@ html[data-embed="desktop"] .app-shell-root {
   gap: var(--shell-desktop-outer-gap);
 }
 
+html[data-embed="desktop"] .workspace-sidebar-nav,
+html[data-embed="desktop"] .mailbox-panel__header {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 html[data-embed="dsh"] .sync-toast-container {
   top: calc(var(--embed-top-clearance, 0px) + var(--sync-toast-dsh-offset));
 }
@@ -1516,8 +1532,79 @@ html[data-embed="desktop"] [data-window-drag] {
 html[data-embed="desktop"] [data-window-drag] button,
 html[data-embed="desktop"] [data-window-drag] a,
 html[data-embed="desktop"] [data-window-drag] input,
-html[data-embed="desktop"] [data-window-drag] select {
+html[data-embed="desktop"] [data-window-drag] select,
+html[data-embed="desktop"] [data-window-drag] textarea,
+html[data-embed="desktop"] [data-window-drag] label,
+html[data-embed="desktop"] [data-window-drag] [role="button"],
+html[data-embed="desktop"] [data-window-drag] [role="menuitem"],
+html[data-embed="desktop"] [data-window-drag] [role="option"],
+html[data-embed="desktop"] [data-window-drag] [role="listbox"],
+html[data-embed="desktop"] [data-window-drag] [role="menu"],
+html[data-embed="desktop"] [data-window-drag] [role="dialog"],
+html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   -webkit-app-region: no-drag;
+}
+
+/* Native desktop short-window ergonomics (e.g. 960x640 minimum window): reclaim vertical chrome */
+@media (max-height: 740px) {
+  html[data-embed="desktop"] .app-shell-root {
+    padding: var(--space-1-5);
+    gap: var(--space-1-5);
+  }
+
+  html[data-embed="desktop"] .workspace-grid {
+    gap: var(--space-1-5);
+  }
+
+  .mailbox-panel__header {
+    gap: var(--space-1-5);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .mail-row,
+  .thread-row {
+    padding: var(--space-2) var(--space-2-5);
+  }
+
+  .mailbox-panel__footer--compact {
+    min-height: 34px;
+    height: 34px;
+  }
+
+  .mail-detail__native-header {
+    gap: var(--space-1-5);
+    padding: var(--space-2) var(--native-chrome-padding-x);
+  }
+
+  .contact-header-shell {
+    padding: var(--space-1) 0;
+    gap: var(--space-1);
+  }
+
+  .mail-detail__body-tools {
+    min-height: 30px;
+  }
+
+  .thread-summary {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .rich-email-body img {
+    max-height: 46dvh;
+  }
+
+  .mail-detail__subject-tier {
+    padding-block: var(--space-2);
+  }
+
+  .action-items-container {
+    padding: var(--space-3);
+  }
+
+  .action-items-header {
+    padding-bottom: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
 }
 
 .workspace-grid {
@@ -1662,6 +1749,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   background: var(--native-chrome-bg);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mailbox-panel__title-row {
@@ -1820,6 +1908,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-detail--embedded .mail-detail__native-header {
@@ -1873,6 +1962,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   letter-spacing: var(--tracking-wide);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-detail__priority-btn:focus-visible {
@@ -1906,6 +1996,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   gap: calc(var(--space-1) / 2);
   z-index: 100;
   user-select: none;
+  -webkit-user-select: none;
   min-width: 168px;
   max-width: 280px;
 }
@@ -2052,6 +2143,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   margin-bottom: 0;
   padding: 0 var(--mail-detail-padding-x);
   min-height: 34px;
+  user-select: none;
+  -webkit-user-select: none;
   flex-shrink: 0;
 }
 
@@ -2089,6 +2182,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-detail__tablist::-webkit-scrollbar {
@@ -2186,6 +2281,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex-direction: column;
   gap: 2px;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-detail__overflow-item {
@@ -2553,6 +2649,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1) var(--space-2);
   background: var(--surface-default);
 }
@@ -2680,6 +2777,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   font-weight: var(--weight-medium);
   min-width: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mailbox-pagination__range,
@@ -2699,6 +2797,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mailbox-pagination__range-current {
@@ -3366,6 +3465,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   border-radius: 0;
   background: var(--surface-default);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .thread-summary__heading {
@@ -3426,6 +3527,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 var(--space-4) var(--space-4);
   background: var(--surface-subtle);
 }
@@ -3466,6 +3568,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   margin: 0 calc(var(--space-4) * -1) var(--space-2);
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
+  user-select: none;
+  -webkit-user-select: none;
   background: var(--surface-subtle);
   color: var(--text-muted);
   font-size: var(--font-xs);
@@ -3908,7 +4012,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 52vh;
+  max-height: 52dvh;
   margin: 10px 0;
   border-radius: 6px;
   cursor: zoom-in;
@@ -4337,7 +4441,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex-direction: column;
   gap: 8px;
   max-width: 420px;
-  width: calc(100vw - 40px);
+  width: min(420px, calc(100% - var(--space-8)));
   pointer-events: none;
 }
 
@@ -4745,6 +4849,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   padding: 14px;
   border-radius: var(--radius-lg);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--color-slate-800);
 }
 
@@ -4866,6 +4971,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1), transform 0.08s ease-out;
   text-align: center;
   user-select: none;
+  -webkit-user-select: none;
   width: auto;
   flex: 0 0 auto;
   box-shadow: var(--shadow-filter-chip);
@@ -4991,6 +5097,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -5134,6 +5241,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   flex-shrink: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .priority-rules-heading {
@@ -5594,6 +5702,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   min-height: 0;
   margin-top: var(--space-5);
   overflow: auto;
+  overscroll-behavior: contain;
   padding-right: var(--space-1);
 }
 
@@ -6383,6 +6492,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1 1 0;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   box-sizing: border-box;
   transition: all var(--transition-fast);
 }
@@ -6411,6 +6521,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--color-white);
 }
 
@@ -6741,6 +6852,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 24px;
   display: flex;
   flex-direction: column;
@@ -7007,6 +7119,7 @@ html[data-embed="desktop"] [data-window-drag] select {
 .mail-draft-original-body-text {
   max-height: 140px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
   word-break: break-word;
   padding: 8px 10px;
@@ -7225,6 +7338,7 @@ html[data-embed="desktop"] [data-window-drag] select {
 .mail-draft-preview-body {
   min-width: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 /* Review tab standard content layout: clean vertical flow preventing flex crushing */
@@ -7589,6 +7703,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   font-weight: var(--weight-semibold);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   transition: background var(--transition-fast);
 }
 
@@ -7707,6 +7822,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px var(--mail-draft-form-pad-inline) var(--mail-draft-footer-clearance);
   display: flex;
   flex-direction: column;
@@ -7821,6 +7937,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   min-height: 220px;
   max-height: 420px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-4);
   outline: none;
   background: var(--color-slate-50);
@@ -7970,6 +8087,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   background: var(--color-slate-100);
   outline: none;
   transition: color var(--transition-fast);
@@ -8034,6 +8152,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   gap: 6px;
   max-height: 260px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .mail-draft-candidate-item {
@@ -8343,6 +8462,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   .mail-drafts-panel {
     grid-template-columns: minmax(0, 1fr);
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .mail-drafts-list {
@@ -8578,6 +8698,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   border-bottom: var(--border-width) solid var(--border-subtle);
   background: var(--surface-app);
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-selection-bar__controls {
@@ -8654,6 +8776,7 @@ html[data-embed="desktop"] [data-window-drag] select {
   backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   user-select: none;
+  -webkit-user-select: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -8737,6 +8860,8 @@ html[data-embed="desktop"] [data-window-drag] select {
   background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-batch-bar__summary {
@@ -8768,6 +8893,14 @@ html[data-embed="desktop"] [data-window-drag] select {
 
   .mailbox-panel__count {
     display: none;
+  }
+
+  .mail-selection-bar__hint {
+    display: none;
+  }
+
+  .mail-batch-bar {
+    padding: var(--space-1-5) var(--space-2);
   }
 
   .mail-batch-bar__actions {
@@ -8854,6 +8987,9 @@ html[data-embed="desktop"] [data-window-drag] select {
   animation: shellModalPopIn var(--native-transition-fast);
   border: var(--border-width) solid var(--native-dialog-border);
   box-shadow: var(--shadow-native-dialog);
+  max-height: min(86dvh, calc(100dvh - var(--space-8)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .hotkeys-modal {
@@ -8942,6 +9078,7 @@ html[data-embed="desktop"] [data-window-drag] select {
 .mail-recall-review-shell {
   height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: clamp(20px, 4vw, 48px) 20px;
   background: var(--color-slate-50);
 }
@@ -9045,6 +9182,7 @@ html[data-embed="desktop"] [data-window-drag] select {
 .jobs-panel__history-list {
   max-height: 420px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .mail-drafts-search-row {

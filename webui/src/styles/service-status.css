@@ -23,6 +23,7 @@
   background: var(--native-chrome-bg);
   flex-shrink: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .service-status-header-main {
@@ -148,6 +149,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-5);
   display: flex;
   flex-direction: column;

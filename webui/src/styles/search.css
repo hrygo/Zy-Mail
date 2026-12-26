@@ -270,7 +270,14 @@
   transition: padding var(--transition-normal);
 }
 
+.workspace-sidebar-nav[data-collapsed="false"] {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
 .workspace-sidebar-nav[data-collapsed="true"] {
+  overflow: visible;
   padding: var(--space-2) var(--space-1);
 }
 
@@ -415,6 +422,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   text-transform: uppercase;
   letter-spacing: var(--tracking-wider);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .sidebar-nav__item--secondary {
@@ -521,6 +529,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   min-height: var(--space-0);
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .sidebar-nav__footer {
@@ -626,6 +635,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border-radius: var(--radius-md);
   background: var(--native-pane-bg);
   user-select: none;
+  -webkit-user-select: none;
   animation: slideUpDrawer var(--native-transition-fast);
 }
 
@@ -723,8 +733,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   bottom: calc(100% + var(--space-1));
   left: var(--space-0);
   z-index: var(--layer-popover);
-  width: var(--layout-search-list-min-width);
-  padding: var(--space-2);
+  width: min(236px, calc(100vw - 72px));
+  padding: var(--space-1-5);
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
@@ -733,6 +743,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   box-shadow: var(--shadow-native-popover);
   animation: slideUpDrawer var(--native-transition-fast);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .sidebar-more-popover-backdrop {
@@ -834,6 +845,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   background: var(--native-chrome-bg);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .search-view__title-row,
@@ -899,6 +911,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .search-view__more-item {
@@ -1241,6 +1254,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   min-height: 0;
   flex: 1;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .search-view__pagination {
@@ -1826,6 +1840,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   overflow: hidden;
   overscroll-behavior: contain;
   user-select: none;
+  -webkit-user-select: none;
   padding: var(--space-1);
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
@@ -2023,6 +2038,59 @@ html[data-embed="dsh"] .zymail-header {
 @media (min-width: 861px) and (max-width: 1040px) {
   html[data-embed="dsh"] .zymail-header__metrics {
     display: flex;
+  }
+}
+
+/* Native desktop default window is 1280x840 and uses a compact static version pill
+   instead of the wider update button, so keep full Apple-style toolbar ergonomics
+   (brand subtitle, ⌘K hint, full metrics, and spacious search slot) down to 1200px. */
+@media (min-width: 1200px) and (max-width: 1280px) {
+  html[data-embed="desktop"] .zymail-header {
+    gap: var(--space-3);
+  }
+
+  html[data-embed="desktop"] .brand-banner-silver__subtitle {
+    display: block;
+  }
+
+  html[data-embed="desktop"] .zymail-header__metrics > :nth-child(n+2) {
+    display: inline-flex;
+  }
+
+  html[data-embed="desktop"] .global-mail-search__control > .global-mail-search__shortcut {
+    display: inline-flex;
+  }
+
+  html[data-embed="desktop"] .zymail-header__search-slot {
+    flex-basis: clamp(260px, 28vw, 360px);
+  }
+}
+
+@media (max-height: 740px) {
+  html[data-embed="desktop"] .zymail-header {
+    min-height: 42px;
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .workspace-sidebar-nav {
+    padding: var(--space-1-5);
+  }
+
+  .workspace-sidebar-nav[data-collapsed="true"] {
+    padding: var(--space-1-5) var(--space-1);
+  }
+
+  .sidebar-nav__item {
+    min-height: 30px;
+    padding-block: var(--space-1);
+  }
+
+  .search-view__header {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .search-view__pagination {
+    padding: var(--space-1-5) var(--space-3);
   }
 }
 

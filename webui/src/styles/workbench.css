@@ -246,6 +246,7 @@
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   flex-shrink: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .knowledge-workbench__brand {
@@ -714,6 +715,7 @@
 .controlled-files__content {
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .controlled-files__message,
@@ -806,6 +808,7 @@
   margin: var(--space-0);
   padding: var(--space-3);
   overflow: auto;
+  overscroll-behavior: contain;
   border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-md);
   background: var(--color-slate-50);
@@ -819,7 +822,7 @@
 
 .controlled-files__image {
   max-width: 100%;
-  max-height: 70vh;
+  max-height: 70dvh;
   object-fit: contain;
 }
 
@@ -2058,6 +2061,7 @@
   gap: var(--space-1);
   max-height: calc(var(--space-20) * 2.5);
   overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2350,6 +2354,7 @@
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   margin-right: var(--space-1);
 }
 
@@ -2431,6 +2436,7 @@
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-4) var(--space-1);
 }
@@ -2607,6 +2613,7 @@
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--shell-surface);
   border: var(--border-width) solid var(--shell-border);
   border-radius: var(--radius-lg);
@@ -2996,7 +3003,7 @@
   position: relative;
   z-index: 1;
   width: min(100%, 780px);
-  max-height: calc(100vh - var(--space-8));
+  max-height: calc(100dvh - var(--space-8));
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-xl);
@@ -3004,12 +3011,13 @@
   border: var(--border-width) solid var(--native-dialog-border);
   box-shadow: var(--shadow-native-dialog);
   overflow: hidden;
+  overscroll-behavior: contain;
   animation: workspace-modal-enter var(--native-transition-normal);
 }
 
 .workspace-modal-container--editor {
   width: min(100%, 860px);
-  height: min(92vh, 880px);
+  height: min(92dvh, 880px);
 }
 
 .workspace-modal-container--dialog {
@@ -3058,6 +3066,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -3249,7 +3258,7 @@
   background: var(--native-dialog-bg);
   border: var(--border-width) solid var(--native-dialog-border);
   border-radius: var(--radius-xl);
-  max-height: calc(100vh - var(--space-8));
+  max-height: calc(100dvh - var(--space-8));
   overscroll-behavior: contain;
   overflow-y: auto;
 }
@@ -3269,6 +3278,7 @@
   gap: var(--space-2);
   max-height: calc(var(--space-20) * 4.75);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .workspace-merge-candidate-item {
@@ -3494,6 +3504,7 @@
   word-break: break-word;
   max-height: calc(var(--space-20) * 6);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .knowledge-source__highlight {
@@ -3733,6 +3744,7 @@
 @media (max-width: 760px) {
   .knowledge-workbench__panel {
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .workspace-surface[data-workspace-surface="knowledge-library"] {
@@ -3789,8 +3801,9 @@
 
 .knowledge-workbench__policy-region {
   flex: 0 0 auto;
-  max-height: min(62vh, 560px);
+  max-height: min(62dvh, 560px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-lg);
   background: var(--surface-subtle);
@@ -4173,6 +4186,7 @@
   font-weight: var(--weight-medium);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .knowledge-policy-checkbox input[type="checkbox"] {
