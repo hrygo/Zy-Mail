@@ -22,7 +22,13 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Windo
 use url::Url;
 
 pub const AUTH_WINDOW_LABEL: &str = "coremail-auth";
+pub const SILENT_AUTH_WINDOW_LABEL: &str = "coremail-auth-silent";
 pub const AUTH_STATE_EVENT: &str = "zymail://auth-window-state";
+/// Bound silent renewal so the Node client (30s default timeout) receives a
+/// clean 409 AUTH_INTERACTIVE_REQUIRED instead of aborting mid-flight.
+const SILENT_RENEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const SILENT_RENEW_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+const MAIN_THREAD_OP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Payload emitted to the `main` WebView as the native login window advances.
 /// Credentials (`sid`, cookies, local API token) are deliberately absent: the
@@ -83,6 +89,51 @@ fn append_auth_trace(msg: &str) {
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "[{ts}] {safe}");
     }
+}
+
+/// Runs a closure on the platform main thread and waits up to `timeout`.
+/// WKWebView APIs (`url`, `cookies`, `delete_cookie`, window build/close) must
+/// execute on the main queue on macOS.
+fn run_on_main_thread_blocking<T, F>(
+    app: &AppHandle,
+    timeout: std::time::Duration,
+    f: F,
+) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    let scheduled = app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    });
+    if scheduled.is_err() {
+        return None;
+    }
+    rx.recv_timeout(timeout).ok()
+}
+
+/// Reads a WebView window's URL and OS cookie store on the platform main thread.
+fn read_webview_state_sync(
+    app: &AppHandle,
+    label: &str,
+) -> Option<(String, Vec<CookieEntry>)> {
+    let app_clone = app.clone();
+    let label = label.to_string();
+    run_on_main_thread_blocking(app, MAIN_THREAD_OP_TIMEOUT, move || {
+        let win = app_clone.get_webview_window(&label)?;
+        let current_url = win.url().ok()?;
+        let fallback_host = current_url.host_str().unwrap_or("").to_string();
+        let raw_cookies = win
+            .cookies()
+            .ok()
+            .filter(|c| !c.is_empty())
+            .or_else(|| win.cookies_for_url(current_url.clone()).ok())
+            .unwrap_or_default();
+        let entries = convert_tauri_cookies(&raw_cookies, &fallback_host);
+        Some((current_url.to_string(), entries))
+    })
+    .flatten()
 }
 
 /// Reads the auth window URL and OS WebView cookie store on the platform main
@@ -689,10 +740,92 @@ pub async fn harvest_native_login_from_auth_window(
     Ok(snapshot)
 }
 
+/// Evaluates a single poll snapshot from the hidden silent-renewal WebView.
+///
+/// Only accepts a freshly issued session id on the expected Coremail origin
+/// that differs from `stale_sid` (the session id that was already rejected by
+/// the API before renewal started). Returns `None` while the page is still
+/// redirecting or waiting on device-trust SSO.
+fn evaluate_silent_auth_poll(
+    current_url: &str,
+    entries: &[CookieEntry],
+    expected_coremail_url: &str,
+    stale_sid: Option<&str>,
+    account_hint: Option<String>,
+    now_epoch_secs: i64,
+) -> Option<BrokerAuthSuccess> {
+    verify_terminal_origin(current_url, expected_coremail_url).ok()?;
+    let cookie_string =
+        filter_and_format_cookies_for_origin(entries, expected_coremail_url, now_epoch_secs)
+            .ok()?;
+    let sid = extract_sid_from_url(current_url)
+        .or_else(|| extract_sid_from_cookies(entries, expected_coremail_url, now_epoch_secs))?;
+    if stale_sid.is_some_and(|old| !old.is_empty() && sid == old) {
+        return None;
+    }
+    Some(BrokerAuthSuccess {
+        ok: true,
+        sid,
+        cookie_string,
+        auth: None,
+        final_url: current_url.to_string(),
+        extracted_account: account_hint,
+    })
+}
+
+/// Ensures the hidden silent-renewal WebView is always closed on exit.
+struct SilentWindowGuard {
+    app: AppHandle,
+}
+
+impl Drop for SilentWindowGuard {
+    fn drop(&mut self) {
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || {
+            if let Some(win) = app.get_webview_window(SILENT_AUTH_WINDOW_LABEL) {
+                let _ = win.close();
+            }
+        });
+    }
+}
+
+/// Reads the current Coremail session id (if any) from the shared cookie store
+/// without clearing it, so silent renewal can reject re-harvesting the same
+/// expired SID. Never logs the SID value.
+fn snapshot_existing_session_sid(app: &AppHandle, target: &Url, expected_url: &str) -> Option<String> {
+    let app_clone = app.clone();
+    let target_clone = target.clone();
+    let expected_owned = expected_url.to_string();
+    run_on_main_thread_blocking(app, MAIN_THREAD_OP_TIMEOUT, move || {
+        let win = app_clone
+            .get_webview_window("main")
+            .or_else(|| app_clone.get_webview_window(AUTH_WINDOW_LABEL))?;
+        let cookies = win.cookies_for_url(target_clone.clone()).ok()?;
+        let fallback_host = target_clone.host_str().unwrap_or("");
+        let entries = convert_tauri_cookies(&cookies, fallback_host);
+        extract_sid_from_cookies(&entries, &expected_owned, now_epoch_secs())
+    })
+    .flatten()
+}
+
+/// Deletes stale Coremail session cookies on the platform main thread, leaving
+/// device-trust / SSO / remember-me cookies intact.
+fn clear_stale_coremail_session_cookies_sync(app: &AppHandle, target: &Url) -> usize {
+    let app_clone = app.clone();
+    let target_clone = target.clone();
+    run_on_main_thread_blocking(app, MAIN_THREAD_OP_TIMEOUT, move || {
+        clear_stale_coremail_session_cookies(&app_clone, &target_clone)
+    })
+    .unwrap_or(0)
+}
+
 /// Live Tauri-backed `AuthBrokerHandler` serving `POST /internal/coremail-auth` over UDS/Named Pipe.
 ///
-/// - `AuthMode::Silent`: inspects the persistent OS WebView cookie store for an unexpired
-///   `Coremail.sid` matching `coremail_url`; returns `409 AUTH_INTERACTIVE_REQUIRED` if absent.
+/// - `AuthMode::Silent`: clears the already-rejected `Coremail.sid` cookie (keeping
+///   device-trust/SSO cookies intact), opens a hidden OS WebView against `coremail_url`
+///   with no focus steal or auto-click script, and waits up to `SILENT_RENEW_TIMEOUT`
+///   for a fresh session id on the expected origin; returns `409 AUTH_INTERACTIVE_REQUIRED`
+///   when Coremail requires interactive login/2FA.
 /// - `AuthMode::Interactive`: acquires the single-flight `InteractiveAuthGate`, opens or focuses
 ///   the native Coremail login window, polls until terminal origin + `sid` + cookies are ready
 ///   (or the user closes the window -> `499 AUTH_CANCELLED`, or 300s timeout -> `504 AUTH_TIMEOUT`),
@@ -704,13 +837,6 @@ pub struct TauriAuthBrokerHandler {
 impl TauriAuthBrokerHandler {
     pub fn new(app: AppHandle) -> Self {
         Self { app }
-    }
-
-    fn now_epoch_secs() -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
     }
 
     fn harvest_from_window(
@@ -736,7 +862,7 @@ impl TauriAuthBrokerHandler {
             .map_err(|_| AuthBrokerError::InteractiveRequired)?;
         let fallback_host = cookie_query_url.host_str().unwrap_or("");
         let entries = convert_tauri_cookies(&raw_cookies, fallback_host);
-        let now = Self::now_epoch_secs();
+        let now = now_epoch_secs();
 
         let cookie_string =
             filter_and_format_cookies_for_origin(&entries, expected_coremail_url, now)?;
@@ -753,6 +879,105 @@ impl TauriAuthBrokerHandler {
             extracted_account: account_hint,
         })
     }
+
+    fn handle_silent_renewal(
+        &self,
+        target_url: &Url,
+        expected_url_str: &str,
+        account_hint: Option<String>,
+    ) -> Result<BrokerAuthSuccess, AuthBrokerError> {
+        if self.app.get_webview_window(AUTH_WINDOW_LABEL).is_some() {
+            append_auth_trace("silent_auth_skipped reason=interactive_window_open");
+            return Err(AuthBrokerError::InteractiveInProgress);
+        }
+
+        let auth_gate = self.app.state::<InteractiveAuthGate>();
+        let _gate_guard = auth_gate.try_enter()?;
+        let started = std::time::Instant::now();
+
+        let stale_sid = snapshot_existing_session_sid(&self.app, target_url, expected_url_str);
+        let cleared = clear_stale_coremail_session_cookies_sync(&self.app, target_url);
+        append_auth_trace(&format!(
+            "silent_auth_start cleared={cleared} had_stale_sid={}",
+            stale_sid.is_some()
+        ));
+
+        let app_for_build = self.app.clone();
+        let target_for_build = target_url.clone();
+        let build_result = run_on_main_thread_blocking(
+            &self.app,
+            MAIN_THREAD_OP_TIMEOUT,
+            move || -> Result<(), String> {
+                if let Some(existing) = app_for_build.get_webview_window(SILENT_AUTH_WINDOW_LABEL) {
+                    let _ = existing.close();
+                }
+                #[allow(unused_mut)]
+                let mut builder = WebviewWindowBuilder::new(
+                    &app_for_build,
+                    SILENT_AUTH_WINDOW_LABEL,
+                    WebviewUrl::External(target_for_build),
+                )
+                .title(format!("{} — 会话续期", crate::brand::DISPLAY_NAME))
+                .inner_size(980.0, 720.0)
+                .visible(false)
+                .focused(false)
+                .skip_taskbar(true);
+                #[cfg(target_os = "windows")]
+                {
+                    builder = builder
+                        .data_directory(crate::auth_webview::resolve_windows_webview2_profile_dir());
+                }
+                builder.build().map(|_| ()).map_err(|e| e.to_string())
+            },
+        );
+        match build_result {
+            Some(Ok(())) => {}
+            Some(Err(err)) => {
+                append_auth_trace(&format!("silent_auth_build_error err={err}"));
+                return Err(AuthBrokerError::NetworkUnreachable(err));
+            }
+            None => {
+                append_auth_trace("silent_auth_build_error err=main_thread_timeout");
+                return Err(AuthBrokerError::NetworkUnreachable(
+                    "main thread timed out creating silent renewal WebView".to_string(),
+                ));
+            }
+        }
+        let _window_guard = SilentWindowGuard {
+            app: self.app.clone(),
+        };
+
+        let deadline = started + SILENT_RENEW_TIMEOUT;
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(SILENT_RENEW_POLL_INTERVAL);
+            let Some((current_url_str, entries)) =
+                read_webview_state_sync(&self.app, SILENT_AUTH_WINDOW_LABEL)
+            else {
+                continue;
+            };
+            let now = now_epoch_secs();
+            if let Some(success) = evaluate_silent_auth_poll(
+                &current_url_str,
+                &entries,
+                expected_url_str,
+                stale_sid.as_deref(),
+                account_hint.clone(),
+                now,
+            ) {
+                append_auth_trace(&format!(
+                    "silent_auth_state=completed elapsed_ms={} cleared={cleared}",
+                    started.elapsed().as_millis()
+                ));
+                return Ok(success);
+            }
+        }
+
+        append_auth_trace(&format!(
+            "silent_auth_state=interactive_required elapsed_ms={} cleared={cleared}",
+            started.elapsed().as_millis()
+        ));
+        Err(AuthBrokerError::InteractiveRequired)
+    }
 }
 
 impl AuthBrokerHandler for TauriAuthBrokerHandler {
@@ -768,20 +993,15 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
                 expected: expected_url_str.to_string(),
                 actual: String::new(),
             })?;
+        if target_url.scheme() != "https" && target_url.scheme() != "http" {
+            return Err(AuthBrokerError::OriginMismatch {
+                expected: expected_url_str.to_string(),
+                actual: target_url.scheme().to_string(),
+            });
+        }
 
         if req.mode == AuthMode::Silent {
-            let probe_win = self
-                .app
-                .get_webview_window(AUTH_WINDOW_LABEL)
-                .or_else(|| self.app.get_webview_window("main"))
-                .ok_or(AuthBrokerError::InteractiveRequired)?;
-            return Self::harvest_from_window(
-                &probe_win,
-                &target_url,
-                expected_url_str,
-                req.account_hint,
-                false,
-            );
+            return self.handle_silent_renewal(&target_url, expected_url_str, req.account_hint);
         }
 
         let auth_gate = self.app.state::<InteractiveAuthGate>();
@@ -888,5 +1108,66 @@ mod tests {
         assert!(!is_coremail_session_cookie_name("Coremail"));
         assert!(!is_coremail_session_cookie_name("Coremail.sid.extra"));
         assert!(!is_coremail_session_cookie_name(""));
+    }
+
+    #[test]
+    fn silent_auth_poll_rejects_stale_sid_and_accepts_fresh_sid_on_origin() {
+        let expected = "https://email.corp.local/coremail/index.jsp";
+        let now = 1_700_000_000;
+        let stale_entries = vec![CookieEntry {
+            name: "Coremail.sid".to_string(),
+            value: "OLD_EXPIRED_SID".to_string(),
+            domain: "email.corp.local".to_string(),
+            path: "/".to_string(),
+            secure: true,
+            http_only: true,
+            expires_epoch_secs: Some(now + 3600),
+        }];
+        assert!(
+            evaluate_silent_auth_poll(
+                "https://email.corp.local/coremail/XT5/index.jsp?sid=OLD_EXPIRED_SID",
+                &stale_entries,
+                expected,
+                Some("OLD_EXPIRED_SID"),
+                Some("owner@example.test".to_string()),
+                now,
+            )
+            .is_none()
+        );
+
+        let fresh_entries = vec![CookieEntry {
+            name: "Coremail.sid".to_string(),
+            value: "FRESH_RENEWED_SID".to_string(),
+            domain: "email.corp.local".to_string(),
+            path: "/".to_string(),
+            secure: true,
+            http_only: true,
+            expires_epoch_secs: Some(now + 3600),
+        }];
+        let res = evaluate_silent_auth_poll(
+            "https://email.corp.local/coremail/XT5/index.jsp?sid=FRESH_RENEWED_SID",
+            &fresh_entries,
+            expected,
+            Some("OLD_EXPIRED_SID"),
+            Some("owner@example.test".to_string()),
+            now,
+        )
+        .expect("fresh SID on expected origin must succeed");
+        assert_eq!(res.sid, "FRESH_RENEWED_SID");
+        assert_eq!(res.cookie_string, "Coremail.sid=FRESH_RENEWED_SID");
+        assert_eq!(res.extracted_account.as_deref(), Some("owner@example.test"));
+
+        // Wrong origin must never be harvested even if a sid is present.
+        assert!(
+            evaluate_silent_auth_poll(
+                "https://evil.local/coremail/XT5/index.jsp?sid=FRESH_RENEWED_SID",
+                &fresh_entries,
+                expected,
+                Some("OLD_EXPIRED_SID"),
+                None,
+                now,
+            )
+            .is_none()
+        );
     }
 }
