@@ -85,7 +85,8 @@ test("renders one 结论 surface with no tab bar and the agent-memory header", a
   expect(container?.textContent).toContain("Agent 在每日日报中沉淀的可复用结论。每条都能回到原邮件核对出处；不准确可以直接修改。");
   expect(container?.querySelectorAll('[role="tab"]')).toHaveLength(0);
   expect(container?.querySelector('[role="tablist"]')).toBeNull();
-  expect(container?.querySelector("form[role=search]")).not.toBeNull();
+  expect(container?.querySelector("form[role=search]")).toBeNull();
+  expect(container?.querySelector('input[type="search"]')).toBeNull();
 
   const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
   expect(url).toBe("/api/knowledge/search");

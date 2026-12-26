@@ -44,7 +44,7 @@ const buttonByText = (text: string) =>
     button.textContent?.includes(text),
   );
 const addInput = () => container?.querySelector<HTMLInputElement>("#protected-recipients-new-entry");
-const filterInput = () => container?.querySelector<HTMLInputElement>('input[type="search"]');
+
 
 /** Serve GET snapshots and record mutations, so the panel's re-read is observable. */
 const stubApi = (
@@ -245,11 +245,12 @@ test("stays read-only when the server refuses to hand over the list", async () =
   expect(buttonByText("保存更改")?.disabled).toBe(true);
 });
 
-test("filters long lists and supports loading more beyond the initial render cap", async () => {
+test("supports loading more beyond the initial render cap without an in-page search box", async () => {
   const many = Array.from({ length: 305 }, (_, index) => `member${String(index).padStart(3, "0")}@example.test`);
   stubApi({ snapshot: { recipients: many } });
   await renderPanel();
 
+  expect(container?.querySelector('input[type="search"]')).toBeNull();
   expect(rows()).toHaveLength(300);
   expect(container?.textContent).toContain("已显示 300 / 305 条");
 
@@ -259,9 +260,6 @@ test("filters long lists and supports loading more beyond the initial render cap
     loadMoreBtn?.click();
   });
   expect(rows()).toHaveLength(305);
-
-  await typeInto(filterInput(), "member304");
-  expect(rowLabels()).toEqual(["member304@example.test"]);
 });
 
 test("supports batch import summary, undo remove, and navigation guard when dirty", async () => {

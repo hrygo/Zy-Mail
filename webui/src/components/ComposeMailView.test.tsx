@@ -2992,7 +2992,7 @@ test("exposes toolbar ARIA states and traps focus in attachment guard dialog", a
   expect(container.querySelector(".compose-modal-backdrop")).toBeNull();
 });
 
-test("supports subject one-click clear, zen-mode footer exit, shortcuts close button, and snippet instant search", async () => {
+test("supports subject one-click clear, zen-mode footer exit, shortcuts close button, and snippets popover without a search box", async () => {
   const polishSession = {
     ...session,
     subject: "季度预算评审",
@@ -3037,28 +3037,13 @@ test("supports subject one-click clear, zen-mode footer exit, shortcuts close bu
   await act(async () => shortcutsClose!.click());
   expect(container.querySelector(".compose-shortcuts-popover")).toBeNull();
 
-  // 4. Snippets popover supports instant search, empty-state recovery, and Escape-to-clear-first
+  // 4. Snippets popover opens without a search box and renders quick snippets
   const snippetsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="常用语与模板"]');
   await act(async () => snippetsBtn?.click());
-  const snippetSearch = container.querySelector<HTMLInputElement>('input[aria-label="筛选常用语"]');
-  expect(snippetSearch).not.toBeNull();
-
-  const setVal = (val: string) => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-    setter?.call(snippetSearch, val);
-    snippetSearch!.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-
-  await act(async () => setVal("不存在的常用语关键字"));
-  expect(container.querySelector(".compose-snippets-empty")).not.toBeNull();
-
-  // First Escape clears filter query without closing snippets popover
-  await act(async () => {
-    snippetSearch!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-  });
-  expect(snippetSearch?.value).toBe("");
   expect(container.querySelector(".compose-snippets-popover")).not.toBeNull();
-  expect(container.querySelector(".compose-snippets-empty")).toBeNull();
+  expect(container.querySelector('input[aria-label="筛选常用语"]')).toBeNull();
+  expect(container.querySelector('input[type="search"]')).toBeNull();
+  expect(container.querySelectorAll(".compose-snippet-btn").length).toBeGreaterThan(0);
 });
 
 test("sends in a single click right after editing by flushing unsaved changes first", async () => {

@@ -1230,7 +1230,7 @@ test("treats a candidate already referenced by email_attachment id as present", 
   expect(textarea?.value).toBe("email_attachment:5");
 });
 
-test("reloads candidates when the picker search box changes", async () => {
+test("loads inbound attachment candidates without a picker search box", async () => {
   const attachmentCandidates = vi.fn().mockResolvedValue(candidateResponse([emailCandidate]));
   const api = createApi({ attachmentCandidates });
   await mount(api);
@@ -1241,17 +1241,9 @@ test("reloads candidates when the picker search box changes", async () => {
     await Promise.resolve();
   });
 
-  const search = container?.querySelector<HTMLInputElement>(".mail-draft-attachment-picker-search");
-  expect(search).not.toBeNull();
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-    setter?.call(search, "报表");
-    search?.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-
-  expect(attachmentCandidates).toHaveBeenLastCalledWith("报表", 50);
+  expect(container?.querySelector(".mail-draft-attachment-picker-search")).toBeNull();
+  expect(container?.querySelector('input[type="search"]')).toBeNull();
+  expect(attachmentCandidates).toHaveBeenLastCalledWith("", 50);
 });
 
 test("shows an empty state when no inbound attachments match", async () => {
@@ -2471,7 +2463,7 @@ test("supports header refresh, new draft button, and filters without in-page lis
   const chips = Array.from(container?.querySelectorAll<HTMLButtonElement>(".mail-drafts-filter-chip") ?? []);
   expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["我的撰写", "待确认", "待完善", "投递记录"]);
   const searchInput = container?.querySelector<HTMLInputElement>(".mail-drafts-search-input");
-  expect(searchInput).not.toBeNull();
+  expect(searchInput).toBeNull();
 
   // Refresh button reloads the draft list
   const refreshBtn = container?.querySelector<HTMLButtonElement>("[data-testid='mail-drafts-refresh-btn']");
@@ -3825,34 +3817,6 @@ test("allows manual resolution when read-only verification cannot settle sent_un
   expect(container?.textContent).toContain("已人工确认邮件发出，状态已更新为「已发送」。");
 });
 
-
-test("filters draft list locally by subject or recipient quick search", async () => {
-  const d1 = draftWithStatus("dr_1", "awaiting_confirmation", "关于Q4预算", "2026-09-06T12:00:00+08:00");
-  const d2 = draftWithStatus("dr_2", "awaiting_confirmation", "周报汇总", "2026-09-06T11:00:00+08:00");
-  const api = createApi({
-    mailDrafts: vi.fn().mockResolvedValue({
-      data: [summary(d1), { ...summary(d2), to: ["bob@example.com"] }],
-      next_after: null,
-    }),
-    mailDraft: vi.fn().mockResolvedValue(d1),
-  });
-  await mount(api);
-
-  expect(container?.textContent).toContain("关于Q4预算");
-  expect(container?.textContent).toContain("周报汇总");
-
-  const searchInput = container?.querySelector<HTMLInputElement>(".mail-drafts-search-input");
-  expect(searchInput).not.toBeNull();
-
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    setter?.call(searchInput, "bob@example.com");
-    searchInput?.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-  expect(container?.querySelector("#mail-drafts-results")?.textContent).not.toContain("关于Q4预算");
-  expect(container?.querySelector("#mail-drafts-results")?.textContent).toContain("周报汇总");
-});
 
 
 test("keeps reply original email collapsed by default and renders ContactHeader-style clickable recipient pills", async () => {

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { matchesAnySearchText } from "../search-text";
 import type { ActionItem, FocusAction, FocusCard } from "../types";
 import { formatRelativeDeadline, getCstTodayDateStr } from "./today-presentation";
 
@@ -35,9 +34,8 @@ export function TodayPlanDrawer({
   onPlanAction,
   onUnplanAction,
 }: TodayPlanDrawerProps) {
-  const [filterText, setFilterText] = useState("");
   const [remoteActions, setRemoteActions] = useState<RemotePendingAction[]>([]);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
   const cstToday = getCstTodayDateStr();
 
@@ -45,9 +43,8 @@ export function TodayPlanDrawer({
     if (!isOpen) return;
     previousActiveRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setFilterText("");
     const raf = window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus({ preventScroll: true });
+      closeButtonRef.current?.focus({ preventScroll: true });
     });
     return () => {
       window.cancelAnimationFrame(raf);
@@ -148,11 +145,6 @@ export function TodayPlanDrawer({
       else available.push(entry);
     }
 
-    const matches = (entry: PlanEntry) =>
-      !filterText.trim() ||
-      matchesAnySearchText([entry.action.description, entry.cardTitle], filterText);
-
-    const filteredCandidates = available.filter(matches);
     const sortByDeadlineThenPriority = (a: PlanEntry, b: PlanEntry) => {
       const ad = a.action.deadline || "9999-12-31";
       const bd = b.action.deadline || "9999-12-31";
@@ -163,13 +155,13 @@ export function TodayPlanDrawer({
       return a.action.id - b.action.id;
     };
 
-    const upcomingBucket = filteredCandidates
+    const upcomingBucket = available
       .filter((entry) => entry.sourceLabel === "近期临期")
       .sort(sortByDeadlineThenPriority);
-    const highPriorityBucket = filteredCandidates
+    const highPriorityBucket = available
       .filter((entry) => entry.sourceLabel !== "近期临期" && entry.action.priority === "high")
       .sort(sortByDeadlineThenPriority);
-    const otherBucket = filteredCandidates
+    const otherBucket = available
       .filter((entry) => entry.sourceLabel !== "近期临期" && entry.action.priority !== "high")
       .sort(sortByDeadlineThenPriority);
 
@@ -180,8 +172,8 @@ export function TodayPlanDrawer({
     const totalTodayWork = todayCards.length;
 
     return {
-      plannedToday: planned.filter(matches),
-      candidates: filteredCandidates,
+      plannedToday: planned,
+      candidates: available,
       capacity: {
         totalTodayWork,
         overdueCount,
@@ -196,7 +188,7 @@ export function TodayPlanDrawer({
         { key: "other", label: "其他待办与跟踪", items: otherBucket },
       ].filter((bucket) => bucket.items.length > 0),
     };
-  }, [todayCards, upcomingCards, trackingCards, remoteActions, cstToday, filterText]);
+  }, [todayCards, upcomingCards, trackingCards, remoteActions, cstToday]);
 
   if (!isOpen) return null;
 
@@ -219,6 +211,7 @@ export function TodayPlanDrawer({
             <p className="today-muted">从近期临期与持续跟踪中挑选今天要推进的待办。</p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={onClose}
@@ -250,55 +243,7 @@ export function TodayPlanDrawer({
           )}
         </div>
 
-        <div className="today-plan-drawer__search">
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && filterText) {
-                e.preventDefault();
-                e.stopPropagation();
-                setFilterText("");
-              }
-            }}
-            placeholder="过滤待办或事项..."
-            aria-label="过滤待规划待办"
-          />
-          {filterText && (
-            <button
-              type="button"
-              className="today-plan-drawer__search-clear"
-              aria-label="清空过滤词"
-              title="清空过滤 (Esc)"
-              onClick={() => {
-                setFilterText("");
-                searchInputRef.current?.focus();
-              }}
-            >
-              ×
-            </button>
-          )}
-        </div>
-
         <div className="today-plan-drawer__body">
-          {filterText.trim() && plannedToday.length === 0 && candidates.length === 0 ? (
-            <div className="today-plan-empty-filter" role="status">
-              <p>未找到匹配“{filterText.trim()}”的待办。</p>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setFilterText("");
-                  searchInputRef.current?.focus();
-                }}
-              >
-                清空过滤
-              </button>
-            </div>
-          ) : (
-          <>
           <section className="today-plan-group">
             <h3>
               已安排今天 <span className="today-section-count">{plannedToday.length}</span>
@@ -371,8 +316,6 @@ export function TodayPlanDrawer({
               </div>
             )}
           </section>
-          </>
-          )}
         </div>
       </div>
     </div>

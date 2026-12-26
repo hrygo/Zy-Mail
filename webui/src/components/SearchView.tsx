@@ -472,15 +472,15 @@ export function SearchView({
                     </label>
                     <label>
                       <span>{FILTER_LABELS.sender}</span>
-                      <input name="sender" type="search" autoComplete="off" spellCheck={false} value={filterDraft.sender} onChange={(event) => updateDraft({ sender: event.target.value })} />
+                      <input name="sender" type="text" autoComplete="off" spellCheck={false} value={filterDraft.sender} onChange={(event) => updateDraft({ sender: event.target.value })} />
                     </label>
                     <label>
                       <span>{FILTER_LABELS.recipient}</span>
-                      <input name="recipient" type="search" autoComplete="off" spellCheck={false} value={filterDraft.recipient} onChange={(event) => updateDraft({ recipient: event.target.value })} />
+                      <input name="recipient" type="text" autoComplete="off" spellCheck={false} value={filterDraft.recipient} onChange={(event) => updateDraft({ recipient: event.target.value })} />
                     </label>
                     <label>
                       <span>{FILTER_LABELS.cc}</span>
-                      <input name="cc" type="search" autoComplete="off" spellCheck={false} value={filterDraft.cc} onChange={(event) => updateDraft({ cc: event.target.value })} />
+                      <input name="cc" type="text" autoComplete="off" spellCheck={false} value={filterDraft.cc} onChange={(event) => updateDraft({ cc: event.target.value })} />
                     </label>
                     <label>
                       <span>{FILTER_LABELS.since}</span>

@@ -1328,7 +1328,7 @@ export function TodayPanel({
         <div className="today-overview-inner">
 
           {showFilterToolbar && (
-            <div className="today-filter-strip today-filter-toolbar" role="toolbar" aria-label="分类筛选与搜索">
+            <div className="today-filter-strip today-filter-toolbar" role="toolbar" aria-label="分类筛选">
               <div
                 className="today-filter-chips"
                 role="radiogroup"

@@ -107,7 +107,6 @@ export function ProtectedRecipientsPanel({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [newEntry, setNewEntry] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
   const [restoring, setRestoring] = useState<string | null>(null);
   const [pendingEmptySave, setPendingEmptySave] = useState(false);
   const [reloadHint, setReloadHint] = useState(false);
@@ -141,7 +140,6 @@ export function ProtectedRecipientsPanel({
       setPendingEmptySave(false);
       setAddError(null);
       setNewEntry("");
-      setFilter("");
       setVisibleLimit(RENDER_LIMIT);
       setLastRemoved(null);
       setBatchSummary(null);
@@ -431,10 +429,7 @@ export function ProtectedRecipientsPanel({
     }
   };
 
-  const visible = filter.trim()
-    ? draft.filter((entry) => entry.toLowerCase().includes(filter.trim().toLowerCase()))
-    : draft;
-  const rendered = visible.slice(0, visibleLimit);
+  const rendered = draft.slice(0, visibleLimit);
 
   return (
     <section className="protected-recipients-container" aria-labelledby="protected-recipients-title" aria-busy={loading}>
@@ -707,27 +702,12 @@ export function ProtectedRecipientsPanel({
               <h3>名单</h3>
               <p>发信前命中的收件人会要求你二次确认。</p>
             </div>
-            <label className="protected-recipients-filter">
-              <span className="protected-recipients-filter-label">搜索名单</span>
-              <input
-                className="protected-recipients-control"
-                type="search"
-                placeholder="按邮箱片段筛选"
-                value={filter}
-                onChange={(event) => { setFilter(event.target.value); setVisibleLimit(RENDER_LIMIT); }}
-              />
-            </label>
           </div>
 
           {draft.length === 0 ? (
             <div className="protected-recipients-empty" role="status">
               <strong>名单是空的</strong>
               <span>现在任何收件人都会不加确认直接发送。把需要保护的人加进来即可。</span>
-            </div>
-          ) : visible.length === 0 ? (
-            <div className="protected-recipients-empty" role="status">
-              <strong>没有匹配的条目</strong>
-              <span>换个关键词试试。</span>
             </div>
           ) : (
             <>
@@ -747,15 +727,15 @@ export function ProtectedRecipientsPanel({
                   </li>
                 ))}
               </ul>
-              {visible.length > rendered.length && (
+              {draft.length > rendered.length && (
                 <div className="protected-recipients-overflow" role="status">
-                  <span>已显示 {rendered.length} / {visible.length} 条。</span>
+                  <span>已显示 {rendered.length} / {draft.length} 条。</span>
                   <button
                     type="button"
                     className="btn btn-sm btn-secondary"
                     onClick={() => setVisibleLimit((current) => current + RENDER_LIMIT)}
                   >
-                    加载更多（剩余 {visible.length - rendered.length} 条）
+                    加载更多（剩余 {draft.length - rendered.length} 条）
                   </button>
                 </div>
               )}

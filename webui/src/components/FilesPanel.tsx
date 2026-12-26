@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 
-import { matchesSearchText } from "../search-text";
 import { FileEntry, FileResult, FileRoot } from "../types";
 import { UiIcon } from "./ui/SvgIcon";
 
@@ -19,7 +18,6 @@ export function FilesPanel() {
   const [result, setResult] = useState<FileResult | null>(null);
   const [message, setMessage] = useState("正在读取受控本地文件…");
   const [loading, setLoading] = useState(false);
-  const [fileFilter, setFileFilter] = useState("");
   const [copied, setCopied] = useState(false);
 
   const loadDirectoryOrFile = (rootId: string, path = "") => {
@@ -61,7 +59,6 @@ export function FilesPanel() {
   const handleRootClick = (rootId: string) => {
     setCurrentRoot(rootId);
     setCurrentPath("");
-    setFileFilter("");
     loadDirectoryOrFile(rootId);
   };
   const pathParts = currentPath ? currentPath.split("/").filter(Boolean) : [];
@@ -69,9 +66,7 @@ export function FilesPanel() {
     if (!currentRoot) return;
     loadDirectoryOrFile(currentRoot, index === -1 ? "" : pathParts.slice(0, index + 1).join("/"));
   };
-  const filteredEntries = result?.type === "directory"
-    ? result.entries.filter((entry) => matchesSearchText(entry.name, fileFilter))
-    : [];
+  const filteredEntries = result?.type === "directory" ? result.entries : [];
   const currentRootInfo = roots.find((item) => item.id === currentRoot);
   const handleCopyText = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -113,10 +108,6 @@ export function FilesPanel() {
             </React.Fragment>
           ))}
         </nav>
-        {result?.type === "directory" && <label className="controlled-files__filter">
-          <span>筛选文件名</span>
-          <input type="search" placeholder="筛选文件名…" value={fileFilter} onChange={(event) => setFileFilter(event.target.value)} />
-        </label>}
       </div>
 
       <div className="controlled-files__content">
@@ -138,7 +129,7 @@ export function FilesPanel() {
               </button>
             ))}
           </div>
-        ) : <p className="controlled-files__empty">{fileFilter ? "没有匹配的文件，请清除筛选或换个关键词。" : "当前目录暂时没有文件，可以切换上方目录或先运行邮件同步、附件提取。"}</p>)}
+        ) : <p className="controlled-files__empty">当前目录暂时没有文件，可以切换上方目录或先运行邮件同步、附件提取。</p>)}
 
         {result?.type === "file" && <article className="controlled-files__preview">
           <header className="controlled-files__preview-header">

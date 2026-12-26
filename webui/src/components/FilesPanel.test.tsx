@@ -132,7 +132,7 @@ test("shows a download action when selected text exceeds the preview limit", asy
   expect(container.querySelector("pre")).toBeNull();
 });
 
-test("filters file names whitespace-insensitively in both directions", async () => {
+test("renders directory entries without an in-page file search box", async () => {
   vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
     const url = String(input);
     if (url === "/api/files/roots") {
@@ -165,31 +165,8 @@ test("filters file names whitespace-insensitively in both directions", async () 
     await Promise.resolve();
   });
 
-  const filterInput = container.querySelector<HTMLInputElement>('input[type="search"]');
-  expect(filterInput).not.toBeNull();
-
-  const applyFilter = async (value: string) => {
-    await act(async () => {
-      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value",
-      )?.set;
-      nativeInputValueSetter?.call(filterInput, value);
-      filterInput?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-
-  await applyFilter("AI网关");
+  expect(container.querySelector('input[type="search"]')).toBeNull();
   expect(container.textContent).toContain("AI 网关.pdf");
   expect(container.textContent).toContain("AI网关.pdf");
-  expect(container.textContent).not.toContain("其他.txt");
-
-  await applyFilter("AI 网关");
-  expect(container.textContent).toContain("AI 网关.pdf");
-  expect(container.textContent).toContain("AI网关.pdf");
-  expect(container.textContent).not.toContain("其他.txt");
-
-  await applyFilter("其他");
   expect(container.textContent).toContain("其他.txt");
-  expect(container.textContent).not.toContain("AI 网关.pdf");
 });
