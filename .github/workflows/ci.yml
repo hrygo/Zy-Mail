@@ -338,3 +338,58 @@ jobs:
         run: |
           cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path desktop/src-tauri/Cargo.toml
+
+  desktop-check-windows:
+    name: Desktop Rust Check (Windows)
+    needs: quick-check
+    if: needs.quick-check.outputs.desktop == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Configure Windows Git line endings
+        timeout-minutes: 1
+        run: git config --global core.autocrlf false
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.x"
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop/src-tauri -> target"
+          key: desktop-check-windows-x64
+
+      - name: Generate build-time brand artifacts
+        run: node scripts/apply-brand.mjs --out desktop/.cache/brand
+
+      - name: Install dependencies & build WebUI
+        timeout-minutes: 5
+        env:
+          ZYMAIL_BRAND_VITE_DEFINE: ${{ github.workspace }}/desktop/.cache/brand/vite.define.json
+          ZYMAIL_DEFAULT_WEBMAIL_URL: ${{ vars.ZYMAIL_DEFAULT_WEBMAIL_URL }}
+          ZYMAIL_DEFAULT_EMAIL_SUFFIX: ${{ vars.ZYMAIL_DEFAULT_EMAIL_SUFFIX }}
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run webui:build
+
+      - name: Stage zero-Playwright sidecar payload & assert <= 15 MB budget
+        timeout-minutes: 5
+        run: node scripts/stage-desktop-sidecar.mjs --target win32-x64 --assert-budget --brand-plugin-dir desktop/.cache/brand/plugin
+
+      - name: Rust clippy on Windows (-D warnings)
+        timeout-minutes: 20
+        run: cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings

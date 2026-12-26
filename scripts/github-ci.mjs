@@ -167,7 +167,8 @@ export const WINDOWS_SMOKE_TESTS = Object.freeze([
 
 // Desktop shell and desktop build pipeline paths from the retired
 // desktop-release `pull_request` trigger. A desktop change routes to the
-// lightweight macOS `desktop-check` job instead of building installers.
+// lightweight macOS `desktop-check` job and the Windows `desktop-check-windows`
+// Rust clippy gate instead of building installers.
 const DESKTOP_CHECK_PREFIXES = ["desktop/", "packages/dsh-mail/"];
 const DESKTOP_CHECK_EXACT = new Set([
   "package.json",
@@ -676,6 +677,7 @@ export function renderStepSummary(env = process.env) {
     `| Cloud-eligible Node suite (\`node-suite\`, 4 LPT shards) | ${formatScheduled(env.CI_PLAN_NODE_FULL)} |`,
     `| Windows scripts dry-run & smoke (\`windows-smoke\`, \`windows-2025\`) | ${formatScheduled(env.CI_PLAN_WINDOWS)} |`,
     `| Desktop Rust, WebUI & sidecar check (\`desktop-check\`, \`macos-15\`) | ${formatScheduled(env.CI_PLAN_DESKTOP)} |`,
+    `| Desktop Rust check (\`desktop-check-windows\`, \`windows-2025\`) | ${formatScheduled(env.CI_PLAN_DESKTOP)} |`,
     "",
     `> Excluded from hosted \`ci.yml\` (${CLOUD_EXCLUDED_NODE_TESTS.length} files): 1 real Chromium launch (\`packages/dsh-mail/test/client-shape.test.mjs\`), and 6 historical-git upgrade fixtures — covered by \`npm run ci\`.`,
     "",
