@@ -292,6 +292,7 @@ function publicAttempt(row) {
     verification: parseJsonObject(row.verification_json),
     result: row.result_json ? parseJsonObject(row.result_json) : null,
     error_code: row.error_code || null,
+    error_message: row.error_message || null,
     started_at: row.started_at,
     finished_at: row.finished_at || null,
   };

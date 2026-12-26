@@ -699,6 +699,27 @@
   color: var(--status-warning-fg);
 }
 
+/* Failed: Rose Alert */
+.compose-sent-banner--failed {
+  background: var(--status-danger-bg);
+  border: var(--border-width) solid var(--status-danger-border);
+  border-left: 4px solid var(--accent-rose);
+}
+
+.compose-sent-banner--failed .compose-sent-banner__icon {
+  background: var(--status-danger-hover-bg);
+  color: var(--status-danger-fg);
+}
+
+.compose-sent-banner--failed .compose-sent-banner__title {
+  color: var(--status-danger-fg);
+}
+
+.compose-sent-banner--failed .compose-sent-banner__desc {
+  color: var(--status-danger-fg);
+  white-space: normal;
+}
+
 .u-hidden {
   display: none !important;
 }

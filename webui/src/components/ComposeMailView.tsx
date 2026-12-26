@@ -416,6 +416,17 @@ function isEditableStatus(status: HumanComposeSession["status"]): boolean {
   return status === "editing" || status === "failed";
 }
 
+function formatSendFailureReason(
+  attempt: HumanComposeSendResult["attempt"] | null | undefined,
+  lastErrorCode: string | null | undefined,
+): string {
+  const message = attempt?.error_message?.trim();
+  if (message) return message;
+  const code = attempt?.error_code?.trim() || lastErrorCode?.trim();
+  if (code) return `错误码 ${code}`;
+  return "发送服务返回失败";
+}
+
 function normalizeForMerge(value: string): string {
   const match = value.trim().match(/<([^<>]+)>$/u);
   return (match ? match[1] : value).trim().toLowerCase();
@@ -1076,7 +1087,7 @@ export function ComposeMailView({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", flush);
     };
-  }, [api, applySession, attachmentBusy, composeVersion, dirty, htmlBody, pushSave, recipients, saveNonce, sendBusy, session, subject]);
+  }, [api, applySession, attachmentBusy, composeVersion, dirty, htmlBody, pushSave, recipients, saveNonce, sendBusy, sendPreparing, session, subject]);
 
   const resolveConflictKeepingLocal = useCallback(() => {
     conflictLock.current = false;
@@ -2370,7 +2381,7 @@ export function ComposeMailView({
     if (result.session.status === "sent_verified" || result.session.status === "sent_unverified") {
       releaseDraftPointer(result.session.compose_id);
     }
-    if (result.session.status === "sent_verified") {
+    if (result.session.status === "sent_verified" || result.session.status === "failed" || result.status === "failed_before_accept") {
       formRef.current?.scrollTo?.({ top: 0, behavior: "smooth" });
     }
     if (result.status === "send_in_progress" || result.session.status === "sending") return;
@@ -3150,13 +3161,16 @@ export function ComposeMailView({
   }
 
   const locked = sendBusy || sendPreparing || exitBusy || emailTemplateBusy || undoCountdown !== null || session.status === "sending";
+  const isFailedSession = session.status === "failed";
+  const activeSendAttempt = sendResult && sendResult.compose_id === session.compose_id ? sendResult.attempt : null;
+  const sendFailureReason = formatSendFailureReason(activeSendAttempt, session.last_error_code);
   const statusClass = session.status === "sent_verified"
     ? "sent"
     : session.status === "sent_unverified"
       ? "unverified"
       : saveState === "saving"
         ? "saving"
-        : saveState === "failed" || saveState === "conflict"
+        : saveState === "failed" || saveState === "conflict" || (isFailedSession && !dirty)
           ? "error"
           : saveState === "saved"
             ? "saved"
@@ -3173,9 +3187,11 @@ export function ComposeMailView({
             ? "正在发送…"
             : saveState === "saving"
               ? "正在保存…"
-            : saveState === "saved"
-              ? `已保存于 ${formatTime(session.updated_at)}`
-              : saveError || (dirty ? "尚未保存 · 正在自动保存" : "尚未保存 · 开始输入后自动保存");
+              : isFailedSession && !dirty && saveState !== "failed" && saveState !== "conflict"
+                ? "发送失败"
+                : saveState === "saved"
+                  ? `已保存于 ${formatTime(session.updated_at)}`
+                  : saveError || (dirty ? "尚未保存 · 正在自动保存" : "尚未保存 · 开始输入后自动保存");
   const intent = session.intent || { mode: "new" as const, reply_scope: "sender" as const, source: null };
   const modeLabel = intent.mode === "reply" ? "回复邮件" : intent.mode === "forward" ? "转发邮件" : "新邮件";
   const modeHint = intent.mode === "reply"
@@ -3218,9 +3234,11 @@ export function ComposeMailView({
                     ? "上次保存未完成 · 点击发送将自动重试保存并发送"
                     : dirty || saveState === "saving" || pendingRecipients.hasValid
                       ? "已就绪 · 点击发送将自动保存最新修改"
-                      : undoBufferMs > 0
-                        ? `已就绪 · 点击发送后 ${Math.ceil(undoBufferMs / 1000)} 秒内可取消发送`
-                        : "已就绪 · 核对后即可发送";
+                      : isFailedSession
+                        ? "上次发送失败 · 可检查内容后重新点击发送"
+                        : undoBufferMs > 0
+                          ? `已就绪 · 点击发送后 ${Math.ceil(undoBufferMs / 1000)} 秒内可取消发送`
+                          : "已就绪 · 核对后即可发送";
 
   return (
     <section
@@ -3675,6 +3693,24 @@ export function ComposeMailView({
                     查看已发送
                   </button>
                 )}
+              </div>
+            </div>
+          )}
+
+          {isFailedSession && !sendBusy && !sendPreparing && (
+            <div className="compose-sent-banner compose-sent-banner--failed" role="alert" data-testid="compose-failed-banner">
+              <div className="compose-sent-banner__main">
+                <div className="compose-sent-banner__icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                </div>
+                <div className="compose-sent-banner__content">
+                  <strong className="compose-sent-banner__title">发送失败</strong>
+                  <p className="compose-sent-banner__desc">发送失败：{sendFailureReason}。服务器未接收此次发送，可检查内容后重新点击发送。</p>
+                </div>
               </div>
             </div>
           )}
@@ -4655,6 +4691,7 @@ export function ComposeMailView({
                     className="btn btn-primary btn-md compose-send-btn"
                     type="submit"
                     data-testid="compose-send"
+                    onMouseDown={(event) => event.preventDefault()}
                     disabled={!editable || emailTemplateBusy || !readyToSend || saveState === "conflict" || attachmentBusy || sendPreparing}
                     aria-describedby={isEditableStatus(session.status) ? "compose-send-hint" : undefined}
                     title={sendHint}

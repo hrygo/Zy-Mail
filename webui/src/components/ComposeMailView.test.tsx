@@ -3269,3 +3269,200 @@ test("keeps Send disabled when an unconfirmed recipient input is invalid", async
   });
   expect(sendHumanCompose).not.toHaveBeenCalled();
 });
+
+test("displays failure banner and status on HTTP 200 failed_before_accept and allows retry", async () => {
+  const failedSession: HumanComposeSession = {
+    ...session,
+    status: "failed",
+    last_send_id: "hs_failed12345678901234567890",
+    last_error_code: "COREMAIL_AUTH_EXPIRED",
+    last_error_at: "2026-09-13T00:01:00.000Z",
+    updated_at: "2026-09-13T00:01:00.000Z",
+  };
+  const failedResult: HumanComposeSendResult = {
+    schema_version: 1,
+    compose_id: session.compose_id,
+    send_id: "hs_failed12345678901234567890",
+    status: "failed_before_accept",
+    server_accepted: false,
+    sent_api_mid: null,
+    sent_rfc_message_id: null,
+    reply_target: null,
+    session: failedSession,
+    attempt: {
+      schema_version: 1,
+      send_id: "hs_failed12345678901234567890",
+      compose_id: session.compose_id,
+      request_id: "req_failed1",
+      state: "completed",
+      status: "failed_before_accept",
+      server_accepted: false,
+      sent_api_mid: null,
+      sent_rfc_message_id: null,
+      verification: { ok: false, attempts: 0, sent_mid: null, sent_server_mid: null, failures: [] },
+      result: null,
+      error_code: "COREMAIL_AUTH_EXPIRED",
+      error_message: "Coremail 会话已过期，请重新登录",
+      started_at: "2026-09-13T00:01:00.000Z",
+      finished_at: "2026-09-13T00:01:00.000Z",
+    },
+  };
+  const sentSession: HumanComposeSession = {
+    ...session,
+    status: "sent_verified",
+    last_send_id: "hs_sent1234567890123456789012",
+    sent_api_mid: "mid_retry_ok",
+    sent_at: "2026-09-13T00:02:00.000Z",
+    updated_at: "2026-09-13T00:02:00.000Z",
+  };
+  const sentResult: HumanComposeSendResult = {
+    schema_version: 1,
+    compose_id: session.compose_id,
+    send_id: "hs_sent1234567890123456789012",
+    status: "sent_verified",
+    server_accepted: true,
+    sent_api_mid: "mid_retry_ok",
+    sent_rfc_message_id: "<retry-ok@example.test>",
+    reply_target: null,
+    session: sentSession,
+    attempt: {
+      schema_version: 1,
+      send_id: "hs_sent1234567890123456789012",
+      compose_id: session.compose_id,
+      request_id: "req_retry1",
+      state: "completed",
+      status: "sent_verified",
+      server_accepted: true,
+      sent_api_mid: "mid_retry_ok",
+      sent_rfc_message_id: "<retry-ok@example.test>",
+      verification: { ok: true, attempts: 1, sent_mid: "mid_retry_ok", sent_server_mid: "mid_retry_ok", failures: [] },
+      result: null,
+      error_code: null,
+      error_message: null,
+      started_at: "2026-09-13T00:02:00.000Z",
+      finished_at: "2026-09-13T00:02:00.000Z",
+    },
+  };
+  const sendHumanCompose = vi.fn()
+    .mockResolvedValueOnce(failedResult)
+    .mockResolvedValueOnce(sentResult);
+  const api = createApi({ sendHumanCompose });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={session.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const sendBtn = container.querySelector<HTMLButtonElement>('[data-testid="compose-send"]')!;
+  await act(async () => {
+    sendBtn.click();
+  });
+
+  const banner = container.querySelector('[data-testid="compose-failed-banner"]');
+  expect(banner).not.toBeNull();
+  expect(banner?.textContent).toContain("发送失败：Coremail 会话已过期，请重新登录");
+  const statusEl = container.querySelector('[data-testid="compose-status"]');
+  expect(statusEl?.textContent).toContain("发送失败");
+  expect(statusEl?.className).toContain("compose-status--error");
+  expect(container.querySelector("#compose-send-hint")?.textContent).toContain("上次发送失败");
+  expect(sendBtn.disabled).toBe(false);
+
+  await act(async () => {
+    sendBtn.click();
+  });
+  expect(sendHumanCompose).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-testid="compose-failed-banner"]')).toBeNull();
+  expect(container.querySelector('[data-testid="compose-status"]')?.textContent).toContain("已发送");
+});
+
+test("displays failure banner with error code when reopening a failed compose session", async () => {
+  const failedSession: HumanComposeSession = {
+    ...session,
+    status: "failed",
+    last_error_code: "SMTP_TIMEOUT",
+    last_error_at: "2026-09-13T00:01:00.000Z",
+  };
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(failedSession),
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={failedSession.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const banner = container.querySelector('[data-testid="compose-failed-banner"]');
+  expect(banner).not.toBeNull();
+  expect(banner?.textContent).toContain("发送失败：错误码 SMTP_TIMEOUT");
+  expect(container.querySelector('[data-testid="compose-status"]')?.textContent).toContain("发送失败");
+});
+
+test("prevents premature recipient blur layout shift on Send button mousedown", async () => {
+  const sendHumanCompose = vi.fn().mockResolvedValue({
+    schema_version: 1,
+    compose_id: session.compose_id,
+    send_id: "hs_mousedown12345678901234567",
+    status: "sent_verified",
+    server_accepted: true,
+    sent_api_mid: "mid_mousedown_ok",
+    sent_rfc_message_id: "<mousedown@example.test>",
+    reply_target: null,
+    session: { ...session, status: "sent_verified", to: ["alice@example.test", "bob@example.test"] },
+    attempt: {
+      schema_version: 1,
+      send_id: "hs_mousedown12345678901234567",
+      compose_id: session.compose_id,
+      request_id: "req_mousedown1",
+      state: "completed",
+      status: "sent_verified",
+      server_accepted: true,
+      sent_api_mid: "mid_mousedown_ok",
+      sent_rfc_message_id: "<mousedown@example.test>",
+      verification: { ok: true, attempts: 1, sent_mid: "mid_mousedown_ok", sent_server_mid: "mid_mousedown_ok", failures: [] },
+      result: null,
+      error_code: null,
+      error_message: null,
+      started_at: "2026-09-13T00:02:00.000Z",
+      finished_at: "2026-09-13T00:02:00.000Z",
+    },
+  });
+  const updateHumanCompose = vi.fn().mockImplementation(async (_id, input) => ({
+    ...session,
+    ...input,
+    version: session.version + 1,
+  }));
+  const api = createApi({ updateHumanCompose, sendHumanCompose });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={session.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const toInput = container.querySelector<HTMLInputElement>('input[aria-label="收件人"]')!;
+  const sendBtn = container.querySelector<HTMLButtonElement>('[data-testid="compose-send"]')!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+
+  await act(async () => {
+    toInput.focus();
+    setter?.call(toInput, "bob@example.test");
+    toInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const mouseDownEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  await act(async () => {
+    sendBtn.dispatchEvent(mouseDownEvent);
+  });
+  expect(mouseDownEvent.defaultPrevented).toBe(true);
+
+  await act(async () => {
+    sendBtn.click();
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+  expect(sendHumanCompose).toHaveBeenCalledTimes(1);
+});
