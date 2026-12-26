@@ -360,8 +360,8 @@ describe("desktop main-window download handling", () => {
     assert.match(lib, /WebviewWindowBuilder::from_config\(app\.handle\(\), &main_window_config\)\?/);
     assert.match(lib, /\.on_download\(downloads::handle_main_window_download\)/);
     const downloads = src("desktop/src-tauri/src/downloads.rs");
-    assert.match(downloads, /DownloadEvent::Requested \{ destination, \.\. \}/);
+    assert.match(downloads, /DownloadEvent::Requested \{ url, destination \}/);
     assert.match(downloads, /available_download_destination\(destination\)/);
-    assert.match(downloads, /DownloadEvent::Finished \{ success, \.\. \}/);
+    assert.match(downloads, /DownloadEvent::Finished \{ url, path, success \}/);
   });
 });
