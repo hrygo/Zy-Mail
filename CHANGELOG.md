@@ -1398,7 +1398,7 @@ Windows 安装包尚未在 Windows 环境完成安装、升级和恢复验证，
 
 - **Windows 服务注册与卸载等待窗口放宽三倍**：`src/install/service.js` 里 `installWebuiService`（等计划任务进入 `Running`）与 `removeWebuiService`（等任务注销后消失）的 `stateAttempts` 由 200 提到 600，即轮询预算从约 20 秒提到约 60 秒（每轮 `sleep(100)`，真实墙钟还要叠加每轮启动一次 `powershell.exe` 的开销）。
 - **影响面仅限 Windows**：这两个默认值只被 `platform === "win32"` 分支的轮询循环使用，macOS（launchd）与 Linux（systemd）路径行为不变。
-- **刻意没动的部分**：`stopWebuiService`（`zy-mail webui stop`）保持 200——它等的是 Task Scheduler 结束任务实例这条机器内部转变，没有冷启动成本，而且它是交互命令，超时越晚报错越糟；`waitForWebuiHealth` 的 20 秒 health 窗口不变，`docs/specs/installation-experience.md` 里「注册后最多等待 20 秒」指的就是它，所以文档无需同步。
+- **刻意没动的部分**：`stopWebuiService`（`zy-mail webui stop`）保持 200——它等的是 Task Scheduler 结束任务实例这条机器内部转变，没有冷启动成本，而且它是交互命令，超时越晚报错越糟；`waitForWebuiHealth` 的 20 秒 health 窗口不变，安装契约里「注册后最多等待 20 秒」指的就是它，所以文档无需同步。
 
 ### 🧪 自动化测试
 
@@ -1499,7 +1499,7 @@ CLI/管道 1604 项、WebUI 365 项全部通过。
 
 ### 📌 范围说明
 
-C10 的 **Windows 分支不在本版**：本机是 macOS，无 Windows 主机、无可用 wine（`wine-stable` / `@staging` / `@devel` 三个 cask 都已被 Homebrew 以 Gatekeeper 为由禁用），改批处理却无法执行验证，只会把"Node 升级后失效"换成"一直失效"。该分支连同排查结论交由 Windows 环境的 Agent 处理，排查结论见 `docs/plans/2026-09-16-agent-execution-friction-remediation.md` 文末的「C10-Windows 交接」小节。
+C10 的 **Windows 分支不在本版**：本机是 macOS，无 Windows 主机、无可用 wine（`wine-stable` / `@staging` / `@devel` 三个 cask 都已被 Homebrew 以 Gatekeeper 为由禁用），改批处理却无法执行验证，只会把"Node 升级后失效"换成"一直失效"。该分支连同排查结论交由 Windows 环境的 Agent 处理。
 
 CLI/管道 1598 项、WebUI 365 项全部通过。
 

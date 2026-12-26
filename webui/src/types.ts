@@ -170,21 +170,6 @@ export type MailSearchResponse = {
   request_id?: string | null;
 };
 
-export type TodaySummary = {
-  generated_at: string;
-  actions: { total: number; items: ActionItem[] };
-  open_p0: { total: number; items: Mail[] };
-  unread_threads: { total: number; items: ThreadSummary[] };
-  failures: { total: number; items: TodayFailure[] };
-  situations?: TodaySituations | null;
-  system_status?: SystemStatus | null;
-  latest_report?: {
-    title: string;
-    date: string | null;
-    deployed_at: string | null;
-    status: string;
-  } | null;
-};
 
 export type SituationStatus = "active" | "waiting" | "snoozed" | "completed";
 export type SituationAttentionKind = "overdue" | "due" | "new_mail" | "open";
@@ -329,14 +314,6 @@ export type ThreadSummary = {
   pending_action_count: number;
 };
 
-export type ThreadPage = {
-  count: number;
-  total: number;
-  page: number;
-  pageCount: number;
-  limit: number;
-  results: ThreadSummary[];
-};
 
 export type ThreadSummaryData = {
   thread_id: string | null;
@@ -475,20 +452,7 @@ export type ProtectedRecipientsSnapshot = {
   history: string[];
 };
 
-export type ProtectedRecipientsSaveResult = {
-  status: string;
-  policy_version: string;
-  recipients: string[];
-};
 
-export type NavigateMailboxOptions = {
-  folder?: MailboxFolder;
-  mode?: "mail" | "thread";
-  levelFilter?: string;
-  readStatusFilter?: string;
-  triageFilter?: string;
-  searchQuery?: string;
-};
 
 export type FocusSection = "today" | "upcoming" | "review" | "waiting" | "tracking";
 

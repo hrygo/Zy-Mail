@@ -260,9 +260,8 @@ parsers/xlsx.js   → XLSX.readFile → CSV text
 parsers/docx.js   → mammoth → text
 parsers/pptx.js   → unzip + XML extraction (no python dependency)
 parsers/pdf.js    → pdftotext or pdf-parse (pure JS fallback)
-parsers/generic.js → binary info only (filename, size, mime)
 ```
-根据文件扩展名自动路由到对应 parser，未知格式 fallback 到 generic。
+根据文件扩展名自动路由到对应 parser；未知格式不进入专用解析器，按 binary 元数据返回。
 
 ---
 

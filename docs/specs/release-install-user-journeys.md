@@ -11,7 +11,7 @@ status: superseded
 
 终端用户以普通账户在对应平台终端粘贴一行命令（Windows 使用 PowerShell，macOS / Linux 使用 `sh`）开始首装，或在 DeepSeek Harness（DSH）插件市场直接安装 `dsh-coremail`。程序及运行时部署完成后，用户在浏览器登录邮箱。常规更新在工作台确认一次、重跑本渠道原命令，或在 DSH 插件市场更新 `dsh-coremail`。企业离线模式由软件中心提供一次启动或更新操作。运行时、软件源及设备策略由分发方准备，普通账户无需管理员权限、预装 Node/npm、配置证书或编辑 `.npmrc`。
 
-本规格是项目验收基线。HTTPS 是默认传输方式。受管 Folib HTTP 读取由独立管理员策略授权并执行渠道清单验签。MegaCube `dev` 有历史受管验收记录。公网 `latest`、企业在线与离线和 DSH 插件市场的开放范围以第 6 节规定的当次三端实测证据为准。已分发版本的操作应查阅其安装和升级契约。详细落地拆解见 [发布安装流程完善与 dsh-coremail 双渠道发布执行方案](../plans/2026-11-26-release-install-dsh-plugin-and-latest-channel.md)。 [安装契约](../INSTALL.md) · [升级契约](../UPGRADE.md)
+本规格是项目验收基线。HTTPS 是默认传输方式。受管 Folib HTTP 读取由独立管理员策略授权并执行渠道清单验签。MegaCube `dev` 有历史受管验收记录。公网 `latest`、企业在线与离线和 DSH 插件市场的开放范围以第 6 节规定的当次三端实测证据为准。已分发版本的操作应查阅其安装和升级契约。 [安装契约](../INSTALL.md) · [升级契约](../UPGRADE.md)
 
 ## 1. 渠道、制品、分工和交接
 
@@ -346,7 +346,7 @@ HTTP 用户路径仅允许 GET/HEAD。取包进程隔离 npm 配置、环境注�
 
 ## 6. 实施清单和验收
 
-详细分阶段代码与运维实施步骤见 [发布安装流程完善与 dsh-coremail 双渠道发布执行方案](../plans/2026-11-26-release-install-dsh-plugin-and-latest-channel.md)。先由企业发布者和 IT 确认 Folib 的实际五包入库、ACL、标签、用户端取包、启动器和运行时交付能力。Folib 用户条件不足时，先推进公网发布（含五包与 `latest` 个人入口）与企业已具备条件的离线验收。HTTP 清单和续签进入已确认匿名读取、明文审批、设备信任及运行时交付的企业终端验收，结果由实际目标网络及三端原生设备证明。
+分阶段代码与运维实施步骤以本节清单与第 1–5 节契约为准。先由企业发布者和 IT 确认 Folib 的实际五包入库、ACL、标签、用户端取包、启动器和运行时交付能力。Folib 用户条件不足时，先推进公网发布（含五包与 `latest` 个人入口）与企业已具备条件的离线验收。HTTP 清单和续签进入已确认匿名读取、明文审批、设备信任及运行时交付的企业终端验收，结果由实际目标网络及三端原生设备证明。
 
 - [x] **五包构建与本地校验。** 扩展 `scripts/build-online-release.js` 与 `scripts/verify-online-release.js`，同批次产出并校验标准市场包 `dsh-coremail-<v>.tgz`（不改动 `release.json` v1 结构）。 在线制品打包 · 本地验签
 - [x] **公网 `latest` 个人渠道与存量迁移。** 扩展 `src/update/config.js`、`scripts/release-update-profile.js` 与交付命令生成器，支持 `latest` 作为公网个人正式渠道标签，保留 `dev` 用于发布前自验，并支持存量 `dev` 设备平滑切换。 [配置解析](../../src/update/config.js) · [环境解析器](../../scripts/release-update-profile.js)

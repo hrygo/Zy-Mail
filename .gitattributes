@@ -36,7 +36,5 @@ skill/references/command-reference.md text eol=lf
 issues/                     export-ignore
 
 # Development scripts (not runtime)
-scripts/fix-p2-notes.js     export-ignore
 scripts/generate-pdf.js     export-ignore
 scripts/screenshot-page.js  export-ignore
-scripts/test-bulk.sh        export-ignore

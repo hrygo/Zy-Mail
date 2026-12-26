@@ -39,7 +39,3 @@ export function createLegacyMarkdownAdapter({ outputDir, snapshotPath = null, fs
     },
   });
 }
-
-export function legacyMarkdownAdapter(options) {
-  return createLegacyMarkdownAdapter(options).inspect();
-}

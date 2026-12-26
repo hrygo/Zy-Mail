@@ -76,12 +76,12 @@ status: draft | approved | implemented | implemented-pending-observation | super
   | 取值 | 含义 | 典型文件 |
   |------|------|----------|
   | `draft` | 草案，未批准 | `daily-time-window.md`、`weekly-digest.md` |
-  | `approved` | 已批准或已冻结的口径、基线，作为实施基准 | `agent-entry-capability-matrix.md`、`agent-entry-acceptance-contract.md` |
+  | `approved` | 已批准或已冻结的口径、基线，作为实施基准 | `agent-send-approval-boundary-v2.md`、`optimization-plan.md` |
   | `implemented` | 已实施，功能规格的终态 | `thread-aggregation.md`、`archive-cleanup.md` |
   | `implemented-pending-observation` | 已实施，效果待观察 | `daily-execution-performance-optimization.md` |
-  | `superseded` | 已被取代，仅留追溯，不再更新 | `agent-entry-handoff.md` |
+  | `superseded` | 已被取代，仅留追溯，不再更新 | `agent-entry-capability-matrix.md` |
   | `reference` | 无实施生命周期的记录：审计、实测、以及**历史设计文档** | `approval-and-send-boundary.md`、`2026-*-*-design.md` |
-  | `tracking` | 滚动更新的状态或进度记录 | `takeover-status.md`、`agent-entry-optimization-list.md` |
+  | `tracking` | 滚动更新的状态或进度记录 | 阶段性跟踪文档（完成归档后清理） |
 
 - 可选 `issues: [ISS-XXX]`、`roadmap: P0 | P1 | P2 | P3`。
 - 正文首个一级标题即文档标题；`title` 取其**主标题**，省略编号前缀（`P0-1:`）与括号补充说明。历史文件均如此，不要为凑一致改写既有 H1。
