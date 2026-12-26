@@ -3,8 +3,6 @@
  * Routes files to specialized parsers based on extension.
  */
 import { extname } from "node:path";
-import { writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { MAX_OFFICE_COMPRESSED_BYTES } from "./office-zip.js";
 
@@ -80,55 +78,6 @@ export async function parseAttachment(filePath, meta = {}) {
   }
 }
 
-/**
- * Parse all attachments from a parsed email.
- * @param {Array} attachments - PostalMime attachment objects (with .content as ArrayBuffer)
- * @param {string} outDir - Directory to save extracted files
- * @returns {Promise<Array>} - Array of { filename, mimeType, size, text, category, path }
- */
-export async function parseAllAttachments(attachments, outDir) {
-  if (!attachments || attachments.length === 0) return [];
-  mkdirSync(outDir, { recursive: true });
-
-  const results = [];
-  for (const att of attachments) {
-    const filename = att.filename || "unknown";
-    const ext = extname(filename).toLowerCase();
-    const size = att.content?.byteLength || att.content?.length || 0;
-
-    // Skip images and small binaries
-    if (isImage(ext) || size === 0) {
-      results.push({ filename, mimeType: att.mimeType, size, text: "", category: "image", path: null });
-      continue;
-    }
-
-    // Save to disk (append counter on collision)
-    let safeName = filename.replace(/[\\/:*?"<>|]/g, "_");
-    let attPath = join(outDir, safeName);
-    let counter = 1;
-    while (existsSync(attPath)) {
-      const ext = extname(safeName);
-      const base = ext ? safeName.slice(0, -ext.length) : safeName;
-      safeName = `${base}_${counter}${ext}`;
-      attPath = join(outDir, safeName);
-      counter++;
-    }
-    writeFileSync(attPath, Buffer.from(att.content));
-
-    // Parse
-    const { text, category } = await parseAttachment(attPath, { filename, mimeType: att.mimeType, size });
-    results.push({
-      filename,
-      mimeType: att.mimeType,
-      size,
-      text: text.slice(0, 16000),
-      category,
-      path: attPath,
-    });
-  }
-  return results;
-}
-
 const SPREADSHEET_EXTS = new Set([".xlsx", ".xls", ".csv"]);
 const DOCUMENT_EXTS = new Set([".docx", ".doc"]);
 const PRESENTATION_EXTS = new Set([".pptx", ".ppt"]);
@@ -140,10 +89,6 @@ function extToCategory(ext) {
   if (PRESENTATION_EXTS.has(ext)) return "presentation";
   if (ext === ".pdf") return "pdf";
   return "binary";
-}
-
-function isImage(ext) {
-  return ext === ".svg" || RASTER_EXTS.has(ext);
 }
 
 export function isRasterAttachment(filename) {

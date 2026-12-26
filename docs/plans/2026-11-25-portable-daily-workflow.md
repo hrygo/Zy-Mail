@@ -17,7 +17,7 @@ Codex、Claude Code、OpenCode 和 WorkBuddy 使用同一份发行 Skill、同�
 | 旧 Codex 流程通过 Stop hook、线程环境变量和仓库标记接力。旧自动化规格与已运行的 v2 提交口径出现偏差。 | 在 CLI 执行所有宿主共用的状态转换。发行 Skill 契约与 CLI 同版验收。Codex 保留可选只读收尾。 |
 | 旧守卫会对 `DAILY_OUTPUT_STAGED` 继续申领 `start`，而部署需要正确的 `ready` 状态。现有投递协调器在一些缺少回执或抛错的分支会产生 `sent_unverified`。 | 明确区分已暂存、已接受、待对账和已核验。旧路径的产物只有在同 run 验证及副作用状态清晰时才可接管。 |
 
-现状依据见[旧守卫](../../.codex/hooks/zy-mail-daily-guard.mjs)、[证据会话](../../src/services/daily-evidence-session.js)、[分析提交](../../src/services/daily-analysis-submission.js)、[现行日报编排](../../scripts/pipeline/run-all.js)、[投递协调器](../../src/services/delivery-coordinator.js)及[前一轮整改方案](2026-11-23-daily-remediation-final.md)。
+现状依据见[旧守卫](../../.codex/hooks/zy-mail-daily-guard.mjs)、[证据会话](../../src/services/daily-evidence-session.js)、[分析提交](../../src/services/daily-analysis-submission.js)、[现行日报编排](../../scripts/pipeline/run-all.js)、[投递协调器](../../src/services/delivery-coordinator.js)及`前一轮整改方案`。
 
 ## 2. CLI 契约
 

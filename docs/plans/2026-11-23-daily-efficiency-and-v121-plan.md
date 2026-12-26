@@ -48,7 +48,7 @@
 | **案例 A：错误回执多花 39 token 却消除无限重试循环** | [`agent-entry-performance-report.md`](../specs/agent-entry-performance-report.md) §3 原因 B | 撤回失败回执从笼统的 `COMMAND_FAILED` / `"recall did not complete"` / `retryable: true` 改成精准的 `INPUT_INVALID` / `"email 36 is not an outbound sent email"` / `retryable: false`，单命令量具报 `+39 token（+7.4%）` 退化 | 泛化报错诱使 Agent 对永久非法操作循环重试；精准且诚实标记 `retryable: false` 的多出 39 token 反而直接终止无效回合、净省后续整轮重算 |
 | **案例 B：指针承诺去冗余，零契约损失** | [`agent-entry-performance-report.md`](../specs/agent-entry-performance-report.md) §8.4 方案 B | Scoped help 移除重复内联的完整 `input_schema`，改为发射可执行指针字段 `input_schema_command`（并由 `test/cli-machine-help.test.js` 反向校验目标可调用） | `knowledge write` 从 `16,646 B` 降至 `2,109 B`，`draft create` 从 `5,906 B` 降至 `3,544 B`，全量 73 个 help 全部落入 `4,096 B` 内，同时需要构建复杂写入的 Agent 仍可通过一条明确命令拿到 100% 完整 schema |
 | **案例 C：凭直觉在 help 塞提示被证伪，真浪费来自缺原语** | [`agent-entry-performance-report.md`](../specs/agent-entry-performance-report.md) §3 原因 A & §10 | 在 `help query search` 增加 `+312 B` 分页建议以期“8 轮变 1 轮”，但在真实宿主 `screen-hot-1` 实测中往返节省为 `0`，该用例总 token 反增 `+22.5%` | 真实瓶颈是模型自己拼装的 `python3` 过滤脚本崩溃后把 `query search --limit 30` 连跑 3 次；靠 CLI 提供原生确定性查询能力才治本，往 help 硬塞自然语言建议既增重又未必生效 |
-| **案例 D：计量口径失真与开放式文案诱导啰嗦** | [`2026-09-30-agent-token-regression-handoff.md`](2026-09-30-agent-token-regression-handoff.md) & [`agent-entry-performance-report.md`](../specs/agent-entry-performance-report.md) §10 | 按扣缓存加推理的自定义公式看似 `+31.1%`，按标准 `input + output` 重算却是 `−3.62%`；整体 `elapsed_ms_p95` 降 `11.22%` 时仍有 9 个单用例退化；同样调用数下 Agent 思维链变长 | 必须分项统计 `cached`/`uncached`/`output`，禁止用整体均值盖过单用例退化；同时要约束 Skill/回执中的开放式引导，防止模型每轮“空想多说” |
+| **案例 D：计量口径失真与开放式文案诱导啰嗦** | `2026-09-30-agent-token-regression-handoff.md` & [`agent-entry-performance-report.md`](../specs/agent-entry-performance-report.md) §10 | 按扣缓存加推理的自定义公式看似 `+31.1%`，按标准 `input + output` 重算却是 `−3.62%`；整体 `elapsed_ms_p95` 降 `11.22%` 时仍有 9 个单用例退化；同样调用数下 Agent 思维链变长 | 必须分项统计 `cached`/`uncached`/`output`，禁止用整体均值盖过单用例退化；同时要约束 Skill/回执中的开放式引导，防止模型每轮“空想多说” |
 
 ### 2.3 确立的四条 Agent 效率硬性工程守则
 
@@ -171,7 +171,7 @@
 | `#18` | 同毫秒拒绝并重新预览时待批准数量漏报 | 将批准/拒绝时间比较改为单调序列号或微秒/逻辑版本比较，补复现回归测试（隔离 `ZYMAIL_HOME`） |
 | `#1` | 托管附件导入的敏感度回执与资源一致 | 对齐附件敏感度判定规则与托管资源回执字段，确保导入前后一致 |
 | `#3` | Windows Agent 启动脚本的 Node 回退与识别 | 完善 Windows 启动脚本下 DSH/便携 Node/PATH Node 的有序回退与诊断输出，补齐 Windows 测试矩阵验证 |
-| `#2`、`#4`、`#13`、`#15`、`#17`、`#19` | 遗留知识迁移状态、非 DSH 宿主退役 MCP 后升级、DSH 旧配置 CLI Skill 加载、Windows 原位升级与 `1.19.9` 受管升级恢复 | 逐项核实最新代码基线是否已覆盖或补充最小修复与升级回归用例（依托 [`2026-10-03-project-takeover-remediation.md`](2026-10-03-project-takeover-remediation.md) 等既定门禁），形成可关闭证据并关闭对应 Issue |
+| `#2`、`#4`、`#13`、`#15`、`#17`、`#19` | 遗留知识迁移状态、非 DSH 宿主退役 MCP 后升级、DSH 旧配置 CLI Skill 加载、Windows 原位升级与 `1.19.9` 受管升级恢复 | 逐项核实最新代码基线是否已覆盖或补充最小修复与升级回归用例（依托 `2026-10-03-project-takeover-remediation.md` 等既定门禁），形成可关闭证据并关闭对应 Issue |
 
 ---
 

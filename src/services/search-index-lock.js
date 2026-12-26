@@ -140,9 +140,6 @@ export function createSearchIndexLock({
 
 const defaultLock = createSearchIndexLock();
 
-export function searchIndexLockPath() {
-  return defaultLock.path;
-}
 
 export function acquireSearchIndexLock(options) {
   return defaultLock.acquire(options);
@@ -150,12 +147,4 @@ export function acquireSearchIndexLock(options) {
 
 export function releaseSearchIndexLock() {
   return defaultLock.release();
-}
-
-export function withSearchIndexLock(fn, options) {
-  return defaultLock.withLock(fn, options);
-}
-
-export function isSearchIndexLocked() {
-  return defaultLock.isLocked();
 }

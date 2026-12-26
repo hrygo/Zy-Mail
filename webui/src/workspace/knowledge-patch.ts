@@ -4,7 +4,6 @@ import {
   KnowledgeDocument,
   KnowledgeDocumentBlock,
   KnowledgeKind,
-  KnowledgeWriteCommand,
   Sensitivity,
 } from "./types";
 
@@ -287,6 +286,3 @@ export class StableRequestId {
   }
 }
 
-export function fingerprintOf(command: Omit<KnowledgeWriteCommand, "request_id">): string {
-  return JSON.stringify(command, Object.keys(command as object).sort());
-}
