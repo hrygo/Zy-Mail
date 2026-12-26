@@ -245,6 +245,7 @@
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .software-update__heading {

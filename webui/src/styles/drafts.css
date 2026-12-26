@@ -14,6 +14,7 @@
   overflow-x: auto;
   scrollbar-width: none;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-drafts-filter-chips::-webkit-scrollbar {
@@ -88,6 +89,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1) var(--space-2);
   background: var(--mail-workspace-surface);
 }
@@ -447,6 +449,7 @@
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   font-size: var(--mail-workspace-meta-size);
   font-weight: var(--weight-semibold);
   color: var(--text-secondary);
@@ -558,4 +561,11 @@
 
 .mail-draft-section-disclosure > .mail-draft-muted {
   margin: 0;
+}
+
+@media (max-height: 740px) {
+  .mail-draft-section-disclosure > summary,
+  .mail-draft-meta-disclosure > summary {
+    padding: var(--space-1-5) var(--space-2-5);
+  }
 }

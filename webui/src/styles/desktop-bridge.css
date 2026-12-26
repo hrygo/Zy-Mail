@@ -22,6 +22,7 @@
    content start at the top (justify-content:center would clip its top edge). */
 .app-shell-root.zm-desktop-shell {
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .zm-desktop-shell > :first-child {
@@ -121,11 +122,7 @@
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-desktop-card);
-  transition: transform var(--native-transition-fast), box-shadow var(--native-transition-fast);
-}
-
-.zm-desktop-card:hover {
-  transform: translateY(-1px);
+  transition: box-shadow var(--native-transition-fast);
 }
 
 .zm-desktop-card--info {
@@ -592,6 +589,18 @@
   letter-spacing: var(--tracking-wide);
 }
 
+@media (max-height: 700px) {
+  .zm-desktop-shell {
+    padding: var(--space-5) var(--space-5);
+    gap: var(--space-4);
+  }
+
+  .zm-desktop-card {
+    padding: var(--space-5);
+    gap: var(--space-3);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .zm-desktop-card,
   .zm-desktop-input,
@@ -601,7 +610,6 @@
     transition: none;
   }
 
-  .zm-desktop-card:hover,
   .zm-desktop-btn-primary:active:not(:disabled),
   .zm-desktop-btn-secondary:active:not(:disabled) {
     transform: none;

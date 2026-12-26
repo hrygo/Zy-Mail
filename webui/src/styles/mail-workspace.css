@@ -27,6 +27,7 @@
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .compose-shell__header .btn-secondary,
@@ -284,6 +285,7 @@
   flex-direction: column;
   gap: 2px;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-compose-split__item {
@@ -351,11 +353,12 @@
     grid-template-rows: minmax(min-content, auto) minmax(var(--mail-workspace-detail-min-height), 1fr);
     align-content: start;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .mail-drafts-list {
     height: auto;
-    max-height: 45vh;
+    max-height: 45dvh;
     min-height: var(--mail-workspace-list-min-width);
   }
 

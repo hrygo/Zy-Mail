@@ -32,6 +32,7 @@
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   flex-shrink: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .protected-recipients-heading {
@@ -408,8 +409,9 @@
   flex-direction: column;
   margin: 0;
   padding: 0;
-  max-height: 56vh;
+  max-height: 56dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 

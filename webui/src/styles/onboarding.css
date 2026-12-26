@@ -29,7 +29,7 @@
   flex-direction: column;
   width: 100%;
   max-width: 740px;
-  max-height: 90vh;
+  max-height: min(90dvh, calc(100dvh - var(--space-6)));
   background: var(--native-dialog-bg);
   border: var(--border-width) solid var(--native-dialog-border);
   border-radius: var(--radius-xl);
@@ -177,6 +177,7 @@
   min-height: 0;
   padding: var(--space-5) var(--space-6);
   overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--text-secondary);
   font-size: var(--font-base);
   line-height: var(--leading-normal);
@@ -648,6 +649,28 @@
   background: var(--surface-subtle);
   color: var(--text-primary);
   border-color: var(--control-border-hover);
+}
+
+@media (max-height: 700px) {
+  .onboarding-overlay {
+    padding: var(--space-3);
+  }
+
+  .onboarding-header {
+    padding: var(--space-3) var(--space-5) var(--space-2-5);
+  }
+
+  .onboarding-header__top {
+    margin-bottom: var(--space-2);
+  }
+
+  .onboarding-body {
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .onboarding-footer {
+    padding: var(--space-2-5) var(--space-5);
+  }
 }
 
 @media (pointer: coarse) {
