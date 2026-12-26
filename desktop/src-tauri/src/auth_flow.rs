@@ -1129,7 +1129,7 @@ mod tests {
                 &stale_entries,
                 expected,
                 Some("OLD_EXPIRED_SID"),
-                Some("user@corp.local".to_string()),
+                Some("owner@example.test".to_string()),
                 now,
             )
             .is_none()
@@ -1149,13 +1149,13 @@ mod tests {
             &fresh_entries,
             expected,
             Some("OLD_EXPIRED_SID"),
-            Some("user@corp.local".to_string()),
+            Some("owner@example.test".to_string()),
             now,
         )
         .expect("fresh SID on expected origin must succeed");
         assert_eq!(res.sid, "FRESH_RENEWED_SID");
         assert_eq!(res.cookie_string, "Coremail.sid=FRESH_RENEWED_SID");
-        assert_eq!(res.extracted_account.as_deref(), Some("user@corp.local"));
+        assert_eq!(res.extracted_account.as_deref(), Some("owner@example.test"));
 
         // Wrong origin must never be harvested even if a sid is present.
         assert!(
