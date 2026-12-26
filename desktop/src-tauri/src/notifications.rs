@@ -25,6 +25,7 @@ pub const MAX_NOTIFICATION_KEY_BYTES: usize = 128;
 
 const IN_APP_NOTIFICATION_EVENT: &str = "zymail://native-notification";
 const MAIN_WINDOW_LABEL: &str = "main";
+#[cfg(target_os = "macos")]
 const MACOS_RESPONSE_TIMEOUT_SECS: u64 = 24 * 60 * 60;
 
 #[cfg(target_os = "windows")]
@@ -674,7 +675,7 @@ async fn deliver_native(
     }
     #[cfg(target_os = "windows")]
     {
-        return deliver_windows(key, event, deep_link);
+        deliver_windows(key, event, deep_link)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
