@@ -210,6 +210,7 @@ test("renderStepSummary reports scope, gate outcomes, downstream routing, and th
   assert.match(markdown, /\| Cloud-eligible Node suite \(`node-suite`, 4 LPT shards\) \| ⏭️ skipped \|/);
   assert.match(markdown, /\| Windows scripts dry-run & smoke \(`windows-smoke`, `windows-2025`\) \| 🔄 scheduled \|/);
   assert.match(markdown, /\| Desktop Rust, WebUI & sidecar check \(`desktop-check`, `macos-15`\) \| 🔄 scheduled \|/);
+  assert.match(markdown, /\| Desktop Rust check \(`desktop-check-windows`, `windows-2025`\) \| 🔄 scheduled \|/);
   assert.match(markdown, new RegExp(`Excluded from hosted \`ci\\.yml\` \\(${CLOUD_EXCLUDED_NODE_TESTS.length} files\\)`));
 });
 

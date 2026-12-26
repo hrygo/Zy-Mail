@@ -41,7 +41,7 @@ describe("Release Gateways (Subproject A)", () => {
     const jobs = content.split("\njobs:\n")[1];
     assert.deepEqual(
       [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((match) => match[1]),
-      ["quick-check", "webui-and-compat", "knowledge-and-probes", "node-suite", "windows-smoke", "desktop-check"],
+      ["quick-check", "webui-and-compat", "knowledge-and-probes", "node-suite", "windows-smoke", "desktop-check", "desktop-check-windows"],
     );
     assert.match(jobs, /quick-check:[\s\S]*?runs-on: ubuntu-24\.04\n    timeout-minutes: 6/);
     assert.match(jobs, /webui-and-compat:[\s\S]*?needs: quick-check[\s\S]*?timeout-minutes: 6/);
@@ -50,10 +50,12 @@ describe("Release Gateways (Subproject A)", () => {
     assert.match(jobs, /windows-smoke:[\s\S]*?needs: quick-check[\s\S]*?runs-on: windows-2025\n    timeout-minutes: 15/);
     assert.match(jobs, /desktop-check:[\s\S]*?needs: quick-check[\s\S]*?if: needs\.quick-check\.outputs\.desktop == 'true'[\s\S]*?runs-on: macos-15\n    timeout-minutes: 35/);
     assert.match(jobs, /desktop-check:[\s\S]*?cargo clippy --manifest-path desktop\/src-tauri\/Cargo\.toml[\s\S]*?cargo test --manifest-path desktop\/src-tauri\/Cargo\.toml/);
+    assert.match(jobs, /desktop-check-windows:[\s\S]*?needs: quick-check[\s\S]*?if: needs\.quick-check\.outputs\.desktop == 'true'[\s\S]*?runs-on: windows-2025\n    timeout-minutes: 30/);
+    assert.match(jobs, /desktop-check-windows:[\s\S]*?cargo clippy --manifest-path desktop\/src-tauri\/Cargo\.toml --all-targets -- -D warnings/);
     assert.match(jobs, /fetch-depth: 2\n          persist-credentials: false/);
     assert.match(jobs, /node-version: "24\.x"/);
     assert.match(jobs, /node-version: "22\.16\.0"\n          package-manager-cache: false/);
-    assert.equal(jobs.match(/persist-credentials: false/g)?.length, 6);
+    assert.equal(jobs.match(/persist-credentials: false/g)?.length, 7);
     assert.doesNotMatch(jobs, /test:webui --|npm run (?:verify(?=\s|$)|ci\b|test:node\b)|build-release|upload-artifact|fetch-depth: 0|git\s+fetch|\bsecrets\./);
   });
 
