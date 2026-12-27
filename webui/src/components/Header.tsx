@@ -1,5 +1,5 @@
 import React from "react";
-import { detectDesktopPlatform, getTauriCurrentWindow, type EmbedMode } from "../embed-mode";
+import { getTauriCurrentWindow, resolveDesktopPlatform, type EmbedMode } from "../embed-mode";
 import { Dashboard, Health } from "../types";
 import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
@@ -81,7 +81,7 @@ export function Header({
   const syncMenuRef = React.useRef<HTMLDivElement | null>(null);
 
   const isDesktop = embedMode === "desktop";
-  const desktopPlatform = isDesktop ? detectDesktopPlatform() : "other";
+  const desktopPlatform = isDesktop ? resolveDesktopPlatform() : "other";
   const showWindowsCaptions = isDesktop && desktopPlatform === "windows";
   const brandParts = React.useMemo(() => splitBrandDisplayName(BRAND_DISPLAY_NAME), []);
   const brandHomeTitle = `${BRAND_DISPLAY_NAME} · ${BRAND_TAGLINE}（返回今日聚焦）`;

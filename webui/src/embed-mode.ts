@@ -33,9 +33,20 @@ export function getTauriCurrentWindow(): TauriCurrentWindow | null {
 export function detectDesktopPlatform(): DesktopPlatform {
   if (typeof navigator === "undefined") return "other";
   const ua = `${navigator.userAgent || ""} ${navigator.platform || ""}`.toLowerCase();
-  if (ua.includes("mac")) return "macos";
+  // Check macOS before Windows: "darwin" contains "win".
+  if (ua.includes("mac") || ua.includes("darwin")) return "macos";
   if (ua.includes("win")) return "windows";
   return "other";
+}
+
+export function resolveDesktopPlatform(): DesktopPlatform {
+  if (typeof document !== "undefined" && document.documentElement) {
+    const fromRoot = document.documentElement.dataset.desktopPlatform;
+    if (fromRoot === "macos" || fromRoot === "windows" || fromRoot === "other") {
+      return fromRoot;
+    }
+  }
+  return detectDesktopPlatform();
 }
 
 function syncWindowsBuildAttribute(): void {
