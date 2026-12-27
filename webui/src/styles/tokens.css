@@ -271,8 +271,9 @@
   --row-border-selected: var(--status-info-border);
   --row-border-selected-hover: var(--status-info-hover-border);
   --row-padding: var(--space-2-5) var(--space-3);
-  --shell-sidebar-width: 168px;
-  --shell-sidebar-collapsed-width: 52px;
+  --shell-sidebar-width: 220px;
+  --shell-sidebar-collapsed-width: 60px;
+  --mac-collapsed-topbar-clearance: 26px;
   --shell-list-width: clamp(284px, 22.8vw, 348px);
   --shell-list-width-lg: clamp(272px, 24vw, 324px);
   --shell-list-width-md: clamp(264px, 27vw, 312px);
@@ -434,6 +435,10 @@
   --surface-app: var(--color-slate-100);
   --surface-default: var(--color-white);
   --surface-subtle: var(--color-slate-50);
+  --surface-sidebar-bg: var(--color-slate-50);
+  --filter-chip-active-bg: var(--color-slate-800);
+  --filter-chip-active-hover-bg: var(--color-slate-900);
+  --filter-chip-active-fg: var(--color-white);
   --surface-hover: var(--color-slate-100);
   --surface-thread-highlight: #f8fbff;
   --surface-thread-category: #f8faff;
@@ -597,7 +602,10 @@
   --native-toolbar-btn-active-bg: var(--color-slate-200);
 
   /* 2b. Unified macOS Toolbar Material, Brand Identity & Integrated Search */
-  --native-toolbar-height: 48px;
+  --native-toolbar-height: 52px;
+  --layout-search-expanded-width: 380px;
+  --layout-today-subtoolbar-height: 40px;
+  --layout-today-empty-strip-height: 44px;
   --native-toolbar-surface: rgba(255, 255, 255, 0.84);
   --native-toolbar-divider: rgba(15, 23, 42, 0.1);
   --native-toolbar-search-bg: rgba(15, 23, 42, 0.045);

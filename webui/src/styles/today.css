@@ -398,6 +398,33 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   flex-shrink: 0;
 }
 
+.today-topbar-leading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+}
+
+.today-topbar-leading h1 {
+  margin: 0;
+  font-size: var(--font-base);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  line-height: var(--leading-tight);
+}
+
+.today-topbar-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+}
+
+.today-topbar-trailing .today-split-toggle {
+  display: inline-flex;
+}
+
 .today-split-toggle {
   display: none;
 }
@@ -903,8 +930,9 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: var(--layout-today-subtoolbar-height);
   gap: var(--space-2);
-  padding: var(--space-2) 0;
+  padding: var(--space-1-5) 0;
   margin-bottom: var(--space-3);
   background: var(--shell-surface);
   border-bottom: var(--border-width) solid var(--shell-divider);
@@ -914,7 +942,8 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-filter-chips {
   display: flex;
   align-items: center;
-  width: 100%;
+  width: auto;
+  flex: 0 1 auto;
   box-sizing: border-box;
   gap: var(--space-1);
   padding-block: calc(var(--space-1) / 2);
@@ -924,17 +953,25 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   min-width: 0;
 }
 
+.today-filter-strip__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .today-filter-chips::-webkit-scrollbar {
   display: none;
 }
 
 .today-filter-chip {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-2-5);
   height: var(--button-height-xs);
   min-height: var(--button-height-xs);
   border-radius: var(--radius-full);
@@ -958,16 +995,16 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-filter-chip--active {
-  background: var(--action-primary-bg);
-  border-color: var(--action-primary-border);
-  color: var(--action-primary-fg);
+  background: var(--filter-chip-active-bg);
+  border-color: var(--filter-chip-active-bg);
+  color: var(--filter-chip-active-fg);
   font-weight: var(--weight-semibold);
 }
 
 .today-filter-chip--active:hover {
-  background: var(--action-primary-hover-bg);
-  border-color: var(--action-primary-hover-border);
-  color: var(--action-primary-fg);
+  background: var(--filter-chip-active-hover-bg);
+  border-color: var(--filter-chip-active-hover-bg);
+  color: var(--filter-chip-active-fg);
 }
 
 .today-chip-text-short {
@@ -988,7 +1025,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
 .today-filter-chip--active .today-filter-chip__count {
   background: var(--color-transparent);
-  color: var(--action-primary-fg);
+  color: var(--filter-chip-active-fg);
   opacity: 0.92;
 }
 
@@ -1693,6 +1730,50 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-empty-action {
   margin-top: 0;
   flex-shrink: 0;
+}
+
+.today-empty-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--layout-today-empty-strip-height);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  box-sizing: border-box;
+}
+
+.today-empty-strip__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  min-width: 0;
+}
+
+.today-empty-strip__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2-5);
+  border: var(--border-width) solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.today-empty-strip__cta:hover {
+  background: var(--surface-subtle);
+  border-color: var(--control-border-hover);
 }
 
 .today-section-cleared {

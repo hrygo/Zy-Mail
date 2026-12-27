@@ -1674,7 +1674,10 @@ test("list refresh failure preserves rows and retry uses the current URL", async
   expect(container.textContent).toContain("Test thread");
   fail = true;
   await act(async () => {
-    const sendButton = Array.from(mountedContainer.querySelectorAll("button")).find((button) => button.textContent?.trim() === "同步发件");
+    mountedContainer.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
+  });
+  await act(async () => {
+    const sendButton = Array.from(mountedContainer.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
     sendButton?.click();
     await Promise.resolve();
     await Promise.resolve();
@@ -1929,7 +1932,10 @@ test("refreshes the workspace once when a launched sync reaches a terminal statu
   const dashboardBeforeSync = fetchMock.mock.calls.filter(([url]) => url === "/api/dashboard").length;
   const mailsBeforeSync = fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/api/emails?")).length;
 
-  const sendButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "同步发件");
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
+  });
+  const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(sendButton).toBeDefined();
   await act(async () => {
     sendButton?.click();
@@ -2010,7 +2016,10 @@ async function startRealtimeSync() {
   await act(async () => root?.render(<App initialView="mail" />));
   const source = sources[0]!;
   await act(async () => source.emit("ready", { dataVersion: state.version }));
-  const syncButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "同步发件");
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
+  });
+  const syncButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(syncButton).toBeDefined();
   await act(async () => syncButton?.click());
   expect(jobPolls).toHaveLength(1);
@@ -2095,6 +2104,9 @@ test("keeps header renders stable when background statistics do not change the d
     dashboard.byDirection.find(({ direction }) => direction === "inbound")!.cnt = 2;
     await emit("draft_changed");
     expect(header).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
+    });
     expect(container?.querySelector(".zymail-header__metric-value--inbound")?.textContent).toBe("2");
   } finally {
     header.mockRestore();
@@ -2176,7 +2188,10 @@ test("terminal sync refresh uses the latest folder instead of the polling closur
     await Promise.resolve();
   });
 
-  const sendButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "同步发件");
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
+  });
+  const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(sendButton).toBeDefined();
   await act(async () => {
     sendButton?.click();
@@ -2275,7 +2290,10 @@ test("terminal sync refresh uses the latest mode, filters, page, limit, and keyw
   const currentMailboxRequests = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/emails?"));
   expect(currentMailboxRequests.at(-1)).toBe(expectedMailboxUrl);
 
-  const sendButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "同步发件");
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
+  });
+  const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(sendButton).toBeDefined();
   await act(async () => {
     sendButton?.click();
@@ -2447,7 +2465,7 @@ test("defaults to Today decision workspace as the default landing view", async (
   });
 
   const h1Texts = Array.from(container.querySelectorAll("h1")).map((h) => h.textContent?.trim());
-  expect(h1Texts).toContain("今日聚焦");
+  expect(h1Texts).toContain("今日");
 });
 
 test("reloads mailbox for quick filters and clears every active filter", async () => {

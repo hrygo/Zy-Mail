@@ -362,7 +362,7 @@ describe("Today daily workspace", () => {
     ).toBe(false);
     await click("持续跟踪");
     expect(container.textContent).toContain("暂无持续跟踪事项");
-    await click("今日");
+    await click("聚焦");
     expect(container.textContent).toContain(task.title);
     expect(container.textContent).toContain(mail.title);
   });

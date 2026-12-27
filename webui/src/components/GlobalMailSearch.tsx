@@ -18,6 +18,7 @@ export type GlobalMailSearchProps = {
   onCancelEdit?: () => void;
   onFocus?: () => void;
   scopeHint?: string;
+  compact?: boolean;
 };
 
 export function GlobalMailSearch({
@@ -36,6 +37,7 @@ export function GlobalMailSearch({
   onCancelEdit,
   onFocus,
   scopeHint,
+  compact = false,
 }: GlobalMailSearchProps) {
   const [expanded, setExpanded] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -118,10 +120,13 @@ export function GlobalMailSearch({
     }
   };
 
+  const isExpandedState = expanded || dirty || value.length > 0 || scope !== "all";
+  const isCompactIdle = compact && !isExpandedState;
+
   return (
     <form
       ref={searchShellRef}
-      className="global-mail-search"
+      className={`global-mail-search${compact ? " global-mail-search--compact" : ""}${isCompactIdle ? " global-mail-search--compact-idle" : ""}${compact && isExpandedState ? " global-mail-search--expanded" : ""}`}
       role="search"
       onSubmit={(event) => {
         event.preventDefault();
@@ -199,7 +204,7 @@ export function GlobalMailSearch({
           aria-expanded={expanded && suggestions.length > 0}
           aria-controls={expanded && suggestions.length > 0 ? listId : undefined}
           aria-activedescendant={activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
-          placeholder="搜索全库邮件（主题、发件人、正文或附件）…"
+          placeholder={isCompactIdle ? "搜索邮件…" : "搜索全库邮件（主题、发件人、正文或附件）…"}
           className="global-mail-search__input"
         />
         {value.length > 0 && (
