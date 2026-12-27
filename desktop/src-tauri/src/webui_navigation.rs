@@ -16,6 +16,14 @@ pub const WEBUI_REMOTE_CAPABILITY_IDENTIFIER: &str = "desktop-webui-origin";
 /// subset of `capabilities/default.json`; plugin capabilities stay local-only.
 pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-is-focused",
+    "core:window:allow-show",
     "allow-get-desktop-runtime-status",
     "allow-get-desktop-integration-status",
     "allow-retry-desktop-integration",
