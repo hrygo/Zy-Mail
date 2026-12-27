@@ -494,9 +494,16 @@ export async function buildWebuiServer({
       }
     },
   });
+  let syncScheduler = null;
   await app.register(healthRoutes, { db: appDb, runtimeIdentity: RUNNING_RUNTIME_IDENTITY });
   await app.register(runtimeSurfaceRoutes);
-  await app.register(authSessionImportRoutes, { sessionService, sessionImportToken, canonicalAccountEmail, db: appDb });
+  await app.register(authSessionImportRoutes, {
+    sessionService,
+    sessionImportToken,
+    canonicalAccountEmail,
+    db: appDb,
+    onSessionImported: () => syncScheduler?.notifySessionUpdated?.(),
+  });
   await app.register(eventsRoutes, { realtimeBus, sessionService, strictHost, localApiToken: effectiveLocalApiToken });
   await app.register(statusRoutes, { db: appDb });
   await app.register(updateStatusRoutes, {
@@ -596,6 +603,7 @@ export async function buildWebuiServer({
       contactsInitialDelayMs: (Number.isFinite(contactSyncInitialMinutes) && contactSyncInitialMinutes > 0
         ? contactSyncInitialMinutes : 30) * 60_000,
     });
+    syncScheduler = scheduler;
     const searchIndexScheduler = searchIndexSchedulerFactory({
       db: appDb,
       dbPath: appDb.path,

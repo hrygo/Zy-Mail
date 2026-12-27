@@ -28,6 +28,7 @@ export async function authSessionImportRoutes(
     sessionImportToken,
     canonicalAccountEmail,
     db = null,
+    onSessionImported = null,
     cookieUrlChecker = coremailBrowserCookieUrl,
     persistSessionImpl = persistAndVerifySession,
     selectBrowserAuthImpl = selectBrowserAuth,
@@ -121,6 +122,7 @@ export async function authSessionImportRoutes(
       });
       selectBrowserAuthImpl();
       if (db) recordVerifiedSessionState(db);
+      onSessionImported?.();
     } catch (error) {
       const code = error?.code;
       if (code === "PROFILE_UNAVAILABLE" || code === "PROFILE_INVALID") {

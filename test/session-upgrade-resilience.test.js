@@ -126,32 +126,53 @@ test("a 409 silent-refresh rejection is interactive-required, not a per-minute r
   assert.equal(rejectedCookie.status, "interactive-required");
 });
 
-test("scheduler backs off interactive-required but still runs due incremental sync", async () => {
+test("scheduler backs off interactive-required, pauses scheduled sync, and wakes immediately on login recovery", async () => {
   const db = createDatabase(":memory:");
   initSchema(db);
   const now = Date.parse("2026-12-22T02:00:00.000Z");
   const starts = [];
+  const scheduledDelays = [];
+  let sessionState = {
+    ok: false,
+    status: "interactive-required",
+    attemptedAt: new Date(now).toISOString(),
+    error: "409 AUTH_INTERACTIVE_REQUIRED",
+  };
   const scheduler = createSyncScheduler({
     db,
     jobManager: { current: () => null, start: (...args) => starts.push(args) },
-    maintainSession: async () => ({
-      ok: false,
-      status: "interactive-required",
-      attemptedAt: new Date(now).toISOString(),
-      error: "409 AUTH_INTERACTIVE_REQUIRED",
-    }),
+    maintainSession: async () => sessionState,
     clock: () => now,
-    setTimer: () => ({ unref() {} }),
+    setTimer: (_fn, delay) => {
+      scheduledDelays.push(delay);
+      return { unref() {} };
+    },
     clearTimer: () => {},
   });
   try {
     scheduler.start();
+    assert.deepEqual(scheduledDelays, [1000]);
+
     await scheduler.tickNow();
     const row = db.prepare("SELECT * FROM webui_sync_state WHERE kind = 'session'").get();
     assert.equal(row.last_error, "interactive-required");
     assert.equal(row.consecutive_failures, 1);
     assert.equal(row.next_run_at, new Date(now + 5 * 60 * 1000).toISOString());
-    assert.deepEqual(starts.map((args) => args[0]), ["fetch"]);
+    assert.equal(scheduledDelays.at(-1), 5 * 60 * 1000, "timer must actually back off to interactiveRequiredBackoffMs");
+    assert.deepEqual(starts, [], "scheduled fetch/fetchSent must pause while interactive re-login is required");
+
+    // Fresh interactive login imports a verified session and immediately wakes the scheduler.
+    sessionState = {
+      ok: true,
+      status: "alive",
+      attemptedAt: new Date(now + 1000).toISOString(),
+    };
+    scheduler.notifySessionUpdated();
+    assert.equal(scheduledDelays.at(-1), 0, "fresh login must cancel the 5-minute backoff immediately");
+
+    await scheduler.tickNow();
+    assert.deepEqual(starts.map((args) => args[0]), ["fetch"], "due incremental sync must resume immediately after login");
+    assert.equal(scheduledDelays.at(-1), 60_000, "healthy heartbeat must return to normal 60s cadence");
   } finally {
     await scheduler.stop();
     db.close();

@@ -170,14 +170,18 @@ where
     (None, None)
 }
 
-/// Single-flight lock preventing concurrent interactive login windows (`409 AUTH_INTERACTIVE_IN_PROGRESS`).
+/// Single-flight lock preventing concurrent interactive login windows (`409 AUTH_INTERACTIVE_IN_PROGRESS`),
+/// while allowing user-initiated interactive login to preempt background silent renewal.
 #[derive(Default, Debug)]
 pub struct InteractiveAuthGate {
     in_flight: AtomicBool,
+    silent_in_flight: AtomicBool,
+    silent_preempted: AtomicBool,
 }
 
 impl InteractiveAuthGate {
     pub fn try_acquire_flag(&self) -> Result<(), AuthBrokerError> {
+        self.preempt_silent();
         if self
             .in_flight
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -192,9 +196,42 @@ impl InteractiveAuthGate {
         self.in_flight.store(false, Ordering::SeqCst);
     }
 
+    pub fn is_interactive_in_flight(&self) -> bool {
+        self.in_flight.load(Ordering::SeqCst)
+    }
+
     pub fn try_enter(&self) -> Result<InteractiveAuthGuard<'_>, AuthBrokerError> {
         self.try_acquire_flag()?;
         Ok(InteractiveAuthGuard { gate: self })
+    }
+
+    /// Requests any in-flight background silent renewal to abort immediately so
+    /// an explicit user click on "去登录" never fails with `409 AUTH_INTERACTIVE_IN_PROGRESS`.
+    pub fn preempt_silent(&self) {
+        self.silent_preempted.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_silent_preempted(&self) -> bool {
+        self.silent_preempted.load(Ordering::SeqCst) || self.in_flight.load(Ordering::SeqCst)
+    }
+
+    pub fn try_enter_silent(&self) -> Result<SilentAuthGuard<'_>, AuthBrokerError> {
+        if self.in_flight.load(Ordering::SeqCst) {
+            return Err(AuthBrokerError::InteractiveInProgress);
+        }
+        if self
+            .silent_in_flight
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(AuthBrokerError::InteractiveInProgress);
+        }
+        self.silent_preempted.store(false, Ordering::SeqCst);
+        if self.in_flight.load(Ordering::SeqCst) {
+            self.silent_in_flight.store(false, Ordering::SeqCst);
+            return Err(AuthBrokerError::InteractiveInProgress);
+        }
+        Ok(SilentAuthGuard { gate: self })
     }
 }
 
@@ -206,6 +243,17 @@ pub struct InteractiveAuthGuard<'a> {
 impl Drop for InteractiveAuthGuard<'_> {
     fn drop(&mut self) {
         self.gate.in_flight.store(false, Ordering::SeqCst);
+    }
+}
+
+#[derive(Debug)]
+pub struct SilentAuthGuard<'a> {
+    gate: &'a InteractiveAuthGate,
+}
+
+impl Drop for SilentAuthGuard<'_> {
+    fn drop(&mut self) {
+        self.gate.silent_in_flight.store(false, Ordering::SeqCst);
     }
 }
 
@@ -383,8 +431,31 @@ mod tests {
             err.http_status_and_code(),
             (409, "AUTH_INTERACTIVE_IN_PROGRESS")
         );
+        assert_eq!(
+            gate.try_enter_silent().unwrap_err().http_status_and_code(),
+            (409, "AUTH_INTERACTIVE_IN_PROGRESS")
+        );
         drop(guard);
         assert!(gate.try_enter().is_ok());
+    }
+
+    #[test]
+    fn interactive_login_preempts_in_flight_silent_renewal() {
+        let gate = InteractiveAuthGate::default();
+        let silent_guard = gate.try_enter_silent().unwrap();
+        assert!(!gate.is_silent_preempted());
+        assert_eq!(
+            gate.try_enter_silent().unwrap_err().http_status_and_code(),
+            (409, "AUTH_INTERACTIVE_IN_PROGRESS")
+        );
+
+        // Explicit interactive login must never be blocked by a background silent renewal.
+        let interactive_guard = gate.try_enter().unwrap();
+        assert!(gate.is_silent_preempted());
+        drop(silent_guard);
+        assert!(gate.is_interactive_in_flight());
+        drop(interactive_guard);
+        assert!(gate.try_enter_silent().is_ok());
     }
 
     #[test]

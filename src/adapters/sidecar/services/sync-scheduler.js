@@ -140,6 +140,7 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
   let activeTick;
   let contactsRun;
   let lifecycle;
+  let wakePending = false;
   // Migration激活把数据库开成只读；此时心跳没有可写的落点，定时同步既刷新不了
   // 会话状态也无法入库。保持停机而不是每轮刷一条失败日志，等 enable-writes 后
   // 由服务重启重新调度。
@@ -166,21 +167,23 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
   }
 
   async function runTick(signal) {
+    let nextHeartbeatMs = heartbeatMs;
     try {
       const session = await maintainSession({ signal });
-      if (signal.aborted) return;
+      if (signal.aborted) return nextHeartbeatMs;
       const nowMs = clock();
       // An interactive-required hand-off cannot succeed on a one-minute
       // heartbeat; back off so the status stays honest without hammering the
-      // AuthBroker. A fresh login clears the row through recordVerifiedSessionState.
-      const nextHeartbeatMs = session.status === "interactive-required" ? interactiveRequiredBackoffMs : heartbeatMs;
+      // AuthBroker. A fresh login clears the row through recordVerifiedSessionState
+      // and wakes the scheduler immediately via notifySessionUpdated().
+      nextHeartbeatMs = session.status === "interactive-required" ? interactiveRequiredBackoffMs : heartbeatMs;
       persistSessionCheck(db, session, new Date(nowMs + nextHeartbeatMs).toISOString());
-      // Session probes and mailbox sync are independent paths: the child sync
-      // job resolves its own session (managed handshake or CLI plaintext). A
-      // failed probe must not freeze incremental mail sync while the user can
-      // still receive mail. The contacts subtask stays gated on a live session
-      // because its child may launch a browser.
-      if (jobManager.current()?.status === "running") return;
+      // When the session explicitly requires interactive re-login, pause
+      // scheduled mail sync so background fetch/fetchSent jobs do not each
+      // spin 20s in silent renewal and flood the sync history with auth errors.
+      // Transient probe errors (e.g. network-error) still allow due sync to run.
+      if (session.status === "interactive-required") return nextHeartbeatMs;
+      if (jobManager.current()?.status === "running") return nextHeartbeatMs;
       if (nowMs >= inboxDue) {
         jobManager.start("fetch", { trigger: "schedule" });
         inboxDue = nowMs + jitter(inboxIntervalMs, random);
@@ -193,14 +196,25 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
     } catch (error) {
       if (!signal.aborted) logger.warn?.("[webui-sync] scheduler tick failed:", error instanceof Error ? error.message : String(error));
     }
+    return nextHeartbeatMs;
   }
 
   function tick() {
     if (stopped || activeTick) return activeTick;
-    activeTick = runTick(lifecycle.signal).finally(() => {
-      activeTick = undefined;
-      schedule();
-    });
+    let nextDelay = heartbeatMs;
+    activeTick = runTick(lifecycle.signal)
+      .then((delay) => {
+        if (Number.isFinite(delay) && delay > 0) nextDelay = delay;
+      })
+      .finally(() => {
+        activeTick = undefined;
+        if (wakePending) {
+          wakePending = false;
+          schedule(0);
+          return;
+        }
+        schedule(nextDelay);
+      });
     return activeTick;
   }
 
@@ -212,6 +226,7 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
         return;
       }
       stopped = false;
+      wakePending = false;
       lifecycle = new AbortController();
       const nowMs = clock();
       inboxDue = nowMs;
@@ -221,11 +236,23 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
     },
     async stop() {
       stopped = true;
+      wakePending = false;
       lifecycle?.abort();
       if (timer) clearTimer(timer);
       timer = null;
       contactsDue = Infinity;
       await Promise.all([activeTick, contactsRun]);
+    },
+    notifySessionUpdated() {
+      if (stopped) return;
+      const nowMs = clock();
+      inboxDue = Math.min(inboxDue, nowMs);
+      sentDue = Math.min(sentDue, nowMs);
+      if (activeTick) {
+        wakePending = true;
+        return;
+      }
+      schedule(0);
     },
     tickNow: tick,
   };
