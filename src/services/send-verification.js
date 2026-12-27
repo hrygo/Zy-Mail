@@ -6,7 +6,7 @@
  * as SENT_UNVERIFIED; this module never calls deliver again.
  */
 import { setTimeout as delay } from "node:timers/promises";
-import { htmlToText } from "../constants.js";
+import { canonicalHtmlText } from "./mail-html-text.js";
 import { buildEmailRecord, bumpWebuiDataVersion } from "../db/index.js";
 import { persistEmailAndSenderExactlyOnce } from "./mail-capture-store.js";
 import {
@@ -45,16 +45,6 @@ export function normalizeSentIdentity(sendResult) {
   };
 }
 
-function normalizedText(value) {
-  return String(value || "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
-
 function containsReplyText(actual, expected) {
   if (actual.includes(expected)) return true;
   // HTML block boundaries become whitespace in Coremail's text projection;
@@ -63,19 +53,17 @@ function containsReplyText(actual, expected) {
 }
 
 function hasUserContent(message, userHtml) {
-  const expectedHtml = normalizedText(userHtml);
-  const expectedText = normalizedText(htmlToText(userHtml));
-  if (!expectedHtml || !expectedText) return false;
+  const expected = canonicalHtmlText(userHtml);
+  if (!expected) return false;
   const html = String(message?.htmlBody || "");
   const analysis = analyzeReferenceQuotes(html);
   const firstQuote = analysis.blocks.find((block) => block.referenceAncestorDepth === 0);
   const replyHtml = firstQuote ? html.slice(0, firstQuote.start) : html;
-  const actualHtml = normalizedText(replyHtml);
-  const actualText = normalizedText(htmlToText(replyHtml));
+  const actual = canonicalHtmlText(replyHtml);
   // Coremail may normalize the editor DOM (for example, splitting one user
   // paragraph into several <p> nodes).  Compare only the pre-quote region so
   // identical text in quoted history cannot satisfy the reply-content gate.
-  return containsReplyText(actualHtml, expectedHtml) || containsReplyText(actualText, expectedText);
+  return containsReplyText(actual, expected);
 }
 
 function signatureFailure(html, userHtml) {
@@ -84,7 +72,7 @@ function signatureFailure(html, userHtml) {
   const observed = authoredSignatureBlocks(html);
   if (observed.length > 1) return "signature_duplicate";
 
-  const compact = (value) => normalizedText(htmlToText(value)).replace(/\s+/g, "");
+  const compact = (value) => canonicalHtmlText(value).replace(/\s+/g, "");
   const expectedText = compact(signature.html);
   if (!expectedText) {
     return observed.some((block) => compact(block.html)) ? "signature_unexpected" : null;

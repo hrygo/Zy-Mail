@@ -295,8 +295,8 @@ test("opens no draft when the active filter has no matching draft", async () => 
   await mount(api);
 
   expect(api.mailDraft).not.toHaveBeenCalled();
-  expect(container?.textContent).toContain("未找到匹配的草稿。");
-  expect(container?.textContent).toContain("待审草稿放行控制台");
+  expect(container?.textContent).toContain("这里还没有邮件。");
+  expect(container?.textContent).toContain("选择一封邮件查看");
   expect(container?.querySelector(".mail-draft-detail-body")).toBeNull();
 });
 
@@ -304,10 +304,10 @@ test("offers a human-friendly visual body editor with a live preview", async () 
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   const visualEditor = container?.querySelector<HTMLElement>("[contenteditable='true']");
-  expect(container?.textContent).toContain("编辑邮件内容");
+  expect(container?.textContent).toContain("编辑邮件");
   expect(container?.textContent).toContain("实时预览");
   expect(visualEditor).not.toBeNull();
   expect(visualEditor?.getAttribute("aria-label")).toBe("正文内容");
@@ -322,10 +322,10 @@ test("allows a pending confirmation draft to be revised before sending", async (
   });
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   expect(container?.querySelector("[data-testid='mail-draft-body-editor']")).not.toBeNull();
-  expect(button("保存修订")).toBeDefined();
+  expect(button("保存修改")).toBeDefined();
 });
 
 test("defaults to awaiting drafts and sorts them before other drafts by newest update", async () => {
@@ -359,14 +359,14 @@ test("preview requests confirmation without sending or exposing the approval tok
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
 
   expect(api.previewMailDraft).toHaveBeenCalledWith("dr_1", {});
   expect(api.sendMailDraft).not.toHaveBeenCalled();
-  expect(container?.textContent).toContain("已生成发送确认");
+  expect(container?.textContent).toContain("确认发送这封邮件？");
   expect(container?.textContent).not.toContain(preview.approval_token);
 });
 
@@ -379,13 +379,13 @@ test("maps a conflicting draft status preview error to a reload message", async 
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("草稿状态已更新，请重新加载后再试。");
+  expect(container?.textContent).toContain("这封邮件的状态有变化，请刷新后再试。");
 });
 
 test("maps an invalid approval token preview error to a re-preview message", async () => {
@@ -397,13 +397,13 @@ test("maps an invalid approval token preview error to a re-preview message", asy
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("确认令牌无效或已被使用，请重新预览。");
+  expect(container?.textContent).toContain("发送确认已失效，请重新核对后再发送。");
 });
 
 test("keeps a still-valid prior preview when a later preview request fails", async () => {
@@ -414,22 +414,29 @@ test("keeps a still-valid prior preview when a later preview request fails", asy
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
   expect(button("确认发送")).toBeDefined();
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("先不发送")?.click();
+    await Promise.resolve();
+  });
+  expect(button("确认发送")).toBeUndefined();
+
+  await act(async () => {
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
   });
 
   expect(previewMailDraft).toHaveBeenCalledTimes(2);
-  expect(container?.textContent).toContain("草稿状态已更新，请重新加载后再试。");
-  expect(button("确认发送")).toBeDefined();
+  expect(container?.textContent).toContain("这封邮件的状态有变化，请刷新后再试。");
+  expect(button("确认发送")).toBeUndefined();
+  expect(button("准备发送")).toBeDefined();
 });
 
 test("keeps the selected draft while preview is pending and clears approval only after switching", async () => {
@@ -449,7 +456,7 @@ test("keeps the selected draft while preview is pending and clears approval only
   });
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
   });
   const second = Array.from(container?.querySelectorAll<HTMLButtonElement>("[data-testid='mail-draft-select']") || [])
@@ -481,7 +488,7 @@ test("sends only after the user clicks the explicit confirmation button", async 
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -514,7 +521,7 @@ test("keeps the selected draft until sending finishes and does not leak its resu
   });
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -573,14 +580,14 @@ test("shows reply API and RFC targets in the confirmation preview", async () => 
   });
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("reply_to_api_mid");
+  expect(container?.textContent).toContain("原邮件编号");
   expect(container?.textContent).toContain(replyRevision.reply_to_api_mid);
-  expect(container?.textContent).toContain("reply_target_rfc_message_id");
+  expect(container?.textContent).toContain("原邮件序列号");
   expect(container?.textContent).toContain(replyRevision.reply_target_rfc_message_id);
 });
 
@@ -604,13 +611,15 @@ test("renders the thread anchor as a real disclosure with api_mid and RFC target
 
   const anchorSummary = anchor?.querySelector(":scope > summary");
   expect(anchorSummary).not.toBeNull();
-  expect(anchorSummary?.textContent).toContain("原邮件 api_mid");
-  expect(anchorSummary?.textContent).toContain(replyRevision.reply_to_api_mid);
-  expect(anchorSummary?.querySelector("code")?.textContent).toContain(replyRevision.reply_to_api_mid);
+  expect(anchorSummary?.textContent).toContain("回复的原邮件");
+  expect(anchorSummary?.textContent).toContain("点击查看");
+  expect(anchorSummary?.querySelector("code")).toBeNull();
 
   const openRegion = anchor?.querySelector(".mail-draft-thread-anchor-open");
   expect(openRegion).not.toBeNull();
-  expect(openRegion?.querySelector("code")?.textContent).toContain(replyRevision.reply_target_rfc_message_id);
+  expect(openRegion?.textContent).toContain("原邮件编号");
+  expect(openRegion?.textContent).toContain(replyRevision.reply_to_api_mid);
+  expect(openRegion?.textContent).toContain(replyRevision.reply_target_rfc_message_id);
 });
 
 test("requires an explicit force confirmation and sends force only after checking it", async () => {
@@ -620,13 +629,13 @@ test("requires an explicit force confirmation and sends force only after checkin
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
   const confirm = button("确认发送");
-  const forceCheckbox = container?.querySelector<HTMLInputElement>("#mail-draft-force-confirm");
-  expect(container?.textContent).toContain("需要二次确认");
+  const forceCheckbox = container?.querySelector<HTMLInputElement>("#mail-draft-dock-force-confirm");
+  expect(container?.textContent).toContain("受保护收件人");
   expect(forceCheckbox).not.toBeNull();
   expect(confirm?.disabled).toBe(true);
 
@@ -652,7 +661,7 @@ test("keeps the preview available after a send failure for a retry", async () =>
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -661,7 +670,7 @@ test("keeps the preview available after a send failure for a retry", async () =>
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(container?.textContent).toContain("发送草稿失败");
+  expect(container?.textContent).toContain("发送失败，请稍后再试。");
   expect(button("确认发送")).toBeDefined();
 
   await act(async () => {
@@ -688,7 +697,7 @@ test("clears the in-memory approval when switching drafts or creating a revision
   });
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -703,10 +712,10 @@ test("clears the in-memory approval when switching drafts or creating a revision
   expect(button("确认发送")).toBeUndefined();
 
   await act(async () => {
-    button("编辑当前草稿")?.click();
+    button("编辑内容")?.click();
   });
   await act(async () => {
-    button("保存修订")?.click();
+    button("保存修改")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -719,7 +728,7 @@ test("shows sent_unverified as a read-only review result without a resend action
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -729,11 +738,11 @@ test("shows sent_unverified as a read-only review result without a resend action
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("服务器已接受");
-  expect(container?.textContent).toContain("只读复核");
+  expect(container?.textContent).toContain("暂时无法确认这封邮件是否已经发出");
+  expect(container?.textContent).toContain("请不要重发");
   expect(container?.querySelector("[data-testid='mail-draft-materialization-reasons']")?.textContent)
     .toContain("SERVER_READBACK_MISSING");
-  expect(button("查看投递审计")).toBeDefined();
+  expect(button("处理记录")).toBeDefined();
   expect(button("重发")).toBeUndefined();
   expect(button("再次发送")).toBeUndefined();
 });
@@ -752,7 +761,7 @@ test("flags an awaiting_confirmation draft whose approval window already closed"
 
   await mount(createApi({ mailDrafts: vi.fn().mockResolvedValue({ data: [expired], next_after: null }) }));
   expect(container?.querySelector("[data-testid='mail-draft-approval-expired']")?.textContent)
-    .toContain("审批已过期");
+    .toContain("确认已超时，请重新确认");
 
   await act(() => root?.unmount());
   container?.remove();
@@ -764,7 +773,7 @@ test("polishes an existing draft and saves a new revision", async () => {
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const subject = container?.querySelector<HTMLInputElement>("#mail-draft-subject");
   const body = container?.querySelector<HTMLElement>("[contenteditable='true']");
   expect(subject).not.toBeNull();
@@ -780,7 +789,7 @@ test("polishes an existing draft and saves a new revision", async () => {
     await Promise.resolve();
   });
   await act(async () => {
-    button("保存修订")?.click();
+    button("保存修改")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -793,26 +802,28 @@ test("polishes an existing draft and saves a new revision", async () => {
       html_body: "<p>已补充细节的正文</p>",
     }),
   );
-  expect(container?.textContent).toContain("草稿修订已保存");
+  expect(container?.textContent).toContain("修改已保存");
 });
 
-test("shows the approval progress as a compact toolbar chip instead of a full-width stepper", async () => {
+test("shows the next step in one focus card and one dock instead of a full-width stepper", async () => {
   const api = createApi();
   await mount(api);
 
-  const chip = container?.querySelector<HTMLElement>(".mail-draft-progress");
-  expect(chip).not.toBeNull();
-  expect(chip?.getAttribute("aria-label")).toBe("放行审批进度：第 1 步，共 3 步，提案审校");
-  expect(chip?.querySelectorAll(".mail-draft-progress-dot")).toHaveLength(3);
-  expect(chip?.textContent).toContain("1/3 · 提案审校");
+  const focus = container?.querySelector<HTMLElement>(".mail-draft-focus-card");
+  expect(focus).not.toBeNull();
+  expect(focus?.textContent).toContain("这封邮件还没准备好");
+  expect(focus?.textContent).toContain("准备发送");
+  const dock = container?.querySelector<HTMLElement>("[data-testid='mail-draft-action-dock']");
+  expect(dock?.textContent).toContain("准备发送");
   expect(container?.querySelector(".mail-draft-stepper")).toBeNull();
+  expect(container?.querySelector(".mail-draft-progress")).toBeNull();
 });
 
 test("keeps both editor and preview panels mounted after switching to the preview pane", async () => {
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   const previewRadio = container?.querySelector<HTMLInputElement>("#mail-draft-body-pane-preview");
   expect(previewRadio).not.toBeNull();
@@ -832,13 +843,13 @@ test("selecting the preview pane radio does not change the saved html_body", asy
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
     container?.querySelector<HTMLInputElement>("#mail-draft-body-pane-preview")?.click();
     await Promise.resolve();
   });
   await act(async () => {
-    button("保存修订")?.click();
+    button("保存修改")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -858,9 +869,9 @@ test("surfaces a failed revision save inside the open editor", async () => {
   });
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
-    button("保存修订")?.click();
+    button("保存修改")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -868,14 +879,14 @@ test("surfaces a failed revision save inside the open editor", async () => {
   expect(container?.querySelector("[contenteditable='true']")).not.toBeNull();
   expect(container?.querySelector(".mail-draft-editor-notice")).not.toBeNull();
   expect(container?.querySelector(".mail-draft-error")).not.toBeNull();
-  expect(container?.textContent).toContain("保存草稿修订失败");
+  expect(container?.textContent).toContain("保存修改失败。");
 });
 
 test("surfaces a validation failure inside the open editor", async () => {
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const body = container?.querySelector<HTMLElement>("[contenteditable='true']");
   await act(async () => {
     if (body) {
@@ -885,7 +896,7 @@ test("surfaces a validation failure inside the open editor", async () => {
     await Promise.resolve();
   });
   await act(async () => {
-    button("保存修订")?.click();
+    button("保存修改")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -900,7 +911,7 @@ test("renders no editor notice while the editor is clean", async () => {
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   expect(container?.querySelector(".mail-draft-editor-notice")).toBeNull();
 });
@@ -913,7 +924,7 @@ test("hides the delete action while a draft is sending", async () => {
   });
   await mount(api);
   await act(async () => {
-    button("投递记录")?.click();
+    button("已发送")?.click();
     await Promise.resolve();
     draftItem("发送中草稿")?.click();
     await Promise.resolve();
@@ -986,9 +997,9 @@ test("header count follows the selected filter and search results", async () => 
   }));
   const count = () => container?.querySelector(".mail-drafts-count")?.textContent;
   expect(count()).toBe("全部 2 封草稿");
-  for (const [label, expected] of [["待完善", 1], ["投递记录", 1], ["我的撰写", 2], ["待确认", 2]] as const) {
+  for (const [label, expected] of [["未完成", 1], ["已发送", 1], ["我写的", 2], ["待确认", 2]] as const) {
     await act(async () => { button(label)?.click(); await Promise.resolve(); });
-    expect(count()).toBe(`${label === "我的撰写" ? "已加载" : "全部"} ${expected} 封草稿`);
+    expect(count()).toBe(`${label === "我写的" ? "已加载" : "全部"} ${expected} 封草稿`);
   }
 });
 
@@ -1002,7 +1013,7 @@ test("keeps cancelled drafts out of every list filter", async () => {
   });
   await mount(api);
   await act(async () => {
-    button("待完善")?.click();
+    button("未完成")?.click();
     await Promise.resolve();
     draftItem("项目进展")?.click();
     await Promise.resolve();
@@ -1032,9 +1043,9 @@ test("deselects draft when switching to a tab that does not have it, but keeps s
   });
   await mount(api);
 
-  // 1. Switch to '待完善' tab and select '普通草稿'
+  // 1. Switch to '未完成' tab and select '普通草稿'
   await act(async () => {
-    button("待完善")?.click();
+    button("未完成")?.click();
     await Promise.resolve();
   });
   await act(async () => {
@@ -1054,7 +1065,7 @@ test("deselects draft when switching to a tab that does not have it, but keeps s
 
   // It should DESELECT the draft (no draft selected, active item cleared)
   expect(container?.querySelector(".mail-draft-item.active")).toBeNull();
-  expect(container?.textContent).toContain("待审草稿放行控制台");
+  expect(container?.textContent).toContain("选择一封邮件查看");
   expect(container?.textContent).not.toContain("普通草稿");
 
   // 3. Select '待确认事项' and click '待确认' again — keeps selection intact
@@ -1093,7 +1104,7 @@ test("names both accepted attachment reference forms in the editor", async () =>
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   const attachmentField = container?.querySelector("#mail-draft-attachments")?.closest(".mail-draft-form-label");
   const hint = attachmentField?.querySelector(".mail-draft-field-hint");
@@ -1105,7 +1116,7 @@ test("renders the attachment picker in the editor without expanding the advanced
   const api = createApi();
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   const advanced = container?.querySelector("details.mail-draft-advanced-fields");
   expect(advanced).not.toBeNull();
@@ -1124,7 +1135,7 @@ test("opens the inbound attachment picker and appends the chosen email_attachmen
   const api = createApi({ attachmentCandidates });
   await mount(api);
 
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const trigger = button("从已收邮件选择附件");
   expect(trigger).toBeDefined();
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");
@@ -1154,7 +1165,7 @@ test("de-duplicates a picked attachment and keeps the add action disabled", asyn
   const attachmentCandidates = vi.fn().mockResolvedValue(candidateResponse([emailCandidate]));
   const api = createApi({ attachmentCandidates });
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
     button("从已收邮件选择附件")?.click();
     await Promise.resolve();
@@ -1177,7 +1188,7 @@ test("treats a candidate whose rs_ resource is already listed as present", async
   const attachmentCandidates = vi.fn().mockResolvedValue(candidateResponse([already]));
   const api = createApi({ attachmentCandidates });
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
     button("从已收邮件选择附件")?.click();
     await Promise.resolve();
@@ -1202,7 +1213,7 @@ test("treats a candidate already referenced by email_attachment id as present", 
   const attachmentCandidates = vi.fn().mockResolvedValue(candidateResponse([{ ...emailCandidate, resource_id: null }]));
   const api = createApi({ attachmentCandidates });
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
 
   const textarea = container?.querySelector<HTMLTextAreaElement>("#mail-draft-attachments");
   await act(async () => {
@@ -1234,7 +1245,7 @@ test("loads inbound attachment candidates without a picker search box", async ()
   const attachmentCandidates = vi.fn().mockResolvedValue(candidateResponse([emailCandidate]));
   const api = createApi({ attachmentCandidates });
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
     button("从已收邮件选择附件")?.click();
     await Promise.resolve();
@@ -1249,7 +1260,7 @@ test("loads inbound attachment candidates without a picker search box", async ()
 test("shows an empty state when no inbound attachments match", async () => {
   const api = createApi({ attachmentCandidates: vi.fn().mockResolvedValue(candidateResponse([])) });
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
     button("从已收邮件选择附件")?.click();
     await Promise.resolve();
@@ -1262,7 +1273,7 @@ test("shows an empty state when no inbound attachments match", async () => {
 test("shows a picker error when candidate loading fails", async () => {
   const api = createApi({ attachmentCandidates: vi.fn().mockRejectedValue(new Error("boom")) });
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   await act(async () => {
     button("从已收邮件选择附件")?.click();
     await Promise.resolve();
@@ -1339,7 +1350,7 @@ test("allows composing and creating a brand new mail draft via createMailDraft",
 
   // Form should now show "撰写新邮件"
   expect(container.textContent).toContain("撰写新邮件");
-  expect(container.textContent).toContain("保存新草稿");
+  expect(container.textContent).toContain("保存草稿");
 
   const toInput = container.querySelector<HTMLInputElement>("#mail-draft-to");
   const subjectInput = container.querySelector<HTMLInputElement>("#mail-draft-subject");
@@ -1371,7 +1382,7 @@ test("allows composing and creating a brand new mail draft via createMailDraft",
 
   // Click submit button
   const submitBtn = Array.from(container.querySelectorAll("button")).find(
-    (b) => b.textContent?.includes("保存新草稿")
+    (b) => b.textContent?.includes("保存草稿")
   );
   expect(submitBtn).toBeDefined();
 
@@ -1389,7 +1400,7 @@ test("allows composing and creating a brand new mail draft via createMailDraft",
     })
   );
 
-  expect(container.textContent).toContain("全新邮件草稿已创建");
+  expect(container.textContent).toContain("草稿已创建，核对后点击「准备发送」。");
 });
 
 
@@ -1418,7 +1429,7 @@ test("renders mailbox pagination and supports page navigation, jumping, limit ch
   // Switch to "draft" tab so all 35 drafts are visible
   const draftFilterChip = Array.from(
     container?.querySelectorAll<HTMLButtonElement>(".mail-drafts-filter-chip") || []
-  ).find((chip) => chip.textContent?.includes("待完善"));
+  ).find((chip) => chip.textContent?.includes("未完成"));
   expect(draftFilterChip).toBeDefined();
 
   await act(async () => {
@@ -1530,8 +1541,8 @@ function approvalPanelApi(
 }
 
 for (const [purpose, label] of [
-  ["mcp_send", "Agent 通过 MCP 请求发送这封邮件"],
-  ["cli_send", "Agent 通过命令行请求发送这封邮件"],
+  ["mcp_send", "AI 助手想发送这封邮件"],
+  ["cli_send", "AI 助手想发送这封邮件"],
 ] as const) {
 test(`lists a ${purpose} request and shows the exact revision before approving`, async () => {
   const actor = purpose === "cli_send" ? "agent:cli" : "agent:mcp";
@@ -1544,8 +1555,8 @@ test(`lists a ${purpose} request and shows the exact revision before approving`,
   const list = api.mailDraftApprovalRequests as ReturnType<typeof vi.fn>;
   expect(list).toHaveBeenCalledWith("dr_1");
   expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).not.toBeNull();
-  expect(container?.textContent).toContain("等待人工批准");
-  expect(container?.textContent).toContain(actor);
+  expect(container?.textContent).toContain("等你确认");
+  expect(container?.textContent).toContain("AI 助手想发送这封邮件");
 
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
@@ -1553,13 +1564,14 @@ test(`lists a ${purpose} request and shows the exact revision before approving`,
   });
 
   const detail = container?.querySelector("[data-testid='mail-draft-approval-detail']");
-  expect(detail?.textContent).toContain(label);
-  expect(detail?.textContent).toContain("本页面不会发送任何邮件");
+  expect(detail?.textContent).toContain("这次请求针对的内容");
   expect(detail?.textContent).toContain("alice@example.com");
   expect(detail?.textContent).toContain("项目进展");
   expect(detail?.textContent).toContain(revision.revision_id);
-  expect(container?.querySelector("iframe[title='Agent 待发送正文预览']")).not.toBeNull();
-  expect(approvalButton("批准由 Agent 发送")).toBeDefined();
+  expect(detail?.textContent).toContain(actor);
+  expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")?.textContent).toContain("本页面不会发送任何邮件");
+  expect(container?.querySelector("iframe[title='草稿正文预览']")).not.toBeNull();
+  expect(approvalButton("同意由 AI 助手发送")).toBeDefined();
 });
 }
 
@@ -1584,7 +1596,7 @@ test("approving an agent request grants permission without sending anything", as
   });
   // The one thing this button must never do.
   expect(api.sendMailDraft).not.toHaveBeenCalled();
-  expect(container?.textContent).toContain("邮件尚未发送");
+  expect(container?.textContent).toContain("邮件还没有发出");
 });
 
 test("a protected recipient needs its own explicit force control", async () => {
@@ -1628,13 +1640,13 @@ test("a request the agent has since revised cannot be approved from the page", a
   const api = approvalPanelApi({}, request, approvalSummary({ binding_current: false, actionable: false }));
   await mount(api);
 
-  expect(container?.textContent).toContain("内容已变更，不可批准");
+  expect(container?.textContent).toContain("邮件内容有变化，这条请求已失效");
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("请让 Agent 重新发起发送请求");
+  expect(container?.textContent).toContain("请让 AI 助手重新发起请求");
   expect(container?.querySelector("[data-testid='mail-draft-agent-approval-approve']")).toBeNull();
   expect(api.approveMailDraftApprovalRequest).not.toHaveBeenCalled();
 });
@@ -1653,7 +1665,7 @@ test("rejecting an agent request stops the send and says so", async () => {
   });
 
   expect(api.rejectMailDraftApprovalRequest).toHaveBeenCalledWith("dr_1", APPROVAL_REQUEST_ID);
-  expect(container?.textContent).toContain("Agent 不会发送这封邮件");
+  expect(container?.textContent).toContain("AI 助手不会发送这封邮件");
   expect(api.sendMailDraft).not.toHaveBeenCalled();
 });
 
@@ -1720,7 +1732,7 @@ test("renders agent proposal chip in awaiting_confirmation draft list items", as
 
   const actorChip = container?.querySelector(".mail-draft-actor-chip--agent");
   expect(actorChip).not.toBeNull();
-  expect(actorChip?.textContent).toContain("Agent 提案");
+  expect(actorChip?.textContent).toContain("AI 助手起草");
 });
 
 test("fetches and renders original email context card when reply draft is selected and emailByMid is available", async () => {
@@ -1756,7 +1768,7 @@ test("fetches and renders original email context card when reply draft is select
   expect(origCard?.textContent).toContain("张三的详细正文");
 });
 
-test("renders personal compose drafts under '我的撰写' tab and supports hand-off to human compose", async () => {
+test("renders personal compose drafts under '我写的' tab and supports hand-off to human compose", async () => {
   const onOpenCompose = vi.fn();
   const createHumanCompose = vi.fn().mockResolvedValue(personalSession({ compose_id: "cmp_created_1" }));
   const humanComposeSessions = vi.fn().mockResolvedValue({
@@ -1828,12 +1840,12 @@ test("renders personal compose drafts under '我的撰写' tab and supports hand
   });
   await mount(api, { onOpenCompose });
 
-  // 1. Check filter chip shows "我的撰写"
-  const personalChip = button("我的撰写");
+  // 1. Check filter chip shows "我写的"
+  const personalChip = button("我写的");
   expect(personalChip).toBeDefined();
-  expect(personalChip?.textContent).toContain("我的撰写");
+  expect(personalChip?.textContent).toContain("我写的");
 
-  // 2. Click "我的撰写" tab
+  // 2. Click "我写的" tab
   await act(async () => {
     personalChip?.click();
     await Promise.resolve();
@@ -1841,7 +1853,7 @@ test("renders personal compose drafts under '我的撰写' tab and supports hand
 
   const personalItem = container?.querySelector("[data-testid='mail-draft-personal-select']");
   expect(personalItem).not.toBeNull();
-  expect(personalItem?.textContent).toContain("可继续撰写");
+  expect(personalItem?.textContent).toContain("可继续写");
   expect(personalItem?.textContent).toContain("个人起草的讨论议程");
 
   // 3. Clicking or double-clicking personal item selects it for preview in right detail pane without jumping
@@ -1851,7 +1863,7 @@ test("renders personal compose drafts under '我的撰写' tab and supports hand
   });
   const personalDetail = container?.querySelector("[data-testid='mail-draft-personal-detail']");
   expect(personalDetail).not.toBeNull();
-  expect(personalDetail?.textContent).toContain("个人撰写");
+  expect(personalDetail?.textContent).toContain("我写的草稿");
   expect(onOpenCompose).not.toHaveBeenCalled();
 
   // 3b. Testing in-place edit: click "编辑草稿" button to open in-place editor
@@ -1933,7 +1945,7 @@ test("supports Cmd+Enter shortcut to send when preview confirmation is ready", a
   await mount(api);
 
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
   });
   expect(button("确认发送")).toBeDefined();
@@ -1962,7 +1974,7 @@ test("renders remaining validity countdown badge when awaiting approval draft is
 
   const expiryBadge = container?.querySelector(".mail-draft-item-expiry");
   expect(expiryBadge).not.toBeNull();
-  expect(expiryBadge?.textContent).toContain("有效期待确认");
+  expect(expiryBadge?.textContent).toContain("可确认");
   expect(expiryBadge?.textContent).toContain("小时");
 });
 
@@ -2014,8 +2026,8 @@ test("supports discarding personal draft with confirmation and updates UI", asyn
   });
   await mount(api);
 
-  // 1. Switch to "我的撰写"
-  const personalChip = button("我的撰写");
+  // 1. Switch to "我写的"
+  const personalChip = button("我写的");
   await act(async () => {
     personalChip?.click();
     await Promise.resolve();
@@ -2106,7 +2118,7 @@ test("hides edit and discard for a sent-unverified personal draft and explains w
 
   await mount(createApi({ humanComposeSessions, discardHumanCompose }));
   await act(async () => {
-    button("我的撰写")?.click();
+    button("我写的")?.click();
     await Promise.resolve();
   });
 
@@ -2115,8 +2127,8 @@ test("hides edit and discard for a sent-unverified personal draft and explains w
   expect(container?.querySelector("[data-testid='mail-draft-personal-edit-btn']")).toBeNull();
 
   const hint = container?.querySelector("[data-testid='mail-draft-personal-undiscardable']");
-  expect(hint?.textContent).toContain("待核验");
-  expect(hint?.textContent).toContain("不能编辑或废弃");
+  expect(hint?.textContent).toContain("已发出 · 待确认");
+  expect(hint?.textContent).toContain("不能编辑或删除");
   expect(discardHumanCompose).not.toHaveBeenCalled();
 });
 
@@ -2131,7 +2143,7 @@ test("surfaces a rejected discard in the personal detail instead of failing sile
 
   await mount(createApi({ humanComposeSessions, discardHumanCompose }));
   await act(async () => {
-    button("我的撰写")?.click();
+    button("我写的")?.click();
     await Promise.resolve();
   });
 
@@ -2231,7 +2243,7 @@ test("renders ephemeral drafts banner and badges, and supports one-click batch c
   });
   await mount(api);
 
-  const personalChip = button("我的撰写");
+  const personalChip = button("我写的");
   await act(async () => {
     personalChip?.click();
     await Promise.resolve();
@@ -2245,11 +2257,11 @@ test("renders ephemeral drafts banner and badges, and supports one-click batch c
   // Verify badge styles and content
   const ephemeralBadge = container?.querySelector(".mail-draft-item-expiry--ephemeral");
   expect(ephemeralBadge).not.toBeNull();
-  expect(ephemeralBadge?.textContent).toContain("24h清理");
+  expect(ephemeralBadge?.textContent).toContain("24 小时后清理");
 
   const trivialBadge = container?.querySelector(".mail-draft-item-expiry--trivial");
   expect(trivialBadge).not.toBeNull();
-  expect(trivialBadge?.textContent).toContain("3天清理");
+  expect(trivialBadge?.textContent).toContain("3 天后清理");
 
   // Click batch clean button
   const cleanBtn = container?.querySelector("[data-testid='mail-draft-clean-ephemeral-btn']") as HTMLButtonElement;
@@ -2260,7 +2272,7 @@ test("renders ephemeral drafts banner and badges, and supports one-click batch c
   });
 
   expect(discardHumanCompose).not.toHaveBeenCalled();
-  expect(container?.querySelector('[role="dialog"]')?.textContent).toContain("1 封随手草稿");
+  expect(container?.querySelector('[role="dialog"]')?.textContent).toContain("1 封临时草稿");
   await act(async () => { button("确认清理")?.click(); await Promise.resolve(); });
 
   // Ephemeral session discarded only after confirmation.
@@ -2311,9 +2323,9 @@ test("smartly defaults to personal drafts when no awaiting drafts exist, showing
   await mount(api, { onDashboardUpdate });
 
   // 1. Verify personal tab is automatically activated
-  const personalChip = button("我的撰写");
+  const personalChip = button("我写的");
   expect(personalChip?.className).toContain("active");
-  expect(personalChip?.textContent).toContain("我的撰写");
+  expect(personalChip?.textContent).toContain("我写的");
 
   // 2. Verify awaiting chip has no false active and shows no false badge
   const awaitingChip = button("待确认");
@@ -2363,17 +2375,17 @@ test("renders jump buttons in empty awaiting filter state when personal drafts e
   });
 
   // Empty state should be visible with jump button
-  expect(container?.textContent).toContain("未找到匹配的草稿。");
-  const jumpBtn = button("查看我的撰写");
+  expect(container?.textContent).toContain("这里还没有邮件。");
+  const jumpBtn = button("查看我写的");
   expect(jumpBtn).toBeDefined();
-  expect(jumpBtn?.textContent).toContain("查看我的撰写 (1)");
+  expect(jumpBtn?.textContent).toContain("查看我写的 (1)");
 
   // Clicking jump button switches to personal tab
   await act(async () => {
     jumpBtn?.click();
     await Promise.resolve();
   });
-  expect(button("我的撰写")?.className).toContain("active");
+  expect(button("我写的")?.className).toContain("active");
   expect(container?.textContent).toContain("写信中");
 });
 
@@ -2403,8 +2415,7 @@ test("renders stable action dock with pinned preview and delivery controls", asy
   // 1. Action dock should be pinned and visible
   const dock = container?.querySelector<HTMLElement>("[data-testid='mail-draft-action-dock']");
   expect(dock).not.toBeNull();
-  expect(dock?.textContent).toContain("步骤 2/3");
-  expect(dock?.textContent).toContain("等待放行审批");
+  expect(dock?.textContent).toContain("这封邮件还没发出，核对后点右侧「准备发送」");
 
   // 2. Click preview button from dock to enter preview state
   const previewBtn = dock?.querySelector<HTMLButtonElement>(".mail-draft-dock-btn-preview");
@@ -2416,7 +2427,7 @@ test("renders stable action dock with pinned preview and delivery controls", asy
   });
 
   expect(api.previewMailDraft).toHaveBeenCalledWith("dr_awaiting", expect.anything());
-  expect(dock?.textContent).toContain("一次性审批令牌就绪");
+  expect(dock?.textContent).toContain("核对无误后，点击右侧「确认发送」");
   expect(dock?.textContent).toContain("2026-09-06 11:00:00 (北京时间)");
 
   // 3. Since force_required is true, dock displays force confirm checkbox and send is disabled initially
@@ -2443,7 +2454,7 @@ test("renders stable action dock with pinned preview and delivery controls", asy
     approval_token: "tok_dock_123",
     force: true,
   });
-  expect(dock?.textContent).toContain("邮件已成功投递并通过本地核验");
+  expect(dock?.textContent).toContain("邮件已成功发出");
 });
 
 test("supports header refresh, new draft button, and filters without in-page list search", async () => {
@@ -2461,7 +2472,7 @@ test("supports header refresh, new draft button, and filters without in-page lis
   await mount(api);
 
   const chips = Array.from(container?.querySelectorAll<HTMLButtonElement>(".mail-drafts-filter-chip") ?? []);
-  expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["我的撰写", "待确认", "待完善", "投递记录"]);
+  expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["我写的", "待确认", "未完成", "已发送"]);
   const searchInput = container?.querySelector<HTMLInputElement>(".mail-drafts-search-input");
   expect(searchInput).toBeNull();
 
@@ -2509,19 +2520,19 @@ test("displays recipient address preview, cc count, and inline warning banners o
   });
 
   await mount(api);
-  // Failed draft lives under '待完善'
+  // Failed draft lives under '未完成'
   expect(container?.querySelector("[data-testid='mail-draft-item-failed']")?.textContent)
-    .toContain("发送失败 (smtp_timeout)");
+    .toContain("发送失败 · 可编辑重试");
 
-  // Unverified sent draft lives under '投递记录'
+  // Unverified sent draft lives under '已发送'
   await act(async () => {
-    button("投递记录")?.click();
+    button("已发送")?.click();
     await Promise.resolve();
   });
   expect(container?.textContent).toContain("3 位收件人（vip@example.com, lead@example.com 等）");
   expect(container?.textContent).toContain("抄送 2");
   expect(container?.querySelector("[data-testid='mail-draft-item-unverified']")?.textContent)
-    .toContain("待只读复核，请勿重发");
+    .toContain("已发出，请确认");
 });
 
 test("tracks dirty fields, warns when editing awaiting_confirmation draft, and restores local backup", async () => {
@@ -2563,16 +2574,16 @@ test("tracks dirty fields, warns when editing awaiting_confirmation draft, and r
   await mount(api);
 
   await act(async () => {
-    button("编辑当前草稿")?.click();
+    button("编辑内容")?.click();
     await Promise.resolve();
   });
 
   // 1. Clean state initially + backup banner offered
   expect(container?.querySelector("[data-testid='mail-draft-dirty-status']")?.textContent)
-    .toContain("内容与当前修订一致");
+    .toContain("✓ 内容已保存");
   const backupBanner = container?.querySelector("[data-testid='mail-draft-backup-banner']");
   expect(backupBanner).not.toBeNull();
-  expect(backupBanner?.textContent).toContain("发现本地未提交的修订安全副本");
+  expect(backupBanner?.textContent).toContain("发现上次没保存的内容");
 
   // 2. Click restore backup -> fields update and dirty indicator + awaiting warning activate
   const restoreBtn = container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-backup-restore']");
@@ -2584,9 +2595,9 @@ test("tracks dirty fields, warns when editing awaiting_confirmation draft, and r
   expect(container?.querySelector<HTMLInputElement>("#mail-draft-subject")?.value)
     .toBe("本地暂存的新合同主题");
   expect(container?.querySelector("[data-testid='mail-draft-dirty-status']")?.textContent)
-    .toContain("未保存修改（主题、正文）");
+    .toContain("有未保存的修改（主题、正文）");
   expect(container?.querySelector("[data-testid='mail-draft-editor-footer-hint']")?.textContent)
-    .toContain("保存后会清除旧的发送确认与原审批绑定，需要重新预览放行");
+    .toContain("保存后需要重新核对一次，并由你再次确认发送");
 });
 
 test("toggles body preview expand height and maps audit trail events to Chinese labels", async () => {
@@ -2626,16 +2637,16 @@ test("toggles body preview expand height and maps audit trail events to Chinese 
     toggleBtn?.click();
     await Promise.resolve();
   });
-  expect(toggleBtn?.textContent).toContain("标准高度");
+  expect(toggleBtn?.textContent).toContain("收起正文");
   expect(bodySection?.className).toContain("mail-draft-content--expanded");
 
   // Switch to Audit tab and verify Chinese labels
   await act(async () => {
-    button("版本修订与审计轨迹")?.click();
+    button("处理记录")?.click();
     await Promise.resolve();
   });
-  expect(container?.textContent).toContain("创建草稿");
-  expect(container?.textContent).toContain("生成发送预览");
+  expect(container?.textContent).toContain("起草邮件");
+  expect(container?.textContent).toContain("准备发送");
 });
 
 test("guards against accidental discard when cancelling a dirty formal or personal draft editor", async () => {
@@ -2647,7 +2658,7 @@ test("guards against accidental discard when cancelling a dirty formal or person
 
   // 1. Formal draft dirty cancel guard
   await act(async () => {
-    button("编辑当前草稿")?.click();
+    button("编辑内容")?.click();
     await Promise.resolve();
   });
 
@@ -2689,7 +2700,7 @@ test("guards against accidental discard when cancelling a dirty formal or person
 
   // 2. Personal draft visual body editor + live preview + dirty cancel guard
   await act(async () => {
-    button("我的撰写")?.click();
+    button("我写的")?.click();
     await Promise.resolve();
   });
   await act(async () => {
@@ -2805,7 +2816,7 @@ test("renders historical revision snapshot with diff badges in audit trail and c
 
   // 2. Switch to Audit trail tab and inspect historical revision snapshot
   await act(async () => {
-    button("版本修订与审计轨迹")?.click();
+    button("处理记录")?.click();
     await Promise.resolve();
   });
 
@@ -2824,7 +2835,7 @@ test("renders historical revision snapshot with diff badges in audit trail and c
   expect(snapshotCard?.textContent).toContain("old@example.com");
 
   const diffBadge = snapshotCard?.querySelector(".mail-draft-revision-diff-badge");
-  expect(diffBadge?.textContent).toContain("与当前修订差异：收件人、主题、正文");
+  expect(diffBadge?.textContent).toContain("与当前内容相比，改动了：收件人、主题、正文");
 });
 
 test("renders UTC approval expiry and TTL timestamps in explicit Beijing time", async () => {
@@ -2850,7 +2861,7 @@ test("renders UTC approval expiry and TTL timestamps in explicit Beijing time", 
   await mount(api);
 
   const listExpiry = container?.querySelector<HTMLElement>(".mail-draft-item-expiry");
-  expect(listExpiry?.getAttribute("title")).toBe(`放行有效截止时间：${expectedBeijing}`);
+  expect(listExpiry?.getAttribute("title")).toBe(`请在此时间前确认：${expectedBeijing}`);
 
   const previewBtn = container?.querySelector<HTMLButtonElement>(".mail-draft-dock-btn-preview");
   await act(async () => {
@@ -2859,11 +2870,11 @@ test("renders UTC approval expiry and TTL timestamps in explicit Beijing time", 
     await Promise.resolve();
   });
 
-  const banner = container?.querySelector<HTMLElement>(".mail-draft-preview-banner");
+  const focusCard = container?.querySelector<HTMLElement>(".mail-draft-focus-card");
   const dock = container?.querySelector<HTMLElement>("[data-testid='mail-draft-action-dock']");
-  expect(banner?.textContent).toContain(expectedBeijing);
-  expect(banner?.textContent).not.toContain(utcExpiry);
-  expect(dock?.textContent).toContain(`效期至 ${expectedBeijing}`);
+  expect(focusCard?.textContent).toContain(expectedBeijing);
+  expect(focusCard?.textContent).not.toContain(utcExpiry);
+  expect(dock?.textContent).toContain(`有效期至 ${expectedBeijing}`);
   expect(dock?.textContent).not.toContain(utcExpiry);
 });
 
@@ -2871,7 +2882,7 @@ test("starts human compose from every draft filter when the compose route exists
   const onOpenCompose = vi.fn();
   const api = createApi();
   await mount(api, { onOpenCompose });
-  for (const label of ["待确认", "待完善", "我的撰写", "投递记录"]) {
+  for (const label of ["待确认", "未完成", "我写的", "已发送"]) {
     await act(async () => button(label)?.click());
     await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='mail-drafts-new-btn']")?.click());
   }
@@ -2888,9 +2899,9 @@ test("keeps personal draft results on a failed refresh and offers a working retr
     .mockRejectedValueOnce(new Error("网络连接中断"))
     .mockResolvedValueOnce(response);
   await mount(createApi({ humanComposeSessions }));
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='mail-drafts-refresh-btn']")?.click());
-  expect(container?.querySelector('[role="alert"]')?.textContent).toContain("个人草稿未能刷新");
+  expect(container?.querySelector('[role="alert"]')?.textContent).toContain("无法加载个人草稿，请重试。");
   expect(container?.querySelector('[data-testid="mail-draft-personal-select"]')?.textContent).toContain("仍然存在的草稿");
   expect(container?.textContent).not.toContain("暂无未完成的个人撰写草稿");
   await act(async () => button("重新加载")?.click());
@@ -2901,7 +2912,7 @@ test("keeps personal draft results on a failed refresh and offers a working retr
 test("shows pending personal loading without a false empty state or a complete-mailbox count", async () => {
   const pending = deferred<{ items: HumanComposeSession[]; total: number; next: null; schema_version: 1 }>();
   await mount(createApi({ humanComposeSessions: vi.fn().mockReturnValue(pending.promise) }));
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   expect(container?.textContent).toContain("正在读取个人草稿");
   expect(container?.textContent).not.toContain("暂无未完成的个人撰写草稿");
   expect(container?.querySelector("#mail-drafts-results")?.getAttribute("aria-busy")).toBe("true");
@@ -2923,9 +2934,9 @@ test("bulk cleanup confirms the editable snapshot and reports partial failure wi
     humanComposeSessions: vi.fn().mockResolvedValue({ items: [removable, retained, unverified], total: 3 }),
     discardHumanCompose,
   }));
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-clean-ephemeral-btn"]')?.click());
-  expect(container?.querySelector('[role="dialog"]')?.textContent).toContain("2 封随手草稿");
+  expect(container?.querySelector('[role="dialog"]')?.textContent).toContain("2 封临时草稿");
   expect(discardHumanCompose).not.toHaveBeenCalled();
   await act(async () => button("保留草稿")?.click());
   expect(discardHumanCompose).not.toHaveBeenCalled();
@@ -2962,20 +2973,20 @@ test("filter tabs use roving focus and arrow keys without moving draft selection
 test("keeps unsaved edits on filter navigation until the user explicitly leaves", async () => {
   const api = createApi();
   await mount(api);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const input = container?.querySelector<HTMLInputElement>("#mail-draft-subject");
   await act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set?.call(input, "编辑尚未完成");
     input?.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   expect(container?.querySelector('[role="dialog"]')?.textContent).toContain("当前草稿有未保存修改");
   expect(container?.querySelector<HTMLInputElement>("#mail-draft-subject")?.value).toBe("编辑尚未完成");
   await act(async () => button("继续编辑")?.click());
   expect(container?.querySelector<HTMLInputElement>("#mail-draft-subject")?.value).toBe("编辑尚未完成");
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   await act(async () => button("仍然离开")?.click());
-  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我的撰写");
+  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我写的");
   expect(api.reviseMailDraft).not.toHaveBeenCalled();
   expect(api.sendMailDraft).not.toHaveBeenCalled();
 });
@@ -2994,7 +3005,7 @@ test("saves personal edits before continuing compose and stays put when that sav
     humanComposeSessions: vi.fn().mockResolvedValue({ items: [session], total: 1 }),
     updateHumanCompose,
   }), { onOpenCompose, onNavigationGuardChange: register });
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-personal-edit-btn"]')?.click());
   const input = container?.querySelector<HTMLInputElement>("#mail-draft-personal-subject");
   await act(async () => {
@@ -3017,7 +3028,7 @@ test("registers an app navigation guard that resolves only after the dirty-draft
   await mount(api, { onNavigationGuardChange: register });
   const guard = register.mock.calls.at(-1)?.[0] as () => Promise<boolean>;
   expect(await guard()).toBe(true);
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const input = container?.querySelector<HTMLInputElement>("#mail-draft-subject");
   await act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set?.call(input, "离开前尚未保存");
@@ -3053,13 +3064,13 @@ test("warns before unloading an unsaved draft and does not claim a failed browse
     const cleanUnload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(cleanUnload);
     expect(cleanUnload.defaultPrevented).toBe(false);
-    await act(async () => button("编辑当前草稿")?.click());
+    await act(async () => button("编辑内容")?.click());
     const input = container?.querySelector<HTMLInputElement>("#mail-draft-subject");
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set?.call(input, "无法备份的修改");
       input?.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(container?.querySelector('[data-testid="mail-draft-dirty-status"]')?.textContent).toContain("本地暂存不可用，请保存");
+    expect(container?.querySelector('[data-testid="mail-draft-dirty-status"]')?.textContent).toContain("请及时保存");
     const dirtyUnload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(dirtyUnload);
     expect(dirtyUnload.defaultPrevented).toBe(true);
@@ -3078,7 +3089,7 @@ test("blocks row, filter and shell navigation while a personal save is in flight
     humanComposeSessions: vi.fn().mockResolvedValue({ items: [first, second], total: 2 }),
     updateHumanCompose,
   }), { onNavigationGuardChange: register });
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-personal-edit-btn"]')?.click());
   const input = container?.querySelector<HTMLInputElement>("#mail-draft-personal-subject");
   await act(async () => {
@@ -3095,7 +3106,7 @@ test("blocks row, filter and shell navigation while a personal save is in flight
   let allowed = true;
   await act(async () => { allowed = await guard(); });
   expect(allowed).toBe(false);
-  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我的撰写");
+  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我写的");
   expect(container?.querySelector<HTMLInputElement>("#mail-draft-personal-subject")?.value).toBe("新内容保存中");
   expect(container?.querySelector('[role="dialog"]')).toBeNull();
   await act(async () => pending.resolve({ ...first, version: 2, subject: "新内容保存中" }));
@@ -3106,17 +3117,17 @@ test("blocks row, filter and shell navigation while a personal save is in flight
 test("does not replace an internal navigation decision with a concurrent shell navigation", async () => {
   const register = vi.fn();
   await mount(createApi(), { onNavigationGuardChange: register });
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const input = container?.querySelector<HTMLInputElement>("#mail-draft-subject");
   await act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set?.call(input, "等待离开决策");
     input?.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => button("我的撰写")?.click());
+  await act(async () => button("我写的")?.click());
   const guard = register.mock.calls.at(-1)?.[0] as () => Promise<boolean>;
   expect(await guard()).toBe(false);
   await act(async () => button("仍然离开")?.click());
-  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我的撰写");
+  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我写的");
   expect(await guard()).toBe(true);
 });
 
@@ -3157,7 +3168,7 @@ test("restores proposal filter, page, selection and audit tab through loading an
   await act(async () => listing.resolve({ data: entries.map(summary), next_after: null }));
   expect(container?.querySelector<HTMLInputElement>(".pagination-page-input")?.value).toBe("2");
   expect(container?.querySelector(".mail-draft-item.active")?.textContent).toContain("待办提案 12");
-  expect(button("版本修订与审计轨迹")?.className).toContain("active");
+  expect(button("处理记录")?.className).toContain("active");
   expect(onStateChange.mock.calls.at(-1)?.[0]).toEqual(snapshot);
 
   await remountDrafts(api, onStateChange.mock.calls.at(-1)?.[0], onStateChange);
@@ -3183,7 +3194,7 @@ test("retains a personal return location while its list loads and after opening 
   await mount(api, { initialState: snapshot, onStateChange, onOpenCompose });
   expect(onStateChange.mock.calls.at(-1)?.[0]).toEqual(snapshot);
   await act(async () => listing.resolve({ items: sessions, total: sessions.length }));
-  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我的撰写");
+  expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("我写的");
   expect(container?.querySelector<HTMLInputElement>(".pagination-page-input")?.value).toBe("2");
   expect(container?.querySelector('[data-testid="mail-draft-personal-detail"]')?.textContent).toContain("续写邮件 13");
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-personal-open-compose"]')?.click());
@@ -3242,7 +3253,7 @@ test("opens a completed proposal's approval locator read-only even if the reques
   });
   await mount(api, { initialState: draftLocation({ selectedId: completed.draft_id, approvalRequestId: APPROVAL_REQUEST_ID }) });
   expect(api.mailDraftApprovalRequest).toHaveBeenCalledWith(completed.draft_id, APPROVAL_REQUEST_ID);
-  expect(container?.textContent).toContain("审批记录仅供查看");
+  expect(container?.textContent).toContain("这封邮件已经处理过，这里只能查看当时的记录。");
   const approve = container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-agent-approval-approve"]');
   const reject = container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-agent-approval-reject"]');
   expect(approve?.disabled).toBe(true);
@@ -3313,7 +3324,7 @@ test("explains why proposal attachments block handoff instead of silently omitti
   await mount(createApi({ createHumanCompose }), { onOpenCompose });
   const handoff = container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-handoff-compose"]');
   expect(handoff?.disabled).toBe(true);
-  expect(container?.querySelector("#mail-draft-handoff-note")?.textContent).toContain("附件仍保留");
+  expect(container?.querySelector("#mail-draft-handoff-note")?.textContent).toContain("附件会保留");
   await act(async () => handoff?.click());
   expect(createHumanCompose).not.toHaveBeenCalled();
   expect(onOpenCompose).not.toHaveBeenCalled();
@@ -3337,7 +3348,7 @@ test.each(["attachment", "unknown attachments", "different mid", "different RFC 
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-handoff-compose"]')?.click());
   expect(createHumanCompose).not.toHaveBeenCalled();
   expect(onOpenCompose).not.toHaveBeenCalled();
-  expect(container?.textContent).toContain(problem.includes("different") ? "回复目标不一致" : "无法按提案原样复制");
+  expect(container?.textContent).toContain(problem.includes("different") ? "回复对象不一致" : "暂时无法复制");
   expect(api.cancelMailDraft).not.toHaveBeenCalled();
 });
 
@@ -3360,7 +3371,7 @@ test.each([
   expect(createHumanCompose).toHaveBeenCalledTimes(blocks ? 0 : 1);
   expect(onOpenCompose).toHaveBeenCalledTimes(blocks ? 0 : 1);
   expect(api.revokeMailDraftApprovals).not.toHaveBeenCalled();
-  if (blocks) expect(container?.textContent).toContain("先在审批区撤销批准");
+  if (blocks) expect(container?.textContent).toContain("请先收回同意");
 });
 
 test("keeps handoff on the proposal when checking Agent approvals fails", async () => {
@@ -3371,7 +3382,7 @@ test("keeps handoff on the proposal when checking Agent approvals fails", async 
     createHumanCompose, mailDraftApprovalRequests: vi.fn().mockRejectedValue(new Error("offline")),
   }), { onOpenCompose });
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-handoff-compose"]')?.click());
-  expect(container?.textContent).toContain("暂时无法核对 Agent 发送批准");
+  expect(container?.textContent).toContain("暂时无法检查发送同意状态");
   expect(createHumanCompose).not.toHaveBeenCalled();
   expect(onOpenCompose).not.toHaveBeenCalled();
 });
@@ -3389,7 +3400,7 @@ test("unlocks the shell guard only after a handoff create has finished", async (
     createHumanCompose: vi.fn().mockReturnValue(pending.promise),
   });
   await mount(api, { onOpenCompose, onNavigationGuardChange: register });
-  expect(container?.querySelector("#mail-draft-handoff-note")?.textContent).toContain("原提案和审批记录仍保留");
+  expect(container?.querySelector("#mail-draft-handoff-note")?.textContent).toContain("原邮件和同意记录仍保留");
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-handoff-compose"]')?.click());
   const guard = register.mock.calls.at(-1)?.[0] as () => Promise<boolean>;
   let allowedDuringCreate = true;
@@ -3408,7 +3419,7 @@ test("shows a failed approval locator even when the proposal has no listed reque
     mailDraftApprovalRequest: vi.fn().mockRejectedValue(new Error("审批链接已失效，请重新打开最新请求")),
   });
   await mount(api, { initialState: draftLocation({ selectedId: draft.draft_id, approvalRequestId: APPROVAL_REQUEST_ID }) });
-  expect(container?.textContent).toContain("无法加载该审批请求");
+  expect(container?.textContent).toContain("无法加载这条发送请求。");
   expect(api.approveMailDraftApprovalRequest).not.toHaveBeenCalled();
   expect(api.sendMailDraft).not.toHaveBeenCalled();
 });
@@ -3429,8 +3440,8 @@ test("blocks panel and shell navigation while an Agent approval is being recorde
   await act(async () => container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-agent-approval-approve"]')?.click());
   expect(api.approveMailDraftApprovalRequest).toHaveBeenCalledTimes(1);
   expect(container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-handoff-compose"]')?.disabled).toBe(true);
-  expect(button("版本修订与审计轨迹")?.disabled).toBe(true);
-  await act(async () => button("我的撰写")?.click());
+  expect(button("处理记录")?.disabled).toBe(true);
+  await act(async () => button("我写的")?.click());
   expect(container?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("待确认");
   const guard = register.mock.calls.at(-1)?.[0] as () => Promise<boolean>;
   let allowed = true;
@@ -3451,8 +3462,8 @@ test("preserves a sent-unverified proposal for read-only reconciliation instead 
   await mount(api, { initialState: draftLocation({ filter: "done", selectedId: uncertain.draft_id }), onOpenCompose: vi.fn() });
   expect(container?.querySelector('[data-testid="mail-draft-cancel"]')).toBeNull();
   expect(container?.querySelector('[data-testid="mail-draft-handoff-compose"]')).toBeNull();
-  expect(button("编辑当前草稿")).toBeUndefined();
-  expect(container?.textContent).toContain("保留记录以核验本次投递");
+  expect(button("编辑内容")).toBeUndefined();
+  expect(container?.textContent).toContain("这封邮件已经发出，只差最后确认");
   expect(api.cancelMailDraft).not.toHaveBeenCalled();
   expect(api.sendMailDraft).not.toHaveBeenCalled();
 });
@@ -3552,7 +3563,7 @@ test("leaves a changed copy for inspection when version-protected handoff cleanu
   expect(api.discardHumanCompose).toHaveBeenCalledExactlyOnceWith("cmp_changed_elsewhere", 3);
   expect(onOpenCompose).not.toHaveBeenCalled();
   expect(onDashboardUpdate).toHaveBeenCalledTimes(1);
-  expect(container?.textContent).toContain("副本已创建但未打开，请到「我的撰写」检查");
+  expect(container?.textContent).toContain("副本已创建但未打开，请到「我写的」里查看");
   expect(api.cancelMailDraft).not.toHaveBeenCalled();
   expect(api.reviseMailDraft).not.toHaveBeenCalled();
 });
@@ -3567,12 +3578,12 @@ test("keeps a failed approval locator visible after a late empty list and offers
   await mount(api, { initialState: draftLocation({ selectedId: draft.draft_id, approvalRequestId: APPROVAL_REQUEST_ID }) });
   expect(api.mailDraftApprovalRequest).toHaveBeenCalledTimes(1);
   await act(async () => list.resolve({ data: [] }));
-  expect(container?.textContent).toContain("无法加载该审批请求");
-  expect(button("重新加载审批请求")).toBeDefined();
-  await act(async () => button("重新加载审批请求")?.click());
+  expect(container?.textContent).toContain("无法加载这条发送请求。");
+  expect(button("重新加载这条请求")).toBeDefined();
+  await act(async () => button("重新加载这条请求")?.click());
   expect(api.mailDraftApprovalRequest).toHaveBeenCalledTimes(2);
   expect(api.mailDraftApprovalRequest).toHaveBeenLastCalledWith(draft.draft_id, APPROVAL_REQUEST_ID);
-  expect(container?.textContent).not.toContain("无法加载该审批请求");
+  expect(container?.textContent).not.toContain("无法加载这条发送请求。");
   expect(container?.querySelector('[data-testid="mail-draft-approval-detail"]')).not.toBeNull();
   expect(api.approveMailDraftApprovalRequest).not.toHaveBeenCalled();
   expect(api.sendMailDraft).not.toHaveBeenCalled();
@@ -3600,7 +3611,7 @@ test.each(["sent", "sent_unverified", "revision"] as const)("refreshes and stops
   expect(api.cancelMailDraft).not.toHaveBeenCalled();
   expect(api.reviseMailDraft).not.toHaveBeenCalled();
   expect(onDashboardUpdate).toHaveBeenCalledTimes(1);
-  expect(container?.textContent).toContain(change === "revision" ? "提案已有新修订" : "提案状态已变化");
+  expect(container?.textContent).toContain(change === "revision" ? "邮件内容有了新修改，已为你刷新" : "这封邮件的状态有变化，暂时不能复制到写信页");
   if (change === "revision") expect(container?.textContent).toContain("外部更新后的主题");
   else expect(container?.querySelector('[data-testid="mail-draft-handoff-compose"]')).toBeNull();
 });
@@ -3641,13 +3652,12 @@ test("streamlines drafts chrome with tab counts, non-duplicated actions, and cle
   expect(handoffNote?.className).toBe("mail-draft-handoff-note");
   expect(handoffNote?.className).not.toContain("sr-only");
   expect(container?.querySelector("#mail-draft-attachments-title")).toBeNull();
-  expect(container?.querySelector(".mail-draft-meta-card")?.textContent).not.toContain("抄送");
-  expect(container?.querySelector(".mail-draft-meta-card")?.textContent).not.toContain("密送");
+  expect(container?.querySelector(".mail-draft-recipients-card")?.textContent).not.toContain("抄送");
+  expect(container?.querySelector(".mail-draft-recipients-card")?.textContent).not.toContain("密送");
 
   // Single source of truth: management actions live in toolbar, primary release CTA lives in dock
   const dock = container?.querySelector("[data-testid='mail-draft-action-dock']");
-  expect(dock?.textContent).toContain("预览并请求确认");
-  expect(dock?.textContent).toContain("直接预览并发送");
+  expect(dock?.textContent).toContain("准备发送");
   expect(dock?.textContent).not.toContain("转入写信台");
   expect(dock?.textContent).not.toContain("编辑草稿");
   expect(container?.querySelectorAll('[data-testid="mail-draft-handoff-compose"]').length).toBe(1);
@@ -3706,7 +3716,7 @@ test("prioritizes sent_unverified in done filter and resolves it via read-only v
   await mount(api, { onDashboardUpdate });
 
   await act(async () => {
-    button("投递记录")?.click();
+    button("已发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -3726,7 +3736,7 @@ test("prioritizes sent_unverified in done filter and resolves it via read-only v
   expect(container?.querySelector("[data-testid=mail-draft-review-verify-btn]")).not.toBeNull();
   const verifyBtn = container?.querySelector("[data-testid=mail-draft-verify-btn]") as HTMLButtonElement | null;
   expect(verifyBtn).not.toBeNull();
-  expect(verifyBtn?.textContent).toContain("只读复核发送状态");
+  expect(verifyBtn?.textContent).toContain("再检查一次");
 
   await act(async () => {
     verifyBtn?.click();
@@ -3736,7 +3746,7 @@ test("prioritizes sent_unverified in done filter and resolves it via read-only v
 
   expect(verifyMailDraft).toHaveBeenCalledWith("dr_unv");
   expect(onDashboardUpdate).toHaveBeenCalled();
-  expect(container?.textContent).toContain("已完成只读复核：邮件已投递并通过本地核验。");
+  expect(container?.textContent).toContain("检查完成：邮件已发出并核对无误。");
   expect(container?.querySelector("[data-testid=mail-draft-verify-btn]")).toBeNull();
 });
 
@@ -3776,7 +3786,7 @@ test("allows manual resolution when read-only verification cannot settle sent_un
   await mount(api, { onDashboardUpdate });
 
   await act(async () => {
-    button("投递记录")?.click();
+    button("已发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -3795,7 +3805,7 @@ test("allows manual resolution when read-only verification cannot settle sent_un
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("缺少服务端邮件 ID");
+  expect(container?.textContent).toContain("这封邮件缺少发送回执信息");
 
   const resolveSentBtn = container?.querySelector("[data-testid=mail-draft-resolve-sent-btn]") as HTMLButtonElement | null;
   expect(resolveSentBtn).not.toBeNull();
@@ -3814,7 +3824,7 @@ test("allows manual resolution when read-only verification cannot settle sent_un
 
   expect(resolveUnverifiedMailDraft).toHaveBeenCalledWith("dr_unv_manual", "confirm_sent");
   expect(onDashboardUpdate).toHaveBeenCalled();
-  expect(container?.textContent).toContain("已人工确认邮件发出，状态已更新为「已发送」。");
+  expect(container?.textContent).toContain("已标记为「已发送」。");
 });
 
 
@@ -3854,7 +3864,7 @@ test("keeps reply original email collapsed by default and renders ContactHeader-
 
   await mount(api);
   await act(async () => {
-    button("投递记录")?.click();
+    button("已发送")?.click();
     await Promise.resolve();
     draftItem("Re: 意见征集反馈")?.click();
     await Promise.resolve();
@@ -3916,58 +3926,55 @@ test("keeps all non-body sections collapsed by default while keeping body visibl
   });
   await mount(api);
 
-  // 1. Formal detail view: metadata, attachments, and Agent approval list are collapsed by default; body iframe is visible
-  const metaDisclosures = Array.from(container?.querySelectorAll<HTMLDetailsElement>("details.mail-draft-meta-disclosure") ?? []);
-  const sectionDisclosures = Array.from(container?.querySelectorAll<HTMLDetailsElement>("details.mail-draft-section-disclosure") ?? []);
-  expect(metaDisclosures.length).toBeGreaterThan(0);
-  expect(sectionDisclosures.length).toBeGreaterThan(0);
-  for (const el of [...metaDisclosures, ...sectionDisclosures]) {
+  // 1. Review view: recipients and body are visible, secondary sections stay collapsed
+  const disclosures = Array.from(container?.querySelectorAll<HTMLDetailsElement>("details") ?? []);
+  expect(disclosures.length).toBeGreaterThan(0);
+  for (const el of disclosures) {
     expect(el.open).toBe(false);
   }
+  expect(container?.querySelector(".mail-draft-recipients-card")?.textContent).toContain("alice@example.com");
   const bodyIframe = container?.querySelector<HTMLIFrameElement>("iframe[title='草稿正文预览']");
   expect(bodyIframe).not.toBeNull();
   expect(bodyIframe?.closest("details")).toBeNull();
+  expect(container?.querySelector("#mail-draft-attachments-title")?.closest("details")?.open).toBe(false);
 
-  // 2. Open Agent approval detail: its inner metadata & attachments are collapsed by default, while Agent preview iframe is not wrapped in inner <details> and main draft body iframe stays outside all <details>
+  // 2. One focus card states the current step, replacing the old multi-step chrome
+  expect(container?.querySelector(".mail-draft-focus-card")?.textContent).toContain("这封邮件还没发出");
+  expect(container?.querySelector(".mail-draft-stepper")).toBeNull();
+
+  // 3. Open Agent approval request: its technical details stay collapsed, body iframe stays outside <details>
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
     await Promise.resolve();
   });
   const approvalDetail = container?.querySelector("[data-testid='mail-draft-approval-detail']");
   expect(approvalDetail).not.toBeNull();
+  expect(approvalDetail?.textContent).toContain("这次请求针对的内容");
   for (const el of Array.from(approvalDetail?.querySelectorAll<HTMLDetailsElement>("details") ?? [])) {
     expect(el.open).toBe(false);
   }
-  expect(approvalDetail?.querySelector("iframe[title='Agent 待发送正文预览']")?.closest("[data-testid='mail-draft-approval-detail'] details")).toBeNull();
   expect(container?.querySelector("iframe[title='草稿正文预览']")?.closest("details")).toBeNull();
 
-  // 3. Preview & send result: non-body preview meta/attachments and delivery details are collapsed by default; send preview body stays outside <details>
+  // 4. Preview confirmation and send result are shown through the same focus card, not separate panels
   await act(async () => {
-    button("预览并请求确认")?.click();
+    button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
-  const previewSection = container?.querySelector(".mail-draft-preview");
-  expect(previewSection).not.toBeNull();
-  for (const el of Array.from(previewSection?.querySelectorAll<HTMLDetailsElement>("details") ?? [])) {
-    expect(el.open).toBe(false);
-  }
-  expect(previewSection?.querySelector("iframe[title='发送正文预览']")?.closest("details")).toBeNull();
+  expect(container?.querySelector(".mail-draft-focus-card--confirm")?.textContent).toContain("确认发送这封邮件？");
+  expect(container?.querySelector(".mail-draft-preview")).toBeNull();
 
   await act(async () => {
     button("确认发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
-  const deliverySection = container?.querySelector(".mail-draft-delivery-result");
-  expect(deliverySection).not.toBeNull();
-  for (const el of Array.from(deliverySection?.querySelectorAll<HTMLDetailsElement>("details") ?? [])) {
-    expect(el.open).toBe(false);
-  }
+  expect(container?.querySelector(".mail-draft-focus-card--success")).not.toBeNull();
+  expect(container?.querySelector(".mail-draft-delivery-result")).toBeNull();
 
-  // 4. Audit tab revision snapshot: metadata collapsed by default, snapshot body iframe stays visible
+  // 5. Audit tab revision snapshot: metadata collapsed by default, snapshot body iframe stays visible
   await act(async () => {
-    button("版本修订与审计轨迹")?.click();
+    button("处理记录")?.click();
     await Promise.resolve();
   });
   await act(async () => {
@@ -3980,7 +3987,7 @@ test("keeps all non-body sections collapsed by default while keeping body visibl
   for (const el of Array.from(snapshot?.querySelectorAll<HTMLDetailsElement>("details") ?? [])) {
     expect(el.open).toBe(false);
   }
-  expect(snapshot?.querySelector("iframe[title='历史修订正文快照']")?.closest("details")).toBeNull();
+  expect(snapshot?.querySelector("iframe[title='以前版本的正文']")?.closest("details")).toBeNull();
 });
 
 test("keeps non-body sections collapsed by default in formal editor, personal detail, and personal editor, while allowing submit with noValidate", async () => {
@@ -3994,7 +4001,7 @@ test("keeps non-body sections collapsed by default in formal editor, personal de
   });
   await mount(api);
   await act(async () => {
-    button("待完善")?.click();
+    button("未完成")?.click();
     await Promise.resolve();
     draftItem("线程回复")?.click();
     await Promise.resolve();
@@ -4002,7 +4009,7 @@ test("keeps non-body sections collapsed by default in formal editor, personal de
   });
 
   // 1. Formal editor: form-grid, thread banner, attachments, and advanced fields are all collapsed; body editor & live preview remain visible; submit works even when collapsed
-  await act(async () => button("编辑当前草稿")?.click());
+  await act(async () => button("编辑内容")?.click());
   const formalEditor = container?.querySelector(".mail-draft-editor");
   expect(formalEditor).not.toBeNull();
   for (const el of Array.from(formalEditor?.querySelectorAll<HTMLDetailsElement>("details") ?? [])) {
@@ -4012,7 +4019,7 @@ test("keeps non-body sections collapsed by default in formal editor, personal de
   expect(formalEditor?.querySelector("iframe[title='正文实时预览']")?.closest("details")).toBeNull();
 
   await act(async () => {
-    button("保存修订")?.click();
+    button("保存修改")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -4020,7 +4027,7 @@ test("keeps non-body sections collapsed by default in formal editor, personal de
 
   // 2. Personal detail: recipient meta collapsed by default; body preview visible
   await act(async () => {
-    button("我的撰写")?.click();
+    button("我写的")?.click();
     await Promise.resolve();
   });
   const personalDetail = container?.querySelector("[data-testid='mail-draft-personal-detail']");
@@ -4058,38 +4065,30 @@ test("resets expanded disclosure panels when switching to another draft", async 
   });
   await mount(api);
   await act(async () => {
-    button("待完善")?.click();
+    button("未完成")?.click();
     await Promise.resolve();
     draftItem(draft.current_revision!.subject)?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  const firstMeta = container?.querySelector<HTMLDetailsElement>(".mail-draft-meta-disclosure");
   const firstAttachments = container?.querySelector<HTMLDetailsElement>("details.mail-draft-section-disclosure");
-  expect(firstMeta).not.toBeNull();
   expect(firstAttachments).not.toBeNull();
-  expect(firstMeta?.open).toBe(false);
   expect(firstAttachments?.open).toBe(false);
 
-  // User expands both disclosures on Draft A
-  firstMeta!.open = true;
+  // User expands the attachments disclosure on Draft A
   firstAttachments!.open = true;
-  expect(firstMeta?.open).toBe(true);
   expect(firstAttachments?.open).toBe(true);
 
-  // Switching to Draft B remounts keyed <details>, resetting them to collapsed
+  // Switching to Draft B remounts the keyed <details>, resetting it to collapsed
   await act(async () => {
     draftItem("另一个草稿")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  const secondMeta = container?.querySelector<HTMLDetailsElement>(".mail-draft-meta-disclosure");
   const secondAttachments = container?.querySelector<HTMLDetailsElement>("details.mail-draft-section-disclosure");
-  expect(secondMeta).not.toBeNull();
   expect(secondAttachments).not.toBeNull();
-  expect(secondMeta?.open).toBe(false);
   expect(secondAttachments?.open).toBe(false);
 });
 
@@ -4113,7 +4112,7 @@ test("auto-expands formal editor header disclosure and focuses the missing requi
 
   // Missing `to` -> auto-expands header details and focuses #mail-draft-to
   await act(async () => {
-    button("保存新草稿")?.click();
+    button("保存草稿")?.click();
     await Promise.resolve();
   });
   expect(headerDetails?.open).toBe(true);
@@ -4131,7 +4130,7 @@ test("auto-expands formal editor header disclosure and focuses the missing requi
   headerDetails!.open = false;
 
   await act(async () => {
-    button("保存新草稿")?.click();
+    button("保存草稿")?.click();
     await Promise.resolve();
   });
   expect(headerDetails?.open).toBe(true);
@@ -4146,16 +4145,91 @@ test("renders scannable recipient and attachment previews inside collapsed summa
   });
   await mount(api);
   await act(async () => {
-    button("待完善")?.click();
+    button("未完成")?.click();
     await Promise.resolve();
     draftItem(draft.current_revision!.subject)?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  const metaSummary = container?.querySelector(".mail-draft-meta-disclosure > summary");
-  expect(metaSummary?.textContent).toContain(draft.current_revision!.to[0]);
+  const recipientsCard = container?.querySelector(".mail-draft-recipients-card");
+  expect(recipientsCard?.textContent).toContain(draft.current_revision!.to[0]);
+  expect(container?.querySelector(".mail-draft-meta-disclosure > summary")).toBeNull();
 
   const attachmentsSummary = container?.querySelector("#mail-draft-attachments-title")?.closest("summary");
   expect(attachmentsSummary?.textContent).toContain("计划.pdf");
+});
+
+test("keeps view tabs in the detail toolbar and places AI approval and attachments above the email body", async () => {
+  const awaitingDraft = {
+    ...draft,
+    status: "awaiting_confirmation" as const,
+  };
+  const api = createApprovalApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary(awaitingDraft)], next_after: null }),
+    mailDraft: vi.fn().mockResolvedValue(awaitingDraft),
+  });
+  await mount(api);
+
+  // Segmented view tabs live inside the toolbar (no duplicate toolbar subject)
+  const toolbarLeft = container?.querySelector(".mail-draft-detail-toolbar-left");
+  expect(toolbarLeft?.querySelector(".mail-draft-view-tabs")).not.toBeNull();
+  expect(container?.querySelector(".mail-draft-toolbar-subject")).toBeNull();
+
+  // AI approval card precedes the email card in DOM order
+  const approvalCard = container?.querySelector("[data-testid=mail-draft-agent-approval]");
+  const emailCard = container?.querySelector(".mail-draft-email-card");
+  expect(approvalCard).not.toBeNull();
+  expect(emailCard).not.toBeNull();
+  expect(Boolean(approvalCard!.compareDocumentPosition(emailCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+  // Opening approval detail directs the user to the email content below
+  await act(async () => {
+    (container?.querySelector(`[data-testid=mail-draft-approval-open-${APPROVAL_REQUEST_ID}]`) as HTMLButtonElement | null)?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid=mail-draft-approval-detail]")?.textContent).toContain("下方的邮件内容");
+
+  // Attachments disclosure sits above the body iframe and remains collapsed by default
+  const attachmentsDetails = container?.querySelector("#mail-draft-attachments-title")?.closest("details") as HTMLDetailsElement | null;
+  const bodySection = container?.querySelector(".mail-draft-content--body");
+  expect(attachmentsDetails?.open).toBe(false);
+  expect(Boolean(attachmentsDetails!.compareDocumentPosition(bodySection!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+});
+
+test("aligns sent_unverified dock button hierarchy and opens confirmation from the dock", async () => {
+  const unverifiedDraft = {
+    ...draft,
+    status: "sent_unverified" as const,
+    sent_api_mid: "mid_unverified_dock",
+  };
+  const api = createApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary(unverifiedDraft)], next_after: null }),
+    mailDraft: vi.fn().mockResolvedValue(unverifiedDraft),
+    verifyMailDraft: vi.fn(),
+    resolveUnverifiedMailDraft: vi.fn(),
+  });
+  await mount(api);
+  await act(async () => {
+    button("已发送")?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    (container?.querySelector("[data-testid=mail-draft-select]") as HTMLElement | null)?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const verifyBtn = container?.querySelector("[data-testid=mail-draft-verify-btn]") as HTMLButtonElement | null;
+  const dockResolveBtn = container?.querySelector("[data-testid=mail-draft-dock-resolve-sent-btn]") as HTMLButtonElement | null;
+  expect(verifyBtn?.className).toContain("btn-secondary");
+  expect(dockResolveBtn?.className).toContain("btn-primary");
+
+  await act(async () => {
+    dockResolveBtn?.click();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid=mail-draft-resolve-confirm]")).not.toBeNull();
 });

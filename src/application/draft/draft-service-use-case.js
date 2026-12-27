@@ -245,8 +245,9 @@ function normalizeDraftInput(input, { append = false, db = null, subjectRules } 
   };
 }
 
-function signDraftContent(request, withInstalledMailSignature) {
-  const html = withInstalledMailSignature(request.html_body);
+function signDraftContent(request, withInstalledMailSignature, normalizeAuthoredHtml) {
+  const signed = withInstalledMailSignature(request.html_body);
+  const html = normalizeAuthoredHtml(signed);
   if (html.length > MAX_BODY_LENGTH) {
     throw draftError("DRAFT_BODY_INVALID", "Draft body with signature is too long", 400);
   }
@@ -316,6 +317,7 @@ export function createMailDraftServiceUseCase({
   SUBJECT_BREAKS_THREAD_REFUSED,
   registerEmailAttachmentResource,
   withInstalledMailSignature,
+  normalizeAuthoredHtml = (html) => html,
 } = {}) {
   if (!db) throw new TypeError("Mail draft service requires db");
   for (const [name, value] of Object.entries({
@@ -716,7 +718,7 @@ export function createMailDraftServiceUseCase({
     const state = beginOperation("create", requestedContent);
     if (state.status === "replay") return state.response;
     try {
-      const normalized = signDraftContent(requestedContent, withInstalledMailSignature);
+      const normalized = signDraftContent(requestedContent, withInstalledMailSignature, normalizeAuthoredHtml);
       let response;
       db.transaction(() => {
         const createdAt = nowIso(clock);
@@ -761,7 +763,7 @@ export function createMailDraftServiceUseCase({
     const state = beginOperation("append", requestedContent, { draft_id: normalizedDraftId, expected_revision_id: requestedContent.expected_revision_id });
     if (state.status === "replay") return state.response;
     try {
-      const normalized = signDraftContent(requestedContent, withInstalledMailSignature);
+      const normalized = signDraftContent(requestedContent, withInstalledMailSignature, normalizeAuthoredHtml);
       let response;
       db.transaction(() => {
         const target = getDraftRow(normalizedDraftId);

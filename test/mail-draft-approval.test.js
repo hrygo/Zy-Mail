@@ -329,3 +329,51 @@ test("strict input validation rejects unknown fields and unsafe outcome identifi
     (error) => assertWorkspaceError(error, "DRAFT_ERROR_CODE_INVALID", 400),
   );
 });
+
+test("unverified outcome persists readable failure reasons and closes leftover approvals", async (t) => {
+  const { db, draftService, approvalService } = fixture(t);
+  const created = await draftService.createDraft(draftRequest());
+  const preview = approvalService.preview({ draft_id: created.draft_id, actor: "local_user" });
+  approvalService.confirm({ draft_id: created.draft_id, actor: "local_user", approval_token: preview.approval_token });
+  approvalService.claimForSend({ draft_id: created.draft_id, actor: "local_user" });
+
+  // Simulate leftover review requests (one pending, one approved) that are
+  // still open when the send settles.
+  const insertApproval = db.prepare(`INSERT INTO mail_approval_requests
+    (request_id, draft_id, revision_id, content_hash, policy_fingerprint, requested_actor, purpose, status, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'cli_send', ?, ?, ?)`);
+  for (const [requestId, status] of [["req_stale_pending_12345678", "pending"], ["req_approved_left_12345678", "approved"]]) {
+    insertApproval.run(
+      requestId,
+      created.draft_id,
+      created.current_revision.revision_id,
+      created.current_revision.content_hash,
+      "policy-fingerprint-fixture",
+      "agent",
+      status,
+      new Date(BASE_TIME).toISOString(),
+      new Date(BASE_TIME + 60_000).toISOString(),
+    );
+  }
+  const before = db.prepare("SELECT status FROM mail_approval_requests WHERE draft_id = ? ORDER BY status").all(created.draft_id).map((row) => row.status);
+  assert.deepEqual(before, ["approved", "pending"]);
+
+  const outcome = approvalService.recordOutcome({
+    draft_id: created.draft_id,
+    actor: "local_user",
+    status: "sent_unverified",
+    sent_api_mid: "api-mid-123",
+    sent_rfc_message_id: "<rfc-123@example.test>",
+    error_code: "DRAFT_DELIVERY_VERIFY_FAILED",
+    verification_failures: ["reply_content_missing", "reply_content_missing", "Not A Code", 42],
+  });
+  assert.equal(outcome.status, "sent_unverified");
+
+  const after = db.prepare("SELECT status FROM mail_approval_requests WHERE draft_id = ? ORDER BY status").all(created.draft_id).map((row) => row.status);
+  assert.deepEqual(after, ["expired", "expired"]);
+  const events = eventRows(db, created.draft_id);
+  const unverifiedEvent = events.find((row) => row.event_type === "sent_unverified");
+  const payload = JSON.parse(unverifiedEvent.payload_json);
+  assert.deepEqual(payload.verification_failures, ["reply_content_missing"]);
+  assert.equal(payload.error_code, "DRAFT_DELIVERY_VERIFY_FAILED");
+});

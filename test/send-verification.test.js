@@ -13,6 +13,7 @@ import {
   verifyAndPersistSentMessage,
   validateSentMessage,
 } from "../src/services/send-verification.js";
+import { canonicalHtmlText, normalizeAuthoredHtml } from "../src/services/mail-html-text.js";
 
 function sentMessage(over = {}) {
   return {
@@ -817,4 +818,38 @@ test("verifyServerThread bounds thread map lookup and prioritizes Sent folder", 
       ["3:sent-api", "sent-api"],
     ],
   });
+});
+
+test("accepts Coremail normalization of invisible entities, bare less-than text, and MSO comments", () => {
+  const preheader = '<div style="display:none">完整简报详见附件&#847;&zwnj;&#847;&zwnj;</div>';
+  const body = "<div>占智能体 <0.1%</div><!--[if mso]><table><tr><td>outlook only</td></tr></table><![endif]--><div>正文结论保持不变</div>";
+  const userHtml = `<style>.x{color:#000}</style>${preheader}${body}`;
+  const readbackHtml = '<style>.x{color:#000}</style><div style="display:none">完整简报详见附件͏\u200c͏\u200c</div><div>占智能体 &lt;0.1%</div><div>正文结论保持不变</div>';
+
+  const result = validateSentMessage({
+    message: sentMessage({ htmlBody: readbackHtml }),
+    userHtml,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result.failures));
+  assert.deepEqual(result.failures, []);
+  assert.equal(canonicalHtmlText(userHtml), canonicalHtmlText(readbackHtml));
+});
+
+test("rejects readback that is genuinely missing authored content after normalization", () => {
+  const result = validateSentMessage({
+    message: sentMessage({ htmlBody: "<div>占智能体 &lt;0.1%</div><div>只有一半内容</div>" }),
+    userHtml: "<div>占智能体 <0.1%</div><div>正文结论保持不变</div>",
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.failures.includes("reply_content_missing"));
+});
+
+test("write-side repair escapes bare less-than text without touching tags or comments", () => {
+  const html = '<p>占比 <0.1%</p><!--[if mso]><table><tr><td>outlook</td></tr></table><![endif]--><a href="/x?a=1&b=2">链接</a>';
+  assert.equal(
+    normalizeAuthoredHtml(html),
+    '<p>占比 &lt;0.1%</p><!--[if mso]><table><tr><td>outlook</td></tr></table><![endif]--><a href="/x?a=1&b=2">链接</a>',
+  );
+  assert.equal(normalizeAuthoredHtml(normalizeAuthoredHtml(html)), normalizeAuthoredHtml(html));
 });
