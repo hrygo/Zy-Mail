@@ -4159,3 +4159,77 @@ test("renders scannable recipient and attachment previews inside collapsed summa
   const attachmentsSummary = container?.querySelector("#mail-draft-attachments-title")?.closest("summary");
   expect(attachmentsSummary?.textContent).toContain("计划.pdf");
 });
+
+test("keeps view tabs in the detail toolbar and places AI approval and attachments above the email body", async () => {
+  const awaitingDraft = {
+    ...draft,
+    status: "awaiting_confirmation" as const,
+  };
+  const api = createApprovalApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary(awaitingDraft)], next_after: null }),
+    mailDraft: vi.fn().mockResolvedValue(awaitingDraft),
+  });
+  await mount(api);
+
+  // Segmented view tabs live inside the toolbar (no duplicate toolbar subject)
+  const toolbarLeft = container?.querySelector(".mail-draft-detail-toolbar-left");
+  expect(toolbarLeft?.querySelector(".mail-draft-view-tabs")).not.toBeNull();
+  expect(container?.querySelector(".mail-draft-toolbar-subject")).toBeNull();
+
+  // AI approval card precedes the email card in DOM order
+  const approvalCard = container?.querySelector("[data-testid=mail-draft-agent-approval]");
+  const emailCard = container?.querySelector(".mail-draft-email-card");
+  expect(approvalCard).not.toBeNull();
+  expect(emailCard).not.toBeNull();
+  expect(Boolean(approvalCard!.compareDocumentPosition(emailCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+  // Opening approval detail directs the user to the email content below
+  await act(async () => {
+    (container?.querySelector(`[data-testid=mail-draft-approval-open-${APPROVAL_REQUEST_ID}]`) as HTMLButtonElement | null)?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid=mail-draft-approval-detail]")?.textContent).toContain("下方的邮件内容");
+
+  // Attachments disclosure sits above the body iframe and remains collapsed by default
+  const attachmentsDetails = container?.querySelector("#mail-draft-attachments-title")?.closest("details") as HTMLDetailsElement | null;
+  const bodySection = container?.querySelector(".mail-draft-content--body");
+  expect(attachmentsDetails?.open).toBe(false);
+  expect(Boolean(attachmentsDetails!.compareDocumentPosition(bodySection!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+});
+
+test("aligns sent_unverified dock button hierarchy and opens confirmation from the dock", async () => {
+  const unverifiedDraft = {
+    ...draft,
+    status: "sent_unverified" as const,
+    sent_api_mid: "mid_unverified_dock",
+  };
+  const api = createApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary(unverifiedDraft)], next_after: null }),
+    mailDraft: vi.fn().mockResolvedValue(unverifiedDraft),
+    verifyMailDraft: vi.fn(),
+    resolveUnverifiedMailDraft: vi.fn(),
+  });
+  await mount(api);
+  await act(async () => {
+    button("已发送")?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    (container?.querySelector("[data-testid=mail-draft-select]") as HTMLElement | null)?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const verifyBtn = container?.querySelector("[data-testid=mail-draft-verify-btn]") as HTMLButtonElement | null;
+  const dockResolveBtn = container?.querySelector("[data-testid=mail-draft-dock-resolve-sent-btn]") as HTMLButtonElement | null;
+  expect(verifyBtn?.className).toContain("btn-secondary");
+  expect(dockResolveBtn?.className).toContain("btn-primary");
+
+  await act(async () => {
+    dockResolveBtn?.click();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid=mail-draft-resolve-confirm]")).not.toBeNull();
+});

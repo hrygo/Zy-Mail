@@ -783,13 +783,6 @@
   gap: var(--space-1) var(--space-2-5);
 }
 
-.mail-draft-focus-card__kicker {
-  color: var(--text-muted);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-wide);
-}
-
 .mail-draft-focus-card__body h4 {
   margin: 0;
   color: var(--text-primary);
@@ -821,11 +814,6 @@
   color: var(--status-info-fg);
 }
 
-.mail-draft-focus-card--confirm .mail-draft-focus-card__kicker,
-.mail-draft-focus-card--info .mail-draft-focus-card__kicker {
-  color: var(--status-info-fg);
-}
-
 .mail-draft-focus-card--attention,
 .mail-draft-focus-card--warning {
   border-color: var(--status-warning-border);
@@ -835,11 +823,6 @@
 .mail-draft-focus-card--attention .mail-draft-focus-card__icon,
 .mail-draft-focus-card--warning .mail-draft-focus-card__icon {
   border-color: var(--status-warning-border);
-  color: var(--status-warning-fg);
-}
-
-.mail-draft-focus-card--attention .mail-draft-focus-card__kicker,
-.mail-draft-focus-card--warning .mail-draft-focus-card__kicker {
   color: var(--status-warning-fg);
 }
 
@@ -853,10 +836,6 @@
   color: var(--status-success-fg);
 }
 
-.mail-draft-focus-card--success .mail-draft-focus-card__kicker {
-  color: var(--status-success-fg);
-}
-
 .mail-draft-focus-card--danger {
   border-color: var(--status-danger-border);
   background: var(--status-danger-bg);
@@ -864,10 +843,6 @@
 
 .mail-draft-focus-card--danger .mail-draft-focus-card__icon {
   border-color: var(--status-danger-border);
-  color: var(--status-danger-fg);
-}
-
-.mail-draft-focus-card--danger .mail-draft-focus-card__kicker {
   color: var(--status-danger-fg);
 }
 
@@ -1132,13 +1107,6 @@ details.mail-draft-tech-details[open] > summary {
   gap: var(--space-1);
   flex: 1;
   min-width: 0;
-}
-
-.mail-draft-action-card__kicker {
-  color: var(--status-info-fg);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-wide);
 }
 
 .mail-draft-action-card__heading h4 {

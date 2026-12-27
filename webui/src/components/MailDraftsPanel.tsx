@@ -923,7 +923,7 @@ function AgentApprovalSection({
         ? item.binding_current
           ? "确认时间已过"
           : "邮件内容有变化，这条请求已失效"
-        : "AI 助手想发送这封邮件"
+        : "待你确认"
       : APPROVAL_STATUS_LABELS[item.status];
     const meta = item.status === "pending"
       ? expiredPending
@@ -963,7 +963,6 @@ function AgentApprovalSection({
     >
       <div className="mail-draft-action-card__header">
         <div className="mail-draft-action-card__heading">
-          <span className="mail-draft-action-card__kicker">需要你决定</span>
           <h4 id="mail-draft-agent-approval-title">AI 助手想发送这封邮件</h4>
           <p>
             {readOnly
@@ -1070,7 +1069,7 @@ function AgentApprovalSection({
                 ) : (
                   <p className="mail-draft-muted">这封邮件的内容暂时无法显示。</p>
                 )}
-                <p className="mail-draft-muted">请对照上面的邮件内容核对，确认一致后再决定。</p>
+                <p className="mail-draft-muted">请对照下方的邮件内容核对，确认一致后再决定。</p>
               </div>
 
               {forceRequired && (
@@ -1216,6 +1215,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   const [approvalDetailActive, setApprovalDetailActive] = useState(false);
   const [bodyExpanded, setBodyExpanded] = useState(false);
   const previewSectionRef = useRef<HTMLElement | null>(null);
+  const reviewWarningRef = useRef<HTMLElement | null>(null);
   const editorHeaderDetailsRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
@@ -4087,6 +4087,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 <div className="mail-draft-tab-content mail-draft-tab-content--review">
                   {draft.status === "sent_unverified" ? (
                     <section
+                      ref={reviewWarningRef}
                       className="mail-draft-focus-card mail-draft-focus-card--warning mail-draft-review-warning"
                       role="alert"
                       aria-labelledby="mail-draft-review-title"
@@ -4681,7 +4682,12 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         type="button"
                         className="btn btn-primary btn-md"
                         data-testid="mail-draft-dock-resolve-sent-btn"
-                        onClick={() => setPendingUnverifiedResolution("confirm_sent")}
+                        onClick={() => {
+                          setPendingUnverifiedResolution("confirm_sent");
+                          if (typeof reviewWarningRef.current?.scrollIntoView === "function") {
+                            reviewWarningRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                          }
+                        }}
                         disabled={busy}
                       >
                         {RESOLUTION_LABELS.confirm_sent.label}
