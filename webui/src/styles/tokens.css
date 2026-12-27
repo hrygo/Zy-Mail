@@ -436,6 +436,10 @@
   --surface-default: var(--color-white);
   --surface-subtle: var(--color-slate-50);
   --surface-sidebar-bg: var(--color-slate-50);
+  --surface-sidebar-item-hover: rgba(15, 23, 42, 0.055);
+  --surface-sidebar-item-active: rgba(15, 23, 42, 0.09);
+  --surface-sidebar-hub-open: rgba(255, 255, 255, 0.9);
+  --shadow-sidebar-hub-open: 0 4px 16px -4px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
   --filter-chip-active-bg: var(--color-slate-800);
   --filter-chip-active-hover-bg: var(--color-slate-900);
   --filter-chip-active-fg: var(--color-white);
