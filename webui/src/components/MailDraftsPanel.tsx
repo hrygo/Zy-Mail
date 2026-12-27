@@ -2168,7 +2168,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       setApprovalToken(result.approval_token);
       setDelivery(null);
       setForceConfirmed(false);
-      setMessage("已准备好，请核对下面的内容，再点击「确认发送」。");
     } catch (caught) {
       if (requestGenerationRef.current !== requestGeneration) return;
       setError(safeErrorMessage(caught, "暂时无法准备发送，请稍后再试。"));
@@ -2663,7 +2662,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   const focusNotice: {
     tone: "confirm" | "success" | "info" | "danger" | "attention" | "neutral";
     icon: UiIconName;
-    kicker: string;
     title: string;
     description: string;
     hint?: string;
@@ -2673,11 +2671,10 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       return {
         tone: "confirm",
         icon: "shield-check",
-        kicker: "只差最后一步",
         title: "确认发送这封邮件？",
-        description: "请最后核对一遍收件人、主题和正文。点击下方「确认发送」后邮件会立即发出，无法撤回。",
+        description: "核对收件人与内容后，点击下方「确认发送」立即发出（无法撤回）。",
         hint: preview.approval_expires_at
-          ? `本次确认在 ${formatBeijingDateTime(preview.approval_expires_at)} 前有效，过期后需要重新准备。`
+          ? `确认有效期至 ${formatBeijingDateTime(preview.approval_expires_at)}，过期需重新准备。`
           : undefined,
       };
     }
@@ -2686,44 +2683,39 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
         return {
           tone: "success",
           icon: "check-circle",
-          kicker: "已完成",
           title: "邮件已发送",
-          description: "不需要再操作。你可以在这里回看内容，也可以到邮箱的「已发送」里找到它。",
+          description: "可在此回看内容，或到邮箱「已发送」查看。",
           hint: delivery?.attachment_materialization.status === "pending"
-            ? "附件还在保存到本地，稍后会自动完成。"
+            ? "附件正在保存到本地，稍后会自动完成。"
             : undefined,
         };
       case "sending":
         return {
           tone: "info",
           icon: "send",
-          kicker: "正在处理",
           title: "正在发送…",
-          description: "请稍候，不要关闭或切换页面。发送完成后这里会给出结果。",
+          description: "请稍候，发送完成前请勿关闭或切换页面。",
         };
       case "failed":
         return {
           tone: "danger",
           icon: "alert-triangle",
-          kicker: "没有发出",
           title: "上次没有发送成功",
-          description: "邮件还没有发出。你可以直接再试一次，也可以先修改内容再发送。",
+          description: "邮件尚未发出，可直接重试或先编辑内容。",
         };
       case "awaiting_confirmation":
         return {
           tone: "attention",
           icon: "hourglass",
-          kicker: "等待你确认",
           title: "这封邮件还没发出",
-          description: "核对收件人和内容，没问题就点下方「准备发送」，下一步还会请你最后确认一次。",
+          description: "核对收件人与内容无误后，点下方「准备发送」进行最终确认。",
         };
       default:
         return {
           tone: "neutral",
           icon: "pen",
-          kicker: "草稿",
           title: "这封邮件还没准备好",
-          description: "可以继续修改内容，完成后点下方「准备发送」。",
+          description: "可继续编辑内容，完成后点下方「准备发送」。",
         };
     }
   })();
@@ -3474,42 +3466,47 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   <DraftNotices error={error} message={message} />
                 </div>
               )}
-              <div className="mail-draft-detail-body">
-                <div className="mail-draft-email-header">
-                  <h3 className="mail-draft-subject-title">{selectedPersonalDraft.subject || "（无主题）"}</h3>
-                  <details key={`${selectedPersonalDraft.compose_id}:personal-meta`} className="mail-draft-meta-disclosure">
-                    <summary>
-                      <span>收件人信息</span>
-                      <span className="mail-draft-meta-disclosure-count">
-                        {formatRecipientSummary(selectedPersonalDraft.to || [], selectedPersonalDraft.cc, selectedPersonalDraft.bcc)}
-                      </span>
-                    </summary>
-                    <dl className="mail-draft-meta mail-draft-meta--clean">
-                      <RecipientChips label="收件人" values={selectedPersonalDraft.to || []} />
-                      {(selectedPersonalDraft.cc?.length ?? 0) > 0 && (
-                        <RecipientChips label="抄送" values={selectedPersonalDraft.cc || []} />
-                      )}
-                    </dl>
-                  </details>
+              <div className="mail-draft-detail-body mail-draft-detail-body--simple">
+                <div className="mail-draft-tab-content mail-draft-tab-content--review">
+                  <section className="mail-draft-email-card" aria-label="个人草稿内容">
+                    <header className="mail-draft-email-card__header">
+                      <div className="mail-draft-email-card__title">
+                        <h3 className="mail-draft-subject-title">{selectedPersonalDraft.subject || "（无主题）"}</h3>
+                      </div>
+                      <span className="mail-draft-tag-muted">更新于 {formatDate(selectedPersonalDraft.updated_at)}</span>
+                    </header>
+                    <details key={`${selectedPersonalDraft.compose_id}:personal-meta`} className="mail-draft-meta-disclosure">
+                      <summary>
+                        <span>收件人信息</span>
+                        <span className="mail-draft-meta-disclosure-count">
+                          {formatRecipientSummary(selectedPersonalDraft.to || [], selectedPersonalDraft.cc, selectedPersonalDraft.bcc)}
+                        </span>
+                      </summary>
+                      <dl className="mail-draft-meta mail-draft-meta--clean">
+                        <RecipientChips label="收件人" values={selectedPersonalDraft.to || []} />
+                        {(selectedPersonalDraft.cc?.length ?? 0) > 0 && (
+                          <RecipientChips label="抄送" values={selectedPersonalDraft.cc || []} />
+                        )}
+                      </dl>
+                    </details>
+                    <section
+                      className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}
+                      aria-label="个人草稿正文"
+                    >
+                      <div className="mail-draft-body-bar">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          data-testid="mail-draft-toggle-expand"
+                          onClick={() => setBodyExpanded((prev) => !prev)}
+                        >
+                          {bodyExpanded ? "收起正文" : "展开阅读"}
+                        </button>
+                      </div>
+                      <iframe title="个人草稿预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(selectedPersonalDraft.html_body || "")} />
+                    </section>
+                  </section>
                 </div>
-                <section
-                  className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}
-                >
-                  <div className="mail-draft-section-title-row">
-                    <h4>正文内容</h4>
-                    <div className="mail-draft-section-title-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        data-testid="mail-draft-toggle-expand"
-                        onClick={() => setBodyExpanded((prev) => !prev)}
-                      >
-                        {bodyExpanded ? "标准高度" : "展开阅读"}
-                      </button>
-                    </div>
-                  </div>
-                  <iframe title="个人草稿预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(selectedPersonalDraft.html_body || "")} />
-                </section>
               </div>
               <footer className="mail-draft-action-dock" role="toolbar" aria-label="个人草稿操作栏">
                 <div className="mail-draft-dock-left">
@@ -3980,7 +3977,28 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
                   {STATUS_LABELS[draft.status]}
                 </span>
-                <span className="mail-draft-toolbar-subject">{draft.current_revision?.subject || "未命名草稿"}</span>
+                <div className="mail-draft-tabs-nav mail-draft-view-tabs" role="tablist" aria-label="草稿详情">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "review"}
+                    className={`mail-draft-tab-btn ${activeTab === "review" ? "active" : ""}`}
+                    onClick={() => setActiveTab("review")}
+                    disabled={busy}
+                  >
+                    邮件内容
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "audit"}
+                    className={`mail-draft-tab-btn ${activeTab === "audit" ? "active" : ""}`}
+                    onClick={() => setActiveTab("audit")}
+                    disabled={busy}
+                  >
+                    处理记录{events.length > 0 ? `（${events.length}）` : ""}
+                  </button>
+                </div>
               </div>
               <div className="mail-draft-detail-toolbar-right mail-draft-actions">
                 {canEdit && (
@@ -4065,29 +4083,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             <div className="mail-draft-detail-body mail-draft-detail-body--simple">
               <DraftNotices error={error} message={message} />
 
-              <div className="mail-draft-tabs-nav mail-draft-view-tabs" role="tablist" aria-label="草稿详情">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "review"}
-                  className={`mail-draft-tab-btn ${activeTab === "review" ? "active" : ""}`}
-                  onClick={() => setActiveTab("review")}
-                  disabled={busy}
-                >
-                  邮件内容
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "audit"}
-                  className={`mail-draft-tab-btn ${activeTab === "audit" ? "active" : ""}`}
-                  onClick={() => setActiveTab("audit")}
-                  disabled={busy}
-                >
-                  处理记录{events.length > 0 ? `（${events.length}）` : ""}
-                </button>
-              </div>
-
               {activeTab === "review" ? (
                 <div className="mail-draft-tab-content mail-draft-tab-content--review">
                   {draft.status === "sent_unverified" ? (
@@ -4097,18 +4092,14 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       aria-labelledby="mail-draft-review-title"
                     >
                       <span className="mail-draft-focus-card__icon" aria-hidden="true">
-                        <UiIcon name="alert-triangle" size={18} />
+                        <UiIcon name="alert-triangle" size={16} />
                       </span>
                       <div className="mail-draft-focus-card__body">
-                        <span className="mail-draft-focus-card__kicker">需要你确认</span>
                         <h4 id="mail-draft-review-title">这封邮件已经发出，只差最后确认</h4>
                         <p>
                           {draft.sent_api_mid || draft.sent_rfc_message_id
-                            ? "邮箱已经接收了这封邮件。自动核对时发现已发送副本和草稿的排版略有不同，所以还没有标成「已发出」。不需要重发。"
-                            : "暂时无法确认这封邮件是否已经发出。请先到邮箱的「已发送」里看一下。"}
-                        </p>
-                        <p>
-                          如果「已发送」里有这封邮件，请点「确认已发出」——不会再次发送，也不会打扰收件人。也可以点「再检查一次」让系统重新核对。
+                            ? "邮箱已接收此邮件，但自动核对发现排版略有差异，暂未标为「已发出」。请不要重发——在「已发送」确认后点「确认已发出」（不会重发），或点「再检查一次」。"
+                            : "暂时无法确认这封邮件是否已经发出。请先到邮箱「已发送」查看，请不要重发；确认后点「确认已发出」，或点「再检查一次」。"}
                         </p>
                         {(api.verifyMailDraft || api.resolveUnverifiedMailDraft) && (
                           <div className="mail-draft-review-warning-actions">
@@ -4215,17 +4206,18 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   ) : focusNotice ? (
                     <section
                       ref={hasPreviewConfirmation ? previewSectionRef : undefined}
-                      className={`mail-draft-focus-card mail-draft-focus-card--${focusNotice.tone}`}
+                      className={`mail-draft-focus-card mail-draft-focus-card--compact mail-draft-focus-card--${focusNotice.tone}`}
                       role={hasPreviewConfirmation ? undefined : "status"}
                       aria-live="polite"
                     >
                       <span className="mail-draft-focus-card__icon" aria-hidden="true">
-                        <UiIcon name={focusNotice.icon} size={18} />
+                        <UiIcon name={focusNotice.icon} size={16} />
                       </span>
                       <div className="mail-draft-focus-card__body">
-                        <span className="mail-draft-focus-card__kicker">{focusNotice.kicker}</span>
-                        <h4>{focusNotice.title}</h4>
-                        <p>{focusNotice.description}</p>
+                        <div className="mail-draft-focus-card__headline">
+                          <h4>{focusNotice.title}</h4>
+                          <p>{focusNotice.description}</p>
+                        </div>
                         {focusNotice.hint && <p className="mail-draft-focus-card__hint">{focusNotice.hint}</p>}
                         {hasPreviewConfirmation && preview?.force_required && (
                           <p className="mail-draft-focus-card__hint">
@@ -4267,11 +4259,25 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     </section>
                   ) : null}
 
+                  {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
+                    <AgentApprovalSection
+                      key={`${draft.draft_id}:${draft.current_revision_id}`}
+                      api={approvalApi}
+                      draftId={draft.draft_id}
+                      initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
+                      onDetailChange={setApprovalDetailActive}
+                      onRequestChange={setApprovalRequestId}
+                      externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
+                      tryBeginOperation={tryBeginApprovalOperation}
+                      finishOperation={finishApprovalOperation}
+                      readOnly={draft.status !== "awaiting_confirmation"}
+                    />
+                  )}
+
                   {draft.current_revision ? (
                     <section className="mail-draft-email-card" aria-labelledby="mail-draft-email-title">
                       <header className="mail-draft-email-card__header">
                         <div className="mail-draft-email-card__title">
-                          <span className="mail-draft-eyebrow">邮件内容</span>
                           <h3 id="mail-draft-email-title" className="mail-draft-subject-title">
                             {draft.current_revision.subject || "未命名草稿"}
                           </h3>
@@ -4369,23 +4375,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         </details>
                       )}
 
-                      <div className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}>
-                        <div className="mail-draft-section-title-row">
-                          <h4 id="mail-draft-body-title">正文</h4>
-                          <div className="mail-draft-section-title-actions">
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-xs"
-                              data-testid="mail-draft-toggle-expand"
-                              onClick={() => setBodyExpanded((prev) => !prev)}
-                            >
-                              {bodyExpanded ? "收起正文" : "展开阅读"}
-                            </button>
-                          </div>
-                        </div>
-                        <iframe title="草稿正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(draft.current_revision.html_body || "")} />
-                      </div>
-
                       {draft.current_revision.attachments.length > 0 && (
                         <details key={`${draft.draft_id}:${draft.current_revision_id}:attachments`} className="mail-draft-section-disclosure">
                           <summary>
@@ -4399,24 +4388,26 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           </div>
                         </details>
                       )}
+
+                      <div
+                        className={`mail-draft-content mail-draft-content--body ${bodyExpanded ? "mail-draft-content--expanded" : ""}`}
+                        aria-label="草稿正文"
+                      >
+                        <div className="mail-draft-body-bar">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            data-testid="mail-draft-toggle-expand"
+                            onClick={() => setBodyExpanded((prev) => !prev)}
+                          >
+                            {bodyExpanded ? "收起正文" : "展开阅读"}
+                          </button>
+                        </div>
+                        <iframe title="草稿正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(draft.current_revision.html_body || "")} />
+                      </div>
                     </section>
                   ) : (
                     <p className="mail-draft-muted">这封邮件还没有可显示的内容。</p>
-                  )}
-
-                  {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
-                    <AgentApprovalSection
-                      key={`${draft.draft_id}:${draft.current_revision_id}`}
-                      api={approvalApi}
-                      draftId={draft.draft_id}
-                      initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
-                      onDetailChange={setApprovalDetailActive}
-                      onRequestChange={setApprovalRequestId}
-                      externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
-                      tryBeginOperation={tryBeginApprovalOperation}
-                      finishOperation={finishApprovalOperation}
-                      readOnly={draft.status !== "awaiting_confirmation"}
-                    />
                   )}
                 </div>
               ) : (
@@ -4671,17 +4662,32 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     <UiIcon name="shield-check" size={14} />
                     {busy ? "处理中…" : "准备发送"}
                   </button>
-                ) : draft.status === "sent_unverified" && api.verifyMailDraft ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-md mail-draft-dock-btn-verify"
-                    data-testid="mail-draft-verify-btn"
-                    onClick={handleVerifyDelivery}
-                    disabled={busy}
-                  >
-                    <UiIcon name="check-circle" size={14} />
-                    {busy ? "检查中…" : "再检查一次"}
-                  </button>
+                ) : draft.status === "sent_unverified" && (api.verifyMailDraft || api.resolveUnverifiedMailDraft) ? (
+                  <>
+                    {api.verifyMailDraft && (
+                      <button
+                        type="button"
+                        className={api.resolveUnverifiedMailDraft ? "btn btn-secondary btn-md mail-draft-dock-btn-verify" : "btn btn-primary btn-md mail-draft-dock-btn-verify"}
+                        data-testid="mail-draft-verify-btn"
+                        onClick={handleVerifyDelivery}
+                        disabled={busy}
+                      >
+                        <UiIcon name="check-circle" size={14} />
+                        {busy ? "检查中…" : "再检查一次"}
+                      </button>
+                    )}
+                    {api.resolveUnverifiedMailDraft && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-md"
+                        data-testid="mail-draft-dock-resolve-sent-btn"
+                        onClick={() => setPendingUnverifiedResolution("confirm_sent")}
+                        disabled={busy}
+                      >
+                        {RESOLUTION_LABELS.confirm_sent.label}
+                      </button>
+                    )}
+                  </>
                 ) : null}
               </div>
             </footer>
