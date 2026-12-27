@@ -9,7 +9,7 @@
     "epoch": 2,
     "migration_head": "v2-005-priority-rule-history",
     "schema_hash": "sha256:855576276e79178ddf3ba092e3541bc27c11a7da7d29206efd53231ac0f12e8c",
-    "checksum": "sha256:cddea00a3a6066b6f1b82becc3389160af1260516b669c6227190fbc12db355",
+    "checksum": "sha256:cddea00a3a6066b6f61b82becc3389160af1260516b669c6227190fbc12db355",
     "schema_fingerprint": "sha256:6556f525aebdd6ad9bfe3ce65efbb64649d97047f1ad4e98d714284920c9675d"
   },
   "routes": [
