@@ -19,6 +19,7 @@ import {
   isSpamEmail,
 } from "./types";
 import { Header, type HeaderUpdateBadge } from "./components/Header";
+import { HeaderSlotContext } from "./components/HeaderSlotContext";
 import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
 import {
   fetchDesktopRuntimeStatus,
@@ -89,7 +90,6 @@ function lazyWithPreload<T extends React.ComponentType<any>>(loader: () => Promi
 const HotkeysHelpModal = lazyWithPreload(() => import("./components/HotkeysHelpModal").then((m) => ({ default: m.HotkeysHelpModal })));
 const SoftwareUpdateModal = lazyWithPreload(() => import("./components/SoftwareUpdateModal").then((m) => ({ default: m.SoftwareUpdateModal })));
 const OnboardingModal = lazyWithPreload(() => import("./components/OnboardingModal").then((m) => ({ default: m.OnboardingModal })));
-const JobsPanel = lazyWithPreload(() => import("./components/JobModal").then((m) => ({ default: m.JobsPanel })));
 const ServiceStatusPanel = lazyWithPreload(() => import("./components/ServiceStatusPanel").then((m) => ({ default: m.ServiceStatusPanel })));
 const ActionItemsPanel = lazyWithPreload(() => import("./components/ActionItemsPanel").then((m) => ({ default: m.ActionItemsPanel })));
 const PriorityRulesPanel = lazyWithPreload(() => import("./components/PriorityRulesPanel").then((m) => ({ default: m.PriorityRulesPanel })));
@@ -104,7 +104,6 @@ export function preloadLazyViews(): Promise<unknown> {
     HotkeysHelpModal.preload(),
     SoftwareUpdateModal.preload(),
     OnboardingModal.preload(),
-    JobsPanel.preload(),
     ServiceStatusPanel.preload(),
     ActionItemsPanel.preload(),
     PriorityRulesPanel.preload(),
@@ -534,6 +533,18 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const compactViewport = useMediaQuery("(max-width: 1100px)");
   const narrowMailboxViewport = useMediaQuery("(max-width: 760px)");
   const effectiveSidebarCollapsed = compactViewport || (manualCollapsed ?? false);
+  const [headerLeadingEl, setHeaderLeadingEl] = useState<HTMLDivElement | null>(null);
+  const [headerTrailingEl, setHeaderTrailingEl] = useState<HTMLDivElement | null>(null);
+  const headerSlotsValue = useMemo(
+    () => ({ leadingEl: headerLeadingEl, trailingEl: headerTrailingEl }),
+    [headerLeadingEl, headerTrailingEl],
+  );
+  const handleToggleSidebar = useCallback(() => {
+    if (compactViewport) return;
+    const next = !effectiveSidebarCollapsed;
+    setManualCollapsed(next);
+    writeSidebarPreference(embedMode, next);
+  }, [compactViewport, effectiveSidebarCollapsed, embedMode]);
 
   const viewRef = useRef<ViewSnapshot>({
     folder,
@@ -1754,8 +1765,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const currentCompose = activeComposeSessionRef.current;
       const labels: Partial<Record<AppView, string>> = {
         compose: "返回写邮件", "mail-drafts": "返回草稿箱", today: "返回今日", actions: "返回行动项",
-        jobs: "返回同步记录", "knowledge-workbench": "返回知识工作台",
-        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回服务状态",
+        jobs: "返回同步与状态", "knowledge-workbench": "返回知识工作台",
+        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回同步与状态",
       };
       setSearchOrigin({
         ...viewRef.current,
@@ -2529,47 +2540,92 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       <a href="#main-content" className="skip-to-content">
         跳转到主内容
       </a>
-      <div style={{ flexShrink: 0 }}>
-        <Header
-          health={health}
-          error={error}
-          dashboard={dashboard}
-          embedMode={embedMode}
-          onSync={requestSync}
-          onNavigateHome={() => void requestNavigation(() => setView("today"))}
-          onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
-          onOpenStatus={openSystemStatus}
-          onOpenUpdate={openSoftwareUpdate}
-          onOpenOnboarding={() => setIsOnboardingOpen(true)}
-          syncRunning={syncRunning}
-          activeJobType={activeJobType}
-          updateBadge={updateBadge}
-          updateOpen={Boolean(updateOpener)}
-          search={{
-            value: searchDraft,
-            scope: searchDraftScope,
-            keywordMode: searchDraftKeywordMode,
-            committedValue: searchContext.query,
-            committedScope: searchContext.filters.direction,
-            committedKeywordMode: searchContext.keywordMode,
-            recentQueries: recentSearches,
-            inputRef: searchInputRef,
-            onChange: setSearchDraft,
-            onKeywordModeChange: setSearchDraftKeywordMode,
-            onScopeChange: handleSearchScopeChange,
-            onSubmit: (query, scope, recent) => { void requestNavigation(() => submitGlobalSearch(query, scope, recent)); },
-            onCancelEdit: cancelSearchDraft,
-            scopeHint: searchDraftScope === "outbound" ? "按收件人查找可使用筛选中的“收件人”条件。" : undefined,
-            onFocus: () => {
-              if (preserveSearchScopeOnFocus.current) {
-                preserveSearchScopeOnFocus.current = false;
-                return;
-              }
-              if (view !== "search") focusGlobalSearch();
-            },
-          }}
-        />
-      </div>
+      <HeaderSlotContext.Provider value={headerSlotsValue}>
+      <div className={`workspace-shell${effectiveSidebarCollapsed ? " workspace-shell--sidebar-collapsed" : ""}`}>
+        <div className="workspace-sidebar">
+          <Sidebar
+            embedMode={embedMode}
+            view={view}
+            folder={folder}
+            triageFilter={triageFilter}
+            dashboard={dashboard}
+            health={health}
+            error={error}
+            syncRunning={syncRunning}
+            activeJobType={activeJobType}
+            isCollapsed={effectiveSidebarCollapsed}
+            disableCollapse={compactViewport}
+            onSync={requestSync}
+            onOpenStatus={openSystemStatus}
+            onNavigateHome={() => void requestNavigation(() => setView("today"))}
+            onOpenUpdate={openSoftwareUpdate}
+            updateBadge={updateBadge}
+            updateOpen={Boolean(updateOpener)}
+            onToggleCollapse={handleToggleSidebar}
+            onNavigateToday={() => void requestNavigation(() => setView("today"))}
+            onNavigateMail={(nextFolder) => void requestNavigation(() => handleFolderChange(nextFolder))}
+            onNavigateSpam={() => void requestNavigation(handleNavigateSpam)}
+            onNavigateCompose={() => void requestNavigation(() => openHumanCompose({ mode: "new" }))}
+            onNavigateMailDrafts={() => void requestNavigation(() => {
+              void refreshDashboard();
+              setView("mail-drafts");
+            })}
+            onNavigateActions={() => void requestNavigation(() => openActions())}
+            onNavigatePriorityRules={() => void requestNavigation(() => setView("priority-rules"))}
+            onNavigateProtectedRecipients={() => void requestNavigation(() => setView("protected-recipients"))}
+            onNavigateJobs={() => void requestNavigation(() => setView("jobs"))}
+            onNavigateWorkspace={() => void requestNavigation(() => navigateWorkspace())}
+          />
+        </div>
+
+        <div className="workspace-main-column">
+          <div className="workspace-topbar-slot">
+            <Header
+              health={health}
+              error={error}
+              dashboard={dashboard}
+              embedMode={embedMode}
+              onSync={requestSync}
+              onNavigateHome={() => void requestNavigation(() => setView("today"))}
+              onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+              onOpenStatus={openSystemStatus}
+              onOpenUpdate={openSoftwareUpdate}
+              onOpenOnboarding={() => setIsOnboardingOpen(true)}
+              syncRunning={syncRunning}
+              activeJobType={activeJobType}
+              updateBadge={updateBadge}
+              updateOpen={Boolean(updateOpener)}
+              sidebarCollapsed={effectiveSidebarCollapsed}
+              disableSidebarCollapse={compactViewport}
+              onToggleSidebar={handleToggleSidebar}
+              leadingSlotRef={setHeaderLeadingEl}
+              trailingSlotRef={setHeaderTrailingEl}
+              search={{
+                value: searchDraft,
+                scope: searchDraftScope,
+                keywordMode: searchDraftKeywordMode,
+                committedValue: searchContext.query,
+                committedScope: searchContext.filters.direction,
+                committedKeywordMode: searchContext.keywordMode,
+                recentQueries: recentSearches,
+                inputRef: searchInputRef,
+                compact: true,
+                onChange: setSearchDraft,
+                onKeywordModeChange: setSearchDraftKeywordMode,
+                onScopeChange: handleSearchScopeChange,
+                onSubmit: (query, scope, recent) => { void requestNavigation(() => submitGlobalSearch(query, scope, recent)); },
+                onCancelEdit: cancelSearchDraft,
+                scopeHint: searchDraftScope === "outbound" ? "按收件人查找可使用筛选中的“收件人”条件。" : undefined,
+                onFocus: () => {
+                  if (preserveSearchScopeOnFocus.current) {
+                    preserveSearchScopeOnFocus.current = false;
+                    return;
+                  }
+                  if (view !== "search") focusGlobalSearch();
+                },
+              }}
+            />
+          </div>
 
       <StandaloneDesktopStatusBanner />
 
@@ -2657,48 +2713,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         </div>
       )}
 
-      <div
-        id="main-content"
-        tabIndex={-1}
-        className={`workspace-grid ${effectiveSidebarCollapsed ? "workspace-grid--sidebar-collapsed" : ""} ${view !== "mail" ? "workspace-grid--single-content" : ""}`}
-      >
-        <div className="workspace-sidebar">
-          <Sidebar
-            view={view}
-            folder={folder}
-            triageFilter={triageFilter}
-            dashboard={dashboard}
-            health={health}
-            error={error}
-            syncRunning={syncRunning}
-            activeJobType={activeJobType}
-            isCollapsed={effectiveSidebarCollapsed}
-            disableCollapse={compactViewport}
-            onSync={requestSync}
-            onOpenStatus={openSystemStatus}
-            onToggleCollapse={() => {
-              if (compactViewport) return;
-              const next = !effectiveSidebarCollapsed;
-              setManualCollapsed(next);
-              writeSidebarPreference(embedMode, next);
-            }}
-            onNavigateToday={() => void requestNavigation(() => setView("today"))}
-            onNavigateMail={(nextFolder) => void requestNavigation(() => handleFolderChange(nextFolder))}
-            onNavigateSpam={() => void requestNavigation(handleNavigateSpam)}
-            onNavigateCompose={() => void requestNavigation(() => openHumanCompose({ mode: "new" }))}
-            onNavigateMailDrafts={() => void requestNavigation(() => {
-              void refreshDashboard();
-              setView("mail-drafts");
-            })}
-            onNavigateActions={() => void requestNavigation(() => openActions())}
-            onNavigatePriorityRules={() => void requestNavigation(() => setView("priority-rules"))}
-            onNavigateProtectedRecipients={() => void requestNavigation(() => setView("protected-recipients"))}
-            onNavigateJobs={() => void requestNavigation(() => setView("jobs"))}
-            onNavigateWorkspace={() => void requestNavigation(() => navigateWorkspace())}
-          />
-        </div>
-
-        {view === "today" ? (
+          <div
+            id="main-content"
+            tabIndex={-1}
+            className={`workspace-grid ${effectiveSidebarCollapsed ? "workspace-grid--sidebar-collapsed" : ""} ${view !== "mail" ? "workspace-grid--single-content" : ""}`}
+          >
+            {view === "today" ? (
           <div className="workspace-single-pane">
             <TodayPanel
               key={todayInstance}
@@ -2886,18 +2906,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               />
             </Suspense>
           </div>
-        ) : view === "jobs" ? (
-          <div className="workspace-single-pane">
-            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}><JobsPanel onRunSync={requestSync} /></Suspense>
-          </div>
-        ) : view === "service-status" ? (
+        ) : view === "jobs" || view === "service-status" ? (
           <div className="workspace-single-pane">
             <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
               <ServiceStatusPanel
                 onLogin={handleLoginInstruction}
                 onRetrySync={requestSync}
-                onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
                 syncRunning={syncRunning}
+                activeJobType={activeJobType}
+                initialSection={view === "jobs" ? "activity" : undefined}
               />
             </Suspense>
           </div>
@@ -3010,7 +3027,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             </div>
           </>
         )}
+          </div>
+        </div>
       </div>
+      </HeaderSlotContext.Provider>
 
       <SyncToast
         toast={syncToast}

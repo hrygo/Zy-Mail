@@ -3,6 +3,22 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import packageJson from "../../../package.json";
 import { Header } from "./Header";
+import { Sidebar } from "./Sidebar";
+
+const baseSidebarProps = {
+  view: "today" as const,
+  folder: "inbound" as const,
+  dashboard: null,
+  onNavigateToday: () => {},
+  onNavigateMail: () => {},
+  onNavigateCompose: () => {},
+  onNavigateMailDrafts: () => {},
+  onNavigateActions: () => {},
+  onNavigatePriorityRules: () => {},
+  onNavigateProtectedRecipients: () => {},
+  onNavigateJobs: () => {},
+  onNavigateWorkspace: () => {},
+};
 
 let container: HTMLDivElement | undefined;
 let root: ReturnType<typeof createRoot> | undefined;
@@ -44,19 +60,17 @@ describe("Header", () => {
     expect(container.querySelector('[role="search"]')?.querySelector(".sync-popover")).toBeNull();
   });
 
-  it("shows the current application version beside the brand", async () => {
+  it("shows the current application version beside the brand in sidebar topbar", async () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
-          dashboard={null}
-          onSync={() => {}}
-          onOpenJobs={() => {}}
           syncRunning={false}
         />
       );
@@ -102,12 +116,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={{}}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -132,12 +146,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -156,12 +170,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -178,12 +192,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -196,12 +210,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -214,12 +228,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -233,12 +247,12 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
           dashboard={null}
           onSync={() => {}}
-          onOpenJobs={() => {}}
           onOpenStatus={onOpenStatus}
           onOpenUpdate={onOpenUpdate}
           syncRunning={false}
@@ -251,7 +265,7 @@ describe("Header", () => {
     expect(versionButton?.getAttribute("aria-label")).toContain("需协助");
 
     await act(async () => root?.render(
-      <Header health={null} error={null} dashboard={null} onSync={() => {}} onOpenJobs={() => {}}
+      <Sidebar {...baseSidebarProps} health={null} error={null} dashboard={null} onSync={() => {}}
         onOpenUpdate={onOpenUpdate} syncRunning={false} />
     ));
     expect(banner?.dataset.updateState).toBeUndefined();
@@ -283,9 +297,27 @@ describe("Header", () => {
     expect(header?.getAttribute("data-window-drag")).toBe("true");
     expect(header?.hasAttribute("data-tauri-drag-region")).toBe(true);
     expect(container.querySelector("#software-update-trigger")).toBeNull();
-    const versionBadge = container.querySelector(".brand-banner-silver__version");
-    expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
-    expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+
+    document.documentElement.dataset.desktopPlatform = "windows";
+    try {
+      await act(async () => {
+        root?.render(
+          <Sidebar
+            {...baseSidebarProps}
+            health={null}
+            error={null}
+            syncRunning={false}
+            embedMode="desktop"
+            onOpenUpdate={() => {}}
+          />
+        );
+      });
+      const versionBadge = container.querySelector(".brand-banner-silver__version");
+      expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
+      expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+    } finally {
+      delete document.documentElement.dataset.desktopPlatform;
+    }
   });
 
   it("renders compact sync menu and triggers inbound/outbound sync actions", async () => {
@@ -317,7 +349,7 @@ describe("Header", () => {
     });
 
     const items = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"));
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
 
     await act(async () => {
       items[0]?.click();
@@ -365,10 +397,10 @@ describe("Header", () => {
 
     await act(async () => {
       root?.render(
-        <Header
+        <Sidebar
+          {...baseSidebarProps}
           health={null}
           error={null}
-          dashboard={null}
           onSync={() => {}}
           onNavigateHome={onNavigateHome}
           onOpenUpdate={onOpenUpdate}
@@ -381,8 +413,6 @@ describe("Header", () => {
     expect(banner?.dataset.syncing).toBe("true");
     expect(container.querySelector(".brand-banner-silver__title-primary")?.textContent).toBe("小原");
     expect(container.querySelector(".brand-banner-silver__title-accent")?.textContent).toBe("Mail");
-    expect(container.querySelector(".brand-banner-silver__subtitle")?.textContent).toBe("智能邮件工作台");
-    expect(container.querySelector(".brand-banner-silver__divider")).not.toBeNull();
 
     const iconBtn = container.querySelector<HTMLButtonElement>(".brand-banner-silver__icon-btn");
     const titleBtn = container.querySelector<HTMLButtonElement>(".brand-banner-silver__title-btn");

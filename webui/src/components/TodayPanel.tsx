@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useHeaderSlots } from "./HeaderSlotContext";
 import type { ActionItem, FocusCard, FocusSection, TodayWorkSummary, WaitingCandidate } from "../types";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
@@ -154,6 +156,8 @@ export function TodayPanel({
   initialViewState,
   onViewStateChange,
 }: TodayPanelProps) {
+  const { leadingEl, trailingEl } = useHeaderSlots();
+  const useHeaderPortal = Boolean(leadingEl && trailingEl);
   const initialView = useRef(initialViewState).current;
   const [restoringView, setRestoringView] = useState(Boolean(initialView));
   const [activeTab, setActiveTab] = useState<TodayActiveTab>(
@@ -1027,13 +1031,11 @@ export function TodayPanel({
     }
   };
 
-  return (
-    <div className={`today-page${showInspectorPane ? " today-page--detail" : ""}`}>
-      <header className="today-command-bar today-page-header">
-        <div className="today-command-left today-page-title">
-          <h1>
+  const leadingControls = (
+    <>
+      <h1>
             {activeTab === "today"
-              ? "今日聚焦"
+              ? "今日"
               : activeTab === "waiting"
                 ? "等待回执"
                 : "持续跟踪"}
@@ -1086,7 +1088,7 @@ export function TodayPanel({
                 splitDismissedRef.current = false;
               }}
             >
-              今日
+              聚焦
             </button>
             <button
               type="button"
@@ -1117,10 +1119,12 @@ export function TodayPanel({
               持续跟踪{trackingCount > 0 ? ` (${trackingCount})` : ""}
             </button>
           </div>
-        </div>
+    </>
+  );
 
-        <div className="today-command-center">
-          {activeTab === "today" && (
+  const metaControls = (
+    <>
+      {activeTab === "today" && (
             <div className="today-inline-progress-wrap" ref={progressPopoverRef}>
               <button
                 type="button"
@@ -1262,10 +1266,12 @@ export function TodayPanel({
               </button>
             );
           })()}
-        </div>
+    </>
+  );
 
-        <div className="today-command-right today-header-actions">
-          <button
+  const trailingControls = (
+    <>
+      <button
             type="button"
             className={`btn btn-sm today-split-toggle${pinnedSplit ? " btn-primary" : " btn-ghost"}`}
             aria-pressed={pinnedSplit}
@@ -1320,8 +1326,32 @@ export function TodayPanel({
             </svg>
             <span className="sr-only">{loading ? "更新中…" : "刷新"}</span>
           </button>
-        </div>
-      </header>
+    </>
+  );
+
+  return (
+    <div className={`today-page${showInspectorPane ? " today-page--detail" : ""}`}>
+      {useHeaderPortal && leadingEl && createPortal(
+        <div className="today-topbar-leading">{leadingControls}</div>,
+        leadingEl,
+      )}
+      {useHeaderPortal && trailingEl && createPortal(
+        <div className="today-topbar-trailing">{trailingControls}</div>,
+        trailingEl,
+      )}
+      {!useHeaderPortal && (
+        <header className="today-command-bar today-page-header">
+          <div className="today-command-left today-page-title">
+            {leadingControls}
+          </div>
+          <div className="today-command-center">
+            {metaControls}
+          </div>
+          <div className="today-command-right today-header-actions">
+            {trailingControls}
+          </div>
+        </header>
+      )}
 
       {activeTab === "today" && (
         <TodayAttentionStrip
@@ -1345,8 +1375,9 @@ export function TodayPanel({
       >
         <div className="today-overview-inner">
 
-          {showFilterToolbar && (
+          {(showFilterToolbar || (useHeaderPortal && activeTab === "today")) && (
             <div className="today-filter-strip today-filter-toolbar" role="toolbar" aria-label="分类筛选">
+              {showFilterToolbar && (
               <div
                 className="today-filter-chips"
                 role="radiogroup"
@@ -1401,6 +1432,12 @@ export function TodayPanel({
                   );
                 })}
               </div>
+              )}
+              {useHeaderPortal && (
+                <div className="today-filter-strip__meta">
+                  {metaControls}
+                </div>
+              )}
             </div>
           )}
 
@@ -1440,8 +1477,10 @@ export function TodayPanel({
                 isTodaySection && allTodayCleared && completedToday > 0;
               const showMergedIdleEmpty =
                 isTodaySection && bothTodayAndReviewEmpty && completedToday === 0;
+              const showCompactEmptyToday =
+                isTodaySection && isTodayEmpty && reviewPending > 0 && completedToday === 0;
               const hideTodayListEmptyState =
-                isTodaySection && (showZeroInbox || todayClearedWithReviewPending || showMergedIdleEmpty);
+                isTodaySection && (showZeroInbox || todayClearedWithReviewPending || showMergedIdleEmpty || showCompactEmptyToday);
 
               return (
                 <section
@@ -1449,7 +1488,7 @@ export function TodayPanel({
                   key={section}
                   aria-labelledby={`today-section-${section}`}
                 >
-                  {(todayClearedWithReviewPending || showZeroInbox || showMergedIdleEmpty) ? (
+                  {(todayClearedWithReviewPending || showZeroInbox || showMergedIdleEmpty || showCompactEmptyToday) ? (
                     <h2 id={`today-section-${section}`} className="sr-only">
                       {sectionCopy[section][0]}
                     </h2>
@@ -1553,6 +1592,21 @@ export function TodayPanel({
                         onClick={() => setPlanDrawerOpen(true)}
                       >
                         规划今天
+                      </button>
+                    </div>
+                  )}
+                  {showCompactEmptyToday && (
+                    <div className="today-empty-strip" role="status">
+                      <span className="today-empty-strip__lead">
+                        <UiIcon name="calendar" size={14} />
+                        <span>今天暂无已安排事项</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="today-empty-strip__cta"
+                        onClick={() => setPlanDrawerOpen(true)}
+                      >
+                        规划今天 →
                       </button>
                     </div>
                   )}

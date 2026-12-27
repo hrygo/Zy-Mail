@@ -198,7 +198,7 @@ describe("Sidebar", () => {
     expect(buttonTexts.some((t) => t?.includes("垃圾邮件"))).toBe(true);
     expect(buttonTexts.some((t) => t?.includes("优先级规则"))).toBe(true);
     expect(buttonTexts.some((t) => t?.includes("收件人保护"))).toBe(true);
-    expect(buttonTexts.some((t) => t?.includes("同步记录"))).toBe(true);
+    expect(buttonTexts.some((t) => t?.includes("同步与状态"))).toBe(true);
 
     // 3. Check spam button has spam badge and is active
     const spamButton = Array.from(secondaryButtons || []).find((b) => b.textContent?.includes("垃圾邮件")) as HTMLButtonElement | undefined;
@@ -560,31 +560,24 @@ describe("Sidebar", () => {
     expect(drawer?.querySelector(".sidebar-hub__group-divider")).not.toBeNull();
 
     const secondaryItems = drawer?.querySelectorAll<HTMLButtonElement>(".sidebar-nav__item--secondary");
-    expect(secondaryItems?.length).toBe(5);
-
-    const jobsItem = Array.from(secondaryItems || []).find((b) => b.textContent?.includes("同步记录"));
-    expect(jobsItem?.querySelector(".sidebar-nav__badge--sync-ok")).not.toBeNull();
-    await act(async () => {
-      jobsItem?.click();
-    });
-    expect(onNavigateJobs).toHaveBeenCalledTimes(1);
+    expect(secondaryItems?.length).toBe(4);
 
     const statusItem = drawer?.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-item"]');
-    expect(statusItem?.textContent).toContain("服务状态");
+    expect(statusItem?.textContent).toContain("同步与状态");
     expect(statusItem?.querySelector(".sidebar-nav__badge--status-healthy")?.textContent).toContain("正常");
     await act(async () => {
       statusItem?.click();
     });
     expect(onOpenStatus).toHaveBeenCalledTimes(1);
 
-    // Collapse again: all 5 items fold away completely
+    // Collapse again: all 4 items fold away completely
     await act(async () => {
       moreToggle?.click();
     });
     expect(container.querySelector(".sidebar-more-drawer")).toBeNull();
   });
 
-  it("renders the same unified 5 items in collapsed popover and surfaces error state on toggle and status badge", async () => {
+  it("renders the same unified 4 items in collapsed popover and surfaces error state on toggle and status badge", async () => {
     const onOpenStatus = vi.fn();
     container = document.createElement("div");
     document.body.append(container);
@@ -625,7 +618,7 @@ describe("Sidebar", () => {
     const popover = container.querySelector(".sidebar-more-popover");
     expect(popover).not.toBeNull();
     expect(popover?.querySelector(".sidebar-hub__group-divider")).not.toBeNull();
-    expect(popover?.querySelectorAll(".sidebar-nav__item--secondary")).toHaveLength(5);
+    expect(popover?.querySelectorAll(".sidebar-nav__item--secondary")).toHaveLength(4);
 
     const statusItem = popover?.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-item"]');
     expect(statusItem?.querySelector(".sidebar-nav__badge--status-error")?.textContent).toContain("异常");
