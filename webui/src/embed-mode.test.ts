@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearSidebarPreference,
+  detectDesktopPlatform,
   getEmbedMode,
   initEmbedMode,
   parseEmbedMode,
   readSidebarPreference,
   resetEmbedModeCacheForTests,
+  resolveDesktopPlatform,
   writeSidebarPreference,
 } from "./embed-mode";
 
@@ -62,5 +64,25 @@ describe("embed-mode", () => {
     clearSidebarPreference("desktop");
     expect(readSidebarPreference("desktop")).toBeNull();
     expect(readSidebarPreference("web")).toBe(false);
+  });
+
+  it("detects desktop platform cleanly from userAgent", () => {
+    const origUa = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)" });
+    expect(detectDesktopPlatform()).toBe("macos");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (darwin) AppleWebKit/537.36" });
+    expect(detectDesktopPlatform()).toBe("macos");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+    expect(detectDesktopPlatform()).toBe("windows");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: origUa });
+  });
+
+  it("prefers the desktop platform attribute published by initEmbedMode", () => {
+    document.documentElement.dataset.desktopPlatform = "windows";
+    try {
+      expect(resolveDesktopPlatform()).toBe("windows");
+    } finally {
+      delete document.documentElement.dataset.desktopPlatform;
+    }
   });
 });

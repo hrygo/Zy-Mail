@@ -14,10 +14,10 @@
 
 .service-status-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   padding: var(--space-4) var(--space-5);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   background: var(--native-chrome-bg);
@@ -45,7 +45,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2-5);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .service-status-title {
@@ -67,7 +68,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   flex-shrink: 0;
 }
 
@@ -561,6 +562,11 @@
 /* ── Responsive Breakpoints ── */
 
 @media (max-width: 960px) {
+  .service-status-checked-at,
+  .service-status-subtitle {
+    display: none;
+  }
+
   .service-status-kpi-grid {
     grid-template-columns: 1fr;
   }

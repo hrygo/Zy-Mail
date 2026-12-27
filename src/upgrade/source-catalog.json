@@ -144,6 +144,18 @@
       ],
       "migrated_fixture_revision": null,
       "migrated_profile_id": null
+    },
+    {
+      "version": "2.1.0",
+      "revision": "fc4347721527118600a8753c109bfc852a8b97ec",
+      "tag": "v2.1.0",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:fc4347721527118600a8753c109bfc852a8b97ec:package.json",
+        "tag:v2.1.0"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
     }
   ],
   "profiles": [

@@ -11,6 +11,8 @@ const workbenchCss = readFileSync(resolve(process.cwd(), "webui/src/styles/workb
 const desktopBridgeCss = readFileSync(resolve(process.cwd(), "webui/src/styles/desktop-bridge.css"), "utf8").replace(/\r\n/g, "\n");
 const todayCss = readFileSync(resolve(process.cwd(), "webui/src/styles/today.css"), "utf8").replace(/\r\n/g, "\n");
 const composeCss = readFileSync(resolve(process.cwd(), "webui/src/styles/compose.css"), "utf8").replace(/\r\n/g, "\n");
+const serviceStatusCss = readFileSync(resolve(process.cwd(), "webui/src/styles/service-status.css"), "utf8").replace(/\r\n/g, "\n");
+const protectedRecipientsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/protected-recipients.css"), "utf8").replace(/\r\n/g, "\n");
 const onboardingCss = readFileSync(resolve(process.cwd(), "webui/src/styles/onboarding.css"), "utf8").replace(/\r\n/g, "\n");
 
 describe("responsive layout architecture contract", () => {
@@ -78,7 +80,7 @@ describe("responsive layout architecture contract", () => {
   it("prevents title wrapping, draft chip truncation, sidebar badge wrapping, and knowledge-library split override in narrow containers", () => {
     expect(indexCss).toMatch(/\.mailbox-panel__title-row h2,\s*\.mailbox-panel__title\s*\{[^}]*white-space:\s*nowrap;/);
     expect(indexCss).toMatch(/\.mail-drafts-title-copy h2\s*\{[^}]*white-space:\s*nowrap;/);
-    expect(indexCss).toMatch(/@container mailbox-list \(max-width: 310px\)\s*\{[\s\S]*?\.mailbox-panel__count\s*\{\s*display:\s*none;/);
+    expect(indexCss).toMatch(/@container mailbox-list \(max-width: 310px\)\s*\{[\s\S]*?\.mailbox-panel__count-full\s*\{\s*display:\s*none;[\s\S]*?\.mailbox-panel__count-compact\s*\{\s*display:\s*inline;/);
     expect(indexCss).toMatch(/\.mailbox-filter-strip\s*\{[^}]*position:\s*relative;/);
     expect(draftsCss).toMatch(/\.mail-drafts-filter-chips\s*\{[^}]*overflow-x:\s*auto;/);
     expect(draftsCss).toMatch(/\.mail-drafts-filter-chip\s*\{[^}]*overflow:\s*hidden;/);
@@ -164,5 +166,51 @@ describe("responsive layout architecture contract", () => {
     expect(workbenchCss).toMatch(/\.controlled-files__content\s*\{[^}]*overscroll-behavior:\s*contain;/);
     expect(desktopBridgeCss).toMatch(/\.app-shell-root\.zm-desktop-shell\s*\{[^}]*overscroll-behavior:\s*contain;/);
     expect(indexCss).toMatch(/\.confirm-modal,\s*\.hotkeys-modal,\s*\.status-modal-content\s*\{[^}]*max-height:\s*min\(86dvh,/);
+  });
+
+  it("enforces native edge-to-edge desktop chrome and single-row toolbars across views", () => {
+    expect(tokensCss).toContain("--shell-desktop-outer-padding: 0px;");
+    expect(tokensCss).toContain("--shell-desktop-outer-gap: 0px;");
+    expect(tokensCss).toContain("--window-border-active:");
+    expect(tokensCss).toContain("--window-border-inactive:");
+
+    expect(searchCss).toContain('html[data-embed="desktop"][data-desktop-platform="macos"] .zymail-header');
+    expect(searchCss).toContain('html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen="true"] .zymail-header');
+    expect(searchCss).toContain(".zymail-win-caption-btn--close:hover");
+    expect(indexCss).toContain('html[data-embed="desktop"][data-desktop-platform="windows"][data-windows-build="win10"]');
+
+    expect(todayCss).toMatch(/\.today-command-bar,\s*\.today-page-header\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(todayCss).not.toMatch(/\.today-command-center\s*\{[^}]*flex:\s*1\s+0\s+100%;/);
+    expect(todayCss).toMatch(/\.today-report-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(todayCss).toMatch(/\.today-report-tabs\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(indexCss).toMatch(/\.mail-detail__action-bar\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(indexCss).toMatch(/\.mail-detail__body-tools\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(indexCss).toMatch(/\.action-items-header\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(workbenchCss).toMatch(/\.knowledge-workbench__header\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(workbenchCss).toMatch(/\.knowledge-workbench__header-actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(workbenchCss).toContain('html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-library"] > .workspace-split');
+
+    // Keep desktop titlebar at 44px even in short windows so macOS traffic lights and Win11 HTMAXBUTTON stay aligned
+    const shortHeightSearchBlock = /@media \(max-height: 740px\) \{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
+    expect(shortHeightSearchBlock).not.toContain('html[data-embed="desktop"] .zymail-header');
+    expect(searchCss).toMatch(/@container search \(max-width: 820px\)\s*\{[\s\S]*?\.search-view__title-row\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(searchCss).toMatch(/@container search \(max-width: 820px\)\s*\{[\s\S]*?\.search-view__result-actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
+
+    // Flush desktop split panes and footer corners across search, drafts, today, and mailbox views
+    expect(indexCss).toContain('html[data-embed="desktop"] .search-view__body');
+    expect(indexCss).toContain('html[data-embed="desktop"] .search-view__list-pane');
+    expect(indexCss).toContain('html[data-embed="desktop"] .mail-drafts-panel');
+    expect(indexCss).toContain('html[data-embed="desktop"] .today-workspace-container');
+    expect(indexCss).toContain('html[data-embed="desktop"] .mailbox-panel__footer');
+
+    // Compose Zen mode respects the 44px unified desktop titlebar; residual toolbars stay single-row
+    expect(composeCss).toContain('html[data-embed="desktop"] .compose-shell.compose-view--zen');
+    expect(composeCss).toMatch(/\.compose-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(composeCss).toMatch(/\.compose-action-bar__actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(serviceStatusCss).toMatch(/\.service-status-header-actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(protectedRecipientsCss).toMatch(/\.protected-recipients-header\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(mailWorkspaceCss).toMatch(/\.mail-draft-detail-toolbar,[\s\S]*?\.mail-draft-detail-toolbar-left[\s\S]*?flex-wrap:\s*nowrap;/);
+    expect(indexCss).toMatch(/\.jobs-panel__actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(indexCss).toMatch(/\.priority-rules-title-row\s*\{[^}]*flex-wrap:\s*nowrap;/);
   });
 });

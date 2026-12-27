@@ -334,9 +334,258 @@ impl WindowStateTracker {
 }
 
 #[cfg(target_os = "windows")]
-fn apply_theme<W: GeometryWindow>(window: &W, theme: Theme) {
-    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+mod win_chrome {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tauri::Theme;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_BORDER_COLOR,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+    use windows_sys::Win32::UI::Controls::MARGINS;
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, IsZoomed, SetWindowPos, ShowWindow, HTBOTTOM,
+        HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+        NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE,
+        WA_INACTIVE, WM_ACTIVATE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    };
 
+    const SUBCLASS_ID: usize = 0x5A59_4D41;
+    // Keep inward resize capture narrow (4 DIP) so flush right-edge scrollbars stay clickable.
+    const INWARD_RESIZE_DIP: f32 = 4.0;
+    const CAPTION_BTN_WIDTH_DIP: f32 = 46.0;
+    const TITLEBAR_HEIGHT_DIP: f32 = 44.0;
+
+    static IS_WIN11: AtomicBool = AtomicBool::new(false);
+    static IS_DARK: AtomicBool = AtomicBool::new(false);
+    static IS_FOCUSED: AtomicBool = AtomicBool::new(true);
+
+    // COLORREF is 0x00BBGGRR
+    const LIGHT_BORDER_ACTIVE: u32 = 0x00E1_D5CB; // #CBD5E1
+    const LIGHT_BORDER_INACTIVE: u32 = 0x00F0_E8E2; // #E2E8F0
+    const DARK_BORDER_ACTIVE: u32 = 0x0069_5547; // #475569
+    const DARK_BORDER_INACTIVE: u32 = 0x0055_4133; // #334155
+
+    pub fn apply_border_color(hwnd: HWND, dark: bool, focused: bool) {
+        IS_DARK.store(dark, Ordering::Relaxed);
+        IS_FOCUSED.store(focused, Ordering::Relaxed);
+        if !IS_WIN11.load(Ordering::Relaxed) {
+            return;
+        }
+        let color = match (dark, focused) {
+            (false, true) => LIGHT_BORDER_ACTIVE,
+            (false, false) => LIGHT_BORDER_INACTIVE,
+            (true, true) => DARK_BORDER_ACTIVE,
+            (true, false) => DARK_BORDER_INACTIVE,
+        };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                (&color as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    pub fn install(hwnd: HWND, theme: Theme) {
+        let dark = matches!(theme, Theme::Dark);
+        IS_DARK.store(dark, Ordering::Relaxed);
+        IS_FOCUSED.store(true, Ordering::Relaxed);
+
+        // Windows 11 Build 22000+ supports DWMWA_WINDOW_CORNER_PREFERENCE.
+        let corner = DWMWCP_ROUND as u32;
+        let win11_hr = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&corner as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        let is_win11 = win11_hr >= 0;
+        IS_WIN11.store(is_win11, Ordering::Relaxed);
+
+        // Extend 1px into client area for native DWM drop shadow.
+        let margins = MARGINS {
+            cxLeftWidth: 0,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            cyBottomHeight: 1,
+        };
+        unsafe {
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        }
+
+        if is_win11 {
+            apply_border_color(hwnd, dark, true);
+        }
+
+        unsafe {
+            let _ = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0);
+            let _ = SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    pub fn apply_dark_mode(hwnd: HWND, theme: Theme) {
+        let dark_bool = matches!(theme, Theme::Dark);
+        let dark: i32 = i32::from(dark_bool);
+        let size = std::mem::size_of::<i32>() as u32;
+        // Attribute 20 is the current Windows 11 contract; Windows 10 1903-2004
+        // used attribute 19 before the constant was promoted.
+        let first = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&dark as *const i32).cast(),
+                size,
+            )
+        };
+        let result = if first < 0 {
+            unsafe { DwmSetWindowAttribute(hwnd, 19, (&dark as *const i32).cast(), size) }
+        } else {
+            first
+        };
+        if result < 0 {
+            tracing::warn!(
+                code = "DWM_DARK_TITLE_BAR_FAILED",
+                "Windows rejected the title-bar theme attribute"
+            );
+        }
+        apply_border_color(hwnd, dark_bool, IS_FOCUSED.load(Ordering::Relaxed));
+    }
+
+    unsafe extern "system" fn subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _uid_subclass: usize,
+        _dw_ref_data: usize,
+    ) -> LRESULT {
+        match msg {
+            WM_NCCALCSIZE if wparam != 0 => {
+                let is_maximized = IsZoomed(hwnd) != 0;
+                if is_maximized {
+                    let params = &mut *(lparam as *mut NCCALCSIZE_PARAMS);
+                    let dpi = GetDpiForWindow(hwnd).max(96);
+                    let pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    let frame_x = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + pad;
+                    let frame_y = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + pad;
+                    params.rgrc[0].left += frame_x;
+                    params.rgrc[0].right -= frame_x;
+                    params.rgrc[0].top += frame_y;
+                    params.rgrc[0].bottom -= frame_y;
+                    return 0;
+                }
+                if !IS_WIN11.load(Ordering::Relaxed) {
+                    // Win10: full client rect removes asymmetric 3-side system border / top white bar.
+                    return 0;
+                }
+            }
+            WM_NCHITTEST => {
+                let mut rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if GetWindowRect(hwnd, &mut rect) != 0 {
+                    let x = (lparam & 0xFFFF) as i16 as i32;
+                    let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+                    let dpi = GetDpiForWindow(hwnd).max(96) as f32;
+                    let scale = dpi / 96.0;
+                    let is_maximized = IsZoomed(hwnd) != 0;
+
+                    if !is_maximized {
+                        let grip = (INWARD_RESIZE_DIP * scale).round() as i32;
+                        let on_left = x >= rect.left && x < rect.left + grip;
+                        let on_right = x <= rect.right && x > rect.right - grip;
+                        let on_top = y >= rect.top && y < rect.top + grip;
+                        let on_bottom = y <= rect.bottom && y > rect.bottom - grip;
+
+                        if on_top && on_left {
+                            return HTTOPLEFT as LRESULT;
+                        }
+                        if on_top && on_right {
+                            return HTTOPRIGHT as LRESULT;
+                        }
+                        if on_bottom && on_left {
+                            return HTBOTTOMLEFT as LRESULT;
+                        }
+                        if on_bottom && on_right {
+                            return HTBOTTOMRIGHT as LRESULT;
+                        }
+                        if on_left {
+                            return HTLEFT as LRESULT;
+                        }
+                        if on_right {
+                            return HTRIGHT as LRESULT;
+                        }
+                        if on_top {
+                            return HTTOP as LRESULT;
+                        }
+                        if on_bottom {
+                            return HTBOTTOM as LRESULT;
+                        }
+                    }
+
+                    // Windows 11 Snap Layout hover target: maximize/restore caption button rect.
+                    if IS_WIN11.load(Ordering::Relaxed) {
+                        let (frame_x, frame_y) = if is_maximized {
+                            let d = GetDpiForWindow(hwnd).max(96);
+                            let padded = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
+                            (
+                                GetSystemMetricsForDpi(SM_CXSIZEFRAME, d) + padded,
+                                GetSystemMetricsForDpi(SM_CYSIZEFRAME, d) + padded,
+                            )
+                        } else {
+                            (0, 0)
+                        };
+                        let btn_w = (CAPTION_BTN_WIDTH_DIP * scale).round() as i32;
+                        let bar_h = (TITLEBAR_HEIGHT_DIP * scale).round() as i32;
+                        let max_right = rect.right - frame_x - btn_w;
+                        let max_left = max_right - btn_w;
+                        let max_top = rect.top + frame_y;
+                        let max_bottom = max_top + bar_h;
+                        if x >= max_left && x < max_right && y >= max_top && y < max_bottom {
+                            return HTMAXBUTTON as LRESULT;
+                        }
+                    }
+                }
+            }
+            WM_NCLBUTTONDOWN if wparam == HTMAXBUTTON as WPARAM => {
+                // Swallow default NC press so Windows 11 Snap Layout hover & click stay consistent.
+                return 0;
+            }
+            WM_NCLBUTTONUP if wparam == HTMAXBUTTON as WPARAM => {
+                let cmd = if IsZoomed(hwnd) != 0 { SW_RESTORE } else { SW_MAXIMIZE };
+                ShowWindow(hwnd, cmd);
+                return 0;
+            }
+            WM_ACTIVATE => {
+                let focused = (wparam & 0xFFFF) as u32 != WA_INACTIVE;
+                apply_border_color(hwnd, IS_DARK.load(Ordering::Relaxed), focused);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_theme<W: GeometryWindow>(window: &W, theme: Theme) {
     let Ok(hwnd) = window.raw_hwnd() else {
         tracing::warn!(
             code = "WINDOW_HANDLE_UNAVAILABLE",
@@ -344,33 +593,33 @@ fn apply_theme<W: GeometryWindow>(window: &W, theme: Theme) {
         );
         return;
     };
-    let dark: i32 = i32::from(matches!(theme, Theme::Dark));
-    let size = std::mem::size_of::<i32>() as u32;
-    // Attribute 20 is the current Windows 11 contract; Windows 10 1903-2004
-    // used attribute 19 before the constant was promoted.
-    let first = unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-            (&dark as *const i32).cast(),
-            size,
-        )
-    };
-    let result = if first < 0 {
-        unsafe { DwmSetWindowAttribute(hwnd, 19, (&dark as *const i32).cast(), size) }
-    } else {
-        first
-    };
-    if result < 0 {
-        tracing::warn!(
-            code = "DWM_DARK_TITLE_BAR_FAILED",
-            "Windows rejected the title-bar theme attribute"
-        );
-    }
+    win_chrome::apply_dark_mode(hwnd, theme);
 }
 
 #[cfg(not(target_os = "windows"))]
 fn apply_theme<W: GeometryWindow>(_window: &W, _theme: Theme) {}
+
+#[cfg(target_os = "windows")]
+pub fn install_native_chrome(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.raw_hwnd() {
+        let theme = window.current_theme().unwrap_or(Theme::Light);
+        win_chrome::install(hwnd, theme);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn install_native_chrome(_window: &tauri::WebviewWindow) {}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn apply_platform_focus(window: &Window, focused: bool) {
+    if let Ok(hwnd) = window.raw_hwnd() {
+        let dark = matches!(window.current_theme().unwrap_or(Theme::Light), Theme::Dark);
+        win_chrome::apply_border_color(hwnd, dark, focused);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn apply_platform_focus(_window: &Window, _focused: bool) {}
 
 pub(crate) fn apply_platform_theme(window: &Window, theme: Theme) {
     apply_theme(window, theme);

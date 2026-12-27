@@ -1634,7 +1634,7 @@ export function MailDetail({
                     onClick={() => handleTriage("open")}
                     title="移出垃圾邮件并重新标为未处理"
                     aria-label="移出垃圾"
-                    className="btn btn-sm btn-secondary mail-detail__btn-spam mail-detail__btn--compact-icon"
+                    className="btn btn-sm btn-secondary mail-detail__btn-spam mail-detail__btn--compact-icon mail-detail__btn--overflow-candidate"
                   >
                     <UiIcon name="reply" size={13} />
                     <span className="mail-detail__btn-label">移出垃圾</span>
@@ -1646,7 +1646,7 @@ export function MailDetail({
                     onClick={() => handleTriage("spam")}
                     title="标为垃圾邮件，并自动训练本地拦截模型"
                     aria-label="标为垃圾"
-                    className="btn btn-sm btn-secondary mail-detail__btn-spam mail-detail__btn--compact-icon"
+                    className="btn btn-sm btn-secondary mail-detail__btn-spam mail-detail__btn--compact-icon mail-detail__btn--overflow-candidate"
                   >
                     <UiIcon name="ban" size={13} />
                     <span className="mail-detail__btn-label">标为垃圾</span>
@@ -1692,9 +1692,9 @@ export function MailDetail({
               <PromptUnavailable message={emailPrompt?.error} />
             )}
 
-            {embeddedInToday && (todaySlot?.overflowItems || email.direction !== "outbound") && (
+            {((embeddedInToday && (todaySlot?.overflowItems || email.direction !== "outbound")) || (!embeddedInToday && email.direction !== "outbound")) && (
               <div
-                className="mail-detail__overflow-wrap"
+                className={`mail-detail__overflow-wrap${embeddedInToday ? "" : " mail-detail__overflow-wrap--standalone"}`}
                 ref={moreMenuRef}
                 onKeyDown={(event) => {
                   if (event.key === "Escape" && moreMenuOpen) {

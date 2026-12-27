@@ -1038,11 +1038,16 @@ export function TodayPanel({
                 ? "等待回执"
                 : "持续跟踪"}
           </h1>
-          {latest && (
-            <span className="today-date-text">
-              {formatFocusHeaderDate(latest)}
-            </span>
-          )}
+          {latest && (() => {
+            const fullDate = formatFocusHeaderDate(latest);
+            const [datePart, weekdayPart] = fullDate.split(/\s+/, 2);
+            return (
+              <span className="today-date-text" title={fullDate}>
+                <span className="today-date-text__day">{datePart}</span>
+                {weekdayPart && <span className="today-date-text__weekday"> {weekdayPart}</span>}
+              </span>
+            );
+          })()}
           <span className="today-command-sep" aria-hidden="true" />
           <div
             className="today-segmented"
@@ -1135,10 +1140,15 @@ export function TodayPanel({
                     <span className="today-mini-progress-fill" style={{ width: `${progressPct}%` }} />
                   </span>
                 )}
-                <span className="today-capsule-text">
+                <span className="today-capsule-text today-capsule-text--full">
                   {workSummary
                     ? `今日 ${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 全部未完成待办 ${workSummary.pending_actions_total}`
                     : "工作总量暂不可用"}
+                </span>
+                <span className="today-capsule-text today-capsule-text--compact" aria-hidden="true">
+                  {workSummary
+                    ? `${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 待办 ${workSummary.pending_actions_total}`
+                    : "—"}
                 </span>
               </button>
 
@@ -1216,7 +1226,7 @@ export function TodayPanel({
                   title="查看晨间日报和定时设置"
                 >
                   <UiIcon name="calendar" size={12} />
-                  <span>{report ? "今日暂未生成晨报" : "晨间日报"}</span>
+                  <span className="today-report-pill__label">{report ? "今日暂未生成晨报" : "晨间日报"}</span>
                 </button>
               );
             }
@@ -1248,7 +1258,7 @@ export function TodayPanel({
               >
                 {isUnread && <span className="today-report-pill__dot" aria-hidden="true" />}
                 <UiIcon name={isCleared ? "check-circle" : "sparkles"} size={12} />
-                <span>{pillLabel}</span>
+                <span className="today-report-pill__label">{pillLabel}</span>
               </button>
             );
           })()}
@@ -1259,17 +1269,25 @@ export function TodayPanel({
             type="button"
             className={`btn btn-sm today-split-toggle${pinnedSplit ? " btn-primary" : " btn-ghost"}`}
             aria-pressed={pinnedSplit}
+            aria-label="切换分栏视图"
             title="切换宽屏常驻双栏视图"
             onClick={togglePinnedSplit}
           >
-            分栏
+            <svg className="today-split-toggle__icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1.8" />
+              <line x1="6.5" y1="2.5" x2="6.5" y2="13.5" />
+            </svg>
+            <span className="today-split-toggle__label">分栏</span>
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-secondary"
+            className="btn btn-sm btn-secondary today-plan-btn"
+            aria-label="规划今天"
+            title="规划今天"
             onClick={() => setPlanDrawerOpen(true)}
           >
-            规划今天
+            <UiIcon name="calendar" size={13} className="today-plan-btn__icon" />
+            <span className="today-plan-btn__label">规划今天</span>
           </button>
           <button
             type="button"

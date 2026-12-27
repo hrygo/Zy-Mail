@@ -78,10 +78,30 @@ export function MailboxListPanel({
 }: MailboxListPanelProps) {
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const filterStripRef = React.useRef<HTMLDivElement | null>(null);
+  const filterMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const [filterMenuOpen, setFilterMenuOpen] = React.useState(false);
   const title = folder === "inbound" ? (triageFilter === "spam" ? "垃圾邮件" : "收件箱") : "发件箱";
   const scrollIdentity = [folder, mode, page, limit, levelFilter, readStatusFilter, triageFilter, sortFilter].join(":");
   const previousScrollIdentity = React.useRef(scrollIdentity);
   const pendingScrollTop = React.useRef<number | null>(Math.max(0, initialScrollTop));
+
+  React.useEffect(() => {
+    if (!filterMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(event.target as Node)) {
+        setFilterMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFilterMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [filterMenuOpen]);
 
   React.useLayoutEffect(() => {
     const changed = previousScrollIdentity.current !== scrollIdentity;
@@ -168,8 +188,9 @@ export function MailboxListPanel({
             <h2 className="mailbox-panel__title">
               {title}
             </h2>
-            <span className="mailbox-panel__count">
-              共 {total} {modeUnit(mode)}
+            <span className="mailbox-panel__count" title={`共 ${total} ${modeUnit(mode)}`}>
+              <span className="mailbox-panel__count-full">共 {total} {modeUnit(mode)}</span>
+              <span className="mailbox-panel__count-compact" aria-hidden="true">{total}</span>
             </span>
           </div>
 
@@ -260,7 +281,7 @@ export function MailboxListPanel({
               type="button"
               data-filter-chip="P0"
               onClick={() => handleQuickChip("P0")}
-              className={`btn btn-xs mailbox-filter-chip ${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
+              className={`btn btn-xs mailbox-filter-chip mailbox-filter-chip--secondary ${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
               aria-pressed={levelFilter === "P0"}
             >
               <UiIcon name="priority-p0" size={12} /> P0
@@ -270,15 +291,28 @@ export function MailboxListPanel({
               type="button"
               data-filter-chip="P1"
               onClick={() => handleQuickChip("P1")}
-              className={`btn btn-xs mailbox-filter-chip ${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
+              className={`btn btn-xs mailbox-filter-chip mailbox-filter-chip--secondary ${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
               aria-pressed={levelFilter === "P1"}
             >
               <UiIcon name="priority-p1" size={12} /> P1
             </button>
           </div>
 
-          {hasSearchFilters && (
-            <div className="mailbox-panel__toolbar-actions">
+          <div className="mailbox-panel__toolbar-actions" ref={filterMenuRef}>
+            <button
+              type="button"
+              className={`btn btn-xs mailbox-filter-more-btn ${levelFilter === "P0" ? "btn-tint-rose" : levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
+              aria-expanded={filterMenuOpen}
+              aria-haspopup="menu"
+              aria-label="更多筛选条件"
+              title="优先级筛选与沿用筛选搜索"
+              onClick={() => setFilterMenuOpen((prev) => !prev)}
+            >
+              <span>{levelFilter === "P0" || levelFilter === "P1" ? levelFilter : "筛选"}</span>
+              <span className="mailbox-filter-more-btn__caret" aria-hidden="true">▾</span>
+            </button>
+
+            {hasSearchFilters && (
               <button
                 type="button"
                 className="btn btn-secondary btn-xs mailbox-search-inherit"
@@ -290,8 +324,56 @@ export function MailboxListPanel({
                 <span className="mailbox-search-inherit__label">沿用筛选搜索</span>
                 <span className="mailbox-search-inherit__label-short" aria-hidden="true">沿用</span>
               </button>
-            </div>
-          )}
+            )}
+
+            {filterMenuOpen && (
+              <div className="mailbox-filter-popover" role="menu" aria-label="更多邮件筛选">
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={levelFilter === "P0"}
+                  className={`mailbox-filter-popover__item${levelFilter === "P0" ? " mailbox-filter-popover__item--active" : ""}`}
+                  onClick={() => {
+                    handleQuickChip("P0");
+                    setFilterMenuOpen(false);
+                  }}
+                >
+                  <UiIcon name="priority-p0" size={12} />
+                  <span>P0 紧急</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={levelFilter === "P1"}
+                  className={`mailbox-filter-popover__item${levelFilter === "P1" ? " mailbox-filter-popover__item--active" : ""}`}
+                  onClick={() => {
+                    handleQuickChip("P1");
+                    setFilterMenuOpen(false);
+                  }}
+                >
+                  <UiIcon name="priority-p1" size={12} />
+                  <span>P1 重要</span>
+                </button>
+                {hasSearchFilters && (
+                  <>
+                    <div className="mailbox-filter-popover__divider" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="mailbox-filter-popover__item"
+                      onClick={() => {
+                        setFilterMenuOpen(false);
+                        onOpenGlobalSearch(true);
+                      }}
+                    >
+                      <UiIcon name="search" size={12} />
+                      <span>沿用当前筛选搜索</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Accessible Level Filter Select for Tests & Keyboard */}
           <label className={`mailbox-level-filter mailbox-level-filter--${levelFilter.toLowerCase()} mailbox-level-filter--hidden`}>

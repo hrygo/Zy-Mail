@@ -175,14 +175,14 @@
   padding: 0 var(--space-1);
 }
 
-/* Command Bar */
+/* Command Bar: strictly single-row with 4-tier progressive compaction */
 .today-command-bar,
 .today-page-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--shell-gap);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   flex-shrink: 0;
   padding: var(--space-2) var(--shell-padding);
   background: var(--native-chrome-bg);
@@ -193,12 +193,41 @@
   -webkit-user-select: none;
 }
 
+html[data-embed="desktop"] .today-page {
+  gap: 0;
+}
+
+html[data-embed="desktop"] .today-command-bar,
+html[data-embed="desktop"] .today-page-header {
+  border: 0;
+  border-bottom: var(--border-width) solid var(--border-divider);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-embed="desktop"] .today-workspace-body,
+html[data-embed="desktop"] .today-page--detail .today-workspace-body {
+  gap: 0;
+}
+
+html[data-embed="desktop"] .today-overview,
+html[data-embed="desktop"] .today-inspector {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-embed="desktop"] .today-page--detail .today-overview {
+  border-right: var(--border-width) solid var(--border-divider);
+}
+
 .today-command-left,
 .today-page-title {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -271,11 +300,22 @@
 .today-command-center {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
   position: relative;
   margin-left: auto;
   min-width: 0;
+  flex-shrink: 1;
+}
+
+.today-capsule-text--compact {
+  display: none;
+}
+
+.today-plan-btn__icon,
+.today-split-toggle__icon {
+  display: none;
+  flex-shrink: 0;
 }
 
 .today-report-pill {
@@ -3112,14 +3152,21 @@
   padding: 4px 0 var(--space-2);
   background: var(--shell-surface);
   border-bottom: var(--border-width) solid var(--border-subtle);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .today-report-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.today-report-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .today-report-tab {
@@ -3861,30 +3908,69 @@
   }
   .today-command-right,
   .today-header-actions {
-    padding-left: var(--space-3);
+    padding-left: var(--space-2-5);
     border-left: var(--border-width) solid var(--border-subtle);
   }
 }
 
-@container today-page (max-width: 979px) {
+/* Single-row progressive simplification: never fold today-command-bar into 2 rows */
+@container today-page (max-width: 1120px) {
   .today-command-bar,
   .today-page-header {
-    row-gap: var(--space-2);
+    gap: var(--space-2);
+    padding: var(--space-1-5) var(--space-3);
   }
-  .today-command-right,
-  .today-header-actions {
-    margin-left: auto;
+  .today-capsule-text--full {
+    display: none;
   }
-  .today-command-center {
-    order: 3;
-    flex: 1 0 100%;
-    margin-left: 0;
-    padding-top: var(--space-1);
-    border-top: var(--border-width) solid var(--border-subtle);
+  .today-capsule-text--compact {
+    display: inline;
+  }
+}
+
+@container today-page (max-width: 1040px) {
+  .today-date-text__weekday,
+  .today-command-sep {
+    display: none;
+  }
+}
+
+@container today-page (max-width: 979px) {
+  .today-report-pill {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .today-report-pill__label {
+    display: none;
   }
   .today-done-popover {
-    left: 0;
-    right: auto;
+    right: 0;
+    left: auto;
+  }
+}
+
+@container today-page (max-width: 920px) {
+  .today-plan-btn,
+  .today-split-toggle {
+    width: var(--button-height-sm);
+    min-width: var(--button-height-sm);
+    padding: 0;
+    justify-content: center;
+  }
+  .today-plan-btn__icon,
+  .today-split-toggle__icon {
+    display: inline-flex;
+  }
+  .today-plan-btn__label,
+  .today-split-toggle__label {
+    display: none;
+  }
+}
+
+@container today-page (max-width: 860px) {
+  .today-date-text,
+  .today-mini-progress-track {
+    display: none;
   }
 }
 

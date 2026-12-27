@@ -561,13 +561,20 @@
   --shell-outer-gap: 6px;
   --shell-dsh-outer-padding: 6px;
   --shell-dsh-outer-gap: 6px;
-  --shell-desktop-outer-padding: 8px;
-  --shell-desktop-outer-gap: 8px;
+  --shell-desktop-outer-padding: 0px;
+  --shell-desktop-outer-gap: 0px;
   --sync-toast-base-offset: 68px;
   --sync-toast-dsh-offset: 16px;
   --embed-top-clearance: 0px;
   --desktop-traffic-light-left-clearance: 78px;
   --desktop-caption-right-clearance: 138px;
+  --window-border-active: rgba(15, 23, 42, 0.16);
+  --window-border-inactive: rgba(15, 23, 42, 0.08);
+  --win-caption-hover-bg: rgba(15, 23, 42, 0.06);
+  --win-caption-active-bg: rgba(15, 23, 42, 0.11);
+  --win-caption-close-hover-bg: #c42b1c;
+  --win-caption-close-active-bg: #b02315;
+  --win-caption-close-fg: #ffffff;
 
   /* ==========================================================================
      Native Desktop Chrome & Interaction Tokens (macOS HIG / Linear / Mimestream)
@@ -605,9 +612,18 @@
   --shadow-none: none;
   --native-search-height: 32px;
   --native-action-height: 28px;
-  --native-version-pill-height: 18px;
-  --native-brand-icon-size: 28px;
+  --native-version-pill-height: 16px;
+  --native-brand-icon-size: 30px;
   --native-brand-subtitle-size: 10.5px;
+  --brand-icon-surface: var(--color-white);
+  --brand-icon-border: rgba(37, 99, 235, 0.14);
+  --brand-icon-border-hover: rgba(37, 99, 235, 0.28);
+  --shadow-brand-icon: 0 1px 2px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(37, 99, 235, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-brand-icon-hover: 0 2px 6px rgba(37, 99, 235, 0.18), 0 0 0 1px rgba(37, 99, 235, 0.14);
+  --shadow-brand-icon-syncing: 0 0 0 2px rgba(37, 99, 235, 0.22), 0 2px 6px rgba(37, 99, 235, 0.18);
+  --brand-version-bg: rgba(15, 23, 42, 0.045);
+  --brand-version-border: rgba(15, 23, 42, 0.08);
+  --brand-divider-height: 20px;
   --native-search-clear-size: 16px;
   --native-divider-height: 12px;
   --native-search-divider-height: 14px;

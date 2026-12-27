@@ -81,11 +81,16 @@
 }
 
 .mail-draft-detail-toolbar,
+.mail-draft-detail-toolbar-left,
 .mail-drafts-title-row,
 .mail-draft-detail-toolbar-right,
 .mail-draft-actions,
 .mail-draft-editor-actions {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.mail-draft-detail-toolbar-left {
+  overflow: hidden;
 }
 
 .mail-draft-detail-toolbar-left,
@@ -363,7 +368,7 @@
   }
 
   .mail-drafts-list .mailbox-panel__footer {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .mail-draft-detail {
@@ -401,7 +406,7 @@
   }
 
   .mail-drafts-list .mailbox-panel__footer {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .mail-drafts-panel .mailbox-pagination .btn {

@@ -25,8 +25,9 @@
 
 .protected-recipients-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: var(--space-4);
   padding-bottom: var(--space-3);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
@@ -50,7 +51,7 @@
 .protected-recipients-title-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
 }
 
@@ -213,9 +214,9 @@
 
 .protected-recipients-toolbar {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-4);
   margin-top: var(--space-4);
 }
@@ -519,6 +520,12 @@
   color: var(--status-success-fg);
   font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
+}
+
+@media (max-width: 1080px) {
+  .protected-recipients-description {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {

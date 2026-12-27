@@ -2536,6 +2536,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           dashboard={dashboard}
           embedMode={embedMode}
           onSync={requestSync}
+          onNavigateHome={() => void requestNavigation(() => setView("today"))}
           onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
           onOpenStatus={openSystemStatus}
           onOpenUpdate={openSoftwareUpdate}
