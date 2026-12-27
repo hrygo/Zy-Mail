@@ -1,4 +1,116 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+type RuleIconKind =
+  | "alert"
+  | "arrowDown"
+  | "arrowUp"
+  | "check"
+  | "grip"
+  | "info"
+  | "plus"
+  | "refresh"
+  | "sliders"
+  | "trash"
+  | "x";
+
+function RuleIcon({ kind, size = 14 }: { kind: RuleIconKind; size?: number }) {
+  switch (kind) {
+    case "alert":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+      );
+    case "arrowDown":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 5v14" />
+          <path d="m19 12-7 7-7-7" />
+        </svg>
+      );
+    case "arrowUp":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m5 12 7-7 7 7" />
+          <path d="M12 19V5" />
+        </svg>
+      );
+    case "check":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      );
+    case "grip":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="9" cy="6" r="1.2" fill="currentColor" />
+          <circle cx="15" cy="6" r="1.2" fill="currentColor" />
+          <circle cx="9" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="15" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="9" cy="18" r="1.2" fill="currentColor" />
+          <circle cx="15" cy="18" r="1.2" fill="currentColor" />
+        </svg>
+      );
+    case "info":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+      );
+    case "plus":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 12h14" />
+          <path d="M12 5v14" />
+        </svg>
+      );
+    case "refresh":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+          <path d="M16 16h5v5" />
+        </svg>
+      );
+    case "sliders":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="21" x2="14" y1="4" y2="4" />
+          <line x1="10" x2="3" y1="4" y2="4" />
+          <line x1="21" x2="12" y1="12" y2="12" />
+          <line x1="8" x2="3" y1="12" y2="12" />
+          <line x1="21" x2="16" y1="20" y2="20" />
+          <line x1="12" x2="3" y1="20" y2="20" />
+          <line x1="14" x2="14" y1="2" y2="6" />
+          <line x1="8" x2="8" y1="10" y2="14" />
+          <line x1="16" x2="16" y1="18" y2="22" />
+        </svg>
+      );
+    case "trash":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 6h18" />
+          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        </svg>
+      );
+    case "x":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      );
+  }
+}
 import {
   PriorityLevel,
   PriorityRule,
@@ -8,6 +120,7 @@ import {
 } from "../types";
 
 import { ConfirmModal } from "./ConfirmModal";
+import { useHeaderSlots } from "./HeaderSlotContext";
 import { PriorityRulesHistoryPanel } from "./PriorityRulesHistoryPanel";
 
 const LOAD_ERROR_MESSAGE = "优先级规则暂时无法读取，当前为只读状态。";
@@ -172,6 +285,7 @@ export function PriorityRulesPanel({
   onHistoryApplied?: () => void;
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
 }) {
+  const { leadingEl } = useHeaderSlots();
   const [serverSnapshot, setServerSnapshot] = useState<PriorityRulesSnapshot | null>(null);
   const [draftRules, setDraftRules] = useState<PriorityRule[]>([]);
   const [loading, setLoading] = useState(true);
@@ -409,331 +523,486 @@ export function PriorityRulesPanel({
     }
   };
 
+  const topbarHeading = (
+    <div className="priority-rules-title-row">
+      <h2 id="priority-rules-title" className="priority-rules-topbar-title">优先级规则</h2>
+      {serverSnapshot && (
+        <span className="priority-rules-revision" data-tabular="true">revision {serverSnapshot.revision}</span>
+      )}
+      {isDirty && (
+        <span className="priority-rules-dirty-indicator" role="status">有未保存更改</span>
+      )}
+    </div>
+  );
+
   return (
     <section className="priority-rules-container" aria-labelledby="priority-rules-title" aria-busy={loading}>
-      <header className="priority-rules-header">
-        <div className="priority-rules-heading">
-          <p className="priority-rules-eyebrow">分类配置</p>
-          <div className="priority-rules-title-row">
-            <h2 id="priority-rules-title">优先级规则</h2>
-            {serverSnapshot && <span className="priority-rules-revision" data-tabular="true">revision {serverSnapshot.revision}</span>}
-          </div>
-          <p className="priority-rules-description">
-            固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条 P0 规则并继续匹配。
-            没有适用的固定规则时，命中关注规则会将优先级提高到至少 P1。
-          </p>
-        </div>
-        <div className="priority-rules-summary" data-rules-summary aria-label="规则统计">
-          <div className="priority-rules-stat">
-            <strong>{draftRules.length} 条</strong>
-            <span>规则</span>
-          </div>
-          <div className="priority-rules-stat">
-            <strong>{enabledRuleCount} 条</strong>
-            <span>启用</span>
-          </div>
-        </div>
-      </header>
+      {leadingEl ? (
+        createPortal(topbarHeading, leadingEl)
+      ) : (
+        <header className="priority-rules-header">
+          {topbarHeading}
+        </header>
+      )}
 
-      <div className="priority-rules-scope-note" role="note">
-        <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 10v6M12 7.5h.01" />
-        </svg>
-        <span>规则保存后会用于新同步的邮件。历史入站邮件可先预览，再应用已保存的规则。</span>
-      </div>
-
-      <div className="priority-rules-feedback" data-rules-feedback aria-live="polite" aria-atomic="true">
-        {serverSnapshot?.recovered_from_backup && (
-          <div className="priority-rules-banner priority-rules-banner--warning" role="alert">
-            <span className="priority-rules-banner-icon" aria-hidden="true">!</span>
-            <span>规则文件已从备份恢复，请核对后再保存。</span>
-          </div>
-        )}
-        {serverSnapshot?.degraded && (
-          <div className="priority-rules-banner priority-rules-banner--error" role="alert">
-            <span className="priority-rules-banner-icon" aria-hidden="true">!</span>
-            <span>规则文件处于降级状态，当前不可编辑。</span>
-          </div>
-        )}
-        {errorMessage && (
-          <div className="priority-rules-banner priority-rules-banner--error" role="alert">
-            <span className="priority-rules-banner-icon" aria-hidden="true">!</span>
-            <span>{errorMessage}</span>
-          </div>
-        )}
-        {conflictMessage && (
-          <div className="priority-rules-banner priority-rules-banner--conflict" role="alert">
-            <span className="priority-rules-banner-icon" aria-hidden="true">↻</span>
-            <span>{conflictMessage}</span>
-            <button type="button" className="priority-rules-banner-action" onClick={() => void loadSnapshot()}>
-              重新加载最新规则
-            </button>
-          </div>
-        )}
-        {successMessage && (
-          <div className="priority-rules-banner priority-rules-banner--success" role="status">
-            <span className="priority-rules-banner-icon" aria-hidden="true">✓</span>
-            <span>{successMessage}</span>
-          </div>
-        )}
-        {draftMessage && (
-          <div className="priority-rules-banner priority-rules-banner--info" role="status">
-            <span className="priority-rules-banner-icon" aria-hidden="true">i</span>
-            <span>{draftMessage}</span>
-          </div>
-        )}
-      </div>
-
-      <div className="priority-rules-toolbar">
-        <div className="priority-rules-add-actions">
-          <span className="priority-rules-toolbar-label">新增规则</span>
-          <div className="priority-rules-button-group">
-            <button type="button" onClick={() => openNewRule("sender")} disabled={!canEdit} className="btn btn-secondary priority-rules-add-button">
-              <span aria-hidden="true">＋</span>
-              新增发件人规则
-            </button>
-            <button type="button" onClick={() => openNewRule("keyword")} disabled={!canEdit} className="btn btn-secondary priority-rules-add-button">
-              <span aria-hidden="true">＋</span>
-              新增关键词规则
-            </button>
-          </div>
-        </div>
-        <div className="priority-rules-save-actions">
-          {isDirty && <span className="priority-rules-dirty-indicator" role="status">有未保存更改</span>}
-          <button
-            type="button"
-            onClick={() => {
-              if (serverSnapshot) {
-                setDraftRules(cloneRules(serverSnapshot.rules));
-                setConflictMessage(null);
-                setSuccessMessage(null);
-                setDraftMessage(null);
-                setPendingDeleteId(null);
-                setNewRuleDraft(null);
-                setNewRuleError(null);
-              }
-            }}
-            disabled={!canEdit || !isDirty || pendingDeleteId !== null}
-            className="btn btn-secondary"
-          >
-            取消
-          </button>
-          <button type="button" onClick={() => void save()} disabled={!canEdit || !isDirty || pendingDeleteId !== null} className="btn btn-primary priority-rules-save-button">
-            {saving && <span className="priority-rules-spinner" aria-hidden="true" />}
-            {saving ? "保存中…" : "保存更改"}
-          </button>
-        </div>
-      </div>
-
-      {newRuleDraft && (
-        <section className="priority-rules-new-rule" data-new-rule aria-labelledby="priority-new-rule-title">
-          <div className="priority-rules-new-rule-header">
-            <div>
-              <p className="priority-rules-eyebrow">新建规则</p>
-              <h3 id="priority-new-rule-title">新建{newRuleDraft.type === "sender" ? "发件人" : "关键词"}规则</h3>
-              <p className="priority-rules-new-rule-description">先填写条件，确认后加入当前草稿；保存后才会影响后续同步。</p>
+      <div className="priority-rules-canvas">
+        {/* Layer 1: Overview & Quick Actions Card */}
+        <section className="priority-rules-hero-card" aria-label="规则概览与操作">
+          <div className="priority-rules-hero-main">
+            <div className="priority-rules-hero-badge" aria-hidden="true">
+              <RuleIcon kind="sliders" size={20} />
             </div>
-            <button type="button" className="priority-rules-icon-button priority-rules-new-rule-close" data-new-rule-action="cancel" aria-label="取消新建规则" title="取消新建规则" onClick={closeNewRule}>×</button>
-          </div>
-          <div className="priority-rules-new-rule-fields">
-            <label className="priority-rules-field priority-rules-field--pattern">
-              <span>匹配内容</span>
-              <input
-                ref={newRulePatternRef}
-                className="priority-rules-control"
-                data-new-rule-field="pattern"
-                type="text"
-                value={newRuleDraft.pattern}
-                placeholder={newRuleGuidance?.placeholder}
-                aria-describedby="priority-new-rule-pattern-help"
-                aria-invalid={newRuleError ? "true" : "false"}
-                disabled={!canEdit}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setNewRuleDraft((current) => current ? { ...current, pattern: value } : current);
-                  setNewRuleError(null);
-                }}
-                onInput={(event) => {
-                  const value = event.currentTarget.value;
-                  setNewRuleDraft((current) => current ? { ...current, pattern: value } : current);
-                  setNewRuleError(null);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    closeNewRule();
-                  } else if (event.key === "Enter" && newRuleDraft.pattern.trim()) {
-                    event.preventDefault();
-                    submitNewRule();
+            <div className="priority-rules-hero-copy">
+              <h3 className="priority-rules-hero-title">按列表顺序自动判定邮件优先级</h3>
+              <p className="priority-rules-description">
+                固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条 P0 规则并继续匹配。
+                没有适用的固定规则时，命中关注规则会将优先级提高到至少 P1。
+              </p>
+            </div>
+            <div className="priority-rules-save-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  if (serverSnapshot) {
+                    setDraftRules(cloneRules(serverSnapshot.rules));
+                    setConflictMessage(null);
+                    setSuccessMessage(null);
+                    setDraftMessage(null);
+                    setPendingDeleteId(null);
+                    setNewRuleDraft(null);
+                    setNewRuleError(null);
                   }
                 }}
-              />
-              <small id="priority-new-rule-pattern-help">{newRuleGuidance?.help}</small>
-            </label>
-            <div className="priority-rules-field priority-rules-new-rule-semantics" data-new-rule-field="match" aria-label="匹配方式">
-              <span>匹配方式</span>
-              <strong>{newRuleGuidance?.title}</strong>
-              <small>{newRuleGuidance?.description} {newRuleGuidance?.detail}。</small>
-            </div>
-            <label className="priority-rules-field">
-              <span>规则动作</span>
-              <select
-                className={`priority-rules-control priority-rules-level-control priority-rules-level-control--${ruleActionFields(newRuleDraft.action).level}`}
-                data-new-rule-field="action"
-                aria-label="新规则动作"
-                value={newRuleDraft.action}
-                disabled={!canEdit}
-                onChange={(event) => setNewRuleDraft((current) => current ? { ...current, action: event.target.value as RuleAction } : current)}
+                disabled={!canEdit || !isDirty || pendingDeleteId !== null}
+                className="btn btn-sm btn-secondary"
               >
-                {Object.entries(RULE_ACTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void save()}
+                disabled={!canEdit || !isDirty || pendingDeleteId !== null}
+                className="btn btn-sm btn-primary priority-rules-save-button"
+              >
+                {saving && <span className="priority-rules-spinner" aria-hidden="true" />}
+                {saving ? "保存中…" : "保存更改"}
+              </button>
+            </div>
           </div>
-          <p className="priority-rules-new-rule-preview" aria-live="polite">{newRulePreview(newRuleDraft)}</p>
-          {newRuleError && <p className="priority-rules-new-rule-error" role="alert">{newRuleError}</p>}
-          <div className="priority-rules-new-rule-footer">
-            <span>新规则默认启用；添加后仍需点击“保存更改”才会真正生效。</span>
-            <div className="priority-rules-new-rule-actions">
-              <button type="button" className="btn btn-secondary" data-new-rule-action="cancel" onClick={closeNewRule}>取消</button>
-              <button type="button" className="btn btn-primary" data-new-rule-action="submit" disabled={!canEdit || !newRuleDraft.pattern.trim()} onClick={submitNewRule}>添加规则</button>
+
+          <div className="priority-rules-hero-footer">
+            <div className="priority-rules-hero-meta">
+              <div className="priority-rules-summary" data-rules-summary aria-label="规则统计">
+                <span className="priority-rules-stat-chip" data-tabular="true">
+                  <strong>{draftRules.length} 条</strong>规则
+                </span>
+                <span className="priority-rules-stat-dot" aria-hidden="true">·</span>
+                <span className="priority-rules-stat-chip" data-tabular="true">
+                  <strong>{enabledRuleCount} 条</strong>启用
+                </span>
+              </div>
+              <p className="priority-rules-scope-note" role="note">
+                <RuleIcon kind="info" size={13} />
+                <span>规则保存后会用于新同步的邮件。历史入站邮件可先预览，再应用已保存的规则。</span>
+              </p>
+            </div>
+            <div className="priority-rules-add-actions">
+              <button
+                type="button"
+                onClick={() => openNewRule("sender")}
+                disabled={!canEdit}
+                className="btn btn-sm btn-secondary priority-rules-add-button"
+              >
+                <span aria-hidden="true">＋</span>
+                新增发件人规则
+              </button>
+              <button
+                type="button"
+                onClick={() => openNewRule("keyword")}
+                disabled={!canEdit}
+                className="btn btn-sm btn-secondary priority-rules-add-button"
+              >
+                <span aria-hidden="true">＋</span>
+                新增关键词规则
+              </button>
             </div>
           </div>
         </section>
-      )}
 
-      {loading && (
-        <div className="priority-rules-state priority-rules-state--loading" role="status">
-          <span className="priority-rules-spinner" aria-hidden="true" />
-          <span>正在加载规则…</span>
-        </div>
-      )}
-      {!loading && unavailable && !serverSnapshot && (
-        <div className="priority-rules-state priority-rules-state--error" role="status">
-          <div className="priority-rules-state-icon" aria-hidden="true">!</div>
-          <div className="priority-rules-state-copy">
-            <strong>暂时无法加载规则</strong>
-            <span>请检查 WebUI 服务状态后重试。</span>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={() => void loadSnapshot()}>重新加载</button>
-        </div>
-      )}
-      {!loading && serverSnapshot && (
-        <div className="priority-rules-list-shell">
-          <PriorityRulesHistoryPanel
-            revision={serverSnapshot.revision}
-            disabled={!rulesReady || hasDraft || conflictMessage !== null}
-            hasDraft={hasDraft}
-            onSaveAndPreview={isDirty && canEdit && pendingDeleteId === null && newRuleDraft === null ? save : undefined}
-            onReloadRules={() => void loadSnapshot()}
-            onApplyingChange={setHistoryApplying}
-            onApplied={onHistoryApplied}
-          />
-          <div className="priority-rules-list-header">
-            <div>
-              <h3>规则顺序</h3>
-              <p>匹配到第一条适用的固定规则后即采用该等级。</p>
+        {/* Feedback Banners */}
+        <div className="priority-rules-feedback" data-rules-feedback aria-live="polite" aria-atomic="true">
+          {serverSnapshot?.recovered_from_backup && (
+            <div className="priority-rules-banner priority-rules-banner--warning" role="alert">
+              <RuleIcon kind="alert" size={15} />
+              <span>规则文件已从备份恢复，请核对后再保存。</span>
             </div>
-            <span className="priority-rules-order-hint"><span aria-hidden="true">⠿</span> 拖动或使用箭头排序</span>
-          </div>
-          {draftRules.length === 0 ? (
-            <div className="priority-rules-empty-state" role="status">
-              <div className="priority-rules-empty-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" focusable="false">
-                  <path d="M5 7h14M5 12h14M5 17h9" />
-                  <circle cx="18" cy="17" r="2" />
-                </svg>
-              </div>
-              <strong>暂无优先级规则</strong>
-              <span>添加发件人或关键词规则，让新同步的邮件自动进入合适的优先级。</span>
+          )}
+          {serverSnapshot?.degraded && (
+            <div className="priority-rules-banner priority-rules-banner--error" role="alert">
+              <RuleIcon kind="alert" size={15} />
+              <span>规则文件处于降级状态，当前不可编辑。</span>
             </div>
-          ) : (
-            <ol aria-label="优先级规则列表" className="priority-rules-list">
-              {draftRules.map((rule, index) => (
-                <li
-                  key={rule.id}
-                  data-rule-row={rule.id}
-                  data-rule-position={String(index + 1)}
-                  data-rule-enabled={rule.enabled ? "true" : "false"}
-                  aria-label={`第 ${index + 1} 条规则：${rule.pattern || "未填写匹配内容"}`}
-                  className={`priority-rules-row${rule.enabled ? "" : " priority-rules-row--disabled"}${pendingDeleteId === rule.id ? " priority-rules-row--pending-delete" : ""}`}
-                  draggable={canEdit && pendingDeleteId !== rule.id}
-                  onDragStart={(event) => handleDragStart(event, rule.id)}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => handleDrop(event, rule.id)}
-                  onDragEnd={() => { draggedRuleRef.current = null; }}
-                >
-                  <div className="priority-rules-row-grid">
-                    <div className="priority-rules-row-order">
-                      <span className="priority-rules-position" data-rule-position aria-label={`第 ${index + 1} 条`}>{String(index + 1).padStart(2, "0")}</span>
-                      <button type="button" aria-label="拖动规则" title="拖动排序" disabled={!canEdit} className="priority-rules-drag-handle">⠿</button>
-                    </div>
-                    <div className="priority-rules-row-body">
-                      <div className="priority-rules-row-toolbar">
-                        <div className="priority-rules-row-meta">
-                          <label className="priority-rules-toggle">
-                            <input type="checkbox" checked={rule.enabled} disabled={!canEdit} aria-label="启用规则" data-rule-field="enabled" onChange={(event) => updateRule(rule.id, "enabled", event.target.checked)} />
-                            <span className="priority-rules-switch" aria-hidden="true" />
-                            <span>启用</span>
-                          </label>
-                          <span className={`priority-rules-level-badge priority-rules-level-badge--${rule.level}`} data-priority-level={rule.level}>{RULE_ACTIONS[rule.mode === "watch" ? "watch" : rule.level]}</span>
-                          <span className="priority-rules-type-badge">{rule.type === "sender" ? "发件人" : "关键词"}</span>
-                          {rule.source === "legacy" && <span className="priority-rules-legacy-badge">旧版规则</span>}
-                          {pendingDeleteId === rule.id && <span className="priority-rules-pending-delete-badge">待确认</span>}
-                        </div>
-                        <div className="priority-rules-row-actions">
-                          {pendingDeleteId === rule.id ? (
-                            <div className="priority-rules-delete-confirmation" role="group" aria-label="确认删除规则">
-                              <span>确认移除这条规则？删除仅影响当前草稿，保存后才会生效。</span>
-                              <button type="button" className="priority-rules-delete-button" data-rule-action="confirm-delete" onClick={() => confirmDeleteRule(rule.id)} autoFocus>确认删除</button>
-                              <button type="button" className="priority-rules-icon-button priority-rules-delete-cancel" data-rule-action="cancel-delete" onClick={cancelDeleteRule}>保留规则</button>
-                            </div>
-                          ) : (
-                            <>
-                              <button type="button" aria-label="规则上移" title="上移" disabled={!canEdit || index === 0} onClick={() => moveBy(rule.id, -1)} className="priority-rules-icon-button">↑</button>
-                              <button type="button" aria-label="规则下移" title="下移" disabled={!canEdit || index === draftRules.length - 1} onClick={() => moveBy(rule.id, 1)} className="priority-rules-icon-button">↓</button>
-                              <button type="button" aria-label="删除规则" title="删除规则" disabled={!canEdit} onClick={() => requestDeleteRule(rule.id)} className="priority-rules-delete-button">删除</button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <div className="priority-rules-fields">
-                        <label className="priority-rules-field">
-                          <span>规则类型</span>
-                          <select className="priority-rules-control" aria-label="规则类型" data-rule-field="type" value={rule.type} disabled={!canEdit} onChange={(event) => updateRule(rule.id, "type", event.target.value)}>
-                            <option value="sender">发件人</option>
-                            <option value="keyword">关键词</option>
-                          </select>
-                        </label>
-                        <label className="priority-rules-field priority-rules-field--pattern">
-                          <span>匹配内容</span>
-                          <input className="priority-rules-control" aria-label="规则模式" aria-describedby={`priority-rule-pattern-help-${rule.id}`} data-rule-field="pattern" type="text" value={rule.pattern} disabled={!canEdit} placeholder={rule.type === "sender" ? "完整邮箱地址" : "主题或正文短语"} onChange={(event) => updateRule(rule.id, "pattern", event.target.value)} onInput={(event) => updateRule(rule.id, "pattern", event.currentTarget.value)} />
-                          <small id={`priority-rule-pattern-help-${rule.id}`}>{rulePatternHelp(rule)}</small>
-                        </label>
-                        <label className="priority-rules-field">
-                          <span>匹配方式</span>
-                          <select className="priority-rules-control" aria-label="匹配方式" data-rule-field="match" value={rule.match} disabled={!canEdit} onChange={(event) => updateRule(rule.id, "match", event.target.value)}>
-                            {rule.type === "sender" && <option value="exact">邮箱地址精准匹配</option>}
-                            {rule.type === "sender" && rule.source === "legacy" && <option value="contains">发件人文本包含</option>}
-                            {rule.type === "keyword" && <option value="contains">主题和正文包含</option>}
-                          </select>
-                        </label>
-                        <label className="priority-rules-field">
-                          <span>规则动作</span>
-                          <select className={`priority-rules-control priority-rules-level-control priority-rules-level-control--${rule.level}`} aria-label="规则动作" data-rule-field="action" value={rule.mode === "watch" ? "watch" : rule.level} disabled={!canEdit} onChange={(event) => updateRule(rule.id, "action", event.target.value)}>
-                            {Object.entries(RULE_ACTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                          </select>
-                        </label>
-                      </div>
-                      {!rule.enabled && <span className="priority-rules-row-note">已停用，不参与新邮件匹配</span>}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ol>
+          )}
+          {errorMessage && (
+            <div className="priority-rules-banner priority-rules-banner--error" role="alert">
+              <RuleIcon kind="alert" size={15} />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+          {conflictMessage && (
+            <div className="priority-rules-banner priority-rules-banner--conflict" role="alert">
+              <RuleIcon kind="refresh" size={15} />
+              <span>{conflictMessage}</span>
+              <button type="button" className="priority-rules-banner-action" onClick={() => void loadSnapshot()}>
+                重新加载最新规则
+              </button>
+            </div>
+          )}
+          {successMessage && (
+            <div className="priority-rules-banner priority-rules-banner--success" role="status">
+              <RuleIcon kind="check" size={15} />
+              <span>{successMessage}</span>
+            </div>
+          )}
+          {draftMessage && (
+            <div className="priority-rules-banner priority-rules-banner--info" role="status">
+              <RuleIcon kind="info" size={15} />
+              <span>{draftMessage}</span>
+            </div>
           )}
         </div>
-      )}
+
+        {/* Inline New Rule Composer */}
+        {newRuleDraft && (
+          <section className="priority-rules-new-rule" data-new-rule aria-labelledby="priority-new-rule-title">
+            <div className="priority-rules-new-rule-header">
+              <div>
+                <h3 id="priority-new-rule-title">新建{newRuleDraft.type === "sender" ? "发件人" : "关键词"}规则</h3>
+                <p className="priority-rules-new-rule-description">先填写条件，确认后加入当前草稿；保存后才会影响后续同步。</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost priority-rules-new-rule-close"
+                data-new-rule-action="cancel"
+                aria-label="取消新建规则"
+                title="取消新建规则"
+                onClick={closeNewRule}
+              >
+                <RuleIcon kind="x" size={15} />
+              </button>
+            </div>
+            <div className="priority-rules-new-rule-fields">
+              <label className="priority-rules-field priority-rules-field--pattern">
+                <span>匹配内容</span>
+                <input
+                  ref={newRulePatternRef}
+                  className="priority-rules-control"
+                  data-new-rule-field="pattern"
+                  type="text"
+                  value={newRuleDraft.pattern}
+                  placeholder={newRuleGuidance?.placeholder}
+                  aria-describedby="priority-new-rule-pattern-help"
+                  aria-invalid={newRuleError ? "true" : "false"}
+                  disabled={!canEdit}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setNewRuleDraft((current) => current ? { ...current, pattern: value } : current);
+                    setNewRuleError(null);
+                  }}
+                  onInput={(event) => {
+                    const value = event.currentTarget.value;
+                    setNewRuleDraft((current) => current ? { ...current, pattern: value } : current);
+                    setNewRuleError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      closeNewRule();
+                    } else if (event.key === "Enter" && newRuleDraft.pattern.trim()) {
+                      event.preventDefault();
+                      submitNewRule();
+                    }
+                  }}
+                />
+                <small id="priority-new-rule-pattern-help">{newRuleGuidance?.help}</small>
+              </label>
+              <div className="priority-rules-field priority-rules-new-rule-semantics" data-new-rule-field="match" aria-label="匹配方式">
+                <span>匹配方式</span>
+                <strong>{newRuleGuidance?.title}</strong>
+                <small>{newRuleGuidance?.description} {newRuleGuidance?.detail}。</small>
+              </div>
+              <label className="priority-rules-field">
+                <span>规则动作</span>
+                <select
+                  className={`priority-rules-control priority-rules-level-control priority-rules-level-control--${ruleActionFields(newRuleDraft.action).level}`}
+                  data-new-rule-field="action"
+                  aria-label="新规则动作"
+                  value={newRuleDraft.action}
+                  disabled={!canEdit}
+                  onChange={(event) => setNewRuleDraft((current) => current ? { ...current, action: event.target.value as RuleAction } : current)}
+                >
+                  {Object.entries(RULE_ACTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="priority-rules-new-rule-preview" aria-live="polite">{newRulePreview(newRuleDraft)}</p>
+            {newRuleError && <p className="priority-rules-new-rule-error" role="alert">{newRuleError}</p>}
+            <div className="priority-rules-new-rule-footer">
+              <span>新规则默认启用；添加后仍需点击“保存更改”才会真正生效。</span>
+              <div className="priority-rules-new-rule-actions">
+                <button type="button" className="btn btn-sm btn-secondary" data-new-rule-action="cancel" onClick={closeNewRule}>取消</button>
+                <button type="button" className="btn btn-sm btn-primary" data-new-rule-action="submit" disabled={!canEdit || !newRuleDraft.pattern.trim()} onClick={submitNewRule}>
+                  <RuleIcon kind="plus" size={14} />
+                  添加规则
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Loading & Error States */}
+        {loading && (
+          <div className="priority-rules-state priority-rules-state--loading" role="status">
+            <span className="priority-rules-spinner" aria-hidden="true" />
+            <span>正在加载规则…</span>
+          </div>
+        )}
+        {!loading && unavailable && !serverSnapshot && (
+          <div className="priority-rules-state priority-rules-state--error" role="status">
+            <RuleIcon kind="alert" size={18} />
+            <div className="priority-rules-state-copy">
+              <strong>暂时无法加载规则</strong>
+              <span>请检查 WebUI 服务状态后重试。</span>
+            </div>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadSnapshot()}>重新加载</button>
+          </div>
+        )}
+
+        {/* Layer 2: Rule List (Grouped Inset List) */}
+        {!loading && serverSnapshot && (
+          <>
+            <section className="priority-rules-section" aria-label="规则列表">
+              <div className="priority-rules-section-head">
+                <div className="priority-rules-section-title-group">
+                  <h3 className="priority-rules-section-title">规则顺序</h3>
+                  <span className="priority-rules-section-hint">匹配到第一条适用的固定规则后即采用该等级</span>
+                </div>
+                <span className="priority-rules-order-hint">
+                  <RuleIcon kind="grip" size={13} />
+                  拖动或使用箭头排序
+                </span>
+              </div>
+
+              {draftRules.length === 0 ? (
+                <div className="priority-rules-empty-state" role="status">
+                  <div className="priority-rules-empty-icon" aria-hidden="true">
+                    <RuleIcon kind="sliders" size={20} />
+                  </div>
+                  <strong>暂无优先级规则</strong>
+                  <span>添加发件人或关键词规则，让新同步的邮件自动进入合适的优先级。</span>
+                </div>
+              ) : (
+                <div className="priority-rules-inset-group">
+                  <ol aria-label="优先级规则列表" className="priority-rules-list">
+                    {draftRules.map((rule, index) => (
+                      <li
+                        key={rule.id}
+                        data-rule-row={rule.id}
+                        data-rule-position={String(index + 1)}
+                        data-rule-enabled={rule.enabled ? "true" : "false"}
+                        aria-label={`第 ${index + 1} 条规则：${rule.pattern || "未填写匹配内容"}`}
+                        className={`priority-rules-row${rule.enabled ? "" : " priority-rules-row--disabled"}${pendingDeleteId === rule.id ? " priority-rules-row--pending-delete" : ""}`}
+                        draggable={canEdit && pendingDeleteId !== rule.id}
+                        onDragStart={(event) => handleDragStart(event, rule.id)}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => handleDrop(event, rule.id)}
+                        onDragEnd={() => { draggedRuleRef.current = null; }}
+                      >
+                        <div className="priority-rules-row-toolbar">
+                          <div className="priority-rules-row-meta">
+                            <button
+                              type="button"
+                              aria-label="拖动规则"
+                              title="拖动排序"
+                              disabled={!canEdit}
+                              className="priority-rules-drag-handle"
+                            >
+                              <RuleIcon kind="grip" size={14} />
+                            </button>
+                            <span className="priority-rules-position" data-rule-position aria-label={`第 ${index + 1} 条`}>
+                              {String(index + 1).padStart(2, "0")}
+                            </span>
+                            <label className="priority-rules-toggle">
+                              <input
+                                type="checkbox"
+                                checked={rule.enabled}
+                                disabled={!canEdit}
+                                aria-label="启用规则"
+                                data-rule-field="enabled"
+                                onChange={(event) => updateRule(rule.id, "enabled", event.target.checked)}
+                              />
+                              <span className="priority-rules-switch" aria-hidden="true" />
+                              <span className="sr-only">启用</span>
+                            </label>
+                            <span
+                              className={`priority-rules-level-badge priority-rules-level-badge--${rule.level}`}
+                              data-priority-level={rule.level}
+                            >
+                              {RULE_ACTIONS[rule.mode === "watch" ? "watch" : rule.level]}
+                            </span>
+                            <span className="priority-rules-type-badge">
+                              {rule.type === "sender" ? "发件人" : "关键词"}
+                            </span>
+                            {rule.source === "legacy" && (
+                              <span className="priority-rules-legacy-badge">旧版规则</span>
+                            )}
+                            {!rule.enabled && (
+                              <span className="priority-rules-disabled-tag">已停用</span>
+                            )}
+                            {pendingDeleteId === rule.id && (
+                              <span className="priority-rules-pending-delete-badge">待确认</span>
+                            )}
+                          </div>
+                          <div className="priority-rules-row-actions">
+                            {pendingDeleteId === rule.id ? (
+                              <div className="priority-rules-delete-confirmation" role="group" aria-label="确认删除规则">
+                                <span>确认移除这条规则？删除仅影响当前草稿，保存后才会生效。</span>
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-danger"
+                                  data-rule-action="confirm-delete"
+                                  onClick={() => confirmDeleteRule(rule.id)}
+                                  autoFocus
+                                >
+                                  确认删除
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-secondary"
+                                  data-rule-action="cancel-delete"
+                                  onClick={cancelDeleteRule}
+                                >
+                                  保留规则
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label="规则上移"
+                                  title="上移"
+                                  disabled={!canEdit || index === 0}
+                                  onClick={() => moveBy(rule.id, -1)}
+                                  className="priority-rules-icon-button"
+                                >
+                                  <RuleIcon kind="arrowUp" size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="规则下移"
+                                  title="下移"
+                                  disabled={!canEdit || index === draftRules.length - 1}
+                                  onClick={() => moveBy(rule.id, 1)}
+                                  className="priority-rules-icon-button"
+                                >
+                                  <RuleIcon kind="arrowDown" size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="删除规则"
+                                  title="删除规则"
+                                  disabled={!canEdit}
+                                  onClick={() => requestDeleteRule(rule.id)}
+                                  className="priority-rules-delete-button"
+                                >
+                                  <RuleIcon kind="trash" size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="priority-rules-fields">
+                          <label className="priority-rules-field">
+                            <span>规则类型</span>
+                            <select
+                              className="priority-rules-control"
+                              aria-label="规则类型"
+                              data-rule-field="type"
+                              value={rule.type}
+                              disabled={!canEdit}
+                              onChange={(event) => updateRule(rule.id, "type", event.target.value)}
+                            >
+                              <option value="sender">发件人</option>
+                              <option value="keyword">关键词</option>
+                            </select>
+                          </label>
+                          <label className="priority-rules-field priority-rules-field--pattern">
+                            <span>匹配内容</span>
+                            <input
+                              className="priority-rules-control"
+                              aria-label="规则模式"
+                              aria-describedby={`priority-rule-pattern-help-${rule.id}`}
+                              data-rule-field="pattern"
+                              type="text"
+                              value={rule.pattern}
+                              disabled={!canEdit}
+                              placeholder={rule.type === "sender" ? "完整邮箱地址" : "主题或正文短语"}
+                              onChange={(event) => updateRule(rule.id, "pattern", event.target.value)}
+                              onInput={(event) => updateRule(rule.id, "pattern", event.currentTarget.value)}
+                            />
+                            <small id={`priority-rule-pattern-help-${rule.id}`}>{rulePatternHelp(rule)}</small>
+                          </label>
+                          <label className="priority-rules-field">
+                            <span>匹配方式</span>
+                            <select
+                              className="priority-rules-control"
+                              aria-label="匹配方式"
+                              data-rule-field="match"
+                              value={rule.match}
+                              disabled={!canEdit}
+                              onChange={(event) => updateRule(rule.id, "match", event.target.value)}
+                            >
+                              {rule.type === "sender" && <option value="exact">邮箱地址精准匹配</option>}
+                              {rule.type === "sender" && rule.source === "legacy" && <option value="contains">发件人文本包含</option>}
+                              {rule.type === "keyword" && <option value="contains">主题和正文包含</option>}
+                            </select>
+                          </label>
+                          <label className="priority-rules-field">
+                            <span>规则动作</span>
+                            <select
+                              className={`priority-rules-control priority-rules-level-control priority-rules-level-control--${rule.level}`}
+                              aria-label="规则动作"
+                              data-rule-field="action"
+                              value={rule.mode === "watch" ? "watch" : rule.level}
+                              disabled={!canEdit}
+                              onChange={(event) => updateRule(rule.id, "action", event.target.value)}
+                            >
+                              {Object.entries(RULE_ACTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </section>
+
+            {/* Layer 3: History Recalculation (Below Rule List, Always Directly Interactive) */}
+            <PriorityRulesHistoryPanel
+              revision={serverSnapshot.revision}
+              disabled={!rulesReady || hasDraft || conflictMessage !== null}
+              hasDraft={hasDraft}
+              onSaveAndPreview={isDirty && canEdit && pendingDeleteId === null && newRuleDraft === null ? save : undefined}
+              onReloadRules={() => void loadSnapshot()}
+              onApplyingChange={setHistoryApplying}
+              onApplied={onHistoryApplied}
+            />
+          </>
+        )}
+      </div>
+
       <ConfirmModal
         isOpen={confirmLeaveDraft}
         title="确认离开"

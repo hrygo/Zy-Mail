@@ -1,8 +1,121 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+type ProtectIconKind =
+  | "alert"
+  | "check"
+  | "history"
+  | "info"
+  | "mail"
+  | "plus"
+  | "refresh"
+  | "undo"
+  | "shieldAlert"
+  | "shieldCheck"
+  | "trash"
+  | "upload";
+
+function ProtectIcon({ kind, size = 14 }: { kind: ProtectIconKind; size?: number }) {
+  switch (kind) {
+    case "alert":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+      );
+    case "check":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      );
+    case "history":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l4 2" />
+        </svg>
+      );
+    case "info":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+      );
+    case "mail":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect width="20" height="16" x="2" y="4" rx="2" />
+          <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+        </svg>
+      );
+    case "plus":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 12h14" />
+          <path d="M12 5v14" />
+        </svg>
+      );
+    case "refresh":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+          <path d="M16 16h5v5" />
+        </svg>
+      );
+    case "undo":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 7v6h6" />
+          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+        </svg>
+      );
+    case "shieldAlert":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </svg>
+      );
+    case "shieldCheck":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      );
+    case "trash":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 6h18" />
+          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        </svg>
+      );
+    case "upload":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+      );
+  }
+}
 
 import "../styles/protected-recipients.css";
 import { ProtectedRecipientsSnapshot } from "../types";
 import { ConfirmModal } from "./ConfirmModal";
+import { useHeaderSlots } from "./HeaderSlotContext";
 
 const LOAD_ERROR_MESSAGE = "收件人保护名单暂时无法读取，当前为只读状态。";
 const SAVE_ERROR_MESSAGE = "保存保护名单失败，请稍后重试。";
@@ -94,6 +207,7 @@ export function ProtectedRecipientsPanel({
 }: {
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
 } = {}) {
+  const { leadingEl } = useHeaderSlots();
   const [snapshot, setSnapshot] = useState<ProtectedRecipientsSnapshot | null>(null);
   const [draft, setDraft] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -431,346 +545,398 @@ export function ProtectedRecipientsPanel({
 
   const rendered = draft.slice(0, visibleLimit);
 
+  const topbarHeading = (
+    <div className="protected-recipients-title-row">
+      <h2 id="protected-recipients-title" className="protected-recipients-topbar-title">收件人保护</h2>
+      {snapshot?.policy_version && (
+        <span className="protected-recipients-version" data-tabular="true">版本 {snapshot.policy_version}</span>
+      )}
+      {expiresAtLabel && (
+        <span className={`protected-recipients-version protected-recipients-version--expiry${expired ? " is-expired" : ""}`} data-tabular="true">
+          {expired ? "已于 " : "有效期至 "}{expiresAtLabel}
+        </span>
+      )}
+      {isDirty && (
+        <span className="protected-recipients-dirty" role="status">有未保存更改</span>
+      )}
+    </div>
+  );
+
   return (
     <section className="protected-recipients-container" aria-labelledby="protected-recipients-title" aria-busy={loading}>
-      <header className="protected-recipients-header">
-        <div className="protected-recipients-heading">
-          <p className="protected-recipients-eyebrow">发送安全</p>
-          <div className="protected-recipients-title-row">
-            <h2 id="protected-recipients-title">收件人保护</h2>
-            {snapshot?.policy_version && (
-              <span className="protected-recipients-version" data-tabular="true">版本 {snapshot.policy_version}</span>
-            )}
-            {expiresAtLabel && (
-              <span className="protected-recipients-version protected-recipients-version--expiry" data-tabular="true">
-                {expired ? "已于 " : "有效期至 "}{expiresAtLabel}
-              </span>
-            )}
-          </div>
-          <p className="protected-recipients-description">
-            维护一份名单。发信时如果收件人在名单里，系统会先拦一下让你确认，确认后才发出。
-          </p>
-        </div>
-        <div className="protected-recipients-summary" aria-label="名单统计">
-          <div className="protected-recipients-stat">
-            <strong>{draft.length} 人</strong>
-            <span>名单内</span>
-          </div>
-        </div>
-      </header>
+      {leadingEl ? (
+        createPortal(topbarHeading, leadingEl)
+      ) : (
+        <header className="protected-recipients-header">
+          {topbarHeading}
+        </header>
+      )}
 
-      <div className="protected-recipients-note" role="note">
-        <span className="protected-recipients-note-icon" aria-hidden="true">i</span>
-        <span>{SCOPE_NOTICE}</span>
-      </div>
-
-      <div className="protected-recipients-feedback" aria-live="polite" aria-atomic="true">
-        {expired && (
-          <div className="protected-recipients-banner protected-recipients-banner--error" role="alert">
-            <span className="protected-recipients-banner-icon" aria-hidden="true">!</span>
-            <span>当前名单已过有效期，发送已被完全阻止。请联系管理员换取新的策略包后再编辑。</span>
-          </div>
-        )}
-        {errorMessage && (
-          <div className="protected-recipients-banner protected-recipients-banner--error" role="alert">
-            <span className="protected-recipients-banner-icon" aria-hidden="true">!</span>
-            <span>{errorMessage}</span>
-          </div>
-        )}
-        {conflictMessage && (
-          <div className="protected-recipients-banner protected-recipients-banner--conflict" role="alert">
-            <span className="protected-recipients-banner-icon" aria-hidden="true">↻</span>
-            <span>{conflictMessage}</span>
-            <button type="button" className="btn btn-sm btn-secondary protected-recipients-banner-action" onClick={() => void loadSnapshot()}>
-              重新加载最新名单
-            </button>
-          </div>
-        )}
-        {successMessage && (
-          <div className="protected-recipients-banner protected-recipients-banner--success" role="status">
-            <span className="protected-recipients-banner-icon" aria-hidden="true">✓</span>
-            <span>{successMessage}</span>
-            {reloadHint && (
-              <button type="button" className="btn btn-sm btn-secondary protected-recipients-banner-action" onClick={() => void loadSnapshot()}>
-                重新加载名单
+      <div className="protected-recipients-canvas">
+        {/* Layer 1: Overview & Quick-Add Hero Card */}
+        <section className={`protected-recipients-hero-card${expired ? " is-expired" : ""}`} aria-label="发送安全概览与操作">
+          <div className="protected-recipients-hero-main">
+            <div className={`protected-recipients-hero-badge${expired ? " is-expired" : ""}`} aria-hidden="true">
+              {expired ? <ProtectIcon kind="shieldAlert" size={20} /> : <ProtectIcon kind="shieldCheck" size={20} />}
+            </div>
+            <div className="protected-recipients-hero-copy">
+              <h3 className="protected-recipients-hero-title">重要收件人发送前二次确认</h3>
+              <p className="protected-recipients-description">
+                维护一份名单。发信时如果收件人在名单里，系统会先拦一下让你确认，确认后才发出。
+              </p>
+              <p className="protected-recipients-note" role="note">
+                <ProtectIcon kind="info" size={13} />
+                <span>{SCOPE_NOTICE}</span>
+              </p>
+            </div>
+            <div className="protected-recipients-save-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={!canEdit || !isDirty}
+                onClick={() => {
+                  if (snapshot) {
+                    setDraft([...snapshot.recipients]);
+                    setSuccessMessage(null);
+                    setConflictMessage(null);
+                    setAddError(null);
+                    setPendingEmptySave(false);
+                    setLastRemoved(null);
+                  }
+                }}
+              >
+                取消
               </button>
-            )}
+              <button
+                type="button"
+                className="btn btn-sm btn-primary protected-recipients-save-button"
+                disabled={!canEdit || !isDirty}
+                onClick={() => void save()}
+              >
+                {saving && <span className="protected-recipients-spinner" aria-hidden="true" />}
+                {saving ? "保存中…" : "保存更改"}
+              </button>
+            </div>
           </div>
-        )}
-        {pendingEmptySave && (
-          <div className="protected-recipients-banner protected-recipients-banner--conflict" role="alert">
-            <span className="protected-recipients-banner-icon" aria-hidden="true">△</span>
-            <span>{EMPTY_CONFIRM_MESSAGE}</span>
-            <button type="button" className="btn btn-sm btn-danger protected-recipients-banner-action" onClick={() => void submit(draft)}>
-              确认清空并保存
-            </button>
-            <button type="button" className="btn btn-sm btn-secondary protected-recipients-banner-action" onClick={() => setPendingEmptySave(false)}>
-              取消
-            </button>
-          </div>
-        )}
-      </div>
 
-      <div className="protected-recipients-toolbar">
-        <div className="protected-recipients-add">
-          <div className="protected-recipients-add-row">
-            <label className="protected-recipients-add-label" htmlFor="protected-recipients-new-entry">
-              添加到名单
-            </label>
-            <input
-              id="protected-recipients-new-entry"
-              ref={addInputRef}
-              className="protected-recipients-control protected-recipients-add-input"
-              type="text"
-              inputMode="email"
-              autoComplete="off"
-              placeholder="name@example.com"
-              value={newEntry}
-              disabled={!canEdit}
-              aria-invalid={addError ? "true" : "false"}
-              aria-describedby="protected-recipients-add-help"
-              onChange={(event) => {
-                setNewEntry(event.target.value);
-                setAddError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  addEntry();
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-md btn-secondary protected-recipients-add-button"
-              disabled={!canEdit || !newEntry.trim()}
-              onClick={addEntry}
-            >
-              <span aria-hidden="true">＋</span>
-              添加
-            </button>
-          </div>
-          <small id="protected-recipients-add-help" className={addError ? "protected-recipients-add-error" : undefined} role={addError ? "alert" : undefined}>
-            {addError || "只能填完整邮箱地址，不支持“整个公司域名”这种写法。"}
-          </small>
-          <div className="protected-recipients-batch-toggle">
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              aria-expanded={batchOpen}
-              disabled={!canEdit}
-              onClick={() => setBatchOpen((open) => !open)}
-            >
-              {batchOpen ? "收起批量导入" : "批量导入"}
-            </button>
-          </div>
-          {batchOpen && (
-            <div className="protected-recipients-batch-box">
-              <label htmlFor="protected-recipients-batch-input" className="protected-recipients-batch-label">
-                批量粘贴邮箱（支持换行、逗号或分号分隔）
-              </label>
-              <textarea
-                id="protected-recipients-batch-input"
-                className="protected-recipients-control protected-recipients-batch-textarea"
-                rows={4}
-                placeholder={"alice@example.com\nbob@example.com, carol@example.com"}
-                value={batchInput}
-                disabled={!canEdit}
-                onChange={(event) => setBatchInput(event.target.value)}
-              />
-              <div className="protected-recipients-batch-actions">
+          <div className="protected-recipients-hero-footer">
+            <div className="protected-recipients-add">
+              <div className="protected-recipients-add-row">
+                <label className="sr-only" htmlFor="protected-recipients-new-entry">
+                  添加到名单
+                </label>
+                <input
+                  id="protected-recipients-new-entry"
+                  ref={addInputRef}
+                  className="protected-recipients-control protected-recipients-add-input"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="off"
+                  placeholder="输入完整邮箱，例如 name@example.com"
+                  value={newEntry}
+                  disabled={!canEdit}
+                  aria-invalid={addError ? "true" : "false"}
+                  aria-describedby="protected-recipients-add-help"
+                  onChange={(event) => {
+                    setNewEntry(event.target.value);
+                    setAddError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      addEntry();
+                    }
+                  }}
+                />
                 <button
                   type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!canEdit || !batchInput.trim()}
-                  onClick={handleBatchImport}
+                  className="btn btn-sm btn-secondary protected-recipients-add-button"
+                  disabled={!canEdit || !newEntry.trim()}
+                  onClick={addEntry}
                 >
-                  解析并导入
+                  <ProtectIcon kind="plus" size={14} />
+                  添加
                 </button>
-                {batchSummary && (
-                  <span className="protected-recipients-batch-summary" role="status">
-                    新增 {batchSummary.added} 条 / 跳过重复 {batchSummary.duplicates} 条 / 格式无效 {batchSummary.invalid} 条
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost protected-recipients-batch-btn"
+                  aria-expanded={batchOpen}
+                  disabled={!canEdit}
+                  onClick={() => setBatchOpen((open) => !open)}
+                >
+                  <ProtectIcon kind="upload" size={13} />
+                  {batchOpen ? "收起批量导入" : "批量导入"}
+                </button>
+                <div className="protected-recipients-summary" aria-label="名单统计">
+                  <span className="protected-recipients-stat-chip" data-tabular="true">
+                    <strong>{draft.length} 人</strong>
                   </span>
-                )}
+                </div>
+              </div>
+              <small
+                id="protected-recipients-add-help"
+                className={addError ? "protected-recipients-add-error" : "protected-recipients-add-help"}
+                role={addError ? "alert" : undefined}
+              >
+                {addError || "只能填完整邮箱地址，不支持“整个公司域名”这种写法。"}
+              </small>
+              {batchOpen && (
+                <div className="protected-recipients-batch-box">
+                  <label htmlFor="protected-recipients-batch-input" className="protected-recipients-batch-label">
+                    批量粘贴邮箱（支持换行、逗号或分号分隔）
+                  </label>
+                  <textarea
+                    id="protected-recipients-batch-input"
+                    className="protected-recipients-control protected-recipients-batch-textarea"
+                    rows={4}
+                    placeholder={"alice@example.com\nbob@example.com, carol@example.com"}
+                    value={batchInput}
+                    disabled={!canEdit}
+                    onChange={(event) => setBatchInput(event.target.value)}
+                  />
+                  <div className="protected-recipients-batch-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={!canEdit || !batchInput.trim()}
+                      onClick={handleBatchImport}
+                    >
+                      解析并导入
+                    </button>
+                    {batchSummary && (
+                      <span className="protected-recipients-batch-summary" role="status">
+                        新增 {batchSummary.added} 条 / 跳过重复 {batchSummary.duplicates} 条 / 格式无效 {batchSummary.invalid} 条
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Feedback Banners */}
+        <div className="protected-recipients-feedback" aria-live="polite" aria-atomic="true">
+          {expired && (
+            <div className="protected-recipients-banner protected-recipients-banner--error" role="alert">
+              <ProtectIcon kind="alert" size={15} />
+              <span>当前名单已过有效期，发送已被完全阻止。请联系管理员换取新的策略包后再编辑。</span>
+            </div>
+          )}
+          {errorMessage && (
+            <div className="protected-recipients-banner protected-recipients-banner--error" role="alert">
+              <ProtectIcon kind="alert" size={15} />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+          {conflictMessage && (
+            <div className="protected-recipients-banner protected-recipients-banner--conflict" role="alert">
+              <ProtectIcon kind="refresh" size={15} />
+              <span>{conflictMessage}</span>
+              <button type="button" className="btn btn-xs btn-secondary protected-recipients-banner-action" onClick={() => void loadSnapshot()}>
+                重新加载最新名单
+              </button>
+            </div>
+          )}
+          {successMessage && (
+            <div className="protected-recipients-banner protected-recipients-banner--success" role="status">
+              <ProtectIcon kind="check" size={15} />
+              <span>{successMessage}</span>
+              {reloadHint && (
+                <button type="button" className="btn btn-xs btn-secondary protected-recipients-banner-action" onClick={() => void loadSnapshot()}>
+                  重新加载名单
+                </button>
+              )}
+            </div>
+          )}
+          {pendingEmptySave && (
+            <div className="protected-recipients-banner protected-recipients-banner--conflict" role="alert">
+              <ProtectIcon kind="alert" size={15} />
+              <span>{EMPTY_CONFIRM_MESSAGE}</span>
+              <div className="protected-recipients-banner-actions">
+                <button type="button" className="btn btn-xs btn-danger" onClick={() => void submit(draft)}>
+                  确认清空并保存
+                </button>
+                <button type="button" className="btn btn-xs btn-secondary" onClick={() => setPendingEmptySave(false)}>
+                  取消
+                </button>
               </div>
             </div>
           )}
         </div>
-        <div className="protected-recipients-save-actions">
-          {isDirty && <span className="protected-recipients-dirty" role="status">有未保存更改</span>}
-          <button
-            type="button"
-            className="btn btn-md btn-secondary"
-            disabled={!canEdit || !isDirty}
-            onClick={() => {
-              if (snapshot) {
-                setDraft([...snapshot.recipients]);
-                setSuccessMessage(null);
-                setConflictMessage(null);
-                setAddError(null);
-              }
-            }}
-          >
-            取消
-          </button>
-          <button type="button" className="btn btn-md btn-primary protected-recipients-save-button" disabled={!canEdit || !isDirty} onClick={() => void save()}>
-            {saving && <span className="protected-recipients-spinner" aria-hidden="true" />}
-            {saving ? "保存中…" : "保存更改"}
-          </button>
-        </div>
-      </div>
 
-      {loading && (
-        <div className="protected-recipients-state" role="status">
-          <span className="protected-recipients-spinner" aria-hidden="true" />
-          <span>正在读取名单…</span>
-        </div>
-      )}
-
-      {!loading && policyMissing && (
-        <div className="protected-recipients-state" role="status">
-          <div className="protected-recipients-state-icon" aria-hidden="true">i</div>
-          <div className="protected-recipients-state-copy">
-            <strong>本机还没有收件人保护策略</strong>
-            <span>公开版桌面端可一键初始化默认空名单以启用编辑和发信；若组织提供了统一策略包，也可安装后点击重新检查。</span>
+        {/* Loading & Unavailable States */}
+        {loading && (
+          <div className="protected-recipients-state" role="status">
+            <span className="protected-recipients-spinner" aria-hidden="true" />
+            <span>正在读取名单…</span>
           </div>
-          <div className="protected-recipients-state-actions">
-            <button
-              type="button"
-              className="btn btn-md btn-primary"
-              disabled={initializing}
-              onClick={() => void initializeDefaultPolicy()}
-            >
-              {initializing && <span className="protected-recipients-spinner" aria-hidden="true" />}
-              {initializing ? "初始化中…" : "初始化空名单"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-md btn-secondary"
-              disabled={initializing}
-              onClick={() => void loadSnapshot()}
-            >
+        )}
+
+        {!loading && policyMissing && (
+          <div className="protected-recipients-state" role="status">
+            <ProtectIcon kind="info" size={18} />
+            <div className="protected-recipients-state-copy">
+              <strong>本机还没有收件人保护策略</strong>
+              <span>公开版桌面端可一键初始化默认空名单以启用编辑和发信；若组织提供了统一策略包，也可安装后点击重新检查。</span>
+            </div>
+            <div className="protected-recipients-state-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={initializing}
+                onClick={() => void initializeDefaultPolicy()}
+              >
+                {initializing && <span className="protected-recipients-spinner" aria-hidden="true" />}
+                {initializing ? "初始化中…" : "初始化空名单"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={initializing}
+                onClick={() => void loadSnapshot()}
+              >
+                重新检查
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!loading && policyInvalid && (
+          <div className="protected-recipients-state protected-recipients-state--error" role="alert">
+            <ProtectIcon kind="alert" size={18} />
+            <div className="protected-recipients-state-copy">
+              <strong>本机收件人保护策略已损坏或格式无效</strong>
+              <span>为避免跳过发信保护，系统不会自动覆盖异常策略文件。请修复或重新安装策略包后点击重新检查。</span>
+            </div>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadSnapshot()}>
               重新检查
             </button>
           </div>
-        </div>
-      )}
+        )}
 
-      {!loading && policyInvalid && (
-        <div className="protected-recipients-state protected-recipients-state--error" role="alert">
-          <div className="protected-recipients-state-icon" aria-hidden="true">!</div>
-          <div className="protected-recipients-state-copy">
-            <strong>本机收件人保护策略已损坏或格式无效</strong>
-            <span>为避免跳过发信保护，系统不会自动覆盖异常策略文件。请修复或重新安装策略包后点击重新检查。</span>
-          </div>
-          <button type="button" className="btn btn-md btn-secondary" onClick={() => void loadSnapshot()}>
-            重新检查
-          </button>
-        </div>
-      )}
-
-      {!loading && unavailable && !policyMissing && !policyInvalid && (
-        <div className="protected-recipients-state protected-recipients-state--error" role="status">
-          <div className="protected-recipients-state-icon" aria-hidden="true">!</div>
-          <div className="protected-recipients-state-copy">
-            <strong>暂时无法读取名单</strong>
-            <span>请检查 WebUI 服务状态后重试。</span>
-          </div>
-          <button type="button" className="btn btn-md btn-secondary" onClick={() => void loadSnapshot()}>
-            重新加载
-          </button>
-        </div>
-      )}
-
-      {!loading && snapshot?.available && (
-        <div className="protected-recipients-list-shell">
-          {lastRemoved && (
-            <div className="protected-recipients-banner protected-recipients-banner--undo" role="status">
-              <span>已从草稿移除 {lastRemoved}。</span>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary protected-recipients-banner-action"
-                disabled={!canEdit}
-                onClick={undoRemoveEntry}
-              >
-                撤销移除
-              </button>
+        {!loading && unavailable && !policyMissing && !policyInvalid && (
+          <div className="protected-recipients-state protected-recipients-state--error" role="status">
+            <ProtectIcon kind="alert" size={18} />
+            <div className="protected-recipients-state-copy">
+              <strong>暂时无法读取名单</strong>
+              <span>请检查 WebUI 服务状态后重试。</span>
             </div>
-          )}
-          <div className="protected-recipients-list-header">
-            <div>
-              <h3>名单</h3>
-              <p>发信前命中的收件人会要求你二次确认。</p>
-            </div>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadSnapshot()}>
+              重新加载
+            </button>
           </div>
+        )}
 
-          {draft.length === 0 ? (
-            <div className="protected-recipients-empty" role="status">
-              <strong>名单是空的</strong>
-              <span>现在任何收件人都会不加确认直接发送。把需要保护的人加进来即可。</span>
+        {/* Layer 2: Recipient Inset List */}
+        {!loading && snapshot?.available && (
+          <section className="protected-recipients-section" aria-label="受保护名单">
+            {lastRemoved && (
+              <div className="protected-recipients-banner protected-recipients-banner--undo" role="status">
+                <ProtectIcon kind="undo" size={14} />
+                <span>已从草稿移除 {lastRemoved}。</span>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-secondary protected-recipients-banner-action"
+                  disabled={!canEdit}
+                  onClick={undoRemoveEntry}
+                >
+                  撤销移除
+                </button>
+              </div>
+            )}
+
+            <div className="protected-recipients-section-head">
+              <div className="protected-recipients-section-title-group">
+                <h3 className="protected-recipients-section-title">名单</h3>
+                <span className="protected-recipients-section-hint">发信前命中的收件人会要求你二次确认</span>
+              </div>
             </div>
-          ) : (
-            <>
-              <ul className="protected-recipients-list" aria-label="保护收件人名单">
-                {rendered.map((entry) => (
-                  <li key={entry} className="protected-recipients-row" data-protected-recipient={entry}>
-                    <span className="protected-recipients-address">{entry}</span>
+
+            {draft.length === 0 ? (
+              <div className="protected-recipients-empty" role="status">
+                <div className="protected-recipients-empty-icon" aria-hidden="true">
+                  <ProtectIcon kind="shieldCheck" size={20} />
+                </div>
+                <strong>名单是空的</strong>
+                <span>现在任何收件人都会不加确认直接发送。把需要保护的人加进来即可。</span>
+              </div>
+            ) : (
+              <div className="protected-recipients-inset-group">
+                <ul className="protected-recipients-list" aria-label="保护收件人名单">
+                  {rendered.map((entry) => (
+                    <li key={entry} className="protected-recipients-row" data-protected-recipient={entry}>
+                      <span className="protected-recipients-row-icon" aria-hidden="true">
+                        <ProtectIcon kind="mail" size={14} />
+                      </span>
+                      <span className="protected-recipients-address">{entry}</span>
+                      <button
+                        type="button"
+                        className="protected-recipients-remove"
+                        aria-label={`从名单移除 ${entry}`}
+                        disabled={!canEdit}
+                        onClick={() => removeEntry(entry)}
+                      >
+                        <ProtectIcon kind="trash" size={13} />
+                        移除
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {draft.length > rendered.length && (
+                  <div className="protected-recipients-overflow" role="status">
+                    <span>已显示 {rendered.length} / {draft.length} 条。</span>
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger protected-recipients-remove"
-                      aria-label={`从名单移除 ${entry}`}
-                      disabled={!canEdit}
-                      onClick={() => removeEntry(entry)}
+                      className="btn btn-xs btn-secondary"
+                      onClick={() => setVisibleLimit((current) => current + RENDER_LIMIT)}
                     >
-                      移除
+                      加载更多（剩余 {draft.length - rendered.length} 条）
                     </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Layer 3: Version History Inset Card */}
+        {!loading && snapshot?.available && snapshot.history.length > 1 && (
+          <section className="protected-recipients-section" aria-label="历史版本">
+            <div className="protected-recipients-section-head">
+              <div className="protected-recipients-section-title-group">
+                <h3 className="protected-recipients-section-title">历史版本</h3>
+                <span className="protected-recipients-section-hint">每次保存都会留一版，改错了可以退回去</span>
+              </div>
+            </div>
+            <div className="protected-recipients-inset-group">
+              <ul className="protected-recipients-history-list">
+                {snapshot.history.map((version) => (
+                  <li key={version} className="protected-recipients-history-row">
+                    <span className="protected-recipients-history-lead">
+                      <ProtectIcon kind="history" size={14} />
+                      <span className="protected-recipients-history-version" data-tabular="true">{version}</span>
+                    </span>
+                    {version === snapshot.policy_version ? (
+                      <span className="protected-recipients-history-current">当前</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-secondary protected-recipients-restore"
+                        disabled={!canEdit || restoring !== null}
+                        onClick={() => void restore(version)}
+                      >
+                        {restoring === version ? "恢复中…" : "恢复到此版本"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
-              {draft.length > rendered.length && (
-                <div className="protected-recipients-overflow" role="status">
-                  <span>已显示 {rendered.length} / {draft.length} 条。</span>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-secondary"
-                    onClick={() => setVisibleLimit((current) => current + RENDER_LIMIT)}
-                  >
-                    加载更多（剩余 {draft.length - rendered.length} 条）
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+            </div>
+          </section>
+        )}
+      </div>
 
-      {!loading && snapshot?.available && snapshot.history.length > 1 && (
-        <div className="protected-recipients-history">
-          <div className="protected-recipients-history-header">
-            <h3>历史版本</h3>
-            <p>每次保存都会留一版，改错了可以退回去。</p>
-          </div>
-          <ul className="protected-recipients-history-list">
-            {snapshot.history.map((version) => (
-              <li key={version} className="protected-recipients-history-row">
-                <span className="protected-recipients-history-version" data-tabular="true">{version}</span>
-                {version === snapshot.policy_version ? (
-                  <span className="protected-recipients-history-current">当前</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-secondary protected-recipients-restore"
-                    disabled={!canEdit || restoring !== null}
-                    onClick={() => void restore(version)}
-                  >
-                    {restoring === version ? "恢复中…" : "恢复到此版本"}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       <ConfirmModal
         isOpen={confirmLeaveDraft}
         title="确认离开"
