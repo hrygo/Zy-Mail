@@ -1,6 +1,115 @@
 export type EmbedMode = "desktop" | "web";
+export type DesktopPlatform = "macos" | "windows" | "other";
+export type WindowsBuild = "win10" | "win11";
+
+type TauriCurrentWindow = {
+  isMaximized?: () => Promise<boolean>;
+  isFullscreen?: () => Promise<boolean>;
+  isFocused?: () => Promise<boolean>;
+  minimize?: () => Promise<void>;
+  toggleMaximize?: () => Promise<void>;
+  close?: () => Promise<void>;
+  show?: () => Promise<void>;
+  startDragging?: () => Promise<void>;
+  onResized?: (cb: () => void) => Promise<() => void>;
+  onFocusChanged?: (cb: (event: { payload: boolean }) => void) => Promise<() => void>;
+};
 
 let cachedEmbedMode: EmbedMode | null = null;
+let desktopWindowBridgeBound = false;
+
+export function getTauriCurrentWindow(): TauriCurrentWindow | null {
+  if (typeof window === "undefined") return null;
+  const tauri = (window as unknown as {
+    __TAURI__?: { window?: { getCurrentWindow?: () => TauriCurrentWindow } };
+  }).__TAURI__;
+  try {
+    return tauri?.window?.getCurrentWindow?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function detectDesktopPlatform(): DesktopPlatform {
+  if (typeof navigator === "undefined") return "other";
+  const ua = `${navigator.userAgent || ""} ${navigator.platform || ""}`.toLowerCase();
+  if (ua.includes("mac")) return "macos";
+  if (ua.includes("win")) return "windows";
+  return "other";
+}
+
+function syncWindowsBuildAttribute(): void {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  const root = document.documentElement;
+  root.dataset.windowsBuild = "win11";
+  const nav = typeof navigator !== "undefined"
+    ? (navigator as Navigator & {
+      userAgentData?: { getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }> };
+    })
+    : null;
+  if (!nav?.userAgentData?.getHighEntropyValues) return;
+  void nav.userAgentData
+    .getHighEntropyValues(["platformVersion"])
+    .then((info) => {
+      const major = Number.parseInt(String(info.platformVersion || "").split(".")[0] || "", 10);
+      if (Number.isFinite(major)) {
+        // Chromium / WebView2 reports platformVersion major >= 13 for Windows 11, 1..12 for Windows 10.
+        root.dataset.windowsBuild = major >= 13 ? "win11" : "win10";
+      }
+    })
+    .catch(() => {
+      // Keep default win11 fallback
+    });
+}
+
+function bindDesktopWindowBridge(platform: DesktopPlatform): void {
+  if (desktopWindowBridgeBound || typeof document === "undefined" || !document.documentElement) {
+    return;
+  }
+  const win = getTauriCurrentWindow();
+  if (!win) return;
+  desktopWindowBridgeBound = true;
+  const root = document.documentElement;
+  root.dataset.windowFocused = "true";
+
+  const syncGeometryFlags = () => {
+    if (win.isMaximized) {
+      void win.isMaximized().then((maximized) => {
+        root.dataset.windowMaximized = maximized ? "true" : "false";
+        window.dispatchEvent(new CustomEvent("zymail:window-maximized", { detail: maximized }));
+      }).catch(() => {});
+    }
+    if (win.isFullscreen) {
+      void win.isFullscreen().then((fullscreen) => {
+        root.dataset.windowFullscreen = fullscreen ? "true" : "false";
+      }).catch(() => {});
+    }
+  };
+
+  syncGeometryFlags();
+  if (win.isFocused) {
+    void win.isFocused().then((focused) => {
+      root.dataset.windowFocused = focused ? "true" : "false";
+    }).catch(() => {});
+  }
+  if (win.onResized) {
+    void win.onResized(() => {
+      syncGeometryFlags();
+    }).catch(() => {});
+  }
+  if (win.onFocusChanged) {
+    void win.onFocusChanged((event) => {
+      root.dataset.windowFocused = event?.payload ? "true" : "false";
+    }).catch(() => {});
+  }
+
+  // On Windows, window starts hidden (visible: false) to eliminate first-frame white flash.
+  if (platform === "windows" && win.show && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      void win.show?.().catch(() => {});
+    });
+  }
+}
 
 export function parseEmbedMode(search?: string): EmbedMode {
   const rawSearch = search !== undefined
@@ -24,13 +133,31 @@ export function getEmbedMode(): EmbedMode {
 
 export function resetEmbedModeCacheForTests(): void {
   cachedEmbedMode = null;
+  desktopWindowBridgeBound = false;
 }
 
 export function initEmbedMode(): EmbedMode {
   const mode = parseEmbedMode();
   cachedEmbedMode = mode;
   if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.dataset.embed = mode;
+    const root = document.documentElement;
+    root.dataset.embed = mode;
+    if (mode === "desktop") {
+      const platform = detectDesktopPlatform();
+      root.dataset.desktopPlatform = platform;
+      if (platform === "windows") {
+        syncWindowsBuildAttribute();
+      } else {
+        delete root.dataset.windowsBuild;
+      }
+      bindDesktopWindowBridge(platform);
+    } else {
+      delete root.dataset.desktopPlatform;
+      delete root.dataset.windowsBuild;
+      delete root.dataset.windowMaximized;
+      delete root.dataset.windowFullscreen;
+      delete root.dataset.windowFocused;
+    }
   }
   return mode;
 }

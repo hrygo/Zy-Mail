@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearSidebarPreference,
+  detectDesktopPlatform,
   getEmbedMode,
   initEmbedMode,
   parseEmbedMode,
@@ -62,5 +63,14 @@ describe("embed-mode", () => {
     clearSidebarPreference("desktop");
     expect(readSidebarPreference("desktop")).toBeNull();
     expect(readSidebarPreference("web")).toBe(false);
+  });
+
+  it("detects desktop platform cleanly from userAgent", () => {
+    const origUa = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)" });
+    expect(detectDesktopPlatform()).toBe("macos");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+    expect(detectDesktopPlatform()).toBe("windows");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: origUa });
   });
 });

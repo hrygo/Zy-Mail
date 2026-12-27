@@ -284,7 +284,8 @@ pub fn run() {
                 .find(|window| window.label == "main")
                 .cloned()
                 .expect("main window config is missing");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &main_window_config)?
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &main_window_config)?
+                .title(brand::DISPLAY_NAME)
                 .on_download(downloads::handle_main_window_download)
                 .on_navigation(webui_navigation::allow_main_window_navigation)
                 // WKWebView sends target=_blank through on_navigation (cancelled
@@ -293,11 +294,41 @@ pub fn run() {
                 .on_new_window(|url, _features| {
                     let _ = webui_navigation::open_external_url(&url);
                     tauri::webview::NewWindowResponse::Deny
-                })
-                .build()?;
+                });
+
+            #[cfg(target_os = "macos")]
+            {
+                builder = builder
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
+            }
+
+            #[cfg(target_os = "windows")]
+            {
+                builder = builder
+                    .decorations(false)
+                    .shadow(true)
+                    .visible(false);
+            }
+
+            builder.build()?;
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_title(brand::DISPLAY_NAME);
+                // Title is set on the builder above; avoid post-build set_title() on macOS
+                // because Tauri v2 resets trafficLightPosition when set_title runs (tauri#13044).
                 window_state::restore_main_window(&window);
+                window_state::install_native_chrome(&window);
+                #[cfg(target_os = "windows")]
+                {
+                    // Safety net: reveal the window if the frontend first-paint show() is delayed.
+                    let win_fallback = window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+                        if !win_fallback.is_visible().unwrap_or(true) {
+                            let _ = win_fallback.show();
+                        }
+                    });
+                }
             }
             if let Err(err) = setup_app_menu(app) {
                 tracing::warn!(error = %err, "Failed to initialize native app menu");
@@ -456,6 +487,9 @@ pub fn run() {
                     }
                     WindowEvent::ThemeChanged(theme) => {
                         window_state::apply_platform_theme(window, *theme);
+                    }
+                    WindowEvent::Focused(focused) => {
+                        window_state::apply_platform_focus(window, *focused);
                     }
                     _ => {}
                 }

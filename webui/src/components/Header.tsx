@@ -1,5 +1,5 @@
 import React from "react";
-import type { EmbedMode } from "../embed-mode";
+import { detectDesktopPlatform, getTauriCurrentWindow, type EmbedMode } from "../embed-mode";
 import { Dashboard, Health } from "../types";
 import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
@@ -74,6 +74,13 @@ export function Header({
   const attentionId = updateBadge?.attentionId;
   const lastAttentionId = React.useRef<string | undefined>(undefined);
   const [pulseCandidate, setPulseCandidate] = React.useState<string>();
+  const [syncMenuOpen, setSyncMenuOpen] = React.useState(false);
+  const [windowMaximized, setWindowMaximized] = React.useState(false);
+  const syncMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  const isDesktop = embedMode === "desktop";
+  const desktopPlatform = isDesktop ? detectDesktopPlatform() : "other";
+  const showWindowsCaptions = isDesktop && desktopPlatform === "windows";
 
   React.useEffect(() => {
     if (!attentionId) setPulseCandidate(undefined);
@@ -83,12 +90,69 @@ export function Header({
     }
   }, [attentionId]);
 
+  React.useEffect(() => {
+    if (!syncMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (syncMenuRef.current && !syncMenuRef.current.contains(event.target as Node)) {
+        setSyncMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSyncMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [syncMenuOpen]);
+
+  React.useEffect(() => {
+    if (!showWindowsCaptions) return;
+    const handleMaximized = (event: Event) => {
+      setWindowMaximized(Boolean((event as CustomEvent<boolean>).detail));
+    };
+    window.addEventListener("zymail:window-maximized", handleMaximized);
+    const win = getTauriCurrentWindow();
+    if (win?.isMaximized) {
+      void win.isMaximized().then(setWindowMaximized).catch(() => {});
+    }
+    return () => window.removeEventListener("zymail:window-maximized", handleMaximized);
+  }, [showWindowsCaptions]);
+
+  const handleHeaderDoubleClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (!isDesktop) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, select, textarea, [role='button'], [role='menu'], .global-mail-search")) {
+      return;
+    }
+    const win = getTauriCurrentWindow();
+    if (win?.toggleMaximize) {
+      void win.toggleMaximize().catch(() => {});
+    }
+  };
+
+  const handleMinimize = () => {
+    void getTauriCurrentWindow()?.minimize?.().catch(() => {});
+  };
+
+  const handleToggleMaximize = () => {
+    void getTauriCurrentWindow()?.toggleMaximize?.().catch(() => {});
+  };
+
+  const handleClose = () => {
+    void getTauriCurrentWindow()?.close?.().catch(() => {});
+  };
+
   const showPulse = attentionId && pulseCandidate === attentionId;
 
   return (
     <header
       className="zymail-header"
-      data-window-drag={embedMode === "desktop" ? "true" : undefined}
+      data-window-drag={isDesktop ? "true" : undefined}
+      data-tauri-drag-region={isDesktop ? "" : undefined}
+      onDoubleClick={handleHeaderDoubleClick}
     >
       {/* Brand identity sits seamlessly on the unified toolbar surface; the mascot is the only color accent. */}
       <div
@@ -190,7 +254,7 @@ export function Header({
       {/* Quiet metrics & native toolbar actions */}
       <div className="zymail-header__actions">
         <div className="zymail-header__metrics" aria-label="邮件数量统计">
-          <span className="zymail-header__metric">
+          <span className="zymail-header__metric" title={`总计 ${dashboard?.total ?? "—"} 封（收件 ${inboundCnt} · 发件 ${outboundCnt}）`}>
             <span className="zymail-header__metric-label">总计</span>{" "}
             <b className="zymail-header__metric-value">{dashboard?.total ?? "—"}</b>
           </span>
@@ -252,6 +316,70 @@ export function Header({
               <span>{syncRunning && activeJobType === "fetchSent" ? "同步中…" : "同步发件"}</span>
             </button>
           </div>
+
+          <div className="zymail-header__sync-compact" ref={syncMenuRef}>
+            <button
+              type="button"
+              onClick={() => onSync("fetch")}
+              disabled={syncRunning}
+              className={`btn btn-sm zymail-header__sync-compact-main${syncRunning ? " zymail-header__btn--active" : ""}`}
+              title={`立即同步收件箱（总计 ${dashboard?.total ?? "—"} 封）`}
+              aria-label="同步收件"
+            >
+              <svg className={syncRunning ? "spin-icon" : undefined} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {syncRunning ? (
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                ) : (
+                  <>
+                    <path d="M12 4v12" />
+                    <path d="m7.5 11.5 4.5 4.5 4.5-4.5" />
+                    <path d="M5 19.5h14" />
+                  </>
+                )}
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSyncMenuOpen((open) => !open)}
+              disabled={syncRunning}
+              className="btn btn-sm zymail-header__sync-compact-caret"
+              aria-haspopup="menu"
+              aria-expanded={syncMenuOpen}
+              aria-label="更多同步选项"
+              title="选择同步收件或发件"
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m3 4.5 3 3 3-3" />
+              </svg>
+            </button>
+            {syncMenuOpen && (
+              <div className="zymail-header__sync-menu" role="menu" aria-label="同步选项">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="zymail-header__sync-menu-item"
+                  onClick={() => {
+                    setSyncMenuOpen(false);
+                    onSync("fetch");
+                  }}
+                >
+                  同步收件箱
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="zymail-header__sync-menu-item"
+                  onClick={() => {
+                    setSyncMenuOpen(false);
+                    onSync("fetchSent");
+                  }}
+                >
+                  同步发件箱
+                </button>
+              </div>
+            )}
+          </div>
+
           {onOpenOnboarding && (
             <button
               type="button"
@@ -270,6 +398,51 @@ export function Header({
           )}
         </div>
       </div>
+
+      {showWindowsCaptions && (
+        <div className="zymail-header__window-controls" role="group" aria-label="窗口控制">
+          <button
+            type="button"
+            className="zymail-win-caption-btn"
+            onClick={handleMinimize}
+            aria-label="最小化"
+            title="最小化"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
+              <path d="M1 5h8" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="zymail-win-caption-btn zymail-win-caption-btn--maximize"
+            onClick={handleToggleMaximize}
+            aria-label={windowMaximized ? "还原" : "最大化"}
+            title={windowMaximized ? "还原" : "最大化"}
+          >
+            {windowMaximized ? (
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
+                <path d="M2.5 3.5h5v5h-5z" />
+                <path d="M4 3.5V2h4.5v4.5H7.5" />
+              </svg>
+            ) : (
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="7" height="7" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            className="zymail-win-caption-btn zymail-win-caption-btn--close"
+            onClick={handleClose}
+            aria-label="关闭"
+            title="关闭"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" aria-hidden="true">
+              <path d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5" />
+            </svg>
+          </button>
+        </div>
+      )}
     </header>
   );
 }
