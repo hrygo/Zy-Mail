@@ -90,7 +90,6 @@ function lazyWithPreload<T extends React.ComponentType<any>>(loader: () => Promi
 const HotkeysHelpModal = lazyWithPreload(() => import("./components/HotkeysHelpModal").then((m) => ({ default: m.HotkeysHelpModal })));
 const SoftwareUpdateModal = lazyWithPreload(() => import("./components/SoftwareUpdateModal").then((m) => ({ default: m.SoftwareUpdateModal })));
 const OnboardingModal = lazyWithPreload(() => import("./components/OnboardingModal").then((m) => ({ default: m.OnboardingModal })));
-const JobsPanel = lazyWithPreload(() => import("./components/JobModal").then((m) => ({ default: m.JobsPanel })));
 const ServiceStatusPanel = lazyWithPreload(() => import("./components/ServiceStatusPanel").then((m) => ({ default: m.ServiceStatusPanel })));
 const ActionItemsPanel = lazyWithPreload(() => import("./components/ActionItemsPanel").then((m) => ({ default: m.ActionItemsPanel })));
 const PriorityRulesPanel = lazyWithPreload(() => import("./components/PriorityRulesPanel").then((m) => ({ default: m.PriorityRulesPanel })));
@@ -105,7 +104,6 @@ export function preloadLazyViews(): Promise<unknown> {
     HotkeysHelpModal.preload(),
     SoftwareUpdateModal.preload(),
     OnboardingModal.preload(),
-    JobsPanel.preload(),
     ServiceStatusPanel.preload(),
     ActionItemsPanel.preload(),
     PriorityRulesPanel.preload(),
@@ -1767,8 +1765,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const currentCompose = activeComposeSessionRef.current;
       const labels: Partial<Record<AppView, string>> = {
         compose: "返回写邮件", "mail-drafts": "返回草稿箱", today: "返回今日", actions: "返回行动项",
-        jobs: "返回同步记录", "knowledge-workbench": "返回知识工作台",
-        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回服务状态",
+        jobs: "返回同步与状态", "knowledge-workbench": "返回知识工作台",
+        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回同步与状态",
       };
       setSearchOrigin({
         ...viewRef.current,
@@ -2908,18 +2906,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               />
             </Suspense>
           </div>
-        ) : view === "jobs" ? (
-          <div className="workspace-single-pane">
-            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}><JobsPanel onRunSync={requestSync} /></Suspense>
-          </div>
-        ) : view === "service-status" ? (
+        ) : view === "jobs" || view === "service-status" ? (
           <div className="workspace-single-pane">
             <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
               <ServiceStatusPanel
                 onLogin={handleLoginInstruction}
                 onRetrySync={requestSync}
-                onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
                 syncRunning={syncRunning}
+                activeJobType={activeJobType}
+                initialSection={view === "jobs" ? "activity" : undefined}
               />
             </Suspense>
           </div>

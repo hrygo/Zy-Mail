@@ -1855,8 +1855,8 @@ test("shows the local service and the local files workspace", async () => {
     container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
     await Promise.resolve();
   });
-  expect(container.textContent).toContain("服务状态");
-    expect(container.textContent).toContain("正常");
+  expect(container.textContent).toContain("同步与状态");
+  expect(container.textContent).toContain("正常");
   expect(container.textContent).toContain("知识");
   expect(container.textContent).toContain("收件箱");
 });
@@ -2524,7 +2524,7 @@ test("wires the status login action to a safe CLI instruction", async () => {
     container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
     await flush();
   });
-  const statusButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("服务状态"));
+  const statusButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("同步与状态"));
   await act(async () => { statusButton?.click(); await flush(); });
   const loginButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("去登录"));
   expect(loginButton).toBeDefined();
@@ -2790,6 +2790,7 @@ test("opens tasks and logs as a workspace page instead of an overlay", async () 
     if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 0, byDirection: [] }) });
     if (url === "/api/classification-suggestions") return Promise.resolve({ ok: true, json: async () => ({ suggestions: [] }) });
     if (url.startsWith("/api/emails?")) return Promise.resolve({ ok: true, json: async () => ({ count: 0, total: 0, page: 1, pageCount: 1, limit: 100, results: [] }) });
+    if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ overall: "healthy", components: [], data_flows: [] }) });
     if (url === "/api/jobs") return Promise.resolve({ ok: true, json: async () => ({ current: null, history: [] }) });
     return Promise.resolve({ ok: true, json: async () => ({}) });
   });
@@ -2811,16 +2812,16 @@ test("opens tasks and logs as a workspace page instead of an overlay", async () 
       await Promise.resolve();
     });
   }
-  const jobsButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "同步记录");
-  expect(jobsButton).toBeDefined();
+  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-item"]');
+  expect(statusButton).not.toBeNull();
   await act(async () => {
-    jobsButton?.click();
+    statusButton?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  expect(container.querySelector(".workspace-single-pane .jobs-panel")).not.toBeNull();
-  expect(container.textContent).toContain("同步任务与实时日志");
+  expect(container.querySelector(".workspace-single-pane [data-testid='service-status-page']")).not.toBeNull();
+  expect(container.textContent).toContain("最近同步记录");
 });
 
 test("opens mail drafts from the mail area as a primary single-pane view", async () => {

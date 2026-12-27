@@ -207,7 +207,7 @@ describe("responsive layout architecture contract", () => {
     expect(composeCss).toContain('html[data-embed="desktop"] .compose-shell.compose-view--zen');
     expect(composeCss).toMatch(/\.compose-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;/);
     expect(composeCss).toMatch(/\.compose-action-bar__actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
-    expect(serviceStatusCss).toMatch(/\.service-status-header-actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(serviceStatusCss).toMatch(/\.sync-hero-actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
     expect(protectedRecipientsCss).toMatch(/\.protected-recipients-header\s*\{[^}]*flex-wrap:\s*nowrap;/);
     expect(mailWorkspaceCss).toMatch(/\.mail-draft-detail-toolbar,[\s\S]*?\.mail-draft-detail-toolbar-left[\s\S]*?flex-wrap:\s*nowrap;/);
     expect(indexCss).toMatch(/\.jobs-panel__actions\s*\{[^}]*flex-wrap:\s*nowrap;/);

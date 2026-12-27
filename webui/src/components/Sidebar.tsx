@@ -5,7 +5,6 @@ import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
 import { BRAND_DISPLAY_NAME, BRAND_TAGLINE, splitBrandDisplayName } from "../brand";
 import type { HeaderUpdateBadge } from "./Header";
-import { RelativeTime } from "./SyncStatusWidget";
 
 const updateAttentionIcon = "M6 4v2.5M6 8.5h.01M11 6A5 5 0 1 1 1 6a5 5 0 0 1 10 0Z";
 const idleUpdateIcon = "M2.25 6a3.75 3.75 0 0 1 6.6-2.4M9.75 6a3.75 3.75 0 0 1-6.6 2.4M9 1.85v1.85H7.15M3 10.15V8.3h1.85";
@@ -100,10 +99,6 @@ export function Sidebar({
 
   const inboundState = health?.sync?.inbound;
   const outboundState = health?.sync?.outbound;
-  const lastSuccess = [inboundState?.last_success_at, outboundState?.last_success_at]
-    .filter(Boolean)
-    .sort()
-    .pop();
   const mailboxSyncFailed = Boolean(inboundState?.failed || outboundState?.failed);
   const systemTone: "healthy" | "error" | "pending" =
     Boolean(error) || mailboxSyncFailed || health?.sessionState === "needs_action"
@@ -112,7 +107,7 @@ export function Sidebar({
         ? "pending"
         : "healthy";
   const systemStatusLabel =
-    systemTone === "healthy" ? "正常" : systemTone === "error" ? "异常" : "连接中";
+    syncRunning ? "同步中…" : systemTone === "healthy" ? "正常" : systemTone === "error" ? "异常" : "连接中";
   const systemStatusSummary =
     systemTone === "healthy"
       ? "服务正常"
@@ -126,7 +121,6 @@ export function Sidebar({
               ? "同步中…"
               : "连接中";
   const showSystemIndicator = Boolean(onOpenStatus || onSync);
-  const showSyncBadge = syncRunning || mailboxSyncFailed || Boolean(lastSuccess);
 
   const [isMoreExpanded, setIsMoreExpanded] = React.useState(isSecondaryActive);
   const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
@@ -241,68 +235,31 @@ export function Sidebar({
 
       <div className="sidebar-hub__group-divider" aria-hidden="true" />
 
-      {/* Group 2: Sync & System */}
+      {/* Group 2: Unified Sync & Status */}
       <button
         type="button"
+        data-testid="sidebar-status-item"
         onClick={() => {
-          onNavigateJobs();
+          (onOpenStatus ?? onNavigateJobs)();
           onItemClick?.();
         }}
-        className={getItemClassName(view === "jobs", true)}
-        aria-current={view === "jobs" ? "page" : undefined}
-        title={isCollapsed ? "同步记录" : undefined}
+        className={getItemClassName(view === "service-status" || view === "jobs", true)}
+        aria-current={view === "service-status" || view === "jobs" ? "page" : undefined}
+        title={`${systemStatusSummary} · 点击查看同步进度与服务状态`}
       >
         <div className="sidebar-nav__item-content">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect width="20" height="14" x="2" y="3" rx="2" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-            <line x1="12" y1="17" x2="12" y2="21" />
-            <polyline points="7 9 10 12 7 15" />
-            <line x1="12" y1="15" x2="17" y2="15" />
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
           </svg>
-          {(!isCollapsed || onItemClick) && <span>同步记录</span>}
-          {(!isCollapsed || onItemClick) && showSyncBadge && (
-            <span
-              className={`sidebar-nav__badge ${
-                syncRunning
-                  ? "sidebar-nav__badge--sync-running"
-                  : mailboxSyncFailed
-                    ? "sidebar-nav__badge--sync-error"
-                    : "sidebar-nav__badge--sync-ok"
-              }`}
-            >
-              {syncRunning ? "同步中…" : mailboxSyncFailed ? "异常" : <RelativeTime isoString={lastSuccess} />}
+          {(!isCollapsed || onItemClick) && <span>同步与状态</span>}
+          {(!isCollapsed || onItemClick) && (
+            <span className={`sidebar-nav__badge sidebar-nav__badge--status sidebar-nav__badge--status-${systemTone}`}>
+              <span className="sidebar-nav__status-dot" aria-hidden="true" />
+              {systemStatusLabel}
             </span>
           )}
         </div>
       </button>
-
-      {onOpenStatus && (
-        <button
-          type="button"
-          data-testid="sidebar-status-item"
-          onClick={() => {
-            onOpenStatus();
-            onItemClick?.();
-          }}
-          className={getItemClassName(view === "service-status", true)}
-          aria-current={view === "service-status" ? "page" : undefined}
-          title={`${systemStatusSummary} · 点击查看系统各组件运行状态与数据流`}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-            {(!isCollapsed || onItemClick) && <span>服务状态</span>}
-            {(!isCollapsed || onItemClick) && (
-              <span className={`sidebar-nav__badge sidebar-nav__badge--status sidebar-nav__badge--status-${systemTone}`}>
-                <span className="sidebar-nav__status-dot" aria-hidden="true" />
-                {systemStatusLabel}
-              </span>
-            )}
-          </div>
-        </button>
-      )}
       {isMacDesktop && (!isCollapsed || onItemClick) && (
         <div className="sidebar-hub__meta-footer">
           <span>{BRAND_DISPLAY_NAME}</span>

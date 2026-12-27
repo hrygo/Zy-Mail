@@ -40,6 +40,7 @@ export function Header({
   dashboard,
   onSync,
   onOpenJobs,
+  onOpenStatus,
   onOpenOnboarding,
   syncRunning,
   activeJobType = null,
@@ -234,7 +235,7 @@ export function Header({
                 >
                   同步发件箱
                 </button>
-                {onOpenJobs && (
+                {(onOpenStatus || onOpenJobs) && (
                   <>
                     <div className="zymail-header__sync-menu-divider" aria-hidden="true" />
                     <button
@@ -243,10 +244,10 @@ export function Header({
                       className="zymail-header__sync-menu-item"
                       onClick={() => {
                         setSyncMenuOpen(false);
-                        onOpenJobs();
+                        (onOpenStatus ?? onOpenJobs)?.();
                       }}
                     >
-                      同步记录
+                      同步与状态
                     </button>
                   </>
                 )}

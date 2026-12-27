@@ -59,6 +59,30 @@ const mockStatus: SystemStatus = {
   ],
 };
 
+const mockJobsPayload = {
+  current: null,
+  history: [
+    {
+      id: 102,
+      type: "fetch",
+      status: "failed",
+      startedAt: "2026-12-17T08:10:00.000Z",
+      finishedAt: "2026-12-17T08:10:12.000Z",
+      exitCode: 1,
+      log: "ERROR: coremail session expired\n请重新登录后重试",
+    },
+    {
+      id: 101,
+      type: "fetchSent",
+      status: "succeeded",
+      startedAt: "2026-12-17T07:55:00.000Z",
+      finishedAt: "2026-12-17T07:55:06.000Z",
+      exitCode: 0,
+      log: "新增 3 封，跳过 12 封，同步完成",
+    },
+  ],
+};
+
 afterEach(async () => {
   if (root) await act(() => root?.unmount());
   container?.remove();
@@ -78,15 +102,20 @@ describe("ServiceStatusPanel Component", () => {
             json: () => Promise.resolve(mockStatus),
           });
         }
+        if (url === "/api/jobs") {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(mockJobsPayload),
+          });
+        }
         return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
       }),
     );
   });
 
-  it("renders redesigned workspace page with KPI strip, anomaly-first component cards, and privacy table", async () => {
+  it("renders unified Sync & Status page with Hero card, grouped connections, sync activity, and progressive disclosures", async () => {
     const onLogin = vi.fn();
     const onRetrySync = vi.fn();
-    const onOpenJobs = vi.fn();
 
     container = document.createElement("div");
     document.body.append(container);
@@ -97,34 +126,30 @@ describe("ServiceStatusPanel Component", () => {
         <ServiceStatusPanel
           onLogin={onLogin}
           onRetrySync={onRetrySync}
-          onOpenJobs={onOpenJobs}
         />,
       );
+      await Promise.resolve();
       await Promise.resolve();
     });
 
     // Page semantics (not a modal dialog)
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector('[data-testid="service-status-page"]')).not.toBeNull();
-    expect(container.textContent).toContain("服务状态");
+    expect(container.textContent).toContain("同步与状态");
     expect(container.textContent).toContain("需要处理");
-    expect(container.textContent).toContain("1 / 5");
 
-    // Components sorted anomaly-first (failed -> needs_action -> not_started -> healthy)
-    const cards = Array.from(container.querySelectorAll('[data-testid^="status-component-"]'));
-    expect(cards.map((el) => el.getAttribute("data-testid"))).toEqual([
-      "status-component-sync.inbound",
-      "status-component-sync.outbound",
-      "status-component-coremail.session",
-      "status-component-workspace.search",
-      "status-component-service.local",
-    ]);
+    // L1 Hero card
+    const hero = container.querySelector('[data-testid="sync-status-hero"]');
+    expect(hero).not.toBeNull();
+    expect(hero?.textContent).toContain("收件上次同步");
+    expect(hero?.textContent).toContain("发件上次同步");
 
-    expect(container.textContent).toContain("service.local");
-    expect(container.textContent).toContain("coremail.session");
-    expect(container.textContent).toContain("邮箱会话认证");
-    expect(container.textContent).toContain("邮件头");
-    expect(container.textContent).toContain("尚未开始");
+    // L2 Core Connections grouped list
+    const connectionList = container.querySelector('[data-testid="sync-connection-list"]');
+    expect(connectionList).not.toBeNull();
+    expect(connectionList?.querySelector('[data-testid="connection-row-account"]')).not.toBeNull();
+    expect(connectionList?.querySelector('[data-testid="connection-row-sync"]')).not.toBeNull();
+    expect(connectionList?.querySelector('[data-testid="connection-row-local"]')).not.toBeNull();
 
     // Actions wired cleanly
     const buttons = Array.from(container.querySelectorAll("button"));
@@ -144,13 +169,64 @@ describe("ServiceStatusPanel Component", () => {
     expect(onRetrySync).toHaveBeenCalledWith("fetch");
     expect(onRetrySync).toHaveBeenCalledWith("fetchSent");
 
-    const jobsBtn = buttons.find((b) => b.textContent?.includes("查看同步记录"));
-    expect(jobsBtn).toBeDefined();
-    await act(async () => jobsBtn?.click());
-    expect(onOpenJobs).toHaveBeenCalledTimes(1);
+    // L3 Recent sync activity with segmented filter & expandable log drawer
+    const activitySection = container.querySelector('[data-testid="sync-activity-section"]');
+    expect(activitySection).not.toBeNull();
+    expect(activitySection?.querySelector('[data-testid="sync-activity-item-102"]')).not.toBeNull();
+    expect(activitySection?.querySelector('[data-testid="sync-activity-item-101"]')).not.toBeNull();
+
+    const abnormalFilterBtn = Array.from(activitySection?.querySelectorAll("button") ?? []).find((b) =>
+      b.textContent?.includes("仅异常"),
+    );
+    expect(abnormalFilterBtn).toBeDefined();
+    await act(async () => {
+      abnormalFilterBtn?.click();
+    });
+    expect(activitySection?.querySelector('[data-testid="sync-activity-item-102"]')).not.toBeNull();
+    expect(activitySection?.querySelector('[data-testid="sync-activity-item-101"]')).toBeNull();
+
+    const failedRowTrigger = activitySection?.querySelector<HTMLButtonElement>(
+      '[data-testid="sync-activity-item-102"] .sync-activity-row',
+    );
+    expect(failedRowTrigger).not.toBeNull();
+    await act(async () => {
+      failedRowTrigger?.click();
+    });
+    expect(activitySection?.textContent).toContain("coremail session expired");
+    expect(activitySection?.textContent).toContain("复制日志");
+
+    // L4 Progressive disclosure panels collapsed by default
+    const privacyPanel = container.querySelector('[data-testid="privacy-disclosure"]');
+    const diagPanel = container.querySelector('[data-testid="diagnostics-disclosure"]');
+    expect(privacyPanel).not.toBeNull();
+    expect(diagPanel).not.toBeNull();
+    expect(container.querySelector('[data-testid="status-component-sync.inbound"]')).toBeNull();
+    expect(privacyPanel?.textContent).not.toContain("邮件头");
+
+    // Expand privacy disclosure -> reveals data_flows table
+    const privacyToggle = privacyPanel?.querySelector<HTMLButtonElement>(".sync-disclosure-trigger");
+    await act(async () => {
+      privacyToggle?.click();
+    });
+    expect(privacyPanel?.textContent).toContain("邮件头");
+
+    // Expand technical diagnostics -> reveals anomaly-first component rows & copy button
+    const diagToggle = diagPanel?.querySelector<HTMLButtonElement>(".sync-disclosure-trigger");
+    await act(async () => {
+      diagToggle?.click();
+    });
+    const diagRows = Array.from(diagPanel?.querySelectorAll('[data-testid^="status-component-"]') ?? []);
+    expect(diagRows.map((el) => el.getAttribute("data-testid"))).toEqual([
+      "status-component-sync.inbound",
+      "status-component-sync.outbound",
+      "status-component-coremail.session",
+      "status-component-workspace.search",
+      "status-component-service.local",
+    ]);
+    expect(diagPanel?.textContent).toContain("复制诊断信息");
   });
 
-  it("supports re-checking live system status via the header refresh button", async () => {
+  it("supports re-checking live system status and sync records via the refresh button", async () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -158,10 +234,14 @@ describe("ServiceStatusPanel Component", () => {
     await act(async () => {
       root?.render(<ServiceStatusPanel />);
       await Promise.resolve();
+      await Promise.resolve();
     });
 
     const fetchMock = vi.mocked(fetch);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const statusCallsBefore = fetchMock.mock.calls.filter(([url]) => url === "/api/status").length;
+    const jobsCallsBefore = fetchMock.mock.calls.filter(([url]) => url === "/api/jobs").length;
+    expect(statusCallsBefore).toBe(1);
+    expect(jobsCallsBefore).toBe(1);
 
     const refreshBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("重新检测"),
@@ -171,17 +251,27 @@ describe("ServiceStatusPanel Component", () => {
     await act(async () => {
       refreshBtn?.click();
       await Promise.resolve();
+      await Promise.resolve();
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/status").length).toBe(2);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/jobs").length).toBe(2);
   });
 
   it("renders error banner with retry when status fetch fails", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: false,
-        json: () => Promise.resolve({ message: "后端状态接口不可用" }),
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") {
+          return Promise.resolve({
+            ok: false,
+            json: () => Promise.resolve({ message: "后端状态接口不可用" }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ current: null, history: [] }),
+        });
       }),
     );
 
@@ -191,6 +281,7 @@ describe("ServiceStatusPanel Component", () => {
 
     await act(async () => {
       root?.render(<ServiceStatusPanel />);
+      await Promise.resolve();
       await Promise.resolve();
     });
 
