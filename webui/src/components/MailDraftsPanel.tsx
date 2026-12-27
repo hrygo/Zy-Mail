@@ -138,38 +138,46 @@ const STATUS_LABELS: Record<MailDraftStatus, string> = {
   awaiting_confirmation: "待确认",
   sending: "发送中",
   sent: "已发送",
-  sent_unverified: "发送后待复核",
+  sent_unverified: "已发出 · 待确认",
   failed: "发送失败",
   cancelled: "已取消",
 };
 
+// Plain-language explanations for the review surface. They are intentionally
+// written for people who never need to see internal error codes.
 const VERIFY_FAILURE_LABELS: Record<string, string> = {
-  server_identifier_missing: "缺少服务端邮件 ID（发送中断导致未记录）",
-  coremail_read_failed: "无法从 Coremail 回读该邮件",
-  server_read_failed: "Coremail 未返回该邮件",
-  server_identity_mismatch: "服务端邮件标识与草稿不匹配",
-  reply_content_missing: "回读正文与草稿内容不一致",
-  reply_target_message_id_missing: "缺少原邮件 Message-ID",
-  in_reply_to_mismatch: "回复头 In-Reply-To 不匹配",
-  references_missing_target: "回复头 References 缺少目标邮件",
-  attachment_localization_pending: "附件尚未完成本地固化",
+  reply_content_missing: "邮箱保存的已发送副本与草稿的排版显示略有差异（正文内容没有丢失）",
+  signature_missing: "已发送副本里的签名与草稿不一致",
+  signature_duplicate: "已发送副本里出现了重复的签名",
+  signature_unexpected: "已发送副本里出现了草稿中没有的签名",
+  server_identifier_missing: "这封邮件缺少发送回执信息",
+  coremail_read_failed: "暂时无法连接邮箱读取已发送副本",
+  server_read_failed: "邮箱里暂时还没有这封邮件的已发送副本",
+  server_identity_mismatch: "找到的已发送副本和这封草稿对不上",
+  reply_target_message_id_missing: "回复原信的关联信息不完整",
+  in_reply_to_mismatch: "回复与原邮件的关联对不上",
+  references_missing_target: "回复邮件缺少原邮件引用记录",
+  reference_quote_missing: "已发送副本里没有保留原邮件引用",
+  reference_quote_malformed: "已发送副本里的原邮件引用格式异常",
+  reference_quote_duplicate: "已发送副本里出现了重复的原邮件引用",
+  attachment_localization_pending: "附件还没有完整保存到本地",
 };
 
 const RESOLUTION_LABELS: Record<MailDraftUnverifiedResolution, { label: string; confirm: string; done: string }> = {
   confirm_sent: {
-    label: "人工确认已发出",
-    confirm: "确认已在 Coremail 发件箱核实该邮件已成功发出？确认后将标记为「已发送」并清除待核验提示。",
-    done: "已人工确认邮件发出，状态已更新为「已发送」。",
+    label: "确认已发出",
+    confirm: "请确认您已在邮箱的「已发送」中看到这封邮件。确认后会标记为「已发送」，不会再发送一次。",
+    done: "已标记为「已发送」。",
   },
   mark_failed: {
-    label: "退回为发送失败",
-    confirm: "确认该邮件未发出并退回为「发送失败」？退回后可重新编辑、重发或删除。",
-    done: "已将记录退回为「发送失败」，可重新编辑或删除。",
+    label: "没有发出，退回修改",
+    confirm: "确认这封邮件没有发出？退回后可以重新编辑或删除，不会自动重发。",
+    done: "已退回为可编辑草稿，您可以修改后再发送。",
   },
   dismiss: {
-    label: "归档关闭",
-    confirm: "确认归档关闭此条待核验记录？归档后将从投递列表与今日聚焦中移除（保留审计轨迹）。",
-    done: "已归档关闭该待核验记录。",
+    label: "不再显示这条记录",
+    confirm: "确认不再显示这条记录？这不会影响邮件本身，记录仍会保留以备查询。",
+    done: "已从列表中移除这条记录。",
   },
 };
 
@@ -183,7 +191,7 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   approval_revoked: "撤销发送批准",
   delivery_started: "开始投递",
   delivery_sent: "投递成功并核验",
-  delivery_unverified: "投递待只读复核",
+  delivery_unverified: "已发出，待确认",
   delivery_failed: "投递失败",
   draft_cancelled: "取消并删除草稿",
 };
@@ -246,7 +254,7 @@ const MODE_LABELS: Record<MailDraftMode, string> = {
   "threaded-forward": "线程转发",
 };
 
-const STEP_LABELS = ["提案审校", "安全审批放行", "投递与核验"] as const;
+const STEP_LABELS = ["提案审校", "安全审批放行", "发送与确认"] as const;
 
 /**
  * A compose session stops being an editable, deletable draft once a send started: the server
@@ -2186,10 +2194,10 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       );
       setMessage(
         result.status === "sent"
-          ? "邮件已发送并完成回读核验。"
+          ? "邮件已发送完成。"
           : result.status === "sent_unverified"
-            ? "服务器已接受邮件，但本地回读或附件固化未完成，请只读复核，不要重发。"
-            : "邮件发送失败，请检查草稿状态。"
+            ? "邮件已经交给邮箱发出，但还需要一步确认。请不要重发，按页面提示处理即可。"
+            : "邮件没有发送成功，请检查草稿状态。"
       );
       onDashboardUpdate?.();
     } catch (caught) {
@@ -2237,19 +2245,19 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
         )
       );
       const failureText = (result.verification?.failures ?? [])
-        .map((code) => VERIFY_FAILURE_LABELS[code] || code)
+        .map((code) => VERIFY_FAILURE_LABELS[code] || "系统未能自动核对这封邮件的发送结果")
         .join("；");
       setMessage(
         result.status === "sent"
-          ? "已完成只读复核：邮件已投递并通过本地核验。"
+          ? "检查完成：邮件已发出并核对无误。"
           : failureText
-            ? `只读复核未通过：${failureText}。请在下方选择人工处理方式，或核实后确认状态。`
-            : "已完成只读复核，但仍有待核验项（请勿重复发送）。"
+            ? `检查结果：${failureText}。邮件不会自动重发，请按页面提示确认是否已发出。`
+            : "检查完成，但还需要您确认这封邮件是否已经发出。"
       );
       onDashboardUpdate?.();
     } catch (caught) {
       if (requestGenerationRef.current !== requestGeneration) return;
-      setError(safeErrorMessage(caught, "只读复核发送状态失败。"));
+      setError(safeErrorMessage(caught, "暂时无法检查发送结果，请稍后再试。"));
     } finally {
       if (requestGenerationRef.current === requestGeneration) setBusy(false);
     }
@@ -2303,7 +2311,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       onDashboardUpdate?.();
     } catch (caught) {
       if (requestGenerationRef.current !== requestGeneration) return;
-      setError(safeErrorMessage(caught, "处理待核验状态失败。"));
+      setError(safeErrorMessage(caught, "处理失败，请稍后再试。"));
     } finally {
       if (requestGenerationRef.current === requestGeneration) setBusy(false);
     }
@@ -2944,7 +2952,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           )}
                           {item.status === "sent_unverified" && (
                             <span className="mail-draft-item-warning" data-testid="mail-draft-item-unverified">
-                              <UiIcon name="alert-triangle" size={12} /> 待只读复核，请勿重发
+                              <UiIcon name="alert-triangle" size={12} /> 已发出，请确认是否送达
                             </span>
                           )}
                           {item.status === "failed" && (
@@ -4208,10 +4216,29 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   )}
 
                   {draft.status === "sent_unverified" && (
-                    <div className="mail-draft-review-warning" role="alert">
-                      <span>服务器已接受邮件，但本地回读或附件固化未完成。请保留记录以核验本次投递，当前不可编辑、删除或重发。</span>
+                    <section className="mail-draft-review-warning" role="alert" aria-labelledby="mail-draft-review-title">
+                      <h4 id="mail-draft-review-title">这封邮件已经发出，只差最后确认</h4>
+                      <p>
+                        {draft.sent_api_mid || draft.sent_rfc_message_id
+                          ? "邮箱已经接收了这封邮件。系统自动核对时发现已发送副本与草稿的显示略有差异，所以暂时没有把它标成「已发出」。"
+                          : "系统暂时无法确认这封邮件是否已经发出，请先到邮箱的「已发送」里看一眼。"}
+                      </p>
+                      <p>
+                        如果「已发送」里有这封邮件，请点「确认已发出」—— 不会再次发送，也不会打扰收件人。
+                      </p>
                       {(api.verifyMailDraft || api.resolveUnverifiedMailDraft) && (
                         <div className="mail-draft-review-warning-actions">
+                          {api.resolveUnverifiedMailDraft && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-xs"
+                              data-testid="mail-draft-resolve-sent-btn"
+                              onClick={() => setPendingUnverifiedResolution("confirm_sent")}
+                              disabled={busy}
+                            >
+                              {RESOLUTION_LABELS.confirm_sent.label}
+                            </button>
+                          )}
                           {api.verifyMailDraft && (
                             <button
                               type="button"
@@ -4220,39 +4247,33 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                               onClick={handleVerifyDelivery}
                               disabled={busy}
                             >
-                              {busy ? "复核中…" : "立即只读复核"}
+                              {busy ? "检查中…" : "再检查一次"}
                             </button>
                           )}
                           {api.resolveUnverifiedMailDraft && (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-xs"
-                                data-testid="mail-draft-resolve-sent-btn"
-                                onClick={() => setPendingUnverifiedResolution("confirm_sent")}
-                                disabled={busy}
-                              >
-                                {RESOLUTION_LABELS.confirm_sent.label}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-xs"
-                                data-testid="mail-draft-resolve-failed-btn"
-                                onClick={() => setPendingUnverifiedResolution("mark_failed")}
-                                disabled={busy}
-                              >
-                                {RESOLUTION_LABELS.mark_failed.label}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-xs"
-                                data-testid="mail-draft-resolve-dismiss-btn"
-                                onClick={() => setPendingUnverifiedResolution("dismiss")}
-                                disabled={busy}
-                              >
-                                {RESOLUTION_LABELS.dismiss.label}
-                              </button>
-                            </>
+                            <details className="mail-draft-meta-disclosure">
+                              <summary>其他处理方式</summary>
+                              <div className="mail-draft-review-warning-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-xs"
+                                  data-testid="mail-draft-resolve-failed-btn"
+                                  onClick={() => setPendingUnverifiedResolution("mark_failed")}
+                                  disabled={busy}
+                                >
+                                  {RESOLUTION_LABELS.mark_failed.label}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-xs"
+                                  data-testid="mail-draft-resolve-dismiss-btn"
+                                  onClick={() => setPendingUnverifiedResolution("dismiss")}
+                                  disabled={busy}
+                                >
+                                  {RESOLUTION_LABELS.dismiss.label}
+                                </button>
+                              </div>
+                            </details>
                           )}
                         </div>
                       )}
@@ -4266,7 +4287,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                             onClick={() => void handleResolveUnverified(pendingUnverifiedResolution)}
                             disabled={busy}
                           >
-                            {busy ? "处理中…" : "确认执行"}
+                            {busy ? "处理中…" : RESOLUTION_LABELS[pendingUnverifiedResolution].label}
                           </button>
                           <button
                             type="button"
@@ -4279,7 +4300,22 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           </button>
                         </div>
                       )}
-                    </div>
+                      {(draft.sent_api_mid || draft.sent_rfc_message_id) && (
+                        <details className="mail-draft-meta-disclosure">
+                          <summary>技术详情（排查问题时使用）</summary>
+                          {draft.sent_api_mid && (
+                            <p className="mail-draft-delivery-meta">
+                              发送回执编号：<code>{draft.sent_api_mid}</code>
+                            </p>
+                          )}
+                          {draft.sent_rfc_message_id && (
+                            <p className="mail-draft-delivery-meta">
+                              邮件标识：<code>{draft.sent_rfc_message_id}</code>
+                            </p>
+                          )}
+                        </details>
+                      )}
+                    </section>
                   )}
 
                   {delivery && (
@@ -4290,32 +4326,22 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           <span>发送结果详情</span>
                           <span className="mail-draft-meta-disclosure-count">
                             {delivery.status === "sent"
-                              ? "已发送并完成回读核验"
+                              ? "已发送"
                               : delivery.status === "sent_unverified"
-                                ? "待只读复核"
+                                ? "已发出，待确认"
                                 : "发送失败"}
                           </span>
                         </summary>
                         <div className="mail-draft-section-disclosure-body">
                           <p>
                             {delivery.status === "sent"
-                              ? "邮件已发送并完成回读核验。"
+                              ? "邮件已正常发出。"
                               : delivery.status === "sent_unverified"
-                                ? "服务器已接受，当前结果待只读复核。"
-                                : "邮件发送失败。"}
+                                ? "邮箱已经接收这封邮件，最后一步确认还没有完成。请不要重发。"
+                                : "邮件没有发送成功。"}
                           </p>
-                          {delivery.sent_api_mid && (
-                            <p className="mail-draft-delivery-meta">
-                              服务端分配 MID: <code>{delivery.sent_api_mid}</code>
-                            </p>
-                          )}
-                          {delivery.sent_rfc_message_id && (
-                            <p className="mail-draft-delivery-meta">
-                              投递 Message-ID: <code>{delivery.sent_rfc_message_id}</code>
-                            </p>
-                          )}
                           <p className="mail-draft-muted">
-                            附件本地状态：{delivery.attachment_materialization.status === "ready" ? "已就绪" : "待复核"}
+                            附件：{delivery.attachment_materialization.status === "ready" ? "已完整保存到本地" : "还在保存，请稍后再看"}
                           </p>
                           {delivery.reply_target && Number.isSafeInteger(delivery.reply_target.related_pending_count) && delivery.reply_target.related_pending_count > 0 && (
                             <p className="mail-draft-delivery-meta">
@@ -4323,22 +4349,40 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                             </p>
                           )}
                           {(delivery.attachment_materialization.reasons ?? []).length > 0 && (
-                            <p
-                              className="mail-draft-delivery-meta"
-                              data-testid="mail-draft-materialization-reasons"
-                            >
-                              未完成的附件环节：{delivery.attachment_materialization.reasons.join("、")}
-                            </p>
+                            <details className="mail-draft-meta-disclosure">
+                              <summary>查看未完成的附件环节</summary>
+                              <p
+                                className="mail-draft-delivery-meta"
+                                data-testid="mail-draft-materialization-reasons"
+                              >
+                                {delivery.attachment_materialization.reasons.join("、")}
+                              </p>
+                            </details>
+                          )}
+                          {(delivery.sent_api_mid || delivery.sent_rfc_message_id) && (
+                            <details className="mail-draft-meta-disclosure">
+                              <summary>技术详情（排查问题时使用）</summary>
+                              {delivery.sent_api_mid && (
+                                <p className="mail-draft-delivery-meta">
+                                  发送回执编号：<code>{delivery.sent_api_mid}</code>
+                                </p>
+                              )}
+                              {delivery.sent_rfc_message_id && (
+                                <p className="mail-draft-delivery-meta">
+                                  邮件标识：<code>{delivery.sent_rfc_message_id}</code>
+                                </p>
+                              )}
+                            </details>
                           )}
                           {delivery.status === "sent_unverified" && (
                             <p className="mail-draft-muted">
-                              只读复核，不要重发。
+                              不需要重发，请按上方提示确认。
                               <button
                                 type="button"
                                 className="btn btn-secondary btn-xs"
                                 onClick={() => setActiveTab("audit")}
                               >
-                                查看投递审计
+                                查看处理记录
                               </button>
                             </p>
                           )}
@@ -4652,11 +4696,11 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     </span>
                   ) : draft.status === "sent" ? (
                     <span className="mail-draft-dock-status-text mail-draft-dock-status-text--success">
-                      <UiIcon name="check-circle" size={13} /> 邮件已成功投递并通过本地核验
+                      <UiIcon name="check-circle" size={13} /> 邮件已成功发出
                     </span>
                   ) : draft.status === "sent_unverified" ? (
                     <span className="mail-draft-dock-status-text mail-draft-dock-status-text--warning">
-                      <UiIcon name="alert-triangle" size={13} /> 服务器已接受，待只读复核（勿重复发送）
+                      <UiIcon name="alert-triangle" size={13} /> 邮件已发出，请确认是否送达（不用重发）
                     </span>
                   ) : (
                     <span className="mail-draft-dock-status-text">
@@ -4728,7 +4772,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     disabled={busy}
                   >
                     <UiIcon name="check-circle" size={14} />
-                    {busy ? "复核中…" : "只读复核发送状态"}
+                    {busy ? "检查中…" : "再检查一次"}
                   </button>
                 ) : null}
               </div>

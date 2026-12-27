@@ -20,6 +20,7 @@ import {
 } from "./thread-subject-advisory.js";
 import { registerEmailAttachmentResource } from "./email-attachment-resource.js";
 import { withInstalledMailSignature } from "./mail-signature.js";
+import { normalizeAuthoredHtml } from "./mail-html-text.js";
 import {
   createMailDraftServiceUseCase,
   normalizeDraftRecipientEntries,
@@ -43,5 +44,6 @@ export function createMailDraftService(options = {}) {
     SUBJECT_BREAKS_THREAD_REFUSED,
     registerEmailAttachmentResource,
     withInstalledMailSignature,
+    normalizeAuthoredHtml,
   });
 }

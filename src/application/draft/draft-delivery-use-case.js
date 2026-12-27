@@ -441,6 +441,9 @@ export function createMailDraftDeliveryUseCase({
         sent_api_mid: sentApiMid || undefined,
         sent_rfc_message_id: sentRfcMessageId || undefined,
         error_code: errorCode || undefined,
+        verification_failures: Array.isArray(verification?.failures) && verification.failures.length > 0
+          ? verification.failures
+          : undefined,
         // Both fields are persisted through `safeText`, so both are made
         // persistable here rather than trusted: an unpersistable detail must
         // never be what strands a delivery in `sending`.

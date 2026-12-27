@@ -729,11 +729,11 @@ test("shows sent_unverified as a read-only review result without a resend action
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("服务器已接受");
-  expect(container?.textContent).toContain("只读复核");
+  expect(container?.textContent).toContain("邮箱已经接收这封邮件");
+  expect(container?.textContent).toContain("不需要重发");
   expect(container?.querySelector("[data-testid='mail-draft-materialization-reasons']")?.textContent)
     .toContain("SERVER_READBACK_MISSING");
-  expect(button("查看投递审计")).toBeDefined();
+  expect(button("查看处理记录")).toBeDefined();
   expect(button("重发")).toBeUndefined();
   expect(button("再次发送")).toBeUndefined();
 });
@@ -2443,7 +2443,7 @@ test("renders stable action dock with pinned preview and delivery controls", asy
     approval_token: "tok_dock_123",
     force: true,
   });
-  expect(dock?.textContent).toContain("邮件已成功投递并通过本地核验");
+  expect(dock?.textContent).toContain("邮件已成功发出");
 });
 
 test("supports header refresh, new draft button, and filters without in-page list search", async () => {
@@ -2521,7 +2521,7 @@ test("displays recipient address preview, cc count, and inline warning banners o
   expect(container?.textContent).toContain("3 位收件人（vip@example.com, lead@example.com 等）");
   expect(container?.textContent).toContain("抄送 2");
   expect(container?.querySelector("[data-testid='mail-draft-item-unverified']")?.textContent)
-    .toContain("待只读复核，请勿重发");
+    .toContain("已发出，请确认是否送达");
 });
 
 test("tracks dirty fields, warns when editing awaiting_confirmation draft, and restores local backup", async () => {
@@ -3452,7 +3452,7 @@ test("preserves a sent-unverified proposal for read-only reconciliation instead 
   expect(container?.querySelector('[data-testid="mail-draft-cancel"]')).toBeNull();
   expect(container?.querySelector('[data-testid="mail-draft-handoff-compose"]')).toBeNull();
   expect(button("编辑当前草稿")).toBeUndefined();
-  expect(container?.textContent).toContain("保留记录以核验本次投递");
+  expect(container?.textContent).toContain("这封邮件已经发出，只差最后确认");
   expect(api.cancelMailDraft).not.toHaveBeenCalled();
   expect(api.sendMailDraft).not.toHaveBeenCalled();
 });
@@ -3726,7 +3726,7 @@ test("prioritizes sent_unverified in done filter and resolves it via read-only v
   expect(container?.querySelector("[data-testid=mail-draft-review-verify-btn]")).not.toBeNull();
   const verifyBtn = container?.querySelector("[data-testid=mail-draft-verify-btn]") as HTMLButtonElement | null;
   expect(verifyBtn).not.toBeNull();
-  expect(verifyBtn?.textContent).toContain("只读复核发送状态");
+  expect(verifyBtn?.textContent).toContain("再检查一次");
 
   await act(async () => {
     verifyBtn?.click();
@@ -3736,7 +3736,7 @@ test("prioritizes sent_unverified in done filter and resolves it via read-only v
 
   expect(verifyMailDraft).toHaveBeenCalledWith("dr_unv");
   expect(onDashboardUpdate).toHaveBeenCalled();
-  expect(container?.textContent).toContain("已完成只读复核：邮件已投递并通过本地核验。");
+  expect(container?.textContent).toContain("检查完成：邮件已发出并核对无误。");
   expect(container?.querySelector("[data-testid=mail-draft-verify-btn]")).toBeNull();
 });
 
@@ -3795,7 +3795,7 @@ test("allows manual resolution when read-only verification cannot settle sent_un
     await Promise.resolve();
   });
 
-  expect(container?.textContent).toContain("缺少服务端邮件 ID");
+  expect(container?.textContent).toContain("这封邮件缺少发送回执信息");
 
   const resolveSentBtn = container?.querySelector("[data-testid=mail-draft-resolve-sent-btn]") as HTMLButtonElement | null;
   expect(resolveSentBtn).not.toBeNull();
@@ -3814,7 +3814,7 @@ test("allows manual resolution when read-only verification cannot settle sent_un
 
   expect(resolveUnverifiedMailDraft).toHaveBeenCalledWith("dr_unv_manual", "confirm_sent");
   expect(onDashboardUpdate).toHaveBeenCalled();
-  expect(container?.textContent).toContain("已人工确认邮件发出，状态已更新为「已发送」。");
+  expect(container?.textContent).toContain("已标记为「已发送」。");
 });
 
 

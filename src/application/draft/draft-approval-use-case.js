@@ -158,6 +158,17 @@ function normalizeErrorCode(value) {
   return value;
 }
 
+function normalizeVerificationFailures(value) {
+  if (!Array.isArray(value)) return [];
+  const failures = [];
+  for (const item of value.slice(0, 12)) {
+    if (typeof item !== "string") continue;
+    const code = item.trim();
+    if (/^[a-z][a-z0-9_]{0,63}$/u.test(code) && !failures.includes(code)) failures.push(code);
+  }
+  return failures;
+}
+
 function normalizeOutcomeInput(input) {
   assertInputObject(input);
   rejectUnknownFields(input, new Set([
@@ -168,6 +179,7 @@ function normalizeOutcomeInput(input) {
     "sent_rfc_message_id",
     "error_code",
     "error_detail",
+    "verification_failures",
     "recoverable",
     "retry_hint",
   ]));
@@ -205,6 +217,7 @@ function normalizeOutcomeInput(input) {
     sentRfcMessageId,
     errorCode,
     errorDetail,
+    verificationFailures: normalizeVerificationFailures(input.verification_failures),
     recoverable,
     retryHint,
   };
@@ -991,11 +1004,18 @@ export function createMailDraftApprovalUseCase({
         row.status,
       );
       if (Number(changed.changes) !== 1) throw approvalError("DRAFT_STATE_CONFLICT", "Draft state changed", 409);
+      // A settled draft no longer has any usable approval window. Closing the
+      // draft's leftover requests here keeps them out of the "待确认" surface
+      // instead of leaving stale pending rows behind every delivery.
+      db.prepare(
+        "UPDATE mail_approval_requests SET status = 'expired' WHERE draft_id = ? AND status IN ('pending', 'approved')",
+      ).run(normalized.draftId);
       const payload = {};
       if (sentApiMid !== null) payload.sent_api_mid = sentApiMid;
       if (sentRfcMessageId !== null) payload.sent_rfc_message_id = sentRfcMessageId;
       if (errorCode !== null) payload.error_code = errorCode;
       if (normalized.errorDetail !== null) payload.error_detail = normalized.errorDetail;
+      if (normalized.verificationFailures.length > 0) payload.verification_failures = normalized.verificationFailures;
       if (normalized.recoverable) payload.recoverable = true;
       if (normalized.retryHint !== null) payload.retry_hint = normalized.retryHint;
       if (row.status !== normalized.status) insertEvent({
