@@ -1,14 +1,16 @@
 .version-update-trigger {
   position: relative;
   min-height: var(--native-version-pill-height);
-  gap: 4px;
-  padding: 0 5px;
-  border-radius: var(--radius-xs);
-  color: var(--text-placeholder);
+  gap: 3px;
+  padding: 0 6px;
+  border-color: var(--brand-version-border);
+  border-radius: var(--radius-full);
+  background: var(--brand-version-bg);
+  color: var(--text-muted);
   cursor: pointer;
   touch-action: manipulation;
-  font-family: var(--font-sans);
-  font-size: var(--font-xs);
+  font-family: var(--font-mono);
+  font-size: var(--font-2xs);
   font-weight: var(--weight-medium);
   transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast);
 }
@@ -16,7 +18,7 @@
 .version-update-trigger:hover,
 .version-update-trigger[data-open="true"] {
   background: var(--native-toolbar-ghost-hover-bg);
-  border-color: var(--color-transparent);
+  border-color: var(--native-toolbar-divider);
   color: var(--text-primary);
   box-shadow: none;
 }
@@ -177,7 +179,7 @@
   position: absolute;
   inset: -2px;
   border: 2px solid currentColor;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
   pointer-events: none;
   opacity: 0;
   animation: version-update-pulse 900ms ease-out 2;

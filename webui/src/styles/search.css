@@ -24,7 +24,7 @@
   height: var(--native-brand-icon-size);
   border-radius: var(--radius-md);
   object-fit: cover;
-  transform: scale(1.06);
+  transform: scale(1.02);
 }
 
 @media (max-width: 1280px) {
@@ -2236,6 +2236,7 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
 }
 
 @media (max-width: 1220px) {
+  .brand-banner-silver__meta-row,
   .brand-banner-silver__version,
   .brand-banner-silver__version-pill,
   .version-update-trigger {
@@ -2254,7 +2255,8 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
 }
 
 @media (max-width: 960px) {
-  .brand-banner-silver__title {
+  .brand-banner-silver__title,
+  .brand-banner-silver__divider {
     display: none;
   }
 }
