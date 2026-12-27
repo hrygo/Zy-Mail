@@ -21,7 +21,21 @@ export const BRAND_DESCRIPTION: string =
     ? __ZYMAIL_BRAND_DESCRIPTION__
     : "本地优先智能邮件工作台";
 
+export const BRAND_TAGLINE: string =
+  BRAND_DESCRIPTION === "本地优先智能邮件工作台"
+    ? "智能邮件工作台"
+    : BRAND_DESCRIPTION;
+
 export const BRAND_PUBLISHER: string =
   typeof __ZYMAIL_BRAND_PUBLISHER__ === "string" && __ZYMAIL_BRAND_PUBLISHER__.trim()
     ? __ZYMAIL_BRAND_PUBLISHER__
     : BRAND_DISPLAY_NAME;
+
+export function splitBrandDisplayName(displayName: string): { primary: string; accent: string | null } {
+  const trimmed = displayName.trim();
+  const match = /^(.*\S)\s+([A-Za-z][A-Za-z0-9.+-]*)$/.exec(trimmed);
+  if (!match) {
+    return { primary: trimmed, accent: null };
+  }
+  return { primary: match[1], accent: match[2] };
+}

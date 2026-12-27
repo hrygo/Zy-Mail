@@ -372,7 +372,7 @@ time, .tabular-nums, [data-tabular="true"] {
   flex-shrink: 0;
   white-space: nowrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   padding: 0;
   border: 0;
   border-radius: var(--radius-md);
@@ -385,8 +385,39 @@ time, .tabular-nums, [data-tabular="true"] {
 .brand-banner-silver__identity {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-2-5);
   min-width: 0;
+}
+
+.brand-banner-silver__icon-btn,
+.brand-banner-silver__title-btn {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--color-transparent);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.brand-banner-silver__icon-btn {
+  border-radius: var(--radius-md);
+}
+
+.brand-banner-silver__title-btn {
+  gap: var(--space-1);
+  border-radius: var(--radius-xs);
+}
+
+.brand-banner-silver__icon-btn:focus-visible,
+.brand-banner-silver__title-btn:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
 }
 
 .brand-banner-silver__icon-wrap {
@@ -396,40 +427,78 @@ time, .tabular-nums, [data-tabular="true"] {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
+  border: var(--border-width) solid var(--brand-icon-border);
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--color-transparent);
+  background: var(--brand-icon-surface);
+  box-shadow: var(--shadow-brand-icon);
+  transition: border-color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
+}
+
+.brand-banner-silver__identity:has(.brand-banner-silver__icon-btn:hover, .brand-banner-silver__title-btn:hover) .brand-banner-silver__icon-wrap {
+  border-color: var(--brand-icon-border-hover);
+  box-shadow: var(--shadow-brand-icon-hover);
+  transform: translateY(-0.5px);
+}
+
+.brand-banner-silver__identity:has(.brand-banner-silver__icon-btn:active, .brand-banner-silver__title-btn:active) .brand-banner-silver__icon-wrap {
+  transform: scale(0.96);
+}
+
+.brand-banner-silver[data-syncing="true"] .brand-banner-silver__icon-wrap {
+  border-color: var(--brand-icon-border-hover);
+  box-shadow: var(--shadow-brand-icon-syncing);
 }
 
 .brand-banner-silver__wordmark {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 .brand-banner-silver__title-row {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .brand-banner-silver__title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
   margin: 0;
   color: var(--text-primary);
   font-size: var(--font-md);
   line-height: var(--leading-none);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
+}
+
+.brand-banner-silver__title-primary {
+  color: var(--text-primary);
+}
+
+.brand-banner-silver__title-accent {
+  color: var(--accent-blue);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-normal);
+}
+
+.brand-banner-silver__meta-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
 }
 
 .brand-banner-silver__subtitle {
   display: block;
   color: var(--text-placeholder);
   font-size: var(--native-brand-subtitle-size);
-  font-weight: var(--weight-regular);
+  font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-normal);
   line-height: var(--leading-none);
 }
@@ -438,18 +507,26 @@ time, .tabular-nums, [data-tabular="true"] {
   display: inline-flex;
   align-items: center;
   min-height: var(--native-version-pill-height);
-  padding: 0 var(--space-1);
-  border: 1px solid var(--color-transparent);
-  border-radius: var(--radius-xs);
-  background: var(--color-transparent);
-  color: var(--text-placeholder);
-  font-family: var(--font-sans);
-  font-size: var(--font-xs);
+  padding: 0 5px;
+  border: var(--border-width) solid var(--brand-version-border);
+  border-radius: var(--radius-full);
+  background: var(--brand-version-bg);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-2xs);
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--tracking-normal);
   line-height: var(--leading-none);
   white-space: nowrap;
+}
+
+.brand-banner-silver__divider {
+  display: block;
+  width: var(--border-width);
+  height: var(--brand-divider-height);
+  flex-shrink: 0;
+  background: var(--native-toolbar-divider);
 }
 
 /* Action Items Panel Unified Styling */

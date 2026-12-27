@@ -4,7 +4,7 @@ import { Dashboard, Health } from "../types";
 import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
 import { GlobalMailSearch, GlobalMailSearchProps } from "./GlobalMailSearch";
-import { BRAND_DISPLAY_NAME } from "../brand";
+import { BRAND_DISPLAY_NAME, BRAND_TAGLINE, splitBrandDisplayName } from "../brand";
 
 export type HeaderUpdateBadge = {
   kind: UpdateBadgeKind;
@@ -33,6 +33,7 @@ interface HeaderProps {
   error?: string | null;
   dashboard: Dashboard | null;
   onSync: (type: "fetch" | "fetchSent") => void;
+  onNavigateHome?: () => void;
   onOpenJobs?: () => void;
   onOpenStatus?: () => void;
   onOpenUpdate?: React.MouseEventHandler<HTMLButtonElement>;
@@ -48,6 +49,7 @@ export function Header({
   embedMode = "web",
   dashboard,
   onSync,
+  onNavigateHome,
   onOpenUpdate,
   onOpenOnboarding,
   syncRunning,
@@ -81,6 +83,8 @@ export function Header({
   const isDesktop = embedMode === "desktop";
   const desktopPlatform = isDesktop ? detectDesktopPlatform() : "other";
   const showWindowsCaptions = isDesktop && desktopPlatform === "windows";
+  const brandParts = React.useMemo(() => splitBrandDisplayName(BRAND_DISPLAY_NAME), []);
+  const brandHomeTitle = `${BRAND_DISPLAY_NAME} · ${BRAND_TAGLINE}（返回今日聚焦）`;
 
   React.useEffect(() => {
     if (!attentionId) setPulseCandidate(undefined);
@@ -147,6 +151,15 @@ export function Header({
 
   const showPulse = attentionId && pulseCandidate === attentionId;
 
+  const brandTitleContent = (
+    <>
+      <span className="brand-banner-silver__title-primary">{brandParts.primary}</span>
+      {brandParts.accent && (
+        <span className="brand-banner-silver__title-accent">{brandParts.accent}</span>
+      )}
+    </>
+  );
+
   return (
     <header
       className="zymail-header"
@@ -154,29 +167,64 @@ export function Header({
       data-tauri-drag-region={isDesktop ? "" : undefined}
       onDoubleClick={handleHeaderDoubleClick}
     >
-      {/* Brand identity sits seamlessly on the unified toolbar surface; the mascot is the only color accent. */}
+      {/* Brand identity sits seamlessly on the unified toolbar surface; the mascot & accent wordmark anchor product identity. */}
       <div
         className="brand-banner-silver"
         data-update-state={updateBadge?.kind}
         data-update-open={updateOpen ? "true" : undefined}
+        data-syncing={syncRunning ? "true" : undefined}
       >
-        <div className="brand-banner-silver__identity" title={`${BRAND_DISPLAY_NAME} 本地邮件中心`}>
-          <div className="brand-banner-silver__icon-wrap">
-            <img
-              src="/zymail-mail-icon.png"
-              alt={BRAND_DISPLAY_NAME}
-              width={28}
-              height={28}
-              className="brand-banner-silver__mail-icon"
-            />
-          </div>
+        <div className="brand-banner-silver__identity">
+          {onNavigateHome ? (
+            <button
+              type="button"
+              className="brand-banner-silver__icon-btn"
+              onClick={onNavigateHome}
+              title={brandHomeTitle}
+              aria-label={`${BRAND_DISPLAY_NAME}，返回今日聚焦`}
+            >
+              <span className="brand-banner-silver__icon-wrap">
+                <img
+                  src="/zymail-mail-icon.png"
+                  alt=""
+                  width={30}
+                  height={30}
+                  className="brand-banner-silver__mail-icon"
+                />
+              </span>
+            </button>
+          ) : (
+            <div className="brand-banner-silver__icon-wrap" title={`${BRAND_DISPLAY_NAME} · ${BRAND_TAGLINE}`}>
+              <img
+                src="/zymail-mail-icon.png"
+                alt={BRAND_DISPLAY_NAME}
+                width={30}
+                height={30}
+                className="brand-banner-silver__mail-icon"
+              />
+            </div>
+          )}
 
           <div className="brand-banner-silver__wordmark">
             <div className="brand-banner-silver__title-row">
               <h1 className="brand-banner-silver__title">
-                {BRAND_DISPLAY_NAME}
+                {onNavigateHome ? (
+                  <button
+                    type="button"
+                    className="brand-banner-silver__title-btn"
+                    onClick={onNavigateHome}
+                    title={brandHomeTitle}
+                  >
+                    {brandTitleContent}
+                  </button>
+                ) : (
+                  brandTitleContent
+                )}
               </h1>
+            </div>
 
+            <div className="brand-banner-silver__meta-row">
+              <span className="brand-banner-silver__subtitle">{BRAND_TAGLINE}</span>
               {embedMode !== "desktop" && onOpenUpdate ? (
                 <button
                   id="software-update-trigger"
@@ -239,9 +287,9 @@ export function Header({
                 <span className="brand-banner-silver__version" aria-label={`版本 ${APP_VERSION}`}>{APP_VERSION}</span>
               )}
             </div>
-            <span className="brand-banner-silver__subtitle">本地邮件中心</span>
           </div>
         </div>
+        <span className="brand-banner-silver__divider" aria-hidden="true" />
         <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
       </div>
 
