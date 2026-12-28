@@ -215,4 +215,33 @@ describe("OnboardingModal", () => {
     expect(onClose).toHaveBeenCalled();
     expect(localStorage.getItem(ONBOARDING_STORAGE_KEY)).toBe("true");
   });
+
+  it("stays open when manually triggered in standalone-desktop even if onboarding is already completed", async () => {
+    const onClose = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/desktop/runtime") {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              mode: "standalone-desktop",
+              onboarding_completed: true,
+              requires_onboarding: false,
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }),
+    );
+
+    await act(async () => {
+      root?.render(<OnboardingModal isOpen={true} manualOpen={true} onClose={onClose} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(container?.querySelector('[role="dialog"]')).not.toBeNull();
+  });
 });

@@ -770,9 +770,9 @@ time, .tabular-nums, [data-tabular="true"] {
 .action-items-title {
   margin: 0;
   color: var(--text-primary);
-  font-size: var(--shell-page-title-size);
+  font-size: var(--font-base);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-tighter);
+  letter-spacing: -0.015em;
   white-space: nowrap;
 }
 
@@ -1046,8 +1046,8 @@ time, .tabular-nums, [data-tabular="true"] {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: var(--control-md);
-  min-height: var(--control-md);
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
   padding: 0 var(--space-3);
   border: var(--border-width) solid var(--control-border-muted);
   border-radius: var(--radius-md);
@@ -2750,14 +2750,19 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mailbox-mode-switch {
   position: relative;
   display: grid;
-  flex: 0 0 86px;
+  flex: 0 0 auto;
+  min-width: 92px;
+  height: var(--native-action-height);
+  box-sizing: border-box;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   margin: 0;
   padding: 2px;
-  border: 1px solid var(--color-slate-200);
-  border-radius: var(--radius-full);
-  background: var(--color-slate-50);
+  border: var(--border-width) solid var(--native-segmented-track-border);
+  border-radius: var(--radius-md);
+  background: var(--native-segmented-track-bg);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .mailbox-mode-switch__option {
@@ -2765,29 +2770,38 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   z-index: 1;
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  height: 100%;
+  min-height: 0;
   display: flex;
   align-items: stretch;
   cursor: pointer;
   border-radius: var(--radius-sm);
-  color: var(--color-slate-600);
-  font-size: var(--font-sm);
-  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
   text-align: center;
+  transition: color var(--native-transition-fast);
+}
+
+.mailbox-mode-switch__option:hover:not(.mailbox-mode-switch__option--active) {
+  color: var(--text-primary);
 }
 
 .mailbox-mode-switch__option > span {
   display: flex;
   width: 100%;
-  min-height: 36px;
+  height: 100%;
+  min-height: 0;
   align-items: center;
   justify-content: center;
-  padding: 6px 4px;
+  padding: 0 var(--space-2-5);
   white-space: nowrap;
+  line-height: var(--leading-none);
 }
 
 .mailbox-mode-switch__option--active {
-  color: var(--color-blue-600);
+  color: var(--native-segmented-thumb-fg);
+  font-weight: var(--weight-semibold);
 }
 
 .mailbox-mode-switch__thumb {
@@ -2797,12 +2811,12 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   bottom: 2px;
   left: 2px;
   width: calc(50% - 2px);
-  border: 1px solid var(--color-blue-100);
-  border-radius: var(--radius-full);
-  background: var(--color-white);
-  box-shadow: var(--shadow-mailbox-switch-thumb);
+  border: var(--border-width) solid var(--native-segmented-thumb-border);
+  border-radius: var(--radius-sm);
+  background: var(--native-segmented-thumb-bg);
+  box-shadow: var(--shadow-segmented-active);
   pointer-events: none;
-  transition: transform 160ms ease;
+  transition: transform var(--native-transition-fast);
 }
 
 .mailbox-mode-switch--mail .mailbox-mode-switch__thumb {
@@ -4485,6 +4499,10 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   .narrow-back {
     display: inline-flex;
     min-height: 44px;
+  }
+
+  .mailbox-mode-switch {
+    height: auto;
   }
 
   .mail-detail__back,
@@ -9446,17 +9464,6 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 @container mailbox-list (max-width: 420px) {
   .mailbox-panel__header {
     padding: var(--space-2) var(--space-3);
-  }
-
-  .mailbox-panel__header .mailbox-search-trigger {
-    width: var(--button-height-xs);
-    min-width: var(--button-height-xs);
-    padding: 0;
-    justify-content: center;
-  }
-
-  .mailbox-panel__header .mailbox-search-trigger__label {
-    display: none;
   }
 }
 

@@ -190,9 +190,11 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const activeFilterCount = (priority !== "all" ? 1 : 0);
 
   const headerLeading = (
-    <div className="action-items-topbar-leading">
-      <h2 className="action-items-title">行动项</h2>
-      <span className="action-items-subtitle">邮件已处理不等于待办已完成；当前筛选 {items.length} 项。</span>
+    <div className="action-items-topbar-leading ui-header-leading">
+      <h2 className="action-items-title ui-header-title">行动项</h2>
+      <span className="ui-header-pill action-items-count" title="邮件已处理不等于待办已完成">
+        共 {items.length} 项
+      </span>
       {sourceEmailId && (
         <button type="button" className="btn btn-sm btn-secondary" onClick={onClearSource}>查看全部待办</button>
       )}
@@ -202,7 +204,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const headerTrailing = (
     <button
       type="button"
-      className="btn btn-secondary action-items-refresh-btn"
+      className="btn btn-sm btn-secondary action-items-refresh-btn"
       onClick={loadItems}
       disabled={loading}
       title="刷新待办"
@@ -239,6 +241,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
       />
 
       <div className="archetype-canvas" data-canvas-size="md">
+        <p className="action-items-hint sr-only">邮件已处理不等于待办已完成；当前筛选 {items.length} 项。</p>
         <SubToolbar
           className="action-items-subtoolbar"
           leading={(

@@ -976,15 +976,18 @@ details.mail-draft-tech-details[open] > summary {
 }
 
 .mail-draft-recipients-card {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border-bottom: var(--border-width) solid var(--border-divider);
+}
+
+.mail-draft-recipients-card__body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 0 0 var(--space-3) 0;
-  border: 0;
-  border-bottom: var(--border-width) solid var(--border-divider);
-  border-radius: 0;
-  background: var(--color-transparent);
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
 .mail-draft-recipients-card .mail-draft-meta {
@@ -1295,7 +1298,7 @@ details.mail-draft-tech-details[open] > summary {
     padding: var(--space-3);
   }
 
-  .mail-draft-recipients-card {
+  .mail-draft-recipients-card__body {
     flex-wrap: wrap;
   }
 

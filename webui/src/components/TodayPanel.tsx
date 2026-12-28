@@ -1028,7 +1028,7 @@ export function TodayPanel({
 
   const leadingControls = (
     <>
-      <h1>
+      <h1 className="ui-header-title">
             {activeTab === "today"
               ? "今日"
               : activeTab === "waiting"
@@ -1039,7 +1039,7 @@ export function TodayPanel({
             const fullDate = formatFocusHeaderDate(latest);
             const [datePart, weekdayPart] = fullDate.split(/\s+/, 2);
             return (
-              <span className="today-date-text" title={fullDate}>
+              <span className="today-date-text ui-header-pill" title={fullDate}>
                 <span className="today-date-text__day">{datePart}</span>
                 {weekdayPart && <span className="today-date-text__weekday"> {weekdayPart}</span>}
               </span>
@@ -1119,148 +1119,157 @@ export function TodayPanel({
 
   const metaControls = (
     <>
-      {activeTab === "today" && (
-            <div className="today-inline-progress-wrap" ref={progressPopoverRef}>
+      {activeTab === "today" && (() => {
+        const report = workSummary?.latest_report;
+        const cstToday = getCstTodayDateStr();
+        const reportDate = report?.report_date || report?.date || null;
+        const isTodayReport = Boolean(reportDate && reportDate === cstToday);
+
+        if (!report || !isTodayReport) {
+          return (
+            <div className="today-cockpit__briefing">
               <button
                 type="button"
-                className={`today-progress-summary${canOpenProgressPopover ? " today-progress-summary--interactive" : ""}`}
-                onClick={() => {
-                  if (canOpenProgressPopover) setShowDoneList((prev) => !prev);
-                }}
-                title={
-                  canOpenProgressPopover
-                    ? "点击查看今日完成分解与本地操作撤销"
-                    : "今日完成量来自本地持久状态"
-                }
-                aria-expanded={canOpenProgressPopover ? showDoneList : undefined}
+                className="today-report-pill today-report-pill--clickable today-report-pill--stale"
+                onClick={() => openReportPreview(null)}
+                title="查看晨间日报和定时设置"
               >
-                {workSummary && (
-                  <span className="today-mini-progress-track" aria-hidden="true">
-                    <span className="today-mini-progress-fill" style={{ width: `${progressPct}%` }} />
-                  </span>
-                )}
-                <span className="today-capsule-text today-capsule-text--full">
-                  {workSummary
-                    ? `今日 ${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 全部未完成待办 ${workSummary.pending_actions_total}`
-                    : "工作总量暂不可用"}
-                </span>
-                <span className="today-capsule-text today-capsule-text--compact" aria-hidden="true">
-                  {workSummary
-                    ? `${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 待办 ${workSummary.pending_actions_total}`
-                    : "—"}
-                </span>
+                <UiIcon name="calendar" size={12} />
+                <span className="today-report-pill__label">{report ? "今日暂未生成晨报" : "晨间日报"}</span>
               </button>
+            </div>
+          );
+        }
 
-              {showDoneList && canOpenProgressPopover && (
-                <div className="today-done-popover" role="dialog" aria-label="今日已闭环事项">
-                  <div className="today-done-popover-header">
-                    <span>
-                      今日进展{doneCount > 0 ? ` · 本次操作 (${doneCount})` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      className="today-done-popover-close"
-                      onClick={() => setShowDoneList(false)}
-                      aria-label="关闭已办面板"
-                    >
-                      ×
-                    </button>
-                  </div>
-                  {workSummary && (
-                    <div className="today-done-popover-stats">
-                      <span>已完成待办 {workSummary.completed_actions_today}</span>
-                      <span>·</span>
-                      <span>已处理邮件 {workSummary.handled_mails_today}</span>
-                      <span>·</span>
-                      <span>未完成待办 {workSummary.pending_actions_total}</span>
-                    </div>
-                  )}
-                  <div className="today-progress-track" aria-hidden="true">
-                    <div className="today-progress-fill" style={{ width: `${progressPct}%` }} />
-                  </div>
-                  {doneRecords.length > 0 ? (
-                    <ul className="today-done-items">
-                      {doneRecords.map((r) => (
-                        <li key={r.key} className="today-done-item">
-                          <span className="today-done-icon" aria-hidden="true">✓</span>
-                          <span className="today-done-title">{r.title}</span>
-                          <span className="today-done-time">{r.time}</span>
-                          {r.undo && (
-                            <button
-                              type="button"
-                              className="today-text-button"
-                              disabled={busy}
-                              onClick={() =>
-                                void run(async () => {
-                                  await r.undo?.();
-                                  return { text: "已恢复本地状态" };
-                                })
-                              }
-                            >
-                              撤销
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="today-muted">本次页面停留暂无新增本地操作记录。</p>
-                  )}
+        const isStructured = Boolean(report.has_structured_report);
+        const isUnread = isStructured && !report.reviewed_at;
+        const unhandledCount = report.unhandled_priority_count ?? 0;
+        const isCleared = isStructured && !isUnread && unhandledCount === 0;
+        const pillLabel = !isStructured
+          ? `${report.title} 已就绪`
+          : isUnread
+            ? `${report.title} · ${unhandledCount > 0 ? `${unhandledCount} 条重点` : "未阅"}`
+            : isCleared
+              ? `${report.title} · 已清零`
+              : `${report.title} · 余 ${unhandledCount} 项`;
+        const pillClass = [
+          "today-report-pill",
+          "today-report-pill--clickable",
+          isUnread ? "today-report-pill--unread" : "",
+          isCleared ? "today-report-pill--done" : "",
+        ].filter(Boolean).join(" ");
+
+        return (
+          <div className="today-cockpit__briefing">
+            <button
+              type="button"
+              className={pillClass}
+              onClick={() => openReportPreview(report.run_id ?? null)}
+              title={isStructured ? "点击打开晨报工作台联动处置" : "点击查看最新日报全文"}
+            >
+              {isUnread && <span className="today-report-pill__dot" aria-hidden="true" />}
+              <UiIcon name={isCleared ? "check-circle" : "sparkles"} size={12} />
+              <span className="today-report-pill__label">{pillLabel}</span>
+            </button>
+          </div>
+        );
+      })()}
+      {activeTab === "today" && (
+        <div className="today-cockpit__progress today-inline-progress-wrap" ref={progressPopoverRef}>
+          <button
+            type="button"
+            className={`today-progress-summary${canOpenProgressPopover ? " today-progress-summary--interactive" : ""}`}
+            onClick={() => {
+              if (canOpenProgressPopover) setShowDoneList((prev) => !prev);
+            }}
+            title={
+              canOpenProgressPopover
+                ? "点击查看今日完成分解与本地操作撤销"
+                : "今日完成量来自本地持久状态"
+            }
+            aria-expanded={canOpenProgressPopover ? showDoneList : undefined}
+          >
+            {workSummary && (
+              <span className="today-mini-progress-track" aria-hidden="true">
+                <span className="today-mini-progress-fill" style={{ width: `${progressPct}%` }} />
+              </span>
+            )}
+            <span className="today-capsule-text today-capsule-text--full">
+              {workSummary
+                ? `今日 ${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 全部未完成待办 ${workSummary.pending_actions_total}`
+                : "工作总量暂不可用"}
+            </span>
+            <span className="today-capsule-text today-capsule-text--compact" aria-hidden="true">
+              {workSummary
+                ? `${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 待办 ${workSummary.pending_actions_total}`
+                : "—"}
+            </span>
+            {canOpenProgressPopover && (
+              <span className="today-progress-summary__chevron" aria-hidden="true">
+                {showDoneList ? "▴" : "▾"}
+              </span>
+            )}
+          </button>
+
+          {showDoneList && canOpenProgressPopover && (
+            <div className="today-done-popover" role="dialog" aria-label="今日已闭环事项">
+              <div className="today-done-popover-header">
+                <span>
+                  今日进展{doneCount > 0 ? ` · 本次操作 (${doneCount})` : ""}
+                </span>
+                <button
+                  type="button"
+                  className="today-done-popover-close"
+                  onClick={() => setShowDoneList(false)}
+                  aria-label="关闭已办面板"
+                >
+                  ×
+                </button>
+              </div>
+              {workSummary && (
+                <div className="today-done-popover-stats">
+                  <span>已完成待办 {workSummary.completed_actions_today}</span>
+                  <span>·</span>
+                  <span>已处理邮件 {workSummary.handled_mails_today}</span>
+                  <span>·</span>
+                  <span>未完成待办 {workSummary.pending_actions_total}</span>
                 </div>
+              )}
+              <div className="today-progress-track" aria-hidden="true">
+                <div className="today-progress-fill" style={{ width: `${progressPct}%` }} />
+              </div>
+              {doneRecords.length > 0 ? (
+                <ul className="today-done-items">
+                  {doneRecords.map((r) => (
+                    <li key={r.key} className="today-done-item">
+                      <span className="today-done-icon" aria-hidden="true">✓</span>
+                      <span className="today-done-title">{r.title}</span>
+                      <span className="today-done-time">{r.time}</span>
+                      {r.undo && (
+                        <button
+                          type="button"
+                          className="today-text-button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await r.undo?.();
+                              return { text: "已恢复本地状态" };
+                            })
+                          }
+                        >
+                          撤销
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="today-muted">本次页面停留暂无新增本地操作记录。</p>
               )}
             </div>
           )}
-          {activeTab === "today" && (() => {
-            const report = workSummary?.latest_report;
-            const cstToday = getCstTodayDateStr();
-            const reportDate = report?.report_date || report?.date || null;
-            const isTodayReport = Boolean(reportDate && reportDate === cstToday);
-
-            if (!report || !isTodayReport) {
-              return (
-                <button
-                  type="button"
-                  className="today-report-pill today-report-pill--clickable today-report-pill--stale"
-                  onClick={() => openReportPreview(null)}
-                  title="查看晨间日报和定时设置"
-                >
-                  <UiIcon name="calendar" size={12} />
-                  <span className="today-report-pill__label">{report ? "今日暂未生成晨报" : "晨间日报"}</span>
-                </button>
-              );
-            }
-
-            const isStructured = Boolean(report.has_structured_report);
-            const isUnread = isStructured && !report.reviewed_at;
-            const unhandledCount = report.unhandled_priority_count ?? 0;
-            const isCleared = isStructured && !isUnread && unhandledCount === 0;
-            const pillLabel = !isStructured
-              ? `${report.title} 已就绪`
-              : isUnread
-                ? `${report.title} · ${unhandledCount > 0 ? `${unhandledCount} 条重点` : "未阅"}`
-                : isCleared
-                  ? `${report.title} · 已清零`
-                  : `${report.title} · 余 ${unhandledCount} 项`;
-            const pillClass = [
-              "today-report-pill",
-              "today-report-pill--clickable",
-              isUnread ? "today-report-pill--unread" : "",
-              isCleared ? "today-report-pill--done" : "",
-            ].filter(Boolean).join(" ");
-
-            return (
-              <button
-                type="button"
-                className={pillClass}
-                onClick={() => openReportPreview(report.run_id ?? null)}
-                title={isStructured ? "点击打开晨报工作台联动处置" : "点击查看最新日报全文"}
-              >
-                {isUnread && <span className="today-report-pill__dot" aria-hidden="true" />}
-                <UiIcon name={isCleared ? "check-circle" : "sparkles"} size={12} />
-                <span className="today-report-pill__label">{pillLabel}</span>
-              </button>
-            );
-          })()}
+        </div>
+      )}
     </>
   );
 
@@ -1282,7 +1291,7 @@ export function TodayPanel({
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-secondary today-plan-btn"
+            className="btn btn-sm btn-ghost today-plan-btn"
             aria-label="规划今天"
             title="规划今天"
             onClick={() => setPlanDrawerOpen(true)}
@@ -1328,7 +1337,7 @@ export function TodayPanel({
     <div className={`today-page${showInspectorPane ? " today-page--detail" : ""}`}>
       <PageHeaderPortal
         className="today-command-bar today-page-header"
-        leading={<div className="today-topbar-leading today-command-left today-page-title">{leadingControls}</div>}
+        leading={<div className="today-topbar-leading today-command-left today-page-title ui-header-leading">{leadingControls}</div>}
         trailing={<div className="today-topbar-trailing today-command-right today-header-actions">{trailingControls}</div>}
       />
 
@@ -1354,13 +1363,18 @@ export function TodayPanel({
       >
         <div className="today-overview-inner">
 
-          {(showFilterToolbar || activeTab === "today") && (
+          {activeTab === "today" && (
+            <div className="today-cockpit" role="region" aria-label="今日工作概览">
+              {metaControls}
+            </div>
+          )}
+
+          {showFilterToolbar && (
             <div
-              className={showFilterToolbar ? "today-filter-strip today-filter-toolbar" : "today-filter-strip"}
-              role={showFilterToolbar ? "toolbar" : undefined}
-              aria-label={showFilterToolbar ? "分类筛选" : undefined}
+              className="today-filter-strip today-filter-toolbar"
+              role="toolbar"
+              aria-label="分类筛选"
             >
-              {showFilterToolbar && (
               <div
                 className="today-filter-chips"
                 role="radiogroup"
@@ -1414,10 +1428,6 @@ export function TodayPanel({
                     </button>
                   );
                 })}
-              </div>
-              )}
-              <div className="today-filter-strip__meta">
-                {metaControls}
               </div>
             </div>
           )}

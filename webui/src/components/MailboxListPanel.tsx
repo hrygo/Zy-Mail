@@ -137,10 +137,10 @@ export function MailboxListPanel({
     }
   }, [levelFilter, readStatusFilter, triageFilter]);
 
+  const isOutbound = folder === "outbound";
   const isAll =
     levelFilter === "all" &&
-    readStatusFilter === "all" &&
-    triageFilter === "all";
+    (isOutbound || (readStatusFilter === "all" && triageFilter === "all"));
   const hasSearchFilters = !isAll;
   const hasActiveFilters = !isAll || sortFilter !== "latest";
 
@@ -167,11 +167,11 @@ export function MailboxListPanel({
       <PageHeaderPortal
         className="mailbox-panel__header mailbox-panel__title-row"
         leading={
-          <div className="mailbox-panel__title-copy">
-            <h2 className="mailbox-panel__title">
+          <div className="mailbox-panel__title-copy ui-header-leading">
+            <h2 className="mailbox-panel__title ui-header-title">
               {title}
             </h2>
-            <span className="mailbox-panel__count" title={`共 ${total} ${modeUnit(mode)}`}>
+            <span className="mailbox-panel__count ui-header-pill" title={`共 ${total} ${modeUnit(mode)}`}>
               <span className="mailbox-panel__count-full">共 {total} {modeUnit(mode)}</span>
               <span className="mailbox-panel__count-compact" aria-hidden="true">{total}</span>
             </span>
@@ -208,17 +208,6 @@ export function MailboxListPanel({
               </label>
               <span className="mailbox-mode-switch__thumb" aria-hidden="true" />
             </div>
-
-            <button
-              type="button"
-              className="mailbox-search-trigger"
-              onClick={() => onOpenGlobalSearch(false)}
-              aria-label="打开全局邮件搜索"
-              title="聚焦全局邮件搜索 (快捷键 /)"
-            >
-              <UiIcon name="search" size={12} className="mailbox-search__icon" />
-              <span className="mailbox-search-trigger__label">搜索</span>
-            </button>
           </div>
         }
       />
@@ -238,7 +227,7 @@ export function MailboxListPanel({
               全部
             </button>
 
-            {onReadStatusChange && (
+            {!isOutbound && onReadStatusChange && (
               <button
                 type="button"
                 data-filter-chip="unread"
@@ -251,7 +240,7 @@ export function MailboxListPanel({
               </button>
             )}
 
-            {onTriageChange && (
+            {!isOutbound && onTriageChange && (
               <button
                 type="button"
                 data-filter-chip="open"

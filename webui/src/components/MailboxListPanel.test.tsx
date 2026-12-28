@@ -6,7 +6,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { MailboxListPanel } from "./MailboxListPanel";
 
 const indexCss = readFileSync(resolve(process.cwd(), "webui/src/index.css"), "utf8").replace(/\r\n/g, "\n");
-const searchCss = readFileSync(resolve(process.cwd(), "webui/src/styles/search.css"), "utf8").replace(/\r\n/g, "\n");
 const mailWorkspaceCss = readFileSync(resolve(process.cwd(), "webui/src/styles/mail-workspace.css"), "utf8").replace(/\r\n/g, "\n");
 const paginationSource = readFileSync(resolve(process.cwd(), "webui/src/components/MailboxPagination.tsx"), "utf8");
 
@@ -89,7 +88,6 @@ test("renders shared mailbox controls, error recovery, and mode switch callbacks
   expect(container.textContent).toContain("逐封");
   expect(container.textContent).toContain("共 3 个会话");
   expect(container.textContent).toContain("重新加载");
-  expect(container.textContent).toContain("搜索");
 
   const modeSwitch = container.querySelector(".mailbox-mode-switch");
   expect(modeSwitch?.getAttribute("role")).toBe("radiogroup");
@@ -104,9 +102,7 @@ test("renders shared mailbox controls, error recovery, and mode switch callbacks
   await act(async () => retryButton?.click());
   expect(onRetry).toHaveBeenCalledTimes(1);
 
-  const searchButton = container.querySelector<HTMLButtonElement>(".mailbox-search-trigger");
-  await act(async () => searchButton?.click());
-  expect(onOpenGlobalSearch).toHaveBeenCalledTimes(1);
+  expect(container.querySelector(".mailbox-search-trigger")).toBeNull();
 
   const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
   expect(radios).toHaveLength(2);
@@ -311,9 +307,12 @@ test("keeps title actions and the filter rail in stable two-row groups", async (
   const filterStrip = toolbar?.querySelector(".mailbox-filter-strip");
   const inherit = toolbar?.querySelector(".mailbox-search-inherit");
   expect(titleRow?.querySelector(".mailbox-mode-switch")).not.toBeNull();
-  expect(titleRow?.querySelector(".mailbox-search-trigger")).not.toBeNull();
+  expect(titleRow?.querySelector(".mailbox-search-trigger")).toBeNull();
   expect(filterStrip?.contains(inherit ?? null)).toBe(false);
-  expect(filterStrip?.querySelectorAll(".mailbox-filter-chip[aria-pressed='true']")).toHaveLength(3);
+  // Outbound mailbox hides unread & open triage chips, leaving only P0 active
+  expect(filterStrip?.querySelector('[data-filter-chip="unread"]')).toBeNull();
+  expect(filterStrip?.querySelector('[data-filter-chip="open"]')).toBeNull();
+  expect(filterStrip?.querySelectorAll(".mailbox-filter-chip[aria-pressed='true']")).toHaveLength(1);
 });
 
 test("uses container-aware single-line toolbar and pagination rules", () => {
@@ -328,7 +327,6 @@ test("uses container-aware single-line toolbar and pagination rules", () => {
     .map((m) => m[1])
     .join("\n");
   const index310 = /@container mailbox-list \(max-width: 310px\) \{([\s\S]*?)\n\}/.exec(indexCss)?.[1] ?? "";
-  const search380 = /@container mailbox-list \(max-width: 380px\) \{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
 
   expect(index420).toContain(".mailbox-filter-chip");
   expect(index420).toContain(".mailbox-panel__footer");
@@ -337,8 +335,6 @@ test("uses container-aware single-line toolbar and pagination rules", () => {
   expect(index380).toMatch(/display:\s*none;/);
   expect(index310).toContain(".mailbox-panel__footer .mailbox-pagination__range");
   expect(index310).toMatch(/display:\s*none;/);
-  expect(search380).toContain(".mailbox-search-trigger__label");
-  expect(search380).toMatch(/display:\s*none;/);
   expect(paginationSource).not.toMatch(/\bstyle\s*=/);
 });
 

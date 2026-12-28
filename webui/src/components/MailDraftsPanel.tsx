@@ -2734,9 +2734,9 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           <PageHeaderPortal
             className="mail-drafts-title-row"
             leading={
-              <div className="mail-drafts-title-copy">
-                <h2 id="mail-drafts-title">草稿箱</h2>
-                <span className="mail-drafts-count" role="status">
+              <div className="mail-drafts-title-copy ui-header-leading">
+                <h2 id="mail-drafts-title" className="ui-header-title">草稿箱</h2>
+                <span className="mail-drafts-count ui-header-pill" role="status">
                   {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
                     ? "读取中…"
                     : (filter === "personal" ? humanSessionsError && humanSessions.length === 0 : listError && activeSummaries.length === 0)
@@ -3503,6 +3503,9 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         <RecipientChips label="收件人" values={selectedPersonalDraft.to || []} />
                         {(selectedPersonalDraft.cc?.length ?? 0) > 0 && (
                           <RecipientChips label="抄送" values={selectedPersonalDraft.cc || []} />
+                        )}
+                        {(selectedPersonalDraft.bcc?.length ?? 0) > 0 && (
+                          <RecipientChips label="密送" values={selectedPersonalDraft.bcc || []} />
                         )}
                       </dl>
                     </details>
@@ -4303,32 +4306,47 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
                       </header>
 
-                      <div className="mail-draft-recipients-card">
-                        <dl className="mail-draft-meta mail-draft-meta--clean">
-                          <RecipientChips label="收件人" values={draft.current_revision.to} />
-                          {draft.current_revision.cc.length > 0 && (
-                            <RecipientChips label="抄送" values={draft.current_revision.cc} />
+                      <details
+                        key={`${draft.draft_id}:${draft.current_revision_id}:recipients`}
+                        className="mail-draft-recipients-card mail-draft-meta-disclosure"
+                      >
+                        <summary>
+                          <span>收件人信息</span>
+                          <span className="mail-draft-meta-disclosure-count">
+                            {formatRecipientSummary(
+                              draft.current_revision.to,
+                              draft.current_revision.cc,
+                              draft.current_revision.bcc,
+                            )}
+                          </span>
+                        </summary>
+                        <div className="mail-draft-recipients-card__body">
+                          <dl className="mail-draft-meta mail-draft-meta--clean">
+                            <RecipientChips label="收件人" values={draft.current_revision.to} />
+                            {draft.current_revision.cc.length > 0 && (
+                              <RecipientChips label="抄送" values={draft.current_revision.cc} />
+                            )}
+                            {draft.current_revision.bcc.length > 0 && (
+                              <RecipientChips label="密送" values={draft.current_revision.bcc} />
+                            )}
+                          </dl>
+                          {(draft.current_revision.to.length > 0 || draft.current_revision.cc.length > 0) && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs mail-draft-copy-recipients-btn"
+                              data-testid="mail-draft-copy-recipients"
+                              onClick={() =>
+                                handleCopyRecipients(
+                                  draft.current_revision?.to || [],
+                                  draft.current_revision?.cc || [],
+                                )
+                              }
+                            >
+                              {copiedRecipients ? "✓ 已复制" : "复制收件人"}
+                            </button>
                           )}
-                          {draft.current_revision.bcc.length > 0 && (
-                            <RecipientChips label="密送" values={draft.current_revision.bcc} />
-                          )}
-                        </dl>
-                        {(draft.current_revision.to.length > 0 || draft.current_revision.cc.length > 0) && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs mail-draft-copy-recipients-btn"
-                            data-testid="mail-draft-copy-recipients"
-                            onClick={() =>
-                              handleCopyRecipients(
-                                draft.current_revision?.to || [],
-                                draft.current_revision?.cc || [],
-                              )
-                            }
-                          >
-                            {copiedRecipients ? "✓ 已复制" : "复制收件人"}
-                          </button>
-                        )}
-                      </div>
+                        </div>
+                      </details>
 
                       {preview
                         && (draft.current_revision.mode === "reply" || draft.current_revision.mode === "threaded-forward")

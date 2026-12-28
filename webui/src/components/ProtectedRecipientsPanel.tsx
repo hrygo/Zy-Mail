@@ -545,18 +545,18 @@ export function ProtectedRecipientsPanel({
   const rendered = draft.slice(0, visibleLimit);
 
   const topbarHeading = (
-    <div className="protected-recipients-title-row">
-      <h2 id="protected-recipients-title" className="protected-recipients-topbar-title">收件人保护</h2>
+    <div className="protected-recipients-title-row ui-header-leading">
+      <h2 id="protected-recipients-title" className="protected-recipients-topbar-title ui-header-title">收件人保护</h2>
       {snapshot?.policy_version && (
-        <span className="protected-recipients-version" data-tabular="true">版本 {snapshot.policy_version}</span>
+        <span className="protected-recipients-version ui-header-pill" data-tabular="true">版本 {snapshot.policy_version}</span>
       )}
       {expiresAtLabel && (
-        <span className={`protected-recipients-version protected-recipients-version--expiry${expired ? " is-expired" : ""}`} data-tabular="true">
+        <span className={`protected-recipients-version ui-header-pill protected-recipients-version--expiry${expired ? " is-expired" : ""}`} data-tabular="true">
           {expired ? "已于 " : "有效期至 "}{expiresAtLabel}
         </span>
       )}
       {isDirty && (
-        <span className="protected-recipients-dirty" role="status">有未保存更改</span>
+        <span className="protected-recipients-dirty ui-header-pill" role="status">有未保存更改</span>
       )}
     </div>
   );
