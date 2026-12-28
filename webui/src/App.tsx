@@ -1562,6 +1562,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     if (nextFolder === "outbound") {
       if (readStatusFilter !== "all") setReadStatusFilter("all");
       if (triageFilter !== "all") setTriageFilter("all");
+      setSelectedMailIds(new Set());
     }
     if (nextFolder === folder && !wasSpam) return;
     invalidateMailbox();
@@ -2919,8 +2920,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 isVisible={!narrowMailboxViewport || !selection}
                 initialScrollTop={mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0}
                 onScrollTopChange={(top) => { mailboxScrollRef.current = { key: mailboxViewKey(viewRef.current), top }; }}
-                selectionBar={listMode === "mail" ? activeSelectionBar : null}
-                batchBar={listMode === "mail" ? activeBatchBar : null}
+                selectionBar={listMode === "mail" && folder !== "outbound" ? activeSelectionBar : null}
+                batchBar={listMode === "mail" && folder !== "outbound" ? activeBatchBar : null}
               >
                 {listMode === "thread" ? (
                   <ThreadList
@@ -2933,11 +2934,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     folder={folder}
                     mails={mails}
                     selectedId={selection?.kind === "mail" ? selection.emailId : undefined}
-                    selectedIds={selectedMailIds}
+                    selectedIds={folder === "outbound" ? undefined : selectedMailIds}
                     onSelect={selectMail}
-                    onToggleSelect={handleToggleMailSelect}
-                    onToggleRead={handleToggleMailRead}
-                    onToggleTriage={handleToggleMailTriage}
+                    onToggleSelect={folder === "outbound" ? undefined : handleToggleMailSelect}
+                    onToggleRead={folder === "outbound" ? undefined : handleToggleMailRead}
+                    onToggleTriage={folder === "outbound" ? undefined : handleToggleMailTriage}
                   />
                 )}
               </MailboxListPanel>
@@ -2991,7 +2992,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     请选择一封邮件
                   </h2>
                   <p className="detail-empty-state__description">
-                    选择邮件查看富文本正文、提取的行动项、附件与会话线程。
+                    {folder === "outbound"
+                      ? "选择已发送邮件查看正文、附件与会话线程，或继续跟进并跟踪进展。"
+                      : "选择邮件查看富文本正文、提取的行动项、附件与会话线程。"}
                   </p>
                 </section>
               )}

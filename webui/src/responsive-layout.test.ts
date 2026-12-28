@@ -58,8 +58,11 @@ describe("responsive layout architecture contract", () => {
     const list310 = [...indexCss.matchAll(/@container mailbox-list \(max-width: 310px\) \{([\s\S]*?)\n\}/g)]
       .map((m) => m[1])
       .join("\n");
+    const list265 = [...indexCss.matchAll(/@container mailbox-list \(max-width: 265px\) \{([\s\S]*?)\n\}/g)]
+      .map((m) => m[1])
+      .join("\n");
     expect(list310).toContain(".mailbox-panel__footer .mailbox-pagination__range");
-    expect(list310).toContain(".mail-batch-bar__actions");
+    expect(list265).toContain(".mail-batch-bar__actions");
 
     expect(indexCss).toMatch(/\.jobs-panel__summary-card\s*\{[^}]*repeat\(auto-fit,\s*minmax\(/);
     expect(searchCss).toMatch(/@media \(max-width: 480px\)\s*\{[\s\S]*?\.zymail-header/);

@@ -65,7 +65,7 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
         const hasSelectControl = Boolean(onToggleSelect);
         const isOutbound = folder === "outbound" || (folder === "all" && mail.direction === "outbound");
         const recipientList = parseAddressList(mail.to_list);
-        const primaryRecipient = mail.to_addr || recipientList[0] || "未知收件人";
+        const primaryRecipient = (recipientList.length > 0 ? recipientList[0] : mail.to_addr) || "未知收件人";
         const fullRecipients = recipientList.length > 0
           ? [...recipientList, ...parseAddressList(mail.cc_list)].join(", ")
           : [mail.to_addr, mail.cc_addr].filter(Boolean).join(", ");

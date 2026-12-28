@@ -2472,7 +2472,7 @@ test("supports header refresh, new draft button, and filters without in-page lis
   await mount(api);
 
   const chips = Array.from(container?.querySelectorAll<HTMLButtonElement>(".mail-drafts-filter-chip") ?? []);
-  expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["我写的", "待确认", "未完成", "已发送"]);
+  expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["待确认", "未完成", "已发送", "我写的"]);
   const searchInput = container?.querySelector<HTMLInputElement>(".mail-drafts-search-input");
   expect(searchInput).toBeNull();
 
@@ -2956,12 +2956,12 @@ test("filter tabs use roving focus and arrow keys without moving draft selection
   await mount(api);
   const tabs = Array.from(container?.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="草稿筛选"] [role="tab"]') ?? []);
   expect(tabs.filter((tab) => tab.tabIndex === 0)).toHaveLength(1);
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+  tabs[0].focus();
+  await act(async () => tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+  expect(document.activeElement).toBe(tabs[1]);
   expect(tabs[1].getAttribute("aria-selected")).toBe("true");
-  tabs[1].focus();
-  await act(async () => tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
-  expect(document.activeElement).toBe(tabs[2]);
-  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
-  await act(async () => tabs[2].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })));
+  await act(async () => tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })));
   expect(document.activeElement).toBe(tabs[3]);
   expect(tabs[3].getAttribute("aria-selected")).toBe("true");
   expect(container?.querySelector("#mail-drafts-results")?.getAttribute("aria-labelledby")).toBe(tabs[3].id);
@@ -3732,7 +3732,7 @@ test("prioritizes sent_unverified in done filter and resolves it via read-only v
     await Promise.resolve();
   });
 
-  expect(container?.querySelector(".mail-draft-detail h3")?.textContent).toContain("待复核周报");
+  expect(container?.querySelector(".mail-draft-detail .mail-draft-subject-title")?.textContent).toContain("待复核周报");
   expect(container?.querySelector("[data-testid=mail-draft-review-verify-btn]")).not.toBeNull();
   const verifyBtn = container?.querySelector("[data-testid=mail-draft-verify-btn]") as HTMLButtonElement | null;
   expect(verifyBtn).not.toBeNull();
@@ -3926,17 +3926,17 @@ test("keeps all non-body sections collapsed by default while keeping body visibl
   });
   await mount(api);
 
-  // 1. Review view: recipients and body are visible, secondary sections stay collapsed
-  const disclosures = Array.from(container?.querySelectorAll<HTMLDetailsElement>("details") ?? []);
-  expect(disclosures.length).toBeGreaterThan(0);
-  for (const el of disclosures) {
-    expect(el.open).toBe(false);
-  }
-  expect(container?.querySelector(".mail-draft-recipients-card")?.textContent).toContain("alice@example.com");
+  // 1. Review view: critical HITL disclosures (recipients, attachments) default open; menus & technical details stay collapsed
+  const recipientsCard = container?.querySelector<HTMLDetailsElement>(".mail-draft-recipients-card");
+  expect(recipientsCard?.open).toBe(true);
+  expect(recipientsCard?.textContent).toContain("alice@example.com");
   const bodyIframe = container?.querySelector<HTMLIFrameElement>("iframe[title='草稿正文预览']");
   expect(bodyIframe).not.toBeNull();
   expect(bodyIframe?.closest("details")).toBeNull();
-  expect(container?.querySelector("#mail-draft-attachments-title")?.closest("details")?.open).toBe(false);
+  expect(container?.querySelector("#mail-draft-attachments-title")?.closest("details")?.open).toBe(true);
+  for (const el of Array.from(container?.querySelectorAll<HTMLDetailsElement>(".mail-draft-more, .mail-draft-tech-details") ?? [])) {
+    expect(el.open).toBe(false);
+  }
 
   // 2. One focus card states the current step, replacing the old multi-step chrome
   expect(container?.querySelector(".mail-draft-focus-card")?.textContent).toContain("这封邮件还没发出");
@@ -4074,13 +4074,13 @@ test("resets expanded disclosure panels when switching to another draft", async 
 
   const firstAttachments = container?.querySelector<HTMLDetailsElement>("details.mail-draft-section-disclosure");
   expect(firstAttachments).not.toBeNull();
-  expect(firstAttachments?.open).toBe(false);
-
-  // User expands the attachments disclosure on Draft A
-  firstAttachments!.open = true;
   expect(firstAttachments?.open).toBe(true);
 
-  // Switching to Draft B remounts the keyed <details>, resetting it to collapsed
+  // User collapses the attachments disclosure on Draft A
+  firstAttachments!.open = false;
+  expect(firstAttachments?.open).toBe(false);
+
+  // Switching to Draft B remounts the keyed <details>, resetting it to expanded for HITL review
   await act(async () => {
     draftItem("另一个草稿")?.click();
     await Promise.resolve();
@@ -4089,7 +4089,7 @@ test("resets expanded disclosure panels when switching to another draft", async 
 
   const secondAttachments = container?.querySelector<HTMLDetailsElement>("details.mail-draft-section-disclosure");
   expect(secondAttachments).not.toBeNull();
-  expect(secondAttachments?.open).toBe(false);
+  expect(secondAttachments?.open).toBe(true);
 });
 
 test("auto-expands formal editor header disclosure and focuses the missing required field on validation failure", async () => {
@@ -4154,7 +4154,7 @@ test("renders scannable recipient and attachment previews inside collapsed summa
 
   const recipientsCard = container?.querySelector<HTMLDetailsElement>(".mail-draft-recipients-card");
   expect(recipientsCard?.textContent).toContain(draft.current_revision!.to[0]);
-  expect(recipientsCard?.open).toBe(false);
+  expect(recipientsCard?.open).toBe(true);
   expect(container?.querySelector(".mail-draft-meta-disclosure > summary")?.textContent).toContain("收件人信息");
 
   const attachmentsSummary = container?.querySelector("#mail-draft-attachments-title")?.closest("summary");
@@ -4192,10 +4192,10 @@ test("keeps view tabs in the detail toolbar and places AI approval and attachmen
   });
   expect(container?.querySelector("[data-testid=mail-draft-approval-detail]")?.textContent).toContain("下方的邮件内容");
 
-  // Attachments disclosure sits above the body iframe and remains collapsed by default
+  // Attachments disclosure sits above the body iframe and is expanded by default for HITL review
   const attachmentsDetails = container?.querySelector("#mail-draft-attachments-title")?.closest("details") as HTMLDetailsElement | null;
   const bodySection = container?.querySelector(".mail-draft-content--body");
-  expect(attachmentsDetails?.open).toBe(false);
+  expect(attachmentsDetails?.open).toBe(true);
   expect(Boolean(attachmentsDetails!.compareDocumentPosition(bodySection!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
 });
 
@@ -4233,4 +4233,40 @@ test("aligns sent_unverified dock button hierarchy and opens confirmation from t
     await Promise.resolve();
   });
   expect(container?.querySelector("[data-testid=mail-draft-resolve-confirm]")).not.toBeNull();
+});
+
+test("prioritizes HITL review tabs, expands key disclosures, closes more menu on Escape, and keeps heading hierarchy", async () => {
+  const awaitingDraft = {
+    ...draft,
+    status: "awaiting_confirmation" as const,
+  };
+  const api = createApprovalApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary(awaitingDraft)], next_after: null }),
+    mailDraft: vi.fn().mockResolvedValue(awaitingDraft),
+  });
+  await mount(api, { onOpenCompose: vi.fn() });
+
+  // MB-001: Agent HITL tabs first, AI review badge visible, header new-mail CTA secondary
+  const tabLabels = Array.from(container?.querySelectorAll(".mail-drafts-filter-chip") ?? []).map((el) => el.textContent?.trim());
+  expect(tabLabels).toEqual(["待确认", "未完成", "已发送", "我写的"]);
+  expect(container?.querySelector(".mail-drafts-role-badge")?.textContent?.trim()).toBe("AI 审阅");
+  expect(container?.querySelector('[data-testid="mail-drafts-new-btn"]')?.className).toContain("btn-secondary");
+
+  // MB-003: mail-draft-more closes on Escape and restores focus to trigger summary
+  const moreDetails = container?.querySelector<HTMLDetailsElement>(".mail-draft-more");
+  const moreSummary = moreDetails?.querySelector<HTMLElement>("summary");
+  expect(moreDetails && moreSummary).toBeTruthy();
+  moreDetails!.open = true;
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+  expect(moreDetails!.open).toBe(false);
+  expect(document.activeElement).toBe(moreSummary);
+
+  // MB-004: Zero heading skips across awaiting review (h1 -> h2 only)
+  const headingLevels = Array.from(container?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? []).map((el) => Number(el.tagName[1]));
+  for (let i = 1; i < headingLevels.length; i += 1) {
+    expect(headingLevels[i] - headingLevels[i - 1]).toBeLessThanOrEqual(1);
+  }
 });
