@@ -249,7 +249,7 @@ export function TodayPanel({
   useEffect(() => {
     if (!activeTabInitializedRef.current) {
       activeTabInitializedRef.current = true;
-      return;
+      if (activeTab === "today") return;
     }
     writeActiveTabPersistence(activeTab);
   }, [activeTab]);
@@ -557,12 +557,14 @@ export function TodayPanel({
     setSelectedKey(visibleCards[0]?.key ?? null);
   }, [feedsReady, restoringView, loading, selectedKey, reading, visibleCards]);
 
+  const filterScopeSections: FocusSection[] = useMemo(
+    () => (activeTab === "today" ? ["today", "review"] : visibleSections),
+    [activeTab, visibleSections],
+  );
+
   const baseCategoryItems = useMemo(
-    () =>
-      (activeTab === "today" ? (["today", "review"] as FocusSection[]) : visibleSections).flatMap(
-        (section) => states[section]?.feed?.items || [],
-      ),
-    [activeTab, visibleSections, states],
+    () => filterScopeSections.flatMap((section) => states[section]?.feed?.items || []),
+    [filterScopeSections, states],
   );
 
   const categoryCounts = useMemo(() => ({
@@ -911,10 +913,10 @@ export function TodayPanel({
   const showMail = (id: number) => setReading({ id, mode: "mail" });
   const showThread = (id: number) => setReading({ id, mode: "thread" });
 
-  const triggerNoticeUndo = useCallback(() => {
+  const triggerNoticeUndo = useCallback(async () => {
     if (!notice?.undo || busyRef.current) return;
     const undoFn = notice.undo;
-    void run(async () => {
+    await run(async () => {
       await undoFn();
       return { text: "已撤销，事项已恢复到列表" };
     }).catch(() => {
@@ -1089,7 +1091,7 @@ export function TodayPanel({
     states.upcoming.feed?.total ??
     states.today.feed?.counts.upcoming?.work_count ??
     0;
-  const rawVisibleTotal = visibleSections.reduce(
+  const rawVisibleTotal = filterScopeSections.reduce(
     (sum, sec) => sum + (states[sec]?.feed?.items.length ?? 0),
     0,
   );

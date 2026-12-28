@@ -88,7 +88,7 @@ export function getCstTodayDateStr(now: Date = new Date()): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function toCstDateStr(value: string): string | null {
+export function toCstDateStr(value: string): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) return null;

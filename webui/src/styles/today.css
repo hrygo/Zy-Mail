@@ -1920,10 +1920,10 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   gap: var(--space-3);
 }
 
-.today-zero-subnote {
-  margin-top: var(--space-1) !important;
-  font-size: var(--font-xs) !important;
-  color: var(--text-muted) !important;
+.today-zero-text .today-zero-subnote {
+  margin-top: var(--space-1);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .today-snooze-custom__preview {

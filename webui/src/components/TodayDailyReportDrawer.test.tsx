@@ -579,4 +579,110 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("PR review: shows 待办已清 when all tracked actions are done, counts relate pending actions, and refreshes on Z undo from actions tab", async () => {
+    const onUndo = vi.fn().mockResolvedValue(undefined);
+    let fetchCount = 0;
+    const report = {
+      ...makeReport("2026-11-28-099", "2026-11-28T08:10:00+08:00"),
+      priorities: [
+        {
+          mail_index: 101,
+          level: "P0",
+          subject: "待办已清邮件",
+          interpretation: "待办已完成",
+          email_live: {
+            exists: true,
+            subject: "待办已清邮件",
+            from_name: "法务",
+            from_addr: "legal@example.com",
+            date: "2026-11-28T08:00:00+08:00",
+            triage_state: "open",
+            triage_version: 0,
+            reply_status: "unreplied",
+            pending_action_count: 0,
+          },
+        },
+      ],
+      actions: [
+        {
+          index: 0,
+          mail_index: 101,
+          description: "已完成的创建待办",
+          disposition: "create",
+          deadline: null,
+          priority: "normal",
+          live_action: { id: 1, version: 2, status: "done", planned_for: null, snoozed_until: null, feishu_linked: false },
+        },
+        {
+          index: 1,
+          mail_index: 202,
+          description: "进行中的关联待办",
+          disposition: "relate",
+          deadline: null,
+          priority: "normal",
+          live_action: { id: 2, version: 1, status: "pending", planned_for: null, snoozed_until: null, feishu_linked: false },
+        },
+      ],
+      counts: { total: 1, p0: 1, p1: 0, p2: 0 },
+      progress: {
+        total_emails: 1,
+        handled_emails: 1,
+        priority_total: 1,
+        priority_handled: 1,
+        unhandled_priority_count: 0,
+        created_actions: 1,
+        completed_actions: 1,
+        suggest_total: 0,
+        suggest_adopted: 0,
+        suggest_pending_count: 0,
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          fetchCount += 1;
+          return response({ items: [{ run_id: report.run_id, report_date: report.report_date, title: report.title, counts: report.counts, progress: report.progress, reviewed_at: report.reviewed_at }] });
+        }
+        if (url.pathname === `/api/daily-reports/${report.run_id}`) return response({ report });
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          onUndo={onUndo}
+          isOpen={true}
+          initialRunId={report.run_id}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("待办已清");
+    const actionsTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((t) =>
+      t.textContent?.includes("行动建议"),
+    )!;
+    expect(actionsTab.textContent).toContain("1");
+
+    await act(async () => actionsTab.click());
+    const callsBeforeUndo = fetchCount;
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(fetchCount).toBeGreaterThan(callsBeforeUndo);
+  });
 });

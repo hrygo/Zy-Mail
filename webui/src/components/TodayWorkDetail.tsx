@@ -205,7 +205,19 @@ export function TodayWorkDetail({
   const [waitingOnDraft, setWaitingOnDraft] = useState("");
   const [followUpDateDraft, setFollowUpDateDraft] = useState("");
   const sourcePickerRef = useRef<HTMLDetailsElement>(null);
+  const waitingOnInputRef = useRef<HTMLInputElement>(null);
   const sourcePickerId = useId();
+
+  useEffect(() => {
+    if (!editingSituation) return undefined;
+    const raf = window.requestAnimationFrame(() => {
+      const input = waitingOnInputRef.current;
+      if (!input) return;
+      input.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      input.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [editingSituation]);
 
   useEffect(() => {
     setSourcePickerOpen(false);
@@ -1488,6 +1500,7 @@ export function TodayWorkDetail({
                       <label htmlFor="today-sit-waiting-on">等待对象</label>
                       <input
                         id="today-sit-waiting-on"
+                        ref={waitingOnInputRef}
                         type="text"
                         value={waitingOnDraft}
                         onChange={(e) => setWaitingOnDraft(e.target.value)}

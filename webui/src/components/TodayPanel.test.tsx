@@ -2232,4 +2232,78 @@ describe("Today restore latch", () => {
     );
     expect(waitingTab?.getAttribute("aria-selected")).toBe("true");
   });
+
+  it("PR review: hides empty filter toolbar when only collapsed upcoming cards exist and keeps CST midnight UTC deadlines out of 今日必办", async () => {
+    const cstToday = getCstTodayDateStr();
+    const tomorrowUtcIso = `${cstToday}T17:00:00.000Z`; // CST next day 01:00
+    const upcomingTask: FocusCard = {
+      key: "action:903",
+      title: "明日凌晨一点截止",
+      section: "upcoming",
+      reasons: ["upcoming"],
+      situation: null,
+      actions: [
+        {
+          id: 903,
+          version: 1,
+          email_id: 203,
+          description: "明日凌晨一点截止",
+          status: "pending",
+          priority: "normal",
+          deadline: tomorrowUtcIso,
+          planned_for: null,
+          snoozed_until: null,
+          situation_id: null,
+        },
+      ],
+      email_ids: [203],
+      thread_ids: [],
+    };
+    stub((url) => {
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "today") {
+        return response(feed("today", []));
+      }
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "review") {
+        return response(feed("review", []));
+      }
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "upcoming") {
+        return response(feed("upcoming", [upcomingTask]));
+      }
+      return undefined;
+    });
+    await render();
+    expect(container.querySelector(".today-filter-toolbar")).toBeNull();
+    await click("规划今天");
+    const dialog = container.querySelector('[role="dialog"][aria-label="规划今天的工作"]')!;
+    const groups = Array.from(dialog.querySelectorAll(".today-plan-group"));
+    const mustDoGroup = groups.find((g) => g.textContent?.includes("今日必办（自动纳入）"));
+    const candidateGroup = groups.find((g) => g.textContent?.includes("待选工作"));
+    expect(mustDoGroup?.textContent || "").not.toContain("明日凌晨一点截止");
+    expect(candidateGroup?.textContent).toContain("明日凌晨一点截止");
+  });
+
+  it("PR review: syncs ?today= URL parameter on mount when initialViewState restores a non-default tab", async () => {
+    window.history.replaceState(null, "", "/");
+    stub();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <TodayPanel
+          initialViewState={{
+            tracking: true,
+            activeTab: "tracking",
+            selectedKey: null,
+            reading: null,
+            filterCategory: "all",
+            listScrollTop: 0,
+            detailScrollTop: 0,
+            loadedCounts: { today: 0, review: 0, tracking: 0 },
+          }}
+        />,
+      ),
+    );
+    expect(window.location.search).toContain("today=tracking");
+  });
 });

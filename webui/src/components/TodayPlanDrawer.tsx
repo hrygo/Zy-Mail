@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionItem, FocusAction, FocusCard } from "../types";
 import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
-import { formatRelativeDeadline, getCstTodayDateStr } from "./today-presentation";
+import { formatRelativeDeadline, getCstTodayDateStr, toCstDateStr } from "./today-presentation";
 
 export interface TodayPlanDrawerProps {
   isOpen: boolean;
@@ -120,13 +120,14 @@ export function TodayPlanDrawer({
           if (action.status !== "pending" || seen.has(action.id)) continue;
           seen.add(action.id);
           const isPlannedToday = Boolean(action.planned_for && action.planned_for <= cstToday);
+          const deadlineCst = action.deadline ? toCstDateStr(action.deadline) : null;
           const isMustDo =
             isAutoTodayCard ||
             Boolean(
               !isPlannedToday &&
                 !isActionFutureSnoozed(action.snoozed_until) &&
-                action.deadline &&
-                action.deadline.slice(0, 10) <= cstToday,
+                deadlineCst &&
+                deadlineCst <= cstToday,
             );
           const entry: PlanEntry = {
             action,
@@ -161,11 +162,12 @@ export function TodayPlanDrawer({
         situation_id: remote.situation_id ?? null,
       };
       const isPlannedToday = Boolean(mappedAction.planned_for && mappedAction.planned_for <= cstToday);
+      const mappedDeadlineCst = mappedAction.deadline ? toCstDateStr(mappedAction.deadline) : null;
       const isMustDo = Boolean(
         !isPlannedToday &&
           !isActionFutureSnoozed(mappedAction.snoozed_until) &&
-          mappedAction.deadline &&
-          mappedAction.deadline.slice(0, 10) <= cstToday,
+          mappedDeadlineCst &&
+          mappedDeadlineCst <= cstToday,
       );
       const entry: PlanEntry = {
         action: mappedAction,

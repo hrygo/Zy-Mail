@@ -34,7 +34,7 @@ export interface TodayDailyReportDrawerProps {
   onPlanActionToday: (actionId: number, version: number) => Promise<void> | void;
   onAdoptSuggestion: (emailId: number, action: DailyReportActionItem) => Promise<void> | void;
   onOpenActions?: (emailId?: number) => void;
-  onUndo?: () => void;
+  onUndo?: () => Promise<void> | void;
 }
 
 type ReportFilterTab = "all" | "p0" | "p1" | "actions";
@@ -388,6 +388,33 @@ export function TodayDailyReportDrawer({
     return detail.actions.filter((action) => !priorityMailSet.has(action.mail_index));
   }, [detail, priorityMailSet]);
 
+  const getPriorityClearState = useCallback(
+    (item: DailyReportPriorityItem): "explicit" | "actions_cleared" | null => {
+      const live = item.email_live;
+      if (live.triage_state === "handled" || live.triage_state === "spam") {
+        return "explicit";
+      }
+      if (live.triage_state === "snoozed") return null;
+      const linked = actionsByMailIndex.get(item.mail_index) ?? [];
+      const tracked = linked.filter(
+        (action) => action.disposition === "create" || action.disposition === "relate",
+      );
+      if (
+        tracked.length > 0 &&
+        tracked.every(
+          (action) =>
+            action.live_action &&
+            (action.live_action.status === "done" || action.live_action.status === "skipped"),
+        ) &&
+        (live.pending_action_count ?? 0) === 0
+      ) {
+        return "actions_cleared";
+      }
+      return null;
+    },
+    [actionsByMailIndex],
+  );
+
   const priorityCounts = useMemo(() => {
     if (!detail) return { all: 0, p0: 0, p1: 0, handled: 0 };
     let p0 = 0;
@@ -396,18 +423,19 @@ export function TodayDailyReportDrawer({
     for (const item of detail.priorities) {
       if (item.level === "P0") p0 += 1;
       else if (item.level === "P1") p1 += 1;
-      if (item.email_live.triage_state === "handled" || item.email_live.triage_state === "spam") {
+      if (getPriorityClearState(item) !== null) {
         handled += 1;
       }
     }
     return { all: detail.priorities.length, p0, p1, handled };
-  }, [detail]);
+  }, [detail, getPriorityClearState]);
 
   const pendingActionCount = useMemo(() => {
     if (!detail) return 0;
     return detail.actions.filter((action) => {
       if (action.disposition === "suggest") return !action.live_action;
       if (action.disposition === "create") return !action.live_action || action.live_action.status === "pending";
+      if (action.disposition === "relate") return action.live_action?.status === "pending";
       if (action.disposition === "needs_evidence") return true;
       return false;
     }).length;
@@ -418,12 +446,12 @@ export function TodayDailyReportDrawer({
     return detail.priorities.filter((item) => {
       if (activeTab === "p0" && item.level !== "P0") return false;
       if (activeTab === "p1" && item.level !== "P1") return false;
-      if (hideHandled && (item.email_live.triage_state === "handled" || item.email_live.triage_state === "spam")) {
+      if (hideHandled && getPriorityClearState(item) !== null) {
         return false;
       }
       return true;
     });
-  }, [detail, activeTab, hideHandled]);
+  }, [detail, activeTab, hideHandled, getPriorityClearState]);
 
   const runMutation = useCallback(async (key: string, fn: () => Promise<void> | void) => {
     if (mutatingKey || busy) return;
@@ -482,11 +510,11 @@ export function TodayDailyReportDrawer({
         return;
       }
 
-      if (scheduleOpen || markdownMode || moreMenuOpen || !detail || activeTab === "actions") return;
+      if (scheduleOpen || markdownMode || moreMenuOpen || !detail) return;
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
         if (!isEditableTarget(event.target) && onUndo) {
           event.preventDefault();
-          onUndo();
+          void runMutation("undo", () => onUndo());
         }
         return;
       }
@@ -494,9 +522,10 @@ export function TodayDailyReportDrawer({
       if (isEditableTarget(event.target)) return;
       if (event.key.toLowerCase() === "z" && onUndo) {
         event.preventDefault();
-        onUndo();
+        void runMutation("undo", () => onUndo());
         return;
       }
+      if (activeTab === "actions") return;
       if (filteredPriorities.length === 0) return;
 
       if (event.key === "h" && focusedMailId !== null) {
@@ -789,7 +818,8 @@ export function TodayDailyReportDrawer({
 
   const renderPriorityCard = (item: DailyReportPriorityItem) => {
     const live = item.email_live;
-    const isHandled = live.triage_state === "handled" || live.triage_state === "spam";
+    const clearState = getPriorityClearState(item);
+    const isHandled = clearState !== null;
     const isExpanded = expandedMailIds.has(item.mail_index);
     const isFocused = focusedMailId === item.mail_index;
     const isTrackingFormOpen = trackEmailId === item.mail_index;
@@ -870,7 +900,9 @@ export function TodayDailyReportDrawer({
                 </>
               )}
               {isHandled && (
-                <span className="today-report-badge today-report-badge--success">已处理</span>
+                <span className="today-report-badge today-report-badge--success">
+                  {clearState === "actions_cleared" ? "待办已清" : "已处理"}
+                </span>
               )}
               {!isHandled && live.triage_state === "snoozed" && (
                 <span className="today-report-badge today-report-badge--warning">

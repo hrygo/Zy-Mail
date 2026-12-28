@@ -215,21 +215,22 @@ async function seedDatabase({ uatDir, zymailHome }) {
     `).run(id, emailId, desc, deadline, plannedFor, priority, status);
   }
 
+  // IDs must satisfy isPublicId(value, "sit") => ^sit_[a-z2-7]{26}$.
   db.prepare(`
     INSERT INTO situations (situation_id, version, title, description, priority, status, waiting_on, reviewed_inbound_id, deadline_at, next_follow_up_at, created_at, updated_at)
-    VALUES ('sit_uat_wait_today', 1, '等待财务复核 GPU 预算申请', '财务正复核 Q4 GPU 预算申请，今日到期需二次跟进。', 'P1', 'waiting', '财务部-王磊', 105, ?, ?, ?, ?)
+    VALUES ('sit_uat2222222222222222222222a', 1, '等待财务复核 GPU 预算申请', '财务正复核 Q4 GPU 预算申请，今日到期需二次跟进。', 'P1', 'waiting', '财务部-王磊', 105, ?, ?, ?, ?)
   `).run(cstIsoOffset(2, "18:00:00"), cstIsoOffset(0, "00:05:00"), nowIso, nowIso);
-  db.prepare(`INSERT INTO situation_emails (situation_id, email_id, created_at) VALUES ('sit_uat_wait_today', 105, ?)`).run(nowIso);
+  db.prepare(`INSERT INTO situation_emails (situation_id, email_id, created_at) VALUES ('sit_uat2222222222222222222222a', 105, ?)`).run(nowIso);
 
   db.prepare(`
     INSERT INTO situations (situation_id, version, title, description, priority, status, waiting_on, reviewed_inbound_id, deadline_at, next_follow_up_at, created_at, updated_at)
-    VALUES ('sit_uat_wait_future', 1, '等待采购部签署合同盖章', '合同终稿已提交采购部法务复核，预计 3 天后盖章回传。', 'P1', 'waiting', '采购部-赵敏', 109, ?, ?, ?, ?)
+    VALUES ('sit_uat2222222222222222222222b', 1, '等待采购部签署合同盖章', '合同终稿已提交采购部法务复核，预计 3 天后盖章回传。', 'P1', 'waiting', '采购部-赵敏', 109, ?, ?, ?, ?)
   `).run(cstIsoOffset(6, "18:00:00"), cstIsoOffset(3, "10:00:00"), nowIso, nowIso);
-  db.prepare(`INSERT INTO situation_emails (situation_id, email_id, created_at) VALUES ('sit_uat_wait_future', 109, ?)`).run(nowIso);
+  db.prepare(`INSERT INTO situation_emails (situation_id, email_id, created_at) VALUES ('sit_uat2222222222222222222222b', 109, ?)`).run(nowIso);
 
   db.prepare(`
     INSERT INTO situations (situation_id, version, title, description, priority, status, deadline_at, created_at, updated_at)
-    VALUES ('sit_uat_track', 1, 'Q1 容灾演练脚本迭代跟踪', '无近期截止日，持续跟踪各业务线脚本提交情况。', 'P2', 'active', ?, ?, ?)
+    VALUES ('sit_uat2222222222222222222222c', 1, 'Q1 容灾演练脚本迭代跟踪', '无近期截止日，持续跟踪各业务线脚本提交情况。', 'P2', 'active', ?, ?, ?)
   `).run(cstIsoOffset(20, "18:00:00"), nowIso, nowIso);
 
   // Drafts: awaiting_confirmation, draft, sent, and personal compose
