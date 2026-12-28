@@ -14,7 +14,7 @@ import { buildEmailPreviewSrcDoc, sanitizeEmailHtml } from "../email-html";
 import { MailboxPagination } from "./MailboxPagination";
 import { ConfirmModal } from "./ConfirmModal";
 import { parseContactString } from "./ContactHeader";
-import { CountText } from "./ui";
+import { CountText, PageHeaderPortal, SubToolbar } from "./ui";
 import { fetchMailDetail, type MailDetailLoader } from "./ThreadTimeline";
 import { createWorkspaceApi, type WorkspaceApi, WorkspaceApiError } from "../workspace/api";
 import type {
@@ -2720,107 +2720,124 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     }
   })();
 
+  const hasOpenDetail = Boolean(filter === "personal" ? selectedPersonalId || personalEditor : selectedId || editor);
+
   return (
-    <section className="mail-drafts-panel mail-workspace" aria-label="草稿箱工作区">
+    <section
+      className="mail-drafts-panel mail-workspace archetype-split"
+      data-detail-open={hasOpenDetail ? "true" : "false"}
+      aria-label="草稿箱工作区"
+    >
       {/* Left List Pane (360px) */}
       <aside className="mail-drafts-list" aria-label="草稿箱列表">
         <header className="mail-drafts-list-header">
-          <div className="mail-drafts-title-row">
-            <div className="mail-drafts-title-copy">
-              <h2 id="mail-drafts-title">草稿箱</h2>
-              <span className="mail-drafts-count" role="status">
-                {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
-                  ? "读取中…"
-                  : (filter === "personal" ? humanSessionsError && humanSessions.length === 0 : listError && activeSummaries.length === 0)
-                    ? "未加载"
-                    : (
-                      <CountText
-                        value={total}
-                        unit="draft"
-                        scope={filter === "personal" ? "loaded" : "all-local"}
-                      />
-                    )}
-              </span>
-            </div>
-            <div className="mail-drafts-header-actions">
-              {(onOpenCompose || api.createMailDraft) && (
+          <PageHeaderPortal
+            className="mail-drafts-title-row"
+            leading={
+              <div className="mail-drafts-title-copy">
+                <h2 id="mail-drafts-title">草稿箱</h2>
+                <span className="mail-drafts-count" role="status">
+                  {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
+                    ? "读取中…"
+                    : (filter === "personal" ? humanSessionsError && humanSessions.length === 0 : listError && activeSummaries.length === 0)
+                      ? "未加载"
+                      : (
+                        <CountText
+                          value={total}
+                          unit="draft"
+                          scope={filter === "personal" ? "loaded" : "all-local"}
+                        />
+                      )}
+                </span>
+              </div>
+            }
+            trailing={
+              <div className="mail-drafts-header-actions">
+                {(onOpenCompose || api.createMailDraft) && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    data-testid="mail-drafts-new-btn"
+                    onClick={() => {
+                      requestNavigation(() => {
+                        if (onOpenCompose) onOpenCompose({ mode: "new" });
+                        else if (api.createMailDraft) handleCreateNewDraft();
+                      });
+                    }}
+                    disabled={busy || personalSaving}
+                  >
+                    + 写邮件
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  data-testid="mail-drafts-new-btn"
-                  onClick={() => {
-                    requestNavigation(() => {
-                      if (onOpenCompose) onOpenCompose({ mode: "new" });
-                      else if (api.createMailDraft) handleCreateNewDraft();
-                    });
-                  }}
-                  disabled={busy || personalSaving}
+                  className="btn btn-icon btn-ghost"
+                  data-testid="mail-drafts-refresh-btn"
+                  aria-label="刷新草稿列表"
+                  title="刷新草稿列表"
+                  onClick={handleRefreshAll}
+                  disabled={listLoading || humanSessionsLoading || busy || personalSaving}
                 >
-                  + 写邮件
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <polyline points="23 4 23 10 17 10" />
+                    <polyline points="1 20 1 14 7 14" />
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                  </svg>
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost"
-                data-testid="mail-drafts-refresh-btn"
-                aria-label="刷新草稿列表"
-                title="刷新草稿列表"
-                onClick={handleRefreshAll}
-                disabled={listLoading || humanSessionsLoading || busy || personalSaving}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="23 4 23 10 17 10" />
-                  <polyline points="1 20 1 14 7 14" />
-                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                </svg>
-              </button>
-            </div>
-          </div>
+              </div>
+            }
+          />
 
-          <div
-            className="mail-drafts-filter-chips"
-            role="tablist"
-            aria-label="草稿筛选"
-            onKeyDown={(event) => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-              event.preventDefault();
-              event.stopPropagation();
-              const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-              const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
-              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-                : (Math.max(0, current) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-              tabs[next]?.focus();
-    tabs[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-              handleFilterChange(DRAFT_FILTERS[next].value);
-            }}
-          >
-            {DRAFT_FILTERS.map(({ value, label }) => {
-              const tabCount = value === "personal"
-                ? personalCount
-                : value === "awaiting"
-                  ? awaitingCount
-                  : value === "draft"
-                    ? regularDraftCount
-                    : doneCount;
-              return (
-                <button
-                  key={value}
-                  id={`mail-drafts-tab-${value}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === value}
-                  aria-controls="mail-drafts-results"
-                  aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
-                  data-count={tabCount > 0 ? String(tabCount) : undefined}
-                  tabIndex={filter === value ? 0 : -1}
-                  className={`mail-drafts-filter-chip ${filter === value ? "active" : ""}`}
-                  onClick={() => handleFilterChange(value)}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+          <SubToolbar
+            className="mail-drafts-subtoolbar"
+            aria-label="草稿筛选栏"
+            leading={
+              <div
+                className="mail-drafts-filter-chips"
+                role="tablist"
+                aria-label="草稿筛选"
+                onKeyDown={(event) => {
+                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+                  const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+                  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+                    : (Math.max(0, current) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+                  tabs[next]?.focus();
+                  tabs[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                  handleFilterChange(DRAFT_FILTERS[next].value);
+                }}
+              >
+                {DRAFT_FILTERS.map(({ value, label }) => {
+                  const tabCount = value === "personal"
+                    ? personalCount
+                    : value === "awaiting"
+                      ? awaitingCount
+                      : value === "draft"
+                        ? regularDraftCount
+                        : doneCount;
+                  return (
+                    <button
+                      key={value}
+                      id={`mail-drafts-tab-${value}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={filter === value}
+                      aria-controls="mail-drafts-results"
+                      aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
+                      data-count={tabCount > 0 ? String(tabCount) : undefined}
+                      tabIndex={filter === value ? 0 : -1}
+                      className={`mail-drafts-filter-chip ${filter === value ? "active" : ""}`}
+                      onClick={() => handleFilterChange(value)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            }
+          />
           {filter === "personal" && (
             <p className="mail-drafts-scope" id="mail-drafts-scope">
               仅显示最近 50 封

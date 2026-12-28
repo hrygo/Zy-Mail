@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { JobResponse, JobStatus, StatusComponent, SystemStatus } from "../types";
-import { useHeaderSlots } from "./HeaderSlotContext";
+import { PageHeaderPortal } from "./ui";
 import { parseSyncLogSummary } from "./JobModal";
 import "../styles/service-status.css";
 
@@ -323,7 +322,7 @@ export function ServiceStatusPanel({
   activeJobType = null,
   initialSection,
 }: ServiceStatusPanelProps) {
-  const { leadingEl } = useHeaderSlots();
+
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -749,19 +748,32 @@ export function ServiceStatusPanel({
     </div>
   );
 
+  const topbarTrailingContent = (
+    <button
+      type="button"
+      onClick={handleRefreshAll}
+      disabled={loading}
+      className="btn btn-sm btn-ghost sync-hero-refresh"
+      title="重新检测系统与同步状态"
+    >
+      <StatusIcon kind="refresh" className={loading ? "service-status-spin" : undefined} />
+      {loading ? "检测中…" : "重新检测"}
+    </button>
+  );
+
   return (
     <section
       className="service-status-page"
       data-testid="service-status-page"
       aria-labelledby="service-status-title"
     >
-      {leadingEl ? (
-        createPortal(topbarLeadingContent, leadingEl)
-      ) : (
-        <header className="sync-status-inline-header">{topbarLeadingContent}</header>
-      )}
+      <PageHeaderPortal
+        leading={topbarLeadingContent}
+        trailing={topbarTrailingContent}
+        className="sync-status-inline-header"
+      />
 
-      <div className="service-status-container" aria-busy={loading}>
+      <div className="service-status-container archetype-canvas" data-canvas-size="sm" aria-busy={loading}>
         {error && (
           <div className="service-status-error" role="alert">
             <div className="service-status-error-text">
@@ -843,16 +855,6 @@ export function ServiceStatusPanel({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleRefreshAll}
-                  disabled={loading}
-                  className="btn btn-sm btn-ghost sync-hero-refresh"
-                  title="重新检测系统与同步状态"
-                >
-                  <StatusIcon kind="refresh" className={loading ? "service-status-spin" : undefined} />
-                  {loading ? "检测中…" : "重新检测"}
-                </button>
               </div>
             </div>
 

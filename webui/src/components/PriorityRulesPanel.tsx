@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 type RuleIconKind =
   | "alert"
@@ -120,7 +119,7 @@ import {
 } from "../types";
 
 import { ConfirmModal } from "./ConfirmModal";
-import { useHeaderSlots } from "./HeaderSlotContext";
+import { PageHeaderPortal } from "./ui";
 import { PriorityRulesHistoryPanel } from "./PriorityRulesHistoryPanel";
 
 const LOAD_ERROR_MESSAGE = "优先级规则暂时无法读取，当前为只读状态。";
@@ -285,7 +284,7 @@ export function PriorityRulesPanel({
   onHistoryApplied?: () => void;
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
 }) {
-  const { leadingEl } = useHeaderSlots();
+
   const [serverSnapshot, setServerSnapshot] = useState<PriorityRulesSnapshot | null>(null);
   const [draftRules, setDraftRules] = useState<PriorityRule[]>([]);
   const [loading, setLoading] = useState(true);
@@ -535,17 +534,43 @@ export function PriorityRulesPanel({
     </div>
   );
 
+  const topbarActions = (
+    <div className="priority-rules-save-actions">
+      <button
+        type="button"
+        onClick={() => {
+          if (serverSnapshot) {
+            setDraftRules(cloneRules(serverSnapshot.rules));
+            setConflictMessage(null);
+            setSuccessMessage(null);
+            setDraftMessage(null);
+            setPendingDeleteId(null);
+            setNewRuleDraft(null);
+            setNewRuleError(null);
+          }
+        }}
+        disabled={!canEdit || !isDirty || pendingDeleteId !== null}
+        className="btn btn-sm btn-secondary"
+      >
+        取消
+      </button>
+      <button
+        type="button"
+        onClick={() => void save()}
+        disabled={!canEdit || !isDirty || pendingDeleteId !== null}
+        className="btn btn-sm btn-primary priority-rules-save-button"
+      >
+        {saving && <span className="priority-rules-spinner" aria-hidden="true" />}
+        {saving ? "保存中…" : "保存更改"}
+      </button>
+    </div>
+  );
+
   return (
     <section className="priority-rules-container" aria-labelledby="priority-rules-title" aria-busy={loading}>
-      {leadingEl ? (
-        createPortal(topbarHeading, leadingEl)
-      ) : (
-        <header className="priority-rules-header">
-          {topbarHeading}
-        </header>
-      )}
+      <PageHeaderPortal leading={topbarHeading} trailing={topbarActions} className="priority-rules-header" />
 
-      <div className="priority-rules-canvas">
+      <div className="priority-rules-canvas archetype-canvas" data-canvas-size="sm">
         {/* Layer 1: Overview & Quick Actions Card */}
         <section className="priority-rules-hero-card" aria-label="规则概览与操作">
           <div className="priority-rules-hero-main">
@@ -558,35 +583,6 @@ export function PriorityRulesPanel({
                 固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条 P0 规则并继续匹配。
                 没有适用的固定规则时，命中关注规则会将优先级提高到至少 P1。
               </p>
-            </div>
-            <div className="priority-rules-save-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  if (serverSnapshot) {
-                    setDraftRules(cloneRules(serverSnapshot.rules));
-                    setConflictMessage(null);
-                    setSuccessMessage(null);
-                    setDraftMessage(null);
-                    setPendingDeleteId(null);
-                    setNewRuleDraft(null);
-                    setNewRuleError(null);
-                  }
-                }}
-                disabled={!canEdit || !isDirty || pendingDeleteId !== null}
-                className="btn btn-sm btn-secondary"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={() => void save()}
-                disabled={!canEdit || !isDirty || pendingDeleteId !== null}
-                className="btn btn-sm btn-primary priority-rules-save-button"
-              >
-                {saving && <span className="priority-rules-spinner" aria-hidden="true" />}
-                {saving ? "保存中…" : "保存更改"}
-              </button>
             </div>
           </div>
 

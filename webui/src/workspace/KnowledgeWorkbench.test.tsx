@@ -82,7 +82,7 @@ test("renders one 结论 surface with no tab bar and the agent-memory header", a
   await renderWorkbench({ initialSection: "audit" });
 
   expect(container?.querySelector("h1")?.textContent).toBe("知识");
-  expect(container?.textContent).toContain("Agent 在每日日报中沉淀的可复用结论。每条都能回到原邮件核对出处；不准确可以直接修改。");
+  expect(container?.textContent).toContain("沉淀中枢");
   expect(container?.querySelectorAll('[role="tab"]')).toHaveLength(0);
   expect(container?.querySelector('[role="tablist"]')).toBeNull();
   expect(container?.querySelector("form[role=search]")).toBeNull();
@@ -220,8 +220,7 @@ test("places the trust policy trigger in the header and opening settings only re
 
   await renderWorkbench();
 
-  const header = container?.querySelector(".knowledge-workbench__header");
-  const toggleBtn = header?.querySelector<HTMLButtonElement>(".knowledge-workbench__policy-trigger");
+  const toggleBtn = container?.querySelector<HTMLButtonElement>(".knowledge-workbench__policy-trigger");
   expect(toggleBtn?.textContent?.trim()).toBe("可信来源设置");
   expect(toggleBtn?.getAttribute("aria-expanded")).toBe("false");
   expect(container?.querySelector("#knowledge-policy-region")).toBeNull();

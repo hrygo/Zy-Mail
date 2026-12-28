@@ -177,7 +177,7 @@
   position: absolute;
   top: calc(100% + var(--space-2));
   right: 0;
-  z-index: 45;
+  z-index: var(--layer-popover);
   width: min(400px, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-3);
   color: var(--text-secondary);
@@ -1025,7 +1025,7 @@
 
 .recipient-picker__suggestions {
   position: absolute;
-  z-index: 100;
+  z-index: var(--layer-popover);
   top: calc(100% + var(--space-1));
   right: 0;
   left: 0;
@@ -2019,7 +2019,7 @@
 .compose-dropzone-overlay {
   position: absolute;
   inset: 0;
-  z-index: 50;
+  z-index: var(--layer-dropdown);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2076,7 +2076,7 @@
 
 .compose-link-popover {
   position: absolute;
-  z-index: 40;
+  z-index: var(--layer-popover);
   top: calc(100% + var(--space-2));
   left: var(--space-3);
   display: flex;
@@ -2135,7 +2135,7 @@
 /* Shortcuts Popover */
 .compose-shortcuts-popover {
   position: absolute;
-  z-index: 40;
+  z-index: var(--layer-popover);
   right: var(--space-3);
   top: calc(100% + var(--space-2));
   width: min(270px, calc(100% - 2 * var(--space-3)));
@@ -2437,7 +2437,7 @@
 .compose-template-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1300;
+  z-index: var(--layer-modal);
   display: flex;
   justify-content: flex-end;
   background: var(--native-dialog-scrim);
@@ -3094,7 +3094,7 @@
 /* Snippets Popover */
 .compose-snippets-popover {
   position: absolute;
-  z-index: 45;
+  z-index: var(--layer-popover);
   right: var(--space-3);
   top: calc(100% + var(--space-2));
   width: min(360px, calc(100% - 2 * var(--space-3)));
@@ -3498,7 +3498,7 @@
 .compose-shell.compose-view--zen {
   position: fixed;
   inset: 0;
-  z-index: 999;
+  z-index: var(--layer-drawer);
   background: var(--bg-surface);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -3509,7 +3509,7 @@
 }
 
 html[data-embed="desktop"] .compose-shell.compose-view--zen {
-  top: 44px;
+  top: var(--native-toolbar-height);
 }
 
 .compose-view--zen .compose-form {
@@ -3523,7 +3523,7 @@ html[data-embed="desktop"] .compose-shell.compose-view--zen {
 }
 
 html[data-embed="desktop"] .compose-view--zen .compose-form {
-  min-height: calc(100dvh - 44px);
+  min-height: calc(100dvh - var(--native-toolbar-height));
 }
 
 .compose-view--zen .compose-editor {
@@ -3543,7 +3543,7 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   bottom: 28px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 1200;
+  z-index: var(--layer-toast);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3693,7 +3693,7 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 .compose-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1300;
+  z-index: var(--layer-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3775,7 +3775,7 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   position: absolute;
   top: 46px;
   left: var(--space-4);
-  z-index: 50;
+  z-index: var(--layer-dropdown);
   width: min(320px, calc(100% - 2 * var(--space-4)));
   max-height: min(320px, 50dvh);
   overflow-y: auto;

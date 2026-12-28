@@ -213,6 +213,10 @@ pub fn open_coremail_login_webview(
         return Ok(());
     }
 
+    auth_gate.preempt_silent();
+    if let Some(silent_win) = app.get_webview_window(SILENT_AUTH_WINDOW_LABEL) {
+        let _ = silent_win.close();
+    }
     auth_gate.try_acquire_flag().map_err(|e| e.to_string())?;
 
     #[allow(unused_mut)]
@@ -304,6 +308,17 @@ pub fn open_coremail_login_webview(
             }
             if watcher_app.get_webview_window(AUTH_WINDOW_LABEL).is_none() {
                 append_auth_trace("auth_watcher_exit reason=window_gone");
+                if !finished.swap(true, Ordering::SeqCst) {
+                    watcher_app.state::<InteractiveAuthGate>().release_flag();
+                    emit_auth_state(
+                        &watcher_app,
+                        AuthWindowStateEvent {
+                            state: "closed",
+                            message: None,
+                            snapshot: None,
+                        },
+                    );
+                }
                 return;
             }
             let Some((current_url_str, entries)) =
@@ -892,8 +907,13 @@ impl TauriAuthBrokerHandler {
         }
 
         let auth_gate = self.app.state::<InteractiveAuthGate>();
-        let _gate_guard = auth_gate.try_enter()?;
+        let _gate_guard = auth_gate.try_enter_silent()?;
         let started = std::time::Instant::now();
+
+        if auth_gate.is_silent_preempted() {
+            append_auth_trace("silent_auth_aborted reason=preempted_before_start");
+            return Err(AuthBrokerError::InteractiveInProgress);
+        }
 
         let stale_sid = snapshot_existing_session_sid(&self.app, target_url, expected_url_str);
         let cleared = clear_stale_coremail_session_cookies_sync(&self.app, target_url);
@@ -949,7 +969,21 @@ impl TauriAuthBrokerHandler {
 
         let deadline = started + SILENT_RENEW_TIMEOUT;
         while std::time::Instant::now() < deadline {
+            if auth_gate.is_silent_preempted() {
+                append_auth_trace(&format!(
+                    "silent_auth_aborted reason=preempted_by_interactive elapsed_ms={}",
+                    started.elapsed().as_millis()
+                ));
+                return Err(AuthBrokerError::InteractiveInProgress);
+            }
             std::thread::sleep(SILENT_RENEW_POLL_INTERVAL);
+            if auth_gate.is_silent_preempted() {
+                append_auth_trace(&format!(
+                    "silent_auth_aborted reason=preempted_by_interactive elapsed_ms={}",
+                    started.elapsed().as_millis()
+                ));
+                return Err(AuthBrokerError::InteractiveInProgress);
+            }
             let Some((current_url_str, entries)) =
                 read_webview_state_sync(&self.app, SILENT_AUTH_WINDOW_LABEL)
             else {
@@ -1005,6 +1039,13 @@ impl AuthBrokerHandler for TauriAuthBrokerHandler {
         }
 
         let auth_gate = self.app.state::<InteractiveAuthGate>();
+        auth_gate.preempt_silent();
+        let app_for_close = self.app.clone();
+        let _ = run_on_main_thread_blocking(&self.app, MAIN_THREAD_OP_TIMEOUT, move || {
+            if let Some(silent_win) = app_for_close.get_webview_window(SILENT_AUTH_WINDOW_LABEL) {
+                let _ = silent_win.close();
+            }
+        });
         let _guard = auth_gate.try_enter()?;
 
         // Drop a stale SID (saved session or an earlier login) before the

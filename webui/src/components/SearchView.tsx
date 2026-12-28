@@ -10,6 +10,8 @@ import type {
 } from "../types";
 import { MailList } from "./MailList";
 import { MailDetail } from "./MailDetail";
+import { MailboxPagination } from "./MailboxPagination";
+import { PageHeaderPortal } from "./ui";
 import type { HumanComposeLaunch } from "./ComposeMailView";
 import { isMailSearchContextEffective, mailSearchFilterEntries, normalizeMailSearchFilters } from "../search-state";
 
@@ -379,20 +381,24 @@ export function SearchView({
   return (
     <section ref={rootRef} className="search-view" aria-label="全局邮件搜索" aria-busy={loading}>
       <header className="search-view__header">
-        <div className="search-view__title-row">
-          <div>
-            <div className="search-view__title-actions">
-              {onExitSearch && (
-                <button type="button" className="btn btn-ghost btn-sm search-view__exit-btn" onClick={onExitSearch}>← {originLabel}</button>
-              )}
-              <h1 className="search-view__title" tabIndex={-1}>搜索结果</h1>
+        <PageHeaderPortal
+          className="search-view__title-row"
+          leading={
+            <div>
+              <div className="search-view__title-actions">
+                {onExitSearch && (
+                  <button type="button" className="btn btn-ghost btn-sm search-view__exit-btn" onClick={onExitSearch}>← {originLabel}</button>
+                )}
+                <h1 className="search-view__title" tabIndex={-1}>搜索结果</h1>
+              </div>
+              <p className="search-view__query">
+                {hasQuery ? <span className="search-view__query-keyword">“{context.query}”</span> : "邮件搜索"}
+                <span className="search-view__filter-summary"> · {scopeDescription(context.filters)}</span>
+              </p>
             </div>
-            <p className="search-view__query">
-              {hasQuery ? <span className="search-view__query-keyword">“{context.query}”</span> : "邮件搜索"}
-              <span className="search-view__filter-summary"> · {scopeDescription(context.filters)}</span>
-            </p>
-          </div>
-          <div className="search-view__result-actions">
+          }
+          trailing={
+            <div className="search-view__result-actions">
             {hasEffectiveSearch && <span className="search-view__result-badge" aria-live="polite">共 {total} 封</span>}
             <label className="search-view__sort">
               <span className="sr-only">搜索结果排序</span>
@@ -538,7 +544,8 @@ export function SearchView({
               </div>
             )}
           </div>
-        </div>
+          }
+        />
 
         {hasFilters && (
           <div className="search-view__filter-chips" aria-label="已应用筛选">
@@ -584,7 +591,7 @@ export function SearchView({
         )}
       </header>
 
-      <div className="search-view__body">
+      <div className="search-view__body archetype-split" data-detail-open={showList ? "false" : "true"}>
         <div className={`search-view__list-pane${showList ? "" : " search-view__list-pane--hidden"}`}>
           {!hasEffectiveSearch ? (
             <div className="search-view__empty" role="status">
@@ -638,10 +645,16 @@ export function SearchView({
                 />
               </div>
               {batchBar}
-              <footer className="search-view__pagination">
-                <button type="button" className="btn btn-secondary btn-sm" disabled={loading || context.page <= 1} onClick={() => onPageChange(context.page - 1)}>上一页</button>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={loading || context.page >= pageCount} onClick={() => onPageChange(context.page + 1)}>下一页</button>
-              </footer>
+              <MailboxPagination
+                className="search-view__pagination"
+                page={context.page}
+                pageCount={Math.max(1, pageCount)}
+                total={total}
+                limit={context.pageSize}
+                loading={loading}
+                unit="封"
+                onPageChange={onPageChange}
+              />
             </>
           )}
         </div>

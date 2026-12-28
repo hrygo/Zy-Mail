@@ -7,7 +7,8 @@ const tokensCss = readFileSync(resolve(process.cwd(), "webui/src/styles/tokens.c
 const linkedActionsDialog = readFileSync(resolve(process.cwd(), "webui/src/components/LinkedActionsDialog.tsx"), "utf8");
 const onboardingModal = readFileSync(resolve(process.cwd(), "webui/src/components/OnboardingModal.tsx"), "utf8");
 const onboardingCss = readFileSync(resolve(process.cwd(), "webui/src/styles/onboarding.css"), "utf8");
-const appSource = readFileSync(resolve(process.cwd(), "webui/src/App.tsx"), "utf8");
+const unifiedBannerSlotSource = readFileSync(resolve(process.cwd(), "webui/src/components/UnifiedBannerSlot.tsx"), "utf8");
+const sideDrawerSource = readFileSync(resolve(process.cwd(), "webui/src/components/ui/SideDrawer.tsx"), "utf8");
 const mailDetailSource = readFileSync(resolve(process.cwd(), "webui/src/components/MailDetail.tsx"), "utf8");
 const imageLightboxSource = readFileSync(resolve(process.cwd(), "webui/src/components/ImageLightbox.tsx"), "utf8");
 const actionItemsPanelSource = readFileSync(resolve(process.cwd(), "webui/src/components/ActionItemsPanel.tsx"), "utf8");
@@ -45,9 +46,9 @@ describe("Shared button design tokens", () => {
   });
 
   it("uses shared xs/icon variants for compact App suggestion controls", () => {
-    expect(appSource).toContain('className="btn btn-xs btn-tint-amber"');
-    expect(appSource).toContain('className="btn btn-xs btn-secondary"');
-    expect([...appSource.matchAll(/className="btn btn-icon btn-ghost"/g)]).toHaveLength(2);
+    expect(unifiedBannerSlotSource).toContain('className="btn btn-xs btn-tint-amber"');
+    expect(unifiedBannerSlotSource).toContain('className="btn btn-xs btn-secondary"');
+    expect(sideDrawerSource).toContain('className="btn btn-icon btn-ghost"');
   });
 
   it("uses standard secondary geometry and focus for the MailDetail back control", () => {

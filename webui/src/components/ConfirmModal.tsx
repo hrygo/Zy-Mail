@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 
 interface ConfirmModalProps {
   isOpen: boolean;
@@ -26,9 +27,9 @@ export function ConfirmModal({
   useEffect(() => {
     if (!isOpen) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    cancelRef.current?.focus();
+    cancelRef.current?.focus({ preventScroll: true });
     return () => {
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      restoreFocusSafely(previous);
     };
   }, [isOpen]);
 
@@ -40,20 +41,7 @@ export function ConfirmModal({
       onCancel();
       return;
     }
-    if (event.key !== "Tab") return;
-    const candidates = dialogRef.current?.querySelectorAll<HTMLElement>(
-      "button:not(:disabled), input:not(:disabled), [href]",
-    );
-    if (!candidates?.length) return;
-    const first = candidates[0];
-    const last = candidates[candidates.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocusInContainer(dialogRef.current, event);
   };
 
   return (
@@ -62,7 +50,7 @@ export function ConfirmModal({
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 1000,
+        zIndex: "var(--layer-modal)",
         background: "var(--native-dialog-scrim)",
         WebkitBackdropFilter: "blur(6px)",
         backdropFilter: "blur(var(--native-dialog-blur))",

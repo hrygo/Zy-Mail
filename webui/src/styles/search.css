@@ -1,12 +1,15 @@
 .zymail-header {
   position: relative;
   z-index: var(--layer-header);
+  container-type: inline-size;
+  container-name: header-bar;
   display: flex;
+  flex-wrap: nowrap;
   min-width: 0;
   min-height: var(--native-toolbar-height);
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-1-5) var(--space-3);
   border: var(--border-width) solid var(--shell-border);
   border-radius: var(--radius-lg);
@@ -2267,13 +2270,40 @@ html[data-embed="desktop"][data-desktop-platform="macos"] .zymail-header {
   padding-left: var(--space-3);
 }
 
-html[data-embed="desktop"][data-desktop-platform="macos"] .zymail-header.zymail-header--mac-collapsed {
-  padding-left: var(--mac-collapsed-topbar-clearance);
+html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen="true"] .zymail-header {
+  padding-left: var(--space-3);
 }
 
-html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen="true"] .zymail-header,
-html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen="true"] .zymail-header.zymail-header--mac-collapsed {
-  padding-left: var(--space-3);
+/* Header progressive container folding (L1 >= 860px, L2 680-859px, L3 520-679px, L4 < 520px) */
+@container header-bar (max-width: 859px) {
+  .zymail-header__sync-label {
+    display: none;
+  }
+
+  .zymail-header__view-trailing {
+    max-width: 210px;
+    overflow: hidden;
+  }
+
+  .zymail-header__search-slot {
+    flex-basis: var(--layout-search-slot-compact-basis);
+  }
+}
+
+@container header-bar (max-width: 679px) {
+  .zymail-header__btn--onboarding {
+    display: none;
+  }
+
+  .zymail-header__sync-compact-main {
+    padding: 0 var(--space-1-5);
+  }
+}
+
+@container header-bar (max-width: 519px) {
+  .zymail-header__sync-compact-caret {
+    display: none;
+  }
 }
 
 html[data-embed="desktop"][data-desktop-platform="windows"] .zymail-header {

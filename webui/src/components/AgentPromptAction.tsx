@@ -108,7 +108,7 @@ export function AgentPromptAction({
         aria-live="polite"
         style={{
           position: "absolute",
-          zIndex: 30,
+          zIndex: "var(--layer-dropdown)",
           top: `calc(${controlHeight} + var(--space-1))`,
           right: 0,
           pointerEvents: "none",

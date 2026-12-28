@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionItem, FocusAction, FocusCard } from "../types";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { formatRelativeDeadline, getCstTodayDateStr } from "./today-presentation";
 
 export interface TodayPlanDrawerProps {
@@ -35,6 +36,7 @@ export function TodayPlanDrawer({
   onUnplanAction,
 }: TodayPlanDrawerProps) {
   const [remoteActions, setRemoteActions] = useState<RemotePendingAction[]>([]);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
   const cstToday = getCstTodayDateStr();
@@ -48,24 +50,24 @@ export function TodayPlanDrawer({
     });
     return () => {
       window.cancelAnimationFrame(raf);
-      if (previousActiveRef.current?.isConnected) {
-        previousActiveRef.current.focus({ preventScroll: true });
-      }
+      restoreFocusSafely(previousActiveRef.current);
     };
   }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleEsc = (event: KeyboardEvent) => {
+    const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
+        return;
       }
+      trapFocusInContainer(drawerRef.current, event);
     };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
   useEffect(() => {
@@ -199,10 +201,12 @@ export function TodayPlanDrawer({
       onClick={onClose}
     >
       <div
+        ref={drawerRef}
         className="today-plan-drawer"
         role="dialog"
         aria-modal="true"
         aria-label="规划今天的工作"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="today-plan-drawer__header">
