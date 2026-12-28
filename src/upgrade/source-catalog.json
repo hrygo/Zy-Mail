@@ -24,6 +24,30 @@
       ],
       "migrated_fixture_revision": null,
       "migrated_profile_id": null
+    },
+    {
+      "version": "2.2.0",
+      "revision": "895342567b2727f20c2a9490815063206a21620a",
+      "tag": "v2.2.0",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:895342567b2727f20c2a9490815063206a21620a:package.json",
+        "tag:v2.2.0"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.2.1",
+      "revision": "4f6903718d06a9e1eb021df6136294a4969cbe3d",
+      "tag": "v2.2.1",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:4f6903718d06a9e1eb021df6136294a4969cbe3d:package.json",
+        "tag:v2.2.1"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
     }
   ],
   "profiles": [
