@@ -418,7 +418,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
                   )}
                   <button
                     type="button"
-                    className="btn btn-icon btn-secondary action-item__delete-button"
+                    className="btn btn-icon btn-ghost action-item__delete-button"
                     aria-label={`删除行动项“${item.description || item.task}”`}
                     onClick={() => setDeleteItem(item)}
                     title="删除行动项"

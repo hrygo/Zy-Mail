@@ -213,7 +213,7 @@ describe("Shared button design tokens", () => {
     expect(fieldFocusWithin).toContain("box-shadow: var(--focus-ring)");
     expect(readCssRule(indexCss, ".action-items-filter-toggle")).toContain("min-height: var(--control-md)");
     expect(readCssRule(indexCss, ".action-items-status-option input:focus-visible + span")).toContain("outline: 2px solid var(--focus-color)");
-    expect(actionItemsPanelSource).toContain('className="btn btn-icon btn-secondary action-item__delete-button"');
+    expect(actionItemsPanelSource).toContain('className="btn btn-icon btn-ghost action-item__delete-button"');
     expect(actionItemsPanelSource).toContain('aria-label={`删除行动项“${item.description || item.task}”`}');
 
     const coarseStart = indexCss.indexOf("@media (pointer: coarse)");

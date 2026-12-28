@@ -759,7 +759,7 @@ export function TodayDailyReportDrawer({
               <span className={`today-report-level today-report-level--${item.level.toLowerCase()}`}>
                 {item.level}
               </span>
-              <h4 className="today-report-card__subject">{displaySubject}</h4>
+              <h3 className="today-report-card__subject">{displaySubject}</h3>
             </div>
             <div
               className="today-report-card__quick-bar"

@@ -594,6 +594,17 @@ export function ComposeMailView({
   /** Highest version the server is known to have, including saves whose response arrived too late to apply. */
   const confirmedVersion = useRef(0);
   const saveInFlight = useRef(false);
+  const pendingUnmountSaveRef = useRef<{
+    session: HumanComposeSession;
+    payload: { to: string[]; cc: string[]; bcc: string[]; subject: string; html_body: string };
+    seq: number;
+    pushSave: (
+      current: HumanComposeSession,
+      payload: { to: string[]; cc: string[]; bcc: string[]; subject: string; html_body: string },
+      seq: number,
+      options?: { keepalive?: boolean; requestId?: string; attempt?: number },
+    ) => Promise<void>;
+  } | null>(null);
   const saveSettled = useRef<Promise<void> | null>(null);
   const saveRetryPending = useRef(false);
   /** Identifies the save that currently owns the single-flight slot. */
@@ -964,6 +975,7 @@ export function ComposeMailView({
     options: { keepalive?: boolean; requestId?: string; attempt?: number } = {},
   ): Promise<void> => {
     if (saveInFlight.current) return;
+    pendingUnmountSaveRef.current = null;
     const requestId = options.requestId || newWorkspaceRequestId();
     const attempt = options.attempt || 0;
     const token = saveToken.current + 1;
@@ -1049,7 +1061,10 @@ export function ComposeMailView({
   }, [api, applySession, composeVersion, ensureSession, refreshVersion]);
 
   useEffect(() => {
-    if (!session || !dirty || sendBusy || sendPreparing || attachmentBusy || session.status === "sending" || conflictLock.current) return undefined;
+    if (!session || !dirty || sendBusy || sendPreparing || attachmentBusy || session.status === "sending" || conflictLock.current) {
+      pendingUnmountSaveRef.current = null;
+      return undefined;
+    }
     // Only one save may be in flight: a second request with an already-used expected_version is
     // always a self-inflicted conflict. The running save re-arms this effect when it settles.
     if (saveInFlight.current) return undefined;
@@ -1061,6 +1076,7 @@ export function ComposeMailView({
       subject,
       html_body: sanitizeEmailHtml(htmlBody),
     };
+    pendingUnmountSaveRef.current = { session, payload, seq, pushSave };
     // Idle debounce bounded by a max wait: a long uninterrupted paragraph must still reach the
     // server instead of postponing every save until the typist stops.
     const waited = pendingSince.current === null ? 0 : Date.now() - pendingSince.current;
@@ -1079,6 +1095,13 @@ export function ComposeMailView({
       window.removeEventListener("pagehide", flush);
     };
   }, [api, applySession, attachmentBusy, composeVersion, dirty, htmlBody, pushSave, recipients, saveNonce, sendBusy, sendPreparing, session, subject]);
+
+  useEffect(() => () => {
+    const pending = pendingUnmountSaveRef.current;
+    if (!pending) return;
+    pendingUnmountSaveRef.current = null;
+    void pending.pushSave(pending.session, pending.payload, pending.seq, { keepalive: true });
+  }, []);
 
   const resolveConflictKeepingLocal = useCallback(() => {
     conflictLock.current = false;

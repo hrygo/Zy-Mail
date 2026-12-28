@@ -405,7 +405,7 @@ export function DailyScheduleGuide({
           <h3 id={headingId}>上班前，先看哪些邮件需要你处理</h3>
           <p>在常用 Agent 的聊天框里发条消息，请它帮你创建定时任务。到点生成的日报会出现在「今日聚焦」。</p>
           <div className="daily-schedule__actions">
-            <button type="button" className="btn btn-md btn-primary" onClick={() => {
+            <button type="button" className={`btn btn-md ${onSkip ? "btn-secondary" : "btn-primary"}`} onClick={() => {
               focusForm.current = true;
               setExpanded(true);
             }}>

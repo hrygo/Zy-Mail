@@ -578,7 +578,7 @@ export function PriorityRulesPanel({
               <RuleIcon kind="sliders" size={20} />
             </div>
             <div className="priority-rules-hero-copy">
-              <h3 className="priority-rules-hero-title">按列表顺序自动判定邮件优先级</h3>
+              <h2 className="priority-rules-hero-title">按列表顺序自动判定邮件优先级</h2>
               <p className="priority-rules-description">
                 固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条 P0 规则并继续匹配。
                 没有适用的固定规则时，命中关注规则会将优先级提高到至少 P1。

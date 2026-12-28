@@ -201,3 +201,30 @@ test("renders interactive handled badge and triggers onToggleTriage when clicked
   await act(async () => handledBtn?.click());
   expect(onToggleTriage).toHaveBeenCalledWith(handledMail, "open");
 });
+
+test("hides read/unread toggle button on outbound mail rows", async () => {
+  const outboundMail: Mail = {
+    id: 201,
+    subject: "已发邮件",
+    to_addr: "alice@example.com",
+    direction: "outbound",
+    date: "2026-12-28T12:00:00+08:00",
+    is_read: 1,
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailList
+        folder="outbound"
+        mails={[outboundMail]}
+        onSelect={vi.fn()}
+        onToggleRead={vi.fn()}
+      />
+    );
+  });
+
+  expect(container.querySelector(".mail-row__read-toggle")).toBeNull();
+});

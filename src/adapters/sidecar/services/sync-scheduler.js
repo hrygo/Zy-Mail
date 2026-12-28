@@ -9,6 +9,7 @@ import { resolveNodeExecutable } from "./node-runtime.js";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const CONTACTS_LOG_TAIL_CHARS = 240;
 export const CONTACTS_HIERARCHY_BACKFILL_DELAY_MS = 2 * 60 * 1000;
+const AUTH_BLOCKED_SESSION_STATUSES = new Set(["interactive-required", "refresh-failed", "refresh-invalid"]);
 
 /**
  * 本地通讯簿最后一次成功写入的时间（epoch 毫秒）。
@@ -172,17 +173,19 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
       const session = await maintainSession({ signal });
       if (signal.aborted) return nextHeartbeatMs;
       const nowMs = clock();
-      // An interactive-required hand-off cannot succeed on a one-minute
-      // heartbeat; back off so the status stays honest without hammering the
-      // AuthBroker. A fresh login clears the row through recordVerifiedSessionState
-      // and wakes the scheduler immediately via notifySessionUpdated().
-      nextHeartbeatMs = session.status === "interactive-required" ? interactiveRequiredBackoffMs : heartbeatMs;
+      const authBlocked = AUTH_BLOCKED_SESSION_STATUSES.has(session.status);
+      // An interactive-required or refresh-failed hand-off cannot succeed on a
+      // one-minute heartbeat; back off so the status stays honest without
+      // hammering the AuthBroker or flooding sync history with auth errors.
+      // A fresh login clears the row through recordVerifiedSessionState and
+      // wakes the scheduler immediately via notifySessionUpdated().
+      nextHeartbeatMs = authBlocked ? interactiveRequiredBackoffMs : heartbeatMs;
       persistSessionCheck(db, session, new Date(nowMs + nextHeartbeatMs).toISOString());
-      // When the session explicitly requires interactive re-login, pause
-      // scheduled mail sync so background fetch/fetchSent jobs do not each
-      // spin 20s in silent renewal and flood the sync history with auth errors.
-      // Transient probe errors (e.g. network-error) still allow due sync to run.
-      if (session.status === "interactive-required") return nextHeartbeatMs;
+      // When the session requires re-login (or refresh definitively failed),
+      // pause scheduled mail sync so background fetch/fetchSent jobs do not
+      // flood the sync history with auth errors. Transient probe errors
+      // (e.g. network-error) still allow due sync to run.
+      if (authBlocked) return nextHeartbeatMs;
       if (jobManager.current()?.status === "running") return nextHeartbeatMs;
       if (nowMs >= inboxDue) {
         jobManager.start("fetch", { trigger: "schedule" });

@@ -2238,8 +2238,16 @@ html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen
   }
 
   .zymail-header__view-trailing {
-    max-width: 210px;
-    overflow: hidden;
+    max-width: none;
+    overflow: visible;
+  }
+
+  .search-view__result-badge {
+    display: none;
+  }
+
+  .search-view__result-actions {
+    gap: var(--space-1);
   }
 
   .zymail-header__search-slot {

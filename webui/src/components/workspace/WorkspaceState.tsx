@@ -18,7 +18,7 @@ export function WorkspaceState({ kind, title, detail, requestId, action }: Works
       role={kind === "error" ? "alert" : "status"}
       aria-live={kind === "error" ? "assertive" : "polite"}
     >
-      <h3 className="workspace-state__title">{title}</h3>
+      <h2 className="workspace-state__title">{title}</h2>
       {detail && <p className="workspace-state__detail">{detail}</p>}
       {requestId && <p className="workspace-state__request">请求编号：{requestId}</p>}
       {action}
