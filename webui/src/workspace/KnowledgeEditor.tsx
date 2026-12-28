@@ -369,7 +369,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
             id="knowledge-editor-entry-title"
             value={draft.title}
             onChange={(event) => update({ title: event.target.value })}
-            placeholder="清晰明确的主题或论点，例如：臧俊微是上级部门软件研发中心文书..."
+            placeholder="清晰明确的主题或论点，例如：臧俊微是上级部门软件研发中心文书…"
             disabled={saving}
           />
         </div>
@@ -427,7 +427,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
             className="workspace-analysis-editor__textarea--claim"
             value={draft.claim}
             onChange={(event) => update({ claim: event.target.value })}
-            placeholder="提炼核心事实或判断依据，便于日报与快速检索..."
+            placeholder="提炼核心事实或判断依据，便于日报与快速检索…"
             disabled={saving}
           />
         </div>
@@ -442,7 +442,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
             className="workspace-analysis-editor__textarea--body"
             value={draft.bodyMarkdown}
             onChange={(event) => update({ bodyMarkdown: event.target.value })}
-            placeholder="详细推导论述、背景信息与事实依据..."
+            placeholder="详细推导论述、背景信息与事实依据…"
             disabled={saving}
           />
         </div>
@@ -514,7 +514,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
                   id="knowledge-citation-picker"
                   value={pickerQuery}
                   onChange={(event) => setPickerQuery(event.target.value)}
-                  placeholder="输入发件人、主题关键词..."
+                  placeholder="输入发件人、主题关键词…"
                   disabled={saving}
                 />
                 <button type="button" onClick={searchMail} disabled={saving || pickerLoading}>

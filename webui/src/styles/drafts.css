@@ -23,7 +23,7 @@
 
 .mail-drafts-filter-chip {
   position: relative;
-  flex: 1 0 auto;
+  flex: 1 1 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -45,6 +45,29 @@
   white-space: nowrap;
   box-sizing: border-box;
   transition: background var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
+}
+
+@container sub-toolbar (max-width: 319px) {
+  .mail-drafts-filter-chips {
+    gap: 1px;
+    padding: 2px;
+  }
+
+  .mail-drafts-filter-chip {
+    flex: 1 0 auto;
+    gap: 2px;
+    padding: 0 var(--space-1);
+    font-size: var(--font-2xs);
+  }
+
+  .mail-drafts-filter-chip:not(.active)[data-count]::after {
+    display: none;
+  }
+
+  .mail-drafts-filter-chip[data-count]::after {
+    min-width: var(--space-3);
+    padding: 0 3px;
+  }
 }
 
 .mail-drafts-filter-chip[data-count]::after {

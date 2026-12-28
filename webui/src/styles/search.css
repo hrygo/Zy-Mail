@@ -783,6 +783,14 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   box-shadow: var(--shadow-status-warning-indicator);
 }
 
+.sidebar-hub__status-dot--collapsed {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+}
+
 .sidebar-hub--collapsed .sidebar-hub__toggle {
   flex: 0 0 auto;
   width: var(--control-md);
@@ -875,6 +883,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 }
 
 .sidebar-bottom-toggle__lead {
+  position: relative;
   display: flex;
   min-width: var(--space-0);
   align-items: center;
@@ -2476,7 +2485,7 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
 @media (max-width: 960px) {
   .zymail-header {
     padding: var(--space-2);
-    gap: var(--space-1);
+    gap: var(--space-2);
   }
 
   html[data-embed="desktop"][data-desktop-platform="macos"] .zymail-header {
@@ -2494,6 +2503,7 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
   .zymail-header__search-slot {
     min-width: 0;
     flex: 1 1 var(--layout-search-slot-compact-basis);
+    margin-left: var(--space-1);
   }
 }
 

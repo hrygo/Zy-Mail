@@ -507,7 +507,7 @@
 .compose-sent-banner {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--layer-dropdown);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -727,7 +727,7 @@
 /* Unified Metadata Rows (integrated directly into compose canvas) */
 .compose-fields {
   position: relative;
-  z-index: 30;
+  z-index: var(--layer-dropdown);
   display: flex;
   flex-direction: column;
   background: var(--color-transparent);
@@ -760,7 +760,7 @@
 }
 
 .compose-field:focus-within {
-  z-index: 20;
+  z-index: var(--layer-raised);
 }
 
 .compose-field__label {
@@ -916,7 +916,7 @@
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   white-space: nowrap;
 }
 
@@ -968,7 +968,7 @@
   font-weight: var(--weight-medium);
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   white-space: nowrap;
 }
 
@@ -1003,7 +1003,7 @@
   line-height: var(--leading-none);
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   flex-shrink: 0;
 }
 
@@ -1336,7 +1336,7 @@
   white-space: nowrap;
   flex-shrink: 0;
   box-shadow: var(--shadow-compose-dedup-action);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .compose-dedup-btn:hover:not(:disabled) {
@@ -1519,7 +1519,7 @@
   color: var(--text-muted);
   border: 1px solid var(--color-transparent);
   background: var(--color-transparent);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .compose-toolbar__button:hover:not(:disabled) {
@@ -1540,7 +1540,7 @@
   color: var(--text-secondary);
   background: var(--bg-card);
   border: var(--border-width) solid var(--border-card);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1719,7 +1719,7 @@
   padding: var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
   position: sticky;
   bottom: 0;
-  z-index: 20;
+  z-index: var(--layer-dropdown);
   background: var(--bg-surface);
   border-top: var(--border-width) solid var(--border-subtle);
   box-shadow: var(--shadow-compose-action-bar);
@@ -2249,7 +2249,7 @@
   background: var(--status-danger-bg);
   color: var(--accent-rose);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   margin-left: var(--space-1);
 }
 
@@ -2300,7 +2300,7 @@
   color: var(--text-secondary);
   background: var(--bg-card);
   border: var(--border-width) solid var(--border-card);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -3199,7 +3199,7 @@
   color: var(--text-muted);
   font-size: var(--font-xs);
   text-align: center;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .compose-snippets-popover__close:hover {
@@ -3251,7 +3251,7 @@
   background: var(--color-transparent);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .compose-snippet-btn:hover {
@@ -3619,7 +3619,7 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   font-size: var(--font-xs) !important;
   font-weight: var(--weight-semibold) !important;
   padding: 4px 12px !important;
-  transition: all var(--transition-fast) !important;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast)!important;
 }
 
 .compose-undo-bar__btn:focus-visible {
@@ -3826,7 +3826,7 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .compose-slash-item:hover,

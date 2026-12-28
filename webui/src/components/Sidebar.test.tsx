@@ -609,7 +609,7 @@ describe("Sidebar", () => {
     });
 
     const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-    expect(moreToggle?.querySelector(".sidebar-nav__unread-indicator--drafts")).not.toBeNull();
+    expect(moreToggle?.querySelector(".sidebar-hub__status-dot--error")).not.toBeNull();
 
     await act(async () => {
       moreToggle?.click();

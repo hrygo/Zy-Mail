@@ -691,8 +691,8 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                     更新于 {formatWorkspaceDate(document_.summary.updated_at)}
                   </span>
                   <span className="knowledge-detail-meta__sep">·</span>
-                  <span className="knowledge-detail-meta__rev">
-                    修订 <code className="workspace-mono-chip">{document_.current_revision_id}</code>
+                  <span className="knowledge-detail-meta__rev" title={document_.current_revision_id}>
+                    当前修订
                   </span>
                 </div>
               </div>
@@ -958,7 +958,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 <label htmlFor="knowledge-action-reason">原因（写入审计记录）</label>
                 <input
                   id="knowledge-action-reason"
-                  placeholder="请输入操作原因，供后续审计追踪..."
+                  placeholder="请输入操作原因，供后续审计追踪…"
                   value={actionReason}
                   onChange={(event) => setActionReason(event.target.value)}
                 />

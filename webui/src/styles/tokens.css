@@ -380,6 +380,8 @@
   --layer-modal: 1000;
   --layer-toast: 1100;
   --layer-lightbox: 1200;
+  --layer-skip-link: 1400;
+  --layer-window-frame: 9999;
   --focus-ring: 0 0 0 2px var(--focus-color);
   --status-info-bg: var(--color-blue-50);
   --status-info-fg: var(--color-blue-700);

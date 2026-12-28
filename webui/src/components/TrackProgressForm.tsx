@@ -248,7 +248,7 @@ export function TrackProgressForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={MAX_TRACK_FIELD_LENGTH}
-          placeholder="简要描述期待的进展..."
+          placeholder="简要描述期待的进展…"
           disabled={submitting}
           required
         />

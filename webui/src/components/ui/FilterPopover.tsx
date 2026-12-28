@@ -56,6 +56,8 @@ export function FilterPopover({
         ref={triggerRef}
         type="button"
         className={`btn btn-xs btn-secondary zy-filter-popover__trigger${hasActive ? " zy-filter-popover__trigger--active" : ""}`}
+        aria-label={hasActive ? `${label}（已启用 ${activeCount} 项）` : label}
+        title={label}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-haspopup="dialog"

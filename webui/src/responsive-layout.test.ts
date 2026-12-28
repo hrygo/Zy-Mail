@@ -108,9 +108,9 @@ describe("responsive layout architecture contract", () => {
   });
 
   it("preserves Apple-grade native desktop ergonomics across 960x640 to 1280x840 windows", () => {
-    // Prevent WKWebView rubber-band bounce behind app chrome
-    const rootBlock = /html,\s*body,\s*#root\s*\{([^}]*)\}/.exec(indexCss)?.[1] ?? "";
-    expect(rootBlock).toContain("overscroll-behavior: none;");
+    // Prevent WKWebView rubber-band bounce behind app chrome on fine-pointer desktops
+    const finePointerOverscroll = /@media\s*\(pointer:\s*fine\)\s*\{\s*html,\s*body,\s*#root\s*\{([^}]*)\}/.exec(indexCss)?.[1] ?? "";
+    expect(finePointerOverscroll).toContain("overscroll-behavior: none;");
 
     // Exclude interactive popovers, roles, labels, and search widget from desktop window drag region
     expect(indexCss).toContain('html[data-embed="desktop"] [data-window-drag] .global-mail-search');

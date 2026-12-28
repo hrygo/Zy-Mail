@@ -183,6 +183,7 @@ describe("FilterPopover", () => {
 
     const trigger = container.querySelector<HTMLButtonElement>(".zy-filter-popover__trigger");
     expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute("aria-label")).toBe("筛选（已启用 2 项）");
     expect(container.querySelector(".zy-filter-popover__badge")?.textContent).toBe("2");
 
     await act(async () => {

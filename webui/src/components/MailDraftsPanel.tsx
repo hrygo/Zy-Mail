@@ -2735,7 +2735,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             className="mail-drafts-title-row"
             leading={
               <div className="mail-drafts-title-copy ui-header-leading">
-                <h2 id="mail-drafts-title" className="ui-header-title">草稿箱</h2>
+                <h1 id="mail-drafts-title" className="ui-header-title">草稿箱</h1>
                 <span className="mail-drafts-count ui-header-pill" role="status">
                   {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
                     ? "读取中…"
@@ -2973,7 +2973,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   <p className="mail-draft-muted-box">这里还没有待确认的邮件。AI 助手或你起草的邮件会出现在这里。</p>
                   {onOpenCompose && (
                     <div className="mail-draft-empty-actions">
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>写一封邮件</button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>写一封邮件</button>
                     </div>
                   )}
                 </div>
@@ -3146,7 +3146,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       </aside>
 
       {/* Right Detail Pane (1fr) */}
-      <main className="mail-draft-detail" aria-live="polite">
+      <section className="mail-draft-detail" aria-label="草稿详情">
         {filter === "personal" ? (
           personalEditor ? (
             <form className="mail-draft-editor" onSubmit={handleSavePersonalEdit} noValidate aria-busy={personalSaving}>
@@ -4743,13 +4743,13 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
               从左侧选择一封草稿，核对收件人、正文和附件后，再决定是否发送。
             </p>
             {onOpenCompose && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>
                 写一封邮件
               </button>
             )}
           </div>
         )}
-      </main>
+      </section>
       <ConfirmModal
         isOpen={cleanupTargets !== null}
         title="清理临时草稿？"

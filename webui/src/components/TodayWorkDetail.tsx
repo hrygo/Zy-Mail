@@ -343,7 +343,7 @@ export function TodayWorkDetail({
             type="text"
             value={newActionDesc}
             onChange={(e) => setNewActionDesc(e.target.value)}
-            placeholder="明确要完成的动作..."
+            placeholder="明确要完成的动作…"
             required
           />
         </div>

@@ -2,6 +2,10 @@
   box-sizing: border-box;
 }
 
+html {
+  color-scheme: light;
+}
+
 html, body, #root {
   height: 100%;
   max-height: 100vh;
@@ -9,7 +13,6 @@ html, body, #root {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  overscroll-behavior: none;
   font-family: var(--font-sans);
   letter-spacing: var(--tracking-ui);
   background-color: var(--color-slate-50);
@@ -18,6 +21,12 @@ html, body, #root {
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
+}
+
+@media (pointer: fine) {
+  html, body, #root {
+    overscroll-behavior: none;
+  }
 }
 
 button, input, select, textarea, optgroup {
@@ -1250,100 +1259,6 @@ time, .tabular-nums, [data-tabular="true"] {
   letter-spacing: var(--tracking-wider);
 }
 
-.action-items-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-top: var(--space-3);
-  padding: 10px 14px;
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-md);
-  background: var(--surface-default);
-  box-shadow: var(--shadow-xs);
-  flex-wrap: wrap;
-}
-
-.action-items-pagination__info {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-medium);
-}
-
-.action-items-pagination__info strong {
-  color: var(--text-primary);
-  font-weight: var(--weight-bold);
-}
-
-.action-items-pagination__separator {
-  color: var(--text-disabled);
-}
-
-.action-items-pagination__controls {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.action-items-pagination__size {
-  display: inline-flex;
-  align-items: center;
-}
-
-.action-items-pagination__select {
-  height: 26px;
-  min-height: 26px;
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--native-control-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-default);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: var(--font-xs);
-  font-weight: var(--weight-medium);
-  outline: none;
-  cursor: pointer;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.action-items-pagination__select:hover {
-  border-color: var(--control-border-hover);
-}
-
-.action-items-pagination__select:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
-}
-
-.action-items-pagination__buttons {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.action-items-pagination__buttons .btn {
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-}
-
-.action-items-pagination__pages {
-  padding: 0 var(--space-2);
-  color: var(--text-primary);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-bold);
-  min-width: 44px;
-  text-align: center;
-}
-
 /* Contact Header Component Unified Styles */
 .contact-header-shell {
   background: var(--color-transparent);
@@ -1666,7 +1581,7 @@ html[data-embed="desktop"][data-desktop-platform="windows"][data-windows-build="
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 9999;
+  z-index: var(--layer-window-frame);
   border: 1px solid var(--window-border-active);
 }
 
@@ -2862,7 +2777,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-weight: var(--weight-semibold);
   cursor: pointer;
   box-shadow: var(--shadow-xs);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   white-space: nowrap;
 }
 
@@ -2934,7 +2849,9 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mailbox-list-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1) var(--space-2);
@@ -3195,7 +3112,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   white-space: nowrap;
   cursor: pointer;
   box-shadow: var(--shadow-xs);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .mailbox-panel__footer select:hover {
@@ -3238,6 +3155,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mail-list {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--space-0-5);
   margin: 0;
   padding: 0;
@@ -3249,6 +3168,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   position: relative;
   flex-direction: column;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--space-1);
   padding: var(--space-3);
   border: var(--border-width) solid var(--row-border-rest);
@@ -3455,6 +3376,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mail-row__snippet {
   display: -webkit-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-top: var(--space-1);
   overflow: hidden;
   color: var(--text-muted);
@@ -4679,7 +4602,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-size: var(--font-xs);
   font-weight: var(--weight-bold);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .thread-tab-retry-btn:hover {
@@ -4762,7 +4685,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   box-shadow: var(--shadow-native-popover);
   font-size: var(--font-base);
   color: var(--color-slate-900);
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
 }
 
 .sync-toast__title {
@@ -5269,7 +5192,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1), transform 0.08s ease-out;
+  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s cubic-bezier(0.4, 0, 0.2, 1), transform 0.08s ease-out;
   text-align: center;
   user-select: none;
   -webkit-user-select: none;
@@ -5358,7 +5281,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   line-height: var(--leading-none);
   background: var(--color-slate-100);
   color: var(--text-muted);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5487,7 +5410,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   border: 1px solid var(--border-card);
   box-shadow: var(--shadow-today-item);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .today-item-card:hover {
@@ -5548,12 +5471,13 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   min-width: 0;
 }
 
+.priority-rules-title-row h1,
 .priority-rules-title-row h2,
 .priority-rules-topbar-title {
   margin: 0;
   color: var(--text-primary);
-  font-size: var(--type-page-title-size);
-  font-weight: var(--weight-semibold);
+  font-size: var(--font-base);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
   line-height: var(--leading-tight);
   white-space: nowrap;
@@ -5600,6 +5524,9 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .priority-rules-canvas {
   width: 100%;
   max-width: 820px;
+  height: auto;
+  flex: 0 0 auto;
+  overflow-y: visible;
   margin: 0 auto;
   padding: var(--space-6) var(--space-6) var(--space-10);
   display: flex;
@@ -5611,6 +5538,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 /* ── Layer 1: Hero Overview & Action Card ───────────────────────────────── */
 
 .priority-rules-hero-card {
+  flex-shrink: 0;
   background: var(--surface-default);
   border: var(--border-width) solid var(--border-hairline);
   border-radius: var(--radius-xl);
@@ -6642,7 +6570,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   user-select: none;
   -webkit-user-select: none;
   box-sizing: border-box;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .mail-drafts-filter-chip:hover {
@@ -7321,7 +7249,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-weight: var(--weight-medium);
   cursor: pointer;
   border-bottom: 2px solid var(--color-transparent);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .mail-draft-tab-btn:hover {
@@ -7686,7 +7614,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-size: var(--font-sm);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .mail-draft-approval-row:hover:not(:disabled) {
@@ -8226,7 +8154,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   border-radius: var(--radius-sm); /* 6px */
   background: var(--color-slate-50);
   overflow: hidden;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .mail-draft-advanced-summary {
@@ -8283,7 +8211,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-family: inherit;
   font-size: var(--font-base);
   box-sizing: border-box;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .mail-draft-attachment-picker-search:focus {
@@ -9104,7 +9032,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   position: fixed;
   top: var(--space-2);
   left: var(--space-2);
-  z-index: 1400;
+  z-index: var(--layer-skip-link);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   background: var(--accent-blue);
@@ -9498,5 +9426,16 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
   .mailbox-panel__footer--compact .mailbox-limit-select select {
     padding: 0 18px 0 6px;
+  }
+}
+
+
+/* Global reduced-motion safety net */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
