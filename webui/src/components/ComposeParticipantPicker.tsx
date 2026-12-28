@@ -34,7 +34,17 @@ function unique(values: string[], excluded: Set<string>): string[] {
 function sourceDateLabel(value: string | null): string {
   if (!value) return "时间未知";
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : value;
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(date)
+    : value;
 }
 
 export function ComposeParticipantPicker({

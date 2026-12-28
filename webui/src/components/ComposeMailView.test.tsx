@@ -1578,10 +1578,7 @@ test("auto-converts inline markdown syntax to native block formatting on space",
   const editor = container?.querySelector(".compose-editor") as HTMLDivElement;
   expect(editor).toBeTruthy();
 
-  const execCommandSpy = vi.spyOn(document, "execCommand").mockImplementation(() => true);
-
-  const testMarkdownTrigger = async (prefix: string, expectedCommand: string, expectedArg?: string) => {
-    execCommandSpy.mockClear();
+  const testMarkdownTrigger = async (prefix: string, expectedSelector: string) => {
     const textNode = document.createTextNode(prefix);
     editor.innerHTML = "";
     editor.appendChild(textNode);
@@ -1597,26 +1594,63 @@ test("auto-converts inline markdown syntax to native block formatting on space",
       removeAllRanges: () => {},
       addRange: () => {},
     };
-    vi.spyOn(window, "getSelection").mockReturnValue(sel as any);
+    const selSpy = vi.spyOn(window, "getSelection").mockReturnValue(sel as any);
 
     const spaceEvent = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
     await act(() => editor.dispatchEvent(spaceEvent));
 
-    if (expectedArg !== undefined) {
-      expect(execCommandSpy).toHaveBeenCalledWith(expectedCommand, false, expectedArg);
-    } else {
-      expect(execCommandSpy).toHaveBeenCalledWith(expectedCommand, false);
-    }
+    expect(editor.querySelector(expectedSelector)).not.toBeNull();
+    selSpy.mockRestore();
   };
 
-  await testMarkdownTrigger("#", "formatBlock", "<h2>");
-  await testMarkdownTrigger("##", "formatBlock", "<h3>");
-  await testMarkdownTrigger("-", "insertUnorderedList");
-  await testMarkdownTrigger("1.", "insertOrderedList");
-  await testMarkdownTrigger(">", "formatBlock", "<blockquote>");
-  await testMarkdownTrigger("---", "insertHorizontalRule");
+  await testMarkdownTrigger("#", "h2");
+  await testMarkdownTrigger("##", "h3");
+  await testMarkdownTrigger("-", "ul > li");
+  await testMarkdownTrigger("1.", "ol > li");
+  await testMarkdownTrigger(">", "blockquote");
+  await testMarkdownTrigger("---", "hr");
 
-  execCommandSpy.mockRestore();
+  // Regression: typing `- ` in a sibling div right after <h2> must produce a sibling <ul>, never nest inside <h2>.
+  editor.innerHTML = "<h2>审计标题</h2><div>-</div>";
+  const dashNode = editor.querySelector("div")!.firstChild!;
+  const afterHeadingRange = document.createRange();
+  afterHeadingRange.setStart(dashNode, 1);
+  afterHeadingRange.collapse(true);
+  const selSpy = vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: true,
+    anchorNode: dashNode,
+    anchorOffset: 1,
+    getRangeAt: () => afterHeadingRange,
+    removeAllRanges: () => {},
+    addRange: () => {},
+  } as any);
+  await act(() => editor.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })));
+  selSpy.mockRestore();
+
+  expect(editor.querySelector("h2 ul")).toBeNull();
+  expect(editor.querySelector("h2")?.textContent).toBe("审计标题");
+  expect(editor.querySelector("ul > li")).not.toBeNull();
+
+  // Regression: typing `- ` inside an existing <li> must NOT trigger block conversion.
+  editor.innerHTML = "<ul><li>-</li></ul>";
+  const nestedDashNode = editor.querySelector("li")!.firstChild!;
+  const nestedRange = document.createRange();
+  nestedRange.setStart(nestedDashNode, 1);
+  nestedRange.collapse(true);
+  const nestedSelSpy = vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: true,
+    anchorNode: nestedDashNode,
+    anchorOffset: 1,
+    getRangeAt: () => nestedRange,
+    removeAllRanges: () => {},
+    addRange: () => {},
+  } as any);
+  const nestedEvent = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+  await act(() => editor.dispatchEvent(nestedEvent));
+  nestedSelSpy.mockRestore();
+
+  expect(nestedEvent.defaultPrevented).toBe(false);
+  expect(editor.querySelectorAll("ul").length).toBe(1);
 });
 
 test("supports Zen focus writing mode and renders recipient avatar chips", async () => {
@@ -3487,4 +3521,61 @@ test("flushes pending debounced edits on unmount when navigating away inside the
   expect(updateHumanCompose).toHaveBeenCalledTimes(1);
   expect(updateHumanCompose.mock.calls[0]?.[1]).toMatchObject({ subject: "离场自动保存" });
   expect(updateHumanCompose.mock.calls[0]?.[3]).toMatchObject({ keepalive: true });
+});
+
+test("CM-005/CM-007/CM-009: icon-only mode badge, h2 dialog headings, and dirty New Compose auto-saves before resetting", async () => {
+  const savedSession = {
+    ...session,
+    compose_id: "hc_dirty_new_1",
+    version: 1,
+    subject: "",
+    status: "editing" as const,
+  };
+  const updateHumanCompose = vi.fn(async (_id: string, body: { subject?: string }) => ({
+    ...savedSession,
+    version: 2,
+    subject: body.subject || "",
+    updated_at: "2026-12-28T14:15:00.000Z",
+  }));
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(savedSession),
+    updateHumanCompose,
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={savedSession.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  // CM-009: mode badge is decorative icon-only (no duplicate text next to h1)
+  const modeBadge = container.querySelector(".compose-mode-badge");
+  expect(modeBadge?.getAttribute("aria-hidden")).toBe("true");
+  expect(modeBadge?.textContent?.trim()).toBe("");
+  expect(container.querySelector("h1.compose-shell__title")?.textContent?.trim()).toBe("新邮件");
+
+  // CM-007: make dirty and click New Compose directly without waiting for debounce
+  const subjectInput = container.querySelector<HTMLInputElement>("#compose-subject")!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(subjectInput, "切换前未保存标题");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const newBtn = container.querySelector<HTMLButtonElement>('[data-testid="compose-new"]')!;
+  expect(newBtn.disabled).toBe(false);
+  await act(async () => {
+    newBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+  expect(updateHumanCompose.mock.calls[0]?.[1]).toMatchObject({ subject: "切换前未保存标题" });
+  expect(subjectInput.value).toBe("");
+
+  // CM-005: popovers use h2 instead of h4 (no heading skip from h1)
+  const shortcutsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="快捷键提示"]')!;
+  await act(async () => shortcutsBtn.click());
+  expect(container.querySelector(".compose-shortcuts-popover h2")).not.toBeNull();
+  expect(container.querySelector(".compose-shortcuts-popover h4")).toBeNull();
 });

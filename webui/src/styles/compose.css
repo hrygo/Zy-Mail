@@ -42,14 +42,15 @@
 .compose-mode-badge {
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--space-1) / 2);
+  justify-content: center;
   flex-shrink: 0;
-  white-space: nowrap;
-  padding: calc(var(--space-1) / 2) var(--space-2);
+  width: 24px;
+  height: 24px;
+  padding: 0;
   font-size: var(--font-xs);
   font-weight: var(--weight-semibold);
-  line-height: var(--leading-tight);
-  border-radius: var(--radius-full);
+  line-height: var(--leading-none);
+  border-radius: var(--radius-sm);
   background: var(--surface-hover);
   color: var(--text-secondary);
   border: var(--border-width) solid var(--border-subtle);
@@ -1384,9 +1385,9 @@
 .compose-participant-context {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   background: var(--gradient-compose-surface-info);
   border: var(--border-width) solid var(--status-info-border);
   border-left: 3px solid var(--accent-blue);
@@ -1487,8 +1488,8 @@
   align-items: center;
   justify-content: space-between;
   min-width: 0;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) 0 var(--space-2);
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
   background: var(--color-transparent);
   border-bottom: var(--border-width) solid var(--border-divider);
 }
@@ -1498,19 +1499,19 @@
   flex-wrap: nowrap;
   align-items: center;
   flex-shrink: 0;
-  gap: 3px;
+  gap: 2px;
 }
 
 .compose-toolbar__divider {
   width: 1px;
   height: 16px;
   background: var(--border-subtle);
-  margin: 0 var(--space-1);
+  margin: 0 2px;
 }
 
 .compose-toolbar__button {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -2139,7 +2140,10 @@
   right: var(--space-3);
   top: calc(100% + var(--space-2));
   width: min(270px, calc(100% - 2 * var(--space-3)));
-  padding: var(--space-3);
+  max-height: min(360px, max(200px, calc(100dvh - 370px)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-3) var(--space-3);
   background: var(--native-popover-bg);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
@@ -2152,11 +2156,15 @@
 }
 
 .compose-shortcuts-popover__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-2);
-  padding-bottom: var(--space-1);
+  margin: 0 calc(var(--space-3) * -1) var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  background: var(--native-popover-bg);
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
 
@@ -2332,8 +2340,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
   background: var(--surface-subtle);
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
@@ -2349,8 +2357,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
   color: var(--email-template-brand);
   background: var(--email-template-soft);
@@ -3098,10 +3106,10 @@
   right: var(--space-3);
   top: calc(100% + var(--space-2));
   width: min(360px, calc(100% - 2 * var(--space-3)));
-  max-height: min(400px, 60dvh);
+  max-height: min(360px, max(200px, calc(100dvh - 370px)));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
   background: var(--native-popover-bg);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
@@ -3112,11 +3120,15 @@
 }
 
 .compose-snippets-popover__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-2);
-  padding-bottom: var(--space-1);
+  margin: 0 calc(var(--space-3) * -1) var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  background: var(--native-popover-bg);
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
 
@@ -3517,7 +3529,7 @@ html[data-embed="desktop"] .compose-shell.compose-view--zen {
   max-width: min(100%, var(--layout-compose-max));
   margin: 0 auto;
   min-height: 100dvh;
-  padding: var(--space-8) var(--space-6) var(--space-12);
+  padding: var(--space-4) var(--space-6) var(--space-5);
   display: flex;
   flex-direction: column;
 }
@@ -3526,10 +3538,42 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   min-height: calc(100dvh - var(--native-toolbar-height));
 }
 
+.compose-view--zen .compose-form__inner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.compose-view--zen .compose-document-bar,
+.compose-view--zen .compose-subject-tags,
+.compose-view--zen .compose-participant-context__hint {
+  display: none;
+}
+
+.compose-view--zen .compose-editor-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
 .compose-view--zen .compose-editor {
-  min-height: 420px;
+  min-height: 540px;
   font-size: var(--font-base);
   line-height: var(--leading-loose);
+}
+
+@media (max-width: 1080px), (max-height: 700px) {
+  .compose-participant-context__hint {
+    display: none;
+  }
+}
+
+.compose-editor-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .compose-view--zen .compose-shell__header {
@@ -3773,8 +3817,8 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 /* 4. 斜杠命令浮动菜单 (Slash Command Menu) */
 .compose-slash-menu {
   position: absolute;
-  top: 46px;
-  left: var(--space-4);
+  top: var(--space-2);
+  left: var(--space-3);
   z-index: var(--layer-dropdown);
   width: min(320px, calc(100% - 2 * var(--space-4)));
   max-height: min(320px, 50dvh);

@@ -272,13 +272,25 @@ function formatTime(value: string | null | undefined): string {
   if (!value) return "";
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
 }
 
 function formatDraftTime(value: string): string {
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? date.toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
+    ? new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(date)
     : "";
 }
 
@@ -574,6 +586,8 @@ export function ComposeMailView({
   const emailTemplateButtonRef = useRef<HTMLButtonElement | null>(null);
   const emailTemplatePanelRef = useRef<HTMLDivElement | null>(null);
   const emailTemplateCloseRef = useRef<HTMLButtonElement | null>(null);
+  const emailTemplatePreviewSectionRef = useRef<HTMLElement | null>(null);
+  const draftsPopoverRef = useRef<HTMLDivElement | null>(null);
   const attachmentGuardModalRef = useRef<HTMLDivElement | null>(null);
   const attachmentGuardAddBtnRef = useRef<HTMLButtonElement | null>(null);
   const sendBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -768,7 +782,15 @@ export function ComposeMailView({
           if (pending && backupIsFresh(pending, DRAFT_BACKUP_MAX_AGE_MS)) setBackupOffer(pending);
           else if (pending) clearDraftBackup(PENDING_BACKUP_ID);
           setLoading(false);
-          if (!pending) requestAnimationFrame(() => formRef.current?.querySelector<HTMLInputElement>('input[aria-label="收件人"]')?.focus());
+          if (!pending) {
+            requestAnimationFrame(() => {
+              const target = formRef.current?.querySelector<HTMLInputElement>('input[aria-label="收件人"]');
+              if (target) {
+                target.dataset.skipAutoZeroQuery = "1";
+                target.focus();
+              }
+            });
+          }
           return;
         }
         // 回复/转发窗口的意图、预填参与人与原邮件快照都由服务端构造（回复全部会预填收件人），
@@ -1784,6 +1806,46 @@ export function ComposeMailView({
       }
     }
 
+    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      // Pressing Enter at the end of a heading/blockquote should move into a fresh <p>/<div> block
+      // rather than nesting subsequent lines or lists inside <h2>/<h3>.
+      if (typeof window !== "undefined" && sel && sel.isCollapsed && editorRef.current) {
+        let headingBlock: HTMLElement | null = null;
+        let curr = sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode?.parentElement;
+        while (curr && curr !== editorRef.current) {
+          const tag = curr.tagName.toLowerCase();
+          if (tag === "h2" || tag === "h3") {
+            headingBlock = curr;
+            break;
+          }
+          curr = curr.parentElement;
+        }
+        if (headingBlock) {
+          const checkRange = document.createRange();
+          checkRange.setStart(headingBlock, 0);
+          checkRange.setEnd(sel.anchorNode!, sel.anchorOffset);
+          const atEnd = checkRange.toString().length >= (headingBlock.textContent || "").length;
+          if (atEnd) {
+            event.preventDefault();
+            const nextPara = document.createElement("div");
+            nextPara.appendChild(document.createElement("br"));
+            headingBlock.after(nextPara);
+            const nextRange = document.createRange();
+            nextRange.setStart(nextPara, 0);
+            nextRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(nextRange);
+            const sanitized = sanitizeEmailHtml(editorRef.current.innerHTML);
+            lastHtmlRef.current = sanitized;
+            setHtmlBody(sanitized);
+            markDirty();
+            updateActiveFormats();
+            return;
+          }
+        }
+      }
+    }
+
     if (event.key === " ") {
       if (slashMenuOpen) {
         setSlashMenuOpen(false);
@@ -1792,6 +1854,15 @@ export function ComposeMailView({
       if (!sel || !sel.isCollapsed || !sel.anchorNode) return;
       const node = sel.anchorNode;
       if (node.nodeType !== Node.TEXT_NODE) return;
+      const editorEl = editorRef.current;
+      if (editorEl) {
+        let curr: HTMLElement | null = node.parentElement;
+        while (curr && curr !== editorEl) {
+          const tag = curr.tagName.toLowerCase();
+          if (tag === "li" || tag === "pre" || tag === "code") return;
+          curr = curr.parentElement;
+        }
+      }
       const text = node.textContent || "";
       const offset = sel.anchorOffset;
       const before = text.slice(0, offset).trim();
@@ -1832,18 +1903,66 @@ export function ComposeMailView({
       if (matched) {
         event.preventDefault();
         const after = text.slice(offset);
-        node.textContent = after;
-        try {
-          if (arg !== undefined) {
-            document.execCommand(command, false, arg);
-          } else {
-            document.execCommand(command, false);
+        if (editorEl) {
+          let lineNode: Node | null = node;
+          while (lineNode && lineNode.parentNode && lineNode.parentNode !== editorEl) {
+            lineNode = lineNode.parentNode;
           }
-        } catch {
-          // Fallback if execCommand not supported
-        }
-        if (editorRef.current) {
-          const sanitized = sanitizeEmailHtml(editorRef.current.innerHTML);
+          const isWholeLine =
+            lineNode === node ||
+            (lineNode instanceof HTMLElement && (lineNode.textContent || "").trim() === text.trim());
+
+          const insertBlockAtLine = (newEl: HTMLElement) => {
+            if (lineNode && lineNode.parentNode === editorEl) {
+              if (isWholeLine) {
+                editorEl.replaceChild(newEl, lineNode);
+              } else {
+                const prevSibling = node.previousSibling;
+                if (prevSibling instanceof HTMLElement && prevSibling.tagName.toLowerCase() === "br") {
+                  prevSibling.remove();
+                }
+                node.parentNode?.removeChild(node);
+                (lineNode as ChildNode).after(newEl);
+              }
+            } else {
+              editorEl.appendChild(newEl);
+            }
+          };
+
+          const placeCaretAtStart = (targetEl: HTMLElement) => {
+            const nextRange = document.createRange();
+            nextRange.setStart(targetEl, 0);
+            nextRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(nextRange);
+          };
+
+          if (command === "formatBlock" && arg) {
+            const tag = arg.replace(/[<>]/g, "").toLowerCase();
+            const block = document.createElement(tag);
+            if (after) block.appendChild(document.createTextNode(after));
+            else block.appendChild(document.createElement("br"));
+            insertBlockAtLine(block);
+            placeCaretAtStart(block);
+          } else if (command === "insertUnorderedList" || command === "insertOrderedList") {
+            const listEl = document.createElement(command === "insertUnorderedList" ? "ul" : "ol");
+            const li = document.createElement("li");
+            if (after) li.appendChild(document.createTextNode(after));
+            else li.appendChild(document.createElement("br"));
+            listEl.appendChild(li);
+            insertBlockAtLine(listEl);
+            placeCaretAtStart(li);
+          } else if (command === "insertHorizontalRule") {
+            const hr = document.createElement("hr");
+            const nextPara = document.createElement("div");
+            if (after) nextPara.appendChild(document.createTextNode(after));
+            else nextPara.appendChild(document.createElement("br"));
+            insertBlockAtLine(hr);
+            hr.after(nextPara);
+            placeCaretAtStart(nextPara);
+          }
+
+          const sanitized = sanitizeEmailHtml(editorEl.innerHTML);
           lastHtmlRef.current = sanitized;
           setHtmlBody(sanitized);
         }
@@ -2156,9 +2275,35 @@ export function ComposeMailView({
     const frame = requestAnimationFrame(() => emailTemplateCloseRef.current?.focus({ preventScroll: true }));
     return () => {
       cancelAnimationFrame(frame);
-      restoreFocusSafely(emailTemplateButtonRef.current);
+      requestAnimationFrame(() => restoreFocusSafely(emailTemplateButtonRef.current));
     };
   }, [emailTemplatesOpen]);
+
+  useEffect(() => {
+    if (!emailTemplatePreview) return undefined;
+    const frame = requestAnimationFrame(() => {
+      emailTemplatePreviewSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [emailTemplatePreview]);
+
+  useEffect(() => {
+    if (emailTemplatesOpen || !emailTemplateMessage) return undefined;
+    const timer = window.setTimeout(() => setEmailTemplateMessage(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [emailTemplateMessage, emailTemplatesOpen]);
+
+  useEffect(() => {
+    if (!draftsOpen) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const firstFocusable = draftsPopoverRef.current?.querySelector<HTMLElement>(
+        'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      );
+      if (firstFocusable) firstFocusable.focus({ preventScroll: true });
+      else draftsPopoverRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [draftsOpen]);
 
   useEffect(() => {
     if (!attachmentGuardOpen) return undefined;
@@ -2793,17 +2938,21 @@ export function ComposeMailView({
     }
   }, [api, applySession, composeVersion, sendBusy, session, startLocalDraft]);
 
-  const handleNewCompose = useCallback(() => {
+  const handleNewCompose = useCallback(async () => {
     if (emailTemplateWorkRef.current) {
       setGeneralError(EMAIL_TEMPLATE_BUSY_MESSAGE);
       return;
     }
-    if (sendBusy || sendInFlight.current || dirty || hasPendingRecipient || attachmentInFlight.current || saveState === "saving" || saveState === "failed" || saveState === "conflict") return;
+    if (sendBusy || sendInFlight.current || hasPendingRecipient || attachmentInFlight.current || saveState === "saving" || saveState === "conflict") return;
+    if (dirty || saveState === "failed") {
+      const ok = await prepareToLeave();
+      if (!ok) return;
+    }
     setSendResult(null);
     setProtectedConfirm(false);
     setDraftsOpen(false);
     startLocalDraft({ mode: "new", reply_scope: "sender", source: null }, { mode: "new" });
-  }, [attachmentBusy, dirty, hasPendingRecipient, saveState, sendBusy, startLocalDraft]);
+  }, [dirty, hasPendingRecipient, prepareToLeave, saveState, sendBusy, startLocalDraft]);
 
   const handleDraftsToggle = useCallback(async () => {
     if (draftsOpen) {
@@ -2841,10 +2990,14 @@ export function ComposeMailView({
       setGeneralError(EMAIL_TEMPLATE_BUSY_MESSAGE);
       return;
     }
-    if (dirty || hasPendingRecipient || saveState === "saving" || saveState === "failed" || saveState === "conflict"
+    if (hasPendingRecipient || saveState === "saving" || saveState === "conflict"
       || attachmentInFlight.current || sendInFlight.current || draftSwitchInFlight.current) {
       setGeneralError("请等待当前操作完成，再切换邮件");
       return;
+    }
+    if (dirty || saveState === "failed") {
+      const ok = await prepareToLeave();
+      if (!ok) return;
     }
     const sourceComposeId = sessionRef.current?.compose_id;
     const sourceEditSeq = editSeq.current;
@@ -2879,7 +3032,7 @@ export function ComposeMailView({
       draftSwitchInFlight.current = false;
       setDraftsLoading(false);
     }
-  }, [api, applySession, clearRecipientDrafts, dirty, hasPendingRecipient, saveState]);
+  }, [api, applySession, clearRecipientDrafts, dirty, hasPendingRecipient, prepareToLeave, saveState]);
 
   const totalAttachmentBytes = useMemo(() => {
     return session?.attachments.reduce((acc, att) => acc + (att.size || 0), 0) || 0;
@@ -3282,8 +3435,8 @@ export function ComposeMailView({
                   <span>{exitBusy ? "保存中…" : dirty || saveState === "saving" ? "保存并返回" : "返回"}</span>
                 </button>
               )}
-              <span className={`compose-mode-badge compose-mode-badge--${intent.mode}`}>
-                {intent.mode === "reply" ? <><UiIcon name="reply" size={12} /> 回复</> : intent.mode === "forward" ? <><UiIcon name="forward" size={12} /> 转发</> : <><UiIcon name="pen" size={12} /> 写邮件</>}
+              <span className={`compose-mode-badge compose-mode-badge--${intent.mode}`} aria-hidden="true">
+                {intent.mode === "reply" ? <UiIcon name="reply" size={13} /> : intent.mode === "forward" ? <UiIcon name="forward" size={13} /> : <UiIcon name="pen" size={13} />}
               </span>
               <h1 className="compose-shell__title">{modeLabel}</h1>
             </div>
@@ -3300,6 +3453,10 @@ export function ComposeMailView({
                 event.stopPropagation();
                 setDraftsOpen(false);
                 requestAnimationFrame(() => draftsBtnRef.current?.focus());
+                return;
+              }
+              if (event.key === "Tab" && draftsOpen) {
+                trapFocusInContainer(draftsPopoverRef.current, event);
               }
             }}
           >
@@ -3330,7 +3487,7 @@ export function ComposeMailView({
               )}
             </button>
             {draftsOpen && (
-              <div className="compose-drafts-popover" id="compose-recent-drafts" role="dialog" aria-label="本地未发撰写记录">
+              <div ref={draftsPopoverRef} tabIndex={-1} className="compose-drafts-popover" id="compose-recent-drafts" role="dialog" aria-label="本地未发撰写记录">
                 <div className="compose-drafts-popover__header">
                   <div className="compose-drafts-popover__title-row">
                     <div className="compose-drafts-popover__title">
@@ -3427,7 +3584,7 @@ export function ComposeMailView({
               </div>
             )}
           </div>
-          <button className="btn btn-secondary btn-sm" type="button" data-testid="compose-new" onClick={handleNewCompose} disabled={locked || dirty || hasPendingRecipient || saveState === "saving" || saveState === "failed" || saveState === "conflict" || attachmentBusy} title={hasPendingRecipient ? "请先确认收件人地址" : dirty ? "等待当前内容保存后即可新建" : "新建邮件"}>
+          <button className="btn btn-secondary btn-sm" type="button" data-testid="compose-new" onClick={() => void handleNewCompose()} disabled={locked || hasPendingRecipient || saveState === "saving" || saveState === "conflict" || attachmentBusy} title={hasPendingRecipient ? "请先确认收件人地址" : dirty ? "保存当前草稿并新建邮件" : "新建邮件"}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
@@ -4319,7 +4476,7 @@ export function ComposeMailView({
                 {snippetsOpen && (
                   <div ref={snippetsPanelRef} className="compose-snippets-popover" role="dialog" aria-label="高频常用语与模板">
                     <div className="compose-snippets-popover__header">
-                      <h4 className="compose-snippets-popover__title">高频常用语与回复模板</h4>
+                      <h2 className="compose-snippets-popover__title">高频常用语与回复模板</h2>
                       <button
                         type="button"
                         className="compose-snippets-popover__close"
@@ -4358,7 +4515,7 @@ export function ComposeMailView({
 
                 {linkPopoverOpen && (
                   <div ref={linkPopoverRef} className="compose-link-popover" role="dialog" aria-label="插入超链接">
-                    <h4 className="compose-link-popover__title">插入超链接</h4>
+                    <h2 className="compose-link-popover__title">插入超链接</h2>
                     <div className="compose-link-popover__row">
                       <input
                         className="compose-link-popover__input"
@@ -4406,7 +4563,7 @@ export function ComposeMailView({
                 {shortcutsOpen && (
                   <div ref={shortcutsPanelRef} className="compose-shortcuts-popover" role="dialog" aria-label="写邮件快捷键">
                     <div className="compose-shortcuts-popover__header">
-                      <h4 className="compose-shortcuts-popover__title">写邮件高效快捷键</h4>
+                      <h2 className="compose-shortcuts-popover__title">写邮件高效快捷键</h2>
                       <button
                         type="button"
                         className="compose-shortcuts-popover__close"
@@ -4445,6 +4602,7 @@ export function ComposeMailView({
                 )}
               </div>
             )}
+            <div className="compose-editor-stage">
             {slashMenuOpen && filteredSlashCommands.length > 0 && (
               <div
                 className="compose-slash-menu"
@@ -4495,6 +4653,7 @@ export function ComposeMailView({
               onMouseUp={handleEditorMouseUp}
               suppressContentEditableWarning
             />
+            </div>
             <div className="compose-editor-footer">
               {zenMode && (
                 <button
@@ -4803,7 +4962,7 @@ export function ComposeMailView({
                   )}
                   {emailTemplateMessage && <p className="compose-template-preview__status" role="status">{emailTemplateMessage}</p>}
                   {emailTemplatePreview && (
-                    <section className="compose-template-preview" aria-label="邮件版式预览">
+                    <section ref={emailTemplatePreviewSectionRef} className="compose-template-preview" aria-label="邮件版式预览">
                       <div className="compose-template-preview__header">
                         <strong>{emailTemplatePreview.templateName}</strong>
                         <span>来源：{emailTemplatePreview.sourceLabel}</span>
@@ -4902,7 +5061,7 @@ export function ComposeMailView({
                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                   </svg>
                 </div>
-                <h4 className="compose-modal__title">正文似乎提到了附件</h4>
+                <h2 className="compose-modal__title">正文似乎提到了附件</h2>
                 <p className="compose-modal__text">
                   我们在主题或正文中检测到了“附件/请查收”等关键词，但您尚未添加任何附件文件。是否直接发送？
                 </p>
