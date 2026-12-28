@@ -104,6 +104,34 @@
   color: var(--mail-workspace-selected-fg);
 }
 
+.mail-drafts-filter-chip--personal {
+  margin-left: var(--space-1);
+  border-left: var(--border-width) solid var(--border-divider);
+}
+
+.mail-drafts-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border: var(--border-width) solid var(--status-info-border);
+  border-radius: var(--radius-full);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+}
+
+.mail-draft-personal-discard-btn {
+  color: var(--text-secondary);
+}
+
+.mail-draft-personal-discard-btn:hover:not(:disabled) {
+  color: var(--status-danger-fg);
+  background: var(--status-danger-bg);
+}
+
 .mail-drafts-scope {
   margin: 0;
   color: var(--text-muted);
@@ -806,6 +834,7 @@
   gap: var(--space-1) var(--space-2-5);
 }
 
+.mail-draft-focus-card__body h2,
 .mail-draft-focus-card__body h4 {
   margin: 0;
   color: var(--text-primary);
@@ -1010,7 +1039,7 @@ details.mail-draft-tech-details[open] > summary {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3) var(--space-3);
+  padding: var(--space-1-5) var(--space-3) var(--space-2-5);
 }
 
 .mail-draft-recipients-card .mail-draft-meta {
@@ -1135,6 +1164,7 @@ details.mail-draft-tech-details[open] > summary {
   min-width: 0;
 }
 
+.mail-draft-action-card__heading h2,
 .mail-draft-action-card__heading h4 {
   margin: 0;
   color: var(--text-primary);
@@ -1281,6 +1311,7 @@ details.mail-draft-tech-details[open] > summary {
   gap: var(--space-1);
 }
 
+.mail-draft-audit-heading h2,
 .mail-draft-audit-heading h4 {
   margin: 0;
   color: var(--text-primary);

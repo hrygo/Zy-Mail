@@ -169,8 +169,21 @@ async function seedDatabase({ uatDir, zymailHome }) {
   process.env.HOME = uatDir;
   process.env.ZYMAIL_HOME = zymailHome;
   const dbPath = join(zymailHome, "data", "mail.db");
+  const policyDir = join(zymailHome, "policies");
+  const policyFile = join(policyDir, "recipient-policy.json");
+  mkdirSync(policyDir, { recursive: true });
+  writeFileSync(policyFile, `${JSON.stringify({
+    kind: "zymail-recipient-policy",
+    schema_version: 1,
+    policy_version: "0.0.0-uat",
+    protected_recipients: [],
+  }, null, 2)}\n`, "utf8");
+  process.env.ZYMAIL_POLICY_FILE = policyFile;
   const { getDb } = await import(pathToFileURL(join(repoRoot, "src/db/index.js")).href);
   const { upsertDailyReport } = await import(pathToFileURL(join(repoRoot, "src/services/daily-report-store.js")).href);
+  const { hashCanonical } = await import(pathToFileURL(join(repoRoot, "src/domain/canonical.js")).href);
+  const { createMailDraftApprovalService } = await import(pathToFileURL(join(repoRoot, "src/services/mail-draft-approval.js")).href);
+  const { createMailApprovalGrantsService } = await import(pathToFileURL(join(repoRoot, "src/services/mail-approval-grants.js")).href);
   const db = getDb(dbPath, { requireCurrentSchema: false });
 
   const nowIso = cstIsoOffset(0, "09:00:00");
@@ -233,37 +246,97 @@ async function seedDatabase({ uatDir, zymailHome }) {
     VALUES ('sit_uat2222222222222222222222c', 1, 'Q1 容灾演练脚本迭代跟踪', '无近期截止日，持续跟踪各业务线脚本提交情况。', 'P2', 'active', ?, ?, ?)
   `).run(cstIsoOffset(20, "18:00:00"), nowIso, nowIso);
 
-  // Drafts: awaiting_confirmation, draft, sent, and personal compose
+  // Drafts: awaiting_confirmation (with live approval request), draft, sent, sent_unverified, and personal compose
   // IDs must satisfy isPublicId(value, "dr"|"dv") => ^(dr|dv)_[a-z2-7]{26}$.
+  const draftContentHash = ({ to, cc = [], bcc = [], subject, html_body, mode, reply_to_api_mid = null, reply_target_rfc_message_id = null }) =>
+    hashCanonical("mail-draft-content", 1, {
+      schema_version: 1,
+      to,
+      cc,
+      bcc,
+      subject,
+      html_body,
+      mode,
+      reply_to_api_mid,
+      reply_target_rfc_message_id,
+      attachments: [],
+    });
+
+  const draftA = {
+    to: ["zhang@example.com"],
+    subject: "Re: 关于 Q4 核心架构评审与上线窗口确认",
+    html_body: "<p>张总您好，经核对按既定窗口上线，回滚预案已同步备妥。</p>",
+    mode: "reply",
+    reply_to_api_mid: "uat-mid-101",
+    reply_target_rfc_message_id: "<uat-101@example.com>",
+  };
   db.prepare(`
     INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, created_at, updated_at)
-    VALUES ('dr_uat2222222222222222222222a', 1, NULL, 'awaiting_confirmation', ?, ?)
+    VALUES ('dr_uat2222222222222222222222a', 1, NULL, 'draft', ?, ?)
   `).run(nowIso, nowIso);
   db.prepare(`
     INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
-    VALUES ('dv_uat2222222222222222222222a', 'dr_uat2222222222222222222222a', 1, 'hash-uat-1', '["zhang@example.com"]', '[]', '[]', 'Re: 关于 Q4 核心架构评审与上线窗口确认', '<p>张总您好，经核对按既定窗口上线，回滚预案已同步备妥。</p>', 'reply', 'uat-mid-101', '<uat-101@example.com>', 'agent:cli', ?)
-  `).run(nowIso);
+    VALUES ('dv_uat2222222222222222222222a', 'dr_uat2222222222222222222222a', 1, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, 'agent:cli', ?)
+  `).run(draftContentHash(draftA), JSON.stringify(draftA.to), draftA.subject, draftA.html_body, draftA.mode, draftA.reply_to_api_mid, draftA.reply_target_rfc_message_id, nowIso);
   db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222a' WHERE draft_id = 'dr_uat2222222222222222222222a'`).run();
 
+  const draftApprovalService = createMailDraftApprovalService({ db });
+  const approvalGrantsService = createMailApprovalGrantsService({ db, approvalService: draftApprovalService });
+  approvalGrantsService.previewForApprovalRequest({
+    draft_id: "dr_uat2222222222222222222222a",
+    request_id: "req_uat2222222222222222222222a",
+    actor: "agent:cli",
+    purpose: "cli_send",
+    ttl_ms: 2 * 60 * 60 * 1000,
+  });
+
+  const draftB = {
+    to: ["limin@example.com"],
+    subject: "补充提交：访问日志脱敏说明草案",
+    html_body: "<p>李敏好，访问日志字段脱敏规范草案请查收（待完善附件）。</p>",
+    mode: "new",
+  };
   db.prepare(`
     INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, created_at, updated_at)
     VALUES ('dr_uat2222222222222222222222b', 1, NULL, 'draft', ?, ?)
   `).run(nowIso, nowIso);
   db.prepare(`
     INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
-    VALUES ('dv_uat2222222222222222222222b', 'dr_uat2222222222222222222222b', 1, 'hash-uat-2', '["limin@example.com"]', '[]', '[]', '补充提交：访问日志脱敏说明草案', '<p>李敏好，访问日志字段脱敏规范草案请查收（待完善附件）。</p>', 'new', NULL, NULL, 'agent:cli', ?)
-  `).run(nowIso);
+    VALUES ('dv_uat2222222222222222222222b', 'dr_uat2222222222222222222222b', 1, ?, ?, '[]', '[]', ?, ?, ?, NULL, NULL, 'agent:cli', ?)
+  `).run(draftContentHash(draftB), JSON.stringify(draftB.to), draftB.subject, draftB.html_body, draftB.mode, nowIso);
   db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222b' WHERE draft_id = 'dr_uat2222222222222222222222b'`).run();
 
+  const draftC = {
+    to: ["zhang@example.com"],
+    subject: "已发回复：Q4 核心架构初版意见",
+    html_body: "<p>初版意见已发送，具体时间窗口复核后确认。</p>",
+    mode: "new",
+  };
   db.prepare(`
     INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, sent_api_mid, sent_rfc_message_id, created_at, updated_at)
     VALUES ('dr_uat2222222222222222222222c', 1, NULL, 'sent', 'uat-mid-107', '<uat-107@example.com>', ?, ?)
   `).run(nowIso, nowIso);
   db.prepare(`
     INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
-    VALUES ('dv_uat2222222222222222222222c', 'dr_uat2222222222222222222222c', 1, 'hash-uat-3', '["zhang@example.com"]', '[]', '[]', '已发回复：Q4 核心架构初版意见', '<p>初版意见已发送，具体时间窗口复核后确认。</p>', 'new', NULL, NULL, 'agent:cli', ?)
-  `).run(nowIso);
+    VALUES ('dv_uat2222222222222222222222c', 'dr_uat2222222222222222222222c', 1, ?, ?, '[]', '[]', ?, ?, ?, NULL, NULL, 'agent:cli', ?)
+  `).run(draftContentHash(draftC), JSON.stringify(draftC.to), draftC.subject, draftC.html_body, draftC.mode, nowIso);
   db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222c' WHERE draft_id = 'dr_uat2222222222222222222222c'`).run();
+
+  const draftD = {
+    to: ["ops@example.com"],
+    subject: "周报同步：Q4 核心架构压测阶段结论（待核验）",
+    html_body: "<p>运维团队好，Q4 核心架构压测指标已达标，回读核验待确认。</p>",
+    mode: "new",
+  };
+  db.prepare(`
+    INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, sent_api_mid, sent_rfc_message_id, last_error_code, last_error_at, created_at, updated_at)
+    VALUES ('dr_uat2222222222222222222222d', 1, NULL, 'sent_unverified', 'uat-mid-unv-1', '<uat-unv-1@example.com>', 'COREMAIL_READ_FAILED', ?, ?, ?)
+  `).run(nowIso, nowIso, nowIso);
+  db.prepare(`
+    INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
+    VALUES ('dv_uat2222222222222222222222d', 'dr_uat2222222222222222222222d', 1, ?, ?, '[]', '[]', ?, ?, ?, NULL, NULL, 'agent:cli', ?)
+  `).run(draftContentHash(draftD), JSON.stringify(draftD.to), draftD.subject, draftD.html_body, draftD.mode, nowIso);
+  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222d' WHERE draft_id = 'dr_uat2222222222222222222222d'`).run();
 
   db.prepare(`
     INSERT OR IGNORE INTO human_compose_sessions (compose_id, version, status, to_json, cc_json, bcc_json, subject, html_body, text_body, created_at, updated_at)

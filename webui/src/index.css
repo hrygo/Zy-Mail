@@ -3280,13 +3280,13 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mail-row__read-toggle {
   position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
+  top: calc(var(--space-3) - 5px);
+  left: calc(var(--space-3) - 5px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-2xs);
-  height: var(--control-2xs);
+  width: 24px;
+  height: 24px;
   flex: 0 0 auto;
   padding: 0;
   border: 0;
@@ -6915,6 +6915,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   min-width: 0;
 }
 
+.mail-draft-detail-toolbar-left h2,
 .mail-draft-detail-toolbar-left h3 {
   margin: 0;
   font-size: var(--font-md);
@@ -7205,7 +7206,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .mail-draft-original-body-text {
-  max-height: 140px;
+  max-height: 120px;
   overflow-y: auto;
   overscroll-behavior: contain;
   white-space: pre-wrap;
@@ -8290,6 +8291,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   gap: 10px;
 }
 
+.mail-draft-audit-container h2,
 .mail-draft-audit-container h4 {
   margin: 0;
   font-size: var(--font-base);
@@ -8764,7 +8766,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .mail-row--selectable .mail-row__read-toggle {
-  left: calc(var(--space-3) + var(--control-2xs) + var(--space-1));
+  left: calc(var(--space-3) + var(--control-2xs) + var(--space-1) - 2px);
   z-index: 2;
 }
 
@@ -8944,7 +8946,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1-5) var(--space-2-5);
   border-top: var(--border-width) solid var(--border-card);
   background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
@@ -8995,7 +8997,9 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   .mail-batch-bar {
     padding: var(--space-1-5) var(--space-2);
   }
+}
 
+@container mailbox-list (max-width: 265px) {
   .mail-batch-bar__actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
