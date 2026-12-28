@@ -91,7 +91,8 @@
 
 /* ── Main Centered Container ────────────────────────────────────────────── */
 
-.service-status-container {
+.service-status-container,
+.service-status-container.archetype-canvas {
   width: 100%;
   max-width: 820px;
   height: auto;

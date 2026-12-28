@@ -106,7 +106,8 @@
 
 /* ── Centered HIG Canvas ────────────────────────────────────────────────── */
 
-.protected-recipients-canvas {
+.protected-recipients-canvas,
+.protected-recipients-canvas.archetype-canvas {
   width: 100%;
   max-width: 820px;
   height: auto;

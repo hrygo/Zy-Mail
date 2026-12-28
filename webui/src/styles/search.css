@@ -785,8 +785,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 
 .sidebar-hub__status-dot--collapsed {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: -2px;
+  right: -2px;
   width: 7px;
   height: 7px;
 }

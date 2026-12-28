@@ -3619,7 +3619,7 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   font-size: var(--font-xs) !important;
   font-weight: var(--weight-semibold) !important;
   padding: 4px 12px !important;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast)!important;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast) !important;
 }
 
 .compose-undo-bar__btn:focus-visible {

@@ -1894,6 +1894,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   gap: 8px;
 }
 
+.mailbox-panel__title-row h1,
 .mailbox-panel__title-row h2,
 .mailbox-panel__title {
   margin: 0;
@@ -5521,7 +5522,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 /* ── Centered HIG Canvas ────────────────────────────────────────────────── */
 
-.priority-rules-canvas {
+.priority-rules-canvas,
+.priority-rules-canvas.archetype-canvas {
   width: 100%;
   max-width: 820px;
   height: auto;
@@ -6502,6 +6504,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   min-width: 0;
 }
 
+.mail-drafts-title-copy h1,
 .mail-drafts-title-copy h2 {
   margin: 0;
   font-size: var(--font-xl);
@@ -9396,6 +9399,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 @container mailbox-list (max-width: 360px) {
+  .mailbox-panel__title-row h1,
   .mailbox-panel__title-row h2,
   .mailbox-panel__title {
     font-size: var(--font-lg);
