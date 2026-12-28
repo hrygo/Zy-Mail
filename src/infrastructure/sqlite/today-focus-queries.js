@@ -162,6 +162,10 @@ export function getTodayFocus(db, options = {}) {
             (${THREAD_REPLIED_SQL})
             AND NOT EXISTS (SELECT 1 FROM action_items ai WHERE ai.email_id = e.id AND ai.status = 'pending')
           )
+          AND NOT (
+            EXISTS (SELECT 1 FROM action_items ai WHERE ai.email_id = e.id AND ai.status IN ('done', 'skipped'))
+            AND NOT EXISTS (SELECT 1 FROM action_items ai WHERE ai.email_id = e.id AND ai.status = 'pending')
+          )
         )
       )
     ORDER BY COALESCE(CAST(strftime('%s', e.date) AS INTEGER), 0) DESC, e.date DESC, e.id DESC
@@ -194,9 +198,15 @@ export function getTodayFocus(db, options = {}) {
       AND CAST(strftime('%s', e.date) AS INTEGER) >= ?
       AND CAST(strftime('%s', e.date) AS INTEGER) < ?
       AND (
-        et.state IS NULL
-        OR et.state = 'open'
+        et.state = 'open'
         OR (et.state = 'snoozed' AND et.snoozed_until IS NOT NULL AND CAST(strftime('%s', et.snoozed_until) AS INTEGER) <= ?)
+        OR (
+          et.state IS NULL
+          AND NOT (
+            EXISTS (SELECT 1 FROM action_items ai WHERE ai.email_id = e.id AND ai.status IN ('done', 'skipped'))
+            AND NOT EXISTS (SELECT 1 FROM action_items ai WHERE ai.email_id = e.id AND ai.status = 'pending')
+          )
+        )
       )
       AND NOT (${THREAD_REPLIED_SQL})
     ORDER BY COALESCE(CAST(strftime('%s', e.date) AS INTEGER), 0) DESC, e.date DESC, e.id DESC

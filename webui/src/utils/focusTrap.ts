@@ -1,10 +1,34 @@
 const FOCUSABLE_SELECTOR =
-  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), details > summary:first-of-type, summary, [tabindex]:not([tabindex="-1"])';
+
+function isInsideClosedDetails(element: HTMLElement): boolean {
+  let current: HTMLElement | null = element;
+  while (current) {
+    const parentDetails: HTMLDetailsElement | null =
+      current.parentElement?.closest("details") ?? null;
+    if (!parentDetails) return false;
+    if (!parentDetails.hasAttribute("open")) {
+      const directSummary = Array.from(parentDetails.children).find(
+        (child) => child.tagName === "SUMMARY",
+      );
+      if (!directSummary || !directSummary.contains(element)) {
+        return true;
+      }
+    }
+    current = parentDetails;
+  }
+  return false;
+}
 
 function isElementVisible(element: HTMLElement): boolean {
   if (element.hidden) return false;
   if (element.getAttribute("aria-hidden") === "true") return false;
   if (element.closest('[hidden], [aria-hidden="true"]')) return false;
+  if (isInsideClosedDetails(element)) return false;
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    const style = window.getComputedStyle(element);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+  }
   return true;
 }
 

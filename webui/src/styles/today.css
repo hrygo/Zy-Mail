@@ -42,7 +42,7 @@
 }
 
 .today-overview {
-  padding: 0 var(--shell-padding) var(--space-5);
+  padding: 0 var(--shell-padding) 84px;
   container-type: inline-size;
   container-name: overview;
 }
@@ -65,7 +65,7 @@
 }
 
 .today-page--detail .today-overview {
-  padding: 0 var(--space-3) var(--space-4);
+  padding: 0 var(--space-3) 84px;
 }
 
 .today-page p {
@@ -1912,12 +1912,37 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: var(--space-6) var(--space-4);
+  padding: var(--space-8) var(--space-5);
   background: var(--status-success-bg);
-  border: var(--border-width) dashed var(--status-success-border);
+  border: var(--border-width) solid var(--status-success-border);
   border-radius: var(--radius-lg);
   margin-top: var(--space-2);
-  gap: var(--space-2);
+  gap: var(--space-3);
+}
+
+.today-zero-subnote {
+  margin-top: var(--space-1) !important;
+  font-size: var(--font-xs) !important;
+  color: var(--text-muted) !important;
+}
+
+.today-snooze-custom__preview {
+  margin-top: var(--space-1);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.today-plan-item__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: var(--border-width) solid var(--border-divider);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
 }
 
 .today-zero-icon {
@@ -2047,21 +2072,22 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 @keyframes todayNoticeRise {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate(-50%, 6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 }
 
 .today-page > .today-notice {
   position: absolute;
-  bottom: var(--space-10);
-  left: var(--space-4);
+  bottom: var(--space-4);
+  left: 50%;
   right: auto;
+  transform: translateX(-50%);
   width: fit-content;
-  max-width: min(680px, calc(100% - var(--space-8)));
+  max-width: min(560px, calc(100% - var(--space-8)));
   margin: 0;
   z-index: var(--layer-popover);
   animation: todayNoticeRise var(--transition-fast) ease-out;
@@ -2076,7 +2102,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 /* Detail Inspector — aligned with Inbox/Outbox .mail-detail padding, surface & dividers */
 .today-work-detail {
   display: block;
-  padding: var(--mail-detail-padding-y) var(--mail-detail-padding-x) var(--space-8);
+  padding: var(--mail-detail-padding-y) var(--mail-detail-padding-x) 84px;
   background: var(--color-transparent);
   border: 0;
   border-radius: 0;

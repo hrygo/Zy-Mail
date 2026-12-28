@@ -222,6 +222,28 @@ export function computeNextMondayMorningIso(now = new Date()): string {
 }
 
 /**
+ * 将 YYYY-MM-DD 转为中文可读日期与星期（无宿主 locale 差异），如 "2026年12月28日（周一）"。
+ */
+export function formatChineseDateWithWeekday(dateStr: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
+  if (!m) return dateStr;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (
+    !Number.isFinite(utc.getTime()) ||
+    utc.getUTCFullYear() !== year ||
+    utc.getUTCMonth() !== month - 1 ||
+    utc.getUTCDate() !== day
+  ) {
+    return dateStr;
+  }
+  const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  return `${year}年${month}月${day}日（${weekdays[utc.getUTCDay()]}）`;
+}
+
+/**
  * 将 YYYY-MM-DD 转为该日 CST 09:00 的规范 ISO 字符串。
  */
 export function computeDateMorningIso(dateStr: string, targetCstHour = 9): string {

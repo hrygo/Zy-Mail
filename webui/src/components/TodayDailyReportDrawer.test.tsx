@@ -462,6 +462,14 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
       btn.textContent?.includes("已核查"),
     ) as HTMLButtonElement;
     expect(checkRiskBtn).toBeTruthy();
+    expect(checkRiskBtn.textContent?.trim()).toBe("标记已核查");
+    const footer = container.querySelector(".today-report-footer-hints");
+    expect(footer?.textContent).toContain("H");
+    expect(footer?.textContent).toContain("Z");
+    const replyBtn = Array.from(container.querySelectorAll(".today-report-card__actions button")).find((btn) =>
+      btn.textContent?.trim() === "回复邮件",
+    );
+    expect(replyBtn).toBeTruthy();
     await act(async () => checkRiskBtn.click());
     expect(onTriageEmail).toHaveBeenCalledWith(103, "handled", {
       subject: "配置名录变更通知",

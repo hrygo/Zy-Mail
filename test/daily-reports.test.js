@@ -251,6 +251,19 @@ test("v2-003 migration creates daily_reports tables and store handles idempotenc
   assert.equal(latestSummary.unhandled_priority_count, 1);
   assert.equal(latestSummary.suggest_action_count, 1);
 
+  // TD-006: completing all actions linked to email 101 auto-counts priority_handled when email_triage is untouched (NULL);
+  // an explicit email_triage.state = 'open' keeps the email counted as unhandled until user triages it.
+  db.prepare("UPDATE action_items SET status = 'done', version = version + 1 WHERE email_id = 101").run();
+  const explicitOpen = getHydratedDailyReport(db, "2026-11-28-002");
+  assert.equal(explicitOpen.progress.priority_handled, 1);
+  assert.equal(explicitOpen.progress.unhandled_priority_count, 1);
+
+  db.prepare("DELETE FROM email_triage WHERE email_id = 101").run();
+  const afterDone = getHydratedDailyReport(db, "2026-11-28-002");
+  assert.equal(afterDone.progress.priority_handled, 2);
+  assert.equal(afterDone.progress.unhandled_priority_count, 0);
+  assert.equal(getLatestDailyReportSummary(db).unhandled_priority_count, 0);
+
   db.close();
 });
 

@@ -34,6 +34,7 @@ export interface TodayDailyReportDrawerProps {
   onPlanActionToday: (actionId: number, version: number) => Promise<void> | void;
   onAdoptSuggestion: (emailId: number, action: DailyReportActionItem) => Promise<void> | void;
   onOpenActions?: (emailId?: number) => void;
+  onUndo?: () => void;
 }
 
 type ReportFilterTab = "all" | "p0" | "p1" | "actions";
@@ -134,6 +135,7 @@ export function TodayDailyReportDrawer({
   onPlanActionToday,
   onAdoptSuggestion,
   onOpenActions,
+  onUndo,
 }: TodayDailyReportDrawerProps) {
   const api = useRef(createWorkspaceApi()).current;
   const [reports, setReports] = useState<DailyReportListItem[]>([]);
@@ -152,6 +154,7 @@ export function TodayDailyReportDrawer({
   const [hideHandled, setHideHandled] = useState(false);
   const [expandedMailIds, setExpandedMailIds] = useState<Set<number>>(() => new Set());
   const [focusedMailId, setFocusedMailId] = useState<number | null>(null);
+  const [snoozeOpenMailId, setSnoozeOpenMailId] = useState<number | null>(null);
 
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const scheduleTrigger = useRef<HTMLButtonElement>(null);
@@ -173,6 +176,7 @@ export function TodayDailyReportDrawer({
     setHideHandled(false);
     setExpandedMailIds(new Set());
     setFocusedMailId(null);
+    setSnoozeOpenMailId(null);
     setTrackEmailId(null);
     setMoreMenuOpen(false);
   }, []);
@@ -459,7 +463,9 @@ export function TodayDailyReportDrawer({
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        if (moreMenuOpen) {
+        if (snoozeOpenMailId !== null) {
+          setSnoozeOpenMailId(null);
+        } else if (moreMenuOpen) {
           setMoreMenuOpen(false);
         } else if (scheduleOpen) {
           setScheduleOpen(false);
@@ -477,9 +483,35 @@ export function TodayDailyReportDrawer({
       }
 
       if (scheduleOpen || markdownMode || moreMenuOpen || !detail || activeTab === "actions") return;
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
+        if (!isEditableTarget(event.target) && onUndo) {
+          event.preventDefault();
+          onUndo();
+        }
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableTarget(event.target)) return;
+      if (event.key.toLowerCase() === "z" && onUndo) {
+        event.preventDefault();
+        onUndo();
+        return;
+      }
       if (filteredPriorities.length === 0) return;
+
+      if (event.key === "h" && focusedMailId !== null) {
+        const target = filteredPriorities.find((p) => p.mail_index === focusedMailId);
+        if (
+          target &&
+          target.email_live.exists &&
+          target.email_live.triage_state !== "handled" &&
+          target.email_live.triage_state !== "spam"
+        ) {
+          event.preventDefault();
+          setSnoozeOpenMailId((prev) => (prev === target.mail_index ? null : target.mail_index));
+        }
+        return;
+      }
 
       if (event.key === "j" || event.key === "ArrowDown") {
         event.preventDefault();
@@ -534,8 +566,10 @@ export function TodayDailyReportDrawer({
     moreMenuOpen,
     onClose,
     onTriageEmail,
+    onUndo,
     runMutation,
     scheduleOpen,
+    snoozeOpenMailId,
     toggleExpandCard,
   ]);
 
@@ -694,17 +728,47 @@ export function TodayDailyReportDrawer({
               </button>
             ) : null
           )}
-          {action.disposition === "relate" && onOpenActions && (
-            <button
-              type="button"
-              className="btn btn-xs btn-secondary"
-              onClick={() => {
-                onOpenActions(action.mail_index);
-                onClose();
-              }}
-            >
-              查看待办
-            </button>
+          {action.disposition === "relate" && (
+            <>
+              {live && live.status === "pending" && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-primary"
+                    disabled={busy || Boolean(mutatingKey)}
+                    onClick={() =>
+                      void runMutation(`complete:${live.id}`, () => onCompleteAction(live.id, live.version))
+                    }
+                  >
+                    完成
+                  </button>
+                  {!isPlannedToday && (
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-secondary"
+                      disabled={busy || Boolean(mutatingKey)}
+                      onClick={() =>
+                        void runMutation(`plan:${live.id}`, () => onPlanActionToday(live.id, live.version))
+                      }
+                    >
+                      + 今天
+                    </button>
+                  )}
+                </>
+              )}
+              {onOpenActions && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-secondary"
+                  onClick={() => {
+                    onOpenActions(action.mail_index);
+                    onClose();
+                  }}
+                >
+                  查看待办
+                </button>
+              )}
+            </>
           )}
           {action.disposition === "needs_evidence" && action.email_live?.exists && (
             <button
@@ -786,6 +850,12 @@ export function TodayDailyReportDrawer({
                   <TodaySnoozeMenu
                     compact
                     label="推迟"
+                    defaultOpen={snoozeOpenMailId === item.mail_index}
+                    onOpenChange={(open) =>
+                      setSnoozeOpenMailId((prev) =>
+                        open ? item.mail_index : prev === item.mail_index ? null : prev,
+                      )
+                    }
                     disabled={busy || Boolean(mutatingKey)}
                     onSelectSnooze={(untilIso) =>
                       runMutation(`snooze:${item.mail_index}`, () =>
@@ -908,7 +978,7 @@ export function TodayDailyReportDrawer({
                     onClose();
                   }}
                 >
-                  回复
+                  回复邮件
                 </button>
                 <button
                   type="button"
@@ -1351,7 +1421,7 @@ export function TodayDailyReportDrawer({
                                     )
                                   }
                                 >
-                                  ✓ 已核查
+                                  标记已核查
                                 </button>
                               )}
                               {live?.exists && (
@@ -1620,6 +1690,8 @@ export function TodayDailyReportDrawer({
               <span><kbd className="today-kbd">J</kbd>/<kbd className="today-kbd">K</kbd> 切换</span>
               <span><kbd className="today-kbd">Enter</kbd> 展开</span>
               <span><kbd className="today-kbd">E</kbd> 已处理</span>
+              <span><kbd className="today-kbd">H</kbd> 推迟</span>
+              <span><kbd className="today-kbd">Z</kbd> 撤销</span>
               <span><kbd className="today-kbd">Esc</kbd> 关闭</span>
             </footer>
           )}

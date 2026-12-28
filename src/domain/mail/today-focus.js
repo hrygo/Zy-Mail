@@ -335,13 +335,12 @@ export function buildFocusFeed({ asOf, timezone = "Asia/Shanghai", actions = [],
     });
   }
 
-  // Identify email IDs and reviewed waiting threads already covered in today, review, or waiting cards
+  // Identify email IDs already represented by any active card (including upcoming/tracking)
+  // so unplanning or snoozing an action does not resurrect its source mail as a duplicate in review.
   const coveredEmailIds = new Set();
   const coveredWaitingThreads = new Map();
   for (const c of cards) {
-    if (c.section === "today" || c.section === "review" || c.section === "waiting") {
-      for (const eid of c.email_ids) coveredEmailIds.add(eid);
-    }
+    for (const eid of c.email_ids) coveredEmailIds.add(eid);
     if (c.section === "waiting" && c.situation) {
       const reviewedId = Number(c.situation.reviewed_inbound_id || 0);
       for (const tid of c.thread_ids) {

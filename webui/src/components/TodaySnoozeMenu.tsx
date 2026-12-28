@@ -5,6 +5,7 @@ import {
   computeLaterTodayIso,
   computeNextMondayMorningIso,
   computeNextMorningIso,
+  formatChineseDateWithWeekday,
   getCstTodayDateStr,
 } from "./today-presentation";
 
@@ -201,13 +202,18 @@ export function TodaySnoozeMenu({
                 onClick={() =>
                   choose(
                     computeDateMorningIso(customDate),
-                    `已设为 ${customDate} 提醒`,
+                    `已设为 ${formatChineseDateWithWeekday(customDate)} 提醒`,
                   )
                 }
               >
                 确定
               </button>
             </div>
+            {customDate && (
+              <p className="today-snooze-custom__preview" aria-live="polite">
+                {formatChineseDateWithWeekday(customDate)} 09:00 提醒
+              </p>
+            )}
           </div>
         </div>
       )}

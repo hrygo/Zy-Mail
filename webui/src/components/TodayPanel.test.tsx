@@ -160,12 +160,34 @@ async function click(label: string) {
   expect(b, label).toBeDefined();
   await act(async () => b!.click());
 }
+function resetBrowserState() {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.removeItem("zymail_today_active_tab");
+      window.localStorage.removeItem("zymail_today_filter_category");
+      window.localStorage.removeItem("zymail_today_split_pinned");
+    }
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    if (typeof window !== "undefined" && window.history?.replaceState) {
+      window.history.replaceState(null, "", "/");
+    }
+  } catch {
+    // ignore history errors
+  }
+}
 afterEach(async () => {
   if (root) await act(() => root.unmount());
   container?.remove();
   vi.unstubAllGlobals();
+  resetBrowserState();
 });
-beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetBrowserState();
+});
 describe("Today daily workspace", () => {
   it("opens schedule settings before the first daily report exists", async () => {
     stub((url) => {
@@ -342,7 +364,7 @@ describe("Today daily workspace", () => {
     expect(call?.[1]?.headers).toMatchObject({ "x-zymail-ui": "1" });
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ version: 2 });
     expect(container.textContent).toContain("本地已完成，飞书未同步");
-    await click("撤销本地操作");
+    await click("撤销");
     expect(container.textContent).toContain(task.title);
     const undo = vi
       .mocked(fetch)
@@ -426,7 +448,7 @@ describe("Today daily workspace", () => {
     await render();
     await click(mail.title);
     await click("已处理");
-    await click("撤销本地操作");
+    await click("撤销");
     const calls = vi
       .mocked(fetch)
       .mock.calls.filter(([u]) => String(u) === "/api/emails/102/triage");
@@ -536,7 +558,7 @@ describe("Today daily workspace", () => {
           description: "明日发版评审",
           status: "pending",
           priority: "normal",
-          deadline: "2026-09-09",
+          deadline: "2099-09-09",
           planned_for: null,
           snoozed_until: null,
           situation_id: null,
@@ -2131,5 +2153,83 @@ describe("Today restore latch", () => {
     expect(filterStrip).not.toBeNull();
     expect(filterStrip?.querySelector(".today-report-pill")).toBeNull();
     expect(filterStrip?.querySelector(".today-progress-summary")).toBeNull();
+  });
+
+  it("TD-002: separates overdue items into 今日必办（自动纳入） instead of duplicating in 待选工作", async () => {
+    const overdueTask: FocusCard = {
+      key: "action:901",
+      title: "补交脱敏说明",
+      section: "today",
+      reasons: ["overdue"],
+      situation: null,
+      actions: [
+        {
+          id: 901,
+          version: 1,
+          email_id: 201,
+          description: "补交脱敏说明",
+          status: "pending",
+          priority: "high",
+          deadline: "2020-01-01",
+          planned_for: null,
+          snoozed_until: null,
+          situation_id: null,
+        },
+      ],
+      email_ids: [201],
+      thread_ids: [],
+    };
+    const futureTask: FocusCard = {
+      key: "action:902",
+      title: "下月文档归档",
+      section: "tracking",
+      reasons: ["tracking"],
+      situation: null,
+      actions: [
+        {
+          id: 902,
+          version: 1,
+          email_id: 202,
+          description: "下月文档归档",
+          status: "pending",
+          priority: "normal",
+          deadline: null,
+          planned_for: null,
+          snoozed_until: null,
+          situation_id: null,
+        },
+      ],
+      email_ids: [202],
+      thread_ids: [],
+    };
+    stub((url) => {
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "today") {
+        return response(feed("today", [overdueTask]));
+      }
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "tracking") {
+        return response(feed("tracking", [futureTask]));
+      }
+      return undefined;
+    });
+    await render();
+    await click("规划今天");
+    const dialog = container.querySelector('[role="dialog"][aria-label="规划今天的工作"]')!;
+    const groups = Array.from(dialog.querySelectorAll(".today-plan-group"));
+    const mustDoGroup = groups.find((g) => g.textContent?.includes("今日必办（自动纳入）"));
+    const candidateGroup = groups.find((g) => g.textContent?.includes("待选工作"));
+    expect(mustDoGroup?.textContent).toContain("补交脱敏说明");
+    expect(mustDoGroup?.textContent).toContain("已在今日");
+    expect(candidateGroup?.textContent).not.toContain("补交脱敏说明");
+    expect(candidateGroup?.textContent).toContain("下月文档归档");
+  });
+
+  it("TD-009: initializes directly into 等待中 when URL contains ?today=waiting", async () => {
+    window.history.replaceState(null, "", "/?today=waiting");
+    stub();
+    await render();
+    const waitingTab = Array.from(container.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent?.includes("等待中"),
+    );
+    expect(waitingTab?.getAttribute("aria-selected")).toBe("true");
   });
 });

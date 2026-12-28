@@ -249,6 +249,7 @@ function batchLoadProgressContext(db, payloads, { includeEmailDetails = false } 
             COALESCE(e.has_attachment, 0) AS has_attachment,
             c.level,
             (${EFFECTIVE_TRIAGE_SQL}) AS triage_state,
+            et.state AS raw_triage_state,
             COALESCE(et.version, 0) AS triage_version,
             CASE
               WHEN e.direction <> 'inbound' THEN 'not_applicable'
@@ -266,7 +267,8 @@ function batchLoadProgressContext(db, payloads, { includeEmailDetails = false } 
           SELECT
             e.id,
             e.message_id,
-            (${EFFECTIVE_TRIAGE_SQL}) AS triage_state
+            (${EFFECTIVE_TRIAGE_SQL}) AS triage_state,
+            et.state AS raw_triage_state
           FROM emails e
           LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
           ${TRIAGE_JOIN_SQL}
@@ -341,20 +343,29 @@ function computeReportProgressFromMaps(payload, { liveEmailMap, actionsByEmailId
   const otherMessages = Array.isArray(payload?.other_messages) ? payload.other_messages : [];
   const actions = Array.isArray(payload?.actions) ? payload.actions : [];
 
+  const isEmailEffectivelyHandled = (emailId, live) => {
+    const state = live?.triage_state ?? null;
+    if (state === "handled" || state === "spam") return true;
+    if (live?.raw_triage_state != null) return false;
+    const emailActions = actionsByEmailId.get(emailId);
+    if (!emailActions || emailActions.length === 0) return false;
+    return emailActions.every((item) => item.status === "done" || item.status === "skipped");
+  };
+
   let handledEmails = 0;
   let priorityHandled = 0;
   for (const item of priorities) {
-    const live = liveEmailMap.get(Number(item?.mail_index));
-    const state = live?.triage_state ?? null;
-    if (state === "handled" || state === "spam") {
+    const emailId = Number(item?.mail_index);
+    const live = liveEmailMap.get(emailId);
+    if (isEmailEffectivelyHandled(emailId, live)) {
       handledEmails += 1;
       priorityHandled += 1;
     }
   }
   for (const item of otherMessages) {
-    const live = liveEmailMap.get(Number(item?.mail_index));
-    const state = live?.triage_state ?? null;
-    if (state === "handled" || state === "spam") {
+    const emailId = Number(item?.mail_index);
+    const live = liveEmailMap.get(emailId);
+    if (isEmailEffectivelyHandled(emailId, live)) {
       handledEmails += 1;
     }
   }

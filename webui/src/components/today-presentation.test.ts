@@ -4,6 +4,7 @@ import {
   computeLaterTodayIso,
   computeNextMondayMorningIso,
   computeNextMorningIso,
+  formatChineseDateWithWeekday,
   formatFocusDate,
   formatRelativeDeadline,
   formatRelativeMailAge,
@@ -136,6 +137,12 @@ describe("today-presentation", () => {
       expect(formatRelativeMailAge("2026-09-11T01:00:00.000Z", asOf)).toBe("今日");
       expect(formatRelativeMailAge("2026-09-10T01:00:00.000Z", asOf)).toBe("昨天");
       expect(formatRelativeMailAge("2026-09-08T01:00:00.000Z", asOf)).toBe("3 天前");
+    });
+
+    it("formats YYYY-MM-DD as Chinese date with weekday", () => {
+      expect(formatChineseDateWithWeekday("2026-12-28")).toBe("2026年12月28日（周一）");
+      expect(formatChineseDateWithWeekday("2026-09-13")).toBe("2026年9月13日（周日）");
+      expect(formatChineseDateWithWeekday("invalid")).toBe("invalid");
     });
   });
 });
