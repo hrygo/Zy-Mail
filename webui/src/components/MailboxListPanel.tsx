@@ -144,7 +144,7 @@ export function MailboxListPanel({
   const hasSearchFilters = !isAll;
   const hasActiveFilters = !isAll || sortFilter !== "latest";
 
-  const handleQuickChip = (type: "all" | "unread" | "open" | "P0" | "P1") => {
+  const handleQuickChip = (type: "all" | "unread" | "open" | "P0" | "P1" | "P2") => {
     if (type === "all") {
       onLevelChange("all");
       onReadStatusChange?.("all");
@@ -157,10 +157,12 @@ export function MailboxListPanel({
       onLevelChange(levelFilter === "P0" ? "all" : "P0");
     } else if (type === "P1") {
       onLevelChange(levelFilter === "P1" ? "all" : "P1");
+    } else if (type === "P2") {
+      onLevelChange(levelFilter === "P2" ? "all" : "P2");
     }
   };
 
-  const priorityActiveCount = levelFilter === "P0" || levelFilter === "P1" ? 1 : 0;
+  const priorityActiveCount = levelFilter !== "all" ? 1 : 0;
 
   return (
     <section className="mailbox-panel" aria-label={`${title}列表`}>
@@ -257,7 +259,7 @@ export function MailboxListPanel({
               type="button"
               data-filter-chip="P0"
               onClick={() => handleQuickChip("P0")}
-              className={`btn btn-xs mailbox-filter-chip mailbox-filter-chip--secondary ${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
+              className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
               aria-pressed={levelFilter === "P0"}
             >
               <UiIcon name="priority-p0" size={12} /> P0
@@ -267,7 +269,7 @@ export function MailboxListPanel({
               type="button"
               data-filter-chip="P1"
               onClick={() => handleQuickChip("P1")}
-              className={`btn btn-xs mailbox-filter-chip mailbox-filter-chip--secondary ${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
+              className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
               aria-pressed={levelFilter === "P1"}
             >
               <UiIcon name="priority-p1" size={12} /> P1
@@ -298,6 +300,14 @@ export function MailboxListPanel({
                 >
                   <UiIcon name="priority-p1" size={12} />
                   <span>P1 重要</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mailbox-filter-popover__item${levelFilter === "P2" ? " mailbox-filter-popover__item--active" : ""}`}
+                  onClick={() => handleQuickChip("P2")}
+                >
+                  <UiIcon name="priority-p2" size={12} />
+                  <span>P2 普通</span>
                 </button>
                 {hasSearchFilters && (
                   <>
@@ -419,7 +429,7 @@ export function MailboxListPanel({
         total={total}
         limit={limit}
         loading={loading}
-        unit="封"
+        unit={mode === "thread" ? "个会话" : "封"}
         onPageChange={onPageChange}
         onLimitChange={onLimitChange}
       />

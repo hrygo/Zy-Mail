@@ -482,3 +482,48 @@ test("keeps the complete pagination controls visible for a two-page sent mailbox
   await act(async () => paginationButtons.at(-1)?.click());
   expect(onPageChange).toHaveBeenCalledWith(2);
 });
+
+test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit in pagination", async () => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailboxListPanel
+        folder="outbound"
+        mode="thread"
+        onModeChange={vi.fn()}
+        levelFilter="all"
+        onLevelChange={vi.fn()}
+        onOpenGlobalSearch={vi.fn()}
+        page={1}
+        pageCount={1}
+        total={9}
+        limit={100}
+        onPageChange={vi.fn()}
+        onLimitChange={vi.fn()}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onClearFilters={vi.fn()}
+        hasRows
+      >
+        <div>rows</div>
+      </MailboxListPanel>,
+    );
+  });
+
+  const p0Chip = container.querySelector('[data-filter-chip="P0"]');
+  const p1Chip = container.querySelector('[data-filter-chip="P1"]');
+  expect(p0Chip?.className).not.toContain("mailbox-filter-chip--secondary");
+  expect(p1Chip?.className).not.toContain("mailbox-filter-chip--secondary");
+  expect(container.querySelector(".mailbox-pagination__range")?.textContent).toContain("个会话");
+
+  // P2 item exists in FilterPopover
+  const filterTrigger = container.querySelector<HTMLButtonElement>(".mailbox-filter-more-btn button, button[aria-haspopup='true']");
+  if (filterTrigger) {
+    await act(async () => filterTrigger.click());
+    expect(container.textContent).toContain("P2 普通");
+  }
+});

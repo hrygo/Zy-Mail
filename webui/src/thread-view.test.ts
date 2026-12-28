@@ -4,6 +4,8 @@ import { cleanSnippet, formatThreadDate, formatThreadTimestamp, participantSumma
 test("formats stored mail dates without shifting their declared calendar day", () => {
   expect(formatThreadDate("2026-08-10T23:30:00+08:00")).toBe("8月10日");
   expect(formatThreadTimestamp("2026-08-10T23:30:00+08:00")).toBe("8月10日 23:30");
+  expect(formatThreadDate("2026-08-10T18:30:00.000Z")).toBe("8月11日");
+  expect(formatThreadTimestamp("2026-08-10T18:30:00.000Z")).toBe("8月11日 02:30");
   expect(formatThreadTimestamp("not-a-date")).toBe("not-a-date");
 });
 

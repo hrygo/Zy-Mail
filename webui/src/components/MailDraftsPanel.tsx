@@ -127,10 +127,10 @@ export type MailDraftsNavigationState = Readonly<{
 }>;
 
 const DRAFT_FILTERS: Array<{ value: FilterCategory; label: string }> = [
-  { value: "personal", label: "我写的" },
   { value: "awaiting", label: "待确认" },
   { value: "draft", label: "未完成" },
   { value: "done", label: "已发送" },
+  { value: "personal", label: "我写的" },
 ];
 
 const STATUS_LABELS: Record<MailDraftStatus, string> = {
@@ -963,7 +963,7 @@ function AgentApprovalSection({
     >
       <div className="mail-draft-action-card__header">
         <div className="mail-draft-action-card__heading">
-          <h4 id="mail-draft-agent-approval-title">AI 助手想发送这封邮件</h4>
+          <h2 id="mail-draft-agent-approval-title">AI 助手想发送这封邮件</h2>
           <p>
             {readOnly
               ? "这封邮件已经处理过，这里只能查看当时的记录。"
@@ -1217,13 +1217,42 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   const previewSectionRef = useRef<HTMLElement | null>(null);
   const reviewWarningRef = useRef<HTMLElement | null>(null);
   const editorHeaderDetailsRef = useRef<HTMLDetailsElement | null>(null);
+  const moreMenuRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
     setApprovalDetailActive(false);
     setBodyExpanded(false);
     setInspectedRevision(null);
     setCopiedRecipients(false);
+    if (moreMenuRef.current) moreMenuRef.current.open = false;
   }, [selectedId, selectedPersonalId]);
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      const menu = moreMenuRef.current;
+      if (menu?.open && !menu.contains(event.target as Node)) {
+        menu.open = false;
+        setConfirmCancelDraft(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const menu = moreMenuRef.current;
+      if (menu?.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        menu.open = false;
+        setConfirmCancelDraft(false);
+        menu.querySelector<HTMLElement>("summary")?.focus();
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleEscape, true);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleEscape, true);
+    };
+  }, []);
 
   const loadHumanSessions = useCallback(async () => {
     if (!api.humanComposeSessions) return;
@@ -2710,7 +2739,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           tone: "attention",
           icon: "hourglass",
           title: "这封邮件还没发出",
-          description: "核对收件人与内容无误后，点下方「准备发送」进行最终确认。",
+          description: "AI 助手已起草完成，请核对下方收件人、原邮件与正文，无误后点底部「准备发送」放行。",
         };
       default:
         return {
@@ -2738,6 +2767,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             leading={
               <div className="mail-drafts-title-copy ui-header-leading">
                 <h1 id="mail-drafts-title" className="ui-header-title">草稿箱</h1>
+                <span className="mail-drafts-role-badge" title="AI 助手起草的邮件须由你审阅后方可发送">AI 审阅</span>
                 <span className="mail-drafts-count ui-header-pill" role="status">
                   {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
                     ? "读取中…"
@@ -2758,7 +2788,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 {(onOpenCompose || api.createMailDraft) && (
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-secondary btn-sm"
                     data-testid="mail-drafts-new-btn"
                     onClick={() => {
                       requestNavigation(() => {
@@ -2830,7 +2860,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
                       data-count={tabCount > 0 ? String(tabCount) : undefined}
                       tabIndex={filter === value ? 0 : -1}
-                      className={`mail-drafts-filter-chip ${filter === value ? "active" : ""}`}
+                      className={`mail-drafts-filter-chip${value === "personal" ? " mail-drafts-filter-chip--personal" : ""} ${filter === value ? "active" : ""}`}
                       onClick={() => handleFilterChange(value)}
                     >
                       {label}
@@ -3154,7 +3184,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             <form className="mail-draft-editor" onSubmit={handleSavePersonalEdit} noValidate aria-busy={personalSaving}>
               <header className="mail-draft-detail-toolbar">
                 <div className="mail-draft-detail-toolbar-left">
-                  <h3>编辑个人草稿</h3>
+                  <h2>编辑个人草稿</h2>
                   <span
                     className={`mail-draft-dirty-pill ${personalDirtyFields.length > 0 ? "mail-draft-dirty-pill--dirty" : ""}`}
                     data-testid="mail-draft-personal-dirty-status"
@@ -3430,7 +3460,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   {api.discardHumanCompose && selectedPersonalEditable && !confirmDiscardPersonal && (
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
+                      className="btn btn-ghost btn-sm mail-draft-personal-discard-btn"
                       data-testid="mail-draft-personal-discard"
                       onClick={() => setConfirmDiscardPersonal(true)}
                       disabled={busy}
@@ -3490,7 +3520,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   <section className="mail-draft-email-card" aria-label="个人草稿内容">
                     <header className="mail-draft-email-card__header">
                       <div className="mail-draft-email-card__title">
-                        <h3 className="mail-draft-subject-title">{selectedPersonalDraft.subject || "（无主题）"}</h3>
+                        <h2 className="mail-draft-subject-title">{selectedPersonalDraft.subject || "（无主题）"}</h2>
                       </div>
                       <span className="mail-draft-tag-muted">更新于 {formatDate(selectedPersonalDraft.updated_at)}</span>
                     </header>
@@ -3582,7 +3612,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           <form className="mail-draft-editor" onSubmit={handleSave} noValidate aria-busy={busy}>
             <header className="mail-draft-detail-toolbar">
               <div className="mail-draft-detail-toolbar-left">
-                <h3>{editor.draftId ? "编辑邮件内容" : "撰写新邮件"}</h3>
+                <h2>{editor.draftId ? "编辑邮件内容" : "撰写新邮件"}</h2>
                 <span className="mail-draft-tag-muted">
                   {editor.draftId ? "保存后需要重新确认才能发送" : "保存后生成草稿"}
                 </span>
@@ -3999,6 +4029,11 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
                   {STATUS_LABELS[draft.status]}
                 </span>
+                {isAgentActor(draft.current_revision?.created_by) && (
+                  <span className="mail-draft-actor-chip mail-draft-actor-chip--agent" title="由 AI 助手起草">
+                    <UiIcon name="bot" size={11} /> AI 助手起草
+                  </span>
+                )}
                 <div className="mail-draft-tabs-nav mail-draft-view-tabs" role="tablist" aria-label="草稿详情">
                   <button
                     type="button"
@@ -4035,7 +4070,19 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   </button>
                 )}
                 {(canDelete || (canEdit && onOpenCompose && api.createHumanCompose)) && (
-                  <details className="mail-draft-more">
+                  <details
+                    ref={moreMenuRef}
+                    className="mail-draft-more"
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape" && moreMenuRef.current?.open) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        moreMenuRef.current.open = false;
+                        setConfirmCancelDraft(false);
+                        moreMenuRef.current.querySelector<HTMLElement>("summary")?.focus();
+                      }
+                    }}
+                  >
                     <summary className="btn btn-secondary btn-sm mail-draft-more__trigger">
                       <UiIcon name="more-horizontal" size={15} /> 更多
                     </summary>
@@ -4118,7 +4165,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         <UiIcon name="alert-triangle" size={16} />
                       </span>
                       <div className="mail-draft-focus-card__body">
-                        <h4 id="mail-draft-review-title">这封邮件已经发出，只差最后确认</h4>
+                        <h2 id="mail-draft-review-title">这封邮件已经发出，只差最后确认</h2>
                         <p>
                           {draft.sent_api_mid || draft.sent_rfc_message_id
                             ? "邮箱已接收此邮件，但自动核对发现排版略有差异，暂未标为「已发出」。请不要重发——在「已发送」确认后点「确认已发出」（不会重发），或点「再检查一次」。"
@@ -4238,7 +4285,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       </span>
                       <div className="mail-draft-focus-card__body">
                         <div className="mail-draft-focus-card__headline">
-                          <h4>{focusNotice.title}</h4>
+                          <h2>{focusNotice.title}</h2>
                           <p>{focusNotice.description}</p>
                         </div>
                         {focusNotice.hint && <p className="mail-draft-focus-card__hint">{focusNotice.hint}</p>}
@@ -4301,9 +4348,9 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     <section className="mail-draft-email-card" aria-labelledby="mail-draft-email-title">
                       <header className="mail-draft-email-card__header">
                         <div className="mail-draft-email-card__title">
-                          <h3 id="mail-draft-email-title" className="mail-draft-subject-title">
+                          <h2 id="mail-draft-email-title" className="mail-draft-subject-title">
                             {draft.current_revision.subject || "未命名草稿"}
-                          </h3>
+                          </h2>
                         </div>
                         <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
                       </header>
@@ -4311,6 +4358,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       <details
                         key={`${draft.draft_id}:${draft.current_revision_id}:recipients`}
                         className="mail-draft-recipients-card mail-draft-meta-disclosure"
+                        open
                       >
                         <summary>
                           <span>收件人信息</span>
@@ -4360,7 +4408,11 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         )}
 
                       {(draft.current_revision.mode === "reply" || draft.current_revision.mode === "threaded-forward") && (
-                        <details key={`${draft.draft_id}:${draft.current_revision_id}:thread-anchor`} className="mail-draft-thread-anchor">
+                        <details
+                          key={`${draft.draft_id}:${draft.current_revision_id}:thread-anchor`}
+                          className="mail-draft-thread-anchor"
+                          open={draft.status === "awaiting_confirmation" || draft.status === "draft" || draft.status === "failed"}
+                        >
                           <summary>
                             <span>{originalEmail ? `回复的原邮件：${originalEmail.subject || "（无主题）"}` : "回复的原邮件"}</span>
                             <span className="mail-draft-tag-muted">点击查看</span>
@@ -4414,7 +4466,11 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       )}
 
                       {draft.current_revision.attachments.length > 0 && (
-                        <details key={`${draft.draft_id}:${draft.current_revision_id}:attachments`} className="mail-draft-section-disclosure">
+                        <details
+                          key={`${draft.draft_id}:${draft.current_revision_id}:attachments`}
+                          className="mail-draft-section-disclosure"
+                          open
+                        >
                           <summary>
                             <span id="mail-draft-attachments-title">附件（{draft.current_revision.attachments.length} 个）</span>
                             <span className="mail-draft-meta-disclosure-count">
@@ -4453,7 +4509,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                   <div className="mail-draft-audit-container">
                     <div className="mail-draft-audit-heading">
                       <span className="mail-draft-eyebrow">处理记录</span>
-                      <h4>这封邮件经历了什么</h4>
+                      <h2>这封邮件经历了什么</h2>
                       <p className="mail-draft-muted">这里记录起草、修改、同意和发送的每一步。</p>
                     </div>
 
@@ -4466,7 +4522,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         <div className="mail-draft-revision-snapshot-header">
                           <div className="mail-draft-revision-snapshot-title">
                             <span className="mail-draft-eyebrow">以前版本</span>
-                            <h4>第 {inspectedRevision.revision_no} 版</h4>
+                            <h3>第 {inspectedRevision.revision_no} 版</h3>
                           </div>
                           <div className="mail-draft-revision-diff-badges">
                             {inspectedRevisionDiffs.length > 0 ? (
@@ -4742,7 +4798,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             </div>
             <h2>选择一封邮件查看</h2>
             <p className="mail-draft-empty-desc">
-              从左侧选择一封草稿，核对收件人、正文和附件后，再决定是否发送。
+              从左侧选择一封 AI 助手草稿，核对收件人、回复对象、附件与正文后，再决定放行或退回。
             </p>
             {onOpenCompose && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>
