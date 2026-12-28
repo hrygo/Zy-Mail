@@ -160,10 +160,11 @@ export function saveNavigationState(state: PersistedNavigation, options: { mode?
     try {
       const currentParams = new URLSearchParams(window.location.search || "");
 
-      // Retain approval deep-link query & embed mode if present
+      // Retain approval deep-link query, embed mode & Today sub-tab if present
       const approvalDraftId = currentParams.get("mail_draft_id");
       const approvalRequestId = currentParams.get("mail_approval_request_id");
       const embedParam = currentParams.get("embed");
+      const todayTabParam = currentParams.get("today");
 
       const params = new URLSearchParams();
       if (embedParam) params.set("embed", embedParam);
@@ -172,6 +173,8 @@ export function saveNavigationState(state: PersistedNavigation, options: { mode?
 
       if (state.view !== "today") {
         params.set("view", state.view);
+      } else if (todayTabParam === "waiting" || todayTabParam === "tracking") {
+        params.set("today", todayTabParam);
       }
 
       if (state.view === "knowledge-workbench" && state.knowledgeEntryId) {

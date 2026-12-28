@@ -243,3 +243,45 @@ test("findOpenSituationMatch prioritizes thread match, ignores closed situations
 
   db.close();
 });
+
+test("TD-001: completing the last pending action suppresses its source P0/P1 email unless explicitly reopened", () => {
+  const db = createDatabase(":memory:");
+  initSchema(db);
+  const asOf = "2026-09-08T10:00:00+08:00";
+
+  db.prepare("INSERT INTO emails (id, message_id, subject, from_name, from_addr, direction, thread_id, date, is_read) VALUES (201, 'p0-done-act', '完成待办的 P0', 'Lead', 'lead@example.com', 'inbound', 'th-p0-done', '2026-09-08T08:00:00+08:00', 0)").run();
+  db.prepare("INSERT INTO classifications (email_id, level, classified_by) VALUES (201, 'P0', 'rule')").run();
+  db.prepare("INSERT INTO action_items (id, email_id, description, deadline, status, version) VALUES (211, 201, '提交报告', '2026-09-08', 'pending', 0)").run();
+
+  db.prepare("INSERT INTO emails (id, message_id, subject, from_name, from_addr, direction, thread_id, date, is_read) VALUES (202, 'p1-done-act', '完成待办的 P1', 'Peer', 'peer@example.com', 'inbound', 'th-p1-done', '2026-09-08T09:00:00+08:00', 0)").run();
+  db.prepare("INSERT INTO classifications (email_id, level, classified_by) VALUES (202, 'P1', 'rule')").run();
+  db.prepare("INSERT INTO action_items (id, email_id, description, deadline, status, version) VALUES (212, 202, '核对参数', '2026-09-08', 'pending', 0)").run();
+
+  // Before completion: both appear in today, neither in review
+  let todayRes = getTodayFocus(db, { asOf, section: "today" });
+  let reviewRes = getTodayFocus(db, { asOf, section: "review" });
+  assert.equal(todayRes.total, 2);
+  assert.equal(reviewRes.total, 0);
+
+  // After completion: neither resurfaces as a ghost mail in review
+  db.prepare("UPDATE action_items SET status = 'done', version = 1 WHERE id IN (211, 212)").run();
+  todayRes = getTodayFocus(db, { asOf, section: "today" });
+  reviewRes = getTodayFocus(db, { asOf, section: "review" });
+  assert.equal(todayRes.total, 0);
+  assert.equal(reviewRes.total, 0);
+
+  // Undoing back to pending returns action to today cleanly
+  db.prepare("UPDATE action_items SET status = 'pending', version = 2 WHERE id = 211").run();
+  todayRes = getTodayFocus(db, { asOf, section: "today" });
+  reviewRes = getTodayFocus(db, { asOf, section: "review" });
+  assert.equal(todayRes.total, 1);
+  assert.equal(reviewRes.total, 0);
+
+  // Explicitly marking email triage state = 'open' keeps mail visible in review
+  db.prepare("UPDATE action_items SET status = 'done', version = 3 WHERE id = 211").run();
+  db.prepare("INSERT INTO email_triage (email_id, state, version, updated_at) VALUES (201, 'open', 1, datetime('now'))").run();
+  reviewRes = getTodayFocus(db, { asOf, section: "review" });
+  assert.deepEqual(reviewRes.items.map((c) => c.key), ["email:201"]);
+
+  db.close();
+});

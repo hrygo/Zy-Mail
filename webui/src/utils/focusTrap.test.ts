@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { restoreFocusSafely, trapFocusInContainer } from "./focusTrap";
+import { getFocusableElements, restoreFocusSafely, trapFocusInContainer } from "./focusTrap";
 
 let host: HTMLDivElement;
 
@@ -60,5 +60,25 @@ describe("focusTrap utility", () => {
     opener.remove();
     restoreFocusSafely(opener);
     expect(document.activeElement).toBe(other);
+  });
+
+  it("includes details summary while excluding elements inside closed details", () => {
+    host.innerHTML = `
+      <div id="dialog" tabindex="-1">
+        <button id="first" type="button">First</button>
+        <details id="closed-details">
+          <summary id="summary">Toggle</summary>
+          <button id="hidden-inside" type="button">Hidden Inside</button>
+        </details>
+        <details id="open-details" open>
+          <summary id="open-summary">Open Toggle</summary>
+          <button id="visible-inside" type="button">Visible Inside</button>
+        </details>
+        <button id="last" type="button">Last</button>
+      </div>
+    `;
+    const dialog = host.querySelector<HTMLElement>("#dialog")!;
+    const ids = getFocusableElements(dialog).map((el) => el.id);
+    expect(ids).toEqual(["first", "summary", "open-summary", "visible-inside", "last"]);
   });
 });

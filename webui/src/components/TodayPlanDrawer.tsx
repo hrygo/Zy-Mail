@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionItem, FocusAction, FocusCard } from "../types";
 import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
-import { formatRelativeDeadline, getCstTodayDateStr } from "./today-presentation";
+import { formatRelativeDeadline, getCstTodayDateStr, toCstDateStr } from "./today-presentation";
 
 export interface TodayPlanDrawerProps {
   isOpen: boolean;
@@ -94,24 +94,49 @@ export function TodayPlanDrawer({
     return () => controller.abort();
   }, [isOpen, todayCards, upcomingCards, trackingCards]);
 
-  const { plannedToday, candidates, capacity, candidateBuckets } = useMemo(() => {
+  const { mustDoToday, plannedToday, candidates, capacity, candidateBuckets } = useMemo(() => {
     const seen = new Set<number>();
+    const mustDo: PlanEntry[] = [];
     const planned: PlanEntry[] = [];
     const available: PlanEntry[] = [];
 
+    const isActionFutureSnoozed = (snoozedUntil?: string | null) => {
+      if (!snoozedUntil) return false;
+      const ms = Date.parse(snoozedUntil);
+      return Number.isFinite(ms) && ms > Date.now();
+    };
+
     const collect = (cards: FocusCard[], sourceLabel: string) => {
       for (const card of cards) {
+        const isAutoTodayCard =
+          sourceLabel === "今日" &&
+          card.reasons.some((reason) =>
+            reason === "overdue" ||
+            reason === "due_today" ||
+            reason === "follow_up" ||
+            reason === "reminder",
+          );
         for (const action of card.actions) {
           if (action.status !== "pending" || seen.has(action.id)) continue;
           seen.add(action.id);
           const isPlannedToday = Boolean(action.planned_for && action.planned_for <= cstToday);
+          const deadlineCst = action.deadline ? toCstDateStr(action.deadline) : null;
+          const isMustDo =
+            isAutoTodayCard ||
+            Boolean(
+              !isPlannedToday &&
+                !isActionFutureSnoozed(action.snoozed_until) &&
+                deadlineCst &&
+                deadlineCst <= cstToday,
+            );
           const entry: PlanEntry = {
             action,
             cardTitle: card.title,
-            isToday: isPlannedToday,
+            isToday: isPlannedToday || isMustDo,
             sourceLabel,
           };
           if (isPlannedToday) planned.push(entry);
+          else if (isMustDo) mustDo.push(entry);
           else available.push(entry);
         }
       }
@@ -137,13 +162,21 @@ export function TodayPlanDrawer({
         situation_id: remote.situation_id ?? null,
       };
       const isPlannedToday = Boolean(mappedAction.planned_for && mappedAction.planned_for <= cstToday);
+      const mappedDeadlineCst = mappedAction.deadline ? toCstDateStr(mappedAction.deadline) : null;
+      const isMustDo = Boolean(
+        !isPlannedToday &&
+          !isActionFutureSnoozed(mappedAction.snoozed_until) &&
+          mappedDeadlineCst &&
+          mappedDeadlineCst <= cstToday,
+      );
       const entry: PlanEntry = {
         action: mappedAction,
         cardTitle: remote.subject || mappedAction.description,
-        isToday: isPlannedToday,
+        isToday: isPlannedToday || isMustDo,
         sourceLabel: "全部待办",
       };
       if (isPlannedToday) planned.push(entry);
+      else if (isMustDo) mustDo.push(entry);
       else available.push(entry);
     }
 
@@ -156,6 +189,8 @@ export function TodayPlanDrawer({
       }
       return a.action.id - b.action.id;
     };
+
+    mustDo.sort(sortByDeadlineThenPriority);
 
     const upcomingBucket = available
       .filter((entry) => entry.sourceLabel === "近期临期")
@@ -171,16 +206,23 @@ export function TodayPlanDrawer({
     const dueTodayCount = todayCards.filter(
       (card) => !card.reasons.includes("overdue") && card.reasons.includes("due_today"),
     ).length;
+    const plannedOnlyCount = todayCards.filter(
+      (card) =>
+        !card.reasons.includes("overdue") &&
+        !card.reasons.includes("due_today") &&
+        card.reasons.includes("planned"),
+    ).length;
     const totalTodayWork = todayCards.length;
 
     return {
+      mustDoToday: mustDo,
       plannedToday: planned,
       candidates: available,
       capacity: {
         totalTodayWork,
         overdueCount,
         dueTodayCount,
-        plannedCount: planned.length,
+        plannedCount: plannedOnlyCount,
         loadPct: Math.min(100, Math.round((totalTodayWork / 8) * 100)),
         overloaded: totalTodayWork >= 8,
       },
@@ -212,7 +254,7 @@ export function TodayPlanDrawer({
         <header className="today-plan-drawer__header">
           <div>
             <h2>规划今天</h2>
-            <p className="today-muted">从近期临期与持续跟踪中挑选今天要推进的待办。</p>
+            <p className="today-muted">逾期与今日截止已自动纳入今天，可从下方待选池补充工作。</p>
           </div>
           <button
             ref={closeButtonRef}
@@ -248,6 +290,28 @@ export function TodayPlanDrawer({
         </div>
 
         <div className="today-plan-drawer__body">
+          {mustDoToday.length > 0 && (
+            <section className="today-plan-group">
+              <h3>
+                今日必办（自动纳入） <span className="today-section-count">{mustDoToday.length}</span>
+              </h3>
+              <ul className="today-plan-list">
+                {mustDoToday.map(({ action, cardTitle }) => (
+                  <li key={action.id} className="today-plan-item">
+                    <div className="today-plan-item__copy">
+                      <strong>{action.description}</strong>
+                      <span className="today-muted">
+                        {cardTitle !== action.description ? `${cardTitle} · ` : ""}
+                        {action.deadline ? formatRelativeDeadline(action.deadline) : "今日跟进/提醒"}
+                      </span>
+                    </div>
+                    <span className="today-plan-item__badge">已在今日</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section className="today-plan-group">
             <h3>
               已安排今天 <span className="today-section-count">{plannedToday.length}</span>

@@ -449,7 +449,7 @@ describe("TodayWorkDetail Component", () => {
       );
     });
 
-    expect(container.textContent).toContain("当前暂无待完成的待办事项；若该事项已办结，可直接结束跟踪。");
+    expect(container.textContent).toContain("正在等待 DBA 负责人确认 反馈");
     const completeBtn = container.querySelector(".today-btn-action-complete") as HTMLButtonElement;
     expect(completeBtn).toBeDefined();
     expect(completeBtn.textContent).toContain("结束跟踪");
@@ -723,6 +723,7 @@ describe("TodayWorkDetail Component", () => {
         <TodayWorkDetail
           card={waitingCard}
           onUpdateSituation={vi.fn()}
+          onCompleteSituation={vi.fn()}
           onOpenHumanCompose={onOpenHumanCompose}
         />,
       );
@@ -732,6 +733,13 @@ describe("TodayWorkDetail Component", () => {
       (b) => b.textContent?.trim() === "起草催办邮件",
     );
     expect(nudgeBtn).toBeDefined();
+    // TD-003: exactly one primary CTA (起草催办邮件) and one 结束跟踪 button
+    const primaryButtons = Array.from(container.querySelectorAll("button.btn-primary"));
+    expect(primaryButtons.map((b) => b.textContent?.trim())).toEqual(["起草催办邮件"]);
+    const endTrackingButtons = Array.from(container.querySelectorAll("button")).filter(
+      (b) => b.textContent?.trim() === "结束跟踪",
+    );
+    expect(endTrackingButtons).toHaveLength(1);
     await act(async () => nudgeBtn?.click());
     expect(onOpenHumanCompose).toHaveBeenCalledWith({
       mode: "reply",

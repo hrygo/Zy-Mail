@@ -73,7 +73,95 @@ type Notice = {
 } | null;
 
 const SPLIT_PINNED_STORAGE_KEY = "zymail_today_split_pinned";
+const ACTIVE_TAB_STORAGE_KEY = "zymail_today_active_tab";
+const FILTER_CATEGORY_STORAGE_KEY = "zymail_today_filter_category";
 const DONE_RECORDS_STORAGE_PREFIX = "zymail_today_done_records_";
+
+function readInitialActiveTab(initialView?: TodayViewState): TodayActiveTab {
+  if (initialView?.activeTab) return initialView.activeTab;
+  if (initialView?.tracking) return "tracking";
+  try {
+    if (typeof window !== "undefined" && window.location?.search) {
+      const param = new URLSearchParams(window.location.search).get("today");
+      if (param === "waiting" || param === "tracking" || param === "today") {
+        return param;
+      }
+    }
+  } catch {
+    // Ignore URL errors.
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const stored = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+      if (stored === "waiting" || stored === "tracking" || stored === "today") {
+        return stored;
+      }
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return "today";
+}
+
+function writeActiveTabPersistence(tab: TodayActiveTab): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  try {
+    if (typeof window !== "undefined" && window.location && window.history?.replaceState) {
+      const params = new URLSearchParams(window.location.search || "");
+      if (tab === "waiting" || tab === "tracking") {
+        params.set("today", tab);
+      } else {
+        params.delete("today");
+      }
+      const query = params.toString();
+      const pathname = window.location.pathname || "/";
+      const nextUrl = query ? `${pathname}?${query}` : pathname;
+      if (nextUrl !== `${pathname}${window.location.search || ""}`) {
+        window.history.replaceState(null, "", nextUrl);
+      }
+    }
+  } catch {
+    // Ignore history API errors.
+  }
+}
+
+function readInitialFilterCategory(initialView?: TodayViewState): FilterCategory {
+  if (initialView?.filterCategory) return initialView.filterCategory;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const stored = window.localStorage.getItem(FILTER_CATEGORY_STORAGE_KEY);
+      if (
+        stored === "all" ||
+        stored === "urgent" ||
+        stored === "unreplied" ||
+        stored === "action" ||
+        stored === "mail" ||
+        stored === "situation"
+      ) {
+        return stored;
+      }
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return "all";
+}
+
+function writeFilterCategoryStorage(category: FilterCategory): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(FILTER_CATEGORY_STORAGE_KEY, category);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 type StoredDoneRecord = {
   key: string;
@@ -156,9 +244,15 @@ export function TodayPanel({
 }: TodayPanelProps) {
   const initialView = useRef(initialViewState).current;
   const [restoringView, setRestoringView] = useState(Boolean(initialView));
-  const [activeTab, setActiveTab] = useState<TodayActiveTab>(
-    initialView?.activeTab ?? (initialView?.tracking ? "tracking" : "today"),
-  );
+  const [activeTab, setActiveTab] = useState<TodayActiveTab>(() => readInitialActiveTab(initialView));
+  const activeTabInitializedRef = useRef(false);
+  useEffect(() => {
+    if (!activeTabInitializedRef.current) {
+      activeTabInitializedRef.current = true;
+      if (activeTab === "today") return;
+    }
+    writeActiveTabPersistence(activeTab);
+  }, [activeTab]);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const { states, load, refresh, patchMailReadStates } = useTodayFeeds(version, activeTab, planDrawerOpen);
   const handleLocalReadChanges = useCallback(
@@ -263,7 +357,15 @@ export function TodayPanel({
   const [pendingMailDecision, setPendingMailDecision] = useState<{ id: number; actions: ActionItem[] } | null>(null);
   const [showDoneList, setShowDoneList] = useState(false);
   const [pinnedSplit, setPinnedSplit] = useState<boolean>(() => readBoolStorage(SPLIT_PINNED_STORAGE_KEY));
-  const [filterCategory, setFilterCategory] = useState<FilterCategory>(initialView?.filterCategory ?? "all");
+  const [filterCategory, setFilterCategory] = useState<FilterCategory>(() => readInitialFilterCategory(initialView));
+  const filterCategoryInitializedRef = useRef(false);
+  useEffect(() => {
+    if (!filterCategoryInitializedRef.current) {
+      filterCategoryInitializedRef.current = true;
+      return;
+    }
+    writeFilterCategoryStorage(filterCategory);
+  }, [filterCategory]);
   const [upcomingExpanded, setUpcomingExpanded] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
@@ -455,9 +557,14 @@ export function TodayPanel({
     setSelectedKey(visibleCards[0]?.key ?? null);
   }, [feedsReady, restoringView, loading, selectedKey, reading, visibleCards]);
 
+  const filterScopeSections: FocusSection[] = useMemo(
+    () => (activeTab === "today" ? ["today", "review"] : visibleSections),
+    [activeTab, visibleSections],
+  );
+
   const baseCategoryItems = useMemo(
-    () => visibleSections.flatMap((section) => states[section]?.feed?.items || []),
-    [visibleSections, states],
+    () => filterScopeSections.flatMap((section) => states[section]?.feed?.items || []),
+    [filterScopeSections, states],
   );
 
   const categoryCounts = useMemo(() => ({
@@ -806,12 +913,12 @@ export function TodayPanel({
   const showMail = (id: number) => setReading({ id, mode: "mail" });
   const showThread = (id: number) => setReading({ id, mode: "thread" });
 
-  const triggerNoticeUndo = useCallback(() => {
+  const triggerNoticeUndo = useCallback(async () => {
     if (!notice?.undo || busyRef.current) return;
     const undoFn = notice.undo;
-    void run(async () => {
+    await run(async () => {
       await undoFn();
-      return { text: "已恢复本地状态；外部任务状态保持原样" };
+      return { text: "已撤销，事项已恢复到列表" };
     }).catch(() => {
       /* The operation error is already visible. */
     });
@@ -984,7 +1091,7 @@ export function TodayPanel({
     states.upcoming.feed?.total ??
     states.today.feed?.counts.upcoming?.work_count ??
     0;
-  const rawVisibleTotal = visibleSections.reduce(
+  const rawVisibleTotal = filterScopeSections.reduce(
     (sum, sec) => sum + (states[sec]?.feed?.items.length ?? 0),
     0,
   );
@@ -993,10 +1100,10 @@ export function TodayPanel({
     () =>
       (
         [
-          { id: "all", full: "全部", short: "全部" },
-          { id: "urgent", full: "紧急/逾期", short: "紧急" },
-          { id: "action", full: "待办", short: "待办" },
-          { id: "unreplied", full: "待我回复", short: "待回复" },
+          { id: "all", full: "全部", short: "全部", hint: "当前聚焦队列（今天要做 + 待你回应，不含折叠的未来 3 天临期）" },
+          { id: "urgent", full: "紧急/逾期", short: "紧急", hint: "已逾期、P0 重要或高优先级事项（可能与「待办」「待我回复」重叠）" },
+          { id: "action", full: "待办", short: "待办", hint: "包含待处理行动项的卡片（可能与「紧急」「待我回复」重叠）" },
+          { id: "unreplied", full: "待我回复", short: "待回复", hint: "尚未回复的来信或关联邮件更新（可能与「紧急」「待办」重叠）" },
         ] as const
       ).filter((cat) => activeTab !== "waiting" || cat.id !== "unreplied"),
     [activeTab],
@@ -1184,7 +1291,7 @@ export function TodayPanel({
             }}
             title={
               canOpenProgressPopover
-                ? "点击查看今日完成分解与本地操作撤销"
+                ? "点击查看今日完成分解与撤销记录。左侧为今日聚焦完成度（不含折叠的未来 3 天临期），右侧为全局未完成待办总数。"
                 : "今日完成量来自本地持久状态"
             }
             aria-expanded={canOpenProgressPopover ? showDoneList : undefined}
@@ -1196,7 +1303,7 @@ export function TodayPanel({
             )}
             <span className="today-capsule-text today-capsule-text--full">
               {workSummary
-                ? `今日 ${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 全部未完成待办 ${workSummary.pending_actions_total}`
+                ? `今日已完成 ${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 全部未完成待办 ${workSummary.pending_actions_total}`
                 : "工作总量暂不可用"}
             </span>
             <span className="today-capsule-text today-capsule-text--compact" aria-hidden="true">
@@ -1253,7 +1360,7 @@ export function TodayPanel({
                           onClick={() =>
                             void run(async () => {
                               await r.undo?.();
-                              return { text: "已恢复本地状态" };
+                              return { text: "已撤销，事项已恢复" };
                             })
                           }
                         >
@@ -1413,6 +1520,7 @@ export function TodayPanel({
                       aria-checked={isActive}
                       tabIndex={isActive ? 0 : -1}
                       aria-label={`${cat.full} (${count})`}
+                      title={cat.hint}
                       className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
                       onClick={() => setFilterCategory(cat.id)}
                     >
@@ -1629,26 +1737,31 @@ export function TodayPanel({
                     <div className="today-zero-inbox">
                       <div className="today-zero-icon"><UiIcon name="check-circle" size={24} /></div>
                       <div className="today-zero-text">
-                        <h3>今日聚焦与新进展已清空</h3>
+                        <h3>今日重点已全部完成</h3>
                         <p>
-                          今日完成待办 {workSummary?.completed_actions_today ?? "—"} 项，已处理邮件 {workSummary?.handled_mails_today ?? "—"} 封；
-                          {upcomingCount > 0 ? ` 未来 3 天临期 ${upcomingCount} 项，` : ""}
-                          全部仍有 {workSummary?.pending_actions_total ?? "—"} 项未完成待办。
+                          今天已完成 {completedToday} 项重点（待办 {workSummary?.completed_actions_today ?? 0} 项 · 邮件 {workSummary?.handled_mails_today ?? 0} 封），可以安心推进深度工作或稍作休息。
                         </p>
+                        {(upcomingCount > 0 || (workSummary?.pending_actions_total ?? 0) > 0) && (
+                          <p className="today-zero-subnote">
+                            {upcomingCount > 0 ? `未来 3 天临期 ${upcomingCount} 项` : ""}
+                            {upcomingCount > 0 && (workSummary?.pending_actions_total ?? 0) > 0 ? " · " : ""}
+                            {(workSummary?.pending_actions_total ?? 0) > 0
+                              ? `全部仍有 ${workSummary?.pending_actions_total ?? 0} 项未完成待办`
+                              : ""}
+                          </p>
+                        )}
                       </div>
                       <div className="today-zero-actions">
-                        {doneRecords.length > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-secondary"
-                            onClick={() => setShowDoneList(true)}
-                          >
-                            查看本次操作 ({doneRecords.length})
-                          </button>
-                        )}
                         <button
                           type="button"
                           className="btn btn-sm btn-secondary"
+                          onClick={() => setShowDoneList(true)}
+                        >
+                          查看今日已完成{doneRecords.length > 0 ? ` (${doneRecords.length})` : ""}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
                           onClick={() => setPlanDrawerOpen(true)}
                         >
                           从待办安排今天
@@ -2114,6 +2227,7 @@ export function TodayPanel({
           })
         }
         onOpenActions={onOpenActions}
+        onUndo={notice?.undo ? triggerNoticeUndo : undefined}
       />
 
       {notice && (
@@ -2125,20 +2239,17 @@ export function TodayPanel({
             </button>
           )}
           {notice.undo && (
-            <>
-              <span className="today-muted">撤销仅恢复本地状态</span>
-              <span className="today-notice-undo-group">
-                <button
-                  type="button"
-                  className="today-text-button"
-                  disabled={busy}
-                  onClick={triggerNoticeUndo}
-                >
-                  撤销本地操作
-                </button>
-                <kbd className="today-kbd" aria-hidden="true">Z</kbd>
-              </span>
-            </>
+            <span className="today-notice-undo-group">
+              <button
+                type="button"
+                className="today-text-button"
+                disabled={busy}
+                onClick={triggerNoticeUndo}
+              >
+                撤销
+              </button>
+              <kbd className="today-kbd" aria-hidden="true">Z</kbd>
+            </span>
           )}
           <button
             type="button"

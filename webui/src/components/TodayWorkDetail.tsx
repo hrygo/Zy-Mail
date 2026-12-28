@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { FocusCard, FocusEmailSummary } from "../types";
 import { TodaySnoozeMenu } from "./TodaySnoozeMenu";
 import {
+  computeDateMorningIso,
   focusReasonLabels,
   formatFocusDate,
   formatRelativeDeadline,
@@ -204,7 +205,19 @@ export function TodayWorkDetail({
   const [waitingOnDraft, setWaitingOnDraft] = useState("");
   const [followUpDateDraft, setFollowUpDateDraft] = useState("");
   const sourcePickerRef = useRef<HTMLDetailsElement>(null);
+  const waitingOnInputRef = useRef<HTMLInputElement>(null);
   const sourcePickerId = useId();
+
+  useEffect(() => {
+    if (!editingSituation) return undefined;
+    const raf = window.requestAnimationFrame(() => {
+      const input = waitingOnInputRef.current;
+      if (!input) return;
+      input.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      input.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [editingSituation]);
 
   useEffect(() => {
     setSourcePickerOpen(false);
@@ -827,46 +840,102 @@ export function TodayWorkDetail({
         </section>
       )}
 
-      {card.actions.length === 0 && situation && situation.status !== "completed" && (
-        <section className="today-detail-section">
-          <h3>下一步</h3>
-          <div className="today-action">
-            <p className="today-action-title">
-              <span>当前暂无待完成的待办事项；若该事项已办结，可直接结束跟踪。</span>
-            </p>
-            <div className="today-actions today-action-item-actions">
-              {onCompleteSituation && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary today-btn-action-complete"
-                  disabled={disabled}
-                  onClick={() =>
-                    void run(() =>
-                      onCompleteSituation(
-                        situation.situation_id,
-                        situation.version,
-                      ),
-                    )
-                  }
-                >
-                  结束跟踪
-                </button>
-              )}
-              {onCreateAction && convertEmailId && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary"
-                  disabled={disabled}
-                  onClick={() => setCreateActionOpen((prev) => !prev)}
-                >
-                  + 新建待办
-                </button>
-              )}
+      {card.actions.length === 0 && situation && situation.status !== "completed" && (() => {
+        const isWaitingSituation =
+          card.section === "waiting" ||
+          situation.status === "waiting" ||
+          Boolean(situation.waiting_on);
+        const canNudgeWaiting =
+          isWaitingSituation &&
+          card.email_ids.length > 0 &&
+          Boolean(onOpenHumanCompose || onSelectMailById);
+        const isTrackingSituation = card.section === "tracking" && !isWaitingSituation;
+        return (
+          <section className="today-detail-section">
+            <h3>下一步</h3>
+            <div className="today-action">
+              <p className="today-action-title">
+                <span>
+                  {isWaitingSituation
+                    ? `正在等待 ${situation.waiting_on || "对方"} 反馈${situation.next_follow_up_at ? `（跟进日：${formatFocusDate(situation.next_follow_up_at)}）` : ""}；需要推进时可直接催办或更新跟进计划。`
+                    : "当前暂无待完成的待办事项；若该事项已办结，可直接结束跟踪。"}
+                </span>
+              </p>
+              <div className="today-actions today-action-item-actions">
+                {canNudgeWaiting && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={disabled}
+                    onClick={() =>
+                      card.email_ids.length > 1
+                        ? chooseSource()
+                        : openHumanReply(card.email_ids[0])
+                    }
+                  >
+                    {card.email_ids.length > 1 ? "选择邮件催办" : "起草催办邮件"}
+                  </button>
+                )}
+                {isTrackingSituation && onUpdateSituation && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={disabled}
+                    onClick={() =>
+                      void run(() =>
+                        onUpdateSituation(situation.situation_id, situation.version, {
+                          status: "active",
+                          next_follow_up_at: computeDateMorningIso(cstToday),
+                        }),
+                      )
+                    }
+                  >
+                    安排今天跟进
+                  </button>
+                )}
+                {onUpdateSituation && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={disabled}
+                    onClick={() => setEditingSituation(true)}
+                  >
+                    {isWaitingSituation ? "更新等待/跟进信息" : "转为等待他人"}
+                  </button>
+                )}
+                {onCreateAction && convertEmailId && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={disabled}
+                    onClick={() => setCreateActionOpen((prev) => !prev)}
+                  >
+                    + 新建待办
+                  </button>
+                )}
+                {onCompleteSituation && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isWaitingSituation || isTrackingSituation ? "btn-ghost" : "btn-primary"} today-btn-action-complete`}
+                    disabled={disabled}
+                    onClick={() =>
+                      void run(() =>
+                        onCompleteSituation(
+                          situation.situation_id,
+                          situation.version,
+                        ),
+                      )
+                    }
+                  >
+                    结束跟踪
+                  </button>
+                )}
+              </div>
+              {renderCreateActionForm()}
             </div>
-            {renderCreateActionForm()}
-          </div>
-        </section>
-      )}
+          </section>
+        );
+      })()}
 
       {card.actions.length > 0 && (
         <section className="today-detail-section">
@@ -926,6 +995,20 @@ export function TodayWorkDetail({
                               完成此待办
                             </button>
                           )}
+                          {onPlanAction && card.section === "tracking" && !isPlannedToday && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-secondary today-btn-action-plan"
+                              disabled={disabled}
+                              onClick={() =>
+                                void run(() =>
+                                  onPlanAction(action.id, action.version),
+                                )
+                              }
+                            >
+                              安排今天
+                            </button>
+                          )}
                           {onSnoozeAction && (
                             <TodaySnoozeMenu
                               label="推迟"
@@ -944,7 +1027,7 @@ export function TodayWorkDetail({
                               <UiIcon name="more-horizontal" size={15} />
                             </summary>
                             <div className="today-more-content today-more-menu">
-                              {onPlanAction && (!isPlannedToday || card.section !== "today") && (
+                              {onPlanAction && card.section !== "tracking" && (!isPlannedToday || card.section !== "today") && (
                                 <button
                                   type="button"
                                   className="today-text-button today-dropdown-item today-btn-action-plan"
@@ -1286,6 +1369,7 @@ export function TodayWorkDetail({
           key={`${card.key}:situation-meta`}
           className="today-detail-section today-more"
           open={
+            editingSituation ||
             card.section === "waiting" ||
             situation.status === "waiting" ||
             Boolean(situation.waiting_on) ||
@@ -1334,7 +1418,9 @@ export function TodayWorkDetail({
             )}
           </div>
           {(() => {
+            const hasPrimaryControlsAbove = card.actions.length === 0;
             const canNudgeWaiting =
+              !hasPrimaryControlsAbove &&
               situation.status !== "completed" &&
               (card.section === "waiting" || situation.status === "waiting" || Boolean(situation.waiting_on)) &&
               card.email_ids.length > 0 &&
@@ -1344,49 +1430,51 @@ export function TodayWorkDetail({
             return (
               <div className="today-situation-edit-wrap">
                 {!editingSituation ? (
-                  <div className="today-actions">
-                    {canNudgeWaiting && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={disabled}
-                        onClick={() =>
-                          card.email_ids.length > 1
-                            ? chooseSource()
-                            : openHumanReply(card.email_ids[0])
-                        }
-                      >
-                        {card.email_ids.length > 1 ? "选择邮件催办" : "起草催办邮件"}
-                      </button>
-                    )}
-                    {onUpdateSituation && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={disabled}
-                        onClick={() => setEditingSituation(true)}
-                      >
-                        更新等待/跟进信息
-                      </button>
-                    )}
-                    {onUpdateSituation && onCompleteSituation && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={disabled}
-                        onClick={() =>
-                          void run(() =>
-                            onCompleteSituation(
-                              situation.situation_id,
-                              situation.version,
-                            ),
-                          )
-                        }
-                      >
-                        结束跟踪
-                      </button>
-                    )}
-                  </div>
+                  !hasPrimaryControlsAbove ? (
+                    <div className="today-actions">
+                      {canNudgeWaiting && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={disabled}
+                          onClick={() =>
+                            card.email_ids.length > 1
+                              ? chooseSource()
+                              : openHumanReply(card.email_ids[0])
+                          }
+                        >
+                          {card.email_ids.length > 1 ? "选择邮件催办" : "起草催办邮件"}
+                        </button>
+                      )}
+                      {onUpdateSituation && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={disabled}
+                          onClick={() => setEditingSituation(true)}
+                        >
+                          更新等待/跟进信息
+                        </button>
+                      )}
+                      {onUpdateSituation && onCompleteSituation && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={disabled}
+                          onClick={() =>
+                            void run(() =>
+                              onCompleteSituation(
+                                situation.situation_id,
+                                situation.version,
+                              ),
+                            )
+                          }
+                        >
+                          结束跟踪
+                        </button>
+                      )}
+                    </div>
+                  ) : null
                 ) : (
                 <form
                   className="today-inline-create-form"
@@ -1412,6 +1500,7 @@ export function TodayWorkDetail({
                       <label htmlFor="today-sit-waiting-on">等待对象</label>
                       <input
                         id="today-sit-waiting-on"
+                        ref={waitingOnInputRef}
                         type="text"
                         value={waitingOnDraft}
                         onChange={(e) => setWaitingOnDraft(e.target.value)}
@@ -1441,7 +1530,7 @@ export function TodayWorkDetail({
               </div>
             );
           })()}
-          {!onUpdateSituation && onCompleteSituation && situation.status !== "completed" && (
+          {!onUpdateSituation && onCompleteSituation && situation.status !== "completed" && card.actions.length > 0 && (
             <button
               type="button"
               className="btn btn-sm btn-secondary"

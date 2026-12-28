@@ -570,3 +570,59 @@ test("waiting 事项覆盖的原邮件与已审阅同线程来信不再作为 gh
   assert.equal(feed.review.length, 0);
 });
 
+test("TD-001: pending action moved to tracking or upcoming suppresses its source mail in review", () => {
+  const feed = buildFocusFeed({
+    asOf: "2026-09-08T10:00:00+08:00",
+    timezone: "Asia/Shanghai",
+    situations: [],
+    directMails: [
+      {
+        id: 701,
+        subject: "P0 源邮件（待办已移入跟踪）",
+        thread_id: "t701",
+        level: "P0",
+        date: "2026-09-08T09:00:00+08:00",
+      },
+      {
+        id: 702,
+        subject: "P0 源邮件（待办在近期临期）",
+        thread_id: "t702",
+        level: "P0",
+        date: "2026-09-08T09:10:00+08:00",
+      },
+    ],
+    todayP1Mails: [],
+    actions: [
+      {
+        id: 711,
+        email_id: 701,
+        version: 0,
+        status: "pending",
+        priority: "normal",
+        situation_id: null,
+        description: "无截止待办",
+        deadline: null,
+        planned_for: null,
+        snoozed_until: null,
+      },
+      {
+        id: 712,
+        email_id: 702,
+        version: 0,
+        status: "pending",
+        priority: "normal",
+        situation_id: null,
+        description: "两天后截止待办",
+        deadline: "2026-09-10",
+        planned_for: null,
+        snoozed_until: null,
+      },
+    ],
+  });
+
+  assert.equal(feed.tracking.length, 1);
+  assert.equal(feed.upcoming.length, 1);
+  assert.equal(feed.review.length, 0);
+  assert.equal(feed.today.length, 0);
+});
+
