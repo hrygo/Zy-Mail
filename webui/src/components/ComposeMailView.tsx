@@ -4325,7 +4325,7 @@ export function ComposeMailView({
                       <input
                         className="compose-link-popover__input"
                         aria-label="网址"
-                        placeholder="输入或粘贴网址 (https://...)"
+                        placeholder="输入或粘贴网址 (https://…)"
                         value={linkUrl}
                         onInput={(e) => setLinkUrl(e.currentTarget.value)}
                         onChange={(e) => setLinkUrl(e.currentTarget.value)}

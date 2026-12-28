@@ -1415,6 +1415,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, [refreshUpdateStatus]);
 
   useEffect(() => {
+    const selectors = ".service-status-page, .priority-rules-container, .protected-recipients-container, .archetype-canvas";
+    document.querySelectorAll<HTMLElement>(selectors).forEach((el) => {
+      el.scrollTop = 0;
+    });
+  }, [view]);
+
+  useEffect(() => {
     const refreshWhenVisible = () => { if (!document.hidden) void refreshUpdateStatus(); };
     const interval = setInterval(refreshWhenVisible, updateStatusPollMs);
     return () => clearInterval(interval);
@@ -2665,7 +2672,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         onRejectSuggestion={handleRejectSuggestion}
       />
 
-          <div
+          <main
             id="main-content"
             tabIndex={-1}
             className={`workspace-grid ${effectiveSidebarCollapsed ? "workspace-grid--sidebar-collapsed" : ""} ${view !== "mail" ? "workspace-grid--single-content" : ""}`}
@@ -2979,7 +2986,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             </div>
           </>
         )}
-          </div>
+          </main>
         </div>
       </div>
       </HeaderSlotContext.Provider>

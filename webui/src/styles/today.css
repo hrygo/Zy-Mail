@@ -1022,8 +1022,8 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-filter-chips {
   display: flex;
   align-items: center;
-  width: auto;
-  flex: 0 1 auto;
+  width: 100%;
+  flex: 1 1 auto;
   box-sizing: border-box;
   gap: var(--space-1);
   padding-block: calc(var(--space-1) / 2);
@@ -1046,12 +1046,13 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-filter-chip {
-  flex: 0 0 auto;
+  flex: 1 1 0;
+  min-width: max-content;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2-5);
+  padding: 0 var(--space-2);
   height: var(--button-height-xs);
   min-height: var(--button-height-xs);
   border-radius: var(--radius-full);
@@ -1066,6 +1067,23 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   white-space: nowrap;
   box-sizing: border-box;
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+@media (max-width: 1320px) {
+  .today-filter-chip {
+    gap: 3px;
+    padding: 0 var(--space-1-5);
+  }
+}
+
+@media (max-width: 1080px) {
+  .today-filter-chip__count--zero {
+    display: none;
+  }
+
+  .today-filter-chip {
+    padding: 0 var(--space-1-5);
+  }
 }
 
 .today-filter-chip:hover {

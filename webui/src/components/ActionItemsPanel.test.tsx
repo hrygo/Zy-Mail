@@ -51,7 +51,7 @@ test("filters, confirms, and completes linked action items locally", async () =>
   expect(completeButton).toBeDefined();
   expect(completeButton?.textContent).toContain("标记完成");
   expect(completeButton?.getAttribute("aria-label")).toBe("将行动项“Approve budget”标记为已完成");
-  expect(completeButton?.className).toBe("btn btn-sm btn-primary action-item__complete-button");
+  expect(completeButton?.className).toBe("btn btn-sm btn-secondary action-item__complete-button");
   await act(async () => {
     completeButton?.click();
     await Promise.resolve();

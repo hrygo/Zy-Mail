@@ -679,10 +679,31 @@ export function ServiceStatusPanel({
       };
     }
     if (status.overall === "stale") {
+      const mailSyncStale =
+        summary?.inboundComp?.state === "stale" || summary?.outboundComp?.state === "stale";
+      if (mailSyncStale) {
+        return {
+          tone: "stale" as const,
+          title: "邮件同步已有一段时间未更新",
+          desc: "建议立即手动同步一次，确保本地邮箱与服务器保持最新。",
+        };
+      }
+      const staleNames = status.components
+        .filter((c) => c.state === "stale")
+        .map((c) => {
+          if (c.id === "pipeline.daily") return "晨间日报";
+          if (c.id === "search.index") return "全文索引";
+          if (c.id === "knowledge.index") return "知识索引";
+          if (c.id.includes("session")) return "邮箱会话";
+          return c.id;
+        });
       return {
         tone: "stale" as const,
-        title: "邮件同步已有一段时间未更新",
-        desc: "建议立即手动同步一次，确保本地邮箱与服务器保持最新。",
+        title: "部分任务或索引待更新",
+        desc:
+          staleNames.length > 0
+            ? `邮件收发正常；以下项待更新：${staleNames.join("、")}。`
+            : "邮件收发正常，部分非实时任务或索引有待更新。",
       };
     }
     return {
@@ -690,7 +711,7 @@ export function ServiceStatusPanel({
       title: "一切就绪，邮件保持最新",
       desc: "本地服务与邮箱连接均运行正常，正在按计划自动同步新邮件。",
     };
-  }, [isJobRunning, activeJobType, currentJob?.type, status, summary?.sessionComp]);
+  }, [isJobRunning, activeJobType, currentJob?.type, status, summary?.sessionComp, summary?.inboundComp?.state, summary?.outboundComp?.state]);
 
   const handleCopyJobLog = (job: JobStatus) => {
     if (!job.log || !navigator.clipboard?.writeText) return;

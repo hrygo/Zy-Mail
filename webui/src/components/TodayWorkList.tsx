@@ -504,7 +504,7 @@ export function TodayWorkList({
           disabled={loadingMore}
           onClick={onLoadMore}
         >
-          {loadingMore ? "加载中..." : "加载更多"}
+          {loadingMore ? "加载中…" : "加载更多"}
         </button>
       )}
     </div>

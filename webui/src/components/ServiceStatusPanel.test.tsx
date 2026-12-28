@@ -346,4 +346,62 @@ describe("ServiceStatusPanel Component", () => {
     });
     expect(container.querySelectorAll('[data-testid^="sync-activity-item-"]').length).toBe(10);
   });
+
+  it("shows accurate non-mail stale copy when overall is stale while inbound and outbound sync are healthy", async () => {
+    const staleStatus: SystemStatus = {
+      overall: "stale",
+      components: [
+        { id: "service.local", state: "healthy", message: "本地 WebUI 服务正常" },
+        { id: "coremail.session", state: "healthy", message: "Coremail Session 已验证有效" },
+        {
+          id: "sync.inbound",
+          state: "healthy",
+          message: "收件增量同步正常",
+          last_success_at: "2026-12-28T11:11:45.000Z",
+        },
+        {
+          id: "sync.outbound",
+          state: "healthy",
+          message: "发件增量同步正常",
+          last_success_at: "2026-12-28T11:12:45.000Z",
+        },
+        {
+          id: "pipeline.daily",
+          state: "stale",
+          message: "最近日报部署于 2026-12-27（非今日）",
+        },
+      ],
+      data_flows: [],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(staleStatus),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ current: null, history: [] }),
+        });
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<ServiceStatusPanel />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("部分任务或索引待更新");
+    expect(container.textContent).toContain("晨间日报");
+    expect(container.textContent).not.toContain("邮件同步已有一段时间未更新");
+  });
 });

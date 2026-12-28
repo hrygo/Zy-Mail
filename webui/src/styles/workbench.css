@@ -182,7 +182,7 @@
   white-space: nowrap;
   box-shadow: var(--shadow-xs);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-detail__actions button:hover:not(:disabled) {
@@ -949,7 +949,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-weight: var(--weight-medium);
   cursor: pointer;
   border-radius: var(--radius-md);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .today-nav-tab:hover {
@@ -1031,7 +1031,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-xs);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   box-sizing: border-box;
 }
 
@@ -1812,7 +1812,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   color: var(--text-muted);
   font-size: var(--font-sm);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-editor__close:hover {
@@ -1973,7 +1973,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-editor__citations-toggle:hover {
@@ -2021,7 +2021,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-2xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-editor__citation-remove:hover {
@@ -2101,7 +2101,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   background: var(--bg-surface);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-editor__picker-item:hover {
@@ -2143,7 +2143,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-weight: var(--weight-medium);
   cursor: pointer;
   box-shadow: var(--shadow-xs);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-editor__actions button:hover:not(:disabled) {
@@ -2194,7 +2194,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-weight: var(--weight-semibold);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-btn-warning:hover {
@@ -2275,7 +2275,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: var(--font-xs);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-search__input-wrapper input[type="search"]:focus {
@@ -2298,7 +2298,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-search__submit:hover {
@@ -2355,7 +2355,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border: var(--border-width) solid var(--border-card);
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
   cursor: pointer;
 }
 
@@ -2407,7 +2407,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-weight: var(--weight-semibold);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
 }
 
 .workspace-btn-create::before {
@@ -2485,7 +2485,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-list__more:hover:not(:disabled) {
@@ -2699,7 +2699,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .knowledge-detail-btn:hover:not(:disabled) {
@@ -2961,7 +2961,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border: var(--border-width) solid var(--border-subtle);
   border-left: 3px solid var(--accent-blue);
   border-radius: var(--radius-lg);
-  transition: all var(--transition-fast) ease;
+  transition: background-color var(--transition-fast) ease, border-color var(--transition-fast) ease, color var(--transition-fast) ease, box-shadow var(--transition-fast) ease, opacity var(--transition-fast) ease, transform var(--transition-fast) ease;
 }
 
 .workspace-analysis-sources li:hover {
@@ -2994,7 +2994,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-sources__open:hover {
@@ -3180,7 +3180,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .workspace-analysis-editor__actions button[type="submit"] {
@@ -3320,7 +3320,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   background: var(--bg-surface);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
   box-shadow: var(--shadow-xs);
 }
 
@@ -3445,7 +3445,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .knowledge-source__close:hover {
@@ -3504,7 +3504,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-2xs);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .knowledge-source__copy-btn:hover {
@@ -3562,7 +3562,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
   box-shadow: var(--shadow-xs);
 }
 
@@ -3652,7 +3652,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-bold);
   cursor: pointer;
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
   box-shadow: var(--shadow-xs);
 }
 
@@ -3703,7 +3703,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border-radius: var(--radius-md);
   border: var(--border-width) solid var(--border-subtle);
   background: var(--surface-subtle);
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
 }
 
 .workspace-knowledge-history__item:hover {
@@ -3752,7 +3752,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-2xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: all var(--transition-fast) ease-out;
+  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
   flex-shrink: 0;
 }
 

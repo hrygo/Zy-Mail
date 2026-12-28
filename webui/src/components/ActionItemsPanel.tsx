@@ -191,7 +191,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
 
   const headerLeading = (
     <div className="action-items-topbar-leading ui-header-leading">
-      <h2 className="action-items-title ui-header-title">行动项</h2>
+      <h1 className="action-items-title ui-header-title">行动项</h1>
       <span className="ui-header-pill action-items-count" title="邮件已处理不等于待办已完成">
         共 {items.length} 项
       </span>
@@ -407,7 +407,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
                   {item.status === "pending" && (
                     <button
                       type="button"
-                      className="btn btn-sm btn-primary action-item__complete-button"
+                      className="btn btn-sm btn-secondary action-item__complete-button"
                       aria-label={`将行动项“${item.description || item.task}”标记为已完成`}
                       title="标记为已完成"
                       onClick={() => setConfirmItem(item)}
@@ -435,7 +435,9 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
               >
                 <UiIcon name="mail" size={13} /> {item.subject || "来源邮件"} {item.from_name ? `· ${item.from_name}` : ""}
               </button>
-              <span className="action-item-card__status">{item.status}</span>
+              <span className="action-item-card__status">
+                {item.status === "pending" ? "待处理" : item.status === "done" ? "已完成" : item.status === "skipped" ? "已跳过" : item.status}
+              </span>
             </div>
           ))}
 

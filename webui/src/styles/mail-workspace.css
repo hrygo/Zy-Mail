@@ -52,6 +52,7 @@
 }
 
 .compose-shell__title,
+.mail-drafts-title-copy h1,
 .mail-drafts-title-copy h2 {
   font-size: var(--mail-workspace-title-size);
   font-weight: var(--weight-bold);

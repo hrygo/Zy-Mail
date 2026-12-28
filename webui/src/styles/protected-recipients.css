@@ -43,12 +43,13 @@
   min-width: 0;
 }
 
+.protected-recipients-title-row h1,
 .protected-recipients-title-row h2,
 .protected-recipients-topbar-title {
   margin: 0;
   color: var(--text-primary);
-  font-size: var(--type-page-title-size);
-  font-weight: var(--weight-semibold);
+  font-size: var(--font-base);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
   line-height: var(--leading-tight);
   white-space: nowrap;
@@ -105,9 +106,13 @@
 
 /* ── Centered HIG Canvas ────────────────────────────────────────────────── */
 
-.protected-recipients-canvas {
+.protected-recipients-canvas,
+.protected-recipients-canvas.archetype-canvas {
   width: 100%;
   max-width: 820px;
+  height: auto;
+  flex: 0 0 auto;
+  overflow-y: visible;
   margin: 0 auto;
   padding: var(--space-6) var(--space-6) var(--space-10);
   display: flex;
@@ -119,6 +124,7 @@
 /* ── Layer 1: Overview & Quick-Add Hero Card ────────────────────────────── */
 
 .protected-recipients-hero-card {
+  flex-shrink: 0;
   background: var(--surface-default);
   border: var(--border-width) solid var(--border-hairline);
   border-radius: var(--radius-xl);

@@ -105,8 +105,8 @@ describe("Shared button design tokens", () => {
     expect(imageLightboxSource).not.toMatch(/const controlStyle|style=\{controlStyle\}|width:\s*34/);
   });
 
-  it("uses the shared small primary button geometry for task completion", () => {
-    expect(actionItemsPanelSource).toContain('className="btn btn-sm btn-primary action-item__complete-button"');
+  it("uses the shared small secondary button geometry for task completion", () => {
+    expect(actionItemsPanelSource).toContain('className="btn btn-sm btn-secondary action-item__complete-button"');
     const localGeometry = indexCss.match(/\.action-item__complete-button\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(localGeometry).not.toMatch(/(?:height|min-height|padding|font-size|font-weight|border-radius)\s*:/);
   });

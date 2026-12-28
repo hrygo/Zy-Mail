@@ -546,7 +546,7 @@ export function ProtectedRecipientsPanel({
 
   const topbarHeading = (
     <div className="protected-recipients-title-row ui-header-leading">
-      <h2 id="protected-recipients-title" className="protected-recipients-topbar-title ui-header-title">收件人保护</h2>
+      <h1 id="protected-recipients-title" className="protected-recipients-topbar-title ui-header-title">收件人保护</h1>
       {snapshot?.policy_version && (
         <span className="protected-recipients-version ui-header-pill" data-tabular="true">版本 {snapshot.policy_version}</span>
       )}

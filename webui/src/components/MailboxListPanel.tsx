@@ -168,9 +168,9 @@ export function MailboxListPanel({
         className="mailbox-panel__header mailbox-panel__title-row"
         leading={
           <div className="mailbox-panel__title-copy ui-header-leading">
-            <h2 className="mailbox-panel__title ui-header-title">
+            <h1 className="mailbox-panel__title ui-header-title">
               {title}
-            </h2>
+            </h1>
             <span className="mailbox-panel__count ui-header-pill" title={`共 ${total} ${modeUnit(mode)}`}>
               <span className="mailbox-panel__count-full">共 {total} {modeUnit(mode)}</span>
               <span className="mailbox-panel__count-compact" aria-hidden="true">{total}</span>
