@@ -1711,6 +1711,38 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   gap: var(--space-1);
 }
 
+.workspace-analysis-markdown blockquote {
+  margin: var(--space-0) var(--space-0) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-left: 3px solid var(--accent-blue);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.workspace-analysis-markdown blockquote p {
+  margin: var(--space-0);
+}
+
+.workspace-analysis-markdown pre {
+  margin: var(--space-0) var(--space-0) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  line-height: var(--leading-relaxed);
+}
+
+.workspace-analysis-markdown pre code {
+  padding: 0;
+  border: 0;
+  background: var(--color-transparent);
+  font-size: inherit;
+}
+
 .workspace-analysis-paragraphs,
 .workspace-analysis-sources {
   display: flex;
@@ -1781,7 +1813,49 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 .workspace-analysis-editor__header-info {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-1);
+}
+
+.workspace-analysis-editor__discard-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--status-warning-border);
+  border-radius: var(--radius-md);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+}
+
+.workspace-analysis-editor__discard-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.workspace-analysis-editor__discard-actions button {
+  height: var(--button-height-sm);
+  min-height: var(--button-height-sm);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.workspace-analysis-editor__discard-actions .workspace-btn-warning {
+  border-color: var(--color-amber-500);
+  background: var(--color-amber-500);
+  color: var(--color-white);
 }
 
 .workspace-analysis-editor__title {
@@ -3092,7 +3166,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 .workspace-analysis-editor__field {
@@ -3258,6 +3332,35 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 .workspace-toast__text {
   font-size: var(--font-sm);
   line-height: var(--leading-normal);
+}
+
+.workspace-toast__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-transparent);
+  color: inherit;
+  font-size: var(--font-xs);
+  opacity: 0.85;
+  cursor: pointer;
+}
+
+.workspace-toast__dismiss:hover {
+  opacity: 1;
+  background: var(--color-rose-600);
+}
+
+.workspace-toast__dismiss:focus-visible {
+  opacity: 1;
+  background: var(--color-rose-600);
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 @keyframes workspace-toast-enter {
@@ -4382,6 +4485,13 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   .knowledge-policy-rule__grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.zy-side-drawer .knowledge-policy-rules-explainer,
+.zy-side-drawer .knowledge-policy-preview__grid,
+.zy-side-drawer .knowledge-policy-preview__catalog-list,
+.zy-side-drawer .knowledge-policy-rule__grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 700px) {

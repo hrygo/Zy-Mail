@@ -70,3 +70,18 @@ test("an empty body renders nothing", async () => {
   expect(el.textContent).toBe("");
   expect(el.querySelector("p")).toBeNull();
 });
+
+test("renders blockquotes and fenced code blocks without interpreting raw HTML", async () => {
+  const el = await render("> 第一行引用\n> 含 `行内代码`\n\n```\nnpm run ci\n<script>alert(1)</script>\n```");
+
+  const quote = el.querySelector("blockquote");
+  expect(quote).not.toBeNull();
+  expect(quote?.querySelector("br")).not.toBeNull();
+  expect(quote?.querySelector("code")?.textContent).toBe("行内代码");
+  expect(quote?.textContent).toContain("第一行引用");
+
+  const preCode = el.querySelector("pre > code");
+  expect(preCode).not.toBeNull();
+  expect(preCode?.textContent).toBe("npm run ci\n<script>alert(1)</script>");
+  expect(el.querySelector("script")).toBeNull();
+});

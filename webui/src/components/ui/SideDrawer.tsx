@@ -8,6 +8,7 @@ export interface SideDrawerProps {
   subtitle?: string;
   headerActions?: ReactNode;
   onClose: () => void;
+  closeLabel?: string;
   width?: "default" | "wide";
   children: ReactNode;
   className?: string;
@@ -19,6 +20,7 @@ export function SideDrawer({
   subtitle,
   headerActions,
   onClose,
+  closeLabel = "关闭抽屉",
   width = "default",
   children,
   className,
@@ -78,7 +80,7 @@ export function SideDrawer({
             <button
               type="button"
               className="btn btn-icon btn-ghost"
-              aria-label="关闭抽屉"
+              aria-label={closeLabel}
               onClick={onClose}
             >
               <UiIcon name="x" size={14} />

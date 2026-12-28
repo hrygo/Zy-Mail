@@ -6,9 +6,9 @@ import { WorkspaceBadge } from "../components/workspace/WorkspaceBadge";
 import { WorkspaceDetail } from "../components/workspace/WorkspaceDetail";
 import { WorkspaceList } from "../components/workspace/WorkspaceList";
 import { WorkspaceState } from "../components/workspace/WorkspaceState";
-import { WorkspaceApi, WorkspaceApiError, createWorkspaceApi } from "./api";
+import { WorkspaceApi, WorkspaceApiError, createWorkspaceApi, newWorkspaceRequestId } from "./api";
 import { renderKnowledgeMarkdown } from "./knowledge-markdown";
-import { KnowledgeBaseline, documentToMarkdown } from "./knowledge-patch";
+import { KnowledgeBaseline, documentToMarkdown, normalizeDocumentForWrite } from "./knowledge-patch";
 import { KnowledgeEditor } from "./KnowledgeEditor";
 import { KnowledgeHistory, KnowledgeRevisionRow } from "./KnowledgeHistory";
 import { KnowledgeSourceDrawer } from "./KnowledgeSourceDrawer";
@@ -22,6 +22,9 @@ import {
 } from "./presentation";
 import {
   KnowledgeCitation,
+  KnowledgeCitationInput,
+  KnowledgeDocument,
+  KnowledgeDocumentBlock,
   KnowledgeKind,
   KnowledgeReadItem,
   KnowledgeSummary,
@@ -56,7 +59,10 @@ const KIND_FILTERS: Array<{ value: string; label: string }> = [
   { value: "lesson", label: "经验" },
   { value: "relationship", label: "关系" },
   { value: "analysis", label: "分析" },
+  { value: "recipient_group", label: "收件人群" },
 ];
+
+type DocumentReadItem = Extract<KnowledgeReadItem, { view: "document" }>;
 
 /** The registry caps a page at 50, so this is the most one call can return. */
 const PAGE_SIZE = 50;
@@ -73,7 +79,82 @@ type PendingAction =
   | { kind: "archive"; reason: string }
   | { kind: "verify"; reason: string }
   | { kind: "restore"; revision: KnowledgeRevisionRow; reason: string }
-  | { kind: "merge"; target: KnowledgeSummary; reason: string };
+  | { kind: "merge"; target: KnowledgeSummary; targetDoc: DocumentReadItem; reason: string };
+
+function buildMergedReplacement(sourceDoc: DocumentReadItem, targetDoc: DocumentReadItem) {
+  const citations: KnowledgeCitationInput[] = [];
+  const dedupe = new Map<string, string>();
+  const targetIdMap = new Map<string, string>();
+  const sourceIdMap = new Map<string, string>();
+
+  const registerCitation = (citation: KnowledgeCitation, idMap: Map<string, string>) => {
+    const key = `${citation.source_version_id || ""}::${citation.excerpt}`;
+    const existingId = dedupe.get(key);
+    if (existingId) {
+      idMap.set(citation.id, existingId);
+      return;
+    }
+    const nextId = `ct_m_${citations.length + 1}`;
+    dedupe.set(key, nextId);
+    idMap.set(citation.id, nextId);
+    citations.push({
+      id: nextId,
+      excerpt: citation.excerpt,
+      ...(citation.source_version_id ? { source_version_id: citation.source_version_id } : {}),
+      ...(citation.selector ? { selector: citation.selector } : {}),
+    });
+  };
+
+  for (const citation of targetDoc.citations) registerCitation(citation, targetIdMap);
+  for (const citation of sourceDoc.citations) registerCitation(citation, sourceIdMap);
+
+  const remapBlock = (block: KnowledgeDocumentBlock, idMap: Map<string, string>, index: number): KnowledgeDocumentBlock => ({
+    ...block,
+    id: `bk_m_${index}`,
+    citation_ids: Array.from(new Set((block.citation_ids ?? []).map((id) => idMap.get(id)).filter((id): id is string => Boolean(id)))),
+  });
+
+  const combinedBlocks: KnowledgeDocumentBlock[] = [];
+  const pushBlock = (block: KnowledgeDocumentBlock) => {
+    combinedBlocks.push({ ...block, id: `bk_m_${combinedBlocks.length + 1}` });
+  };
+
+  for (const block of targetDoc.document.blocks) {
+    pushBlock(remapBlock(block, targetIdMap, combinedBlocks.length + 1));
+  }
+  pushBlock({
+    id: `bk_m_${combinedBlocks.length + 1}`,
+    kind: "heading",
+    level: 3,
+    text: `并入来源：${sourceDoc.summary.title}`,
+    citation_ids: [],
+  });
+  const sourceClaim = sourceDoc.summary.claim.trim();
+  const targetClaim = targetDoc.summary.claim.trim();
+  if (sourceClaim && sourceClaim !== targetClaim) {
+    pushBlock({
+      id: `bk_m_${combinedBlocks.length + 1}`,
+      kind: "paragraph",
+      text: sourceClaim,
+      citation_ids: [],
+    });
+  }
+  for (const block of sourceDoc.document.blocks) {
+    pushBlock(remapBlock(block, sourceIdMap, combinedBlocks.length + 1));
+  }
+
+  const mergedDoc: KnowledgeDocument = normalizeDocumentForWrite(
+    { schema_version: 1, blocks: combinedBlocks },
+    citations.map((citation) => citation.id),
+  );
+
+  return {
+    title: targetDoc.summary.title,
+    claim: targetDoc.summary.claim,
+    document: mergedDoc,
+    citations,
+  };
+}
 
 function requestIdOf(caught: unknown): string | null {
   return caught instanceof WorkspaceApiError ? caught.requestId : null;
@@ -131,11 +212,15 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
   const [openCitation, setOpenCitation] = useState<KnowledgeCitation | null>(null);
 
   const [editing, setEditing] = useState<"create" | "edit" | null>(null);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorDiscardToken, setEditorDiscardToken] = useState(0);
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<Error | null>(null);
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [actionReason, setActionReason] = useState("");
   const [mergeTargets, setMergeTargets] = useState(false);
+  const [mergeTargetLoading, setMergeTargetLoading] = useState<string | null>(null);
 
   const listSequenceRef = useRef(0);
   const listControllerRef = useRef<AbortController | null>(null);
@@ -144,6 +229,37 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
   const detailControllerRef = useRef<AbortController | null>(null);
   const activeModalRef = useRef<HTMLDivElement | null>(null);
   const activeModalKind = pending ? "pending" : mergeTargets ? "merge" : editing ? "editor" : null;
+
+  const closeEditorImmediately = useCallback(() => {
+    setEditing(null);
+    setEditorDirty(false);
+    setEditorDiscardToken(0);
+  }, []);
+
+  const requestEditorClose = useCallback(() => {
+    if (editorDirty) {
+      setEditorDiscardToken((token) => token + 1);
+      return;
+    }
+    closeEditorImmediately();
+  }, [closeEditorImmediately, editorDirty]);
+
+  const modalStateRef = useRef({
+    pending,
+    actionBusy,
+    mergeTargets,
+    mergeTargetLoading,
+    editing,
+    requestEditorClose,
+  });
+  modalStateRef.current = {
+    pending,
+    actionBusy,
+    mergeTargets,
+    mergeTargetLoading,
+    editing,
+    requestEditorClose,
+  };
 
   useEffect(() => {
     if (!activeModalKind) return undefined;
@@ -158,9 +274,10 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        if (pending) setPending(null);
-        else if (mergeTargets) setMergeTargets(false);
-        else if (editing !== null) setEditing(null);
+        const state = modalStateRef.current;
+        if (state.pending && !state.actionBusy) setPending(null);
+        else if (state.mergeTargets && !state.mergeTargetLoading) setMergeTargets(false);
+        else if (state.editing !== null) state.requestEditorClose();
         return;
       }
       trapFocusInContainer(activeModalRef.current, event);
@@ -171,7 +288,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       document.removeEventListener("keydown", handleKeyDown);
       restoreFocusSafely(previous);
     };
-  }, [activeModalKind, editing, mergeTargets, pending]);
+  }, [activeModalKind]);
 
   useEffect(() => {
     if (!actionNote) return;
@@ -258,18 +375,27 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     }
   };
 
+  const visibleItems = useMemo(
+    () => (reviewDueOnly ? items.filter((item) => item.review_due === true) : items),
+    [items, reviewDueOnly],
+  );
+
   useEffect(() => {
     if (loading || loadingMore) return;
     const previous = previousListedItems.current;
     previousListedItems.current = items;
     if (selectedId) {
-      const stillListed = items.some((item) => item.entry_id === selectedId);
+      const stillVisible = visibleItems.some((item) => item.entry_id === selectedId);
+      if (stillVisible) return;
+      const filteredOutByReviewDue = reviewDueOnly && items.some((item) => item.entry_id === selectedId);
+      const removedFromList = !reviewDueOnly && !items.some((item) => item.entry_id === selectedId)
+        && previous.some((item) => item.entry_id === selectedId);
       // A direct link can point outside the loaded page or current filters.
-      if (stillListed || !previous.some((item) => item.entry_id === selectedId)) return;
+      if (!filteredOutByReviewDue && !removedFromList) return;
     }
-    const nextId = items[0]?.entry_id ?? null;
+    const nextId = visibleItems[0]?.entry_id ?? null;
     if (nextId !== selectedId) setSelectedId(nextId);
-  }, [items, loading, loadingMore, selectedId, setSelectedId]);
+  }, [items, loading, loadingMore, reviewDueOnly, selectedId, setSelectedId, visibleItems]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -311,12 +437,12 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     setOpenCitation(null);
   }, [selectedId]);
 
+  useEffect(() => {
+    setActionError(null);
+  }, [selectedId, statusFilter]);
+
   const document_ = detail && detail.view === "document" ? detail : null;
   const selectedSummary = items.find((item) => item.entry_id === selectedId) ?? null;
-  const visibleItems = useMemo(
-    () => (reviewDueOnly ? items.filter((item) => item.review_due === true) : items),
-    [items, reviewDueOnly],
-  );
   const displayItems: DisplayItem[] = useMemo(
     () => visibleItems.map((summary) => ({ id: summary.entry_id, summary })),
     [visibleItems],
@@ -348,7 +474,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
    */
   const onSaved = (summary: KnowledgeSummary, entryId: string) => {
     const wasCreate = editing === "create";
-    setEditing(null);
+    closeEditorImmediately();
     setItems((current) => {
       const known = current.some((item) => item.entry_id === entryId);
       if (known) return current.map((item) => (item.entry_id === entryId ? summary : item));
@@ -364,6 +490,8 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
   const startCreate = () => {
     setActionError(null);
     setActionNote(null);
+    setEditorDirty(false);
+    setEditorDiscardToken(0);
     setEditing("create");
   };
 
@@ -371,7 +499,34 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     if (!document_) return;
     setActionError(null);
     setActionNote(null);
+    setEditorDirty(false);
+    setEditorDiscardToken(0);
     setEditing("edit");
+  };
+
+  const selectMergeTarget = async (candidate: KnowledgeSummary) => {
+    if (mergeTargetLoading) return;
+    setMergeTargetLoading(candidate.entry_id);
+    setActionError(null);
+    try {
+      const response = await api.knowledgeRead({
+        items: [{ entry_id: candidate.entry_id, view: "document" }],
+      });
+      const targetDoc = unwrapRead(response.items, "document");
+      if (!targetDoc || targetDoc.view !== "document") {
+        setActionError(new Error("未能读取目标条目的当前修订，请重试。"));
+        return;
+      }
+      setPending({ kind: "merge", target: candidate, targetDoc, reason: "" });
+      setActionReason("");
+      setMergeTargets(false);
+    } catch (caught) {
+      setActionError(caught instanceof WorkspaceApiError
+        ? caught
+        : new Error(caught instanceof Error ? caught.message : "读取目标条目失败"));
+    } finally {
+      setMergeTargetLoading(null);
+    }
   };
 
   /**
@@ -383,7 +538,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
    * quietly archiving an entry somebody has since revised.
    */
   const runAction = async () => {
-    if (!pending || !document_) return;
+    if (!pending || !document_ || actionBusy) return;
     const reason = actionReason.trim();
     if (!reason) {
       setActionError(new Error("请填写原因，这条原因会进入审计记录。"));
@@ -392,7 +547,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
     let command: KnowledgeWriteCommand;
     if (pending.kind === "archive") {
       command = {
-        request_id: `req_${Math.random().toString(36).slice(2, 12)}`,
+        request_id: newWorkspaceRequestId(),
         scope_id: "personal",
         action: "archive",
         entry_id: document_.summary.entry_id,
@@ -401,7 +556,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       };
     } else if (pending.kind === "verify") {
       command = {
-        request_id: `req_${Math.random().toString(36).slice(2, 12)}`,
+        request_id: newWorkspaceRequestId(),
         scope_id: "personal",
         action: "verify",
         entry_id: document_.summary.entry_id,
@@ -410,60 +565,57 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       };
     } else if (pending.kind === "restore") {
       command = {
-        request_id: `req_${Math.random().toString(36).slice(2, 12)}`,
+        request_id: newWorkspaceRequestId(),
         scope_id: "personal",
         action: "restore",
         entry_id: document_.summary.entry_id,
         expected_revision_id: document_.current_revision_id,
-        restore_revision_id: pending.revision.revision_id,
+        restore_revision_id: pending.revision.revision_id || document_.current_revision_id,
         reason,
       };
     } else {
       command = {
-        request_id: `req_${Math.random().toString(36).slice(2, 12)}`,
+        request_id: newWorkspaceRequestId(),
         scope_id: "personal",
         action: "merge",
         entry_id: document_.summary.entry_id,
         expected_revision_id: document_.current_revision_id,
-        into_entry_id: pending.target.entry_id,
-        // The target's current revision is not known from the summary, so it is
-        // read rather than guessed; a merge decided against a stale revision of
-        // the *other* entry is just as much an overwrite as one against a stale
-        // revision of this one.
-        into_expected_revision_id: "",
-        replacement: {},
+        into_entry_id: pending.targetDoc.summary.entry_id,
+        into_expected_revision_id: pending.targetDoc.current_revision_id,
+        replacement: buildMergedReplacement(document_, pending.targetDoc),
         reason,
       };
     }
 
     setActionError(null);
+    setActionBusy(true);
     try {
-      if (pending.kind === "merge") {
-        setActionError(new Error("合并需要先读取目标条目的当前修订，请重新选择目标。"));
-        setPending(null);
-        return;
-      }
       const response = await api.knowledgeWrite({ commands: [command] });
       const failed = response.results.find((item) => item.outcome === "failed");
       if (failed) {
         setActionError(new Error(failed.error?.message || "操作失败"));
         return;
       }
+      const completedKind = pending.kind;
+      const mergedTarget = pending.kind === "merge" ? pending.target : null;
       setPending(null);
       setActionReason("");
-      setActionNote(PENDING_LABELS[pending.kind]);
+      setActionNote(mergedTarget ? `已合并到「${mergedTarget.title}」。` : PENDING_LABELS[completedKind]);
+      if (mergedTarget) setSelectedId(mergedTarget.entry_id);
       loadFirstPage();
       setHistoryToken((token) => token + 1);
     } catch (caught) {
       setActionError(caught instanceof WorkspaceApiError
         ? caught
         : new Error(caught instanceof Error ? caught.message : "操作失败"));
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const selectedIsArchived = document_?.state.status === "archived";
 
-  const activeFilterCount = (kindFilter ? 1 : 0) + (reviewDueOnly ? 1 : 0);
+  const activeFilterCount = kindFilter ? 1 : 0;
 
   return (
     <div className="workspace-surface" data-workspace-surface="knowledge-library">
@@ -498,7 +650,6 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
               activeCount={activeFilterCount}
               onResetAll={() => {
                 setKindFilter("");
-                setReviewDueOnly(false);
               }}
               label="类型"
             >
@@ -529,14 +680,16 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           aria-modal="true"
           aria-label={editing === "create" ? "新建知识" : "修订知识"}
         >
-          <div className="workspace-modal-backdrop" onClick={() => setEditing(null)} />
+          <div className="workspace-modal-backdrop" onClick={requestEditorClose} />
           <div ref={activeModalKind === "editor" ? activeModalRef : undefined} tabIndex={-1} className="workspace-modal-container workspace-modal-container--editor">
             <KnowledgeEditor
               api={api}
               baseline={editing === "edit" ? editorBaseline : null}
               document={editing === "edit" ? document_?.document ?? null : null}
-              onClose={() => setEditing(null)}
+              onClose={closeEditorImmediately}
               onSaved={onSaved}
+              onDirtyChange={setEditorDirty}
+              discardRequestToken={editorDiscardToken}
             />
           </div>
         </div>
@@ -552,6 +705,14 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
         <aside className="workspace-toast workspace-toast--error" role="alert">
           <span className="workspace-toast__icon"><UiIcon name="alert-triangle" size={14} /></span>
           <span className="workspace-toast__text">{actionError.message}</span>
+          <button
+            type="button"
+            className="workspace-toast__dismiss"
+            aria-label="关闭错误提示"
+            onClick={() => setActionError(null)}
+          >
+            ✕
+          </button>
         </aside>
       )}
 
@@ -733,7 +894,19 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                     type="button"
                     className="knowledge-detail-btn knowledge-detail-btn--restore"
                     disabled={!document_}
-                    onClick={() => { setPending({ kind: "restore", revision: CURRENT_REVISION, reason: "" }); setActionReason(""); }}
+                    onClick={() => {
+                      if (!document_) return;
+                      setPending({
+                        kind: "restore",
+                        revision: {
+                          ...CURRENT_REVISION,
+                          revision_id: document_.current_revision_id,
+                          title: document_.summary.title,
+                        },
+                        reason: "",
+                      });
+                      setActionReason("");
+                    }}
                   >
                     恢复
                   </button>
@@ -760,7 +933,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 <button
                   type="button"
                   className="knowledge-detail-btn knowledge-detail-btn--merge"
-                  disabled={!document_ || items.length < 2}
+                  disabled={!document_ || items.length < 2 || Boolean(mergeTargetLoading)}
                   onClick={() => setMergeTargets((open) => !open)}
                 >
                   合并到…
@@ -863,7 +1036,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           aria-modal="true"
           aria-label="选择合并目标"
         >
-          <div className="workspace-modal-backdrop" onClick={() => setMergeTargets(false)} />
+          <div className="workspace-modal-backdrop" onClick={() => { if (!mergeTargetLoading) setMergeTargets(false); }} />
           <div ref={activeModalKind === "merge" ? activeModalRef : undefined} tabIndex={-1} className="workspace-modal-container workspace-merge-modal">
             <header className="workspace-analysis-editor__header">
               <div className="workspace-analysis-editor__header-info">
@@ -879,6 +1052,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 type="button"
                 className="workspace-analysis-editor__close"
                 onClick={() => setMergeTargets(false)}
+                disabled={Boolean(mergeTargetLoading)}
                 aria-label="关闭"
               >
                 ✕
@@ -896,14 +1070,13 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                         type="button"
                         className="workspace-merge-candidate-btn"
                         aria-label={`合并到 ${candidate.title}`}
-                        onClick={() => {
-                          setPending({ kind: "merge", target: candidate, reason: "" });
-                          setActionReason("");
-                          setMergeTargets(false);
-                        }}
+                        disabled={Boolean(mergeTargetLoading)}
+                        onClick={() => void selectMergeTarget(candidate)}
                       >
                         <div className="workspace-merge-candidate-btn__top">
-                          <span className="workspace-merge-candidate-btn__title">{candidate.title}</span>
+                          <span className="workspace-merge-candidate-btn__title">
+                            {mergeTargetLoading === candidate.entry_id ? `${candidate.title}（读取中…）` : candidate.title}
+                          </span>
                           <WorkspaceBadge tone={knowledgeKindTone(candidate.kind)}>
                             {knowledgeKindLabel(candidate.kind)}
                           </WorkspaceBadge>
@@ -918,7 +1091,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             </div>
 
             <div className="workspace-analysis-editor__actions">
-              <button type="button" onClick={() => setMergeTargets(false)}>取消</button>
+              <button type="button" onClick={() => setMergeTargets(false)} disabled={Boolean(mergeTargetLoading)}>取消</button>
             </div>
           </div>
         </div>
@@ -931,7 +1104,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           aria-modal="true"
           aria-label="确认操作"
         >
-          <div className="workspace-modal-backdrop" onClick={() => setPending(null)} />
+          <div className="workspace-modal-backdrop" onClick={() => { if (!actionBusy) setPending(null); }} />
           <div ref={activeModalKind === "pending" ? activeModalRef : undefined} tabIndex={-1} className="workspace-modal-container workspace-modal-container--dialog">
             <div className="workspace-analysis-editor workspace-analysis-editor--dialog">
               <header className="workspace-analysis-editor__header">
@@ -946,13 +1119,16 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                   type="button"
                   className="workspace-analysis-editor__close"
                   onClick={() => setPending(null)}
+                  disabled={actionBusy}
                   aria-label="关闭"
                 >
                   ✕
                 </button>
               </header>
-              {pending.kind === "merge" && (
-                <p className="workspace-analysis-editor__hint">目标条目：<strong>{pending.target.title}</strong></p>
+              {pending.kind === "merge" && document_ && (
+                <p className="workspace-analysis-editor__hint">
+                  将「<strong>{document_.summary.title}</strong>」并入「<strong>{pending.target.title}</strong>」，来源正文与引用将追加到目标条目并保留历史审计。
+                </p>
               )}
               <div className="workspace-analysis-editor__field">
                 <label htmlFor="knowledge-action-reason">原因（写入审计记录）</label>
@@ -960,12 +1136,15 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                   id="knowledge-action-reason"
                   placeholder="请输入操作原因，供后续审计追踪…"
                   value={actionReason}
+                  disabled={actionBusy}
                   onChange={(event) => setActionReason(event.target.value)}
                 />
               </div>
               <div className="workspace-analysis-editor__actions">
-                <button type="button" onClick={() => setPending(null)}>取消</button>
-                <button type="button" className="workspace-btn-warning" onClick={runAction}>确认执行</button>
+                <button type="button" onClick={() => setPending(null)} disabled={actionBusy}>取消</button>
+                <button type="button" className="workspace-btn-warning" onClick={runAction} disabled={actionBusy}>
+                  {actionBusy ? "执行中…" : "确认执行"}
+                </button>
               </div>
             </div>
           </div>
@@ -977,6 +1156,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
         title="引用来源"
         subtitle={heading}
         onClose={() => setOpenCitation(null)}
+        closeLabel="关闭来源"
         width="wide"
       >
         {openCitation && (
@@ -985,6 +1165,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             citation={openCitation}
             entryTitle={heading}
             onClose={() => setOpenCitation(null)}
+            embeddedInDrawer
           />
         )}
       </SideDrawer>

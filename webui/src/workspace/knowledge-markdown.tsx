@@ -8,6 +8,8 @@ const INLINE_TOKEN = /(\*\*[^*]+\*\*|`[^`]+`)/g;
 const HEADING = /^#{1,6}\s+(.*)$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+const QUOTE = /^\s*>\s?(.*)$/;
+const FENCE = /^\s*```/;
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   return text
@@ -40,12 +42,54 @@ export function renderKnowledgeMarkdown(markdown: string): ReactNode {
       continue;
     }
 
+    if (FENCE.test(line)) {
+      const codeLines: string[] = [];
+      cursor += 1;
+      while (cursor < lines.length && !FENCE.test(lines[cursor])) {
+        codeLines.push(lines[cursor]);
+        cursor += 1;
+      }
+      if (cursor < lines.length && FENCE.test(lines[cursor])) {
+        cursor += 1;
+      }
+      blocks.push(
+        <pre key={`code-${blockIndex}`}>
+          <code>{codeLines.join("\n")}</code>
+        </pre>,
+      );
+      blockIndex += 1;
+      continue;
+    }
+
     const heading = HEADING.exec(line);
     if (heading) {
       const key = `heading-${blockIndex}`;
       blocks.push(<h4 key={key}>{renderInline(heading[1], key)}</h4>);
       blockIndex += 1;
       cursor += 1;
+      continue;
+    }
+
+    if (QUOTE.test(line)) {
+      const quoteLines: string[] = [];
+      while (cursor < lines.length) {
+        const match = QUOTE.exec(lines[cursor]);
+        if (!match) break;
+        quoteLines.push(match[1]);
+        cursor += 1;
+      }
+      const key = `quote-${blockIndex}`;
+      const content: ReactNode[] = [];
+      quoteLines.forEach((text, index) => {
+        if (index > 0) content.push(<br key={`${key}-br-${index}`} />);
+        content.push(<Fragment key={`${key}-text-${index}`}>{renderInline(text, `${key}-${index}`)}</Fragment>);
+      });
+      blocks.push(
+        <blockquote key={key}>
+          <p>{content}</p>
+        </blockquote>,
+      );
+      blockIndex += 1;
       continue;
     }
 
@@ -65,7 +109,15 @@ export function renderKnowledgeMarkdown(markdown: string): ReactNode {
     }
 
     const paragraph: string[] = [];
-    while (cursor < lines.length && lines[cursor].trim() && !HEADING.test(lines[cursor]) && !BULLET.test(lines[cursor]) && !ORDERED.test(lines[cursor])) {
+    while (
+      cursor < lines.length &&
+      lines[cursor].trim() &&
+      !FENCE.test(lines[cursor]) &&
+      !HEADING.test(lines[cursor]) &&
+      !QUOTE.test(lines[cursor]) &&
+      !BULLET.test(lines[cursor]) &&
+      !ORDERED.test(lines[cursor])
+    ) {
       paragraph.push(lines[cursor]);
       cursor += 1;
     }

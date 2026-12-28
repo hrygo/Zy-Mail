@@ -104,6 +104,42 @@ export function documentFromMarkdown(
 }
 
 /**
+ * Make a document safe to submit to the knowledge write contract.
+ *
+ * `documentFromMarkdown` preserves `quote` blocks verbatim for lossless
+ * round-tripping. The backend rejects any `quote` block whose `citation_ids`
+ * list is empty, and any block referencing a citation id absent from the
+ * payload. Normalize those blocks only at submit/merge time so markdown
+ * round-tripping remains untouched.
+ */
+export function normalizeDocumentForWrite(
+  document: KnowledgeDocument,
+  availableCitationIds: string[],
+): KnowledgeDocument {
+  const known = new Set(availableCitationIds);
+  const firstCitationId = availableCitationIds[0] ?? null;
+  return {
+    schema_version: document.schema_version,
+    blocks: document.blocks.map((block) => {
+      const validIds = (block.citation_ids ?? []).filter((id) => known.has(id));
+      if (block.kind === "quote" && validIds.length === 0) {
+        if (firstCitationId) {
+          return { ...block, citation_ids: [firstCitationId] };
+        }
+        return {
+          ...block,
+          kind: "paragraph",
+          text: block.text.startsWith("> ") ? block.text : `> ${block.text}`,
+          citation_ids: [],
+        };
+      }
+      if (validIds.length === (block.citation_ids ?? []).length) return block;
+      return { ...block, citation_ids: validIds };
+    }),
+  };
+}
+
+/**
  * Blocks back to markdown.
  *
  * The inverse of `documentFromMarkdown`, and deliberately the only renderer:

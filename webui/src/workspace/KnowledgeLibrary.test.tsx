@@ -855,3 +855,323 @@ test("a cancelled decision sends nothing at all", async () => {
   expect(knowledgeWrite).not.toHaveBeenCalled();
   expect(text()).not.toContain("确认归档");
 });
+
+// --- KN-001 ~ KN-009 regression coverage -----------------------------------
+
+test("KN-001 & KN-003: editor uses generic placeholder, hides recipient_group on create, and kind filter supports recipient_group", async () => {
+  const knowledgeSearch = vi.fn().mockResolvedValue(searchResult([]));
+  await mount({ knowledgeSearch, knowledgeRead: vi.fn() });
+
+  await click("类型");
+  const filterSelect = field("knowledge-kind-filter") as HTMLSelectElement;
+  expect(Array.from(filterSelect.options).map((option) => option.value)).toContain("recipient_group");
+
+  await click("新建知识");
+  const titleInput = field("knowledge-editor-entry-title") as HTMLInputElement;
+  expect(titleInput.placeholder).toContain("核心服务发布前");
+  const kindSelect = field("knowledge-editor-kind") as HTMLSelectElement;
+  expect(Array.from(kindSelect.options).map((option) => option.value)).not.toContain("recipient_group");
+});
+
+test("KN-002: creating with uncited quote markdown downgrades quote block instead of failing 422, and binds first citation when present", async () => {
+  const knowledgeWrite = vi.fn()
+    .mockResolvedValueOnce({
+      schema_version: 2,
+      results: [{
+        operation_id: "op_q1",
+        request_id: "req_q1",
+        outcome: "created",
+        entry_id: "kn_quote_plain",
+        revision_id: "kr_q1",
+        version: 1,
+        changed_fields: [],
+        index_state: "current",
+        warnings: [],
+        summary: summaryOf("kn_quote_plain", "无引用引用块"),
+      }],
+      side_effects: {},
+    })
+    .mockResolvedValueOnce({
+      schema_version: 2,
+      results: [{
+        operation_id: "op_q2",
+        request_id: "req_q2",
+        outcome: "created",
+        entry_id: "kn_quote_cited",
+        revision_id: "kr_q2",
+        version: 1,
+        changed_fields: [],
+        index_state: "current",
+        warnings: [],
+        summary: summaryOf("kn_quote_cited", "带引用引用块"),
+      }],
+      side_effects: {},
+    });
+
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([])),
+    knowledgeRead: vi.fn().mockResolvedValue(readResult([documentItem(summaryOf("kn_quote_plain", "无引用引用块"))])),
+    knowledgeWrite,
+    mailSearch: vi.fn().mockResolvedValue({
+      count: 1, total: 1, page: 1, pageCount: 1, limit: 20,
+      results: [{ id: 88, api_mid: "mid-quote-88", subject: "变更评审纪要", from_addr: "ops@example.test", date: "2026-09-05T08:00:00+08:00", snippet: "紧急修复须审批" }],
+    }),
+  });
+
+  // Case 1: uncited quote -> downgraded to paragraph preserving "> "
+  await click("新建知识");
+  await act(async () => {
+    setValue(field("knowledge-editor-entry-title"), "无引用引用块");
+    setValue(field("knowledge-editor-body"), "> 紧急修复须审批");
+  });
+  await act(async () => {
+    field("knowledge-editor-entry-title").closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const firstBlocks = knowledgeWrite.mock.calls[0]?.[0]?.commands?.[0]?.document?.blocks;
+  expect(firstBlocks).toHaveLength(1);
+  expect(firstBlocks[0]).toMatchObject({ kind: "paragraph", text: "> 紧急修复须审批", citation_ids: [] });
+
+  // Case 2: quote with citation -> keeps kind="quote" and binds first citation id
+  await click("新建知识");
+  await act(async () => {
+    setValue(field("knowledge-editor-entry-title"), "带引用引用块");
+    setValue(field("knowledge-editor-body"), "> 紧急修复须审批");
+  });
+  await click("从邮件选取引用");
+  await act(async () => {
+    setValue(field("knowledge-citation-picker"), "变更评审");
+  });
+  await click("查找");
+  await click("引用 变更评审纪要");
+  await act(async () => {
+    field("knowledge-editor-entry-title").closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const secondCmd = knowledgeWrite.mock.calls[1]?.[0]?.commands?.[0];
+  expect(secondCmd.document.blocks[0].kind).toBe("quote");
+  expect(secondCmd.document.blocks[0].citation_ids).toEqual([secondCmd.citations[0].id]);
+});
+
+test("KN-004: merge loads target document, sends real into_expected_revision_id and merged replacement, then selects target", async () => {
+  const source = summaryOf("kn_source", "来源规则", { source_count: 1 });
+  const target = summaryOf("kn_target", "目标规则", { source_count: 1 });
+  const sourceDoc = documentItem(source, {
+    document: {
+      schema_version: 1,
+      blocks: [
+        { id: "bk_s1", kind: "quote", text: "来源引用原文", citation_ids: ["ct_s1"] },
+        { id: "bk_s2", kind: "paragraph", text: "来源补充说明", citation_ids: [] },
+      ],
+    },
+    citations: [
+      { id: "ct_s1", excerpt: "共享摘录", source_version_id: "sv_shared" },
+      { id: "ct_s2", excerpt: "来源独有摘录", source_version_id: "sv_source" },
+    ],
+  });
+  const targetDoc = documentItem(target, {
+    document: {
+      schema_version: 1,
+      blocks: [{ id: "bk_t1", kind: "paragraph", text: "目标已有正文", citation_ids: ["ct_t1"] }],
+    },
+    citations: [{ id: "ct_t1", excerpt: "共享摘录", source_version_id: "sv_shared" }],
+  });
+  const knowledgeWrite = vi.fn().mockResolvedValue({
+    schema_version: 2,
+    results: [{
+      operation_id: "op_merge",
+      request_id: "req_merge",
+      outcome: "merged",
+      entry_id: source.entry_id,
+      revision_id: "kr_target_merged",
+      version: 2,
+      changed_fields: ["status", "merged_into_id"],
+      index_state: "current",
+      warnings: [],
+    }],
+    side_effects: {},
+  });
+
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([source, target])),
+    knowledgeRead: vi.fn().mockImplementation(async (input: { items: Array<{ entry_id: string }> }) => {
+      return readResult([input.items[0].entry_id === target.entry_id ? targetDoc : sourceDoc]);
+    }),
+    knowledgeWrite,
+  });
+  await flush();
+
+  await click("合并到…");
+  await click("合并到 目标规则");
+  await flush();
+  expect(text()).toContain("确认合并");
+
+  await act(async () => {
+    setValue(field("knowledge-action-reason"), "统一收口重复规则");
+  });
+  await click("确认执行");
+  await flush();
+
+  const command = knowledgeWrite.mock.calls[0]?.[0]?.commands?.[0];
+  expect(command).toMatchObject({
+    action: "merge",
+    entry_id: source.entry_id,
+    expected_revision_id: source.revision_id,
+    into_entry_id: target.entry_id,
+    into_expected_revision_id: target.revision_id,
+    reason: "统一收口重复规则",
+  });
+  // Shared citation is deduplicated; unique source citation is preserved.
+  expect(command.replacement.citations).toHaveLength(2);
+  const blockTexts = command.replacement.document.blocks.map((block: { text: string }) => block.text);
+  expect(blockTexts).toContain("目标已有正文");
+  expect(blockTexts).toContain("并入来源：来源规则");
+  expect(blockTexts).toContain("来源补充说明");
+  expect(command.replacement.document.blocks.find((block: { text: string }) => block.text === "来源引用原文")?.citation_ids).toEqual(["ct_m_1"]);
+  expect(text()).toContain("已合并到「目标规则」。");
+});
+
+test("KN-005: restoring an archived entry passes current_revision_id", async () => {
+  const archived = summaryOf("kn_archived_entry", "已归档条目", { status: "archived" });
+  const knowledgeWrite = vi.fn().mockResolvedValue({
+    schema_version: 2,
+    results: [{
+      operation_id: "op_restore",
+      request_id: "req_restore",
+      outcome: "restored",
+      entry_id: archived.entry_id,
+      revision_id: "kr_restored",
+      version: 2,
+      changed_fields: ["status"],
+      index_state: "current",
+      warnings: [],
+    }],
+    side_effects: {},
+  });
+
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([archived])),
+    knowledgeRead: vi.fn().mockResolvedValue(readResult([documentItem(archived, { state: stateOf({ status: "archived" }) })])),
+    knowledgeWrite,
+  });
+  await flush();
+
+  await click("恢复");
+  await act(async () => {
+    setValue(field("knowledge-action-reason"), "规则重新生效");
+  });
+  await click("确认执行");
+  await flush();
+
+  const command = knowledgeWrite.mock.calls[0]?.[0]?.commands?.[0];
+  expect(command).toMatchObject({
+    action: "restore",
+    entry_id: archived.entry_id,
+    expected_revision_id: archived.revision_id,
+    restore_revision_id: archived.revision_id,
+    reason: "规则重新生效",
+  });
+});
+
+test("KN-006: pressing Enter in citation picker searches mail without submitting editor, and dirty close asks confirmation", async () => {
+  const mailSearch = vi.fn().mockResolvedValue({
+    count: 1, total: 1, page: 1, pageCount: 1, limit: 20,
+    results: [{ id: 12, api_mid: "mid-12", subject: "发布审批通知", from_addr: "rel@example.test", date: "2026-09-05T08:00:00+08:00", snippet: "审批通过" }],
+  });
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([])),
+    knowledgeRead: vi.fn(),
+    mailSearch,
+  });
+
+  await click("新建知识");
+  await click("从邮件选取引用");
+  const picker = field("knowledge-citation-picker");
+  await act(async () => {
+    setValue(picker, "发布审批");
+  });
+  await act(async () => {
+    picker.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mailSearch).toHaveBeenCalledWith({ keyword: "发布审批", limit: 20 });
+  expect(text()).toContain("发布审批通知");
+  expect(text()).not.toContain("标题不能为空。");
+
+  // Dirty close protection
+  await act(async () => {
+    setValue(field("knowledge-editor-entry-title"), "未保存标题");
+  });
+  await click("关闭");
+  expect(text()).toContain("有未保存的编辑内容");
+  await click("继续编辑");
+  expect((field("knowledge-editor-entry-title") as HTMLInputElement).value).toBe("未保存标题");
+  await click("取消");
+  await click("放弃并关闭");
+  expect(container?.querySelector("#knowledge-editor-entry-title")).toBeNull();
+});
+
+test("KN-007 & KN-008 & KN-009: reviewDueOnly empty state clears stale detail, FilterPopover badge excludes reviewDueOnly, error toast dismisses, and source drawer provides copy feedback", async () => {
+  const entry = summaryOf("kn_not_due", "未到期条目", { review_due: false, source_count: 1 });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([entry])),
+    knowledgeRead: vi.fn().mockImplementation(async (input: { items: Array<Record<string, unknown>> }) => {
+      if (input.items[0].view === "source") {
+        return readResult([{
+          view: "source",
+          source_version_id: "sv_1",
+          source_kind: "email",
+          verification: "captured",
+          display_name: "原文邮件",
+          text: "原文内容片段",
+          truncated: false,
+          next_cursor: null,
+          warnings: [],
+        }]);
+      }
+      return readResult([documentItem(entry, {
+        citations: [{ id: "ct_1", excerpt: "原文内容片段", source_version_id: "sv_1" }],
+      })]);
+    }),
+  });
+  await flush();
+
+  // Source drawer deduplicated inside SideDrawer + copy feedback
+  await click("查看来源");
+  await flush();
+  expect(container?.querySelectorAll(".knowledge-source__header")).toHaveLength(0);
+  await click("复制全文");
+  expect(writeText).toHaveBeenCalledWith("原文内容片段");
+  expect(text()).toContain("✓ 已复制");
+  await click("关闭来源");
+
+  // reviewDueOnly empty state clears stale detail and does not pollute FilterPopover count
+  await click("仅看待复核");
+  await flush();
+  expect(text()).toContain("当前列表中没有待复核条目");
+  expect(container?.querySelector(".workspace-detail")).toBeNull();
+  const filterBtn = container?.querySelector(".zy-filter-popover__trigger, button[aria-haspopup]");
+  expect(filterBtn?.textContent).not.toContain("1");
+
+  // Error toast is dismissible
+  await click("查看全部条目");
+  await flush();
+  await click("归档");
+  await click("确认执行");
+  await flush();
+  expect(text()).toContain("请填写原因");
+  await click("关闭错误提示");
+  expect(container?.querySelector(".workspace-toast--error")).toBeNull();
+});
