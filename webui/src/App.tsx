@@ -472,13 +472,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const mailboxStaleRef = useRef(false);
   const sessionReadPinnedMailIdsRef = useRef<Set<number>>(new Set());
   const sessionReadPinnedThreadIdsRef = useRef<Set<number>>(new Set());
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => {
+  const [onboardingState, setOnboardingState] = useState<"closed" | "auto" | "manual">(() => {
     try {
-      return typeof localStorage !== "undefined" && !localStorage.getItem(ONBOARDING_STORAGE_KEY);
+      return typeof localStorage !== "undefined" && !localStorage.getItem(ONBOARDING_STORAGE_KEY) ? "auto" : "closed";
     } catch {
-      return false;
+      return "closed";
     }
   });
+  const isOnboardingOpen = onboardingState !== "closed";
   const [suggestions, setSuggestions] = useState<ClassificationSuggestion[]>([]);
   const setSuggestionMsg = useCallback((message: string | null) => {
     if (!message) return;
@@ -755,8 +756,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     const endpoint = snapshot.listMode === "thread" ? "/api/threads" : "/api/emails";
     let url = `${endpoint}?direction=${snapshot.folder}&page=${snapshot.page}&limit=${snapshot.limit}`;
     if (snapshot.levelFilter !== "all") url += `&level=${encodeURIComponent(snapshot.levelFilter)}`;
-    if (snapshot.readStatusFilter !== "all") url += `&read_status=${encodeURIComponent(snapshot.readStatusFilter)}`;
-    if (snapshot.triageFilter !== "all") url += `&triage_state=${encodeURIComponent(snapshot.triageFilter)}`;
+    if (snapshot.folder !== "outbound" && snapshot.readStatusFilter !== "all") url += `&read_status=${encodeURIComponent(snapshot.readStatusFilter)}`;
+    if (snapshot.folder !== "outbound" && snapshot.triageFilter !== "all") url += `&triage_state=${encodeURIComponent(snapshot.triageFilter)}`;
     if (snapshot.sortFilter !== "latest") url += `&sort=${encodeURIComponent(snapshot.sortFilter)}`;
 
     if (!isBackgroundRefresh) {
@@ -1539,6 +1540,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     if (wasSpam) {
       setTriageFilter("all");
     }
+    if (nextFolder === "outbound") {
+      if (readStatusFilter !== "all") setReadStatusFilter("all");
+      if (triageFilter !== "all") setTriageFilter("all");
+    }
     if (nextFolder === folder && !wasSpam) return;
     invalidateMailbox();
     clearWorkspaceSelection();
@@ -1907,7 +1912,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     setSearchSelectedEmailId(null);
     setSearchDetailStack([]);
     window.setTimeout(() => {
-      if (!origin || origin.view === "mail") document.querySelector<HTMLElement>(".mailbox-search-trigger")?.focus();
+      if (!origin || origin.view === "mail") document.querySelector<HTMLElement>("#main-content")?.focus();
     }, 0);
   };
 
@@ -2421,6 +2426,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           clearWorkspaceSelection();
           setView("mail");
           setFolder("outbound");
+          setReadStatusFilter("all");
+          setTriageFilter("all");
         });
       },
     });
@@ -2607,7 +2614,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
               onOpenStatus={openSystemStatus}
               onOpenUpdate={openSoftwareUpdate}
-              onOpenOnboarding={() => setIsOnboardingOpen(true)}
+              onOpenOnboarding={() => setOnboardingState("manual")}
               syncRunning={syncRunning}
               activeJobType={activeJobType}
               updateBadge={updateBadge}
@@ -3014,7 +3021,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         <Suspense fallback={null}>
           <OnboardingModal
             isOpen={isOnboardingOpen}
-            onClose={() => setIsOnboardingOpen(false)}
+            manualOpen={onboardingState === "manual"}
+            onClose={() => setOnboardingState("closed")}
             todayReportAvailable={view === "today" && latestReportDate !== undefined ? latestReportDate === getCstTodayDateStr() : undefined}
             onViewTodayReport={() => void requestNavigation(() => {
               setView("today");

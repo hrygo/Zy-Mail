@@ -324,13 +324,14 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 .knowledge-workbench__badge {
   display: inline-flex;
   align-items: center;
-  padding: calc(var(--space-1) / 2) var(--space-2);
+  height: 22px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-full);
-  font-size: var(--font-2xs);
-  font-weight: var(--weight-semibold);
-  background: var(--color-blue-50);
-  color: var(--accent-blue);
-  border: var(--border-width) solid var(--color-blue-200);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-divider);
 }
 
 .knowledge-workbench__description {
@@ -3799,12 +3800,13 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 .knowledge-workbench__policy-summary {
   display: inline-flex;
   align-items: center;
-  padding: calc(var(--space-1) / 2) var(--space-2);
+  height: 22px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-full);
   border: var(--border-width) solid var(--status-neutral-border);
   background: var(--status-neutral-bg);
   color: var(--status-neutral-fg);
-  font-size: var(--font-2xs);
+  font-size: var(--font-xs);
   font-weight: var(--weight-medium);
 }
 

@@ -318,20 +318,100 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   flex-shrink: 0;
 }
 
-.today-report-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: var(--button-height-xs);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-sm);
+.today-cockpit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  margin: var(--space-2-5) 0 var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
   background: var(--surface-subtle);
+  border: var(--border-width) solid var(--border-divider);
+}
+
+.today-cockpit__briefing,
+.today-cockpit__progress {
+  width: 100%;
+  min-width: 0;
+}
+
+.today-cockpit .today-inline-progress-wrap {
+  width: 100%;
+}
+
+.today-cockpit .today-progress-summary {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.today-cockpit .today-mini-progress-track {
+  width: 64px;
+  height: 6px;
+}
+
+.today-progress-summary__chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  opacity: 0.72;
+}
+
+.today-cockpit .today-capsule-text--full {
+  display: inline;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.today-cockpit .today-capsule-text--compact {
+  display: none;
+}
+
+.today-report-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px var(--space-2-5);
+  border-radius: var(--radius-md);
+  background: var(--surface-default);
   border: var(--border-width) solid var(--border-card);
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   white-space: nowrap;
+  overflow: hidden;
+  text-align: left;
+}
+
+.today-report-pill__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-report-pill--clickable::after {
+  content: "→";
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: var(--font-xs);
+  opacity: 0.65;
+  transition: transform var(--transition-fast), opacity var(--transition-fast);
+}
+
+.today-report-pill--clickable:hover::after {
+  opacity: 1;
+  transform: translateX(2px);
 }
 
 .today-report-pill--clickable {
@@ -1736,10 +1816,10 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--layout-today-empty-strip-height);
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) dashed var(--border-subtle);
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--surface-subtle);
   box-sizing: border-box;
@@ -1748,32 +1828,33 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-empty-strip__lead {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   color: var(--text-muted);
-  font-size: var(--font-sm);
+  font-size: var(--font-xs);
   min-width: 0;
 }
 
 .today-empty-strip__cta {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2-5);
-  border: var(--border-width) solid var(--control-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-default);
-  color: var(--text-primary);
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--link-color);
+  font: inherit;
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .today-empty-strip__cta:hover {
-  background: var(--surface-subtle);
-  border-color: var(--control-border-hover);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
 }
 
 .today-section-cleared {
@@ -4014,16 +4095,10 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 @container today-page (max-width: 979px) {
-  .today-report-pill {
-    padding: 0 7px;
-    gap: 4px;
-  }
-  .today-report-pill__label {
-    display: none;
-  }
   .today-done-popover {
-    right: 0;
-    left: auto;
+    left: 0;
+    right: auto;
+    max-width: min(340px, calc(100vw - 32px));
   }
 }
 

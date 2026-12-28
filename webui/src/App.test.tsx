@@ -1151,6 +1151,7 @@ test("carries the spam state from the spam mailbox into a primary-entry search",
     return Promise.resolve({ ok: true, json: async () => ({}) });
   });
   vi.stubGlobal("fetch", fetchMock);
+  localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -1167,7 +1168,7 @@ test("carries the spam state from the spam mailbox into a primary-entry search",
   expect(container!.querySelector(".mailbox-panel")?.getAttribute("aria-label")).toBe("垃圾邮件列表");
 
   await act(async () => {
-    container!.querySelector<HTMLButtonElement>('button[aria-label="打开全局邮件搜索"]')?.click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
     await flush();
   });
   const input = container.querySelector<HTMLInputElement>('input[aria-label="全局邮件搜索"]');
@@ -1581,6 +1582,7 @@ test("mode, folder, filters, and limit changes clear a selection and reset to pa
       await flush();
     });
   };
+  localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
   await act(async () => {
     root?.render(<App initialView="mail" />);
     await flush();
@@ -1621,9 +1623,8 @@ test("mode, folder, filters, and limit changes clear a selection and reset to pa
 
   await pageTwo();
   await selectMailRow();
-  const searchTrigger = container.querySelector<HTMLButtonElement>(".mailbox-search-trigger");
   await act(async () => {
-    searchTrigger?.click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
     await flush();
   });
   expect(document.activeElement).toBe(container.querySelector('input[aria-label="全局邮件搜索"]'));
@@ -2270,9 +2271,8 @@ test("terminal sync refresh uses the latest mode, filters, page, limit, and keyw
     level.dispatchEvent(new Event("change", { bubbles: true }));
     await flush();
   });
-  const searchTrigger = container.querySelector<HTMLButtonElement>(".mailbox-search-trigger");
   await act(async () => {
-    searchTrigger?.click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
     await flush();
   });
   const limitSelect = container.querySelector(".mailbox-panel__footer select") as HTMLSelectElement;
@@ -3902,4 +3902,90 @@ test("refreshes open SearchView detail when triaged via keyboard shortcut", asyn
   expect(triageState).toBe("handled");
   expect(detailCalls).toBe(2);
 });
+
+test("switching from inbound to outbound resets unread/open filters and omits them from outbound query", async () => {
+  localStorage.setItem("zymail_list_mode", "mail");
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/health") return Promise.resolve({ ok: true, json: async () => ({ status: "ok", service: "zy-mail-webui" }) });
+    if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 5, byDirection: [{ direction: "inbound", cnt: 3 }, { direction: "outbound", cnt: 2 }] }) });
+    if (url.startsWith("/api/emails?")) {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          count: 1,
+          total: 1,
+          page: 1,
+          pageCount: 1,
+          limit: 100,
+          results: [{ id: 10, subject: "Mail", direction: url.includes("direction=outbound") ? "outbound" : "inbound", date: "2026-08-07 10:00:00" }],
+        }),
+      });
+    }
+    if (url === "/api/emails/10") return Promise.resolve({ ok: true, json: async () => ({ email: { id: 10, subject: "Mail", direction: "inbound", date: "2026-08-07 10:00:00", text_body: "body" }, actions: [], attachments: [], threadMails: [] }) });
+    if (url === "/api/files/roots") return Promise.resolve({ ok: true, json: async () => ({ roots: [] }) });
+    if (url === "/api/jobs") return Promise.resolve({ ok: true, json: async () => ({ running: null }) });
+    return Promise.resolve({ ok: true, json: async () => ({ type: "directory", entries: [] }) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<App initialView="mail" />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Activate unread and open filters in inbound
+  const unreadBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.includes("未读") && b.closest(".mailbox-filter-strip"),
+  );
+  const openBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.includes("待处理") && b.closest(".mailbox-filter-strip"),
+  );
+  expect(unreadBtn).toBeDefined();
+  expect(openBtn).toBeDefined();
+
+  await act(async () => {
+    unreadBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    openBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const inboundWithFilters = fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.startsWith("/api/emails?direction=inbound"))
+    .at(-1);
+  expect(inboundWithFilters).toContain("read_status=unread");
+  expect(inboundWithFilters).toContain("triage_state=open");
+
+  // Switch to Outbox
+  const outboundButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+    button.textContent?.includes("发件箱"),
+  );
+  await act(async () => {
+    outboundButton?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const outboundRequest = fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.startsWith("/api/emails?direction=outbound"))
+    .at(-1);
+  expect(outboundRequest).toBeDefined();
+  expect(outboundRequest).not.toContain("read_status=");
+  expect(outboundRequest).not.toContain("triage_state=");
+  const outboundStripButtons = Array.from(container.querySelectorAll(".mailbox-filter-strip button")).map(
+    (b) => b.textContent ?? "",
+  );
+  expect(outboundStripButtons.some((t) => t.includes("未读"))).toBe(false);
+  expect(outboundStripButtons.some((t) => t.includes("待处理"))).toBe(false);
+});
+
 

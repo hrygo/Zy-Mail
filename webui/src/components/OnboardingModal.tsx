@@ -27,6 +27,7 @@ export { ONBOARDING_STORAGE_KEY } from "../onboarding-state";
 
 interface OnboardingModalProps {
   isOpen: boolean;
+  manualOpen?: boolean;
   onClose: () => void;
   onViewTodayReport?: () => void;
   todayReportAvailable?: boolean;
@@ -52,7 +53,7 @@ const NOTIFICATION_PERMISSION_COPY: Record<
   unsupported: "当前环境无法读取系统通知权限状态",
 };
 
-export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayReportAvailable, surfaceOverride }: OnboardingModalProps) {
+export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTodayReport, todayReportAvailable, surfaceOverride }: OnboardingModalProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const totalSteps = STEPS.length;
@@ -122,7 +123,15 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
   // Check the durable desktop preference before showing the guide and mark
   // the guide as seen there as well. Browser WebUI keeps using localStorage.
   useEffect(() => {
-    if (!isOpen || surfaceLoading) return;
+    if (!isOpen) {
+      setDesktopOnboardingChecked(false);
+      return;
+    }
+    if (manualOpen) {
+      setDesktopOnboardingChecked(true);
+      return;
+    }
+    if (surfaceLoading) return;
     if (surfaceInfo?.surface !== "standalone-desktop") {
       setDesktopOnboardingChecked(true);
       return;
@@ -148,7 +157,7 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
     return () => {
       cancelled = true;
     };
-  }, [isOpen, surfaceLoading, surfaceInfo]);
+  }, [isOpen, manualOpen, surfaceLoading, surfaceInfo]);
 
   const handleComplete = () => {
     try {

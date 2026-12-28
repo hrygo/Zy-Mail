@@ -2090,4 +2090,46 @@ describe("Today restore latch", () => {
     });
     expect(container.querySelector(".today-plan-drawer")).toBeNull();
   });
+
+  it("renders structured today-cockpit with briefing and progress separated from filter strip", async () => {
+    const reviewCard = {
+      key: "mail:501",
+      section: "review",
+      title: "需要回复的邮件",
+      reasons: ["direct_mail"],
+      primary_reason: "direct_mail",
+      summary: "请确认方案",
+      email_ids: [501],
+      thread_ids: ["t-501"],
+      actions: [],
+      mail: {
+        id: 501,
+        subject: "需要回复的邮件",
+        from_addr: "alice@example.com",
+        date: "2026-12-28T09:00:00+08:00",
+        is_read: false,
+        triage_state: "open",
+        triage_version: 1,
+      },
+    } as unknown as FocusCard;
+
+    stub((url) => {
+      if (url.pathname === "/api/today/focus") {
+        const section = url.searchParams.get("section") as FocusSection;
+        return response(feed(section, section === "review" ? [reviewCard] : []));
+      }
+      return undefined;
+    });
+
+    await render();
+
+    const cockpit = container.querySelector(".today-cockpit");
+    const filterStrip = container.querySelector(".today-filter-strip");
+    expect(cockpit).not.toBeNull();
+    expect(cockpit?.querySelector(".today-cockpit__briefing .today-report-pill")).not.toBeNull();
+    expect(cockpit?.querySelector(".today-cockpit__progress .today-progress-summary")).not.toBeNull();
+    expect(filterStrip).not.toBeNull();
+    expect(filterStrip?.querySelector(".today-report-pill")).toBeNull();
+    expect(filterStrip?.querySelector(".today-progress-summary")).toBeNull();
+  });
 });

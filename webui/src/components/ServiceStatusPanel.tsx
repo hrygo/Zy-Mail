@@ -332,6 +332,7 @@ export function ServiceStatusPanel({
   const [jobHistory, setJobHistory] = useState<JobStatus[]>([]);
   const [jobsLoaded, setJobsLoaded] = useState<boolean>(false);
   const [activityFilter, setActivityFilter] = useState<"all" | "failed">("all");
+  const [showAllJobs, setShowAllJobs] = useState<boolean>(false);
   const [expandedJobId, setExpandedJobId] = useState<number | null>(null);
   const [copiedJobId, setCopiedJobId] = useState<number | null>(null);
   const [privacyOpen, setPrivacyOpen] = useState<boolean>(false);
@@ -435,12 +436,17 @@ export function ServiceStatusPanel({
     [mergedJobs],
   );
 
+  const DEFAULT_VISIBLE_JOBS_LIMIT = 10;
   const visibleJobs = useMemo(
     () =>
       activityFilter === "failed"
         ? mergedJobs.filter((item) => item.status === "failed" || item.status === "interrupted")
         : mergedJobs,
     [activityFilter, mergedJobs],
+  );
+  const displayedJobs = useMemo(
+    () => (showAllJobs ? visibleJobs : visibleJobs.slice(0, DEFAULT_VISIBLE_JOBS_LIMIT)),
+    [showAllJobs, visibleJobs],
   );
 
   const summary = useMemo(() => {
@@ -732,13 +738,13 @@ export function ServiceStatusPanel({
     (status?.overall === "needs_action" || summary?.sessionComp?.action === "login");
 
   const topbarLeadingContent = (
-    <div className="sync-status-topbar-leading">
-      <h1 id="service-status-title" className="sync-status-topbar-title">
+    <div className="sync-status-topbar-leading ui-header-leading">
+      <h1 id="service-status-title" className="sync-status-topbar-title ui-header-title">
         同步与状态
       </h1>
       {overallMeta && (
         <span
-          className={`service-status-overall-pill is-${overallMeta.tone}`}
+          className={`service-status-overall-pill ui-header-pill is-${overallMeta.tone}`}
           data-testid="service-status-overall"
         >
           <span className="service-status-overall-dot" aria-hidden="true" />
@@ -950,14 +956,21 @@ export function ServiceStatusPanel({
               <h2 id="sync-activity-heading" className="sync-section-title">
                 最近同步记录
               </h2>
-              <span className="sync-section-count">{mergedJobs.length} 条</span>
+              <span className="sync-section-count">
+                {visibleJobs.length > DEFAULT_VISIBLE_JOBS_LIMIT && !showAllJobs
+                  ? `最近 ${DEFAULT_VISIBLE_JOBS_LIMIT} / 共 ${visibleJobs.length} 条`
+                  : `${visibleJobs.length} 条`}
+              </span>
             </div>
             <div className="sync-segmented" role="group" aria-label="同步记录筛选">
               <button
                 type="button"
                 className={`sync-segmented-btn${activityFilter === "all" ? " is-active" : ""}`}
                 aria-pressed={activityFilter === "all"}
-                onClick={() => setActivityFilter("all")}
+                onClick={() => {
+                  setActivityFilter("all");
+                  setShowAllJobs(false);
+                }}
               >
                 全部
               </button>
@@ -965,7 +978,10 @@ export function ServiceStatusPanel({
                 type="button"
                 className={`sync-segmented-btn${activityFilter === "failed" ? " is-active" : ""}`}
                 aria-pressed={activityFilter === "failed"}
-                onClick={() => setActivityFilter("failed")}
+                onClick={() => {
+                  setActivityFilter("failed");
+                  setShowAllJobs(false);
+                }}
               >
                 仅异常{failedJobsCount > 0 ? ` (${failedJobsCount})` : ""}
               </button>
@@ -982,7 +998,8 @@ export function ServiceStatusPanel({
                   : "暂无同步记录，点击上方「同步收件」即可开始首次同步。"}
               </div>
             ) : (
-              visibleJobs.map((job) => {
+              <>
+              {displayedJobs.map((job) => {
                 const isExpanded = expandedJobId === job.id;
                 const parsed = parseSyncLogSummary(job.log, job.status);
                 const timeText = formatTimestamp(job.startedAt) ?? "—";
@@ -1068,7 +1085,22 @@ export function ServiceStatusPanel({
                     )}
                   </div>
                 );
-              })
+              })}
+              {visibleJobs.length > DEFAULT_VISIBLE_JOBS_LIMIT && (
+                <div className="sync-activity-more">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost sync-activity-more-btn"
+                    data-testid="sync-activity-toggle-more"
+                    onClick={() => setShowAllJobs((prev) => !prev)}
+                  >
+                    {showAllJobs
+                      ? `收起至最近 ${DEFAULT_VISIBLE_JOBS_LIMIT} 条`
+                      : `展开其余 ${visibleJobs.length - DEFAULT_VISIBLE_JOBS_LIMIT} 条历史记录`}
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </div>
         </section>

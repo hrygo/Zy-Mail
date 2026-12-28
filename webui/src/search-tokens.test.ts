@@ -66,7 +66,6 @@ describe("global search design token contract", () => {
   it("gives every search control a visible keyboard focus indicator", () => {
     const focusable = [
       ".sidebar-nav__item",
-      ".mailbox-search-trigger",
       ".search-view__filter-chip",
       ".search-view__more-item",
       ".mail-row__match-attachment--action",

@@ -523,13 +523,13 @@ export function PriorityRulesPanel({
   };
 
   const topbarHeading = (
-    <div className="priority-rules-title-row">
-      <h2 id="priority-rules-title" className="priority-rules-topbar-title">优先级规则</h2>
+    <div className="priority-rules-title-row ui-header-leading">
+      <h2 id="priority-rules-title" className="priority-rules-topbar-title ui-header-title">优先级规则</h2>
       {serverSnapshot && (
-        <span className="priority-rules-revision" data-tabular="true">revision {serverSnapshot.revision}</span>
+        <span className="priority-rules-revision ui-header-pill" data-tabular="true">revision {serverSnapshot.revision}</span>
       )}
       {isDirty && (
-        <span className="priority-rules-dirty-indicator" role="status">有未保存更改</span>
+        <span className="priority-rules-dirty-indicator ui-header-pill" role="status">有未保存更改</span>
       )}
     </div>
   );

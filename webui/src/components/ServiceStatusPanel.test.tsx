@@ -288,4 +288,62 @@ describe("ServiceStatusPanel Component", () => {
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("后端状态接口不可用");
   });
+
+  it("shows 10 recent sync records by default and toggles expand/collapse when more than 10 exist", async () => {
+    const history = Array.from({ length: 15 }, (_, idx) => ({
+      id: `job-${idx + 1}`,
+      type: "fetch",
+      status: "completed",
+      startedAt: `2026-12-17T08:${String(idx).padStart(2, "0")}:00.000Z`,
+      endedAt: `2026-12-17T08:${String(idx).padStart(2, "0")}:30.000Z`,
+      summary: `同步任务 #${idx + 1}`,
+    }));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(mockStatus),
+          });
+        }
+        if (url === "/api/jobs") {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ current: null, history }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<ServiceStatusPanel />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelectorAll('[data-testid^="sync-activity-item-"]').length).toBe(10);
+    expect(container.textContent).toContain("最近 10 / 共 15 条");
+
+    const toggleBtn = container.querySelector<HTMLButtonElement>('[data-testid="sync-activity-toggle-more"]');
+    expect(toggleBtn).not.toBeNull();
+
+    await act(async () => {
+      toggleBtn?.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelectorAll('[data-testid^="sync-activity-item-"]').length).toBe(15);
+
+    await act(async () => {
+      toggleBtn?.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelectorAll('[data-testid^="sync-activity-item-"]').length).toBe(10);
+  });
 });

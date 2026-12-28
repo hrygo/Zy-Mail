@@ -4152,9 +4152,10 @@ test("renders scannable recipient and attachment previews inside collapsed summa
     await Promise.resolve();
   });
 
-  const recipientsCard = container?.querySelector(".mail-draft-recipients-card");
+  const recipientsCard = container?.querySelector<HTMLDetailsElement>(".mail-draft-recipients-card");
   expect(recipientsCard?.textContent).toContain(draft.current_revision!.to[0]);
-  expect(container?.querySelector(".mail-draft-meta-disclosure > summary")).toBeNull();
+  expect(recipientsCard?.open).toBe(false);
+  expect(container?.querySelector(".mail-draft-meta-disclosure > summary")?.textContent).toContain("收件人信息");
 
   const attachmentsSummary = container?.querySelector("#mail-draft-attachments-title")?.closest("summary");
   expect(attachmentsSummary?.textContent).toContain("计划.pdf");

@@ -918,6 +918,19 @@
   color: var(--status-neutral-fg);
 }
 
+.sync-activity-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--border-width) solid var(--border-divider);
+}
+
+.sync-activity-more-btn {
+  width: 100%;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
 .sync-diag-message {
   margin: var(--space-1) 0 0;
   font-size: var(--font-sm);

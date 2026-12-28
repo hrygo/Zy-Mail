@@ -272,6 +272,62 @@
   flex-shrink: 0;
 }
 
+/* 1b. Unified Top-Bar Module Header Specification (all modules inside PageHeaderPortal) */
+.ui-header-leading,
+.zymail-header__view-leading > div {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ui-header-title,
+.zymail-header__view-leading h1,
+.zymail-header__view-leading h2 {
+  margin: 0;
+  font-size: var(--font-base);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.ui-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  border: var(--border-width) solid var(--border-divider);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-none);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ui-header-pill[data-tone="active"] {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+}
+
+.ui-header-pill[data-tone="warning"] {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+
+.zymail-header__view-trailing .btn {
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
+}
+
 /* 2. SubToolbar (locked 40px single-row + narrow-rail container query S1/S2/S3) */
 .zy-subtoolbar {
   container-type: inline-size;
