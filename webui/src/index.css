@@ -772,7 +772,7 @@ time, .tabular-nums, [data-tabular="true"] {
   color: var(--text-primary);
   font-size: var(--font-base);
   font-weight: var(--weight-bold);
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-tight);
   white-space: nowrap;
 }
 

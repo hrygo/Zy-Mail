@@ -288,7 +288,7 @@
   font-size: var(--font-base);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-tight);
   color: var(--text-primary);
   white-space: nowrap;
 }
