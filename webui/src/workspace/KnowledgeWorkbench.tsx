@@ -130,12 +130,14 @@ export function KnowledgeWorkbench({
         title="可信来源设置"
         subtitle="知识沉淀策略与外部记忆运行状态"
         onClose={handleClosePolicy}
+        closeLabel="收起设置"
         width="wide"
       >
         <div id="knowledge-policy-region">
           <KnowledgePolicySettings
             api={api}
             onClose={handleClosePolicy}
+            embeddedInDrawer
             onPolicyChange={handlePolicyChange}
             initialDraft={policyDraft}
             onDraftChange={setPolicyDraft}

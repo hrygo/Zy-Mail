@@ -18,6 +18,8 @@ export type KnowledgePolicySettingsProps = {
   api: Pick<WorkspaceApi, "getKnowledgePolicy" | "updateKnowledgePolicy"> &
     Partial<Pick<WorkspaceApi, "getHindsightStatus">>;
   onClose?: () => void;
+  /** Suppresses the duplicate close button when already hosted inside `SideDrawer`. */
+  embeddedInDrawer?: boolean;
   onPolicyChange?: (policy: KnowledgeTrustPolicy, meta?: { isDirty: boolean }) => void;
   initialDraft?: KnowledgePolicyDraftSnapshot | null;
   onDraftChange?: (draft: KnowledgePolicyDraftSnapshot | null) => void;
@@ -325,6 +327,7 @@ function describeHindsightState(hindsight: HindsightRuntimeStatus | null): {
 export function KnowledgePolicySettings({
   api,
   onClose,
+  embeddedInDrawer = false,
   onPolicyChange,
   initialDraft = null,
   onDraftChange,
@@ -641,7 +644,7 @@ export function KnowledgePolicySettings({
           >
             {showPreview ? "收起匹配预览" : "匹配预览与未沉淀原因"}
           </button>
-          {onClose && (
+          {onClose && !embeddedInDrawer && (
             <button
               type="button"
               className="btn btn-sm btn-ghost"

@@ -12,6 +12,8 @@ type KnowledgeSourceDrawerProps = {
   /** Shown in the header so the excerpt is not read out of context. */
   entryTitle?: string;
   onClose: () => void;
+  /** Suppresses the inner header when already hosted inside `SideDrawer`. */
+  embeddedInDrawer?: boolean;
 };
 
 type LoadedSource = {
@@ -86,14 +88,18 @@ export function KnowledgeSourceDrawer({
   citation,
   entryTitle,
   onClose,
+  embeddedInDrawer = false,
 }: KnowledgeSourceDrawerProps) {
   const api = providedApi || createWorkspaceApi();
   const [source, setSource] = useState<LoadedSource | null>(null);
+  const [loadedAt, setLoadedAt] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const sequenceRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const sourceVersionId = citation?.source_version_id ?? null;
 
@@ -133,6 +139,8 @@ export function KnowledgeSourceDrawer({
     setLoading(true);
     setError(null);
     setSource(null);
+    setLoadedAt(null);
+    setCopied(false);
     void load(controller.signal)
       .then((loaded) => {
         // Out-of-order protection: a slower earlier request must not overwrite
@@ -140,6 +148,7 @@ export function KnowledgeSourceDrawer({
         // settle before either is observed.
         if (controller.signal.aborted || sequenceRef.current !== sequence) return;
         setSource(loaded);
+        if (loaded) setLoadedAt(new Date().toISOString());
       })
       .catch((caught: unknown) => {
         if (controller.signal.aborted || sequenceRef.current !== sequence) return;
@@ -151,7 +160,13 @@ export function KnowledgeSourceDrawer({
     return () => controller.abort();
   }, [load, sourceVersionId]);
 
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  useEffect(() => () => {
+    controllerRef.current?.abort();
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
 
   const loadMore = async () => {
     if (!source?.next_cursor || loadingMore) return;
@@ -166,6 +181,7 @@ export function KnowledgeSourceDrawer({
           ? { ...next, text: `${current.text}${next.text}`, truncated: next.truncated, next_cursor: next.next_cursor }
           : next,
       );
+      setLoadedAt(new Date().toISOString());
     } catch (caught) {
       setError(caught instanceof Error ? caught : new Error("继续读取来源失败"));
     } finally {
@@ -177,13 +193,15 @@ export function KnowledgeSourceDrawer({
 
   return (
     <aside className="knowledge-source" aria-label="引用来源" aria-busy={loading}>
-      <header className="knowledge-source__header">
-        <h3 className="knowledge-source__title">
-          来源
-          {entryTitle ? <small className="knowledge-source__context"> · {entryTitle}</small> : null}
-        </h3>
-        <button type="button" className="knowledge-source__close" onClick={onClose}>关闭来源</button>
-      </header>
+      {!embeddedInDrawer && (
+        <header className="knowledge-source__header">
+          <h3 className="knowledge-source__title">
+            来源
+            {entryTitle ? <small className="knowledge-source__context"> · {entryTitle}</small> : null}
+          </h3>
+          <button type="button" className="knowledge-source__close" onClick={onClose}>关闭来源</button>
+        </header>
+      )}
 
       {citation && (
         <section className="knowledge-source__citation">
@@ -223,7 +241,7 @@ export function KnowledgeSourceDrawer({
             </div>
             <div>
               <dt>读取时间</dt>
-              <dd>{formatWorkspaceDate(new Date().toISOString())}</dd>
+              <dd>{loadedAt ? formatWorkspaceDate(loadedAt) : "—"}</dd>
             </div>
           </dl>
 
@@ -250,10 +268,20 @@ export function KnowledgeSourceDrawer({
                   <button
                     type="button"
                     className="knowledge-source__copy-btn"
-                    onClick={() => navigator.clipboard?.writeText(source.text)}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(source.text);
+                      setCopied(true);
+                      if (copyTimerRef.current !== null) {
+                        window.clearTimeout(copyTimerRef.current);
+                      }
+                      copyTimerRef.current = window.setTimeout(() => {
+                        setCopied(false);
+                        copyTimerRef.current = null;
+                      }, 2000);
+                    }}
                     title="复制原文"
                   >
-                    复制全文
+                    {copied ? "✓ 已复制" : "复制全文"}
                   </button>
                 </div>
                 {/* Plain text on purpose for security. Excerpt is visually highlighted if found. */}

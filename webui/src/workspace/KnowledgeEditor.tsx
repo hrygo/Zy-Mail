@@ -1,4 +1,4 @@
-import React, { FormEvent, useCallback, useMemo, useRef, useState } from "react";
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { WorkspaceBadge } from "../components/workspace/WorkspaceBadge";
 import { WorkspaceState } from "../components/workspace/WorkspaceState";
@@ -9,6 +9,8 @@ import {
   StableRequestId,
   buildRevisePatch,
   documentFromMarkdown,
+  isUnchanged,
+  normalizeDocumentForWrite,
 } from "./knowledge-patch";
 import { formatWorkspaceDate, knowledgeKindLabel, sensitivityLabel } from "./presentation";
 import {
@@ -27,8 +29,8 @@ import { Mail } from "../types";
 const SENSITIVITY_OPTIONS: Sensitivity[] = ["normal", "sensitive", "restricted"];
 const SENSITIVITY_RANK: Record<Sensitivity, number> = { normal: 0, sensitive: 1, restricted: 2 };
 
-const KIND_OPTIONS: KnowledgeKind[] = [
-  "fact", "decision", "constraint", "rule", "lesson", "relationship", "analysis", "recipient_group",
+const CREATABLE_KIND_OPTIONS: KnowledgeKind[] = [
+  "fact", "decision", "constraint", "rule", "lesson", "relationship", "analysis",
 ];
 
 type Conflict = {
@@ -48,6 +50,9 @@ type KnowledgeEditorProps = {
   document?: KnowledgeDocument | null;
   onClose: () => void;
   onSaved: (summary: KnowledgeSummary, entryId: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Incremented by the host modal on backdrop/Esc close attempts while dirty. */
+  discardRequestToken?: number;
 };
 
 function draftFromBaseline(baseline: KnowledgeBaseline): EditorDraft {
@@ -79,7 +84,15 @@ function draftFromBaseline(baseline: KnowledgeBaseline): EditorDraft {
  *   side's work is a decision a person makes, not a tie that breaks by arrival
  *   order.
  */
-export function KnowledgeEditor({ api: providedApi, baseline, document, onClose, onSaved }: KnowledgeEditorProps) {
+export function KnowledgeEditor({
+  api: providedApi,
+  baseline,
+  document,
+  onClose,
+  onSaved,
+  onDirtyChange,
+  discardRequestToken = 0,
+}: KnowledgeEditorProps) {
   const api = useMemo(() => providedApi || createWorkspaceApi(), [providedApi]);
   const [draft, setDraft] = useState<EditorDraft>(() =>
     baseline ? draftFromBaseline(baseline) : {
@@ -95,11 +108,54 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerResults, setPickerResults] = useState<Mail[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerLoading, setPickerLoading] = useState(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+  const seenDiscardTokenRef = useRef(discardRequestToken);
+
+  const isDirty = useMemo(() => {
+    if (baseline) {
+      return !isUnchanged(baseline, draft) || draft.sensitivity !== baseline.sensitivity;
+    }
+    return Boolean(
+      draft.title.trim() ||
+        draft.claim.trim() ||
+        draft.bodyMarkdown.trim() ||
+        draft.addedCitations.length > 0,
+    );
+  }, [baseline, draft]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    if (!isDirty) setShowDiscardConfirm(false);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (discardRequestToken === seenDiscardTokenRef.current) return;
+    seenDiscardTokenRef.current = discardRequestToken;
+    if (saving) return;
+    if (isDirty) setShowDiscardConfirm(true);
+    else onClose();
+  }, [discardRequestToken, isDirty, onClose, saving]);
+
+  useEffect(() => {
+    if (pickerOpen) {
+      pickerRef.current?.scrollIntoView?.({
+        block: pickerResults.length > 0 ? "end" : "nearest",
+        behavior: "auto",
+      });
+    }
+  }, [pickerOpen, pickerResults.length]);
+
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (isDirty) setShowDiscardConfirm(true);
+    else onClose();
+  }, [isDirty, onClose, saving]);
 
   // One id per payload. `forContent` hands back the same id for the same
   // content and a new one the moment the content differs, so a retry is a
@@ -186,12 +242,13 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
     const claim = draft.claim.trim() || title;
     let command: DistributiveOmit<KnowledgeWriteCommand, "request_id">;
     if (creating) {
+      const availableCitationIds = draft.addedCitations.map((citation) => citation.id);
       command = {
         scope_id: LOCAL_KNOWLEDGE_SCOPE,
         action: "create",
         title,
         claim,
-        document: documentFromMarkdown(draft.bodyMarkdown, null),
+        document: normalizeDocumentForWrite(documentFromMarkdown(draft.bodyMarkdown, null), availableCitationIds),
         citations: draft.addedCitations,
         kind: draft.kind,
         sensitivity: draft.sensitivity,
@@ -202,6 +259,21 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
       if (Object.keys(patch).length === 0) {
         setError(new Error("没有需要保存的改动。"));
         return;
+      }
+      const availableCitationIds = [
+        ...draft.keptCitationIds,
+        ...draft.addedCitations.map((citation) => citation.id),
+      ];
+      if (patch.document) {
+        patch.document = normalizeDocumentForWrite(patch.document as KnowledgeDocument, availableCitationIds);
+      } else if (patch.citations && document) {
+        const known = new Set(availableCitationIds);
+        const hasDanglingRef = document.blocks.some((block) =>
+          (block.citation_ids ?? []).some((id) => !known.has(id)),
+        );
+        if (hasDanglingRef) {
+          patch.document = normalizeDocumentForWrite(document, availableCitationIds);
+        }
       }
       command = {
         scope_id: LOCAL_KNOWLEDGE_SCOPE,
@@ -290,6 +362,9 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
 
   const minimumSensitivity = baseline?.sensitivity ?? "normal";
   const inherited = baseline?.citations ?? [];
+  const availableKindOptions = baseline?.kind === "recipient_group"
+    ? [...CREATABLE_KIND_OPTIONS, "recipient_group" as KnowledgeKind]
+    : CREATABLE_KIND_OPTIONS;
 
   return (
     <section className="workspace-analysis-editor" aria-label={baseline ? "修订知识" : "新建知识"}>
@@ -308,13 +383,31 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
         <button
           type="button"
           className="workspace-analysis-editor__close"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={saving}
           aria-label="关闭"
         >
           ✕
         </button>
       </header>
+
+      {showDiscardConfirm && (
+        <div
+          className="workspace-analysis-editor__discard-confirm"
+          role="alertdialog"
+          aria-label="确认放弃未保存修改"
+        >
+          <span>有未保存的编辑内容，确定放弃并关闭吗？</span>
+          <div className="workspace-analysis-editor__discard-actions">
+            <button type="button" onClick={() => setShowDiscardConfirm(false)} disabled={saving}>
+              继续编辑
+            </button>
+            <button type="button" className="workspace-btn-warning" onClick={onClose} disabled={saving}>
+              放弃并关闭
+            </button>
+          </div>
+        </div>
+      )}
 
       {conflict && (
         <WorkspaceState
@@ -369,7 +462,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
             id="knowledge-editor-entry-title"
             value={draft.title}
             onChange={(event) => update({ title: event.target.value })}
-            placeholder="清晰明确的主题或论点，例如：臧俊微是上级部门软件研发中心文书…"
+            placeholder="清晰明确的主题或论点，例如：核心服务发布前须提前 24 小时冻结变更…"
             disabled={saving}
           />
         </div>
@@ -383,7 +476,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
               onChange={(event) => update({ kind: event.target.value as KnowledgeKind })}
               disabled={saving}
             >
-              {KIND_OPTIONS.map((option) => (
+              {availableKindOptions.map((option) => (
                 <option key={option} value={option}>{knowledgeKindLabel(option)}</option>
               ))}
             </select>
@@ -414,7 +507,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
             </select>
             {baseline && (
               <p className="workspace-analysis-editor__hint">
-                已有知识的敏感级别为{sensitivityLabel(minimumSensitivity)}，不能降低。
+                已有知识的敏感级别为{sensitivityLabel(minimumSensitivity)}，修订仅更新内容，不可降低敏感级别。
               </p>
             )}
           </div>
@@ -507,13 +600,20 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
             </p>
           )}
           {pickerOpen && (
-            <div className="workspace-analysis-editor__picker">
+            <div ref={pickerRef} className="workspace-analysis-editor__picker">
               <label htmlFor="knowledge-citation-picker">按主题或发件人查找邮件</label>
               <div className="workspace-analysis-editor__picker-bar">
                 <input
                   id="knowledge-citation-picker"
                   value={pickerQuery}
                   onChange={(event) => setPickerQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      void searchMail();
+                    }
+                  }}
                   placeholder="输入发件人、主题关键词…"
                   disabled={saving}
                 />
@@ -547,7 +647,7 @@ export function KnowledgeEditor({ api: providedApi, baseline, document, onClose,
         {error && <p role="alert" className="workspace-error">{error.message}</p>}
 
         <div className="workspace-analysis-editor__actions">
-          <button type="button" onClick={onClose} disabled={saving}>取消</button>
+          <button type="button" onClick={requestClose} disabled={saving}>取消</button>
           <button type="submit" disabled={saving}>{saving ? "保存中" : "保存"}</button>
         </div>
       </form>

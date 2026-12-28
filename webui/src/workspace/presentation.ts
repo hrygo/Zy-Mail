@@ -4,7 +4,12 @@ import type { UiIconName } from "../components/ui/SvgIcon";
 export function formatWorkspaceDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return new Intl.DateTimeFormat("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Shanghai",
+    hour12: false,
+  }).format(date);
 }
 
 export function sensitivityLabel(value: Sensitivity | null | undefined): string {
