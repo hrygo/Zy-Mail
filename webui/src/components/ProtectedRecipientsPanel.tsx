@@ -604,7 +604,7 @@ export function ProtectedRecipientsPanel({
               {expired ? <ProtectIcon kind="shieldAlert" size={20} /> : <ProtectIcon kind="shieldCheck" size={20} />}
             </div>
             <div className="protected-recipients-hero-copy">
-              <h3 className="protected-recipients-hero-title">重要收件人发送前二次确认</h3>
+              <h2 className="protected-recipients-hero-title">重要收件人发送前二次确认</h2>
               <p className="protected-recipients-description">
                 维护一份名单。发信时如果收件人在名单里，系统会先拦一下让你确认，确认后才发出。
               </p>
@@ -674,7 +674,7 @@ export function ProtectedRecipientsPanel({
                 className={addError ? "protected-recipients-add-error" : "protected-recipients-add-help"}
                 role={addError ? "alert" : undefined}
               >
-                {addError || "只能填完整邮箱地址，不支持“整个公司域名”这种写法。"}
+                {addError || (policyMissing ? "请先点击下方「初始化空名单」启用编辑。" : "只能填完整邮箱地址，不支持“整个公司域名”这种写法。")}
               </small>
               {batchOpen && (
                 <div className="protected-recipients-batch-box">

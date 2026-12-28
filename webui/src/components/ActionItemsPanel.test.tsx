@@ -46,7 +46,7 @@ test("filters, confirms, and completes linked action items locally", async () =>
 
   const deleteButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "删除行动项“Approve budget”");
   expect(deleteButton).toBeDefined();
-  expect(deleteButton?.className).toBe("btn btn-icon btn-secondary action-item__delete-button");
+  expect(deleteButton?.className).toBe("btn btn-icon btn-ghost action-item__delete-button");
   const completeButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "将行动项“Approve budget”标记为已完成");
   expect(completeButton).toBeDefined();
   expect(completeButton?.textContent).toContain("标记完成");

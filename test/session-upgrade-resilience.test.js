@@ -179,6 +179,42 @@ test("scheduler backs off interactive-required, pauses scheduled sync, and wakes
   }
 });
 
+test("scheduler backs off refresh-failed and pauses scheduled sync instead of flooding history", async () => {
+  const db = createDatabase(":memory:");
+  initSchema(db);
+  const now = Date.parse("2026-12-22T02:00:00.000Z");
+  const starts = [];
+  const scheduledDelays = [];
+  const scheduler = createSyncScheduler({
+    db,
+    jobManager: { current: () => null, start: (...args) => starts.push(args) },
+    maintainSession: async () => ({
+      ok: false,
+      status: "refresh-failed",
+      attemptedAt: new Date(now).toISOString(),
+      error: "missing session",
+    }),
+    clock: () => now,
+    setTimer: (_fn, delay) => {
+      scheduledDelays.push(delay);
+      return { unref() {} };
+    },
+    clearTimer: () => {},
+  });
+  try {
+    scheduler.start();
+    await scheduler.tickNow();
+    const row = db.prepare("SELECT * FROM webui_sync_state WHERE kind = 'session'").get();
+    assert.equal(row.last_error, "refresh-failed");
+    assert.equal(row.next_run_at, new Date(now + 5 * 60 * 1000).toISOString());
+    assert.equal(scheduledDelays.at(-1), 5 * 60 * 1000);
+    assert.deepEqual(starts, [], "scheduled fetch/fetchSent must pause while refresh-failed");
+  } finally {
+    await scheduler.stop();
+    db.close();
+  }
+});
+
 test("status separates interactive re-login from background retry and flags stale sync without next_run_at", () => {
   const db = createDatabase(":memory:");
   initSchema(db);

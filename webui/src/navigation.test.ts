@@ -100,4 +100,11 @@ describe("navigation persistence", () => {
     expect(window.location.search).toContain("view=knowledge-workbench");
     expect(window.location.search).toContain("entry=k_current");
   });
+
+  it("pushes a new history entry when mode is push", () => {
+    const startLength = window.history.length;
+    saveNavigationState({ view: "mail-drafts" }, { mode: "push" });
+    expect(window.location.search).toContain("view=mail-drafts");
+    expect(window.history.length).toBeGreaterThanOrEqual(startLength + 1);
+  });
 });

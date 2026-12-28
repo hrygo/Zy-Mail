@@ -1213,6 +1213,10 @@ time, .tabular-nums, [data-tabular="true"] {
   background: var(--color-amber-600);
 }
 
+.action-item__delete-button {
+  margin-left: var(--space-1);
+}
+
 .action-item__delete-button:hover:not(:disabled) {
   border-color: var(--action-danger-border);
   color: var(--action-danger-fg);
@@ -4565,6 +4569,10 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .thread-tab-timeline-wrapper {
   min-width: 0;
+}
+
+.thread-tab-timeline-wrapper .thread-toolbar {
+  margin-inline: 0;
 }
 
 .thread-tab-state {
@@ -8413,6 +8421,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   justify-content: center;
 }
 
+.mail-draft-empty h2,
 .mail-draft-empty h3 {
   margin: 0;
   font-size: var(--font-lg);

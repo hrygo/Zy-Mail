@@ -489,6 +489,10 @@ export function ServiceStatusPanel({
     if (!summary) return [];
     const rows: ConnectionRowModel[] = [];
 
+    const sessionNeedsLogin = summary.sessionComp?.state === "needs_action" && summary.sessionComp.action === "login";
+    const sessionNeedsAction = summary.sessionComp?.state === "needs_action";
+    const sessionConnFailed = summary.sessionComp?.state === "failed";
+
     if (summary.sessionComp) {
       const comp = summary.sessionComp;
       const tone: ConnectionTone =
@@ -517,7 +521,7 @@ export function ServiceStatusPanel({
         priority: STATE_PRIORITY[comp.state] ?? 5,
         actions:
           comp.action === "login" && onLogin
-            ? [{ key: "login", label: "去登录", primary: true, onClick: onLogin }]
+            ? [{ key: "login", label: "去登录", primary: !sessionNeedsLogin, onClick: onLogin }]
             : [],
       });
     }
@@ -530,8 +534,9 @@ export function ServiceStatusPanel({
       const inFailed = inComp?.state === "failed" || inComp?.state === "needs_action";
       const outFailed = outComp?.state === "failed" || outComp?.state === "needs_action";
       const anyStale = states.includes("stale");
+      const allHealthy = states.length > 0 && states.every((s) => s === "healthy");
       const tone: ConnectionTone =
-        inFailed || outFailed ? "failed" : anyStale ? "stale" : states.every((s) => s === "healthy") ? "healthy" : "muted";
+        inFailed || outFailed ? "failed" : sessionNeedsAction || sessionConnFailed ? "muted" : anyStale ? "stale" : allHealthy ? "healthy" : "muted";
       const badgeLabel = isJobRunning
         ? "同步中…"
         : inFailed && outFailed
@@ -540,18 +545,30 @@ export function ServiceStatusPanel({
             ? "收件同步失败"
             : outFailed
               ? "发件同步失败"
-              : anyStale
-                ? "同步待更新"
-                : "同步正常";
+              : sessionNeedsAction
+                ? "待登录后同步"
+                : sessionConnFailed
+                  ? "连接待恢复"
+                  : anyStale
+                    ? "同步待更新"
+                    : allHealthy
+                      ? "同步正常"
+                      : "等待首次同步";
 
       const descParts: string[] = [];
       if (inFailed && inComp?.message) descParts.push(inComp.message);
       if (outFailed && outComp?.message) descParts.push(outComp.message);
       if (descParts.length === 0) {
-        if (summary.inboundSuccessText) descParts.push(`收件更新于 ${summary.inboundSuccessText}`);
-        if (summary.outboundSuccessText) descParts.push(`发件更新于 ${summary.outboundSuccessText}`);
-        if (descParts.length === 0) {
-          descParts.push(inComp?.message || outComp?.message || "增量同步通道已就绪");
+        if (sessionNeedsAction) {
+          descParts.push("请先重新登录邮箱，登录后自动恢复收发同步");
+        } else if (sessionConnFailed) {
+          descParts.push("暂时无法连接邮箱，网络恢复后自动同步");
+        } else {
+          if (summary.inboundSuccessText) descParts.push(`收件更新于 ${summary.inboundSuccessText}`);
+          if (summary.outboundSuccessText) descParts.push(`发件更新于 ${summary.outboundSuccessText}`);
+          if (descParts.length === 0) {
+            descParts.push(inComp?.message || outComp?.message || "增量同步通道已就绪");
+          }
         }
       }
 
@@ -870,15 +887,15 @@ export function ServiceStatusPanel({
                   </button>
                 ) : null}
 
-                {onRetrySync && (
+                {!needsLoginPrimary && onRetrySync && (
                   <button
                     type="button"
-                    onClick={() => onRetrySync(needsLoginPrimary ? "fetch" : "fetchSent")}
+                    onClick={() => onRetrySync("fetchSent")}
                     disabled={isJobRunning}
                     className="btn btn-sm btn-secondary"
                   >
-                    <StatusIcon kind={needsLoginPrimary ? "download" : "upload"} />
-                    {needsLoginPrimary ? "同步收件" : "同步发件"}
+                    <StatusIcon kind="upload" />
+                    同步发件
                   </button>
                 )}
 
@@ -1016,7 +1033,9 @@ export function ServiceStatusPanel({
               <div className="sync-activity-empty">
                 {activityFilter === "failed"
                   ? "近期没有异常的同步记录。"
-                  : "暂无同步记录，点击上方「同步收件」即可开始首次同步。"}
+                  : needsLoginPrimary
+                    ? "暂无同步记录，请先点击上方「去登录」完成邮箱认证。"
+                    : "暂无同步记录，点击上方「同步收件」即可开始首次同步。"}
               </div>
             ) : (
               <>

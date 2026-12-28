@@ -233,35 +233,36 @@ async function seedDatabase({ uatDir, zymailHome }) {
   `).run(cstIsoOffset(20, "18:00:00"), nowIso, nowIso);
 
   // Drafts: awaiting_confirmation, draft, sent, and personal compose
+  // IDs must satisfy isPublicId(value, "dr"|"dv") => ^(dr|dv)_[a-z2-7]{26}$.
   db.prepare(`
     INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, created_at, updated_at)
-    VALUES ('dr_uat_1', 1, NULL, 'awaiting_confirmation', ?, ?)
+    VALUES ('dr_uat2222222222222222222222a', 1, NULL, 'awaiting_confirmation', ?, ?)
   `).run(nowIso, nowIso);
   db.prepare(`
     INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
-    VALUES ('dv_uat_1', 'dr_uat_1', 1, 'hash-uat-1', '["zhang@example.com"]', '[]', '[]', 'Re: 关于 Q4 核心架构评审与上线窗口确认', '<p>张总您好，经核对按既定窗口上线，回滚预案已同步备妥。</p>', 'reply', 'uat-mid-101', '<uat-101@example.com>', 'agent:cli', ?)
+    VALUES ('dv_uat2222222222222222222222a', 'dr_uat2222222222222222222222a', 1, 'hash-uat-1', '["zhang@example.com"]', '[]', '[]', 'Re: 关于 Q4 核心架构评审与上线窗口确认', '<p>张总您好，经核对按既定窗口上线，回滚预案已同步备妥。</p>', 'reply', 'uat-mid-101', '<uat-101@example.com>', 'agent:cli', ?)
   `).run(nowIso);
-  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat_1' WHERE draft_id = 'dr_uat_1'`).run();
+  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222a' WHERE draft_id = 'dr_uat2222222222222222222222a'`).run();
 
   db.prepare(`
     INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, created_at, updated_at)
-    VALUES ('dr_uat_2', 1, NULL, 'draft', ?, ?)
+    VALUES ('dr_uat2222222222222222222222b', 1, NULL, 'draft', ?, ?)
   `).run(nowIso, nowIso);
   db.prepare(`
     INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
-    VALUES ('dv_uat_2', 'dr_uat_2', 1, 'hash-uat-2', '["limin@example.com"]', '[]', '[]', '补充提交：访问日志脱敏说明草案', '<p>李敏好，访问日志字段脱敏规范草案请查收（待完善附件）。</p>', 'new', NULL, NULL, 'agent:cli', ?)
+    VALUES ('dv_uat2222222222222222222222b', 'dr_uat2222222222222222222222b', 1, 'hash-uat-2', '["limin@example.com"]', '[]', '[]', '补充提交：访问日志脱敏说明草案', '<p>李敏好，访问日志字段脱敏规范草案请查收（待完善附件）。</p>', 'new', NULL, NULL, 'agent:cli', ?)
   `).run(nowIso);
-  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat_2' WHERE draft_id = 'dr_uat_2'`).run();
+  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222b' WHERE draft_id = 'dr_uat2222222222222222222222b'`).run();
 
   db.prepare(`
     INSERT OR IGNORE INTO mail_drafts (draft_id, version, current_revision_id, status, sent_api_mid, sent_rfc_message_id, created_at, updated_at)
-    VALUES ('dr_uat_3', 1, NULL, 'sent', 'uat-mid-107', '<uat-107@example.com>', ?, ?)
+    VALUES ('dr_uat2222222222222222222222c', 1, NULL, 'sent', 'uat-mid-107', '<uat-107@example.com>', ?, ?)
   `).run(nowIso, nowIso);
   db.prepare(`
     INSERT OR IGNORE INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
-    VALUES ('dv_uat_3', 'dr_uat_3', 1, 'hash-uat-3', '["zhang@example.com"]', '[]', '[]', '已发回复：Q4 核心架构初版意见', '<p>初版意见已发送，具体时间窗口复核后确认。</p>', 'new', NULL, NULL, 'agent:cli', ?)
+    VALUES ('dv_uat2222222222222222222222c', 'dr_uat2222222222222222222222c', 1, 'hash-uat-3', '["zhang@example.com"]', '[]', '[]', '已发回复：Q4 核心架构初版意见', '<p>初版意见已发送，具体时间窗口复核后确认。</p>', 'new', NULL, NULL, 'agent:cli', ?)
   `).run(nowIso);
-  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat_3' WHERE draft_id = 'dr_uat_3'`).run();
+  db.prepare(`UPDATE mail_drafts SET current_revision_id = 'dv_uat2222222222222222222222c' WHERE draft_id = 'dr_uat2222222222222222222222c'`).run();
 
   db.prepare(`
     INSERT OR IGNORE INTO human_compose_sessions (compose_id, version, status, to_json, cc_json, bcc_json, subject, html_body, text_body, created_at, updated_at)

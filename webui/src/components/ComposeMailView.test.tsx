@@ -3451,3 +3451,40 @@ test("prevents premature recipient blur layout shift on Send button mousedown", 
   expect(updateHumanCompose).toHaveBeenCalledTimes(1);
   expect(sendHumanCompose).toHaveBeenCalledTimes(1);
 });
+
+test("flushes pending debounced edits on unmount when navigating away inside the SPA", async () => {
+  const updateHumanCompose = vi.fn().mockImplementation(async (_id, input) => ({
+    ...session,
+    ...input,
+    version: session.version + 1,
+  }));
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(session),
+    updateHumanCompose,
+  });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ComposeMailView composeId={session.compose_id} api={api} undoBufferMs={0} />);
+  });
+
+  const subjectInput = container.querySelector<HTMLInputElement>('input[placeholder*="主题"]')!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(subjectInput, "离场自动保存");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  expect(updateHumanCompose).not.toHaveBeenCalled();
+
+  await act(async () => {
+    root?.unmount();
+    root = undefined;
+  });
+
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+  expect(updateHumanCompose.mock.calls[0]?.[1]).toMatchObject({ subject: "离场自动保存" });
+  expect(updateHumanCompose.mock.calls[0]?.[3]).toMatchObject({ keepalive: true });
+});

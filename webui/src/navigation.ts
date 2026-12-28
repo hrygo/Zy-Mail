@@ -144,7 +144,7 @@ export function getInitialNavigation(explicitInitialView?: string): PersistedNav
   return { view: "today" };
 }
 
-export function saveNavigationState(state: PersistedNavigation): void {
+export function saveNavigationState(state: PersistedNavigation, options: { mode?: "replace" | "push" } = {}): void {
   // 1. Persist the workspace's default navigation. History samples stay in their own URLs.
   const storage = getStorage();
   if (storage && !state.historySample) {
@@ -193,7 +193,11 @@ export function saveNavigationState(state: PersistedNavigation): void {
       const pathname = window.location.pathname || "/";
       const nextUrl = queryString ? `${pathname}?${queryString}` : pathname;
       if (nextUrl !== `${pathname}${window.location.search || ""}`) {
-        window.history.replaceState(null, "", nextUrl);
+        if (options.mode === "push" && typeof window.history.pushState === "function") {
+          window.history.pushState(null, "", nextUrl);
+        } else {
+          window.history.replaceState(null, "", nextUrl);
+        }
       }
     } catch {
       // Ignore history API errors

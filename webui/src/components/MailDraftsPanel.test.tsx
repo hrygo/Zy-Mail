@@ -996,10 +996,10 @@ test("header count follows the selected filter and search results", async () => 
     humanComposeSessions: vi.fn().mockResolvedValue({ items: personal, total: personal.length }),
   }));
   const count = () => container?.querySelector(".mail-drafts-count")?.textContent;
-  expect(count()).toBe("全部 2 封草稿");
+  expect(count()).toBe("当前查询 2 封草稿");
   for (const [label, expected] of [["未完成", 1], ["已发送", 1], ["我写的", 2], ["待确认", 2]] as const) {
     await act(async () => { button(label)?.click(); await Promise.resolve(); });
-    expect(count()).toBe(`${label === "我写的" ? "已加载" : "全部"} ${expected} 封草稿`);
+    expect(count()).toBe(`${label === "我写的" ? "已加载" : "当前查询"} ${expected} 封草稿`);
   }
 });
 
@@ -1024,7 +1024,7 @@ test("keeps cancelled drafts out of every list filter", async () => {
   expect(items).toHaveLength(1);
   expect(items[0]?.textContent).toContain("项目进展");
   expect(container?.textContent).not.toContain("已删除草稿");
-  expect(container?.querySelector(".mail-drafts-count")?.textContent).toBe("全部 1 封草稿");
+  expect(container?.querySelector(".mail-drafts-count")?.textContent).toBe("当前查询 1 封草稿");
 });
 
 test("deselects draft when switching to a tab that does not have it, but keeps selected if present", async () => {

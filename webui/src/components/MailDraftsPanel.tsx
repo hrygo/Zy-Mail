@@ -1295,6 +1295,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     if (nextFilter === filter) return;
     requestNavigation(() => {
       userSwitchedFilterRef.current = true;
+      setError(null);
       setFilter(nextFilter);
     });
   }, [filter, requestNavigation]);
@@ -1645,6 +1646,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       setMessage(null);
     }
     setEvents([]);
+    setError(null);
     setConfirmCancelDraft(false);
     if (!selectedId) {
       setDraft(null);
@@ -2745,7 +2747,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         <CountText
                           value={total}
                           unit="draft"
-                          scope={filter === "personal" ? "loaded" : "all-local"}
+                          scope={filter === "personal" ? "loaded" : "matching-query"}
                         />
                       )}
                 </span>
@@ -4738,7 +4740,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             <div className="mail-draft-empty-icon">
               <UiIcon name="mail" size={34} />
             </div>
-            <h3>选择一封邮件查看</h3>
+            <h2>选择一封邮件查看</h2>
             <p className="mail-draft-empty-desc">
               从左侧选择一封草稿，核对收件人、正文和附件后，再决定是否发送。
             </p>

@@ -1025,6 +1025,7 @@ export function TodayWorkDetail({
                                       </span>
                                       <div className="today-dropdown-association-row">
                                         <select
+                                          aria-label="选择要关联的跟踪事项"
                                           value={targets[action.id] || ""}
                                           disabled={disabled}
                                           onChange={(e) =>

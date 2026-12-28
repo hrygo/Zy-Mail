@@ -512,6 +512,17 @@ export function SoftwareUpdateModal({
                 )}
               </section>
             )}
+            {status?.status === "not_configured" && !publicRelease && !status.public_release_error && !checkRunning && (
+              <section className="update-card__summary" aria-labelledby="software-update-unconfigured">
+                <h3 id="software-update-unconfigured">当前运行环境未启用在线更新</h3>
+                <p className="update-card__meta">当前运行环境未启用在线更新渠道。桌面端或新版本可前往 GitHub Releases 获取安装包与校验文件。</p>
+                <p>
+                  <a className="btn btn-secondary btn-sm" href="https://github.com/hrygo/Zy-Mail/releases" target="_blank" rel="noopener noreferrer">
+                    前往 GitHub Releases
+                  </a>
+                </p>
+              </section>
+            )}
             {status?.status === "not_configured" && publicRelease?.status === "up_to_date" && (
               <p className="update-card__meta">当前已是最新公开版本 {formatDisplayVersion(publicRelease.target_version)}。</p>
             )}

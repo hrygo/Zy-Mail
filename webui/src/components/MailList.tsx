@@ -79,8 +79,9 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
         const isUnread = mail.is_read === 0;
         const displaySnippet = cleanSnippet(mail.snippet);
         const displayMatchSnippet = matchSnippetNode(mail);
-        const hasReadControl = isUnread || Boolean(onToggleRead);
-        const readControl = isUnread ? (
+        const showReadToggle = !isOutbound;
+        const hasReadControl = showReadToggle && (isUnread || Boolean(onToggleRead));
+        const readControl = !showReadToggle ? null : isUnread ? (
           onToggleRead ? (
             <button
               type="button"

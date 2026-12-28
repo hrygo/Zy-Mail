@@ -371,6 +371,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const activeViewRef = useRef(view);
   activeViewRef.current = view;
   const navigationUrlRef = useRef(typeof window === "undefined" ? "" : window.location.href);
+  const lastNavViewRef = useRef<{ view: AppView; folder: "inbound" | "outbound" } | null>(null);
+  const isRestoringPopStateRef = useRef(false);
   const registerNavigationGuard = useCallback((guard: (() => Promise<boolean>) | null) => {
     navigationGuardRef.current = guard;
   }, []);
@@ -634,7 +636,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     } else if (view === "actions") {
       navState.actionSourceEmailId = actionSourceEmailId;
     }
-    saveNavigationState(navState);
+    const prevNav = lastNavViewRef.current;
+    const shouldPush = prevNav !== null
+      && !isRestoringPopStateRef.current
+      && (prevNav.view !== view || (view === "mail" && prevNav.folder !== folder));
+    lastNavViewRef.current = { view, folder };
+    isRestoringPopStateRef.current = false;
+    saveNavigationState(navState, { mode: shouldPush ? "push" : "replace" });
     navigationUrlRef.current = window.location.href;
   }, [view, folder, selection, knowledgeSelectedEntryId, actionSourceEmailId]);
 
@@ -643,6 +651,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const nav = parseNavigationFromUrl();
       const previousUrl = navigationUrlRef.current;
       void requestNavigation(() => {
+        isRestoringPopStateRef.current = true;
+        queueMicrotask(() => {
+          isRestoringPopStateRef.current = false;
+        });
         if (nav) {
           setView(nav.view);
           if (nav.folder) setFolder(nav.folder);
@@ -2975,9 +2987,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                       <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
                     </svg>
                   </div>
-                  <h3 className="detail-empty-state__title">
+                  <h2 className="detail-empty-state__title">
                     请选择一封邮件
-                  </h3>
+                  </h2>
                   <p className="detail-empty-state__description">
                     选择邮件查看富文本正文、提取的行动项、附件与会话线程。
                   </p>

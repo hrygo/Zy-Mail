@@ -585,7 +585,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           kind="empty"
           title="还没有知识"
           detail="Agent 会在每日日报中沉淀值得长期复用的结论，你也可以直接新建一条。"
-          action={<button type="button" onClick={startCreate}>新建知识</button>}
+          action={<button type="button" className="btn btn-sm btn-secondary" onClick={startCreate}>新建知识</button>}
         />
       )}
 
