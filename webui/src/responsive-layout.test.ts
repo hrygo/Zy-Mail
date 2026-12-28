@@ -70,8 +70,8 @@ describe("responsive layout architecture contract", () => {
     expect(tokensCss).toContain("--workspace-mail-list-width: var(--shell-list-width);");
     expect(tokensCss).toContain("--mail-workspace-list-width: var(--shell-list-width);");
     expect(tokensCss).toContain("--shell-split-rail: var(--shell-list-width);");
-    expect(tokensCss).toContain("--layout-search-list-track: clamp(300px, 32%, 384px);");
-    expect(indexCss).toContain("--layout-search-list-track: clamp(260px, 32%, 348px);");
+    expect(tokensCss).toContain("--layout-search-list-track: var(--shell-list-width);");
+    expect(indexCss).toContain("--layout-search-list-track: var(--shell-split-rail);");
     const workbenchRoot = /\.knowledge-workbench\s*\{([^}]*)\}/.exec(workbenchCss)?.[1] ?? "";
     expect(workbenchRoot).not.toContain("container-type:");
     expect(workbenchCss).toMatch(/@media \(max-width: 760px\)\s*\{[\s\S]*?\.workspace-master-detail/);
@@ -122,7 +122,7 @@ describe("responsive layout architecture contract", () => {
 
     // Keep Today command bar single-row and split-toggle visible at default 1280x840 (~1088px container)
     expect(todayCss).toContain("@container today-page (min-width: 980px)");
-    expect(todayCss).toContain("@container today-page (min-width: 860px)");
+    expect(todayCss).toContain("@container today-page (min-width: 820px)");
 
     // Compact vertical ergonomics for 960x640 minimum native window height
     expect(indexCss).toMatch(/@media \(max-height: 740px\)\s*\{[\s\S]*?html\[data-embed="desktop"\] \.app-shell-root/);

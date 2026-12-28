@@ -1,5 +1,4 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { UiIcon } from "./components/ui/SvgIcon";
 import {
   ClassificationSuggestion,
   Dashboard,
@@ -20,7 +19,7 @@ import {
 } from "./types";
 import { Header, type HeaderUpdateBadge } from "./components/Header";
 import { HeaderSlotContext } from "./components/HeaderSlotContext";
-import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
+import { UnifiedBannerSlot } from "./components/UnifiedBannerSlot";
 import {
   fetchDesktopRuntimeStatus,
   getCachedRuntimeSurface,
@@ -433,13 +432,22 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     return null;
   });
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [syncRunning, setSyncRunning] = useState<boolean>(false);
   const syncLockRef = useRef<boolean>(false);
   const requestSyncRef = useRef<(type: "fetch" | "fetchSent") => void>(() => {});
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
   const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
+  const setSyncMsg = useCallback((message: string | null) => {
+    if (!message) return;
+    const isError = /失败|无法|未找到|不可用|错误/.test(message);
+    setSyncToast({
+      id: `notice-${Date.now()}`,
+      message,
+      detail: isError ? "请检查状态或稍后重试" : "操作反馈",
+      type: isError ? "error" : "success",
+    });
+  }, []);
   const pendingComposeSentToastRef = useRef(false);
   const [updateOpener, setUpdateOpener] = useState<HTMLButtonElement | null>(null);
   const [updateStatus, setUpdateStatus] = useState<WorkbenchUpdateStatus | null>();
@@ -472,7 +480,16 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
   });
   const [suggestions, setSuggestions] = useState<ClassificationSuggestion[]>([]);
-  const [suggestionMsg, setSuggestionMsg] = useState<string | null>(null);
+  const setSuggestionMsg = useCallback((message: string | null) => {
+    if (!message) return;
+    const isError = /失败|错误/.test(message);
+    setSyncToast({
+      id: `suggestion-${Date.now()}`,
+      message,
+      detail: isError ? "优先级规则更新未完成" : "优先级规则已更新",
+      type: isError ? "error" : "success",
+    });
+  }, []);
   const [levelFilter, setLevelFilter] = useState<string>("all");
   const [readStatusFilter, setReadStatusFilter] = useState<string>("all");
   const [triageFilter, setTriageFilter] = useState<string>("all");
@@ -2627,91 +2644,19 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             />
           </div>
 
-      <StandaloneDesktopStatusBanner />
-
-      {navigationError && (
-        <section className="mail-journey-notice mail-journey-notice--warning" role="status" data-testid="navigation-error">
-          <div className="mail-journey-notice__copy">
-            <strong>未能完成导航</strong>
-            <span>{navigationError}</span>
-          </div>
-          <div className="mail-journey-notice__actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNavigationError(null)}>关闭提示</button>
-          </div>
-        </section>
-      )}
-
-      {sentLookup && view === "mail" && folder === "outbound" && (
-        <section className="mail-journey-notice" aria-live="polite" aria-busy={sentLookup.loading}>
-          <div className="mail-journey-notice__copy" role="status">
-            <strong>{sentLookup.loading ? "正在定位本次投递…" : "暂时无法定位到已发送邮件"}</strong>
-            {!sentLookup.loading && <span>发送记录已保留。可同步发件箱后重试定位，无需再次发送。</span>}
-          </div>
-          <div className="mail-journey-notice__actions">
-            {!sentLookup.loading && <>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestSync("fetchSent")} disabled={syncRunning}>同步发件箱</button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => openSentMessage(sentLookup.session)}>重试定位</button>
-            </>}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { invalidateSelection(); setSentLookup(null); }}>关闭提示</button>
-          </div>
-        </section>
-      )}
-
-      {suggestionMsg && (
-        <div className="app-notice app-notice--info" role="status">
-          <span><UiIcon name="sparkles" size={14} /> {suggestionMsg}</span>
-          <button
-            type="button"
-            onClick={() => setSuggestionMsg(null)}
-            className="btn btn-icon btn-ghost"
-            aria-label="关闭建议提示"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {suggestions.length > 0 && (
-        <div className="app-notice app-notice--warning app-notice--stacked">
-          {suggestions.map((s) => (
-            <div key={s.id} className="app-notice__row">
-              <span>
-                <UiIcon name="lightbulb" size={14} /> <strong>规则反哺建议</strong>：检测到发件人 <code>{s.pattern}</code> 已累计 {s.evidence_count} 次手动纠错，建议规则设定为 <strong>{s.proposed_level}</strong>。
-              </span>
-              <div className="app-notice__actions">
-                <button
-                  type="button"
-                  onClick={() => handleAcceptSuggestion(s)}
-                  className="btn btn-xs btn-tint-amber"
-                >
-                  采纳规则 (写入配置)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRejectSuggestion(s)}
-                  className="btn btn-xs btn-secondary"
-                >
-                  忽略
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {syncMsg && (
-        <div className="app-notice app-notice--warning" role="status">
-          <span>{syncMsg}</span>
-          <button
-            type="button"
-            onClick={() => setSyncMsg(null)}
-            className="btn btn-icon btn-ghost"
-            aria-label="关闭状态提示"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <UnifiedBannerSlot
+        navigationError={navigationError}
+        onDismissNavigationError={() => setNavigationError(null)}
+        sentLookup={sentLookup}
+        showSentLookup={view === "mail" && folder === "outbound"}
+        syncRunning={syncRunning}
+        onSyncSent={() => requestSync("fetchSent")}
+        onRetrySentLookup={openSentMessage}
+        onDismissSentLookup={() => { invalidateSelection(); setSentLookup(null); }}
+        suggestions={suggestions}
+        onAcceptSuggestion={handleAcceptSuggestion}
+        onRejectSuggestion={handleRejectSuggestion}
+      />
 
           <div
             id="main-content"

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 
 interface HotkeysHelpModalProps {
   isOpen: boolean;
@@ -47,16 +48,15 @@ const HOTKEY_SECTIONS: ReadonlyArray<{
 ];
 
 export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButtonRef.current?.focus();
+    closeButtonRef.current?.focus({ preventScroll: true });
     return () => {
-      if (previous?.isConnected) {
-        previous.focus({ preventScroll: true });
-      }
+      restoreFocusSafely(previous);
     };
   }, [isOpen]);
 
@@ -74,7 +74,7 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        zIndex: 1000,
+        zIndex: "var(--layer-modal)",
         padding: 16,
       }}
       onClick={onClose}
@@ -86,12 +86,12 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
           return;
         }
         if (event.key === "Tab") {
-          event.preventDefault();
-          closeButtonRef.current?.focus();
+          trapFocusInContainer(dialogRef.current, event);
         }
       }}
     >
       <div
+        ref={dialogRef}
         className="hotkeys-modal"
         role="dialog"
         aria-modal="true"

@@ -1,5 +1,7 @@
 import React, { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PageHeaderPortal } from "./ui";
 import { UiIcon } from "./ui/SvgIcon";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 
 import { buildEmailPreviewSrcDoc, sanitizeEmailHtml } from "../email-html";
 import {
@@ -1940,21 +1942,7 @@ export function ComposeMailView({
 
   const trapEmailTemplatePanelFocus = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") return;
-    const panel = emailTemplatePanelRef.current;
-    if (!panel) return;
-    const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), a[href], input:not([type="file"]):not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )).filter((element) => !element.hidden);
-    if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocusInContainer(emailTemplatePanelRef.current, event);
   }, []);
 
   const templateContextIsCurrent = useCallback((context: EmailTemplateContext) => {
@@ -2128,39 +2116,25 @@ export function ComposeMailView({
 
   useEffect(() => {
     if (!emailTemplatesOpen) return undefined;
-    const frame = requestAnimationFrame(() => emailTemplateCloseRef.current?.focus());
+    const frame = requestAnimationFrame(() => emailTemplateCloseRef.current?.focus({ preventScroll: true }));
     return () => {
       cancelAnimationFrame(frame);
-      emailTemplateButtonRef.current?.focus();
+      restoreFocusSafely(emailTemplateButtonRef.current);
     };
   }, [emailTemplatesOpen]);
 
   useEffect(() => {
     if (!attachmentGuardOpen) return undefined;
-    const frame = requestAnimationFrame(() => attachmentGuardAddBtnRef.current?.focus());
+    const frame = requestAnimationFrame(() => attachmentGuardAddBtnRef.current?.focus({ preventScroll: true }));
     return () => {
       cancelAnimationFrame(frame);
-      sendBtnRef.current?.focus();
+      restoreFocusSafely(sendBtnRef.current);
     };
   }, [attachmentGuardOpen]);
 
   const trapAttachmentGuardFocus = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") return;
-    const modal = attachmentGuardModalRef.current;
-    if (!modal) return;
-    const focusable = Array.from(modal.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), a[href], input:not([type="file"]):not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )).filter((element) => !element.hidden);
-    if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocusInContainer(attachmentGuardModalRef.current, event);
   }, []);
 
   const insertSubjectTag = useCallback((tag: string) => {
@@ -3249,32 +3223,36 @@ export function ComposeMailView({
           <span className="compose-dropzone-overlay__sub">支持拖拽多个文件或图片</span>
         </div>
       )}
-      <header className="compose-shell__header">
-        <div className="compose-header-left">
-          <div className="compose-header-title-row">
-            {onExit && (
-              <button
-                className="btn btn-ghost btn-sm compose-exit-btn compose-exit-btn--left"
-                type="button"
-                onClick={() => void handleExit()}
-                disabled={locked || attachmentBusy}
-                aria-label={isEditableStatus(session.status) && (dirty || saveState === "saving") ? "保存并返回" : "返回"}
-                title="保存当前修改后返回上一视图"
-                data-testid="compose-exit"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                  <path d="m15 18-6-6 6-6" />
-                </svg>
-                <span>{exitBusy ? "保存中…" : dirty || saveState === "saving" ? "保存并返回" : "返回"}</span>
-              </button>
-            )}
-            <span className={`compose-mode-badge compose-mode-badge--${intent.mode}`}>
-              {intent.mode === "reply" ? <><UiIcon name="reply" size={12} /> 回复</> : intent.mode === "forward" ? <><UiIcon name="forward" size={12} /> 转发</> : <><UiIcon name="pen" size={12} /> 写邮件</>}
-            </span>
-            <h1 className="compose-shell__title">{modeLabel}</h1>
+      <PageHeaderPortal
+        className="compose-shell__header"
+        leading={
+          <div className="compose-header-left">
+            <div className="compose-header-title-row">
+              {onExit && (
+                <button
+                  className="btn btn-ghost btn-sm compose-exit-btn compose-exit-btn--left"
+                  type="button"
+                  onClick={() => void handleExit()}
+                  disabled={locked || attachmentBusy}
+                  aria-label={isEditableStatus(session.status) && (dirty || saveState === "saving") ? "保存并返回" : "返回"}
+                  title="保存当前修改后返回上一视图"
+                  data-testid="compose-exit"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                  <span>{exitBusy ? "保存中…" : dirty || saveState === "saving" ? "保存并返回" : "返回"}</span>
+                </button>
+              )}
+              <span className={`compose-mode-badge compose-mode-badge--${intent.mode}`}>
+                {intent.mode === "reply" ? <><UiIcon name="reply" size={12} /> 回复</> : intent.mode === "forward" ? <><UiIcon name="forward" size={12} /> 转发</> : <><UiIcon name="pen" size={12} /> 写邮件</>}
+              </span>
+              <h1 className="compose-shell__title">{modeLabel}</h1>
+            </div>
           </div>
-        </div>
-        <div className="compose-header-right">
+        }
+        trailing={
+          <div className="compose-header-right">
           <div
             ref={draftsMenuRef}
             className="compose-drafts-menu"
@@ -3418,8 +3396,9 @@ export function ComposeMailView({
             </svg>
             <span>新建邮件</span>
           </button>
-        </div>
-      </header>
+          </div>
+        }
+      />
 
       <form
         ref={formRef}
@@ -3427,7 +3406,7 @@ export function ComposeMailView({
         onSubmit={(event) => { event.preventDefault(); void handleSend(); }}
         onKeyDown={handleFormKeyDown}
       >
-        <div className="compose-form__inner">
+        <div className="compose-form__inner archetype-canvas" data-canvas-size="lg">
           {saveState === "conflict" && (
             <div className="compose-conflict" role="alert">
               <span>{saveError || "服务端草稿版本已变化，本地改动还没保存"}</span>

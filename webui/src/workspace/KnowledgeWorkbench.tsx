@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { UiIcon } from "../components/ui/SvgIcon";
+import { PageHeaderPortal, SideDrawer } from "../components/ui";
 import {
   KnowledgePolicyDraftSnapshot,
   KnowledgePolicySettings,
@@ -81,57 +81,38 @@ export function KnowledgeWorkbench({
     return () => window.removeEventListener("beforeunload", warnOnUnload);
   }, []);
 
-  useEffect(() => {
-    if (!showPolicy) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        handleClosePolicy();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showPolicy, handleClosePolicy]);
-
   return (
     <section
       className="knowledge-workbench"
       aria-labelledby="knowledge-workbench-title"
       data-initial-section={initialSection}
     >
-      <header className="knowledge-workbench__header">
-        <div className="knowledge-workbench__brand">
-          <div className="knowledge-workbench__icon" aria-hidden="true"><UiIcon name="brain" size={20} /></div>
-          <div className="knowledge-workbench__info">
-            <div className="knowledge-workbench__title-row">
-              <h1 id="knowledge-workbench-title" className="knowledge-workbench__title">知识</h1>
-              <span className="knowledge-workbench__badge">沉淀中枢</span>
-              {policySummary && (
-                <span
-                  className="knowledge-workbench__policy-summary"
-                  data-tone={
-                    policySummary.isDirty
-                      ? "warning"
-                      : policySummary.enabledCount > 0
-                        ? "active"
-                        : "default"
-                  }
-                >
-                  {policySummary.isDirty
-                    ? "可信来源有未保存更改"
+      <PageHeaderPortal
+        leading={(
+          <div className="knowledge-workbench__title-row">
+            <h1 id="knowledge-workbench-title" className="ui-page-header-title">知识</h1>
+            <span className="knowledge-workbench__badge">沉淀中枢</span>
+            {policySummary && (
+              <span
+                className="knowledge-workbench__policy-summary"
+                data-tone={
+                  policySummary.isDirty
+                    ? "warning"
                     : policySummary.enabledCount > 0
-                      ? `已启用 ${policySummary.enabledCount} 条可信来源`
-                      : "默认严格模式（0 条可信来源）"}
-                </span>
-              )}
-            </div>
-            <p className="knowledge-workbench__description">
-              Agent 在每日日报中沉淀的可复用结论。每条都能回到原邮件核对出处；不准确可以直接修改。
-            </p>
+                      ? "active"
+                      : "default"
+                }
+              >
+                {policySummary.isDirty
+                  ? "可信来源有未保存更改"
+                  : policySummary.enabledCount > 0
+                    ? `已启用 ${policySummary.enabledCount} 条可信来源`
+                    : "默认严格模式（0 条可信来源）"}
+              </span>
+            )}
           </div>
-        </div>
-
-        <div className="knowledge-workbench__header-actions">
+        )}
+        trailing={(
           <button
             type="button"
             className={`btn btn-sm ${showPolicy ? "btn-tint-blue" : "btn-secondary"} knowledge-workbench__policy-trigger`}
@@ -141,29 +122,26 @@ export function KnowledgeWorkbench({
           >
             可信来源设置
           </button>
-        </div>
-      </header>
+        )}
+      />
 
-      {showPolicy && (
-        <div
-          id="knowledge-policy-region"
-          className="workspace-drawer-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="知识沉淀策略与外部记忆运行状态"
-        >
-          <div className="workspace-drawer-backdrop" onClick={handleClosePolicy} />
-          <div className="workspace-drawer-container knowledge-workbench__policy-drawer">
-            <KnowledgePolicySettings
-              api={api}
-              onClose={handleClosePolicy}
-              onPolicyChange={handlePolicyChange}
-              initialDraft={policyDraft}
-              onDraftChange={setPolicyDraft}
-            />
-          </div>
+      <SideDrawer
+        open={showPolicy}
+        title="可信来源设置"
+        subtitle="知识沉淀策略与外部记忆运行状态"
+        onClose={handleClosePolicy}
+        width="wide"
+      >
+        <div id="knowledge-policy-region">
+          <KnowledgePolicySettings
+            api={api}
+            onClose={handleClosePolicy}
+            onPolicyChange={handlePolicyChange}
+            initialDraft={policyDraft}
+            onDraftChange={setPolicyDraft}
+          />
         </div>
-      )}
+      </SideDrawer>
 
       <div className="knowledge-workbench__panel">
         <KnowledgeLibrary

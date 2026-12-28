@@ -125,7 +125,7 @@ export function Header({
 
   return (
     <header
-      className={`zymail-header${showMacCollapsedExpand ? " zymail-header--mac-collapsed" : ""}`}
+      className="zymail-header"
       data-window-drag={isDesktop ? "true" : undefined}
       data-tauri-drag-region={isDesktop ? "" : undefined}
       onDoubleClick={handleHeaderDoubleClick}

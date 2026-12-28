@@ -33,6 +33,7 @@ export interface StandaloneDesktopStatusBannerProps {
    * the public two-field onboarding flow (used by tests).
    */
   orgMailDefaults?: OrgMailDefaults | null;
+  onActiveChange?: (active: boolean) => void;
 }
 
 const INTEGRATION_MESSAGES: Record<string, string> = {
@@ -79,6 +80,7 @@ function integrationStatusLabel(status: string): string {
 export function StandaloneDesktopStatusBanner({
   surfaceOverride,
   orgMailDefaults,
+  onActiveChange,
 }: StandaloneDesktopStatusBannerProps) {
   const { surfaceInfo, loading } = useRuntimeSurface(surfaceOverride);
   const isStandalone = !loading && surfaceInfo?.surface === "standalone-desktop";
@@ -249,19 +251,39 @@ export function StandaloneDesktopStatusBanner({
     return () => clearTimeout(timer);
   }, [snapshot?.phase, snapshot?.canonicalAccountEmail, accountEmail, usesBuiltinMailDefaults, coremailUrl]);
 
-  if (!isStandalone || !snapshot) return null;
-
   const tauriShellOrigin = isTauriShellOrigin();
-  const isBooting = tauriShellOrigin && (snapshot.phase === "initializing" || snapshot.phase === "starting_sidecar");
-  const needsMigration =
-    snapshot.phase === "needs_legacy_migration" && Boolean(snapshot.legacyService || snapshot.legacyTakeover);
-  const needsMigrationRetry = snapshot.phase === "legacy_takeover_failed";
-  const needsLogin = snapshot.phase === "needs_login";
-  const hasError = snapshot.phase === "error";
-  const showKeychainWarning = snapshot.keychainDegraded;
-  const isReturningUser = Boolean(snapshot.canonicalAccountEmail || snapshot.savedCoremailUrl);
+  const isBooting = Boolean(snapshot && tauriShellOrigin && (snapshot.phase === "initializing" || snapshot.phase === "starting_sidecar"));
+  const needsMigration = Boolean(
+    snapshot && snapshot.phase === "needs_legacy_migration" && (snapshot.legacyService || snapshot.legacyTakeover),
+  );
+  const needsMigrationRetry = snapshot?.phase === "legacy_takeover_failed";
+  const needsLogin = snapshot?.phase === "needs_login";
+  const hasError = snapshot?.phase === "error";
+  const showKeychainWarning = Boolean(snapshot?.keychainDegraded);
+  const isReturningUser = Boolean(snapshot?.canonicalAccountEmail || snapshot?.savedCoremailUrl);
   const showIntegrationIssue = Boolean(integrationStatus && integrationStatus.status !== "ready");
   const showIntegrationNotice = integrationReadyNotice;
+  const hasVisibleBanner = Boolean(
+    isStandalone
+    && snapshot
+    && (
+      isBooting
+      || needsMigration
+      || needsMigrationRetry
+      || needsLogin
+      || hasError
+      || showKeychainWarning
+      || showIntegrationIssue
+      || showIntegrationNotice
+    ),
+  );
+
+  useEffect(() => {
+    onActiveChange?.(hasVisibleBanner);
+  }, [hasVisibleBanner, onActiveChange]);
+
+  if (!hasVisibleBanner || !snapshot) return null;
+
   const integrationRows = integrationStatus ? [
     {
       key: "cli",
@@ -289,16 +311,6 @@ export function StandaloneDesktopStatusBanner({
     },
   ] : [];
   const integrationIssues = integrationRows.filter((row) => !row.ok);
-  if (
-    !isBooting
-    && !needsMigration
-    && !needsMigrationRetry
-    && !needsLogin
-    && !hasError
-    && !showKeychainWarning
-    && !showIntegrationIssue
-    && !showIntegrationNotice
-  ) return null;
 
   const handleMigrationDecision = async (confirm: boolean) => {
     if (!surfaceInfo || busy) return;

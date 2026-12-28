@@ -575,6 +575,7 @@ test("status and kind filters each change what is asked for without an in-page s
   expect(container?.querySelector('input[type="search"]')).toBeNull();
   expect(container?.querySelector("form[role=search]")).toBeNull();
 
+  await click("类型");
   await act(async () => {
     setValue(field("knowledge-kind-filter"), "rule");
   });

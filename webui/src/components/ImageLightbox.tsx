@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import {
   CENTER_POINT,
   clamp,
@@ -210,12 +211,12 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
   }, [commitTransform, constrainTransform]);
 
   useEffect(() => {
-    closeRef.current?.focus();
+    closeRef.current?.focus({ preventScroll: true });
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
-      previousFocusRef.current?.focus();
+      restoreFocusSafely(previousFocusRef.current);
     };
   }, []);
 
@@ -247,23 +248,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
       }
 
       if (event.key !== "Tab") return;
-
-      const modal = dialogRef.current;
-      const controls = modal
-        ? Array.from(modal.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"))
-        : [];
-      if (!modal || controls.length === 0) return;
-
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      const activeElement = document.activeElement;
-      if (event.shiftKey && (activeElement === first || !modal.contains(activeElement))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (activeElement === last || !modal.contains(activeElement))) {
-        event.preventDefault();
-        first.focus();
-      }
+      trapFocusInContainer(dialogRef.current, event);
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
@@ -447,7 +432,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 10000,
+        zIndex: "var(--layer-lightbox)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",

@@ -17,6 +17,7 @@ afterEach(async () => {
 test("filters, confirms, and completes linked action items locally", async () => {
   const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
     if (options?.method === "POST") return Promise.resolve({ ok: true, json: async () => ({ actionItem: { id: 1, status: "done" }, feishu: "not_attempted", warning: null }) });
+    if (url.includes("/api/emails/7")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ id: 7, subject: "Budget mail", from_name: "Alice", date: "2026-08-09", body_text: "Please approve the Q3 budget." }) });
     return Promise.resolve({ ok: true, json: async () => ({ items: [{ id: 1, version: 4, description: "Approve budget", deadline: "2026-08-10", priority: "high", status: "pending", feishu_linked: true, email_id: 7, subject: "Budget mail", from_name: "Alice", date: "2026-08-09" }] }) });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -32,7 +33,15 @@ test("filters, confirms, and completes linked action items locally", async () =>
   });
   expect(container.textContent).toContain("Approve budget");
   const sourceLink = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Budget mail"));
-  await act(async () => sourceLink?.click());
+  await act(async () => {
+    sourceLink?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const preview = document.querySelector("[data-testid='action-item-mail-preview']");
+  expect(preview?.textContent).toContain("Please approve the Q3 budget.");
+  const openInboxBtn = Array.from(document.querySelectorAll("button")).find((button) => button.textContent?.includes("在收件箱中打开"));
+  await act(async () => openInboxBtn?.click());
   expect(onSelectMailById).toHaveBeenCalledWith(7);
 
   const deleteButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "删除行动项“Approve budget”");
@@ -188,9 +197,9 @@ test("paginates action items list and handles navigation", async () => {
   expect(container.textContent).toContain("Action Item 1");
   expect(container.textContent).toContain("Action Item 10");
   expect(container.textContent).not.toContain("Action Item 11");
-  expect(container.textContent).toContain("第 1-10 项");
-  expect(container.textContent).toContain("共 25 项");
-  expect(container.textContent).toContain("1 / 3");
+  expect(container.textContent).toContain("1-10");
+  expect(container.textContent).toContain("25 项");
+  expect(container.textContent).toContain("/3");
 
   const nextButton = Array.from(container.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "下一页");
   expect(nextButton).toBeDefined();
@@ -199,7 +208,8 @@ test("paginates action items list and handles navigation", async () => {
   expect(container.textContent).not.toContain("Action Item 10");
   expect(container.textContent).toContain("Action Item 11");
   expect(container.textContent).toContain("Action Item 20");
-  expect(container.textContent).toContain("2 / 3");
+  const pageInput = container.querySelector(".pagination-page-input") as HTMLInputElement;
+  expect(pageInput?.value).toBe("2");
 
   const lastButton = Array.from(container.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === "末页");
   expect(lastButton).toBeDefined();
@@ -207,9 +217,9 @@ test("paginates action items list and handles navigation", async () => {
 
   expect(container.textContent).toContain("Action Item 21");
   expect(container.textContent).toContain("Action Item 25");
-  expect(container.textContent).toContain("3 / 3");
+  expect((container.querySelector(".pagination-page-input") as HTMLInputElement)?.value).toBe("3");
 
-  const pageSizeSelect = container.querySelector(".action-items-pagination__select") as HTMLSelectElement;
+  const pageSizeSelect = container.querySelector("select[aria-label='每页条数']") as HTMLSelectElement;
   expect(pageSizeSelect).toBeDefined();
   await act(async () => {
     pageSizeSelect.value = "20";
@@ -220,5 +230,5 @@ test("paginates action items list and handles navigation", async () => {
   expect(container.textContent).toContain("Action Item 1");
   expect(container.textContent).toContain("Action Item 20");
   expect(container.textContent).not.toContain("Action Item 21");
-  expect(container.textContent).toContain("1 / 2");
+  expect(container.textContent).toContain("/2");
 });

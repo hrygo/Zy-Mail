@@ -1571,10 +1571,15 @@ html[data-embed="dsh"] {
   --shell-header-padding: var(--space-2) var(--space-3);
   --shell-sidebar-width: 168px;
   --shell-split-rail: clamp(260px, 30%, 340px);
-  --layout-search-list-track: clamp(260px, 32%, 348px);
+  --layout-search-list-track: var(--shell-split-rail);
   --mail-workspace-list-width: var(--workspace-mail-list-dsh-width);
   --workspace-mail-list-width: var(--workspace-mail-list-dsh-width);
   --workspace-mail-list-compact-width: var(--workspace-mail-list-dsh-compact-width);
+}
+
+/* macOS Desktop non-fullscreen collapsed sidebar locks to 78px to fully clear traffic lights (R2-B01) */
+html[data-embed="desktop"][data-desktop-platform="macos"]:not([data-window-fullscreen="true"]) {
+  --shell-sidebar-collapsed-width: var(--desktop-traffic-light-left-clearance);
 }
 
 html[data-embed="dsh"] .app-shell-root {
@@ -1770,6 +1775,13 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   }
 }
 
+@media (max-height: 700px) {
+  .app-shell-root {
+    --list-row-min-height: 60px;
+    --shell-banner-height: 32px;
+  }
+}
+
 .workspace-shell {
   flex: 1;
   min-height: 0;
@@ -1804,6 +1816,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   grid-template-columns: var(--workspace-mail-list-width) minmax(0, 1fr);
   gap: var(--shell-gap);
   overflow: hidden;
+  container-type: inline-size;
+  container-name: workspace-stage;
 }
 
 .workspace-grid--sidebar-collapsed {
@@ -2074,7 +2088,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(var(--native-popover-blur));
   box-shadow: var(--shadow-native-popover);
-  z-index: 40;
+  z-index: var(--layer-popover);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2251,7 +2265,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   display: flex;
   flex-direction: column;
   gap: calc(var(--space-1) / 2);
-  z-index: 100;
+  z-index: var(--layer-popover);
   user-select: none;
   -webkit-user-select: none;
   min-width: 168px;
@@ -2669,7 +2683,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   position: absolute;
   top: var(--space-3);
   right: var(--space-4);
-  z-index: 30;
+  z-index: var(--layer-dropdown);
   max-width: min(360px, calc(100% - 32px));
   padding: 5px 10px;
   border-radius: var(--radius-sm);
@@ -4705,7 +4719,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   position: fixed;
   top: calc(var(--embed-top-clearance, 0px) + var(--sync-toast-base-offset, 68px));
   right: 20px;
-  z-index: 1000;
+  z-index: var(--layer-toast);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -8883,7 +8897,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 30;
+  z-index: var(--layer-dropdown);
   min-width: 152px;
   padding: 4px;
   border: var(--border-width) solid var(--native-popover-border);

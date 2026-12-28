@@ -15,6 +15,7 @@ export type UiIconName =
   | "clock"
   | "construction"
   | "file-text"
+  | "filter"
   | "folder"
   | "forward"
   | "gem"
@@ -51,6 +52,7 @@ export type UiIconName =
   | "target"
   | "user"
   | "users"
+  | "x"
   | "x-circle"
   | "zap";
 
@@ -299,6 +301,15 @@ function renderPaths(name: UiIconName) {
         <>
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
           <polyline points="22 4 12 14.01 9 11.01" />
+        </>
+      );
+    case "filter":
+      return <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />;
+    case "x":
+      return (
+        <>
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
         </>
       );
     case "x-circle":

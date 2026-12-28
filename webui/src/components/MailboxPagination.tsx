@@ -8,8 +8,9 @@ export interface MailboxPaginationProps {
   loading?: boolean;
   unit?: string;
   pageSizeOptions?: number[];
+  className?: string;
   onPageChange: (page: number) => void;
-  onLimitChange: (limit: number) => void;
+  onLimitChange?: (limit: number) => void;
 }
 
 export function MailboxPagination({
@@ -20,6 +21,7 @@ export function MailboxPagination({
   loading = false,
   unit = "封",
   pageSizeOptions = [10, 20, 30, 50, 100, 200],
+  className,
   onPageChange,
   onLimitChange,
 }: MailboxPaginationProps) {
@@ -47,7 +49,7 @@ export function MailboxPagination({
   };
 
   return (
-    <footer className="mailbox-panel__footer mailbox-panel__footer--compact">
+    <footer className={className ? `mailbox-panel__footer mailbox-panel__footer--compact ${className}` : "mailbox-panel__footer mailbox-panel__footer--compact"}>
       {/* Left: Range and Total info e.g. "1-100 / 1014 封" */}
       <div className="mailbox-pagination__range">
         <span className="mailbox-pagination__range-current">
@@ -134,22 +136,24 @@ export function MailboxPagination({
       </div>
 
       {/* Right: Sleek Page Size Selector */}
-      <label className="mailbox-limit-select">
-        <span className="sr-only">每页条数</span>
-        <select
-          value={limit}
-          onChange={(event) => onLimitChange(Number.parseInt(event.target.value, 10) || pageSizeOptions[0] || 30)}
-          aria-label="每页条数"
-          title="选择每页显示条数"
-        >
-          {pageSizeOptions.map((opt) => (
-            <option key={opt} value={opt}>{opt}/页</option>
-          ))}
-          {!pageSizeOptions.includes(limit) && (
-            <option value={limit}>{limit}/页</option>
-          )}
-        </select>
-      </label>
+      {onLimitChange ? (
+        <label className="mailbox-limit-select">
+          <span className="sr-only">每页条数</span>
+          <select
+            value={limit}
+            onChange={(event) => onLimitChange(Number.parseInt(event.target.value, 10) || pageSizeOptions[0] || 30)}
+            aria-label="每页条数"
+            title="选择每页显示条数"
+          >
+            {pageSizeOptions.map((opt) => (
+              <option key={opt} value={opt}>{opt}/页</option>
+            ))}
+            {!pageSizeOptions.includes(limit) && (
+              <option value={limit}>{limit}/页</option>
+            )}
+          </select>
+        </label>
+      ) : null}
     </footer>
   );
 }

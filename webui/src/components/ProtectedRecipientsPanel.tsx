@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 type ProtectIconKind =
   | "alert"
@@ -115,7 +114,7 @@ function ProtectIcon({ kind, size = 14 }: { kind: ProtectIconKind; size?: number
 import "../styles/protected-recipients.css";
 import { ProtectedRecipientsSnapshot } from "../types";
 import { ConfirmModal } from "./ConfirmModal";
-import { useHeaderSlots } from "./HeaderSlotContext";
+import { PageHeaderPortal } from "./ui";
 
 const LOAD_ERROR_MESSAGE = "收件人保护名单暂时无法读取，当前为只读状态。";
 const SAVE_ERROR_MESSAGE = "保存保护名单失败，请稍后重试。";
@@ -207,7 +206,7 @@ export function ProtectedRecipientsPanel({
 }: {
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
 } = {}) {
-  const { leadingEl } = useHeaderSlots();
+
   const [snapshot, setSnapshot] = useState<ProtectedRecipientsSnapshot | null>(null);
   const [draft, setDraft] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -562,17 +561,42 @@ export function ProtectedRecipientsPanel({
     </div>
   );
 
+  const topbarActions = (
+    <div className="protected-recipients-save-actions">
+      <button
+        type="button"
+        className="btn btn-sm btn-secondary"
+        disabled={!canEdit || !isDirty}
+        onClick={() => {
+          if (snapshot) {
+            setDraft([...snapshot.recipients]);
+            setSuccessMessage(null);
+            setConflictMessage(null);
+            setAddError(null);
+            setPendingEmptySave(false);
+            setLastRemoved(null);
+          }
+        }}
+      >
+        取消
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-primary protected-recipients-save-button"
+        disabled={!canEdit || !isDirty}
+        onClick={() => void save()}
+      >
+        {saving && <span className="protected-recipients-spinner" aria-hidden="true" />}
+        {saving ? "保存中…" : "保存更改"}
+      </button>
+    </div>
+  );
+
   return (
     <section className="protected-recipients-container" aria-labelledby="protected-recipients-title" aria-busy={loading}>
-      {leadingEl ? (
-        createPortal(topbarHeading, leadingEl)
-      ) : (
-        <header className="protected-recipients-header">
-          {topbarHeading}
-        </header>
-      )}
+      <PageHeaderPortal leading={topbarHeading} trailing={topbarActions} className="protected-recipients-header" />
 
-      <div className="protected-recipients-canvas">
+      <div className="protected-recipients-canvas archetype-canvas" data-canvas-size="sm">
         {/* Layer 1: Overview & Quick-Add Hero Card */}
         <section className={`protected-recipients-hero-card${expired ? " is-expired" : ""}`} aria-label="发送安全概览与操作">
           <div className="protected-recipients-hero-main">
@@ -588,34 +612,6 @@ export function ProtectedRecipientsPanel({
                 <ProtectIcon kind="info" size={13} />
                 <span>{SCOPE_NOTICE}</span>
               </p>
-            </div>
-            <div className="protected-recipients-save-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                disabled={!canEdit || !isDirty}
-                onClick={() => {
-                  if (snapshot) {
-                    setDraft([...snapshot.recipients]);
-                    setSuccessMessage(null);
-                    setConflictMessage(null);
-                    setAddError(null);
-                    setPendingEmptySave(false);
-                    setLastRemoved(null);
-                  }
-                }}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary protected-recipients-save-button"
-                disabled={!canEdit || !isDirty}
-                onClick={() => void save()}
-              >
-                {saving && <span className="protected-recipients-spinner" aria-hidden="true" />}
-                {saving ? "保存中…" : "保存更改"}
-              </button>
             </div>
           </div>
 

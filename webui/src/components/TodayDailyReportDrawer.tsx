@@ -9,6 +9,7 @@ import type {
 import { createWorkspaceApi } from "../workspace/api";
 import { TodaySnoozeMenu } from "./TodaySnoozeMenu";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { formatFocusDate, getCstTodayDateStr } from "./today-presentation";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
@@ -331,16 +332,19 @@ export function TodayDailyReportDrawer({
     };
   }, [isOpen, initialRunId, version, loadDrawerData, resetReadingUiState]);
 
+  const drawerRef = useRef<HTMLDivElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     previousActiveRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = window.requestAnimationFrame(() => {
+      drawerRef.current?.focus({ preventScroll: true });
+    });
     return () => {
-      if (previousActiveRef.current?.isConnected) {
-        previousActiveRef.current.focus({ preventScroll: true });
-      }
+      window.cancelAnimationFrame(raf);
+      restoreFocusSafely(previousActiveRef.current);
     };
   }, [isOpen]);
 
@@ -464,6 +468,11 @@ export function TodayDailyReportDrawer({
         } else {
           onClose();
         }
+        return;
+      }
+
+      if (event.key === "Tab") {
+        trapFocusInContainer(drawerRef.current, event);
         return;
       }
 
@@ -966,10 +975,12 @@ export function TodayDailyReportDrawer({
       }}
     >
       <div
+        ref={drawerRef}
         className="today-plan-drawer today-plan-drawer--report today-daily-report-drawer"
         role="dialog"
         aria-modal="true"
         aria-label={scheduleOpen ? "日报定时设置" : detail ? "晨报工作台" : "最新日报预览"}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         {scheduleOpen && (

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FilterPopover, SideDrawer, SubToolbar } from "../components/ui";
+import { getFocusableElements, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { UiIcon } from "../components/ui/SvgIcon";
 import { WorkspaceBadge } from "../components/workspace/WorkspaceBadge";
 import { WorkspaceDetail } from "../components/workspace/WorkspaceDetail";
@@ -140,6 +142,36 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
   const previousListedItems = useRef<KnowledgeSummary[]>([]);
   const detailSequenceRef = useRef(0);
   const detailControllerRef = useRef<AbortController | null>(null);
+  const activeModalRef = useRef<HTMLDivElement | null>(null);
+  const activeModalKind = pending ? "pending" : mergeTargets ? "merge" : editing ? "editor" : null;
+
+  useEffect(() => {
+    if (!activeModalKind) return undefined;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = window.requestAnimationFrame(() => {
+      const container = activeModalRef.current;
+      if (!container) return;
+      const focusable = getFocusableElements(container);
+      (focusable[0] ?? container).focus({ preventScroll: true });
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (pending) setPending(null);
+        else if (mergeTargets) setMergeTargets(false);
+        else if (editing !== null) setEditing(null);
+        return;
+      }
+      trapFocusInContainer(activeModalRef.current, event);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener("keydown", handleKeyDown);
+      restoreFocusSafely(previous);
+    };
+  }, [activeModalKind, editing, mergeTargets, pending]);
 
   useEffect(() => {
     if (!actionNote) return;
@@ -431,47 +463,64 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
 
   const selectedIsArchived = document_?.state.status === "archived";
 
+  const activeFilterCount = (kindFilter ? 1 : 0) + (reviewDueOnly ? 1 : 0);
+
   return (
     <div className="workspace-surface" data-workspace-surface="knowledge-library">
-      <div className="workspace-search">
-        <div className="workspace-search__filters">
-          <div className="workspace-search__filter-item">
-            <label htmlFor="knowledge-status-filter">状态</label>
-            <select
-              id="knowledge-status-filter"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+      <SubToolbar
+        leading={(
+          <div className="workspace-search__filters">
+            <div className="workspace-search__filter-item">
+              <label htmlFor="knowledge-status-filter">状态</label>
+              <select
+                id="knowledge-status-filter"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                {STATUS_FILTERS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              className={`btn btn-sm ${reviewDueOnly ? "btn-primary" : "btn-secondary"} knowledge-review-due-chip`}
+              aria-pressed={reviewDueOnly}
+              onClick={() => setReviewDueOnly((value) => !value)}
             >
-              {STATUS_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
+              仅看待复核
+            </button>
           </div>
-          <div className="workspace-search__filter-item">
-            <label htmlFor="knowledge-kind-filter">类型</label>
-            <select
-              id="knowledge-kind-filter"
-              value={kindFilter}
-              onChange={(event) => setKindFilter(event.target.value)}
+        )}
+        trailing={(
+          <div className="workspace-search__filters">
+            <FilterPopover
+              activeCount={activeFilterCount}
+              onResetAll={() => {
+                setKindFilter("");
+                setReviewDueOnly(false);
+              }}
+              label="类型"
             >
-              {KIND_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
+              <div className="workspace-search__filter-item">
+                <label htmlFor="knowledge-kind-filter">类型</label>
+                <select
+                  id="knowledge-kind-filter"
+                  value={kindFilter}
+                  onChange={(event) => setKindFilter(event.target.value)}
+                >
+                  {KIND_FILTERS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+            </FilterPopover>
+            <button type="button" className="workspace-btn-create" onClick={startCreate} disabled={editing !== null}>
+              新建知识
+            </button>
           </div>
-          <button
-            type="button"
-            className={`btn btn-sm ${reviewDueOnly ? "btn-primary" : "btn-secondary"} knowledge-review-due-chip`}
-            aria-pressed={reviewDueOnly}
-            onClick={() => setReviewDueOnly((value) => !value)}
-          >
-            仅看待复核
-          </button>
-          <button type="button" className="workspace-btn-create" onClick={startCreate} disabled={editing !== null}>
-            新建知识
-          </button>
-        </div>
-      </div>
+        )}
+      />
 
       {editing !== null && (
         <div
@@ -481,7 +530,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           aria-label={editing === "create" ? "新建知识" : "修订知识"}
         >
           <div className="workspace-modal-backdrop" onClick={() => setEditing(null)} />
-          <div className="workspace-modal-container workspace-modal-container--editor">
+          <div ref={activeModalKind === "editor" ? activeModalRef : undefined} tabIndex={-1} className="workspace-modal-container workspace-modal-container--editor">
             <KnowledgeEditor
               api={api}
               baseline={editing === "edit" ? editorBaseline : null}
@@ -554,7 +603,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       )}
 
       {(visibleItems.length > 0 || selectedId !== null) && (
-        <div className="workspace-split" data-detail-only={visibleItems.length === 0 || undefined}>
+        <div className="workspace-split archetype-split" data-detail-open={Boolean(selectedId)} data-detail-only={visibleItems.length === 0 || undefined}>
           {visibleItems.length > 0 && <div className="workspace-list-container">
             <WorkspaceList
               ariaLabel="知识条目"
@@ -815,7 +864,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           aria-label="选择合并目标"
         >
           <div className="workspace-modal-backdrop" onClick={() => setMergeTargets(false)} />
-          <div className="workspace-modal-container workspace-merge-modal">
+          <div ref={activeModalKind === "merge" ? activeModalRef : undefined} tabIndex={-1} className="workspace-modal-container workspace-merge-modal">
             <header className="workspace-analysis-editor__header">
               <div className="workspace-analysis-editor__header-info">
                 <span className="workspace-badge" data-workspace-badge="warning">
@@ -883,7 +932,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           aria-label="确认操作"
         >
           <div className="workspace-modal-backdrop" onClick={() => setPending(null)} />
-          <div className="workspace-modal-container workspace-modal-container--dialog">
+          <div ref={activeModalKind === "pending" ? activeModalRef : undefined} tabIndex={-1} className="workspace-modal-container workspace-modal-container--dialog">
             <div className="workspace-analysis-editor workspace-analysis-editor--dialog">
               <header className="workspace-analysis-editor__header">
                 <div className="workspace-analysis-editor__header-info">
@@ -923,19 +972,22 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
         </div>
       )}
 
-      {openCitation && (
-        <div className="workspace-drawer-overlay" role="dialog" aria-modal="true" aria-label="引用来源">
-          <div className="workspace-drawer-backdrop" onClick={() => setOpenCitation(null)} />
-          <div className="workspace-drawer-container">
-            <KnowledgeSourceDrawer
-              api={api}
-              citation={openCitation}
-              entryTitle={heading}
-              onClose={() => setOpenCitation(null)}
-            />
-          </div>
-        </div>
-      )}
+      <SideDrawer
+        open={Boolean(openCitation)}
+        title="引用来源"
+        subtitle={heading}
+        onClose={() => setOpenCitation(null)}
+        width="wide"
+      >
+        {openCitation && (
+          <KnowledgeSourceDrawer
+            api={api}
+            citation={openCitation}
+            entryTitle={heading}
+            onClose={() => setOpenCitation(null)}
+          />
+        )}
+      </SideDrawer>
     </div>
   );
 }

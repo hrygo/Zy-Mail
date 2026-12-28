@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import "../styles/onboarding.css";
+import { getFocusableElements, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { ONBOARDING_STORAGE_KEY } from "../onboarding-state";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
@@ -221,37 +222,18 @@ export function OnboardingModal({ isOpen, onClose, onViewTodayReport, todayRepor
   useEffect(() => {
     if (!modalVisible) return;
 
-    const previousFocus = document.activeElement;
-    const getFocusableElements = () => Array.from(cardRef.current?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ) ?? []).filter((element) => !element.hasAttribute("hidden") && element.getAttribute("aria-hidden") !== "true");
-    const focusable = getFocusableElements();
-    focusable[0]?.focus();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = cardRef.current ? getFocusableElements(cardRef.current) : [];
+    focusable[0]?.focus({ preventScroll: true });
 
     const trapTabKey = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-      const elements = getFocusableElements();
-      const first = elements[0];
-      const last = elements[elements.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        return;
-      }
-
-      const focusIsOutsideCard = !cardRef.current?.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || focusIsOutsideCard)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || focusIsOutsideCard)) {
-        event.preventDefault();
-        first.focus();
-      }
+      trapFocusInContainer(cardRef.current, event);
     };
 
     window.addEventListener("keydown", trapTabKey);
     return () => {
       window.removeEventListener("keydown", trapTabKey);
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+      restoreFocusSafely(previousFocus);
     };
   }, [modalVisible]);
 

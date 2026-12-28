@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionItem } from "../types";
+import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import "../styles/today.css";
 
 /** Explicitly resolve pending actions before handling their source email. */
@@ -20,29 +21,17 @@ export function LinkedActionsDialog({
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    cancelRef.current?.focus();
-    return () => previous?.focus();
+    cancelRef.current?.focus({ preventScroll: true });
+    return () => restoreFocusSafely(previous);
   }, []);
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Escape" && !busy) {
       event.preventDefault();
       onCancel();
+      return;
     }
-    if (event.key !== "Tab") return;
-    const candidates = dialogRef.current?.querySelectorAll<HTMLElement>(
-      "button:not(:disabled), input:not(:disabled)",
-    );
-    if (!candidates?.length) return;
-    const first = candidates[0];
-    const last = candidates[candidates.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocusInContainer(dialogRef.current, event);
   };
 
   const submit = async (ids: number[]) => {

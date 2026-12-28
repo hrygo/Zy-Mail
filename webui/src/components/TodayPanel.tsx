@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useHeaderSlots } from "./HeaderSlotContext";
+import { PageHeaderPortal } from "./ui";
 import type { ActionItem, FocusCard, FocusSection, TodayWorkSummary, WaitingCandidate } from "../types";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
@@ -74,7 +73,6 @@ type Notice = {
 } | null;
 
 const SPLIT_PINNED_STORAGE_KEY = "zymail_today_split_pinned";
-const HOTKEYS_COLLAPSED_STORAGE_KEY = "zymail_today_hotkeys_collapsed";
 const DONE_RECORDS_STORAGE_PREFIX = "zymail_today_done_records_";
 
 type StoredDoneRecord = {
@@ -156,8 +154,6 @@ export function TodayPanel({
   initialViewState,
   onViewStateChange,
 }: TodayPanelProps) {
-  const { leadingEl, trailingEl } = useHeaderSlots();
-  const useHeaderPortal = Boolean(leadingEl && trailingEl);
   const initialView = useRef(initialViewState).current;
   const [restoringView, setRestoringView] = useState(Boolean(initialView));
   const [activeTab, setActiveTab] = useState<TodayActiveTab>(
@@ -267,7 +263,6 @@ export function TodayPanel({
   const [pendingMailDecision, setPendingMailDecision] = useState<{ id: number; actions: ActionItem[] } | null>(null);
   const [showDoneList, setShowDoneList] = useState(false);
   const [pinnedSplit, setPinnedSplit] = useState<boolean>(() => readBoolStorage(SPLIT_PINNED_STORAGE_KEY));
-  const [hotkeysCollapsed, setHotkeysCollapsed] = useState<boolean>(() => readBoolStorage(HOTKEYS_COLLAPSED_STORAGE_KEY));
   const [filterCategory, setFilterCategory] = useState<FilterCategory>(initialView?.filterCategory ?? "all");
   const [upcomingExpanded, setUpcomingExpanded] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -1331,27 +1326,11 @@ export function TodayPanel({
 
   return (
     <div className={`today-page${showInspectorPane ? " today-page--detail" : ""}`}>
-      {useHeaderPortal && leadingEl && createPortal(
-        <div className="today-topbar-leading">{leadingControls}</div>,
-        leadingEl,
-      )}
-      {useHeaderPortal && trailingEl && createPortal(
-        <div className="today-topbar-trailing">{trailingControls}</div>,
-        trailingEl,
-      )}
-      {!useHeaderPortal && (
-        <header className="today-command-bar today-page-header">
-          <div className="today-command-left today-page-title">
-            {leadingControls}
-          </div>
-          <div className="today-command-center">
-            {metaControls}
-          </div>
-          <div className="today-command-right today-header-actions">
-            {trailingControls}
-          </div>
-        </header>
-      )}
+      <PageHeaderPortal
+        className="today-command-bar today-page-header"
+        leading={<div className="today-topbar-leading today-command-left today-page-title">{leadingControls}</div>}
+        trailing={<div className="today-topbar-trailing today-command-right today-header-actions">{trailingControls}</div>}
+      />
 
       {activeTab === "today" && (
         <TodayAttentionStrip
@@ -1375,8 +1354,12 @@ export function TodayPanel({
       >
         <div className="today-overview-inner">
 
-          {(showFilterToolbar || (useHeaderPortal && activeTab === "today")) && (
-            <div className="today-filter-strip today-filter-toolbar" role="toolbar" aria-label="分类筛选">
+          {(showFilterToolbar || activeTab === "today") && (
+            <div
+              className={showFilterToolbar ? "today-filter-strip today-filter-toolbar" : "today-filter-strip"}
+              role={showFilterToolbar ? "toolbar" : undefined}
+              aria-label={showFilterToolbar ? "分类筛选" : undefined}
+            >
               {showFilterToolbar && (
               <div
                 className="today-filter-chips"
@@ -1433,11 +1416,9 @@ export function TodayPanel({
                 })}
               </div>
               )}
-              {useHeaderPortal && (
-                <div className="today-filter-strip__meta">
-                  {metaControls}
-                </div>
-              )}
+              <div className="today-filter-strip__meta">
+                {metaControls}
+              </div>
             </div>
           )}
 
@@ -2019,57 +2000,7 @@ export function TodayPanel({
       )}
       </div>
 
-      <div className={`today-hotkey-bar${hotkeysCollapsed ? " today-hotkey-bar--collapsed" : ""}`}>
-        {!hotkeysCollapsed ? (
-          <div className="today-hotkey-bar__items">
-            <span className="today-hotkey-hint">
-              <kbd className="today-kbd">J</kbd>/<kbd className="today-kbd">K</kbd> 切换
-            </span>
-            {selected && (
-              <>
-                <span className="today-hotkey-hint">
-                  <kbd className="today-kbd">E</kbd> 已处理/完成
-                </span>
-                <span className="today-hotkey-hint">
-                  <kbd className="today-kbd">H</kbd> 推迟（<kbd className="today-kbd">1</kbd>/<kbd className="today-kbd">2</kbd>/<kbd className="today-kbd">3</kbd>）
-                </span>
-                <span className="today-hotkey-hint">
-                  <kbd className="today-kbd">R</kbd> 回复
-                </span>
-                {selected.actions.length === 1 && selected.actions[0].status === "pending" && (
-                  <span className="today-hotkey-hint">
-                    <kbd className="today-kbd">T</kbd> 安排/移出今天
-                  </span>
-                )}
-                <span className="today-hotkey-hint">
-                  <kbd className="today-kbd">Esc</kbd> 关闭
-                </span>
-              </>
-            )}
-            <span className="today-hotkey-hint">
-              <kbd className="today-kbd">/</kbd> 全局搜索
-            </span>
-            {notice?.undo && (
-              <span className="today-hotkey-hint today-hotkey-hint--active">
-                <kbd className="today-kbd">Z</kbd> 撤销
-              </span>
-            )}
-          </div>
-        ) : (
-          <span className="today-muted">键盘分诊已启用</span>
-        )}
-        <button
-          type="button"
-          className="today-text-button today-hotkey-bar__toggle"
-          onClick={() => {
-            const next = !hotkeysCollapsed;
-            setHotkeysCollapsed(next);
-            writeBoolStorage(HOTKEYS_COLLAPSED_STORAGE_KEY, next);
-          }}
-        >
-          {hotkeysCollapsed ? "显示快捷键" : "收起"}
-        </button>
-      </div>
+
 
       <TodayPlanDrawer
         isOpen={planDrawerOpen}
