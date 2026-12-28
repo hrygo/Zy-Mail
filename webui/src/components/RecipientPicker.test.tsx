@@ -714,3 +714,37 @@ test("exposes combobox role on recipient autocomplete input", async () => {
   expect(input().getAttribute("aria-autocomplete")).toBe("list");
 });
 
+test("CM-004: localizes source label 'local' to '本机联系人' and respects skipAutoZeroQuery once", async () => {
+  vi.useFakeTimers();
+  const api = {
+    contacts: vi.fn().mockResolvedValue({
+      schema_version: 1,
+      query: "",
+      candidates: [{ name: "张三", email: "zhang@example.com", source: "local" }],
+      total: 1,
+      request_id: "req_cm004",
+    }),
+  };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(() => {
+    root?.render(<RecipientPicker field="cc" label="抄送" values={[]} api={api} onChange={vi.fn()} />);
+  });
+
+  input().dataset.skipAutoZeroQuery = "1";
+  await act(() => input().focus());
+  await act(async () => vi.advanceTimersByTime(150));
+  expect(api.contacts).not.toHaveBeenCalled();
+
+  await act(() => {
+    input().blur();
+    input().focus();
+  });
+  await act(async () => vi.advanceTimersByTime(150));
+  expect(api.contacts).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toContain("本机联系人");
+  expect(container.textContent).not.toContain("local");
+  vi.useRealTimers();
+});
+

@@ -83,12 +83,21 @@ export function classifyOrgRelation(selfDept?: string, candidateDept?: string): 
   return null;
 }
 
+const CONTACT_SOURCE_LABELS: Record<string, string> = {
+  local: "本机联系人",
+  coremail: "企业通讯录",
+  history: "历史往来",
+  knowledge: "知识库",
+  recent: "最近往来",
+};
+
 function formatCandidateMeta(candidate: ContactCandidate): { display: string; full: string } {
   const fullDept = normalizeDeptSegments(candidate.dept).join("/");
   const formattedDept = formatCandidateDept(candidate.dept);
   const duty = candidate.duty?.trim() || "";
-  const full = [duty, fullDept].filter(Boolean).join(" · ") || candidate.source;
-  const display = [duty, formattedDept].filter(Boolean).join(" · ") || candidate.source;
+  const sourceLabel = candidate.source ? (CONTACT_SOURCE_LABELS[candidate.source] || candidate.source) : "";
+  const full = [duty, fullDept].filter(Boolean).join(" · ") || sourceLabel;
+  const display = [duty, formattedDept].filter(Boolean).join(" · ") || sourceLabel;
   return { display, full };
 }
 
@@ -579,7 +588,11 @@ export function RecipientPicker({
           onKeyDown={handleKeyDown}
           onCompositionStart={() => setIsComposing(true)}
           onCompositionEnd={() => setIsComposing(false)}
-          onFocus={() => {
+          onFocus={(event) => {
+            if (event.currentTarget.dataset.skipAutoZeroQuery === "1") {
+              delete event.currentTarget.dataset.skipAutoZeroQuery;
+              return;
+            }
             if (!disabled && !suppressNextFocusRef.current && !draft.trim()) {
               setZeroQueryOpen(true);
             }
