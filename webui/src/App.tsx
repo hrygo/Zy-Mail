@@ -652,6 +652,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const previousUrl = navigationUrlRef.current;
       void requestNavigation(() => {
         isRestoringPopStateRef.current = true;
+        queueMicrotask(() => {
+          isRestoringPopStateRef.current = false;
+        });
         if (nav) {
           setView(nav.view);
           if (nav.folder) setFolder(nav.folder);

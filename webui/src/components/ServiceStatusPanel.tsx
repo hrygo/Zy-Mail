@@ -490,7 +490,8 @@ export function ServiceStatusPanel({
     const rows: ConnectionRowModel[] = [];
 
     const sessionNeedsLogin = summary.sessionComp?.state === "needs_action" && summary.sessionComp.action === "login";
-    const sessionBlocked = summary.sessionComp?.state === "needs_action" || summary.sessionComp?.state === "failed";
+    const sessionNeedsAction = summary.sessionComp?.state === "needs_action";
+    const sessionConnFailed = summary.sessionComp?.state === "failed";
 
     if (summary.sessionComp) {
       const comp = summary.sessionComp;
@@ -535,7 +536,7 @@ export function ServiceStatusPanel({
       const anyStale = states.includes("stale");
       const allHealthy = states.length > 0 && states.every((s) => s === "healthy");
       const tone: ConnectionTone =
-        inFailed || outFailed ? "failed" : sessionBlocked ? "muted" : anyStale ? "stale" : allHealthy ? "healthy" : "muted";
+        inFailed || outFailed ? "failed" : sessionNeedsAction || sessionConnFailed ? "muted" : anyStale ? "stale" : allHealthy ? "healthy" : "muted";
       const badgeLabel = isJobRunning
         ? "同步中…"
         : inFailed && outFailed
@@ -544,20 +545,24 @@ export function ServiceStatusPanel({
             ? "收件同步失败"
             : outFailed
               ? "发件同步失败"
-              : sessionBlocked
+              : sessionNeedsAction
                 ? "待登录后同步"
-                : anyStale
-                  ? "同步待更新"
-                  : allHealthy
-                    ? "同步正常"
-                    : "等待首次同步";
+                : sessionConnFailed
+                  ? "连接待恢复"
+                  : anyStale
+                    ? "同步待更新"
+                    : allHealthy
+                      ? "同步正常"
+                      : "等待首次同步";
 
       const descParts: string[] = [];
       if (inFailed && inComp?.message) descParts.push(inComp.message);
       if (outFailed && outComp?.message) descParts.push(outComp.message);
       if (descParts.length === 0) {
-        if (sessionBlocked) {
+        if (sessionNeedsAction) {
           descParts.push("请先重新登录邮箱，登录后自动恢复收发同步");
+        } else if (sessionConnFailed) {
+          descParts.push("暂时无法连接邮箱，网络恢复后自动同步");
         } else {
           if (summary.inboundSuccessText) descParts.push(`收件更新于 ${summary.inboundSuccessText}`);
           if (summary.outboundSuccessText) descParts.push(`发件更新于 ${summary.outboundSuccessText}`);
@@ -1028,7 +1033,9 @@ export function ServiceStatusPanel({
               <div className="sync-activity-empty">
                 {activityFilter === "failed"
                   ? "近期没有异常的同步记录。"
-                  : "暂无同步记录，点击上方「同步收件」即可开始首次同步。"}
+                  : needsLoginPrimary
+                    ? "暂无同步记录，请先点击上方「去登录」完成邮箱认证。"
+                    : "暂无同步记录，点击上方「同步收件」即可开始首次同步。"}
               </div>
             ) : (
               <>

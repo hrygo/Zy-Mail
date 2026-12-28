@@ -454,5 +454,50 @@ describe("ServiceStatusPanel Component", () => {
     const primaryLoginBtns = Array.from(container.querySelectorAll("button.btn-primary")).filter((b) => b.textContent?.includes("去登录"));
     expect(primaryLoginBtns).toHaveLength(1);
     expect(container.querySelector('[data-testid="sync-status-hero"]')?.textContent).not.toContain("同步收件");
+    expect(container.querySelector(".sync-activity-empty")?.textContent).toContain("去登录");
+    expect(container.querySelector(".sync-activity-empty")?.textContent).not.toContain("同步收件");
+  });
+
+  it("shows 连接待恢复 instead of 待登录后同步 when session probe transiently fails", async () => {
+    const failedStatus: SystemStatus = {
+      overall: "failed",
+      components: [
+        {
+          id: "coremail.session",
+          state: "failed",
+          message: "暂时无法验证 Coremail 连接，后台将重试",
+        },
+        {
+          id: "sync.inbound",
+          state: "unknown",
+          message: "暂无收件同步记录",
+        },
+      ],
+      data_flows: [],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(failedStatus) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ current: null, history: [] }) });
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<ServiceStatusPanel onLogin={vi.fn()} onRetrySync={vi.fn()} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("连接待恢复");
+    expect(container.textContent).toContain("暂时无法连接邮箱，网络恢复后自动同步");
+    expect(container.textContent).not.toContain("待登录后同步");
   });
 });

@@ -1098,9 +1098,23 @@ export function ComposeMailView({
 
   useEffect(() => () => {
     const pending = pendingUnmountSaveRef.current;
-    if (!pending) return;
-    pendingUnmountSaveRef.current = null;
-    void pending.pushSave(pending.session, pending.payload, pending.seq, { keepalive: true });
+    if (pending) {
+      pendingUnmountSaveRef.current = null;
+      void pending.pushSave(pending.session, pending.payload, pending.seq, { keepalive: true });
+      return;
+    }
+    const latest = latestDraftRef.current;
+    if (saveInFlight.current && latest.dirty && latest.session && isEditableStatus(latest.session.status)) {
+      writeDraftBackup({
+        compose_id: latest.session.compose_id || PENDING_BACKUP_ID,
+        saved_at: new Date().toISOString(),
+        to: latest.recipients.to,
+        cc: latest.recipients.cc,
+        bcc: latest.recipients.bcc,
+        subject: latest.subject,
+        html_body: sanitizeEmailHtml(latest.htmlBody),
+      });
+    }
   }, []);
 
   const resolveConflictKeepingLocal = useCallback(() => {
@@ -2757,6 +2771,7 @@ export function ComposeMailView({
       return;
     }
     if (!session || !isEditableStatus(session.status) || sendBusy) return;
+    pendingUnmountSaveRef.current = null;
     if (!session.compose_id) {
       // Nothing ever reached the server, so dropping the local text is the whole operation.
       clearDraftBackup(PENDING_BACKUP_ID);
