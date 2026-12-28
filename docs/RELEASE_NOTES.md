@@ -1,24 +1,22 @@
-# 小原 Mail 版本更新说明（V2.1.1 → V2.2.0）
+# 小原 Mail 版本更新说明（V2.2.0 → V2.2.1）
 
-发布日期：2026-12-27
+发布日期：2026-12-28
 
 > **原生安装包状态**：本仓库未配置 Apple 签名与公证凭据，本次 macOS DMG 为未签名构建；Windows NSIS 安装包按既有约定未签名。在 Gatekeeper 或 SmartScreen 受管设备上首次运行可能需要显式放行。
 
-小原 Mail 2.2.0 重构 WebUI 外壳为全高侧边栏与统一顶栏，将服务状态与同步记录合并为「同步与状态」页面，并以统一的 Apple HIG 风格重做优先级规则与收件人保护界面。
+小原 Mail 2.2.1 修复了交互式登录与后台静默续期的竞争问题，并统一了全应用 UI/UX 布局一致性、弹层层级令牌与模态框焦点陷阱。
 
 ## 本次优化与改进
 
-- **统一顶栏与全高侧边栏**：左侧导航改为全高侧边栏（展开 220px / 折叠 60px），右侧为 52px 统一顶栏与内容区；各视图通过顶栏插槽复用搜索、同步与操作入口，移除重复的「导航菜单」标题，适配 macOS 红绿灯安全区与 Web / Windows 品牌版本入口。
-- **顶栏工具收敛**：全局搜索默认紧凑展示，聚焦后展开至 380px 并收起范围选择器；收件同步、发件同步、同步记录与收发计数统一收敛到单一同步下拉面板。
-- **今日视图降噪**：统一「今日」标题与「聚焦」首标签，进度条与晨报入口下沉至 40px 次级筛选条，筛选胶囊改用中性深岩灰，保留「写邮件」为唯一高饱和主按钮，空待办列表压缩为 44px 单行提示条。
-- **同步与状态页**：将服务状态与同步记录合并为「同步与状态」页面，集中呈现运行状态、需关注项、收发同步时间与可筛选的同步记录，并保留技术诊断与排障详情。
-- **侧栏「管理与支持」融合**：底部管理入口去除盒中盒边框，与侧栏画布融合为单一分隔线；状态指示点移至尾随组，新增 macOS 半透明悬停 / 激活表面与展开抽屉，折叠时保留 vibrancy 弹出层与版本微页脚。
-- **优先级规则与收件人保护统一**：两张管理页统一为 Apple HIG 风格，覆盖标题区、统计概览、空态、列表与操作区；优先级规则补齐规则顺序、未保存提醒与规则编辑体验，收件人保护统一名单、历史版本与发送安全操作区。
-- **升级窗口**：2.2.0 支持从 2.1.0 至 2.1.1 同线升级。
+- **认证与同步稳定性**：交互式登录时抢占正在进行的静默续期任务，避免登录过程被后台续期干扰；会话过期时自动暂停定时同步，减少无效请求与报错。
+- **统一布局原语**：在全部 10 个 WebUI 视图中引入 `PageHeaderPortal`、`SubToolbar`、`FilterPopover`、`SideDrawer` 与 `UnifiedBannerSlot`（支持 `+N` 排队提示），锁定 52px 原生工具栏高度。
+- **弹层层级与焦点陷阱**：将 `z-index` 统一收敛到语义化 `--layer-*` 令牌，修复桌面 Zen 模式顶部 52px 留白；所有自定义 `aria-modal` 对话框与抽屉统一接入焦点陷阱与安全回焦。
+- **小屏与安全区适配**：新增短窗口（`max-height: 700px`）紧凑令牌、macOS 非全屏 78px 红绿灯安全区及统一的容器查询断点。
+- **升级窗口**：2.2.1 支持从 2.1.0 至 2.2.0 同线升级。
 
 ## 安装和升级
 
-- **已安装用户**：在「软件更新」面板或终端 `zy-mail update check` 查看可用更新，按结果前往 [GitHub Releases](https://github.com/hrygo/Zy-Mail/releases) 下载 `v2.2.0` 对应平台安装包，覆盖安装后重新打开 App；CLI wrapper、Skills 与 DSH 绑定会随 App 启动自动同步，完整重启 DSH / Agent 后加载新版本。
-- **首次安装**：从 [GitHub Releases](https://github.com/hrygo/Zy-Mail/releases) 下载 `v2.2.0` 对应平台的原生安装包——macOS 选 `Zy-Mail-aarch64.dmg`（Apple Silicon）或 `Zy-Mail-x64.dmg`（Intel）；Windows 选 `Zy-Mail-x64-setup.exe`（纯无外网用 `Zy-Mail-x64-offline-setup.exe`）。下载后按同页 `SHA256SUMS` 或 `latest.json` 核对摘要。Linux 使用 `zymail-2.2.0.tgz`。
+- **已安装用户**：在「软件更新」面板或终端 `zy-mail update check` 查看可用更新，按结果前往 [GitHub Releases](https://github.com/hrygo/Zy-Mail/releases) 下载 `v2.2.1` 对应平台安装包，覆盖安装后重新打开 App；CLI wrapper、Skills 与 DSH 绑定会随 App 启动自动同步，完整重启 DSH / Agent 后加载新版本。
+- **首次安装**：从 [GitHub Releases](https://github.com/hrygo/Zy-Mail/releases) 下载 `v2.2.1` 对应平台的原生安装包——macOS 选 `Zy-Mail-aarch64.dmg`（Apple Silicon）或 `Zy-Mail-x64.dmg`（Intel）；Windows 选 `Zy-Mail-x64-setup.exe`（纯无外网用 `Zy-Mail-x64-offline-setup.exe`）。下载后按同页 `SHA256SUMS` 或 `latest.json` 核对摘要。Linux 使用 `zymail-2.2.1.tgz`。
 
 已有安装不需卸载，也不要删除 `~/.zymail`。该版本是 v2.x 同线升级，可以一步完成；详见 [升级指南](UPGRADE.md)。
