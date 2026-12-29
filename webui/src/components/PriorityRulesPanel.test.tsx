@@ -675,3 +675,95 @@ test("ignores a delayed preview for a scope that changed", async () => {
   expect(container?.textContent).not.toContain("扫描 5 封");
   expect(buttonNamed("应用到历史邮件")).toBeUndefined();
 });
+
+test("reorders 3 rows accurately on drag-and-drop without off-by-one", async () => {
+  const threeRuleSnapshot = {
+    ...serverSnapshot,
+    rules: [
+      { id: "r1", enabled: true, type: "sender" as const, pattern: "a@example.com", match: "exact" as const, level: "P0" as const, mode: "fixed" as const, source: "user" as const },
+      { id: "r2", enabled: true, type: "sender" as const, pattern: "b@example.com", match: "exact" as const, level: "P1" as const, mode: "fixed" as const, source: "user" as const },
+      { id: "r3", enabled: true, type: "keyword" as const, pattern: "urgent", match: "contains" as const, level: "P2" as const, mode: "fixed" as const, source: "user" as const },
+    ],
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => threeRuleSnapshot })));
+  await renderPanel();
+
+  // Drag handle should be decorative span, not a dead button
+  expect(container?.querySelector(".priority-rules-drag-handle")?.tagName).toBe("SPAN");
+
+  // Drag 3rd -> 1st lands at index 0
+  await act(async () => {
+    container?.querySelector('[data-rule-row="r3"]')?.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    container?.querySelector('[data-rule-row="r1"]')?.dispatchEvent(new Event("drop", { bubbles: true }));
+    await flush();
+  });
+  expect(ruleRows().map((row) => row.dataset.ruleRow)).toEqual(["r3", "r1", "r2"]);
+
+  // Drag 1st -> 2nd lands at index 1
+  await act(async () => {
+    container?.querySelector('[data-rule-row="r3"]')?.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    container?.querySelector('[data-rule-row="r1"]')?.dispatchEvent(new Event("drop", { bubbles: true }));
+    await flush();
+  });
+  expect(ruleRows().map((row) => row.dataset.ruleRow)).toEqual(["r1", "r3", "r2"]);
+});
+
+test("validates exact sender emails, duplicate semantic keys, and clears stale errors on cancel", async () => {
+  const exactSnapshot = {
+    ...serverSnapshot,
+    rules: [
+      { id: "r1", enabled: true, type: "sender" as const, pattern: "alice@example.com", match: "exact" as const, level: "P1" as const, mode: "fixed" as const, source: "user" as const },
+      keywordRule,
+    ],
+  };
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      return { ok: false, status: 400, json: async () => ({ code: "INVALID_PRIORITY_RULES", message: "/secret/path" }) };
+    }
+    return { ok: true, json: async () => exactSnapshot };
+  }));
+  await renderPanel();
+
+  // New sender rule rejects invalid email
+  await clickButton("＋新增发件人规则");
+  await changeField('[data-new-rule-field="pattern"]', "invalid-sender");
+  await clickButton("添加规则");
+  expect(container?.querySelector('[data-new-rule-field="pattern"]')?.getAttribute("aria-invalid")).toBe("true");
+  expect(container?.querySelector(".priority-rules-new-rule-error")?.getAttribute("role")).toBe("alert");
+  expect(ruleRows()).toHaveLength(2);
+
+  // Duplicate sender rule rejected case-insensitively
+  await changeField('[data-new-rule-field="pattern"]', "ALICE@EXAMPLE.COM");
+  await clickButton("添加规则");
+  expect(container?.querySelector(".priority-rules-new-rule-error")?.textContent).toContain("已存在相同类型与匹配内容的规则");
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('[data-new-rule] [data-new-rule-action="cancel"]')?.click();
+    await flush();
+  });
+
+  // Inline invalid exact sender disables save
+  await changeField('[data-rule-row="r1"] [data-rule-field="pattern"]', "not-an-email");
+  expect(container?.querySelector('[data-rule-row="r1"] [data-rule-field="pattern"]')?.getAttribute("aria-invalid")).toBe("true");
+  expect(buttonNamed("保存更改")).toHaveProperty("disabled", true);
+
+  // Restore valid pattern, trigger 400 INVALID_PRIORITY_RULES -> Chinese message without path, cancel clears error
+  await changeField('[data-rule-row="r1"] [data-rule-field="pattern"]', "bob@example.com");
+  expect(buttonNamed("保存更改")).toHaveProperty("disabled", false);
+  await clickButton("保存更改");
+  expect(container?.textContent).toContain("部分规则格式无效或存在重复");
+  expect(container?.textContent).not.toContain("/secret/path");
+  await clickButton("取消");
+  expect(container?.textContent).not.toContain("部分规则格式无效或存在重复");
+});
+
+test("shows inline alert when history sender filter is invalid", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => serverSnapshot })));
+  await renderPanel();
+
+  await changeField('[aria-label="历史邮件发件人"]', "invalid-sender");
+  const senderInput = container?.querySelector('[aria-label="历史邮件发件人"]');
+  expect(senderInput?.getAttribute("aria-invalid")).toBe("true");
+  const alert = container?.querySelector("#priority-rules-history-sender-error");
+  expect(alert?.getAttribute("role")).toBe("alert");
+  expect(buttonNamed("预览历史重算")).toHaveProperty("disabled", true);
+});

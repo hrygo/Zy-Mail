@@ -124,6 +124,43 @@ import { PriorityRulesHistoryPanel } from "./PriorityRulesHistoryPanel";
 
 const LOAD_ERROR_MESSAGE = "优先级规则暂时无法读取，当前为只读状态。";
 const SAVE_ERROR_MESSAGE = "保存优先级规则失败，请稍后重试。";
+const MAILBOX_ADDRESS = /^[^\s\p{Cc}<>@,;]+@[^\s\p{Cc}<>@,;]+$/u;
+
+function semanticRuleKey(rule: Pick<PriorityRule, "type" | "match" | "pattern">): string {
+  return [rule.type, rule.match, rule.pattern]
+    .map((value) => String(value).trim().toLowerCase())
+    .join("\u0000");
+}
+
+function validateRuleDrafts(rules: PriorityRule[]): Map<string, string> {
+  const errors = new Map<string, string>();
+  const keyOwners = new Map<string, string[]>();
+  for (const rule of rules) {
+    const trimmed = rule.pattern.trim();
+    if (!trimmed) {
+      errors.set(rule.id, "匹配内容不能为空。");
+      continue;
+    }
+    if (rule.type === "sender" && rule.match === "exact" && !MAILBOX_ADDRESS.test(trimmed)) {
+      errors.set(rule.id, "请输入完整的邮箱地址（例如 alice@example.com）。");
+      continue;
+    }
+    const key = semanticRuleKey({ type: rule.type, match: rule.match, pattern: trimmed });
+    const owners = keyOwners.get(key) ?? [];
+    owners.push(rule.id);
+    keyOwners.set(key, owners);
+  }
+  for (const owners of keyOwners.values()) {
+    if (owners.length > 1) {
+      for (const id of owners) {
+        if (!errors.has(id)) {
+          errors.set(id, "与其他规则重复，请修改或移除重复项。");
+        }
+      }
+    }
+  }
+  return errors;
+}
 const RULE_ACTIONS = {
   P0: "固定为 P0",
   P1: "固定为 P1",
@@ -298,10 +335,13 @@ export function PriorityRulesPanel({
   const [newRuleError, setNewRuleError] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [historyApplying, setHistoryApplying] = useState(false);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const draggedRuleRef = useRef<string | null>(null);
   const draftSequence = useRef(0);
   const mounted = useRef(true);
+  const composerRef = useRef<HTMLElement>(null);
   const newRulePatternRef = useRef<HTMLInputElement>(null);
+  const successTimerRef = useRef<number | null>(null);
   const [confirmLeaveDraft, setConfirmLeaveDraft] = useState(false);
   const pendingExternalNavigationRef = useRef<((allowed: boolean) => void) | null>(null);
   const navigationPromptRef = useRef(false);
@@ -341,14 +381,34 @@ export function PriorityRulesPanel({
   }, []);
 
   useEffect(() => {
-    if (newRuleDraft) newRulePatternRef.current?.focus();
+    if (newRuleDraft) {
+      composerRef.current?.scrollIntoView?.({ block: "nearest" });
+      newRulePatternRef.current?.focus();
+    }
   }, [newRuleDraft?.type]);
 
+  useEffect(() => {
+    if (!successMessage) return undefined;
+    if (successTimerRef.current !== null) window.clearTimeout(successTimerRef.current);
+    successTimerRef.current = window.setTimeout(() => {
+      setSuccessMessage(null);
+      successTimerRef.current = null;
+    }, 3500);
+    return () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+        successTimerRef.current = null;
+      }
+    };
+  }, [successMessage]);
+
+  const ruleErrors = validateRuleDrafts(draftRules);
   const isDirty = serverSnapshot !== null && JSON.stringify(serverSnapshot.rules) !== JSON.stringify(draftRules);
   const enabledRuleCount = draftRules.filter((rule) => rule.enabled).length;
   const rulesReady = !loading && !saving && !unavailable && serverSnapshot !== null && !serverSnapshot.degraded;
   const canEdit = rulesReady && !historyApplying;
   const hasDraft = isDirty || newRuleDraft !== null || pendingDeleteId !== null;
+  const hasRuleErrors = ruleErrors.size > 0;
   const newRuleGuidance = newRuleDraft ? NEW_RULE_GUIDANCE[newRuleDraft.type] : null;
   navigationDirtyRef.current = hasDraft;
   navigationBusyRef.current = saving || historyApplying;
@@ -423,6 +483,19 @@ export function PriorityRulesPanel({
       setNewRuleError(newRuleDraft.type === "sender" ? "请输入完整邮箱地址。" : "请输入关键词或短语。");
       return;
     }
+    if (newRuleDraft.type === "sender" && !MAILBOX_ADDRESS.test(pattern)) {
+      setNewRuleError("请输入完整的发件人邮箱地址（例如 alice@example.com）。");
+      return;
+    }
+    const candidateKey = semanticRuleKey({
+      type: newRuleDraft.type,
+      match: newRuleDraft.type === "sender" ? "exact" : "contains",
+      pattern,
+    });
+    if (draftRules.some((existing) => semanticRuleKey(existing) === candidateKey)) {
+      setNewRuleError("草稿中已存在相同类型与匹配内容的规则。");
+      return;
+    }
     draftSequence.current += 1;
     const rule = createDraftRule({ ...newRuleDraft, pattern }, draftSequence.current);
     setDraftRules((current) => [...current, rule]);
@@ -480,16 +553,17 @@ export function PriorityRulesPanel({
     setDraftRules((current) => {
       const targetIndex = current.findIndex((rule) => rule.id === targetId);
       if (!sourceId || targetIndex < 0) return current;
-      return moveRule(current, sourceId, targetIndex + 1);
+      return moveRule(current, sourceId, targetIndex);
     });
     draggedRuleRef.current = null;
+    setDragOverId(null);
     setDraftMessage(null);
     setSuccessMessage(null);
     setConflictMessage(null);
   };
 
   const save = async (): Promise<number | null> => {
-    if (!serverSnapshot || !isDirty || !canEdit || pendingDeleteId !== null) return null;
+    if (!serverSnapshot || !isDirty || !canEdit || pendingDeleteId !== null || hasRuleErrors) return null;
     setSaving(true);
     setErrorMessage(null);
     setConflictMessage(null);
@@ -504,6 +578,13 @@ export function PriorityRulesPanel({
       if (!response.ok) {
         if (response.status === 409) {
           setConflictMessage("服务端已有更新版本，请重新加载最新规则后再决定是否重做修改。");
+        } else if (response.status === 400) {
+          const payload = await response.json().catch(() => null) as { code?: string } | null;
+          setErrorMessage(
+            payload?.code === "INVALID_PRIORITY_RULES"
+              ? "部分规则格式无效或存在重复，请检查标红行后重试。"
+              : SAVE_ERROR_MESSAGE,
+          );
         } else {
           setErrorMessage(SAVE_ERROR_MESSAGE);
         }
@@ -541,6 +622,7 @@ export function PriorityRulesPanel({
         onClick={() => {
           if (serverSnapshot) {
             setDraftRules(cloneRules(serverSnapshot.rules));
+            setErrorMessage(null);
             setConflictMessage(null);
             setSuccessMessage(null);
             setDraftMessage(null);
@@ -557,7 +639,7 @@ export function PriorityRulesPanel({
       <button
         type="button"
         onClick={() => void save()}
-        disabled={!canEdit || !isDirty || pendingDeleteId !== null}
+        disabled={!canEdit || !isDirty || pendingDeleteId !== null || hasRuleErrors}
         className="btn btn-sm btn-primary priority-rules-save-button"
       >
         {saving && <span className="priority-rules-spinner" aria-hidden="true" />}
@@ -642,13 +724,27 @@ export function PriorityRulesPanel({
           {errorMessage && (
             <div className="priority-rules-banner priority-rules-banner--error" role="alert">
               <RuleIcon kind="alert" size={15} />
-              <span>{errorMessage}</span>
+              <span className="priority-rules-banner__text">{errorMessage}</span>
+              <button
+                type="button"
+                className="priority-rules-banner-dismiss"
+                aria-label="关闭提示"
+                onClick={() => setErrorMessage(null)}
+              >
+                <RuleIcon kind="x" size={13} />
+              </button>
+            </div>
+          )}
+          {hasRuleErrors && !errorMessage && (
+            <div className="priority-rules-banner priority-rules-banner--error" role="alert">
+              <RuleIcon kind="alert" size={15} />
+              <span className="priority-rules-banner__text">存在 {ruleErrors.size} 条规则配置有误或重复，请先修正后再保存。</span>
             </div>
           )}
           {conflictMessage && (
             <div className="priority-rules-banner priority-rules-banner--conflict" role="alert">
               <RuleIcon kind="refresh" size={15} />
-              <span>{conflictMessage}</span>
+              <span className="priority-rules-banner__text">{conflictMessage}</span>
               <button type="button" className="priority-rules-banner-action" onClick={() => void loadSnapshot()}>
                 重新加载最新规则
               </button>
@@ -657,20 +753,36 @@ export function PriorityRulesPanel({
           {successMessage && (
             <div className="priority-rules-banner priority-rules-banner--success" role="status">
               <RuleIcon kind="check" size={15} />
-              <span>{successMessage}</span>
+              <span className="priority-rules-banner__text">{successMessage}</span>
+              <button
+                type="button"
+                className="priority-rules-banner-dismiss"
+                aria-label="关闭提示"
+                onClick={() => setSuccessMessage(null)}
+              >
+                <RuleIcon kind="x" size={13} />
+              </button>
             </div>
           )}
           {draftMessage && (
             <div className="priority-rules-banner priority-rules-banner--info" role="status">
               <RuleIcon kind="info" size={15} />
-              <span>{draftMessage}</span>
+              <span className="priority-rules-banner__text">{draftMessage}</span>
+              <button
+                type="button"
+                className="priority-rules-banner-dismiss"
+                aria-label="关闭提示"
+                onClick={() => setDraftMessage(null)}
+              >
+                <RuleIcon kind="x" size={13} />
+              </button>
             </div>
           )}
         </div>
 
         {/* Inline New Rule Composer */}
         {newRuleDraft && (
-          <section className="priority-rules-new-rule" data-new-rule aria-labelledby="priority-new-rule-title">
+          <section ref={composerRef} className="priority-rules-new-rule" data-new-rule aria-labelledby="priority-new-rule-title">
             <div className="priority-rules-new-rule-header">
               <div>
                 <h3 id="priority-new-rule-title">新建{newRuleDraft.type === "sender" ? "发件人" : "关键词"}规则</h3>
@@ -695,6 +807,9 @@ export function PriorityRulesPanel({
                   className="priority-rules-control"
                   data-new-rule-field="pattern"
                   type="text"
+                  inputMode={newRuleDraft.type === "sender" ? "email" : undefined}
+                  autoComplete="off"
+                  spellCheck={newRuleDraft.type === "sender" ? false : undefined}
                   value={newRuleDraft.pattern}
                   placeholder={newRuleGuidance?.placeholder}
                   aria-describedby="priority-new-rule-pattern-help"
@@ -800,31 +915,49 @@ export function PriorityRulesPanel({
               ) : (
                 <div className="priority-rules-inset-group">
                   <ol aria-label="优先级规则列表" className="priority-rules-list">
-                    {draftRules.map((rule, index) => (
+                    {draftRules.map((rule, index) => {
+                      const rowError = ruleErrors.get(rule.id) ?? null;
+                      return (
                       <li
                         key={rule.id}
                         data-rule-row={rule.id}
                         data-rule-position={String(index + 1)}
                         data-rule-enabled={rule.enabled ? "true" : "false"}
                         aria-label={`第 ${index + 1} 条规则：${rule.pattern || "未填写匹配内容"}`}
-                        className={`priority-rules-row${rule.enabled ? "" : " priority-rules-row--disabled"}${pendingDeleteId === rule.id ? " priority-rules-row--pending-delete" : ""}`}
+                        className={`priority-rules-row${rule.enabled ? "" : " priority-rules-row--disabled"}${pendingDeleteId === rule.id ? " priority-rules-row--pending-delete" : ""}${dragOverId === rule.id ? " priority-rules-row--drag-over" : ""}${rowError ? " priority-rules-row--invalid" : ""}`}
                         draggable={canEdit && pendingDeleteId !== rule.id}
                         onDragStart={(event) => handleDragStart(event, rule.id)}
-                        onDragOver={(event) => event.preventDefault()}
+                        onDragEnter={(event) => {
+                          if (!canEdit || !draggedRuleRef.current || draggedRuleRef.current === rule.id) return;
+                          event.preventDefault();
+                          setDragOverId(rule.id);
+                        }}
+                        onDragOver={(event) => {
+                          if (!canEdit) return;
+                          event.preventDefault();
+                          if (draggedRuleRef.current && draggedRuleRef.current !== rule.id) {
+                            setDragOverId(rule.id);
+                          }
+                        }}
+                        onDragLeave={(event) => {
+                          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                          setDragOverId((current) => (current === rule.id ? null : current));
+                        }}
                         onDrop={(event) => handleDrop(event, rule.id)}
-                        onDragEnd={() => { draggedRuleRef.current = null; }}
+                        onDragEnd={() => {
+                          draggedRuleRef.current = null;
+                          setDragOverId(null);
+                        }}
                       >
                         <div className="priority-rules-row-toolbar">
                           <div className="priority-rules-row-meta">
-                            <button
-                              type="button"
-                              aria-label="拖动规则"
+                            <span
+                              aria-hidden="true"
                               title="拖动排序"
-                              disabled={!canEdit}
-                              className="priority-rules-drag-handle"
+                              className={`priority-rules-drag-handle${canEdit ? "" : " priority-rules-drag-handle--disabled"}`}
                             >
                               <RuleIcon kind="grip" size={14} />
-                            </button>
+                            </span>
                             <span className="priority-rules-position" data-rule-position aria-label={`第 ${index + 1} 条`}>
                               {String(index + 1).padStart(2, "0")}
                             </span>
@@ -938,16 +1071,26 @@ export function PriorityRulesPanel({
                             <input
                               className="priority-rules-control"
                               aria-label="规则模式"
-                              aria-describedby={`priority-rule-pattern-help-${rule.id}`}
+                              aria-describedby={rowError ? `priority-rule-pattern-error-${rule.id}` : `priority-rule-pattern-help-${rule.id}`}
+                              aria-invalid={rowError ? "true" : "false"}
                               data-rule-field="pattern"
                               type="text"
+                              inputMode={rule.type === "sender" && rule.match === "exact" ? "email" : undefined}
+                              autoComplete="off"
+                              spellCheck={rule.type === "sender" ? false : undefined}
                               value={rule.pattern}
                               disabled={!canEdit}
                               placeholder={rule.type === "sender" ? "完整邮箱地址" : "主题或正文短语"}
                               onChange={(event) => updateRule(rule.id, "pattern", event.target.value)}
                               onInput={(event) => updateRule(rule.id, "pattern", event.currentTarget.value)}
                             />
-                            <small id={`priority-rule-pattern-help-${rule.id}`}>{rulePatternHelp(rule)}</small>
+                            {rowError ? (
+                              <small id={`priority-rule-pattern-error-${rule.id}`} className="priority-rules-field-error" role="alert">
+                                {rowError}
+                              </small>
+                            ) : (
+                              <small id={`priority-rule-pattern-help-${rule.id}`}>{rulePatternHelp(rule)}</small>
+                            )}
                           </label>
                           <label className="priority-rules-field">
                             <span>匹配方式</span>
@@ -979,7 +1122,8 @@ export function PriorityRulesPanel({
                           </label>
                         </div>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ol>
                 </div>
               )}
@@ -990,7 +1134,7 @@ export function PriorityRulesPanel({
               revision={serverSnapshot.revision}
               disabled={!rulesReady || hasDraft || conflictMessage !== null}
               hasDraft={hasDraft}
-              onSaveAndPreview={isDirty && canEdit && pendingDeleteId === null && newRuleDraft === null ? save : undefined}
+              onSaveAndPreview={isDirty && canEdit && pendingDeleteId === null && newRuleDraft === null && !hasRuleErrors ? save : undefined}
               onReloadRules={() => void loadSnapshot()}
               onApplyingChange={setHistoryApplying}
               onApplied={onHistoryApplied}
