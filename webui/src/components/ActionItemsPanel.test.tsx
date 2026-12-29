@@ -232,3 +232,182 @@ test("paginates action items list and handles navigation", async () => {
   expect(container.textContent).not.toContain("Action Item 21");
   expect(container.textContent).toContain("/2");
 });
+
+test("sends version in DELETE body, handles 409 warning, and styles errors distinctly with dismiss", async () => {
+  let deleteAttempt = 0;
+  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "DELETE") {
+      deleteAttempt += 1;
+      if (deleteAttempt === 1) {
+        return { ok: false, status: 400, json: async () => ({ message: "Bad request payload" }) };
+      }
+      return { ok: false, status: 409, json: async () => ({ code: "VERSION_CONFLICT" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [{ id: 42, version: 7, description: "整理纪要", priority: "high", status: "pending", email_id: 101 }],
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel />);
+    await Promise.resolve();
+  });
+
+  const openDelete = async () => {
+    const deleteBtn = container!.querySelector<HTMLButtonElement>('button[aria-label="删除行动项“整理纪要”"]');
+    await act(async () => deleteBtn?.click());
+    const confirmBtn = Array.from(container!.querySelectorAll("button")).find((b) => b.textContent?.trim() === "删除");
+    await act(async () => {
+      confirmBtn?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  await openDelete();
+  const deleteCall = fetchMock.mock.calls.find(([, init]) => init?.method === "DELETE");
+  expect(JSON.parse(String(deleteCall?.[1]?.body))).toEqual({ version: 7 });
+  const errorBanner = container.querySelector(".action-items-message--error");
+  expect(errorBanner?.getAttribute("role")).toBe("alert");
+  expect(errorBanner?.textContent).toContain("Bad request payload");
+
+  const dismiss = container.querySelector<HTMLButtonElement>('button[aria-label="关闭提示"]');
+  await act(async () => dismiss?.click());
+  expect(container.querySelector(".action-items-message")).toBeNull();
+
+  await openDelete();
+  expect(container.querySelector(".action-items-message--warning")?.textContent).toContain("已刷新");
+});
+
+test("preview reads text_body, formats JSON to_list, hides open-inbox on 404, and cleans non-Feishu copy", async () => {
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("/api/emails/101")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 101,
+          subject: "季度预算确认",
+          from_name: "Alice",
+          to_list: JSON.stringify(["bob@example.com", "carol@example.com"]),
+          text_body: "请于本周五前回复。",
+          date: "2026-08-09T09:00:00+08:00",
+        }),
+      };
+    }
+    if (url.includes("/api/emails/404")) {
+      return { ok: false, status: 404, json: async () => ({ message: "not found" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [
+          {
+            id: 51,
+            version: 1,
+            description: "回复预算确认",
+            priority: "high",
+            status: "pending",
+            deadline: "2020-01-01",
+            email_id: 101,
+            subject: "季度预算确认",
+          },
+          {
+            id: 52,
+            version: 1,
+            description: "缺失原邮件待办",
+            priority: "normal",
+            status: "pending",
+            email_id: 404,
+            subject: "已删除邮件",
+          },
+        ],
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel onSelectMailById={vi.fn()} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Priority text badges, overdue text, and regular 安排今天 button
+  expect(container.textContent).toContain("高优");
+  expect(container.textContent).toContain("普通");
+  expect(container.textContent).toContain("已逾期");
+  expect(Array.from(container.querySelectorAll("button")).some((b) => b.textContent?.trim() === "安排今天")).toBe(true);
+
+  // Ready preview reads text_body and JSON to_list
+  const validSource = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("季度预算确认"));
+  await act(async () => {
+    validSource?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const preview = document.querySelector("[data-testid='action-item-mail-preview']");
+  expect(preview?.textContent).toContain("请于本周五前回复。");
+  expect(preview?.textContent).toContain("bob@example.com、carol@example.com");
+  expect(Array.from(document.querySelectorAll("button")).some((b) => b.textContent?.includes("在收件箱中打开"))).toBe(true);
+
+  // Close and open 404 preview -> hide 在收件箱中打开
+  const closeDrawer = document.querySelector<HTMLButtonElement>('button[aria-label="关闭"]');
+  await act(async () => closeDrawer?.click());
+  const missingSource = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("已删除邮件"));
+  await act(async () => {
+    missingSource?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(Array.from(document.querySelectorAll("button")).some((b) => b.textContent?.includes("在收件箱中打开"))).toBe(false);
+
+  // Non-Feishu completion confirm omits pending/done enums
+  const completeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="将行动项“回复预算确认”标记为已完成"]');
+  await act(async () => completeBtn?.click());
+  expect(container.textContent).toContain("可在“已完成”筛选中查看或重开");
+  expect(container.textContent).not.toContain("pending");
+  expect(container.textContent).not.toContain("done");
+});
+
+test("empty filtered state provides a reset button that clears active filters", async () => {
+  const fetchMock = vi.fn(async (url: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ items: url.includes("replied_only=true") ? [] : [{ id: 1, version: 1, description: "全部可见", status: "pending" }] }),
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel />);
+    await Promise.resolve();
+  });
+
+  const repliedToggle = container.querySelector<HTMLButtonElement>('button[aria-label="只看已回复、待办仍未完成"]');
+  await act(async () => {
+    repliedToggle?.click();
+    await Promise.resolve();
+  });
+  const resetBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === "重置筛选");
+  expect(resetBtn).toBeDefined();
+  await act(async () => {
+    resetBtn?.click();
+    await Promise.resolve();
+  });
+  expect(container.textContent).toContain("全部可见");
+});

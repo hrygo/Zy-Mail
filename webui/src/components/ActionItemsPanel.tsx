@@ -15,10 +15,81 @@ interface ActionItemsPanelProps {
 
 type PreviewMail = Mail & {
   from_email?: string;
+  text_body?: string;
+  html_body?: string;
   body_text?: string;
   body_clean?: string;
   summary?: string;
+  to_addr?: string;
 };
+
+type BannerMessage = {
+  tone: "success" | "warning" | "error";
+  text: string;
+};
+
+function stripHtmlToPlainText(html: string | undefined): string {
+  if (!html) return "";
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+function formatRecipientList(raw: unknown, fallback?: string): string {
+  if (Array.isArray(raw)) {
+    const cleaned = raw.map((item) => String(item ?? "").trim()).filter(Boolean);
+    if (cleaned.length > 0) return cleaned.join("、");
+  } else if (typeof raw === "string" && raw.trim()) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.map((item) => String(item ?? "").trim()).filter(Boolean);
+          if (cleaned.length > 0) return cleaned.join("、");
+        }
+      } catch {
+        // Not JSON; fall through to raw text
+      }
+    }
+    return trimmed;
+  }
+  return fallback?.trim() || "";
+}
+
+function getCstDateStr(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function extractIsoDate(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+  if (match) return match[1];
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return getCstDateStr(parsed);
+}
+
+function diffDaysFromToday(dateStr: string, todayStr: string): number {
+  const [y1, m1, d1] = dateStr.split("-").map(Number);
+  const [y2, m2, d2] = todayStr.split("-").map(Number);
+  const ms1 = Date.UTC(y1, m1 - 1, d1);
+  const ms2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((ms1 - ms2) / 86_400_000);
+}
 
 type MailPreviewState =
   | { kind: "idle" }
@@ -36,13 +107,36 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [banner, setBanner] = useState<BannerMessage | null>(null);
+  const [busyItemId, setBusyItemId] = useState<number | null>(null);
   const [confirmItem, setConfirmItem] = useState<ActionItem | null>(null);
   const [skipItem, setSkipItem] = useState<ActionItem | null>(null);
   const [deleteItem, setDeleteItem] = useState<ActionItem | null>(null);
   const [previewState, setPreviewState] = useState<MailPreviewState>({ kind: "idle" });
   const loadGeneration = useRef(0);
   const previewGeneration = useRef(0);
+  const bannerTimerRef = useRef<number | null>(null);
+
+  const showBanner = (tone: BannerMessage["tone"], text: string) => {
+    setBanner({ tone, text });
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    if (tone === "success") {
+      bannerTimerRef.current = window.setTimeout(() => {
+        setBanner(null);
+        bannerTimerRef.current = null;
+      }, 3500);
+    }
+  };
+
+  useEffect(() => () => {
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const paginatedItems = items.slice((page - 1) * pageSize, page * pageSize);
@@ -55,6 +149,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
 
   useEffect(() => {
     setPage(1);
+    setBanner(null);
   }, [status, priority, reviewHandled, repliedOnly, sourceEmailId]);
 
   const loadItems = () => {
@@ -73,7 +168,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
       })
       .catch((error: unknown) => {
         if (generation !== loadGeneration.current) return;
-        setMessage(error instanceof Error ? error.message : "无法加载行动项");
+        showBanner("error", error instanceof Error ? error.message : "无法加载行动项");
         setLoading(false);
       });
   };
@@ -119,9 +214,10 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   };
 
   const complete = async () => {
-    if (!confirmItem) return;
+    if (!confirmItem || busyItemId !== null) return;
     const target = confirmItem;
     setConfirmItem(null);
+    setBusyItemId(target.id);
     try {
       const response = await fetch(`/api/action-items/${target.id}/complete`, {
         method: "POST",
@@ -129,17 +225,26 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         body: JSON.stringify({ version: target.version }),
       });
       const result = await response.json();
+      if (response.status === 409) {
+        showBanner("warning", "待办已在其他页面修改，已刷新，请核对后重试。");
+        loadItems();
+        return;
+      }
       if (!response.ok) throw new Error(result.message || "行动项完成失败");
-      if (result.warning) setMessage(result.warning);
-      else setMessage("行动项已完成");
+      if (result.warning) showBanner("warning", result.warning);
+      else showBanner("success", "行动项已完成");
       loadItems();
       onCompleted?.();
     } catch (error: unknown) {
-      setMessage(error instanceof Error ? error.message : "行动项完成失败");
+      showBanner("error", error instanceof Error ? error.message : "行动项完成失败");
+    } finally {
+      setBusyItemId(null);
     }
   };
 
   const updateReviewItem = async (item: ActionItem, change: { status?: "skipped" | "pending"; planned_for?: string }, text: string) => {
+    if (busyItemId !== null) return;
+    setBusyItemId(item.id);
     try {
       const response = await fetch(`/api/action-items/${item.id}`, {
         method: "PATCH",
@@ -148,46 +253,65 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
       });
       const result = await response.json();
       if (response.status === 409) {
-        setMessage("待办已在其他页面修改，已刷新，请核对后重试。");
+        showBanner("warning", "待办已在其他页面修改，已刷新，请核对后重试。");
         loadItems();
         return;
       }
       if (!response.ok) throw new Error(result.message || "待办更新失败");
-      setMessage(text);
+      showBanner("success", text);
       loadItems();
       onCompleted?.();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "待办更新失败");
+      showBanner("error", error instanceof Error ? error.message : "待办更新失败");
+    } finally {
+      setBusyItemId(null);
     }
   };
 
   const planReviewItem = (item: ActionItem) => {
-    const date = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(new Date());
+    const date = getCstDateStr();
     void updateReviewItem(item, { planned_for: date }, "已安排今天，待办仍保持未完成");
   };
 
   const handleDelete = async () => {
-    if (!deleteItem) return;
+    if (!deleteItem || busyItemId !== null) return;
     const target = deleteItem;
     setDeleteItem(null);
+    setBusyItemId(target.id);
     try {
       const response = await fetch(`/api/action-items/${target.id}`, {
         method: "DELETE",
         headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ version: target.version }),
       });
       const result = await response.json();
+      if (response.status === 409) {
+        showBanner("warning", "待办已在其他页面修改，已刷新，请核对后重试。");
+        loadItems();
+        return;
+      }
       if (!response.ok) throw new Error(result.message || "删除行动项失败");
-      setMessage("行动项已删除");
+      showBanner("success", "行动项已删除");
       loadItems();
       onCompleted?.();
     } catch (error: unknown) {
-      setMessage(error instanceof Error ? error.message : "删除行动项失败");
+      showBanner("error", error instanceof Error ? error.message : "删除行动项失败");
+    } finally {
+      setBusyItemId(null);
     }
   };
 
   const activeFilterCount = (priority !== "all" ? 1 : 0);
+  const hasNarrowFilter = reviewHandled || repliedOnly || priority !== "all" || Boolean(sourceEmailId) || status !== "all";
+  const cstToday = getCstDateStr();
+
+  const resetAllFilters = () => {
+    setStatus("pending");
+    setReviewHandled(false);
+    setRepliedOnly(false);
+    setPriority("all");
+    if (sourceEmailId && onClearSource) onClearSource();
+  };
 
   const headerLeading = (
     <div className="action-items-topbar-leading ui-header-leading">
@@ -196,7 +320,10 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         共 {items.length} 项
       </span>
       {sourceEmailId && (
-        <button type="button" className="btn btn-sm btn-secondary" onClick={onClearSource}>查看全部待办</button>
+        <>
+          <span className="ui-header-pill">已按邮件 #{sourceEmailId} 筛选</span>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={onClearSource}>查看全部待办</button>
+        </>
       )}
     </div>
   );
@@ -347,99 +474,168 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
           )}
         />
 
-        {message && (
+        {banner && (
           <div
-            role="status"
+            role={banner.tone === "error" ? "alert" : "status"}
             aria-live="polite"
-            className={`action-items-message ${
-              message.includes("失败") || message.includes("重试")
-                ? "action-items-message--warning"
-                : "action-items-message--success"
-            }`}
+            className={`action-items-message action-items-message--${banner.tone}`}
           >
-            {message}
+            <span className="action-items-message__text">{banner.text}</span>
+            <button
+              type="button"
+              className="action-items-message__dismiss"
+              aria-label="关闭提示"
+              onClick={() => setBanner(null)}
+            >
+              ✕
+            </button>
           </div>
         )}
         {loading && <p className="action-items-subtitle" role="status" aria-live="polite">加载中…</p>}
         {!loading && items.length === 0 && (
-          <p className="action-items-subtitle action-items-empty">
-            没有符合条件的行动项。
-          </p>
-        )}
-        {!loading &&
-          paginatedItems.map((item) => (
-            <div key={item.id} className="action-item-card">
-              <div className="action-item-card__row">
-                <div className="action-item-card__main">
-                  <div className="action-item-card__title-row">
-                    <span
-                      className={`action-item-card__dot ${
-                        item.priority === "high" ? "action-item-card__dot--high" : "action-item-card__dot--normal"
-                      }`}
-                    />
-                    <strong className="action-item-card__desc">{item.description || item.task}</strong>
-                  </div>
-                  {item.outcome && item.outcome !== item.description && (
-                    <p className="action-items-subtitle">交付成果：{item.outcome}</p>
-                  )}
-                  {item.deadline && <div className="action-item-card__deadline">截止：{formatThreadDate(item.deadline)}</div>}
-                </div>
-                <div className="action-item-card__actions">
-                  {reviewHandled && item.status === "pending" && (
-                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => planReviewItem(item)}>
-                      安排今天继续跟进
-                    </button>
-                  )}
-                  {item.status === "pending" && (
-                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSkipItem(item)}>
-                      跳过 / 不需要
-                    </button>
-                  )}
-                  {item.status !== "pending" && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => void updateReviewItem(item, { status: "pending" }, "已重开待办")}
-                    >
-                      重开待办
-                    </button>
-                  )}
-                  {item.status === "pending" && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary action-item__complete-button"
-                      aria-label={`将行动项“${item.description || item.task}”标记为已完成`}
-                      title="标记为已完成"
-                      onClick={() => setConfirmItem(item)}
-                    >
-                      <span aria-hidden="true">✓</span>
-                      标记完成
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-icon btn-ghost action-item__delete-button"
-                    aria-label={`删除行动项“${item.description || item.task}”`}
-                    onClick={() => setDeleteItem(item)}
-                    title="删除行动项"
-                  >
-                    <span aria-hidden="true">✕</span>
-                  </button>
-                </div>
-              </div>
+          <div className="action-items-empty-state">
+            <p className="action-items-subtitle action-items-empty">
+              没有符合条件的行动项。
+            </p>
+            {hasNarrowFilter && (
               <button
                 type="button"
-                onClick={() => item.email_id && openSourcePreview(item.email_id)}
-                className="action-item-card__source"
-                disabled={!item.email_id}
+                className="btn btn-sm btn-secondary"
+                onClick={resetAllFilters}
               >
-                <UiIcon name="mail" size={13} /> {item.subject || "来源邮件"} {item.from_name ? `· ${item.from_name}` : ""}
+                重置筛选
               </button>
-              <span className="action-item-card__status">
-                {item.status === "pending" ? "待处理" : item.status === "done" ? "已完成" : item.status === "skipped" ? "已跳过" : item.status}
-              </span>
-            </div>
-          ))}
+            )}
+          </div>
+        )}
+        {!loading &&
+          paginatedItems.map((item) => {
+            const deadlineDate = extractIsoDate(item.deadline);
+            const daysDiff = deadlineDate ? diffDaysFromToday(deadlineDate, cstToday) : null;
+            const isOverdue = item.status === "pending" && daysDiff !== null && daysDiff < 0;
+            const isDueToday = item.status === "pending" && daysDiff === 0;
+            const isPlannedToday = Boolean(item.planned_for && item.planned_for <= cstToday);
+            const itemBusy = busyItemId === item.id;
+            const priorityLabel = item.priority === "high" ? "高优" : "普通";
+
+            return (
+              <div key={item.id} className="action-item-card">
+                <div className="action-item-card__row">
+                  <div className="action-item-card__main">
+                    <div className="action-item-card__title-row">
+                      <span
+                        className={`action-item-card__dot ${
+                          item.priority === "high" ? "action-item-card__dot--high" : "action-item-card__dot--normal"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={`action-item-card__priority-badge action-item-card__priority-badge--${
+                          item.priority === "high" ? "high" : "normal"
+                        }`}
+                      >
+                        {priorityLabel}
+                      </span>
+                      <strong className="action-item-card__desc">{item.description || item.task}</strong>
+                      {item.status === "pending" && isPlannedToday && (
+                        <span className="action-item-card__planned-badge">已安排今天</span>
+                      )}
+                    </div>
+                    {item.outcome && item.outcome !== item.description && (
+                      <p className="action-items-subtitle">交付成果：{item.outcome}</p>
+                    )}
+                    {item.deadline && (
+                      <div className={`action-item-card__deadline${isOverdue ? " action-item-card__deadline--overdue" : ""}`}>
+                        截止：{formatThreadDate(item.deadline)}
+                        {isOverdue && daysDiff !== null ? `（已逾期 ${Math.abs(daysDiff)} 天）` : ""}
+                        {isDueToday ? "（今日截止）" : ""}
+                      </div>
+                    )}
+                  </div>
+                  <div className="action-item-card__actions">
+                    {reviewHandled && item.status === "pending" && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={itemBusy}
+                        onClick={() => planReviewItem(item)}
+                      >
+                        安排今天继续跟进
+                      </button>
+                    )}
+                    {!reviewHandled && item.status === "pending" && !isPlannedToday && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={itemBusy}
+                        onClick={() => planReviewItem(item)}
+                      >
+                        安排今天
+                      </button>
+                    )}
+                    {item.status === "pending" && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={itemBusy}
+                        onClick={() => setSkipItem(item)}
+                      >
+                        跳过 / 不需要
+                      </button>
+                    )}
+                    {item.status !== "pending" && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={itemBusy}
+                        onClick={() => void updateReviewItem(item, { status: "pending" }, "已重开待办")}
+                      >
+                        重开待办
+                      </button>
+                    )}
+                    {item.status === "pending" && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary action-item__complete-button"
+                        disabled={itemBusy}
+                        aria-label={`将行动项“${item.description || item.task}”标记为已完成`}
+                        title="标记为已完成"
+                        onClick={() => setConfirmItem(item)}
+                      >
+                        <span aria-hidden="true">✓</span>
+                        标记完成
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost action-item__delete-button"
+                      disabled={itemBusy}
+                      aria-label={`删除行动项“${item.description || item.task}”`}
+                      onClick={() => setDeleteItem(item)}
+                      title="删除行动项"
+                    >
+                      <span aria-hidden="true">✕</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="action-item-card__footer">
+                  <button
+                    type="button"
+                    onClick={() => item.email_id && openSourcePreview(item.email_id)}
+                    className="action-item-card__source"
+                    disabled={!item.email_id}
+                  >
+                    <UiIcon name="mail" size={13} /> {item.subject || "来源邮件"} {item.from_name ? `· ${item.from_name}` : ""}
+                  </button>
+                  {status === "all" && (
+                    <span className="action-item-card__status">
+                      {item.status === "pending" ? "待处理" : item.status === "done" ? "已完成" : item.status === "skipped" ? "已跳过" : item.status}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
 
         {!loading && items.length > 0 && (
           <MailboxPagination
@@ -465,7 +661,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         width="wide"
         onClose={closeSourcePreview}
         headerActions={
-          previewEmailId !== null && onSelectMailById ? (
+          previewState.kind === "ready" && previewEmailId !== null && onSelectMailById ? (
             <button
               type="button"
               className="btn btn-xs btn-primary"
@@ -498,23 +694,33 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
             </button>
           </div>
         )}
-        {previewState.kind === "ready" && (
-          <article className="action-item-preview" data-testid="action-item-mail-preview">
-            <div className="action-item-preview__meta">
-              <span>发件人：{previewState.mail.from_name || previewState.mail.from_addr || previewState.mail.from_email || "未知"}</span>
-              {previewState.mail.to_list && <span>收件人：{previewState.mail.to_list}</span>}
-            </div>
-            <pre className="action-item-preview__body">
-              {previewState.mail.body_text || previewState.mail.body_clean || previewState.mail.summary || "暂无纯文本正文预览。"}
-            </pre>
-          </article>
-        )}
+        {previewState.kind === "ready" && (() => {
+          const mail = previewState.mail;
+          const recipients = formatRecipientList(mail.to_list, mail.to_addr);
+          const bodyText =
+            mail.text_body?.trim() ||
+            mail.body_text?.trim() ||
+            mail.body_clean?.trim() ||
+            mail.summary?.trim() ||
+            stripHtmlToPlainText(mail.html_body) ||
+            mail.snippet?.trim() ||
+            "暂无纯文本正文预览。";
+          return (
+            <article className="action-item-preview" data-testid="action-item-mail-preview">
+              <div className="action-item-preview__meta">
+                <span>发件人：{mail.from_name || mail.from_addr || mail.from_email || "未知"}</span>
+                {recipients && <span>收件人：{recipients}</span>}
+              </div>
+              <pre className="action-item-preview__body">{bodyText}</pre>
+            </article>
+          );
+        })()}
       </SideDrawer>
 
       <ConfirmModal
         isOpen={Boolean(confirmItem)}
         title="确认完成行动项"
-        message={confirmItem?.feishu_linked ? "该行动项关联飞书任务；WebUI 只会完成本地待办，飞书任务不会自动联动。" : "确认将此行动项从 pending 标记为 done？"}
+        message={confirmItem?.feishu_linked ? "该行动项关联飞书任务；WebUI 只会完成本地待办，飞书任务不会自动联动。" : "确认将此行动项标记为已完成？可在“已完成”筛选中查看或重开。"}
         confirmText="确认完成"
         cancelText="取消"
         onConfirm={complete}

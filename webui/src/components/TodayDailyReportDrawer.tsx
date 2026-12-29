@@ -143,7 +143,10 @@ export function TodayDailyReportDrawer({
   const [detail, setDetail] = useState<DailyReportDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
+  const [feedbackUndoable, setFeedbackUndoable] = useState(false);
   const [mutatingKey, setMutatingKey] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
   const [trackEmailId, setTrackEmailId] = useState<number | null>(null);
   const [markdownMode, setMarkdownMode] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -179,6 +182,32 @@ export function TodayDailyReportDrawer({
     setSnoozeOpenMailId(null);
     setTrackEmailId(null);
     setMoreMenuOpen(false);
+    setFeedbackNote(null);
+    setFeedbackUndoable(false);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+  }, []);
+
+  const showFeedback = useCallback((note: string, undoable = false) => {
+    setFeedbackNote(note);
+    setFeedbackUndoable(undoable);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedbackNote(null);
+      setFeedbackUndoable(false);
+      feedbackTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => () => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
   }, []);
 
   const loadMarkdown = useCallback(async (fileRoot: string, filePath: string) => {
@@ -453,7 +482,11 @@ export function TodayDailyReportDrawer({
     });
   }, [detail, activeTab, hideHandled, getPriorityClearState]);
 
-  const runMutation = useCallback(async (key: string, fn: () => Promise<void> | void) => {
+  const runMutation = useCallback(async (
+    key: string,
+    fn: () => Promise<void> | void,
+    feedback?: { text: string; undoable?: boolean },
+  ) => {
     if (mutatingKey || busy) return;
     setMutatingKey(key);
     setError(null);
@@ -464,6 +497,7 @@ export function TodayDailyReportDrawer({
       controller = new AbortController();
       detailAbortRef.current = controller;
       await loadDrawerData(selectedRunIdRef.current, controller.signal);
+      if (feedback) showFeedback(feedback.text, Boolean(feedback.undoable));
     } catch (caught) {
       if (controller?.signal.aborted) return;
       setError(caught instanceof Error ? caught.message : "操作失败，请重试");
@@ -473,7 +507,15 @@ export function TodayDailyReportDrawer({
       }
       setMutatingKey(null);
     }
-  }, [busy, loadDrawerData, mutatingKey]);
+  }, [busy, loadDrawerData, mutatingKey, showFeedback]);
+
+  useEffect(() => {
+    if (!isOpen || focusedMailId === null || activeTab === "actions") return;
+    const card = drawerRef.current?.querySelector(`[data-mail-index="${focusedMailId}"]`);
+    if (card instanceof HTMLElement) {
+      card.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [activeTab, focusedMailId, isOpen]);
 
   const toggleExpandCard = useCallback((mailIndex: number) => {
     setFocusedMailId(mailIndex);
@@ -483,6 +525,11 @@ export function TodayDailyReportDrawer({
       else next.add(mailIndex);
       return next;
     });
+  }, []);
+
+  const returnToReport = useCallback(() => {
+    setScheduleOpen(false);
+    requestAnimationFrame(() => scheduleTrigger.current?.focus());
   }, []);
 
   useEffect(() => {
@@ -496,7 +543,7 @@ export function TodayDailyReportDrawer({
         } else if (moreMenuOpen) {
           setMoreMenuOpen(false);
         } else if (scheduleOpen) {
-          setScheduleOpen(false);
+          returnToReport();
         } else if (markdownMode && detail) {
           setMarkdownMode(false);
         } else {
@@ -514,7 +561,7 @@ export function TodayDailyReportDrawer({
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
         if (!isEditableTarget(event.target) && onUndo) {
           event.preventDefault();
-          void runMutation("undo", () => onUndo());
+          void runMutation("undo", () => onUndo(), { text: "已撤销上一步操作" });
         }
         return;
       }
@@ -522,7 +569,7 @@ export function TodayDailyReportDrawer({
       if (isEditableTarget(event.target)) return;
       if (event.key.toLowerCase() === "z" && onUndo) {
         event.preventDefault();
-        void runMutation("undo", () => onUndo());
+        void runMutation("undo", () => onUndo(), { text: "已撤销上一步操作" });
         return;
       }
       if (activeTab === "actions") return;
@@ -596,6 +643,7 @@ export function TodayDailyReportDrawer({
     onClose,
     onTriageEmail,
     onUndo,
+    returnToReport,
     runMutation,
     scheduleOpen,
     snoozeOpenMailId,
@@ -644,11 +692,6 @@ export function TodayDailyReportDrawer({
   const todayAvailable = hasTodayReport || (fallbackDate === cstToday && Boolean(fallbackReport?.file_root && fallbackReport?.file_path));
   const showHistorySelect = reports.length > 1 || (reports.length > 0 && !hasTodayReport);
 
-  const returnToReport = () => {
-    setScheduleOpen(false);
-    requestAnimationFrame(() => scheduleTrigger.current?.focus());
-  };
-
   const viewTodayReport = () => {
     returnToReport();
     if (detail?.report_date === cstToday || (markdownMode && fallbackDate === cstToday && !detail)) return;
@@ -694,12 +737,12 @@ export function TodayDailyReportDrawer({
             )}
             {action.deadline && (
               <span className="today-report-deadline-text">
-                {!compact ? "· " : ""}截止 {action.deadline}
+                {!compact ? " · " : ""}截止 {action.deadline}
               </span>
             )}
             {live && (
               <span>
-                {(!compact || action.deadline) ? "· " : ""}
+                {(!compact || action.deadline) ? " · " : ""}
                 {live.status === "done"
                   ? "已完成"
                   : live.status === "skipped"
@@ -720,7 +763,11 @@ export function TodayDailyReportDrawer({
                 className="btn btn-xs btn-primary"
                 disabled={busy || Boolean(mutatingKey)}
                 onClick={() =>
-                  void runMutation(`complete:${live.id}`, () => onCompleteAction(live.id, live.version))
+                  void runMutation(
+                    `complete:${live.id}`,
+                    () => onCompleteAction(live.id, live.version),
+                    { text: "已完成待办", undoable: true },
+                  )
                 }
               >
                 完成
@@ -731,7 +778,11 @@ export function TodayDailyReportDrawer({
                   className="btn btn-xs btn-secondary"
                   disabled={busy || Boolean(mutatingKey)}
                   onClick={() =>
-                    void runMutation(`plan:${live.id}`, () => onPlanActionToday(live.id, live.version))
+                    void runMutation(
+                      `plan:${live.id}`,
+                      () => onPlanActionToday(live.id, live.version),
+                      { text: "已安排今天" },
+                    )
                   }
                 >
                   + 今天
@@ -748,8 +799,10 @@ export function TodayDailyReportDrawer({
                 className="btn btn-xs btn-primary"
                 disabled={busy || Boolean(mutatingKey)}
                 onClick={() =>
-                  void runMutation(`adopt:${action.index}`, () =>
-                    onAdoptSuggestion(action.mail_index, action),
+                  void runMutation(
+                    `adopt:${action.index}`,
+                    () => onAdoptSuggestion(action.mail_index, action),
+                    { text: "已采纳为待办" },
                   )
                 }
               >
@@ -766,7 +819,11 @@ export function TodayDailyReportDrawer({
                     className="btn btn-xs btn-primary"
                     disabled={busy || Boolean(mutatingKey)}
                     onClick={() =>
-                      void runMutation(`complete:${live.id}`, () => onCompleteAction(live.id, live.version))
+                      void runMutation(
+                        `complete:${live.id}`,
+                        () => onCompleteAction(live.id, live.version),
+                        { text: "已完成待办", undoable: true },
+                      )
                     }
                   >
                     完成
@@ -777,7 +834,11 @@ export function TodayDailyReportDrawer({
                       className="btn btn-xs btn-secondary"
                       disabled={busy || Boolean(mutatingKey)}
                       onClick={() =>
-                        void runMutation(`plan:${live.id}`, () => onPlanActionToday(live.id, live.version))
+                        void runMutation(
+                          `plan:${live.id}`,
+                          () => onPlanActionToday(live.id, live.version),
+                          { text: "已安排今天" },
+                        )
                       }
                     >
                       + 今天
@@ -867,11 +928,13 @@ export function TodayDailyReportDrawer({
                     disabled={busy || Boolean(mutatingKey)}
                     title="标为已处理 (E)"
                     onClick={() =>
-                      void runMutation(`triage:${item.mail_index}`, () =>
-                        onTriageEmail(item.mail_index, "handled", {
+                      void runMutation(
+                        `triage:${item.mail_index}`,
+                        () => onTriageEmail(item.mail_index, "handled", {
                           subject: displaySubject,
                           triage_version: live.triage_version,
                         }),
+                        { text: "已标为已处理", undoable: true },
                       )
                     }
                   >
@@ -1068,13 +1131,6 @@ export function TodayDailyReportDrawer({
       className="today-plan-backdrop"
       role="presentation"
       onClick={onClose}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
-      }}
     >
       <div
         ref={drawerRef}
@@ -1087,9 +1143,23 @@ export function TodayDailyReportDrawer({
       >
         {scheduleOpen && (
           <div className="today-report-drawer__settings">
-            <button type="button" className="btn btn-sm btn-ghost" autoFocus onClick={returnToReport}>
-              返回晨报
-            </button>
+            <header className="today-report-settings-header">
+              <div className="today-report-settings-header__left">
+                <button type="button" className="btn btn-sm btn-ghost" autoFocus onClick={returnToReport}>
+                  <UiIcon name="chevron-down" size={14} style={{ transform: "rotate(90deg)" }} />
+                  <span>返回晨报</span>
+                </button>
+                <h2>晨间日报定时设置</h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={onClose}
+                aria-label="关闭定时设置"
+              >
+                关闭
+              </button>
+            </header>
             <DailyScheduleGuide
               initialExpanded
               todayReportAvailable={loading || error ? undefined : todayAvailable}
@@ -1273,10 +1343,26 @@ export function TodayDailyReportDrawer({
             </div>
           </header>
 
+          {feedbackNote && (
+            <div className="today-report-feedback" role="status" aria-live="polite">
+              <span>{feedbackNote}</span>
+              {feedbackUndoable && onUndo && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-secondary"
+                  disabled={Boolean(mutatingKey)}
+                  onClick={() => void runMutation("undo", () => onUndo(), { text: "已撤销上一步操作" })}
+                >
+                  撤销 (Z)
+                </button>
+              )}
+            </div>
+          )}
+
           {error && (
             <div className="today-inline-error" role="alert">
               <span>{error}</span>
-              {!detail && !markdownMode && (
+              {!detail && !markdownMode ? (
                 <button
                   type="button"
                   className="btn btn-xs btn-secondary"
@@ -1290,6 +1376,15 @@ export function TodayDailyReportDrawer({
                 >
                   重试
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost"
+                  aria-label="关闭错误提示"
+                  onClick={() => setError(null)}
+                >
+                  ✕
+                </button>
               )}
             </div>
           )}
@@ -1300,7 +1395,18 @@ export function TodayDailyReportDrawer({
             markdownLoading ? (
               <p className="today-muted">正在加载日报 Markdown 内容…</p>
             ) : markdownError ? (
-              <div className="today-inline-error" role="alert">{markdownError}</div>
+              <div className="today-inline-error" role="alert">
+                <span>{markdownError}</span>
+                {mdLocation && (
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-secondary"
+                    onClick={() => void loadMarkdown(mdLocation.file_root, mdLocation.file_path)}
+                  >
+                    重试
+                  </button>
+                )}
+              </div>
             ) : (
               <>
                 {(isHistoricalDetail || isHistoricalMarkdown) && (detail?.report_date || fallbackDate) && (
@@ -1445,11 +1551,13 @@ export function TodayDailyReportDrawer({
                                   className="btn btn-xs btn-ghost"
                                   disabled={busy || Boolean(mutatingKey)}
                                   onClick={() =>
-                                    void runMutation(`triage-risk:${item.mail_index}`, () =>
-                                      onTriageEmail(item.mail_index, "handled", {
+                                    void runMutation(
+                                      `triage-risk:${item.mail_index}`,
+                                      () => onTriageEmail(item.mail_index, "handled", {
                                         subject: displaySubject,
                                         triage_version: live.triage_version,
                                       }),
+                                      { text: "已标记风险核查", undoable: true },
                                     )
                                   }
                                 >
@@ -1479,8 +1587,8 @@ export function TodayDailyReportDrawer({
 
               {/* Filter & Triage Toolbar */}
               {(detail.priorities.length > 0 || detail.actions.length > 0) && (
-                <div className="today-report-toolbar" role="tablist" aria-label="晨报分诊筛选">
-                  <div className="today-report-tabs">
+                <div className="today-report-toolbar">
+                  <div className="today-report-tabs" role="tablist" aria-label="晨报分诊筛选">
                     <button
                       type="button"
                       role="tab"
@@ -1524,9 +1632,7 @@ export function TodayDailyReportDrawer({
                         onClick={() => setActiveTab("actions")}
                       >
                         <span>行动建议</span>
-                        <span className="today-report-tab__count">
-                          {pendingActionCount > 0 ? pendingActionCount : detail.actions.length}
-                        </span>
+                        <span className="today-report-tab__count">{pendingActionCount}</span>
                       </button>
                     )}
                   </div>
@@ -1717,13 +1823,17 @@ export function TodayDailyReportDrawer({
             </div>
           )}
 
-          {detail && !markdownMode && detail.priorities.length > 0 && (
+          {detail && !markdownMode && (activeTab === "actions" || detail.priorities.length > 0) && (
             <footer className="today-report-footer-hints" aria-hidden="true">
-              <span><kbd className="today-kbd">J</kbd>/<kbd className="today-kbd">K</kbd> 切换</span>
-              <span><kbd className="today-kbd">Enter</kbd> 展开</span>
-              <span><kbd className="today-kbd">E</kbd> 已处理</span>
-              <span><kbd className="today-kbd">H</kbd> 推迟</span>
-              <span><kbd className="today-kbd">Z</kbd> 撤销</span>
+              {activeTab !== "actions" && (
+                <>
+                  <span><kbd className="today-kbd">J</kbd>/<kbd className="today-kbd">K</kbd> 切换</span>
+                  <span><kbd className="today-kbd">Enter</kbd> 展开</span>
+                  <span><kbd className="today-kbd">E</kbd> 已处理</span>
+                  <span><kbd className="today-kbd">H</kbd> 推迟</span>
+                </>
+              )}
+              {onUndo && <span><kbd className="today-kbd">Z</kbd> 撤销</span>}
               <span><kbd className="today-kbd">Esc</kbd> 关闭</span>
             </footer>
           )}

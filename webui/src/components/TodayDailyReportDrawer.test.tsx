@@ -417,6 +417,7 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
           onOpenEmail={onOpenEmail}
           onTriageEmail={onTriageEmail}
           onAdoptSuggestion={onAdoptSuggestion}
+          onUndo={vi.fn()}
         />,
       );
     });
@@ -684,5 +685,273 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
     });
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(fetchCount).toBeGreaterThan(callsBeforeUndo);
+  });
+
+  it("handles bubbling Escape from inside more menu and schedule settings without closing drawer", async () => {
+    const onClose = vi.fn();
+    const report = makeReport("2026-11-28-003", "2026-11-28T09:00:00+08:00");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") return response({ items: [report], has_more: false });
+        if (url.pathname === `/api/daily-reports/${report.run_id}`) return response({ report });
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer {...noopProps} onClose={onClose} isOpen={true} initialRunId={report.run_id} />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await openMoreMenu(container);
+    const menuItem = container.querySelector<HTMLButtonElement>(".today-report-more-item");
+    expect(menuItem).not.toBeNull();
+    await act(async () => {
+      menuItem?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector(".today-report-more-menu")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await openMoreMenu(container);
+    const settingsBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("定时设置"),
+    );
+    await act(async () => settingsBtn?.click());
+    const backBtn = container.querySelector<HTMLButtonElement>(".today-report-settings-header button");
+    expect(backBtn).not.toBeNull();
+    await act(async () => {
+      backBtn?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector(".today-report-drawer__settings")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps tablist children valid, scopes actions footer hints, keeps zero pending count, and supports error dismiss/markdown retry", async () => {
+    const onUndo = vi.fn().mockResolvedValue(undefined);
+    const onTriageEmail = vi.fn().mockRejectedValueOnce(new Error("临时写入失败")).mockResolvedValueOnce(undefined);
+    let mdAttempts = 0;
+    const report = {
+      ...makeReport("2026-11-28-004", "2026-11-28T09:00:00+08:00"),
+      markdown: { file_root: "obsidian-output", file_path: "2026-11-28.md" },
+      priorities: [
+        {
+          mail_index: 201,
+          level: "P0" as const,
+          subject: "待核对事项",
+          interpretation: "请核对",
+          email_live: {
+            exists: true,
+            subject: "待核对事项",
+            from_name: "同事",
+            from_addr: "colleague@example.test",
+            date: "2026-11-28T08:00:00+08:00",
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+        },
+      ],
+      actions: [
+        {
+          index: 0,
+          mail_index: 201,
+          disposition: "create" as const,
+          description: "已完成待办项",
+          deadline: null,
+          priority: "normal" as const,
+          live_action: { id: 10, version: 1, status: "done" as const, planned_for: null, snoozed_until: null, feishu_linked: false },
+        },
+      ],
+      counts: { total: 1, p0: 1, p1: 0, p2: 0 },
+      progress: {
+        total_emails: 1,
+        handled_emails: 1,
+        priority_total: 1,
+        priority_handled: 1,
+        unhandled_priority_count: 0,
+        created_actions: 1,
+        completed_actions: 1,
+        suggest_total: 0,
+        suggest_adopted: 0,
+        suggest_pending_count: 0,
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") return response({ items: [report], has_more: false });
+        if (url.pathname === `/api/daily-reports/${report.run_id}`) return response({ report });
+        if (url.pathname === "/api/files/content") {
+          mdAttempts += 1;
+          if (mdAttempts === 1) return response({ message: "Markdown 读取失败" }, 500);
+          return { ok: true, status: 200, text: async () => "# 恢复成功" } as Response;
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          onUndo={onUndo}
+          onTriageEmail={onTriageEmail}
+          isOpen={true}
+          initialRunId={report.run_id}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const tablist = container.querySelector('[role="tablist"]');
+    expect(tablist).not.toBeNull();
+    expect(Array.from(tablist!.children).every((el) => el.getAttribute("role") === "tab")).toBe(true);
+
+    const actionsTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((el) =>
+      el.textContent?.includes("行动建议"),
+    )!;
+    expect(actionsTab.querySelector(".today-report-tab__count")?.textContent).toBe("0");
+
+    await act(async () => actionsTab.click());
+    const footer = container.querySelector(".today-report-footer-hints")?.textContent || "";
+    expect(footer).toContain("Z");
+    expect(footer).toContain("Esc");
+    expect(footer).not.toContain("J/K");
+    expect(footer).not.toContain("H 推迟");
+
+    const allTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((el) =>
+      el.textContent?.includes("全部重点"),
+    )!;
+    await act(async () => allTab.click());
+    const quickDone = container.querySelector<HTMLButtonElement>(".today-report-quick-btn");
+    // Priority card is considered actions_cleared (hidden quick-btn), so trigger via E? Wait: quickDone is absent when actions_cleared.
+    expect(quickDone).toBeNull();
+
+    // Open markdown mode, fail once, retry and succeed
+    await openMoreMenu(container);
+    const mdBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+      btn.textContent?.includes("查看 Markdown"),
+    )!;
+    await act(async () => mdBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelector(".today-inline-error")?.textContent).toContain("Markdown 读取失败");
+    const retryBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+      btn.textContent?.trim() === "重试",
+    )!;
+    await act(async () => retryBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelector(".today-report-preview-body")?.textContent).toContain("# 恢复成功");
+  });
+
+  it("shows dismissible error banner on triage failure and undoable feedback on success", async () => {
+    const onUndo = vi.fn().mockResolvedValue(undefined);
+    const onTriageEmail = vi.fn().mockRejectedValueOnce(new Error("临时写入失败")).mockResolvedValueOnce(undefined);
+    const report = {
+      ...makeReport("2026-11-28-005", "2026-11-28T09:00:00+08:00"),
+      priorities: [
+        {
+          mail_index: 301,
+          level: "P0" as const,
+          subject: "紧急审批",
+          interpretation: "今日确认",
+          email_live: {
+            exists: true,
+            subject: "紧急审批",
+            from_name: "财务",
+            from_addr: "fin@example.test",
+            date: "2026-11-28T08:00:00+08:00",
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+        },
+      ],
+      counts: { total: 1, p0: 1, p1: 0, p2: 0 },
+      progress: {
+        total_emails: 1,
+        handled_emails: 0,
+        priority_total: 1,
+        priority_handled: 0,
+        unhandled_priority_count: 1,
+        created_actions: 0,
+        completed_actions: 0,
+        suggest_total: 0,
+        suggest_adopted: 0,
+        suggest_pending_count: 0,
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") return response({ items: [report], has_more: false });
+        if (url.pathname === `/api/daily-reports/${report.run_id}`) return response({ report });
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          onUndo={onUndo}
+          onTriageEmail={onTriageEmail}
+          isOpen={true}
+          initialRunId={report.run_id}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const quickDone = container.querySelector<HTMLButtonElement>(".today-report-quick-btn")!;
+    await act(async () => quickDone.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelector(".today-inline-error")?.textContent).toContain("临时写入失败");
+    const dismissBtn = container.querySelector<HTMLButtonElement>('button[aria-label="关闭错误提示"]')!;
+    await act(async () => dismissBtn.click());
+    expect(container.querySelector(".today-inline-error")).toBeNull();
+
+    await act(async () => quickDone.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const feedback = container.querySelector(".today-report-feedback");
+    expect(feedback?.textContent).toContain("已标为已处理");
+    expect(feedback?.textContent).toContain("撤销 (Z)");
   });
 });

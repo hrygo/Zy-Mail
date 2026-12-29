@@ -82,6 +82,13 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
   const pendingPreviewRevisionRef = useRef<number | null>(null);
   const applying = state.status === "applying";
   const request: HistoryRequest = scope === "sender" ? { revision, sender: sender.trim() } : { revision };
+  const trimmedSender = sender.trim();
+  const senderError =
+    scope === "sender" &&
+    trimmedSender.length > 0 &&
+    (trimmedSender.length > MAX_SENDER_LENGTH || !MAILBOX_ADDRESS.test(trimmedSender))
+      ? "发件人邮箱格式无效，请输入完整邮箱地址（例如 alice@example.com）。"
+      : null;
   const canPreview = !disabled && !applying && (request.sender === undefined
     || (request.sender.length <= MAX_SENDER_LENGTH && MAILBOX_ADDRESS.test(request.sender)));
   const ready = state.status === "ready" && !disabled
@@ -220,9 +227,11 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
                 type="text"
                 inputMode="email"
                 aria-label="历史邮件发件人"
-                aria-describedby="priority-rules-history-sender-help"
+                aria-describedby={senderError ? "priority-rules-history-sender-error" : "priority-rules-history-sender-help"}
+                aria-invalid={senderError ? "true" : "false"}
                 placeholder="alice@example.com"
                 autoComplete="off"
+                spellCheck={false}
                 maxLength={MAX_SENDER_LENGTH}
                 value={sender}
                 disabled={applying}
@@ -239,7 +248,12 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
           </button>
         </form>
 
-        {scope === "sender" && (
+        {scope === "sender" && senderError && (
+          <p id="priority-rules-history-sender-error" className="priority-rules-field-error" role="alert">
+            {senderError}
+          </p>
+        )}
+        {scope === "sender" && !senderError && (
           <p id="priority-rules-history-sender-help" className="priority-rules-history-help">
             请输入完整邮箱地址，按发件人精确匹配。
           </p>
