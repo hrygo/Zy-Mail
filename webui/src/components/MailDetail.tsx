@@ -207,7 +207,6 @@ const MAIL_DETAIL_PANEL_STYLE: React.CSSProperties = {
 
 const MAIL_DETAIL_EMBEDDED_STYLE: React.CSSProperties = {
   background: "var(--color-transparent)",
-  padding: "var(--mail-detail-padding-y) var(--mail-detail-padding-x)",
   fontFamily: "var(--font-sans)",
   fontSize: "var(--mail-workspace-body-size)",
   minHeight: 0,
@@ -696,6 +695,15 @@ export function MailDetail({
     : "";
   const iframeCss = isLight
     ? `
+    html { color-scheme: light; }
+    * { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+    @supports not (scrollbar-color: auto) {
+      * { scrollbar-width: auto; }
+      ::-webkit-scrollbar { width: 6px; height: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+      ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    }
     html, body {
       box-sizing: border-box;
       max-width: 100%;
@@ -814,6 +822,15 @@ export function MailDetail({
     blockquote { border-left: 3px solid #2563eb; margin: 8px 0; padding: 4px 0 4px 12px; color: #334155; background: #f8fafc; border-radius: 0 4px 4px 0; }
   `
     : `
+    html { color-scheme: dark; }
+    * { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.42) transparent; }
+    @supports not (scrollbar-color: auto) {
+      * { scrollbar-width: auto; }
+      ::-webkit-scrollbar { width: 6px; height: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.42); border-radius: 9999px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.64); }
+    }
     html, body {
       box-sizing: border-box;
       max-width: 100%;
@@ -2070,27 +2087,22 @@ export function MailDetail({
       </div>
 
       {/* Tab Content */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+      <div className={activeTab === "body" && Boolean(safeHtmlBody) ? "mail-detail__content mail-detail__content--iframe" : "mail-detail__content"}>
         {activeTab === "body" && (
           <div
             className={isLight ? "mail-detail__body-stage" : "mail-detail__body-stage mail-detail__body-stage--dark"}
-            style={{ flex: 1, display: "flex", flexDirection: "column" }}
           >
             {safeHtmlBody ? (
               <iframe
                 ref={bodyIframeRef}
+                className="mail-detail__iframe"
                 title="email-html-body"
                 srcDoc={iframeSrcDoc}
                 sandbox={isSpam ? "allow-scripts" : "allow-popups allow-scripts"}
                 style={{
-                  width: "100%",
-                  flex: 1,
-                  minHeight: 380,
-                  border: isLight ? 0 : "1px solid var(--border-dark-surface)",
-                  borderRadius: isLight ? 0 : "var(--radius-md)",
                   background: isLight ? "var(--body-paper-bg)" : "var(--body-dark-bg)",
                   boxShadow: "none",
-                  transition: "background 0.2s ease, border-color 0.2s ease",
+                  transition: "background 0.2s ease",
                 }}
               />
             ) : (

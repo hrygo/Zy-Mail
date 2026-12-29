@@ -22,7 +22,6 @@ import {
   orderSectionItems,
 } from "./today-presentation";
 import { UiIcon } from "./ui/SvgIcon";
-import "../styles/today.css";
 
 interface TodayPanelProps {
   version?: number;
@@ -367,6 +366,7 @@ export function TodayPanel({
     writeFilterCategoryStorage(filterCategory);
   }, [filterCategory]);
   const [upcomingExpanded, setUpcomingExpanded] = useState(false);
+  const overviewRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const progressPopoverRef = useRef<HTMLDivElement>(null);
@@ -492,7 +492,9 @@ export function TodayPanel({
       return;
     }
     if (listRef.current) listRef.current.scrollTop = initialView.listScrollTop;
+    const workDetailBody = detailRef.current?.querySelector<HTMLElement>(".today-work-detail__body");
     if (detailRef.current) detailRef.current.scrollTop = initialView.detailScrollTop;
+    if (workDetailBody) workDetailBody.scrollTop = initialView.detailScrollTop;
     setRestoringView(false);
   }, [feedsReady, initialView, load, loading, restoringView, states, visibleSections]);
 
@@ -591,7 +593,7 @@ export function TodayPanel({
     setReading(null);
     setSnoozeOpenCardKey(null);
     if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
-    else listRef.current?.focus({ preventScroll: true });
+    else overviewRef.current?.focus({ preventScroll: true });
   }, []);
 
   const select = useCallback((card: FocusCard) => {
@@ -1042,13 +1044,28 @@ export function TodayPanel({
     ) {
       setSelectedKey(null);
       setReading(null);
-      listRef.current?.focus({ preventScroll: true });
+      overviewRef.current?.focus({ preventScroll: true });
     }
   }, [feedsReady, loading, restoringView, selected, selectedKey, states, visibleSections]);
 
   useEffect(() => {
     if (hasDetail) detailRef.current?.focus({ preventScroll: true });
   }, [hasDetail, selectedKey]);
+
+  useEffect(() => {
+    const inspector = detailRef.current;
+    if (!inspector) return undefined;
+    const handleScroll = (event: Event) => {
+      if (restoringView) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.classList.contains("today-work-detail__body")) {
+        scrollPositions.current.detail = target.scrollTop;
+        publishViewState();
+      }
+    };
+    inspector.addEventListener("scroll", handleScroll, true);
+    return () => inspector.removeEventListener("scroll", handleScroll, true);
+  }, [hasDetail, selectedKey, reading, restoringView, publishViewState]);
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -1459,86 +1476,94 @@ export function TodayPanel({
       <div className="today-workspace-body">
       <section
         className="today-overview"
-        ref={listRef}
+        ref={overviewRef}
         tabIndex={-1}
         aria-label="今日工作列表"
-        onScroll={(event) => {
-          if (restoringView) return;
-          scrollPositions.current.list = event.currentTarget.scrollTop;
-          publishViewState();
-        }}
       >
-        <div className="today-overview-inner">
-
-          {activeTab === "today" && (
-            <div className="today-cockpit" role="region" aria-label="今日工作概览">
-              {metaControls}
-            </div>
-          )}
-
-          {showFilterToolbar && (
-            <div
-              className="today-filter-strip today-filter-toolbar"
-              role="toolbar"
-              aria-label="分类筛选"
-            >
-              <div
-                className="today-filter-chips"
-                role="radiogroup"
-                aria-label="分类筛选"
-                onKeyDown={(event) => {
-                  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-                  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-                  if (filterChipDefs.length === 0) return;
-                  event.preventDefault();
-                  const radios = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-                  );
-                  const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
-                  const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? filterChipDefs.length - 1
-                        : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
-                  const target = filterChipDefs[next];
-                  if (!target) return;
-                  setFilterCategory(target.id);
-                  radios[next]?.focus();
-                  radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-                }}
-              >
-                {filterChipDefs.map((cat) => {
-                  const count = categoryCounts[cat.id];
-                  const isActive = filterCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      aria-label={`${cat.full} (${count})`}
-                      title={cat.hint}
-                      className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
-                      onClick={() => setFilterCategory(cat.id)}
-                    >
-                      <span className="today-filter-chip__label">
-                        <span className="today-chip-text-full">{cat.full}</span>
-                        <span className="today-chip-text-short">{cat.short}</span>
-                      </span>
-                      <span
-                        className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
+        {(activeTab === "today" || showFilterToolbar) && (
+          <div className="today-overview__header">
+            {activeTab === "today" && (
+              <div className="today-cockpit" role="region" aria-label="今日工作概览">
+                {metaControls}
               </div>
-            </div>
-          )}
+            )}
+
+            {showFilterToolbar && (
+              <div
+                className="today-filter-strip today-filter-toolbar"
+                role="toolbar"
+                aria-label="分类筛选"
+              >
+                <div
+                  className="today-filter-chips"
+                  role="radiogroup"
+                  aria-label="分类筛选"
+                  onKeyDown={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+                    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                    if (filterChipDefs.length === 0) return;
+                    event.preventDefault();
+                    const radios = Array.from(
+                      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                    );
+                    const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
+                    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+                    const next =
+                      event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? filterChipDefs.length - 1
+                          : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
+                    const target = filterChipDefs[next];
+                    if (!target) return;
+                    setFilterCategory(target.id);
+                    radios[next]?.focus();
+                    radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                  }}
+                >
+                  {filterChipDefs.map((cat) => {
+                    const count = categoryCounts[cat.id];
+                    const isActive = filterCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        tabIndex={isActive ? 0 : -1}
+                        aria-label={`${cat.full} (${count})`}
+                        title={cat.hint}
+                        className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
+                        onClick={() => setFilterCategory(cat.id)}
+                      >
+                        <span className="today-filter-chip__label">
+                          <span className="today-chip-text-full">{cat.full}</span>
+                          <span className="today-chip-text-short">{cat.short}</span>
+                        </span>
+                        <span
+                          className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div
+          className="today-list-scroll"
+          ref={listRef}
+          onScroll={(event) => {
+            if (restoringView) return;
+            scrollPositions.current.list = event.currentTarget.scrollTop;
+            publishViewState();
+          }}
+        >
+        <div className="today-overview-inner">
 
           <div className="today-sections">
             {filterCategory !== "all" && visibleCards.length === 0 && categoryCounts.all > 0 ? (
@@ -1820,6 +1845,7 @@ export function TodayPanel({
               );
             })}
           </div>
+        </div>
         </div>
       </section>
 

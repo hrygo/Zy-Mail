@@ -1431,6 +1431,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-2) var(--space-2);
 }
 
 .search-view__pagination {

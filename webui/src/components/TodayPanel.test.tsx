@@ -272,9 +272,9 @@ describe("Today daily workspace", () => {
     root = createRoot(container);
     await act(async () => root.render(<TodayPanel initialViewState={initialViewState} onViewStateChange={onViewStateChange} onOpenHumanCompose={onOpenHumanCompose} />));
     expect(container.textContent).toContain("完整邮件 101");
-    expect(container.querySelector(".today-overview")?.scrollTop).toBe(180);
+    expect(container.querySelector(".today-list-scroll")?.scrollTop).toBe(180);
     expect(container.querySelector(".today-inspector")?.scrollTop).toBe(90);
-    const list = container.querySelector(".today-overview") as HTMLElement;
+    const list = container.querySelector(".today-list-scroll") as HTMLElement;
     await act(() => {
       list.scrollTop = 260;
       list.dispatchEvent(new Event("scroll"));
@@ -287,7 +287,7 @@ describe("Today daily workspace", () => {
     root = createRoot(container);
     await act(async () => root.render(<TodayPanel initialViewState={savedState} onViewStateChange={onViewStateChange} />));
     expect(container.textContent).toContain("完整邮件 101");
-    expect(container.querySelector(".today-overview")?.scrollTop).toBe(260);
+    expect(container.querySelector(".today-list-scroll")?.scrollTop).toBe(260);
     expect(container.querySelector(".today-inspector")?.scrollTop).toBe(90);
     await click("返回工作详情");
     expect(container.querySelector('[aria-label="工作详情"]')?.textContent).toContain(task.title);
@@ -312,7 +312,7 @@ describe("Today daily workspace", () => {
     await act(async () => root.render(<TodayPanel initialViewState={initialViewState} onViewStateChange={onViewStateChange} />));
     expect(container.querySelector('[aria-label="工作详情"]')?.textContent).toContain("第二页待办");
     expect(onViewStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ selectedKey: laterTask.key, loadedCounts: expect.objectContaining({ today: 2, review: 1, tracking: 0 }) }));
-    expect(container.querySelector(".today-overview")?.scrollTop).toBe(300);
+    expect(container.querySelector(".today-list-scroll")?.scrollTop).toBe(300);
   });
 
   it("returns to the refreshed work list when the former selection has actually left the feed", async () => {
@@ -2145,8 +2145,16 @@ describe("Today restore latch", () => {
 
     await render();
 
+    const header = container.querySelector(".today-overview__header");
+    const scrollArea = container.querySelector(".today-list-scroll");
     const cockpit = container.querySelector(".today-cockpit");
     const filterStrip = container.querySelector(".today-filter-strip");
+    expect(header).not.toBeNull();
+    expect(scrollArea).not.toBeNull();
+    expect(header?.contains(cockpit)).toBe(true);
+    expect(header?.contains(filterStrip)).toBe(true);
+    expect(scrollArea?.contains(cockpit)).toBe(false);
+    expect(scrollArea?.contains(filterStrip)).toBe(false);
     expect(cockpit).not.toBeNull();
     expect(cockpit?.querySelector(".today-cockpit__briefing .today-report-pill")).not.toBeNull();
     expect(cockpit?.querySelector(".today-cockpit__progress .today-progress-summary")).not.toBeNull();

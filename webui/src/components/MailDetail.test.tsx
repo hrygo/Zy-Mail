@@ -1897,3 +1897,26 @@ test("hardens algorithmic spam detail: hides handle, locks priority, restores sp
   const patchCall = fetchMock.mock.calls.find(([url, init]) => url === "/api/emails/21/triage" && init?.method === "PATCH");
   expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ state: "open" });
 });
+
+test("injects slim themed scrollbar styles into html body iframe in light and dark modes without fixed 380px minHeight", async () => {
+  const iframe = await renderHtmlMail("<p>正文内容</p>");
+  const contentWrapper = container?.querySelector(".mail-detail__content");
+  expect(contentWrapper?.classList.contains("mail-detail__content--iframe")).toBe(true);
+  expect(iframe.classList.contains("mail-detail__iframe")).toBe(true);
+  expect(iframe.style.minHeight).toBe("");
+
+  const lightSrcDoc = iframe.getAttribute("srcdoc") || "";
+  expect(lightSrcDoc).toContain("color-scheme: light;");
+  expect(lightSrcDoc).toContain("scrollbar-width: thin;");
+  expect(lightSrcDoc).toContain("scrollbar-color: #cbd5e1 transparent;");
+  expect(lightSrcDoc).toContain("@supports not (scrollbar-color: auto)");
+
+  const darkBtn = container?.querySelector<HTMLButtonElement>('button[aria-label="暗色卡片"]');
+  expect(darkBtn).not.toBeNull();
+  await act(async () => darkBtn?.click());
+  const darkSrcDoc = iframe.getAttribute("srcdoc") || "";
+  expect(darkSrcDoc).toContain("color-scheme: dark;");
+  expect(darkSrcDoc).toContain("scrollbar-width: thin;");
+  expect(darkSrcDoc).toContain("scrollbar-color: rgba(148, 163, 184, 0.42) transparent;");
+  expect(darkSrcDoc).toContain("@supports not (scrollbar-color: auto)");
+});

@@ -367,112 +367,114 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         className="action-items-header"
       />
 
-      <div className="archetype-canvas" data-canvas-size="md">
-        <p className="action-items-hint sr-only">邮件已处理不等于待办已完成；当前筛选 {items.length} 项。</p>
-        <SubToolbar
-          className="action-items-subtoolbar"
-          leading={(
-            <div className="action-items-filters" role="group" aria-label="行动项筛选">
-              <fieldset className="action-items-status-control">
-                <legend className="sr-only">行动项状态</legend>
-                {([
-                  { value: "pending", label: "待处理" },
-                  { value: "done", label: "已完成" },
-                  { value: "skipped", label: "已跳过" },
-                  { value: "all", label: "全部" },
-                ] as const).map((option) => (
-                  <label
-                    key={option.value}
-                    className={`action-items-status-option${status === option.value ? " action-items-status-option--active" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name="action-items-status"
-                      value={option.value}
-                      checked={status === option.value}
-                      onChange={() => {
-                        setStatus(option.value);
-                        if (option.value !== "pending") {
-                          setReviewHandled(false);
-                          setRepliedOnly(false);
-                        }
-                      }}
-                    />
-                    <span>{option.label}</span>
-                  </label>
-                ))}
-              </fieldset>
-
-              <button
-                type="button"
-                className={`action-items-filter-toggle${reviewHandled ? " action-items-filter-toggle--active" : ""}`}
-                aria-label="只看邮件已处理、待办仍未完成"
-                aria-pressed={reviewHandled}
-                aria-describedby="action-items-review-hint"
-                title="只看邮件已处理、待办仍未完成"
-                onClick={() => {
-                  const next = !reviewHandled;
-                  setReviewHandled(next);
-                  if (next) {
-                    setStatus("pending");
-                    setRepliedOnly(false);
-                  }
-                }}
-              >
-                <span className="action-items-filter-toggle__indicator" aria-hidden="true">
-                  {reviewHandled ? "✓" : ""}
-                </span>
-                <span>遗留待办</span>
-              </button>
-
-              <button
-                type="button"
-                className={`action-items-filter-toggle${repliedOnly ? " action-items-filter-toggle--active" : ""}`}
-                aria-label="只看已回复、待办仍未完成"
-                aria-pressed={repliedOnly}
-                aria-describedby="action-items-replied-hint"
-                title="只看已回复、待办仍未完成"
-                onClick={() => {
-                  const next = !repliedOnly;
-                  setRepliedOnly(next);
-                  if (next) {
-                    setStatus("pending");
-                    setReviewHandled(false);
-                  }
-                }}
-              >
-                <span className="action-items-filter-toggle__indicator" aria-hidden="true">
-                  {repliedOnly ? "✓" : ""}
-                </span>
-                <span>已回复未关闭</span>
-              </button>
-              <span id="action-items-review-hint" className="sr-only">只看邮件已处理、待办仍未完成</span>
-              <span id="action-items-replied-hint" className="sr-only">只看已回复、待办仍未完成</span>
-            </div>
-          )}
-          trailing={(
-            <FilterPopover
-              activeCount={activeFilterCount}
-              onResetAll={() => setPriority("all")}
-              label="优先级"
-            >
-              <label className={`action-items-select-field${priority !== "all" ? " action-items-select-field--active" : ""}`}>
-                <span className="action-items-select-field__label">优先级</span>
-                <select
-                  aria-label="行动项优先级"
-                  name="action-items-priority"
-                  value={priority}
-                  onChange={(event) => setPriority(event.target.value as typeof priority)}
-                  className="action-items-select"
+      <SubToolbar
+        className="action-items-subtoolbar"
+        leading={(
+          <div className="action-items-filters" role="group" aria-label="行动项筛选">
+            <fieldset className="action-items-status-control">
+              <legend className="sr-only">行动项状态</legend>
+              {([
+                { value: "pending", label: "待处理" },
+                { value: "done", label: "已完成" },
+                { value: "skipped", label: "已跳过" },
+                { value: "all", label: "全部" },
+              ] as const).map((option) => (
+                <label
+                  key={option.value}
+                  className={`action-items-status-option${status === option.value ? " action-items-status-option--active" : ""}`}
                 >
-                  <option value="all">全部</option>
-                  <option value="high">高</option>
-                  <option value="normal">普通</option>
-                </select>
-              </label>
-            </FilterPopover>
-          )}
-        />
+                  <input
+                    type="radio"
+                    name="action-items-status"
+                    value={option.value}
+                    checked={status === option.value}
+                    onChange={() => {
+                      setStatus(option.value);
+                      if (option.value !== "pending") {
+                        setReviewHandled(false);
+                        setRepliedOnly(false);
+                      }
+                    }}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <button
+              type="button"
+              className={`action-items-filter-toggle${reviewHandled ? " action-items-filter-toggle--active" : ""}`}
+              aria-label="只看邮件已处理、待办仍未完成"
+              aria-pressed={reviewHandled}
+              aria-describedby="action-items-review-hint"
+              title="只看邮件已处理、待办仍未完成"
+              onClick={() => {
+                const next = !reviewHandled;
+                setReviewHandled(next);
+                if (next) {
+                  setStatus("pending");
+                  setRepliedOnly(false);
+                }
+              }}
+            >
+              <span className="action-items-filter-toggle__indicator" aria-hidden="true">
+                {reviewHandled ? "✓" : ""}
+              </span>
+              <span>遗留待办</span>
+            </button>
+
+            <button
+              type="button"
+              className={`action-items-filter-toggle${repliedOnly ? " action-items-filter-toggle--active" : ""}`}
+              aria-label="只看已回复、待办仍未完成"
+              aria-pressed={repliedOnly}
+              aria-describedby="action-items-replied-hint"
+              title="只看已回复、待办仍未完成"
+              onClick={() => {
+                const next = !repliedOnly;
+                setRepliedOnly(next);
+                if (next) {
+                  setStatus("pending");
+                  setReviewHandled(false);
+                }
+              }}
+            >
+              <span className="action-items-filter-toggle__indicator" aria-hidden="true">
+                {repliedOnly ? "✓" : ""}
+              </span>
+              <span>已回复未关闭</span>
+            </button>
+            <span id="action-items-review-hint" className="sr-only">只看邮件已处理、待办仍未完成</span>
+            <span id="action-items-replied-hint" className="sr-only">只看已回复、待办仍未完成</span>
+          </div>
+        )}
+        trailing={(
+          <FilterPopover
+            activeCount={activeFilterCount}
+            onResetAll={() => setPriority("all")}
+            label="优先级"
+          >
+            <label className={`action-items-select-field${priority !== "all" ? " action-items-select-field--active" : ""}`}>
+              <span className="action-items-select-field__label">优先级</span>
+              <select
+                aria-label="行动项优先级"
+                name="action-items-priority"
+                value={priority}
+                onChange={(event) => setPriority(event.target.value as typeof priority)}
+                className="action-items-select"
+              >
+                <option value="all">全部</option>
+                <option value="high">高</option>
+                <option value="normal">普通</option>
+              </select>
+            </label>
+          </FilterPopover>
+        )}
+      />
+
+      <div className="archetype-canvas" data-canvas-size="md">
+        <div className="archetype-canvas__inner action-items-body">
+        <p className="action-items-hint sr-only">邮件已处理不等于待办已完成；当前筛选 {items.length} 项。</p>
 
         {banner && (
           <div
@@ -667,6 +669,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
             }}
           />
         )}
+        </div>
       </div>
 
       <SideDrawer

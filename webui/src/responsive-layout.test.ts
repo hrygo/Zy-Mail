@@ -216,4 +216,36 @@ describe("responsive layout architecture contract", () => {
     expect(indexCss).toMatch(/\.jobs-panel__actions\s*\{[^}]*flex-wrap:\s*nowrap;/);
     expect(indexCss).toMatch(/\.priority-rules-title-row\s*\{[^}]*flex-wrap:\s*nowrap;/);
   });
+
+  it("loads today.css after index.css, removes conflicting legacy Today rules, and unifies scrollbars across modules", () => {
+    const mainTsx = readFileSync(resolve(process.cwd(), "webui/src/main.tsx"), "utf8").replace(/\r\n/g, "\n");
+    const todayPanelTsx = readFileSync(resolve(process.cwd(), "webui/src/components/TodayPanel.tsx"), "utf8").replace(/\r\n/g, "\n");
+    const linkedActionsTsx = readFileSync(resolve(process.cwd(), "webui/src/components/LinkedActionsDialog.tsx"), "utf8").replace(/\r\n/g, "\n");
+    const indexCssPos = mainTsx.indexOf('import "./index.css";');
+    const todayCssPos = mainTsx.indexOf('import "./styles/today.css";');
+    expect(indexCssPos).toBeGreaterThan(-1);
+    expect(todayCssPos).toBeGreaterThan(indexCssPos);
+    expect(todayPanelTsx).not.toContain('import "../styles/today.css";');
+    expect(linkedActionsTsx).not.toContain('import "../styles/today.css";');
+
+    expect(indexCss).not.toMatch(/^\.today-filter-chips\s*\{/m);
+    expect(indexCss).not.toMatch(/^\.today-filter-chip\s*\{/m);
+
+    expect(tokensCss).toContain("--scrollbar-thumb:");
+    expect(tokensCss).toContain("--scrollbar-track:");
+    expect(indexCss).toContain("scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);");
+    expect(indexCss).toContain("@supports not (scrollbar-color: auto)");
+
+    expect(todayCss).toMatch(/\.today-list-scroll\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(todayCss).toMatch(/\.today-work-detail__body\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(todayCss).toMatch(/@container overview \(min-width: 560px\)\s*\{[\s\S]*?\.today-cockpit\s+\.today-done-popover\s*\{[^}]*left:\s*auto;[^}]*right:\s*0;/);
+    expect(todayCss).not.toContain("@container today-page (max-width: 979px)");
+    expect(indexCss).toMatch(/\.action-items-container\s*\{[^}]*padding:\s*0;[^}]*overflow:\s*hidden;/);
+    expect(indexCss).toMatch(/\.action-items-container\s*>\s*\.archetype-canvas\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(workbenchCss).toMatch(/html\[data-embed="desktop"\]\s*\.knowledge-workbench\s*\{[^}]*padding:\s*0;/);
+    expect(workbenchCss).toMatch(/\.workspace-list-container\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(workbenchCss).toMatch(/\.workspace-surface\[data-workspace-surface="knowledge-library"\]\s+\.workspace-detail\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(draftsCss).toMatch(/\.mail-drafts-list-scroll\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(serviceStatusCss).toMatch(/\.service-status-page\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+  });
 });

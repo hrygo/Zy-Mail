@@ -7,6 +7,7 @@ import { installLocalSessionRecovery } from "./local-session";
 import { isTauriBootstrapOrigin } from "./utils/hostSurface";
 import "./styles/tokens.css";
 import "./index.css";
+import "./styles/today.css";
 import "./styles/workbench.css";
 import "./styles/compose.css";
 import "./styles/mail-workspace.css";
