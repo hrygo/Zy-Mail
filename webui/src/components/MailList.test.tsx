@@ -228,3 +228,32 @@ test("hides read/unread toggle button on outbound mail rows", async () => {
 
   expect(container.querySelector(".mail-row__read-toggle")).toBeNull();
 });
+
+test("exposes full sender address and hides P2 badge in spam view, and shows spam badge outside spam view", async () => {
+  const spamMail: Mail = {
+    id: 301,
+    subject: "伪装通知",
+    from_name: "IT Support",
+    from_addr: "attacker@example.invalid",
+    direction: "inbound",
+    date: "2026-12-28T12:00:00+08:00",
+    level: "P2",
+    triage_state: "spam",
+    is_read: 1,
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(<MailList folder="inbound" isSpamView mails={[spamMail]} onSelect={vi.fn()} />);
+  });
+  expect(container.querySelector(".mail-row__meta-info")?.textContent).toBe("IT Support <attacker@example.invalid>");
+  expect(container.querySelector(".mail-row__topline [class*='badge']")).toBeNull();
+  expect(container.querySelector(".mail-row__spam-badge")).toBeNull();
+
+  await act(async () => {
+    root?.render(<MailList folder="all" mails={[spamMail]} onSelect={vi.fn()} />);
+  });
+  expect(container.querySelector(".mail-row__spam-badge")?.textContent).toContain("垃圾邮件");
+});

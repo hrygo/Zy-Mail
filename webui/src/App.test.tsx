@@ -3988,4 +3988,106 @@ test("switching from inbound to outbound resets unread/open filters and omits th
   expect(outboundStripButtons.some((t) => t.includes("待处理"))).toBe(false);
 });
 
+test("enforces spam workflow isolation: resets leaked filters, keeps spam on clear, hides handle/open actions, blocks hotkey e, labels search origin, and offers undo toast", async () => {
+  localStorage.setItem("zymail_list_mode", "mail");
+  localStorage.setItem(ONBOARDING_STORAGE_KEY, "1");
+  const triageMutations: Array<{ url: string; method: string; body: unknown }> = [];
+  const spamRow = {
+    id: 401,
+    subject: "疑似钓鱼链接",
+    from_name: "Fake Bank",
+    from_addr: "phish@example.invalid",
+    direction: "inbound",
+    date: "2026-12-28T10:00:00+08:00",
+    level: "P2",
+    is_read: 0,
+    triage_state: "spam",
+    triage_version: 1,
+  };
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/health") return Promise.resolve({ ok: true, json: async () => ({ status: "ok" }) });
+    if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 1, spamCount: 1, spamUnread: 1, byDirection: [] }) });
+    if (url === "/api/emails/triage" && init?.method === "PATCH") {
+      triageMutations.push({ url, method: "PATCH", body: JSON.parse(String(init.body)) });
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, count: 1 }) });
+    }
+    if (url.includes("/triage") && init?.method === "PATCH") {
+      triageMutations.push({ url, method: "PATCH", body: JSON.parse(String(init.body)) });
+      return Promise.resolve({ ok: true, json: async () => ({ success: true }) });
+    }
+    if (url.startsWith("/api/emails?")) {
+      const hasSpam = url.includes("triage_state=spam");
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          count: hasSpam ? 1 : 0,
+          total: hasSpam ? 1 : 0,
+          page: 1,
+          pageCount: 1,
+          limit: 100,
+          results: hasSpam ? [spamRow] : [],
+        }),
+      });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+  await act(async () => {
+    root?.render(<App initialView="mail" />);
+    await flush();
+  });
+
+  // Set P0 filter in Inbox first
+  const p0Chip = container.querySelector<HTMLButtonElement>('[data-filter-chip="P0"]');
+  await act(async () => { p0Chip?.click(); await flush(); });
+
+  // Switch to Spam -> leaked level=P0 must be reset and URL must carry triage=spam
+  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click(); await flush(); });
+  const spamNav = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim().startsWith("垃圾邮件"));
+  await act(async () => { spamNav?.click(); await flush(); });
+
+  const lastSpamReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
+  expect(lastSpamReq).toContain("triage_state=spam");
+  expect(lastSpamReq).not.toContain("level=P0");
+  expect(window.location.search).toContain("triage=spam");
+
+  // Selection menu hides 选择待处理
+  await act(async () => { container!.querySelector<HTMLButtonElement>(".mail-selection-bar__trigger")?.click(); await flush(); });
+  expect(container.querySelector(".mail-selection-bar__menu")?.textContent).not.toContain("选择待处理");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await flush(); });
+
+  // Pressing 'e' on a spam mail must NOT trigger handled mutation
+  await act(async () => { container!.querySelector<HTMLButtonElement>(".mail-row__select")?.click(); await flush(); });
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true })); await flush(); });
+  expect(triageMutations).toHaveLength(0);
+
+  // Batch bar hides 已处理 and offers primary 移出垃圾 -> clicking shows undo toast
+  await act(async () => { container!.querySelector<HTMLInputElement>(".mail-row__checkbox")?.click(); await flush(); });
+  const batchBtns = Array.from(container.querySelectorAll<HTMLButtonElement>(".mail-batch-bar__actions button"));
+  expect(batchBtns.map((b) => b.textContent?.trim())).toEqual(["已读", "未读", "移出垃圾"]);
+  await act(async () => { batchBtns[2].click(); await flush(); });
+  expect(triageMutations).toEqual([{ url: "/api/emails/triage", method: "PATCH", body: { email_ids: [401], state: "open" } }]);
+  expect(container.querySelector(".sync-toast")?.textContent).toContain("撤销");
+
+  // Filter empty -> clear stays in Spam view
+  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-filter-chip="unread"]')?.click(); await flush(); });
+  const clearBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".mailbox-state button")).find((b) => b.textContent?.includes("清除筛选"));
+  await act(async () => { clearBtn?.click(); await flush(); });
+  expect(container.querySelector(".mailbox-panel__title")?.textContent?.trim()).toBe("垃圾邮件");
+
+  // Global search from Spam shows 返回垃圾邮件
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); await flush(); });
+  const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="全局邮件搜索"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchInput, "钓鱼");
+  searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await act(async () => { searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await flush(); });
+  expect(container.textContent).toContain("返回垃圾邮件");
+});
+
+
 

@@ -75,41 +75,43 @@ export function MailBatchBar({
           <UiIcon name="mail" size={12} />
           <span>未读</span>
         </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-xs"
-          disabled={busy}
-          title="标为已处理"
-          aria-label="标为已处理"
-          onClick={() => onBatchAction("handled")}
-        >
-          <UiIcon name="check-circle" size={12} />
-          <span>已处理</span>
-        </button>
         {isSpamView ? (
           <button
             type="button"
-            className="btn btn-secondary btn-xs"
+            className="btn btn-primary btn-xs"
             disabled={busy}
-            title="移出垃圾邮件"
+            title="移出垃圾邮件并恢复至收件箱"
             aria-label="移出垃圾邮件"
             onClick={() => onBatchAction("open")}
           >
             <UiIcon name="inbox" size={12} />
-            <span>移出</span>
+            <span>移出垃圾</span>
           </button>
         ) : (
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs"
-            disabled={busy}
-            title="标为垃圾邮件"
-            aria-label="标为垃圾邮件"
-            onClick={() => onBatchAction("spam")}
-          >
-            <UiIcon name="ban" size={12} />
-            <span>垃圾</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              disabled={busy}
+              title="标为已处理"
+              aria-label="标为已处理"
+              onClick={() => onBatchAction("handled")}
+            >
+              <UiIcon name="check-circle" size={12} />
+              <span>已处理</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              disabled={busy}
+              title="标为垃圾邮件"
+              aria-label="标为垃圾邮件"
+              onClick={() => onBatchAction("spam")}
+            >
+              <UiIcon name="ban" size={12} />
+              <span>垃圾</span>
+            </button>
+          </>
         )}
       </div>
     </div>

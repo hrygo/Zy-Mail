@@ -1820,3 +1820,80 @@ test("renders latest_daily_insight card below ContactHeader and opens full daily
   await act(async () => openReportBtn.click());
   expect(onOpenDailyReport).toHaveBeenCalledWith("2026-11-28-001");
 });
+
+test("hardens algorithmic spam detail: hides handle, locks priority, restores spam, copies plain text, and localizes action status", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/emails/21") {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          email: {
+            id: 21,
+            subject: "疑似钓鱼告警",
+            direction: "inbound",
+            from_name: "Fake Support",
+            from_addr: "fake@example.invalid",
+            date: "2026-08-10",
+            text_body: "纯文本内容",
+            html_body: '<p><a href="https://evil.example">危险HTML</a></p>',
+            level: "P2",
+            triage_state: null,
+            intent: "spam",
+            reasoning: "命中高危发件特征",
+          },
+          actions: [{ id: 1, description: "关联动作", status: "pending" }],
+          attachments: [],
+          threadMails: [],
+        }),
+      });
+    }
+    if (url === "/api/emails/21/triage" && init?.method === "PATCH") {
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, triage_state: "open" }) });
+    }
+    throw new Error(`unexpected URL: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(<MailDetail id={21} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Handle hidden, priority locked, reason displayed, restore button present even for algorithmic spam
+  expect(container.querySelector(".mail-detail__btn-handle")).toBeNull();
+  const priorityBtn = container.querySelector<HTMLButtonElement>(".mail-detail__priority-btn");
+  expect(priorityBtn?.disabled).toBe(true);
+  expect(container.querySelector(".mail-detail__spam-banner")?.textContent).toContain("拦截依据：命中高危发件特征");
+  expect(container.textContent).not.toContain("关联 1 项待办未完成");
+
+  // Copy body copies plain text only
+  const copyBtn = container.querySelector<HTMLButtonElement>(".mail-detail__copy-btn");
+  expect(copyBtn?.textContent).toContain("复制纯文本");
+  await act(async () => copyBtn?.click());
+  expect(writeText).toHaveBeenCalledWith("纯文本内容");
+
+  // Action tab status localized to Chinese
+  const actionsTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
+    b.textContent?.includes("行动项"),
+  );
+  await act(async () => actionsTab?.click());
+  expect(container.textContent).toContain("待处理");
+  expect(container.textContent).not.toContain("pending");
+
+  // Restore button works for algorithmic spam
+  const restoreBtn = container.querySelector<HTMLButtonElement>(".mail-detail__spam-banner-action");
+  expect(restoreBtn).not.toBeNull();
+  await act(async () => {
+    restoreBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const patchCall = fetchMock.mock.calls.find(([url, init]) => url === "/api/emails/21/triage" && init?.method === "PATCH");
+  expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ state: "open" });
+});

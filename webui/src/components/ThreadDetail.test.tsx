@@ -510,3 +510,37 @@ test("preserves in-flight auto-read callback and manual unread state across sile
   });
   expect(readPatchCalls).toBe(1);
 });
+
+test("disables thread agent prompt and provides bulk restore banner when thread contains spam", async () => {
+  const onTriageChange = vi.fn();
+  const spamThread = {
+    ...threadResponse,
+    emails: [{ ...threadResponse.emails[0], id: 912, triage_state: "spam" as const }],
+  };
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.endsWith("/thread")) return Promise.resolve(response(spamThread));
+    if (url === "/api/emails/triage" && init?.method === "PATCH") {
+      return Promise.resolve(response({ success: true, count: 1 }));
+    }
+    return Promise.resolve(response(mailResponse));
+  });
+
+  await renderThread(fetchMock, { onTriageChange });
+  expect(container.textContent).toContain("垃圾邮件已禁用会话提示词");
+  expect(container.querySelector(".thread-detail__topbar")?.textContent).not.toContain("复制提示词");
+
+  const banner = container.querySelector(".thread-detail__spam-banner");
+  expect(banner?.textContent).toContain("此会话包含 1 封垃圾邮件");
+  const restoreBtn = banner?.querySelector<HTMLButtonElement>(".mail-detail__spam-banner-action");
+  expect(restoreBtn).not.toBeNull();
+  await act(async () => {
+    restoreBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const restoreCall = fetchMock.mock.calls.find(([url, init]) => url === "/api/emails/triage" && init?.method === "PATCH");
+  expect(JSON.parse(String(restoreCall?.[1]?.body))).toEqual({ email_ids: [912], state: "open" });
+  expect(onTriageChange).toHaveBeenCalledWith(912, "open");
+  expect(container.querySelector(".thread-detail__spam-banner")).toBeNull();
+});

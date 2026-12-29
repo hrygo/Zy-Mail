@@ -1,13 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { buildThreadAgentPrompt } from "../agent-prompts";
 import { formatThreadDate } from "../thread-view";
-import { MailDetailTab, ThreadData } from "../types";
+import { isSpamEmail, MailDetailTab, ThreadData } from "../types";
 import { persistLocalReadState } from "../read-state";
 import { AgentPromptAction } from "./AgentPromptAction";
-import { MailDetail } from "./MailDetail";
+import { MailDetail, PromptUnavailable } from "./MailDetail";
 import { compareThreadMailNewestFirst, fetchMailDetail, ThreadTimeline } from "./ThreadTimeline";
 import type { HumanComposeLaunch } from "./ComposeMailView";
 import { MailComposeActions } from "./MailComposeActions";
+import { UiIcon } from "./ui/SvgIcon";
 
 export interface ThreadDetailProps {
   anchorEmailId: number;
@@ -105,6 +106,8 @@ export function ThreadDetail({
     tab: MailDetailTab;
   } | null>(null);
   const [readStateError, setReadStateError] = useState<string | null>(null);
+  const [spamRestoreBusy, setSpamRestoreBusy] = useState(false);
+  const [spamRestoreError, setSpamRestoreError] = useState<string | null>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const savedTimelineScrollTopRef = useRef<number | null>(null);
   const pendingTimelineScrollTopRef = useRef<number | null>(null);
@@ -290,6 +293,39 @@ export function ThreadDetail({
   })();
   const participants = data.summary.participants || [];
   const latestMail = [...(data.emails || [])].sort(compareThreadMailNewestFirst)[0];
+  const spamMails = (data.emails || []).filter((m) => isSpamEmail(m));
+  const hasSpamInThread = spamMails.length > 0;
+
+  const handleRestoreSpamThread = async () => {
+    if (spamRestoreBusy || spamMails.length === 0) return;
+    const ids = spamMails.map((m) => m.id);
+    setSpamRestoreBusy(true);
+    setSpamRestoreError(null);
+    try {
+      const res = await fetch("/api/emails/triage", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({ email_ids: ids, state: "open" }),
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok || !result?.success) {
+        throw new Error(result?.message || "移出垃圾邮件失败，请重试");
+      }
+      const idSet = new Set(ids);
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          emails: (prev.emails || []).map((m) => (idSet.has(m.id) ? { ...m, triage_state: "open" } : m)),
+        };
+      });
+      ids.forEach((id) => onTriageChange?.(id, "open"));
+    } catch (caught) {
+      setSpamRestoreError(caught instanceof Error ? caught.message : "移出垃圾邮件失败，请重试");
+    } finally {
+      setSpamRestoreBusy(false);
+    }
+  };
 
   const handleInternalReadChange = (emailId: number, isRead: boolean) => {
     autoReadAttemptedIdsRef.current.add(emailId);
@@ -355,7 +391,9 @@ export function ThreadDetail({
           {latestMail && openedMail === null && (
             <MailComposeActions mail={latestMail} onOpenHumanCompose={onOpenHumanCompose} latest attachmentCount={latestMail.attachment_count ?? 0} />
           )}
-          {prompt && (
+          {hasSpamInThread ? (
+            <PromptUnavailable message="垃圾邮件已禁用会话提示词" />
+          ) : prompt ? (
             <AgentPromptAction
               prompt={prompt}
               resetKey={`${data.thread_id || "thread"}:${anchorEmailId}`}
@@ -363,7 +401,7 @@ export function ThreadDetail({
               sourceKind="thread"
               meta={{ title: data.summary.subject || undefined, emailId: anchorEmailId, threadId: data.thread_id || undefined }}
             />
-          )}
+          ) : null}
         </div>
         <div className="thread-summary__meta">
           <span>参与人：{participants.map((participant) => participant.name || participant.email).join("、") || "暂无参与人"}</span>
@@ -371,6 +409,30 @@ export function ThreadDetail({
           <span>附件 {data.summary.attachment_count} · 待办 {data.summary.pending_action_count}</span>
         </div>
       </header>
+      {hasSpamInThread && openedMail === null && (
+        <div className="mail-detail__spam-banner thread-detail__spam-banner" role="alert">
+          <div className="mail-detail__spam-banner-copy">
+            <UiIcon name="shield-alert" size={16} />
+            <div className="mail-detail__spam-banner-text">
+              <span>
+                <strong>安全拦截：</strong>此会话包含 {spamMails.length} 封垃圾邮件。已禁用正文链接、回复转发及会话提示词。
+              </span>
+              {spamRestoreError && (
+                <span className="mail-detail__spam-banner-reason">{spamRestoreError}</span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-xs btn-secondary mail-detail__spam-banner-action"
+            disabled={spamRestoreBusy}
+            onClick={() => void handleRestoreSpamThread()}
+            title="将此会话中的垃圾邮件移出并恢复至收件箱"
+          >
+            <UiIcon name="reply" size={12} /> {spamRestoreBusy ? "恢复中…" : "移出垃圾以恢复"}
+          </button>
+        </div>
+      )}
       {readStateError && (
         <div className="thread-summary__read-error" role="alert">
           <span>{readStateError}</span>

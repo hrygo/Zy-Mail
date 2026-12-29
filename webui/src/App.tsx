@@ -371,7 +371,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const activeViewRef = useRef(view);
   activeViewRef.current = view;
   const navigationUrlRef = useRef(typeof window === "undefined" ? "" : window.location.href);
-  const lastNavViewRef = useRef<{ view: AppView; folder: "inbound" | "outbound" } | null>(null);
+  const lastNavViewRef = useRef<{ view: AppView; folder: "inbound" | "outbound"; triageFilter: string } | null>(null);
   const isRestoringPopStateRef = useRef(false);
   const registerNavigationGuard = useCallback((guard: (() => Promise<boolean>) | null) => {
     navigationGuardRef.current = guard;
@@ -495,7 +495,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, []);
   const [levelFilter, setLevelFilter] = useState<string>("all");
   const [readStatusFilter, setReadStatusFilter] = useState<string>("all");
-  const [triageFilter, setTriageFilter] = useState<string>("all");
+  const [triageFilter, setTriageFilter] = useState<string>(
+    () => (initialNav.view === "mail" && initialNav.folder !== "outbound" && initialNav.triageFilter === "spam" ? "spam" : "all"),
+  );
   const [sortFilter, setSortFilter] = useState<string>("latest");
   const [detailVersion, setDetailVersion] = useState(0);
   const [todayVersion, setTodayVersion] = useState(0);
@@ -624,6 +626,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     };
     if (view === "mail") {
       navState.folder = folder;
+      if (folder !== "outbound" && triageFilter === "spam") {
+        navState.triageFilter = "spam";
+      }
       if (selection?.kind === "mail") {
         navState.mailId = selection.emailId;
         navState.mailTab = selection.initialTab;
@@ -637,14 +642,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       navState.actionSourceEmailId = actionSourceEmailId;
     }
     const prevNav = lastNavViewRef.current;
+    const isSpamNav = folder !== "outbound" && triageFilter === "spam" ? "spam" : "all";
     const shouldPush = prevNav !== null
       && !isRestoringPopStateRef.current
-      && (prevNav.view !== view || (view === "mail" && prevNav.folder !== folder));
-    lastNavViewRef.current = { view, folder };
+      && (prevNav.view !== view || (view === "mail" && (prevNav.folder !== folder || prevNav.triageFilter !== isSpamNav)));
+    lastNavViewRef.current = { view, folder, triageFilter: isSpamNav };
     isRestoringPopStateRef.current = false;
     saveNavigationState(navState, { mode: shouldPush ? "push" : "replace" });
     navigationUrlRef.current = window.location.href;
-  }, [view, folder, selection, knowledgeSelectedEntryId, actionSourceEmailId]);
+  }, [view, folder, triageFilter, selection, knowledgeSelectedEntryId, actionSourceEmailId]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -659,6 +665,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           setView(nav.view);
           if (nav.folder) setFolder(nav.folder);
           if (nav.view === "mail") {
+            setTriageFilter(nav.folder !== "outbound" && nav.triageFilter === "spam" ? "spam" : "all");
             if (nav.mailId) {
               setSelection({ kind: "mail", emailId: nav.mailId, initialTab: nav.mailTab || "body", historySample: nav.historySample });
             } else if (nav.threadAnchorId) {
@@ -1575,6 +1582,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     setView("mail");
     setFolder("inbound");
     setTriageFilter("spam");
+    setLevelFilter("all");
+    setReadStatusFilter("all");
+    setSortFilter("latest");
+    setSelectedMailIds(new Set());
     setPage(1);
     clearWorkspaceSelection();
     invalidateMailbox();
@@ -1643,12 +1654,60 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     handleEmailReadChanges([{ emailId, isRead }]);
   };
 
+  const showSpamUndoToast = useCallback((ids: number[], nextState: "spam" | "open") => {
+    const uniqueIds = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (uniqueIds.length === 0) return;
+    const revertState: "open" | "spam" = nextState === "spam" ? "open" : "spam";
+    const toastId = `spam-${nextState}-${Date.now()}`;
+    setSyncToast({
+      id: toastId,
+      type: "success",
+      message: nextState === "spam"
+        ? `已将 ${uniqueIds.length} 封邮件标为垃圾邮件`
+        : `已将 ${uniqueIds.length} 封邮件移出垃圾邮件`,
+      detail: nextState === "spam" ? "已同步更新本地识别模型，可在「垃圾邮件」中恢复" : "已恢复至收件箱并更新本地识别模型",
+      actionLabel: "撤销",
+      onAction: () => {
+        setSyncToast(null);
+        void fetch("/api/emails/triage", {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+          body: JSON.stringify({ email_ids: uniqueIds, state: revertState }),
+        })
+          .then(async (res) => {
+            const payload = await res.json().catch(() => null);
+            if (!res.ok || !payload?.success) {
+              throw new Error(payload?.message || "撤销失败，请重试");
+            }
+            const revertSet = new Set(uniqueIds);
+            setMails((prev) => prev.map((m) => (revertSet.has(m.id) ? { ...m, triage_state: revertState } : m)));
+            setSearchResults((prev) => prev.map((m) => (revertSet.has(m.id) ? { ...m, triage_state: revertState } : m)));
+            refreshDashboardAndMailbox();
+            setDetailVersion((v) => v + 1);
+            if (activeViewRef.current === "search") setSearchRetryVersion((v) => v + 1);
+            if (activeViewRef.current === "today") setTodayVersion((v) => v + 1);
+          })
+          .catch((err) => {
+            setSyncMsg(err instanceof Error ? err.message : "撤销失败，请重试");
+          });
+      },
+    });
+    window.setTimeout(() => {
+      setSyncToast((current) => (current?.id === toastId ? null : current));
+    }, 6000);
+  }, []);
+
   const handleEmailTriageChange = (
     emailId: number,
     state: "open" | "handled" | "snoozed" | "spam",
     options?: { fromDetail?: boolean },
   ) => {
-    if (state === "spam" || (viewRef.current.triageFilter === "open" && state !== "open")) {
+    const activeTriage = viewRef.current.triageFilter;
+    const leavingCurrentList = activeViewRef.current === "mail" && (
+      (activeTriage !== "spam" && state === "spam")
+      || (activeTriage === "spam" && state !== "spam")
+    );
+    if (state === "spam" || (activeTriage === "open" && state !== "open")) {
       sessionReadPinnedMailIdsRef.current.delete(emailId);
     }
     setMails((prev) =>
@@ -1658,7 +1717,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           : m,
       ),
     );
-    if (!options?.fromDetail) {
+    if (leavingCurrentList) {
+      const current = selectionRef.current;
+      if (
+        (current?.kind === "mail" && current.emailId === emailId)
+        || current?.kind === "thread"
+      ) {
+        clearWorkspaceSelection();
+      }
+    } else if (!options?.fromDetail) {
       const current = selectionRef.current;
       const matchesMailSelection = (current?.kind === "mail" && current.emailId === emailId)
         || current?.kind === "thread";
@@ -1666,6 +1733,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       if (matchesMailSelection || matchesSearchSelection) {
         setDetailVersion((v) => v + 1);
       }
+    }
+    if (state === "spam" || (activeTriage === "spam" && state === "open")) {
+      showSpamUndoToast([emailId], state);
     }
     if (activeViewRef.current === "today") {
       setTodayVersion((v) => v + 1);
@@ -1729,7 +1799,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     clearWorkspaceSelection();
     setLevelFilter("all");
     setReadStatusFilter("all");
-    setTriageFilter("all");
+    if (triageFilter !== "spam") {
+      setTriageFilter("all");
+    }
     setSortFilter("latest");
     setPage(1);
   };
@@ -1813,7 +1885,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       setSearchOrigin({
         ...viewRef.current,
         view,
-        label: labels[view] || (folder === "inbound" ? "返回收件箱" : "返回发件箱"),
+        label: labels[view] || (folder === "outbound" ? "返回发件箱" : (triageFilter === "spam" ? "返回垃圾邮件" : "返回收件箱")),
         selection: selectionRef.current,
         scrollTop: mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0,
         ...(view === "compose" ? { compose: {
@@ -2256,7 +2328,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       }
 
       const markRead = action === "handled" || action === "spam";
-      if (action === "spam" || (viewRef.current.triageFilter === "open" && action !== "open")) {
+      const activeTriage = viewRef.current.triageFilter;
+      const leavingCurrentList = activeViewRef.current === "mail" && (
+        (activeTriage !== "spam" && action === "spam")
+        || (activeTriage === "spam" && action !== "spam")
+      );
+      if (action === "spam" || (activeTriage === "open" && action !== "open")) {
         for (const id of ids) sessionReadPinnedMailIdsRef.current.delete(id);
       }
       setMails((prev) => prev.map((item) => (
@@ -2267,11 +2344,20 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       )));
       handleClearBatchSelection();
       if (
+        leavingCurrentList
+        && ((selectionRef.current?.kind === "mail" && idSet.has(selectionRef.current.emailId))
+          || selectionRef.current?.kind === "thread")
+      ) {
+        clearWorkspaceSelection();
+      } else if (
         (selectionRef.current?.kind === "mail" && idSet.has(selectionRef.current.emailId))
         || selectionRef.current?.kind === "thread"
         || (view === "search" && searchSelectedEmailId !== null && idSet.has(searchSelectedEmailId))
       ) {
         setDetailVersion((v) => v + 1);
+      }
+      if (action === "spam" || (activeTriage === "spam" && action === "open")) {
+        showSpamUndoToast(ids, action);
       }
       if (activeViewRef.current === "today") {
         setTodayVersion((v) => v + 1);
@@ -2301,6 +2387,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   const selectionBusy = batchBusy || (view === "search" ? searchLoading : listLoading);
 
+  const isActiveSpamView = view === "search" ? searchContext.filters.triageState === "spam" : triageFilter === "spam";
+
   const activeSelectionBar = activeMailList.length > 0 ? (
     <MailSelectionBar
       totalOnPage={activeMailList.length}
@@ -2308,6 +2396,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       allPageSelected={allPageSelected}
       somePageSelected={somePageSelected}
       busy={selectionBusy}
+      isSpamView={isActiveSpamView}
       presetCounts={selectionPresetCounts}
       onToggleSelectAllPage={handleToggleSelectAllPage}
       onSelectPreset={handleSelectMailPreset}
@@ -2320,7 +2409,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       pageCount={activeMailList.length}
       allPageSelected={allPageSelected}
       busy={batchBusy}
-      isSpamView={view === "search" ? searchContext.filters.triageState === "spam" : triageFilter === "spam"}
+      isSpamView={isActiveSpamView}
       onToggleSelectAllPage={handleToggleSelectAllPage}
       onClearSelection={handleClearBatchSelection}
       onBatchAction={(action) => void handleBatchAction(action)}
@@ -2404,7 +2493,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       else handleToggleMailRead(activeHotkeyMail, nextRead);
     },
     onToggleHandled: () => {
-      if (!activeHotkeyMail) return;
+      if (!activeHotkeyMail || isSpamEmail(activeHotkeyMail) || (view === "mail" && triageFilter === "spam")) return;
       const nextState = activeHotkeyMail.triage_state === "handled" ? "open" : "handled";
       if (view === "search") void handleSearchTriageRequest(activeHotkeyMail, nextState);
       else void handleToggleMailTriage(activeHotkeyMail, nextState);
@@ -2933,6 +3022,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                   <MailList
                     folder={folder}
                     mails={mails}
+                    isSpamView={folder === "inbound" && triageFilter === "spam"}
                     selectedId={selection?.kind === "mail" ? selection.emailId : undefined}
                     selectedIds={folder === "outbound" ? undefined : selectedMailIds}
                     onSelect={selectMail}
@@ -2989,12 +3079,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     </svg>
                   </div>
                   <h2 className="detail-empty-state__title">
-                    请选择一封邮件
+                    {folder === "inbound" && triageFilter === "spam" ? "请选择一封隔离邮件" : "请选择一封邮件"}
                   </h2>
                   <p className="detail-empty-state__description">
                     {folder === "outbound"
                       ? "选择已发送邮件查看正文、附件与会话线程，或继续跟进并跟踪进展。"
-                      : "选择邮件查看富文本正文、提取的行动项、附件与会话线程。"}
+                      : folder === "inbound" && triageFilter === "spam"
+                        ? "隔离邮件默认禁用正文链接、附件下载与回复转发；核实误判后可一键移出垃圾并恢复至收件箱。"
+                        : "选择邮件查看富文本正文、提取的行动项、附件与会话线程。"}
                   </p>
                 </section>
               )}

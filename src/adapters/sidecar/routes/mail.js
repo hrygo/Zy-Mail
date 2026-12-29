@@ -80,7 +80,7 @@ function parseThreadQuery(query) {
   if (!["inbound", "outbound"].includes(direction)) return null;
   if (level !== null && !["P0", "P1", "P2"].includes(level)) return null;
   if (!["all", "read", "unread"].includes(readStatus)) return null;
-  if (!["all", "open", "handled", "snoozed"].includes(triageState)) return null;
+  if (!["all", "open", "handled", "snoozed", "spam"].includes(triageState)) return null;
   if (!["latest", "attention"].includes(sort)) return null;
   if (!Number.isSafeInteger(page) || page < 1) return null;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) return null;

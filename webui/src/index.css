@@ -2744,18 +2744,83 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mail-detail__spam-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-4);
   border-radius: var(--radius-md);
   background: var(--status-danger-bg);
   border: 1px solid var(--status-danger-border);
   color: var(--status-danger-fg);
   font-size: var(--font-base);
   font-weight: var(--weight-medium);
-  margin: 8px 0 12px;
+  margin: var(--space-2) 0 var(--space-3);
   box-sizing: border-box;
+}
+
+.mail-detail__spam-banner-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 220px;
+}
+
+.mail-detail__spam-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  line-height: var(--leading-normal);
+}
+
+.mail-detail__spam-banner-reason {
+  font-size: var(--font-xs);
+  opacity: 0.9;
+  word-break: break-word;
+}
+
+.mail-detail__spam-banner-action {
+  flex-shrink: 0;
+  font-weight: var(--weight-semibold);
+}
+
+.thread-detail__spam-banner {
+  margin: var(--space-2) var(--space-4) 0;
+}
+
+.mailbox-spam-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+}
+
+.mailbox-spam-notice > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.mail-row__spam-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-border);
+  color: var(--status-danger-fg);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .rich-email-body--spam a {
