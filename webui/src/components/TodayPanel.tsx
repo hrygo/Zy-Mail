@@ -6,7 +6,7 @@ import { upsertWaitingSituation } from "../workspace/track-progress";
 import { TodayWorkList } from "./TodayWorkList";
 import { LinkedActionsDialog, pendingActionsForEmail } from "./LinkedActionsDialog";
 import { TodayWorkDetail } from "./TodayWorkDetail";
-import { TodayAttentionStrip, type MailDraftsTargetFilter } from "./TodayAttentionStrip";
+import type { MailDraftsTargetFilter } from "./TodayAttentionStrip";
 import { TodayDailyReportDrawer } from "./TodayDailyReportDrawer";
 import { TodayPlanDrawer } from "./TodayPlanDrawer";
 import { formatDefaultWaitingOn, TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
@@ -988,6 +988,14 @@ export function TodayPanel({
         handleReplyCard(selected);
         return;
       }
+      if (e.key === " " && selected) {
+        if (e.target instanceof HTMLElement && e.target.closest("button, a, summary, [role='menuitem']")) return;
+        e.preventDefault();
+        if (reading) setReading(null);
+        else if (selected.mail) showMail(selected.mail.id);
+        else select(selected);
+        return;
+      }
       if (e.key === "t" && selected && selected.actions.length === 1 && selected.actions[0].status === "pending") {
         e.preventDefault();
         const a = selected.actions[0];
@@ -1394,6 +1402,45 @@ export function TodayPanel({
           )}
         </div>
       )}
+      {activeTab === "today" && workSummary && ((workSummary.awaiting_drafts_count ?? 0) > 0 || (workSummary.unverified_deliveries_count ?? 0) > 0 || (workSummary.failed_jobs_count ?? 0) > 0) && (
+        <div className="today-cockpit__alerts" role="region" aria-label="待办提醒">
+          {(workSummary.failed_jobs_count ?? 0) > 0 && (
+            <button
+              type="button"
+              className="today-attention-chip today-attention-chip--danger"
+              onClick={onOpenStatus}
+              disabled={!onOpenStatus}
+            >
+              <UiIcon name="alert-triangle" size={12} />
+              <span>同步任务异常 {workSummary.failed_jobs_count} 次</span>
+            </button>
+          )}
+          {(workSummary.awaiting_drafts_count ?? 0) > 0 && (
+            <button
+              type="button"
+              className="today-attention-chip today-attention-chip--warning"
+              onClick={() => onNavigateMailDrafts?.("awaiting")}
+              disabled={!onNavigateMailDrafts}
+            >
+              <UiIcon name="file-text" size={12} />
+              <span>待审批草稿 {workSummary.awaiting_drafts_count} 封</span>
+              {onNavigateMailDrafts && <span className="today-attention-chip__cta">去放行 →</span>}
+            </button>
+          )}
+          {(workSummary.unverified_deliveries_count ?? 0) > 0 && (
+            <button
+              type="button"
+              className="today-attention-chip today-attention-chip--warning"
+              onClick={() => onNavigateMailDrafts?.(workSummary.unverified_target || "personal")}
+              disabled={!onNavigateMailDrafts}
+            >
+              <UiIcon name="clock" size={12} />
+              <span>投递待核验/失败 {workSummary.unverified_deliveries_count} 封</span>
+              {onNavigateMailDrafts && <span className="today-attention-chip__cta">核验</span>}
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 
@@ -1465,13 +1512,8 @@ export function TodayPanel({
         trailing={<div className="today-topbar-trailing today-command-right today-header-actions">{trailingControls}</div>}
       />
 
-      {activeTab === "today" && (
-        <TodayAttentionStrip
-          workSummary={workSummary}
-          onOpenStatus={onOpenStatus}
-          onNavigateMailDrafts={onNavigateMailDrafts}
-        />
-      )}
+      {/* Session warning is already surfaced in the global topbar ("Coremail 待重登") when needs_action;
+          draft/job chips are merged into .today-cockpit to keep top chrome within 2 rows. */}
 
       <div className="today-workspace-body">
       <section
@@ -1480,77 +1522,76 @@ export function TodayPanel({
         tabIndex={-1}
         aria-label="今日工作列表"
       >
-        {(activeTab === "today" || showFilterToolbar) && (
+        {activeTab === "today" && (
           <div className="today-overview__header">
-            {activeTab === "today" && (
-              <div className="today-cockpit" role="region" aria-label="今日工作概览">
-                {metaControls}
-              </div>
-            )}
-
-            {showFilterToolbar && (
+            <div className="today-cockpit" role="region" aria-label="今日工作概览">
+              {metaControls}
+            </div>
+          </div>
+        )}
+        {activeTab !== "today" && showFilterToolbar && (
+          <div className="today-overview__header">
+            <div
+              className="today-filter-strip today-filter-toolbar"
+              role="toolbar"
+              aria-label="分类筛选"
+            >
               <div
-                className="today-filter-strip today-filter-toolbar"
-                role="toolbar"
+                className="today-filter-chips"
+                role="radiogroup"
                 aria-label="分类筛选"
+                onKeyDown={(event) => {
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+                  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                  if (filterChipDefs.length === 0) return;
+                  event.preventDefault();
+                  const radios = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                  );
+                  const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
+                  const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? filterChipDefs.length - 1
+                        : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
+                  const target = filterChipDefs[next];
+                  if (!target) return;
+                  setFilterCategory(target.id);
+                  radios[next]?.focus();
+                  radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                }}
               >
-                <div
-                  className="today-filter-chips"
-                  role="radiogroup"
-                  aria-label="分类筛选"
-                  onKeyDown={(event) => {
-                    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-                    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-                    if (filterChipDefs.length === 0) return;
-                    event.preventDefault();
-                    const radios = Array.from(
-                      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-                    );
-                    const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
-                    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-                    const next =
-                      event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? filterChipDefs.length - 1
-                          : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
-                    const target = filterChipDefs[next];
-                    if (!target) return;
-                    setFilterCategory(target.id);
-                    radios[next]?.focus();
-                    radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-                  }}
-                >
-                  {filterChipDefs.map((cat) => {
-                    const count = categoryCounts[cat.id];
-                    const isActive = filterCategory === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={isActive}
-                        tabIndex={isActive ? 0 : -1}
-                        aria-label={`${cat.full} (${count})`}
-                        title={cat.hint}
-                        className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
-                        onClick={() => setFilterCategory(cat.id)}
+                {filterChipDefs.map((cat) => {
+                  const count = categoryCounts[cat.id];
+                  const isActive = filterCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      tabIndex={isActive ? 0 : -1}
+                      aria-label={`${cat.full} (${count})`}
+                      title={cat.hint}
+                      className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
+                      onClick={() => setFilterCategory(cat.id)}
+                    >
+                      <span className="today-filter-chip__label">
+                        <span className="today-chip-text-full">{cat.full}</span>
+                        <span className="today-chip-text-short">{cat.short}</span>
+                      </span>
+                      <span
+                        className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}
                       >
-                        <span className="today-filter-chip__label">
-                          <span className="today-chip-text-full">{cat.full}</span>
-                          <span className="today-chip-text-short">{cat.short}</span>
-                        </span>
-                        <span
-                          className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}
-                        >
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
           </div>
         )}
 
@@ -1567,16 +1608,75 @@ export function TodayPanel({
 
           <div className="today-sections">
             {filterCategory !== "all" && visibleCards.length === 0 && categoryCounts.all > 0 ? (
-              <div className="today-filter-empty" role="status">
-                <p>当前筛选分类下暂无事项，共有 {categoryCounts.all} 项位于全部视图。</p>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary"
-                  onClick={() => setFilterCategory("all")}
-                >
-                  查看全部 ({categoryCounts.all})
-                </button>
-              </div>
+              <>
+                {activeTab === "today" && showFilterToolbar && (
+                  <div className="today-inline-filters" role="toolbar" aria-label="分类筛选">
+                    <div
+                      className="today-filter-chips today-filter-chips--inline today-filter-strip"
+                      role="radiogroup"
+                      aria-label="分类筛选"
+                      onKeyDown={(event) => {
+                        if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+                        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                        if (filterChipDefs.length === 0) return;
+                        event.preventDefault();
+                        const radios = Array.from(
+                          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                        );
+                        const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
+                        const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+                        const next =
+                          event.key === "Home"
+                            ? 0
+                            : event.key === "End"
+                              ? filterChipDefs.length - 1
+                              : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
+                        const target = filterChipDefs[next];
+                        if (!target) return;
+                        setFilterCategory(target.id);
+                        radios[next]?.focus();
+                        radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                      }}
+                    >
+                      {filterChipDefs.map((cat) => {
+                        const count = categoryCounts[cat.id];
+                        const isActive = filterCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isActive}
+                            tabIndex={isActive ? 0 : -1}
+                            aria-label={`${cat.full} (${count})`}
+                            title={cat.hint}
+                            className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
+                            onClick={() => setFilterCategory(cat.id)}
+                          >
+                            <span className="today-filter-chip__label">
+                              <span className="today-chip-text-full">{cat.full}</span>
+                              <span className="today-chip-text-short">{cat.short}</span>
+                            </span>
+                            <span className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}>
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div className="today-filter-empty" role="status">
+                  <p>当前筛选分类下暂无事项，共有 {categoryCounts.all} 项位于全部视图。</p>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    onClick={() => setFilterCategory("all")}
+                  >
+                    查看全部 ({categoryCounts.all})
+                  </button>
+                </div>
+              </>
             ) : visibleSections.map((section) => {
               const state = states[section];
               const filteredItems = orderedVisibleSectionItems(section);
@@ -1613,17 +1713,129 @@ export function TodayPanel({
                   aria-labelledby={`today-section-${section}`}
                 >
                   {(todayClearedWithReviewPending || showZeroInbox || showMergedIdleEmpty || showCompactEmptyToday) ? (
-                    <h2 id={`today-section-${section}`} className="sr-only">
-                      {sectionCopy[section][0]}
-                    </h2>
-                  ) : section === "upcoming" ? (
+                    <>
+                      <h2 id={`today-section-${section}`} className="sr-only">
+                        {sectionCopy[section][0]}
+                      </h2>
+                      {isTodaySection && activeTab === "today" && showFilterToolbar && (
+                        <div className="today-inline-filters" role="toolbar" aria-label="分类筛选">
+                          <div
+                            className="today-filter-chips today-filter-chips--inline"
+                            role="radiogroup"
+                            aria-label="分类筛选"
+                            onKeyDown={(event) => {
+                              if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+                              if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                              if (filterChipDefs.length === 0) return;
+                              event.preventDefault();
+                              const radios = Array.from(
+                                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                              );
+                              const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
+                              const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+                              const next =
+                                event.key === "Home"
+                                  ? 0
+                                  : event.key === "End"
+                                    ? filterChipDefs.length - 1
+                                    : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
+                              const target = filterChipDefs[next];
+                              if (!target) return;
+                              setFilterCategory(target.id);
+                              radios[next]?.focus();
+                              radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                            }}
+                          >
+                            {filterChipDefs.map((cat) => {
+                              const count = categoryCounts[cat.id];
+                              const isActive = filterCategory === cat.id;
+                              return (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={isActive}
+                                  tabIndex={isActive ? 0 : -1}
+                                  aria-label={`${cat.full} (${count})`}
+                                  title={cat.hint}
+                                  className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
+                                  onClick={() => setFilterCategory(cat.id)}
+                                >
+                                  <span className="today-filter-chip__label">
+                                    <span className="today-chip-text-full">{cat.full}</span>
+                                    <span className="today-chip-text-short">{cat.short}</span>
+                                  </span>
+                                  <span className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}>
+                                    {count}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : section === "upcoming" ? (() => {
+                    const highCount = filteredItems.filter((c) => c.actions.some((a) => a.priority === "high") || c.situation?.priority === "P0" || c.mail?.level === "P0").length;
+                    const p1Count = filteredItems.filter((c) => c.situation?.priority === "P1" || c.mail?.level === "P1" || (!highCount && c.actions.some((a) => a.priority === "normal"))).length;
+                    return (
                     <header className="today-section-heading today-section-heading--collapsible">
                       <button
                         type="button"
-                        className="today-upcoming-toggle"
+                        className="today-upcoming-toggle today-collapsible-row"
                         aria-expanded={upcomingExpanded}
                         onClick={() => setUpcomingExpanded((expanded) => !expanded)}
                       >
+                        <span className="today-collapsible-row__title">
+                          <h2 id={`today-section-${section}`}>
+                            {sectionCopy[section][0]}
+                            {state.feed && (
+                              <span className="today-section-count">
+                                {filteredItems.length !== state.feed.total
+                                  ? `${filteredItems.length}/${state.feed.total}`
+                                  : state.feed.total} 项
+                              </span>
+                            )}
+                          </h2>
+                          {highCount > 0 ? (
+                            <span className="zy-badge zy-badge--danger today-upcoming-priority-pill">含 {highCount} 项高优</span>
+                          ) : p1Count > 0 ? (
+                            <span className="zy-badge zy-badge--warning today-upcoming-priority-pill">含 {p1Count} 项 P1</span>
+                          ) : null}
+                          <span className="today-section-desc">{sectionCopy[section][1]}</span>
+                        </span>
+                        <span className="today-collapsible-row__action">
+                          {upcomingExpanded ? "收起 ▴" : "展开查看 ▾"}
+                        </span>
+                      </button>
+                    </header>
+                    );
+                  })() : (() => {
+                    const handleFilterKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+                      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+                      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                      if (filterChipDefs.length === 0) return;
+                      event.preventDefault();
+                      const radios = Array.from(
+                        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                      );
+                      const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
+                      const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+                      const next =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? filterChipDefs.length - 1
+                            : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
+                      const target = filterChipDefs[next];
+                      if (!target) return;
+                      setFilterCategory(target.id);
+                      radios[next]?.focus();
+                      radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                    };
+                    return (
+                    <header className="today-section-heading today-section-heading--with-filters">
+                      <div className="today-section-heading__left">
                         <h2 id={`today-section-${section}`}>
                           {sectionCopy[section][0]}
                           {state.feed && (
@@ -1635,26 +1847,39 @@ export function TodayPanel({
                           )}
                         </h2>
                         <span className="today-section-desc">{sectionCopy[section][1]}</span>
-                        <span className="today-upcoming-toggle__action">
-                          {upcomingExpanded ? "收起 ▲" : "展开查看 ▼"}
-                        </span>
-                      </button>
+                      </div>
+                      {isTodaySection && activeTab === "today" && showFilterToolbar && (
+                        <div className="today-filter-chips today-filter-chips--inline today-filter-strip" role="radiogroup" aria-label="分类筛选" onKeyDown={handleFilterKeyDown}>
+                          {filterChipDefs.map((cat) => {
+                            const count = categoryCounts[cat.id];
+                            const isActive = filterCategory === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={isActive}
+                                tabIndex={isActive ? 0 : -1}
+                                aria-label={`${cat.full} (${count})`}
+                                title={cat.hint}
+                                className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
+                                onClick={() => setFilterCategory(cat.id)}
+                              >
+                                <span className="today-filter-chip__label">
+                                  <span className="today-chip-text-full">{cat.full}</span>
+                                  <span className="today-chip-text-short">{cat.short}</span>
+                                </span>
+                                <span className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}>
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </header>
-                  ) : (
-                    <header className="today-section-heading">
-                      <h2 id={`today-section-${section}`}>
-                        {sectionCopy[section][0]}
-                        {state.feed && (
-                          <span className="today-section-count">
-                            {filteredItems.length !== state.feed.total
-                              ? `${filteredItems.length}/${state.feed.total}`
-                              : state.feed.total}
-                          </span>
-                        )}
-                      </h2>
-                      <span className="today-section-desc">{sectionCopy[section][1]}</span>
-                    </header>
-                  )}
+                    );
+                  })()}
                   {(section !== "upcoming" || upcomingExpanded) && (
                   <TodayWorkList
                     showCounts={false}
@@ -1845,6 +2070,14 @@ export function TodayPanel({
               );
             })}
           </div>
+          {!showInspectorPane && visibleCards.length > 0 && (
+            <div className="today-hotkey-hints" aria-label="键盘快捷键提示">
+              <span className="today-hotkey-hints__item"><kbd>J</kbd>/<kbd>K</kbd> 切换焦点</span>
+              <span className="today-hotkey-hints__item"><kbd>E</kbd> 标记完成</span>
+              <span className="today-hotkey-hints__item"><kbd>R</kbd> 起草回复</span>
+              <span className="today-hotkey-hints__item"><kbd>Space</kbd> 快速预览</span>
+            </div>
+          )}
         </div>
         </div>
       </section>

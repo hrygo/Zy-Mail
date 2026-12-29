@@ -1265,6 +1265,7 @@ test("executes rich text formatting commands for ordered list, blockquote, and r
   const execCommandMock = vi.fn();
   document.execCommand = execCommandMock;
 
+  await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const orderedListBtn = container?.querySelector("button[title='编号列表']") as HTMLButtonElement;
   expect(orderedListBtn).toBeTruthy();
   await act(() => orderedListBtn.click());
@@ -1275,6 +1276,10 @@ test("executes rich text formatting commands for ordered list, blockquote, and r
   await act(() => quoteBtn.click());
   expect(execCommandMock).toHaveBeenCalledWith("formatBlock", false, "<blockquote>");
 
+  expect(container?.querySelector("button[title='清除格式']")).toBeNull();
+  const moreFormatsBtn = container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']");
+  expect(moreFormatsBtn).not.toBeNull();
+  await act(async () => moreFormatsBtn?.click());
   const removeFormatBtn = container?.querySelector("button[title='清除格式']") as HTMLButtonElement;
   expect(removeFormatBtn).toBeTruthy();
   await act(() => removeFormatBtn.click());
@@ -1369,6 +1374,7 @@ test("toggles shortcuts popover when clicking shortcuts button", async () => {
   const api = createApi();
   await mount(api);
 
+  await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const shortcutsBtn = container?.querySelector("button[title='常用快捷键']") as HTMLButtonElement;
   expect(shortcutsBtn).toBeTruthy();
 
@@ -1377,7 +1383,9 @@ test("toggles shortcuts popover when clicking shortcuts button", async () => {
   expect(container?.querySelector(".compose-shortcuts-popover")).toBeTruthy();
   expect(container?.textContent).toContain("写邮件高效快捷键");
 
-  await act(() => shortcutsBtn.click());
+  await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
+  const shortcutsBtnClose = container?.querySelector("button[title='常用快捷键']") as HTMLButtonElement;
+  await act(() => shortcutsBtnClose.click());
   expect(container?.querySelector(".compose-shortcuts-popover")).toBeNull();
 });
 
@@ -1389,19 +1397,14 @@ test("executes additional formatting commands: undo, redo, strikethrough, h2, h3
 
   const undoBtn = container?.querySelector("button[aria-label='撤销']") as HTMLButtonElement;
   const redoBtn = container?.querySelector("button[aria-label='重做']") as HTMLButtonElement;
-  const strikeBtn = container?.querySelector("button[aria-label='删除线']") as HTMLButtonElement;
   const h2Btn = container?.querySelector("button[aria-label='二级标题']") as HTMLButtonElement;
-  const h3Btn = container?.querySelector("button[aria-label='三级标题']") as HTMLButtonElement;
-  const hrBtn = container?.querySelector("button[aria-label='分割线']") as HTMLButtonElement;
-  const codeBtn = container?.querySelector("button[aria-label='行内代码']") as HTMLButtonElement;
+  const moreFormatsBtn = container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']");
 
   expect(undoBtn).toBeTruthy();
   expect(redoBtn).toBeTruthy();
-  expect(strikeBtn).toBeTruthy();
   expect(h2Btn).toBeTruthy();
-  expect(h3Btn).toBeTruthy();
-  expect(hrBtn).toBeTruthy();
-  expect(codeBtn).toBeTruthy();
+  expect(moreFormatsBtn).not.toBeNull();
+  expect(container?.querySelector("button[aria-label='删除线']")).toBeNull();
 
   await act(() => undoBtn.click());
   expect(execSpy).toHaveBeenCalledWith("undo", false, undefined);
@@ -1409,15 +1412,25 @@ test("executes additional formatting commands: undo, redo, strikethrough, h2, h3
   await act(() => redoBtn.click());
   expect(execSpy).toHaveBeenCalledWith("redo", false, undefined);
 
-  await act(() => strikeBtn.click());
-  expect(execSpy).toHaveBeenCalledWith("strikeThrough", false, undefined);
-
   await act(() => h2Btn.click());
   expect(execSpy).toHaveBeenCalledWith("formatBlock", false, "<h2>");
 
+  await act(async () => moreFormatsBtn?.click());
+  const strikeBtn = container?.querySelector("button[aria-label='删除线']") as HTMLButtonElement;
+  expect(strikeBtn).toBeTruthy();
+  expect(container?.querySelector("button[aria-label='三级标题']")).toBeTruthy();
+  expect(container?.querySelector("button[aria-label='分割线']")).toBeTruthy();
+  expect(container?.querySelector("button[aria-label='行内代码']")).toBeTruthy();
+  await act(() => strikeBtn.click());
+  expect(execSpy).toHaveBeenCalledWith("strikeThrough", false, undefined);
+
+  await act(async () => moreFormatsBtn?.click());
+  const h3Btn = container?.querySelector("button[aria-label='三级标题']") as HTMLButtonElement;
   await act(() => h3Btn.click());
   expect(execSpy).toHaveBeenCalledWith("formatBlock", false, "<h3>");
 
+  await act(async () => moreFormatsBtn?.click());
+  const hrBtn = container?.querySelector("button[aria-label='分割线']") as HTMLButtonElement;
   await act(() => hrBtn.click());
   expect(execSpy).toHaveBeenCalledWith("insertHorizontalRule", false, undefined);
 
@@ -1451,6 +1464,11 @@ test("inserts subject quick tags into subject input", async () => {
   const api = createApi();
   await mount(api);
 
+  expect(container?.querySelector(".compose-subject-tag-chip")).toBeNull();
+  const tagTrigger = container?.querySelector<HTMLButtonElement>("[data-testid='compose-subject-tag-trigger']");
+  expect(tagTrigger).not.toBeNull();
+  await act(async () => tagTrigger?.click());
+
   const tagBtn = container?.querySelector(".compose-subject-tag-chip") as HTMLButtonElement;
   expect(tagBtn).toBeTruthy();
   expect(tagBtn.textContent).toBe("【通知】");
@@ -1458,6 +1476,7 @@ test("inserts subject quick tags into subject input", async () => {
   await act(() => tagBtn.click());
   const subjectInput = input("主题");
   expect(subjectInput.value).toContain("【通知】");
+  expect(container?.querySelector(".compose-subject-tag-chip")).toBeNull();
 });
 
 test("provides one-click deduplication for cross-field duplicate recipients", async () => {
@@ -1802,6 +1821,7 @@ test("supports multiline code block insertion via toolbar button", async () => {
   const editor = container?.querySelector(".compose-editor") as HTMLDivElement;
   expect(editor).toBeTruthy();
 
+  await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const codeBlockBtn = container?.querySelector('button[aria-label="代码块"]') as HTMLButtonElement;
   expect(codeBlockBtn).toBeTruthy();
 
@@ -1834,6 +1854,7 @@ test("supports multiline code block insertion via toolbar button", async () => {
     removeAllRanges: () => {},
     addRange: () => {},
   } as any);
+  await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const inlineBtn = container?.querySelector('button[aria-label="行内代码"]') as HTMLButtonElement;
   await act(() => {
     inlineBtn.click();
@@ -2360,6 +2381,7 @@ test("automatically closes snippets and shortcuts popovers on outside click and 
   expect(container?.querySelector(".compose-snippets-popover")).toBeFalsy();
 
   // 4. Test shortcuts popover outside click
+  await act(async () => container?.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const shortcutsBtn = container?.querySelector('button[aria-label="快捷键提示"]') as HTMLButtonElement;
   expect(shortcutsBtn).toBeTruthy();
   await act(() => {
@@ -2986,6 +3008,10 @@ test("exposes toolbar ARIA states and traps focus in attachment guard dialog", a
   const boldBtn = container.querySelector('button[aria-label="加粗"]') as HTMLButtonElement;
   const linkBtn = container.querySelector('button[aria-label="插入链接"]') as HTMLButtonElement;
   const snippetsBtn = container.querySelector('button[aria-label="常用语与模板"]') as HTMLButtonElement;
+  const moreFormatsBtn = container.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']");
+  expect(moreFormatsBtn?.getAttribute("aria-haspopup")).toBe("menu");
+  expect(moreFormatsBtn?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => moreFormatsBtn?.click());
   const shortcutsBtn = container.querySelector('button[aria-label="快捷键提示"]') as HTMLButtonElement;
   expect(boldBtn.getAttribute("aria-pressed")).toBe("false");
   expect(linkBtn.getAttribute("aria-haspopup")).toBe("dialog");
@@ -3064,6 +3090,7 @@ test("supports subject one-click clear, zen-mode footer exit, shortcuts close bu
   expect(container.querySelector(".compose-zen-exit-btn")).toBeNull();
 
   // 3. Shortcuts popover exposes close button and closes cleanly
+  await act(async () => container!.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const shortcutsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="快捷键提示"]');
   await act(async () => shortcutsBtn?.click());
   const shortcutsClose = container.querySelector<HTMLButtonElement>('button[aria-label="关闭快捷键面板"]');
@@ -3574,6 +3601,7 @@ test("CM-005/CM-007/CM-009: icon-only mode badge, h2 dialog headings, and dirty 
   expect(subjectInput.value).toBe("");
 
   // CM-005: popovers use h2 instead of h4 (no heading skip from h1)
+  await act(async () => container!.querySelector<HTMLButtonElement>("[data-testid='compose-toolbar-more']")?.click());
   const shortcutsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="快捷键提示"]')!;
   await act(async () => shortcutsBtn.click());
   expect(container.querySelector(".compose-shortcuts-popover h2")).not.toBeNull();

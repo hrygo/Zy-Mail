@@ -555,7 +555,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   const embedMode: EmbedMode = useMemo(() => getEmbedMode(), []);
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(() => readSidebarPreference(embedMode));
-  const compactViewport = useMediaQuery("(max-width: 1100px)");
+  const [mailBulkSelectOpen, setMailBulkSelectOpen] = useState(false);
+  const compactViewport = useMediaQuery("(max-width: 1119px)");
   const narrowMailboxViewport = useMediaQuery("(max-width: 760px)");
   const effectiveSidebarCollapsed = compactViewport || (manualCollapsed ?? false);
   const [headerLeadingEl, setHeaderLeadingEl] = useState<HTMLDivElement | null>(null);
@@ -2394,7 +2395,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   const isActiveSpamView = view === "search" ? searchContext.filters.triageState === "spam" : triageFilter === "spam";
 
-  const activeSelectionBar = activeMailList.length > 0 ? (
+  useEffect(() => {
+    setMailBulkSelectOpen(false);
+  }, [folder, listMode, triageFilter, view]);
+
+  const activeSelectionBar = activeMailList.length > 0 && (selectedMailIds.size > 0 || mailBulkSelectOpen) ? (
     <MailSelectionBar
       totalOnPage={activeMailList.length}
       selectedCount={selectedMailIds.size}
@@ -3030,6 +3035,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 isVisible={!narrowMailboxViewport || !selection}
                 initialScrollTop={mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0}
                 onScrollTopChange={(top) => { mailboxScrollRef.current = { key: mailboxViewKey(viewRef.current), top }; }}
+                bulkSelectOpen={mailBulkSelectOpen || selectedMailIds.size > 0}
+                onToggleBulkSelect={() => {
+                  setMailBulkSelectOpen((open) => {
+                    if (open && selectedMailIds.size > 0) handleClearBatchSelection();
+                    return !open;
+                  });
+                }}
                 selectionBar={listMode === "mail" && folder !== "outbound" ? activeSelectionBar : null}
                 batchBar={listMode === "mail" && folder !== "outbound" ? activeBatchBar : null}
               >

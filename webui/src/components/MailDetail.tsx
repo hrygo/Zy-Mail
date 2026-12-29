@@ -1630,7 +1630,7 @@ export function MailDetail({
           )}
         </div>
 
-        {/* Tier 2: Dedicated Action Bar (ISS-043) */}
+        {/* Tier 2: Dedicated Action Bar (single-row compact: Reply ▾, Agent, Handled, More) */}
         <div className="mail-detail__action-bar">
           {/* Primary Action Group: High frequency actions */}
           <div className="mail-detail__action-primary-group">
@@ -1638,96 +1638,45 @@ export function MailDetail({
               mail={rawEmail}
               onOpenHumanCompose={onOpenHumanCompose}
               attachmentCount={attachments.length}
-              merged={embeddedInToday}
+              merged
             />
             {embeddedInToday && todaySlot?.primaryActions}
           </div>
 
-          {/* Secondary & Triage Action Group: Read status, triage, and Agent */}
+          {/* Secondary & Triage Action Group: handled toggle, Agent, and overflow menu */}
           <div className="mail-detail__action-secondary-group">
-            {!embeddedInToday && email.direction !== "outbound" && (
-              <>
+            {!embeddedInToday && email.direction !== "outbound" && !isSpam && (
+              rawEmail.triage_state === "handled" ? (
                 <button
                   type="button"
-                  disabled={triageLoading || readLoading}
-                  onClick={handleToggleRead}
-                  title={rawEmail.is_read === 0 ? "点击标为已读" : "点击标为未读"}
-                  aria-label={rawEmail.is_read === 0 ? "标为已读" : "标为未读"}
-                  className={`btn btn-sm mail-detail__btn-read mail-detail__btn--compact-icon ${rawEmail.is_read === 0 ? "btn-tint-blue" : "btn-secondary"}`}
+                  disabled={triageLoading}
+                  onClick={() => handleTriage("open")}
+                  title="点击标记为未处理"
+                  aria-label="标记未处理"
+                  className="btn btn-sm btn-secondary mail-detail__btn-handle mail-detail__btn--compact-narrow"
                 >
-                  {readLoading ? (
-                    <span>保存中…</span>
-                  ) : rawEmail.is_read === 0 ? (
-                    <>
-                      <UiIcon name="mail-open" size={13} />
-                      <span className="mail-detail__btn-label">标为已读</span>
-                    </>
-                  ) : (
-                    <>
-                      <UiIcon name="mail" size={13} />
-                      <span className="mail-detail__btn-label">标为未读</span>
-                    </>
-                  )}
+                  <UiIcon name="reply" size={13} />
+                  <span className="mail-detail__btn-label">标记未处理</span>
                 </button>
-
-                {!isSpam && (rawEmail.triage_state === "handled" ? (
-                  <button
-                    type="button"
-                    disabled={triageLoading}
-                    onClick={() => handleTriage("open")}
-                    title="点击标记为未处理"
-                    aria-label="标记未处理"
-                    className="btn btn-sm btn-secondary mail-detail__btn-handle mail-detail__btn--compact-narrow"
-                  >
-                    <UiIcon name="reply" size={13} />
-                    <span className="mail-detail__btn-label">标记未处理</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={triageLoading}
-                    onClick={() => {
-                      if (pendingActionsFromDetail > 0) {
-                        void reviewLinkedActions();
-                      } else {
-                        void handleTriage("handled");
-                      }
-                    }}
-                    title={pendingActionsFromDetail > 0 ? "核对关联待办并标记已处理" : "点击标记为已处理"}
-                    aria-label="标记已处理"
-                    className="btn btn-sm btn-secondary mail-detail__btn-handle mail-detail__btn--compact-narrow"
-                  >
-                    <span className="mail-detail__btn-check" aria-hidden="true">✓</span>
-                    <span className="mail-detail__btn-label">{" "}标记已处理</span>
-                  </button>
-                ))}
-
-                {isSpam ? (
-                  <button
-                    type="button"
-                    disabled={triageLoading}
-                    onClick={() => handleTriage("open")}
-                    title="移出垃圾邮件并重新标为未处理"
-                    aria-label="移出垃圾"
-                    className="btn btn-sm btn-secondary mail-detail__btn-spam mail-detail__btn--compact-icon mail-detail__btn--overflow-candidate"
-                  >
-                    <UiIcon name="reply" size={13} />
-                    <span className="mail-detail__btn-label">移出垃圾</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={triageLoading}
-                    onClick={() => handleTriage("spam")}
-                    title="标为垃圾邮件，并自动训练本地拦截模型"
-                    aria-label="标为垃圾"
-                    className="btn btn-sm btn-secondary mail-detail__btn-spam mail-detail__btn--compact-icon mail-detail__btn--overflow-candidate"
-                  >
-                    <UiIcon name="ban" size={13} />
-                    <span className="mail-detail__btn-label">标为垃圾</span>
-                  </button>
-                )}
-              </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={triageLoading}
+                  onClick={() => {
+                    if (pendingActionsFromDetail > 0) {
+                      void reviewLinkedActions();
+                    } else {
+                      void handleTriage("handled");
+                    }
+                  }}
+                  title={pendingActionsFromDetail > 0 ? "核对关联待办并标记已处理" : "点击标记为已处理"}
+                  aria-label="标记已处理"
+                  className="btn btn-sm btn-secondary mail-detail__btn-handle mail-detail__btn--compact-narrow"
+                >
+                  <span className="mail-detail__btn-check" aria-hidden="true">✓</span>
+                  <span className="mail-detail__btn-label">{" "}标记已处理</span>
+                </button>
+              )
             )}
 
             {!embeddedInToday && email.direction === "outbound" && (
@@ -1767,7 +1716,7 @@ export function MailDetail({
               <PromptUnavailable message={emailPrompt?.error} />
             )}
 
-            {((embeddedInToday && (todaySlot?.overflowItems || email.direction !== "outbound")) || (!embeddedInToday && email.direction !== "outbound")) && (
+            {((embeddedInToday && (todaySlot?.overflowItems || email.direction !== "outbound")) || !embeddedInToday) && (
               <div
                 className={`mail-detail__overflow-wrap${embeddedInToday ? "" : " mail-detail__overflow-wrap--standalone"}`}
                 ref={moreMenuRef}
@@ -1838,8 +1787,18 @@ export function MailDetail({
                             <UiIcon name="ban" size={13} /> 标为垃圾
                           </button>
                         )}
+                        <div className="mail-detail__overflow-divider" role="separator" />
                       </>
                     )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleThemeChange(isLight ? "dark" : "light")}
+                      className="mail-detail__overflow-item"
+                    >
+                      <UiIcon name={isLight ? "moon" : "sun"} size={13} />
+                      <span>{isLight ? "切换暗色正文阅读" : "切换亮色正文阅读"}</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -2049,32 +2008,8 @@ export function MailDetail({
           </button>
         </div>
 
-        {/* Stable Right Tools (keeps layout height and prevents jump) */}
+        {/* Stable Right Tools (pure white canvas by default; dark toggle moved into More menu) */}
         <div className={`mail-detail__tab-tools-wrapper ${activeTab !== "body" ? "mail-detail__tab-tools-hidden" : ""}`}>
-          {/* Contrast Theme Selector Pill */}
-          <div className="segmented-control" role="group" aria-label="邮件正文对比度主题">
-            <button
-              type="button"
-              onClick={() => handleThemeChange("light")}
-              title="切换为亮色纸张画布 (符合 WCAG 2.1 AAA 16:1 高对比度)"
-              aria-label="亮色卡片"
-              className={`segmented-btn ${bodyTheme === "light" ? "segmented-btn--active" : ""}`}
-            >
-              <UiIcon name="sun" size={14} />
-              <span className="sr-only">亮色卡片</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleThemeChange("dark")}
-              title="切换为暗色适应画布 (带智能文字对比度修复)"
-              aria-label="暗色卡片"
-              className={`segmented-btn ${bodyTheme === "dark" ? "segmented-btn--active" : ""}`}
-            >
-              <UiIcon name="moon" size={14} />
-              <span className="sr-only">暗色卡片</span>
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={handleCopyBody}

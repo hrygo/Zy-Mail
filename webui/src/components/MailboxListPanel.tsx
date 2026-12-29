@@ -33,6 +33,8 @@ interface MailboxListPanelProps {
   initialScrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
   isVisible?: boolean;
+  bulkSelectOpen?: boolean;
+  onToggleBulkSelect?: () => void;
   selectionBar?: React.ReactNode;
   batchBar?: React.ReactNode;
   children: React.ReactNode;
@@ -73,6 +75,8 @@ export function MailboxListPanel({
   initialScrollTop = 0,
   onScrollTopChange,
   isVisible = true,
+  bulkSelectOpen = false,
+  onToggleBulkSelect,
   selectionBar,
   batchBar,
   children,
@@ -346,6 +350,20 @@ export function MailboxListPanel({
                   <UiIcon name="search" size={12} className="mailbox-search-inherit__icon" />
                   <span className="mailbox-search-inherit__label">沿用筛选搜索</span>
                   <span className="mailbox-search-inherit__label-short" aria-hidden="true">筛选搜索</span>
+                </button>
+              )}
+
+              {onToggleBulkSelect && mode === "mail" && !isOutbound && (
+                <button
+                  type="button"
+                  data-testid="mailbox-bulk-select-toggle"
+                  className={`btn btn-xs ${bulkSelectOpen ? "btn-tint-blue" : "btn-ghost"} mailbox-bulk-select-toggle`}
+                  aria-pressed={bulkSelectOpen}
+                  aria-label="批量选择邮件"
+                  title={bulkSelectOpen ? "收起批量选择栏" : "批量选择邮件"}
+                  onClick={onToggleBulkSelect}
+                >
+                  <UiIcon name="check-square" size={13} />
                 </button>
               )}
             </div>

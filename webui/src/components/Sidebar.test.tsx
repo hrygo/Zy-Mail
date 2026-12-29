@@ -670,4 +670,35 @@ describe("Sidebar", () => {
     expect(statusBadge?.textContent).toContain("待更新");
     expect(container.querySelector('[data-testid="sidebar-status-item"]')?.textContent).not.toContain("正常");
   });
+
+  it("mutes the compose button to secondary style while inside compose view", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="compose"
+          folder="inbound"
+          dashboard={null}
+          isCollapsed={false}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const compose = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-compose"]');
+    expect(compose?.className).toContain("btn-secondary");
+    expect(compose?.textContent).toContain("新建一封");
+    expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
+  });
 });

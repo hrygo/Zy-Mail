@@ -253,7 +253,7 @@ export function GlobalMailSearch({
             </button>
           </div>
         ) : (
-          <kbd className="global-mail-search__shortcut" aria-label="快捷键 Command K">⌘K</kbd>
+          <kbd className="global-mail-search__shortcut" aria-label="快捷键 Command 斜杠">⌘/</kbd>
         )}
       </div>
       {expanded && scopeHint && <div className="global-mail-search__scope-hint">{scopeHint}</div>}

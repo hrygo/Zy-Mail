@@ -3,7 +3,7 @@ import { getTauriCurrentWindow, resolveDesktopPlatform, type EmbedMode } from ".
 import { Dashboard, Health, SystemStatus } from "../types";
 import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
-import { BRAND_DISPLAY_NAME, BRAND_TAGLINE, splitBrandDisplayName } from "../brand";
+import { BRAND_DISPLAY_NAME } from "../brand";
 import type { HeaderUpdateBadge } from "./Header";
 
 const updateAttentionIcon = "M6 4v2.5M6 8.5h.01M11 6A5 5 0 1 1 1 6a5 5 0 0 1 10 0Z";
@@ -152,10 +152,10 @@ export function Sidebar({
   const moreToggleRef = React.useRef<HTMLButtonElement | null>(null);
 
   React.useEffect(() => {
-    if (isSecondaryActive) {
+    if (isSecondaryActive || updateOpen) {
       setIsMoreExpanded(true);
     }
-  }, [isSecondaryActive]);
+  }, [isSecondaryActive, updateOpen]);
 
   React.useEffect(() => {
     if (!isCollapsed) {
@@ -288,20 +288,88 @@ export function Sidebar({
           )}
         </div>
       </button>
-      {isMacDesktop && (!isCollapsed || onItemClick) && (
+      {(!isCollapsed || onItemClick) && (
         <div className="sidebar-hub__meta-footer">
-          <span>{BRAND_DISPLAY_NAME}</span>
-          <span>{APP_VERSION}</span>
+          <span className="sidebar-hub__meta-brand">{BRAND_DISPLAY_NAME}</span>
+          {embedMode !== "desktop" && onOpenUpdate ? (
+            <button
+              id="software-update-trigger"
+              type="button"
+              className="brand-banner-silver__version version-update-trigger"
+              data-update-state={updateBadge?.kind}
+              data-open={updateOpen ? "true" : undefined}
+              aria-haspopup="dialog"
+              aria-expanded={updateOpen}
+              aria-label={updateLabel}
+              title={updateDetail || "查看软件更新与版本信息"}
+              onClick={(event) => {
+                onOpenUpdate(event);
+                onItemClick?.();
+              }}
+            >
+              <span className="version-update-trigger__version">{APP_VERSION}</span>
+              {visibleStatusLabel && versionState ? (
+                <span className="version-update-trigger__status">
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={versionState.spin ? "version-update-trigger__icon spin-icon" : "version-update-trigger__icon"}
+                    aria-hidden="true"
+                  >
+                    <path d={versionState.icon} />
+                  </svg>
+                  <span className="version-update-trigger__status-label">{visibleStatusLabel}</span>
+                </span>
+              ) : (
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="version-update-trigger__icon version-update-trigger__icon--idle"
+                  aria-hidden="true"
+                >
+                  <path d={idleUpdateIcon} />
+                </svg>
+              )}
+              {progressPercent !== undefined && (
+                <progress
+                  className="version-update-trigger__progress"
+                  max={100}
+                  value={progressPercent}
+                  aria-hidden="true"
+                />
+              )}
+              {showPulse && <span key={pulseCandidate} className="version-update-trigger__pulse" aria-hidden="true" />}
+            </button>
+          ) : (
+            <span
+              className="brand-banner-silver__version"
+              aria-label={`版本 ${APP_VERSION}`}
+            >
+              {APP_VERSION}
+            </span>
+          )}
         </div>
       )}
+      <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
     </>
   );
 
   const isDesktop = embedMode === "desktop";
   const desktopPlatform = isDesktop ? resolveDesktopPlatform() : "other";
   const isMacDesktop = isDesktop && desktopPlatform === "macos";
-  const brandParts = React.useMemo(() => splitBrandDisplayName(BRAND_DISPLAY_NAME), []);
-  const brandHomeTitle = `${BRAND_DISPLAY_NAME} · ${BRAND_TAGLINE}（返回今日）`;
+  const isComposeActive = view === "compose";
 
   const versionState = updateBadge ? versionStates[updateBadge.kind] : null;
   const visibleStatusLabel = versionState ? (updateBadge?.statusLabel || versionState.shortLabel) : null;
@@ -328,8 +396,11 @@ export function Sidebar({
   }, [attentionId]);
 
   const showPulse = Boolean(attentionId && pulseCandidate === attentionId);
-  const showBrandInTopbar = !isCollapsed && !isMacDesktop;
+  const hasUpdateAttention = Boolean(
+    updateBadge && (updateBadge.kind === "available" || updateBadge.kind === "ready" || updateBadge.kind === "resumable" || updateBadge.kind === "migration" || updateBadge.kind === "needs_support"),
+  );
   const showCollapseInSidebar = Boolean(onToggleCollapse) && !(isMacDesktop && isCollapsed);
+  const showComposeInTopbar = !isCollapsed && !isMacDesktop;
 
   const handleTopbarDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!isDesktop) return;
@@ -341,13 +412,34 @@ export function Sidebar({
     }
   };
 
-  const brandTitleContent = (
-    <>
-      <span className="brand-banner-silver__title-primary">{brandParts.primary}</span>
-      {brandParts.accent && (
-        <span className="brand-banner-silver__title-accent">{brandParts.accent}</span>
-      )}
-    </>
+  const composeButton = (inTopbar = false) => (
+    <button
+      type="button"
+      data-testid="sidebar-compose"
+      aria-label={isComposeActive ? "新建一封" : "写邮件"}
+      aria-current={isComposeActive ? "page" : undefined}
+      onClick={(event) => {
+        blurOnPointerClick(event);
+        onNavigateCompose();
+      }}
+      className={`btn ${isComposeActive ? "btn-secondary" : "btn-primary"} ${inTopbar ? "btn-sm" : "btn-md"} sidebar-compose-cta${isCollapsed ? " sidebar-compose-cta--collapsed" : ""}${inTopbar ? " sidebar-compose-cta--topbar" : ""}${isComposeActive ? " sidebar-compose-cta--muted" : ""}`}
+      title={isComposeActive ? "新建一封" : "写邮件"}
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {isComposeActive ? (
+          <>
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </>
+        ) : (
+          <>
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </>
+        )}
+      </svg>
+      <span className={isCollapsed ? "sr-only" : undefined}>{isComposeActive ? "新建一封" : "写邮件"}</span>
+    </button>
   );
 
   return (
@@ -357,140 +449,14 @@ export function Sidebar({
       data-collapsed={isCollapsed ? "true" : "false"}
     >
       <div className="sidebar-nav__top">
-        {/* Full-Height Sidebar Topbar (52px): macOS traffic-light clearance or compact brand + collapse toggle */}
+        {/* Topbar (52px): quiet native desktop action row aligned with right workspace header (no top-left brand or version) */}
         <div
-          className="sidebar-nav__topbar sidebar-nav__header"
+          className={`sidebar-nav__topbar sidebar-nav__header${showComposeInTopbar ? " sidebar-nav__topbar--with-compose" : ""}`}
           data-window-drag={isDesktop ? "true" : undefined}
           data-tauri-drag-region={isDesktop ? "" : undefined}
           onDoubleClick={handleTopbarDoubleClick}
         >
-          {showBrandInTopbar && (
-            <div
-              className="brand-banner-silver sidebar-nav__brand"
-              data-update-state={updateBadge?.kind}
-              data-update-open={updateOpen ? "true" : undefined}
-              data-syncing={syncRunning ? "true" : undefined}
-            >
-              <div className="brand-banner-silver__identity">
-                {onNavigateHome ? (
-                  <button
-                    type="button"
-                    className="brand-banner-silver__icon-btn"
-                    onClick={onNavigateHome}
-                    title={brandHomeTitle}
-                    aria-label={`${BRAND_DISPLAY_NAME}，返回今日`}
-                  >
-                    <span className="brand-banner-silver__icon-wrap">
-                      <img
-                        src="/zymail-mail-icon.png"
-                        alt=""
-                        width={24}
-                        height={24}
-                        className="brand-banner-silver__mail-icon"
-                      />
-                    </span>
-                  </button>
-                ) : (
-                  <div className="brand-banner-silver__icon-wrap" title={`${BRAND_DISPLAY_NAME} · ${BRAND_TAGLINE}`}>
-                    <img
-                      src="/zymail-mail-icon.png"
-                      alt={BRAND_DISPLAY_NAME}
-                      width={24}
-                      height={24}
-                      className="brand-banner-silver__mail-icon"
-                    />
-                  </div>
-                )}
-                <div className="brand-banner-silver__wordmark">
-                  <div className="brand-banner-silver__title-row">
-                    <span className="brand-banner-silver__title">
-                      {onNavigateHome ? (
-                        <button
-                          type="button"
-                          className="brand-banner-silver__title-btn"
-                          onClick={onNavigateHome}
-                          title={brandHomeTitle}
-                        >
-                          {brandTitleContent}
-                        </button>
-                      ) : (
-                        brandTitleContent
-                      )}
-                    </span>
-                  </div>
-                  <div className="brand-banner-silver__meta-row">
-                    {embedMode !== "desktop" && onOpenUpdate ? (
-                      <button
-                        id="software-update-trigger"
-                        type="button"
-                        className="brand-banner-silver__version version-update-trigger"
-                        data-update-state={updateBadge?.kind}
-                        data-open={updateOpen ? "true" : undefined}
-                        aria-haspopup="dialog"
-                        aria-expanded={updateOpen}
-                        aria-label={updateLabel}
-                        title={updateDetail || "查看软件更新与版本信息"}
-                        onClick={onOpenUpdate}
-                      >
-                        <span className="version-update-trigger__version">{APP_VERSION}</span>
-                        {visibleStatusLabel && versionState ? (
-                          <span className="version-update-trigger__status">
-                            <svg
-                              width="10"
-                              height="10"
-                              viewBox="0 0 12 12"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              className={versionState.spin ? "version-update-trigger__icon spin-icon" : "version-update-trigger__icon"}
-                              aria-hidden="true"
-                            >
-                              <path d={versionState.icon} />
-                            </svg>
-                            <span className="version-update-trigger__status-label">{visibleStatusLabel}</span>
-                          </span>
-                        ) : (
-                          <svg
-                            width="10"
-                            height="10"
-                            viewBox="0 0 12 12"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.4"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="version-update-trigger__icon version-update-trigger__icon--idle"
-                            aria-hidden="true"
-                          >
-                            <path d={idleUpdateIcon} />
-                          </svg>
-                        )}
-                        {progressPercent !== undefined && (
-                          <progress
-                            className="version-update-trigger__progress"
-                            max={100}
-                            value={progressPercent}
-                            aria-hidden="true"
-                          />
-                        )}
-                        {showPulse && <span key={pulseCandidate} className="version-update-trigger__pulse" aria-hidden="true" />}
-                      </button>
-                    ) : (
-                      <span
-                        className="brand-banner-silver__version"
-                        aria-label={`版本 ${APP_VERSION}`}
-                      >
-                        {APP_VERSION}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
-            </div>
-          )}
+          {showComposeInTopbar && composeButton(true)}
           {showCollapseInSidebar && onToggleCollapse && (
             <button
               type="button"
@@ -519,28 +485,14 @@ export function Sidebar({
         </div>
 
         <div className="sidebar-nav__body">
+        {!showComposeInTopbar && (
+          <>
+            {composeButton(false)}
+            <div className="sidebar-destination-divider" aria-hidden="true" />
+          </>
+        )}
 
-        {/* Human compose: primary human action, separate from destinations */}
-        <button
-          type="button"
-          data-testid="sidebar-compose"
-          aria-label="写邮件"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateCompose();
-          }}
-          className={`btn btn-primary btn-md sidebar-compose-cta${isCollapsed ? " sidebar-compose-cta--collapsed" : ""}`}
-          title="写邮件"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 20h9" />
-            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-          </svg>
-          <span className={isCollapsed ? "sr-only" : undefined}>写邮件</span>
-        </button>
-        <div className="sidebar-destination-divider" aria-hidden="true" />
-
-        {/* === Primary Section: Daily Core Workflow === */}
+        {/* === Single continuous flat destination list (6 items, no section headers) === */}
 
         {/* Today */}
         <button
@@ -770,11 +722,11 @@ export function Sidebar({
                   <span className="sidebar-bottom-toggle__title">管理与支持</span>
                 </div>
                 <span className="sidebar-bottom-toggle__trail">
-                  {showSystemIndicator && (
+                  {(showSystemIndicator || hasUpdateAttention) && (
                     <span
-                      className={`sidebar-hub__status-dot sidebar-hub__status-dot--${systemTone}`}
+                      className={`sidebar-hub__status-dot sidebar-hub__status-dot--${hasUpdateAttention && systemTone === "healthy" ? "pending" : systemTone}`}
                       aria-hidden="true"
-                      title={systemStatusSummary}
+                      title={hasUpdateAttention && systemTone === "healthy" ? updateDetail || "有可用更新" : systemStatusSummary}
                     />
                   )}
                   <svg

@@ -366,7 +366,7 @@ test("preview requests confirmation without sending or exposing the approval tok
 
   expect(api.previewMailDraft).toHaveBeenCalledWith("dr_1", {});
   expect(api.sendMailDraft).not.toHaveBeenCalled();
-  expect(container?.textContent).toContain("确认发送这封邮件？");
+  expect(container?.querySelector("[data-testid='mail-draft-action-dock']")?.textContent).toContain("核对无误后，点击右侧「确认发送」");
   expect(container?.textContent).not.toContain(preview.approval_token);
 });
 
@@ -635,7 +635,7 @@ test("requires an explicit force confirmation and sends force only after checkin
   });
   const confirm = button("确认发送");
   const forceCheckbox = container?.querySelector<HTMLInputElement>("#mail-draft-dock-force-confirm");
-  expect(container?.textContent).toContain("受保护收件人");
+  expect(container?.querySelector("[data-testid='mail-draft-action-dock']")?.textContent).toContain("受保护名单");
   expect(forceCheckbox).not.toBeNull();
   expect(confirm?.disabled).toBe(true);
 
@@ -805,14 +805,12 @@ test("polishes an existing draft and saves a new revision", async () => {
   expect(container?.textContent).toContain("修改已保存");
 });
 
-test("shows the next step in one focus card and one dock instead of a full-width stepper", async () => {
+test("keeps routine draft review free of persistent HITL banner and shows next step in the dock", async () => {
   const api = createApi();
   await mount(api);
 
   const focus = container?.querySelector<HTMLElement>(".mail-draft-focus-card");
-  expect(focus).not.toBeNull();
-  expect(focus?.textContent).toContain("这封邮件还没准备好");
-  expect(focus?.textContent).toContain("准备发送");
+  expect(focus).toBeNull();
   const dock = container?.querySelector<HTMLElement>("[data-testid='mail-draft-action-dock']");
   expect(dock?.textContent).toContain("准备发送");
   expect(container?.querySelector(".mail-draft-stepper")).toBeNull();
@@ -1555,9 +1553,19 @@ test(`lists a ${purpose} request and shows the exact revision before approving`,
 
   const list = api.mailDraftApprovalRequests as ReturnType<typeof vi.fn>;
   expect(list).toHaveBeenCalledWith("dr_1");
+  // Collapsed by default so the draft body stays unobstructed.
+  expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).toBeNull();
+  const toggle = container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']");
+  expect(toggle).not.toBeNull();
+  await act(async () => {
+    toggle?.click();
+    await Promise.resolve();
+  });
   expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).not.toBeNull();
   expect(container?.textContent).toContain("等你确认");
   expect(container?.textContent).toContain("AI 助手想发送这封邮件");
+  // Pending requests must never show 撤回同意 before approval is granted.
+  expect(container?.textContent).not.toContain("撤回同意");
 
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
@@ -1581,6 +1589,10 @@ test("approving an agent request grants permission without sending anything", as
   await mount(api);
 
   await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
+  await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
     await Promise.resolve();
   });
@@ -1600,11 +1612,38 @@ test("approving an agent request grants permission without sending anything", as
   expect(container?.textContent).toContain("邮件还没有发出");
 });
 
+test("only offers 撤回同意 for approved requests and never for pending requests", async () => {
+  const pendingApi = approvalPanelApi();
+  await mount(pendingApi);
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")?.textContent).not.toContain("撤回同意");
+
+  await act(async () => root?.unmount());
+  const approvedApi = approvalPanelApi(
+    {},
+    approvalRequest({ status: "approved", actionable: false }),
+    approvalSummary({ status: "approved", actionable: false }),
+  );
+  await mount(approvedApi);
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")?.textContent).toContain("撤回同意");
+});
+
 test("a protected recipient needs its own explicit force control", async () => {
   const request = approvalRequest({ force_required: true });
   const api = approvalPanelApi({}, request);
   await mount(api);
 
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
     await Promise.resolve();
@@ -1641,6 +1680,10 @@ test("a request the agent has since revised cannot be approved from the page", a
   const api = approvalPanelApi({}, request, approvalSummary({ binding_current: false, actionable: false }));
   await mount(api);
 
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
   expect(container?.textContent).toContain("邮件内容有变化，这条请求已失效");
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
@@ -1656,6 +1699,10 @@ test("rejecting an agent request stops the send and says so", async () => {
   const api = approvalPanelApi();
   await mount(api);
 
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
     await Promise.resolve();
@@ -1712,6 +1759,14 @@ test("a draft-only deep link opens the draft review list without auto-approving"
 
     expect(api.mailDraft).toHaveBeenCalledWith(draft.draft_id);
     expect(api.mailDraftApprovalRequests).toHaveBeenCalledWith(draft.draft_id);
+    // Draft-only deep link loads approval metadata without forcing the HITL card open above body.
+    expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).toBeNull();
+    const toggle = container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']");
+    expect(toggle).not.toBeNull();
+    await act(async () => {
+      toggle?.click();
+      await Promise.resolve();
+    });
     expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).not.toBeNull();
     // The locator selects the review surface only: no request detail is opened
     // and no grant is recorded until the user explicitly clicks approve.
@@ -2416,7 +2471,7 @@ test("renders stable action dock with pinned preview and delivery controls", asy
   // 1. Action dock should be pinned and visible
   const dock = container?.querySelector<HTMLElement>("[data-testid='mail-draft-action-dock']");
   expect(dock).not.toBeNull();
-  expect(dock?.textContent).toContain("这封邮件还没发出，核对后点右侧「准备发送」");
+  expect(dock?.textContent).toContain("尚未发出 · 核对后点右侧「准备发送」");
 
   // 2. Click preview button from dock to enter preview state
   const previewBtn = dock?.querySelector<HTMLButtonElement>(".mail-draft-dock-btn-preview");
@@ -2761,9 +2816,16 @@ test("supports keyboard shortcuts 'e', 'Cmd+S', and 'p' without hijacking '/'", 
   });
   expect(api.reviseMailDraft).toHaveBeenCalledTimes(1);
 
-  // 4. 'p' in detail view triggers preview confirmation
+  // 4. Bare 'p' must NOT trigger preview; Cmd+Shift+Enter triggers preview confirmation
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(api.previewMailDraft).not.toHaveBeenCalled();
+
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, shiftKey: true, bubbles: true }));
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -2873,8 +2935,7 @@ test("renders UTC approval expiry and TTL timestamps in explicit Beijing time", 
 
   const focusCard = container?.querySelector<HTMLElement>(".mail-draft-focus-card");
   const dock = container?.querySelector<HTMLElement>("[data-testid='mail-draft-action-dock']");
-  expect(focusCard?.textContent).toContain(expectedBeijing);
-  expect(focusCard?.textContent).not.toContain(utcExpiry);
+  expect(focusCard).toBeNull();
   expect(dock?.textContent).toContain(`有效期至 ${expectedBeijing}`);
   expect(dock?.textContent).not.toContain(utcExpiry);
 });
@@ -3274,6 +3335,10 @@ test("records the opened approval request and never carries it to another propos
   });
   const onStateChange = vi.fn();
   await mount(api, { initialState: draftLocation({ selectedId: first.draft_id }), onStateChange });
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
   await act(async () => container?.querySelector<HTMLButtonElement>(`[data-testid="mail-draft-approval-open-${APPROVAL_REQUEST_ID}"]`)?.click());
   expect(onStateChange.mock.calls.at(-1)?.[0].approvalRequestId).toBe(APPROVAL_REQUEST_ID);
   await act(async () => draftItem(secondRevision.subject)?.click());
@@ -3939,11 +4004,16 @@ test("keeps all non-body sections collapsed by default while keeping body visibl
     expect(el.open).toBe(false);
   }
 
-  // 2. One focus card states the current step, replacing the old multi-step chrome
-  expect(container?.querySelector(".mail-draft-focus-card")?.textContent).toContain("这封邮件还没发出");
+  // 2. No persistent HITL focus banner above draft body; approval card stays collapsed until toggled
+  expect(container?.querySelector(".mail-draft-focus-card")).toBeNull();
   expect(container?.querySelector(".mail-draft-stepper")).toBeNull();
+  expect(container?.querySelector("[data-testid='mail-draft-agent-approval']")).toBeNull();
 
-  // 3. Open Agent approval request: its technical details stay collapsed, body iframe stays outside <details>
+  // 3. Toggle approval panel and open Agent approval request: technical details stay collapsed, body iframe stays outside <details>
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
   await act(async () => {
     container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
     await Promise.resolve();
@@ -3956,13 +4026,14 @@ test("keeps all non-body sections collapsed by default while keeping body visibl
   }
   expect(container?.querySelector("iframe[title='草稿正文预览']")?.closest("details")).toBeNull();
 
-  // 4. Preview confirmation and send result are shown through the same focus card, not separate panels
+  // 4. Step-2 confirmation happens cleanly in the bottom dock; post-send receipt still renders in focus card
   await act(async () => {
     button("准备发送")?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(container?.querySelector(".mail-draft-focus-card--confirm")?.textContent).toContain("确认发送这封邮件？");
+  expect(container?.querySelector(".mail-draft-focus-card--confirm")).toBeNull();
+  expect(container?.querySelector("[data-testid='mail-draft-action-dock']")?.textContent).toContain("确认发送");
   expect(container?.querySelector(".mail-draft-preview")).toBeNull();
 
   await act(async () => {
@@ -4178,7 +4249,12 @@ test("keeps view tabs in the detail toolbar and places AI approval and attachmen
   expect(toolbarLeft?.querySelector(".mail-draft-view-tabs")).not.toBeNull();
   expect(container?.querySelector(".mail-draft-toolbar-subject")).toBeNull();
 
-  // AI approval card precedes the email card in DOM order
+  // AI approval card is collapsed by default so body stays unobstructed; opening it places it before the email card
+  expect(container?.querySelector("[data-testid=mail-draft-agent-approval]")).toBeNull();
+  await act(async () => {
+    (container?.querySelector("[data-testid='mail-draft-approval-toggle']") as HTMLButtonElement | null)?.click();
+    await Promise.resolve();
+  });
   const approvalCard = container?.querySelector("[data-testid=mail-draft-agent-approval]");
   const emailCard = container?.querySelector(".mail-draft-email-card");
   expect(approvalCard).not.toBeNull();

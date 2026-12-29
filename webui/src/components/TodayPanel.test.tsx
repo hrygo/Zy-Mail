@@ -522,25 +522,19 @@ describe("Today daily workspace", () => {
       ),
     );
 
-    const strip = container.querySelector(".today-attention-strip");
-    expect(strip).not.toBeNull();
-    expect(strip?.textContent).toContain("邮箱会话需重新认证");
-    expect(strip?.textContent).toContain("待审批草稿 2 封");
+    const alerts = container.querySelector(".today-cockpit__alerts");
+    expect(alerts).not.toBeNull();
+    expect(alerts?.textContent).toContain("待审批草稿 2 封");
     // Latest report is displayed inline inside the command bar rather than consuming strip height
     expect(container.querySelector(".today-report-pill")?.textContent).toContain("今日日报 已就绪");
-    expect(strip?.textContent).not.toContain("今日日报 已就绪");
+    expect(alerts?.textContent).not.toContain("今日日报 已就绪");
 
     const draftBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("待审批草稿 2 封"),
     );
     await act(async () => draftBtn?.click());
     expect(onNavigateMailDrafts).toHaveBeenCalledTimes(1);
-
-    const sessionBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("邮箱会话需重新认证"),
-    );
-    await act(async () => sessionBtn?.click());
-    expect(onOpenStatus).toHaveBeenCalledTimes(1);
+    expect(onOpenStatus).not.toHaveBeenCalled();
   });
 
   it("opens TodayPlanDrawer via '规划今天' and plans an action for today", async () => {
@@ -2002,7 +1996,8 @@ describe("Today restore latch", () => {
     await act(async () => {
       radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
-    expect(radios[1].getAttribute("aria-checked")).toBe("true");
+    const nextRadios = Array.from(container.querySelectorAll<HTMLButtonElement>('.today-filter-chips [role="radio"]'));
+    expect(nextRadios[1].getAttribute("aria-checked")).toBe("true");
     const emptyBox = container.querySelector(".today-filter-empty");
     expect(emptyBox).not.toBeNull();
     expect(emptyBox?.textContent).toContain("查看全部 (1)");
@@ -2010,7 +2005,8 @@ describe("Today restore latch", () => {
     // Clicking recovery CTA returns to '全部' and restores the visible card
     const resetBtn = emptyBox?.querySelector("button") as HTMLButtonElement;
     await act(async () => resetBtn.click());
-    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    const restoredRadios = Array.from(container.querySelectorAll<HTMLButtonElement>('.today-filter-chips [role="radio"]'));
+    expect(restoredRadios[0].getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector(".today-filter-empty")).toBeNull();
     expect(container.textContent).toContain("提交季度总结");
 
@@ -2148,19 +2144,18 @@ describe("Today restore latch", () => {
     const header = container.querySelector(".today-overview__header");
     const scrollArea = container.querySelector(".today-list-scroll");
     const cockpit = container.querySelector(".today-cockpit");
-    const filterStrip = container.querySelector(".today-filter-strip");
+    const filterChips = container.querySelector(".today-filter-chips");
     expect(header).not.toBeNull();
     expect(scrollArea).not.toBeNull();
     expect(header?.contains(cockpit)).toBe(true);
-    expect(header?.contains(filterStrip)).toBe(true);
+    expect(filterChips).not.toBeNull();
     expect(scrollArea?.contains(cockpit)).toBe(false);
-    expect(scrollArea?.contains(filterStrip)).toBe(false);
+    expect(scrollArea?.contains(filterChips)).toBe(true);
     expect(cockpit).not.toBeNull();
     expect(cockpit?.querySelector(".today-cockpit__briefing .today-report-pill")).not.toBeNull();
     expect(cockpit?.querySelector(".today-cockpit__progress .today-progress-summary")).not.toBeNull();
-    expect(filterStrip).not.toBeNull();
-    expect(filterStrip?.querySelector(".today-report-pill")).toBeNull();
-    expect(filterStrip?.querySelector(".today-progress-summary")).toBeNull();
+    expect(filterChips?.querySelector(".today-report-pill")).toBeNull();
+    expect(filterChips?.querySelector(".today-progress-summary")).toBeNull();
   });
 
   it("TD-002: separates overdue items into 今日必办（自动纳入） instead of duplicating in 待选工作", async () => {

@@ -175,7 +175,9 @@ describe("mail search state", () => {
     expect(recent.some((record) => record.query === "查询1")).toBe(false);
   });
 
-  it("only treats Cmd/Ctrl+K as global search outside editable controls", () => {
+  it("treats Cmd/Ctrl+/ everywhere and Cmd/Ctrl+K outside editable controls as global search", () => {
+    expect(isGlobalSearchShortcut({ key: "/", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: document.body })).toBe(true);
+    expect(isGlobalSearchShortcut({ key: "/", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, target: document.createElement("input") })).toBe(true);
     expect(isGlobalSearchShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: document.body })).toBe(true);
     expect(isGlobalSearchShortcut({ key: "K", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, target: document.body })).toBe(true);
     expect(isGlobalSearchShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: document.createElement("input") })).toBe(false);
@@ -184,5 +186,6 @@ describe("mail search state", () => {
     const editor = document.createElement("div");
     Object.defineProperty(editor, "isContentEditable", { value: true });
     expect(isGlobalSearchShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: editor })).toBe(false);
+    expect(isGlobalSearchShortcut({ key: "/", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: editor })).toBe(true);
   });
 });

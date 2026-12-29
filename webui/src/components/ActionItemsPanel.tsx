@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActionItem, Mail } from "../types";
 import { formatThreadDate } from "../thread-view";
 import { ConfirmModal } from "./ConfirmModal";
@@ -27,6 +27,23 @@ type BannerMessage = {
   tone: "success" | "warning" | "error";
   text: string;
 };
+
+type UndoToastState = {
+  item: ActionItem;
+  nextVersion?: number;
+  text: string;
+  tone: "success" | "warning";
+};
+
+type HorizonBucketKey = "overdue" | "today" | "upcoming";
+
+const HORIZON_LABELS: Record<HorizonBucketKey, string> = {
+  overdue: "已逾期",
+  today: "今日到期",
+  upcoming: "后续跟进",
+};
+
+const UNDO_TIMEOUT_MS = 5000;
 
 function stripHtmlToPlainText(html: string | undefined): string {
   if (!html) return "";
@@ -108,14 +125,60 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<BannerMessage | null>(null);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
-  const [confirmItem, setConfirmItem] = useState<ActionItem | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [focusedItemId, setFocusedItemId] = useState<number | null>(null);
+  const [openMenuItemId, setOpenMenuItemId] = useState<number | null>(null);
   const [skipItem, setSkipItem] = useState<ActionItem | null>(null);
   const [deleteItem, setDeleteItem] = useState<ActionItem | null>(null);
   const [previewState, setPreviewState] = useState<MailPreviewState>({ kind: "idle" });
   const loadGeneration = useRef(0);
   const previewGeneration = useRef(0);
   const bannerTimerRef = useRef<number | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const undoRemainingRef = useRef<number>(UNDO_TIMEOUT_MS);
+  const undoStartedAtRef = useRef<number>(0);
+  const undoPausedRef = useRef<boolean>(false);
+
+  const clearUndoTimer = () => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+  };
+
+  const scheduleUndoDismiss = (delay: number) => {
+    clearUndoTimer();
+    undoRemainingRef.current = Math.max(0, delay);
+    undoStartedAtRef.current = Date.now();
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+      undoTimerRef.current = null;
+    }, undoRemainingRef.current);
+  };
+
+  const pauseUndoTimer = () => {
+    if (!undoToast || undoPausedRef.current) return;
+    undoPausedRef.current = true;
+    const elapsed = Date.now() - undoStartedAtRef.current;
+    undoRemainingRef.current = Math.max(1000, undoRemainingRef.current - elapsed);
+    clearUndoTimer();
+  };
+
+  const resumeUndoTimer = () => {
+    if (!undoToast || !undoPausedRef.current) return;
+    undoPausedRef.current = false;
+    scheduleUndoDismiss(undoRemainingRef.current);
+  };
+
+  const showUndoToast = (toast: UndoToastState) => {
+    undoPausedRef.current = false;
+    setUndoToast(toast);
+    scheduleUndoDismiss(UNDO_TIMEOUT_MS);
+  };
 
   const showBanner = (tone: BannerMessage["tone"], text: string) => {
     setBanner({ tone, text });
@@ -136,10 +199,49 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
       window.clearTimeout(bannerTimerRef.current);
       bannerTimerRef.current = null;
     }
+    clearUndoTimer();
   }, []);
+
+  useEffect(() => {
+    if (openMenuItemId === null) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(".action-item-card__more-wrap")) return;
+      setOpenMenuItemId(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [openMenuItemId]);
 
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const paginatedItems = items.slice((page - 1) * pageSize, page * pageSize);
+
+  const cstToday = getCstDateStr();
+
+  const groupedPending = useMemo(() => {
+    if (status !== "pending") return null;
+    const buckets: Record<HorizonBucketKey, ActionItem[]> = {
+      overdue: [],
+      today: [],
+      upcoming: [],
+    };
+    for (const item of paginatedItems) {
+      const deadlineDate = extractIsoDate(item.deadline);
+      const daysDiff = deadlineDate ? diffDaysFromToday(deadlineDate, cstToday) : null;
+      const isPlannedToday = Boolean(item.planned_for && item.planned_for <= cstToday);
+      if (daysDiff !== null && daysDiff < 0) buckets.overdue.push(item);
+      else if (daysDiff === 0 || isPlannedToday) buckets.today.push(item);
+      else buckets.upcoming.push(item);
+    }
+    return (["overdue", "today", "upcoming"] as const)
+      .filter((key) => buckets[key].length > 0)
+      .map((key) => ({ key, label: HORIZON_LABELS[key], items: buckets[key] }));
+  }, [status, paginatedItems, cstToday]);
+
+  const displayedItems = useMemo(
+    () => (groupedPending ? groupedPending.flatMap((group) => group.items) : paginatedItems),
+    [groupedPending, paginatedItems],
+  );
 
   useEffect(() => {
     if (page > totalPages) {
@@ -150,6 +252,10 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   useEffect(() => {
     setPage(1);
     setBanner(null);
+    setBulkMode(false);
+    setSelectedIds(new Set());
+    setOpenMenuItemId(null);
+    setFocusedItemId(null);
   }, [status, priority, reviewHandled, repliedOnly, sourceEmailId]);
 
   const loadItems = () => {
@@ -213,10 +319,9 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
     setPreviewState({ kind: "idle" });
   };
 
-  const complete = async () => {
-    if (!confirmItem || busyItemId !== null) return;
-    const target = confirmItem;
-    setConfirmItem(null);
+  const completeItem = async (target: ActionItem) => {
+    if (busyItemId !== null || bulkBusy) return;
+    setOpenMenuItemId(null);
     setBusyItemId(target.id);
     try {
       const response = await fetch(`/api/action-items/${target.id}/complete`, {
@@ -231,8 +336,32 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         return;
       }
       if (!response.ok) throw new Error(result.message || "行动项完成失败");
-      if (result.warning) showBanner("warning", result.warning);
-      else showBanner("success", "行动项已完成");
+      const nextVersion = typeof result?.actionItem?.version === "number"
+        ? result.actionItem.version
+        : typeof result?.item?.version === "number"
+          ? result.item.version
+          : typeof result?.version === "number"
+            ? result.version
+            : typeof target.version === "number"
+              ? target.version + 1
+              : undefined;
+      const toastText = result.warning
+        ? String(result.warning)
+        : target.feishu_linked
+          ? "已完成本地待办（飞书任务不会自动联动）"
+          : "行动项已完成";
+      showUndoToast({
+        item: target,
+        nextVersion,
+        text: toastText,
+        tone: result.warning ? "warning" : "success",
+      });
+      setSelectedIds((prev) => {
+        if (!prev.has(target.id)) return prev;
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
       loadItems();
       onCompleted?.();
     } catch (error: unknown) {
@@ -242,8 +371,39 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
     }
   };
 
+  const undoComplete = async () => {
+    if (!undoToast || busyItemId !== null || bulkBusy) return;
+    const target = undoToast;
+    clearUndoTimer();
+    setUndoToast(null);
+    setBusyItemId(target.item.id);
+    try {
+      const payload: { status: "pending"; version?: number } = { status: "pending" };
+      if (target.nextVersion !== undefined) payload.version = target.nextVersion;
+      const response = await fetch(`/api/action-items/${target.item.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (response.status === 409) {
+        showBanner("warning", "待办已在其他页面修改，已刷新，请核对后重试。");
+        loadItems();
+        return;
+      }
+      if (!response.ok) throw new Error(result.message || "撤销完成失败");
+      showBanner("success", "已撤销完成，恢复为待处理");
+      loadItems();
+      onCompleted?.();
+    } catch (error: unknown) {
+      showBanner("error", error instanceof Error ? error.message : "撤销完成失败");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
   const updateReviewItem = async (item: ActionItem, change: { status?: "skipped" | "pending"; planned_for?: string }, text: string) => {
-    if (busyItemId !== null) return;
+    if (busyItemId !== null || bulkBusy) return;
     setBusyItemId(item.id);
     try {
       const response = await fetch(`/api/action-items/${item.id}`, {
@@ -273,8 +433,52 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
     void updateReviewItem(item, { planned_for: date }, "已安排今天，待办仍保持未完成");
   };
 
+  const runBulkPatch = async (change: { planned_for?: string; status?: "skipped" }, label: string) => {
+    const targets = items.filter((item) => selectedIds.has(item.id));
+    if (targets.length === 0 || bulkBusy || busyItemId !== null) return;
+    setBulkBusy(true);
+    let succeeded = 0;
+    let conflicts = 0;
+    try {
+      for (const item of targets) {
+        const response = await fetch(`/api/action-items/${item.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+          body: JSON.stringify({ ...change, version: item.version }),
+        });
+        if (response.status === 409) {
+          conflicts += 1;
+          continue;
+        }
+        if (response.ok) succeeded += 1;
+      }
+      setSelectedIds(new Set());
+      setBulkMode(false);
+      if (conflicts > 0) {
+        showBanner("warning", `已${label} ${succeeded} 项，${conflicts} 项因版本冲突已跳过并刷新。`);
+      } else {
+        showBanner("success", `已${label} ${succeeded} 项`);
+      }
+      loadItems();
+      onCompleted?.();
+    } catch (error: unknown) {
+      showBanner("error", error instanceof Error ? error.message : `批量${label}失败`);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const toggleSelectItem = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const handleDelete = async () => {
-    if (!deleteItem || busyItemId !== null) return;
+    if (!deleteItem || busyItemId !== null || bulkBusy) return;
     const target = deleteItem;
     setDeleteItem(null);
     setBusyItemId(target.id);
@@ -301,9 +505,72 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
     }
   };
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (event.key === "Escape" && openMenuItemId !== null) {
+        event.preventDefault();
+        setOpenMenuItemId(null);
+        return;
+      }
+      if (
+        event.defaultPrevented
+        || event.metaKey
+        || event.ctrlKey
+        || event.altKey
+        || skipItem
+        || deleteItem
+        || previewState.kind !== "idle"
+        || target?.closest('[role="dialog"]')
+      ) {
+        return;
+      }
+      if (
+        target
+        && (target.tagName === "INPUT"
+          || target.tagName === "TEXTAREA"
+          || target.tagName === "SELECT"
+          || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (displayedItems.length === 0) return;
+
+      const currentIdx = displayedItems.findIndex((item) => item.id === focusedItemId);
+      if (event.key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : Math.min(displayedItems.length - 1, currentIdx + 1);
+        setFocusedItemId(displayedItems[nextIdx].id);
+        return;
+      }
+      if (event.key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const prevIdx = currentIdx < 0 ? 0 : Math.max(0, currentIdx - 1);
+        setFocusedItemId(displayedItems[prevIdx].id);
+        return;
+      }
+      const focused = currentIdx >= 0 ? displayedItems[currentIdx] : null;
+      if (!focused) return;
+
+      if (event.key === "e" && focused.status === "pending") {
+        event.preventDefault();
+        void completeItem(focused);
+      } else if (event.key === "t" && focused.status === "pending") {
+        event.preventDefault();
+        planReviewItem(focused);
+      } else if (event.key === "x") {
+        event.preventDefault();
+        setBulkMode(true);
+        toggleSelectItem(focused.id);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
   const activeFilterCount = (priority !== "all" ? 1 : 0);
   const hasNarrowFilter = reviewHandled || repliedOnly || priority !== "all" || Boolean(sourceEmailId) || status !== "all";
-  const cstToday = getCstDateStr();
+  const showBulkBar = bulkMode || selectedIds.size > 0;
 
   const resetAllFilters = () => {
     setStatus("pending");
@@ -449,26 +716,43 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
           </div>
         )}
         trailing={(
-          <FilterPopover
-            activeCount={activeFilterCount}
-            onResetAll={() => setPriority("all")}
-            label="优先级"
-          >
-            <label className={`action-items-select-field${priority !== "all" ? " action-items-select-field--active" : ""}`}>
-              <span className="action-items-select-field__label">优先级</span>
-              <select
-                aria-label="行动项优先级"
-                name="action-items-priority"
-                value={priority}
-                onChange={(event) => setPriority(event.target.value as typeof priority)}
-                className="action-items-select"
-              >
-                <option value="all">全部</option>
-                <option value="high">高</option>
-                <option value="normal">普通</option>
-              </select>
-            </label>
-          </FilterPopover>
+          <div className="action-items-subtoolbar-trailing">
+            <button
+              type="button"
+              className={`btn btn-xs ${bulkMode ? "btn-primary" : "btn-secondary"} action-items-bulk-toggle`}
+              data-testid="action-items-bulk-toggle"
+              aria-pressed={bulkMode}
+              onClick={() => {
+                setBulkMode((prev) => {
+                  const next = !prev;
+                  if (!next) setSelectedIds(new Set());
+                  return next;
+                });
+              }}
+            >
+              {bulkMode ? "退出多选" : "批量选择"}
+            </button>
+            <FilterPopover
+              activeCount={activeFilterCount}
+              onResetAll={() => setPriority("all")}
+              label="优先级"
+            >
+              <label className={`action-items-select-field${priority !== "all" ? " action-items-select-field--active" : ""}`}>
+                <span className="action-items-select-field__label">优先级</span>
+                <select
+                  aria-label="行动项优先级"
+                  name="action-items-priority"
+                  value={priority}
+                  onChange={(event) => setPriority(event.target.value as typeof priority)}
+                  className="action-items-select"
+                >
+                  <option value="all">全部</option>
+                  <option value="high">高</option>
+                  <option value="normal">普通</option>
+                </select>
+              </label>
+            </FilterPopover>
+          </div>
         )}
       />
 
@@ -510,19 +794,97 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
             )}
           </div>
         )}
-        {!loading &&
-          paginatedItems.map((item) => {
+        {!loading && showBulkBar && paginatedItems.length > 0 && (
+          <div className="action-items-bulk-bar" role="region" aria-label="批量操作">
+            <span className="action-items-bulk-bar__count">已选 {selectedIds.size} 项</span>
+            <button
+              type="button"
+              className="btn btn-xs btn-secondary"
+              disabled={bulkBusy}
+              onClick={() => {
+                const pageIds = paginatedItems.map((item) => item.id);
+                const allSelected = pageIds.every((id) => selectedIds.has(id));
+                setSelectedIds(allSelected ? new Set() : new Set(pageIds));
+              }}
+            >
+              {paginatedItems.every((item) => selectedIds.has(item.id)) ? "取消全选" : "全选当前页"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs btn-primary"
+              disabled={bulkBusy || selectedIds.size === 0}
+              onClick={() => void runBulkPatch({ planned_for: cstToday }, "安排今天")}
+            >
+              批量安排今天
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs btn-secondary"
+              disabled={bulkBusy || selectedIds.size === 0}
+              onClick={() => void runBulkPatch({ status: "skipped" }, "跳过")}
+            >
+              批量跳过
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs btn-ghost"
+              disabled={bulkBusy}
+              onClick={() => {
+                setSelectedIds(new Set());
+                setBulkMode(false);
+              }}
+            >
+              取消选择
+            </button>
+          </div>
+        )}
+        {!loading && (() => {
+          const renderCard = (item: ActionItem) => {
             const deadlineDate = extractIsoDate(item.deadline);
             const daysDiff = deadlineDate ? diffDaysFromToday(deadlineDate, cstToday) : null;
             const isOverdue = item.status === "pending" && daysDiff !== null && daysDiff < 0;
             const isDueToday = item.status === "pending" && daysDiff === 0;
             const isPlannedToday = Boolean(item.planned_for && item.planned_for <= cstToday);
-            const itemBusy = busyItemId === item.id;
+            const itemBusy = busyItemId === item.id || bulkBusy;
             const priorityLabel = item.priority === "high" ? "高优" : "普通";
+            const isSelected = selectedIds.has(item.id);
+            const isFocused = focusedItemId === item.id;
+            const menuOpen = openMenuItemId === item.id;
 
             return (
-              <div key={item.id} className="action-item-card">
+              <div
+                key={item.id}
+                className={`action-item-card${isFocused ? " action-item-card--focused" : ""}${isSelected ? " action-item-card--selected" : ""}`}
+                onClick={() => setFocusedItemId(item.id)}
+              >
                 <div className="action-item-card__row">
+                  <div className="action-item-card__lead">
+                    {showBulkBar && (
+                      <input
+                        type="checkbox"
+                        className="action-item-card__select-checkbox"
+                        aria-label={`选择行动项“${item.description || item.task}”`}
+                        checked={isSelected}
+                        disabled={itemBusy}
+                        onChange={() => toggleSelectItem(item.id)}
+                      />
+                    )}
+                    {item.status === "pending" && (
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost action-item__complete-button action-item-card__checkbox"
+                        disabled={itemBusy}
+                        aria-label={`将行动项“${item.description || item.task}”标记为已完成`}
+                        title="标记为已完成 (E)"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void completeItem(item);
+                        }}
+                      >
+                        <span className="action-item-card__checkbox-ring" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                   <div className="action-item-card__main">
                     <div className="action-item-card__title-row">
                       <span
@@ -575,16 +937,6 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
                         安排今天
                       </button>
                     )}
-                    {item.status === "pending" && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-secondary"
-                        disabled={itemBusy}
-                        onClick={() => setSkipItem(item)}
-                      >
-                        跳过 / 不需要
-                      </button>
-                    )}
                     {item.status !== "pending" && (
                       <button
                         type="button"
@@ -595,44 +947,54 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
                         重开待办
                       </button>
                     )}
-                    {item.status === "pending" && (
+                    <div className="action-item-card__more-wrap">
                       <button
                         type="button"
-                        className="btn btn-sm btn-secondary action-item__complete-button"
+                        className="btn btn-icon btn-ghost action-item-card__more-btn"
+                        data-testid={`action-item-more-${item.id}`}
+                        aria-label={`更多操作：${item.description || item.task}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
                         disabled={itemBusy}
-                        aria-label={`将行动项“${item.description || item.task}”标记为已完成`}
-                        title="标记为已完成"
-                        onClick={() => setConfirmItem(item)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpenMenuItemId((prev) => (prev === item.id ? null : item.id));
+                        }}
                       >
-                        <span aria-hidden="true">✓</span>
-                        标记完成
+                        <UiIcon name="more-horizontal" size={15} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost action-item__delete-button"
-                      disabled={itemBusy}
-                      aria-label={`删除行动项“${item.description || item.task}”`}
-                      onClick={() => setDeleteItem(item)}
-                      title="删除行动项"
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M2.5 4h11" />
-                        <path d="M5.5 4V2.75A.75.75 0 0 1 6.25 2h3.5a.75.75 0 0 1 .75.75V4" />
-                        <path d="M4 4l.6 9.1a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9L12 4" />
-                        <path d="M6.75 7v4.25M9.25 7v4.25" />
-                      </svg>
-                    </button>
+                      {menuOpen && (
+                        <div className="action-item-card__more-menu" role="menu">
+                          {item.status === "pending" && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="action-item-card__more-item"
+                              disabled={itemBusy}
+                              onClick={() => {
+                                setOpenMenuItemId(null);
+                                setSkipItem(item);
+                              }}
+                            >
+                              跳过 / 不需要
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="action-item-card__more-item action-item-card__more-item--danger action-item__delete-button"
+                            disabled={itemBusy}
+                            aria-label={`删除行动项“${item.description || item.task}”`}
+                            onClick={() => {
+                              setOpenMenuItemId(null);
+                              setDeleteItem(item);
+                            }}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="action-item-card__footer">
@@ -652,22 +1014,43 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
                 </div>
               </div>
             );
-          })}
+          };
+
+          if (groupedPending && groupedPending.length > 0) {
+            return groupedPending.map((group) => (
+              <section key={group.key} className="action-items-group" aria-label={group.label}>
+                <header className="action-items-group__header">
+                  <h2 className={`action-items-group__title action-items-group__title--${group.key}`}>
+                    {group.label}
+                  </h2>
+                  <span className="action-items-group__count">{group.items.length}</span>
+                </header>
+                {group.items.map(renderCard)}
+              </section>
+            ));
+          }
+          return paginatedItems.map(renderCard);
+        })()}
 
         {!loading && items.length > 0 && (
-          <MailboxPagination
-            page={page}
-            pageCount={totalPages}
-            total={items.length}
-            limit={pageSize}
-            unit="项"
-            pageSizeOptions={[10, 20, 50]}
-            onPageChange={setPage}
-            onLimitChange={(nextSize) => {
-              setPageSize(nextSize);
-              setPage(1);
-            }}
-          />
+          <>
+            <MailboxPagination
+              page={page}
+              pageCount={totalPages}
+              total={items.length}
+              limit={pageSize}
+              unit="项"
+              pageSizeOptions={[10, 20, 50]}
+              onPageChange={setPage}
+              onLimitChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+            />
+            <p className="action-items-hotkey-hints" aria-hidden="true">
+              J/K 切换 · E 完成 · T 安排今天 · X 多选
+            </p>
+          </>
         )}
         </div>
       </div>
@@ -735,15 +1118,40 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         })()}
       </SideDrawer>
 
-      <ConfirmModal
-        isOpen={Boolean(confirmItem)}
-        title="确认完成行动项"
-        message={confirmItem?.feishu_linked ? "该行动项关联飞书任务；WebUI 只会完成本地待办，飞书任务不会自动联动。" : "确认将此行动项标记为已完成？可在“已完成”筛选中查看或重开。"}
-        confirmText="确认完成"
-        cancelText="取消"
-        onConfirm={complete}
-        onCancel={() => setConfirmItem(null)}
-      />
+      {undoToast && (
+        <div
+          className={`action-items-undo-toast action-items-undo-toast--${undoToast.tone}`}
+          data-testid="action-items-undo-toast"
+          role="status"
+          aria-live="polite"
+          onMouseEnter={pauseUndoTimer}
+          onMouseLeave={resumeUndoTimer}
+          onFocus={pauseUndoTimer}
+          onBlur={resumeUndoTimer}
+        >
+          <span className="action-items-undo-toast__text">{undoToast.text}</span>
+          <button
+            type="button"
+            className="btn btn-xs btn-secondary action-items-undo-toast__btn"
+            data-testid="action-items-undo-btn"
+            onClick={() => void undoComplete()}
+            disabled={busyItemId !== null}
+          >
+            撤销
+          </button>
+          <button
+            type="button"
+            className="action-items-message__dismiss"
+            aria-label="关闭撤销提示"
+            onClick={() => {
+              clearUndoTimer();
+              setUndoToast(null);
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <ConfirmModal
         isOpen={Boolean(skipItem)}

@@ -1778,6 +1778,130 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   overflow-wrap: anywhere;
 }
 
+.today-cockpit__alerts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.today-section-heading--with-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.today-section-heading__left {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.today-filter-chips--inline {
+  width: auto;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  padding-block: 0;
+}
+
+.today-inline-filters {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
+
+.today-collapsible-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast);
+}
+
+.today-collapsible-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--control-border);
+}
+
+.today-collapsible-row__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.today-collapsible-row__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: var(--button-height-xs);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--native-control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-default);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.today-upcoming-priority-pill {
+  font-size: var(--font-2xs);
+  padding: 1px var(--space-1-5);
+}
+
+.today-hotkey-hints {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.today-hotkey-hints__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.today-hotkey-hints kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-medium);
+}
+
 /* Collapsible P1 Group */
 .today-p1-group {
   margin-top: var(--space-3);

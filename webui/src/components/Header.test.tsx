@@ -76,9 +76,14 @@ describe("Header", () => {
       );
     });
 
+    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    await act(async () => {
+      moreToggle?.click();
+    });
     const versionBadge = container.querySelector(".brand-banner-silver__version");
     expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
     expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+    expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
   });
 
   it("keeps service health, sync popover, and jobs log out of the top header", async () => {
@@ -130,10 +135,12 @@ describe("Header", () => {
       );
     });
 
-    const banner = container.querySelector<HTMLElement>(".brand-banner-silver");
-    const versionButton = container.querySelector<HTMLButtonElement>(".brand-banner-silver button#software-update-trigger");
-    expect(banner?.dataset.updateState).toBe("available");
-    expect(banner?.dataset.updateOpen).toBeUndefined();
+    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    await act(async () => {
+      moreToggle?.click();
+    });
+    const versionButton = container.querySelector<HTMLButtonElement>("button#software-update-trigger");
+    expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
     expect(versionButton?.dataset.open).toBeUndefined();
     expect(versionButton?.getAttribute("aria-expanded")).toBe("false");
     expect(versionButton?.textContent).toContain(`v${packageJson.version}`);
@@ -160,8 +167,6 @@ describe("Header", () => {
         />
       );
     });
-    expect(banner?.dataset.updateState).toBe("checking");
-    expect(banner?.dataset.updateOpen).toBe("true");
     expect(versionButton?.dataset.updateState).toBe("checking");
     expect(versionButton?.dataset.open).toBe("true");
     expect(versionButton?.getAttribute("aria-expanded")).toBe("true");
@@ -268,7 +273,7 @@ describe("Header", () => {
       <Sidebar {...baseSidebarProps} health={null} error={null} dashboard={null} onSync={() => {}}
         onOpenUpdate={onOpenUpdate} syncRunning={false} />
     ));
-    expect(banner?.dataset.updateState).toBeUndefined();
+    expect(versionButton?.dataset.updateState).toBeUndefined();
     expect(versionButton?.textContent).toBe(`v${packageJson.version}`);
     expect(versionButton?.getAttribute("aria-label")).toBe(`软件更新，当前版本 v${packageJson.version}`);
   });
@@ -311,6 +316,10 @@ describe("Header", () => {
             onOpenUpdate={() => {}}
           />
         );
+      });
+      const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+      await act(async () => {
+        moreToggle?.click();
       });
       const versionBadge = container.querySelector(".brand-banner-silver__version");
       expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
@@ -388,9 +397,8 @@ describe("Header", () => {
     }
   });
 
-  it("renders dual-tone brand wordmark, updated tagline, syncing state, and home navigation anchor", async () => {
-    const onNavigateHome = vi.fn();
-    const onOpenUpdate = vi.fn();
+  it("removes top-left brand/version from sidebar topbar and places brand meta inside footer drawer", async () => {
+    const onOpenStatus = vi.fn();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -399,33 +407,42 @@ describe("Header", () => {
       root?.render(
         <Sidebar
           {...baseSidebarProps}
-          health={null}
+          health={{ sessionState: "needs_action" }}
           error={null}
           onSync={() => {}}
-          onNavigateHome={onNavigateHome}
-          onOpenUpdate={onOpenUpdate}
+          onOpenStatus={onOpenStatus}
           syncRunning={true}
         />
       );
     });
 
-    const banner = container.querySelector<HTMLElement>(".brand-banner-silver");
-    expect(banner?.dataset.syncing).toBe("true");
-    expect(container.querySelector(".brand-banner-silver__title-primary")?.textContent).toBe("小原");
-    expect(container.querySelector(".brand-banner-silver__title-accent")?.textContent).toBe("Mail");
+    expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
+    expect(container.querySelector(".sidebar-nav__topbar [data-testid='sidebar-compose']")).not.toBeNull();
 
-    const iconBtn = container.querySelector<HTMLButtonElement>(".brand-banner-silver__icon-btn");
-    const titleBtn = container.querySelector<HTMLButtonElement>(".brand-banner-silver__title-btn");
-    expect(iconBtn).not.toBeNull();
-    expect(titleBtn).not.toBeNull();
-    expect(iconBtn?.querySelector("button")).toBeNull();
-    expect(titleBtn?.querySelector("button")).toBeNull();
+    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    await act(async () => {
+      moreToggle?.click();
+    });
+    expect(container.querySelector(".sidebar-hub__meta-footer .sidebar-hub__meta-brand")?.textContent).toBe("小原 Mail");
+    expect(container.querySelector(".sidebar-hub__meta-footer .brand-banner-silver__version")?.textContent).toBe(`v${packageJson.version}`);
 
     await act(async () => {
-      iconBtn?.click();
-      titleBtn?.click();
+      root?.render(
+        <Header
+          health={{ sessionState: "needs_action" }}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenStatus={onOpenStatus}
+          syncRunning={false}
+        />
+      );
     });
-    expect(onNavigateHome).toHaveBeenCalledTimes(2);
-    expect(onOpenUpdate).not.toHaveBeenCalled();
+    const sessionAlert = container.querySelector<HTMLButtonElement>(".zymail-header__session-alert");
+    expect(sessionAlert?.textContent).toContain("Coremail 待重登");
+    await act(async () => {
+      sessionAlert?.click();
+    });
+    expect(onOpenStatus).toHaveBeenCalledTimes(1);
   });
 });
