@@ -1,5 +1,5 @@
 import { getDb, initSchema, getWebuiDataVersion, getWebuiSyncState } from "../../../db/index.js";
-import { getCoremailSessionStatus } from "../services/status-service.js";
+import { getCoremailSessionStatus, getSystemStatus } from "../services/status-service.js";
 
 export async function healthRoutes(app, { db: providedDb, runtimeIdentity } = {}) {
   const db = providedDb || getDb();
@@ -14,7 +14,12 @@ export async function healthRoutes(app, { db: providedDb, runtimeIdentity } = {}
       service: "zy-mail-webui",
       dataVersion: getWebuiDataVersion(db),
       sync,
-      ...(includeSessionState ? { sessionState: getCoremailSessionStatus(sync).state } : {}),
+      ...(includeSessionState
+        ? {
+            sessionState: getCoremailSessionStatus(sync).state,
+            systemOverall: getSystemStatus({ db, probeSearch: false }).overall,
+          }
+        : {}),
       ...identity,
     };
   });

@@ -93,7 +93,7 @@ test("loads an ordered snapshot and explains how to apply saved rules to history
 
   expect(container?.textContent).toContain("优先级规则");
   expect(container?.textContent).toContain("历史入站邮件可先预览，再应用已保存的规则");
-  expect(container?.textContent).toContain("版本 7");
+  expect(container?.textContent).toContain("修订 v7");
   expect(ruleRows()).toHaveLength(2);
 });
 
@@ -376,7 +376,7 @@ test("saves the original revision and complete draft, then accepts the returned 
     revision: 7,
     rules: [{ ...legacyRule, enabled: false, mode: "watch" }, { ...keywordRule, mode: "fixed" }],
   });
-  expect(container?.textContent).toContain("版本 8");
+  expect(container?.textContent).toContain("修订 v8");
 });
 
 test("cancel restores the last server snapshot without saving", async () => {

@@ -2767,7 +2767,18 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             leading={
               <div className="mail-drafts-title-copy ui-header-leading">
                 <h1 id="mail-drafts-title" className="ui-header-title">草稿箱</h1>
-                <span className="mail-drafts-role-badge" title="AI 助手起草的邮件须由你审阅后方可发送">AI 审阅</span>
+                <span
+                  className="mail-drafts-role-badge"
+                  title={
+                    filter === "done"
+                      ? "已投递的历史邮件记录"
+                      : filter === "personal"
+                        ? "由你亲自起草的本地草稿"
+                        : "AI 助手起草的邮件须由你审阅后方可发送"
+                  }
+                >
+                  {filter === "done" ? "已投递" : filter === "personal" ? "个人草稿" : "AI 审阅"}
+                </span>
                 <span className="mail-drafts-count ui-header-pill" role="status">
                   {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
                     ? "读取中…"
@@ -2776,7 +2787,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       : (
                         <CountText
                           value={total}
-                          unit="draft"
+                          unit={filter === "done" ? "email" : "draft"}
                           scope={filter === "personal" ? "loaded" : "matching-query"}
                         />
                       )}
@@ -2921,18 +2932,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                     </svg>
                   </div>
-                  <p className="mail-draft-muted-box">还没有未写完的草稿。</p>
-                  {onOpenCompose && (
-                    <div className="mail-draft-empty-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-xs"
-                        onClick={() => onOpenCompose({ mode: "new" })}
-                      >
-                        立即撰写新邮件
-                      </button>
-                    </div>
-                  )}
+                  <p className="mail-draft-muted-box">还没有未写完的草稿，可点击右上角「+ 写邮件」开始撰写。</p>
                 </div>
               ) : (
                 <div className="mail-drafts-list-items">
@@ -3003,11 +3003,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     </svg>
                   </div>
                   <p className="mail-draft-muted-box">这里还没有待确认的邮件。AI 助手或你起草的邮件会出现在这里。</p>
-                  {onOpenCompose && (
-                    <div className="mail-draft-empty-actions">
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>写一封邮件</button>
-                    </div>
-                  )}
                 </div>
               )}
               {!listLoading && activeSummaries.length > 0 && filteredSummaries.length === 0 && (
@@ -4798,13 +4793,12 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             </div>
             <h2>选择一封邮件查看</h2>
             <p className="mail-draft-empty-desc">
-              从左侧选择一封 AI 助手草稿，核对收件人、回复对象、附件与正文后，再决定放行或退回。
+              {filter === "done"
+                ? "从左侧选择一封已发送邮件查看详情与投递核验记录。"
+                : filter === "draft"
+                  ? "从左侧选择一封未完成草稿继续审阅与编辑。"
+                  : "从左侧选择一封 AI 助手草稿，核对收件人、回复对象、附件与正文后，再决定放行或退回。"}
             </p>
-            {onOpenCompose && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestNavigation(() => onOpenCompose({ mode: "new" }))}>
-                写一封邮件
-              </button>
-            )}
           </div>
         )}
       </section>

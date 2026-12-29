@@ -39,7 +39,7 @@ const STEPS = [
   { id: "tracking", shortLabel: "长线跟进", label: "长线跟进" },
   { id: "reading", shortLabel: "长信速读", label: "长信速读" },
   { id: "replying", shortLabel: "从容回复", label: "从容回复" },
-  { id: "peaceofmind", shortLabel: "安心保障", label: "安心与隐私" },
+  { id: "peaceofmind", shortLabel: "安心保障", label: "安心保障" },
 ];
 
 const NOTIFICATION_PERMISSION_COPY: Record<
@@ -50,7 +50,7 @@ const NOTIFICATION_PERMISSION_COPY: Record<
   granted: "已授权，系统通知可正常送达",
   prompt: "尚未授权。点击右侧按钮后由系统确认",
   denied: "系统已拒绝通知权限。请在系统设置 → 通知中允许“小原 Mail”；未授权期间降级为应用内提示。",
-  unsupported: "当前环境无法读取系统通知权限状态",
+  unsupported: "当前环境无法读取系统通知权限状态，将使用应用内轻提示；如需系统横幅请在系统设置 → 通知中开启。",
 };
 
 export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTodayReport, todayReportAvailable, surfaceOverride }: OnboardingModalProps) {
@@ -706,7 +706,7 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTod
               {showStandaloneDesktopControls && (
                 <div className="onboarding-prefs-group" data-testid="standalone-desktop-preferences">
                   <div className="onboarding-prefs-group__header">
-                    <h4 className="onboarding-callout-title">桌面端常驻偏好（仅独立桌面端）</h4>
+                    <h4 className="onboarding-callout-title">桌面端常驻偏好</h4>
                   </div>
                   <div className="onboarding-prefs-list">
                     <label className="onboarding-pref-row onboarding-pref-row--select">
@@ -846,15 +846,17 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTod
                               {NOTIFICATION_PERMISSION_COPY[notificationPermission]}
                             </span>
                           </span>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-secondary"
-                            data-testid="standalone-request-notification-permission"
-                            disabled={notificationPermission === "checking"}
-                            onClick={handleNotificationPermissionRequest}
-                          >
-                            {notificationPermission === "prompt" ? "允许系统通知" : "重新检查权限"}
-                          </button>
+                          {notificationPermission !== "unsupported" && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-secondary"
+                              data-testid="standalone-request-notification-permission"
+                              disabled={notificationPermission === "checking"}
+                              onClick={handleNotificationPermissionRequest}
+                            >
+                              {notificationPermission === "prompt" ? "允许系统通知" : "重新检查权限"}
+                            </button>
+                          )}
                         </div>
                       </>
                     )}

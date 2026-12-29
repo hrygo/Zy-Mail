@@ -75,10 +75,10 @@ export function TodaySnoozeMenu({
       }
     };
     document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleEsc);
+    window.addEventListener("keydown", handleEsc, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleEsc);
+      window.removeEventListener("keydown", handleEsc, true);
     };
   }, [disabled, open, onOpenChange]);
 

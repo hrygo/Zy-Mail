@@ -999,7 +999,8 @@ test("header count follows the selected filter and search results", async () => 
   expect(count()).toBe("当前查询 2 封草稿");
   for (const [label, expected] of [["未完成", 1], ["已发送", 1], ["我写的", 2], ["待确认", 2]] as const) {
     await act(async () => { button(label)?.click(); await Promise.resolve(); });
-    expect(count()).toBe(`${label === "我写的" ? "已加载" : "当前查询"} ${expected} 封草稿`);
+    const unit = label === "已发送" ? "封邮件" : "封草稿";
+    expect(count()).toBe(`${label === "我写的" ? "已加载" : "当前查询"} ${expected} ${unit}`);
   }
 });
 

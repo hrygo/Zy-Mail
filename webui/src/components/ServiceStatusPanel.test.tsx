@@ -500,4 +500,72 @@ describe("ServiceStatusPanel Component", () => {
     expect(container.textContent).toContain("暂时无法连接邮箱，网络恢复后自动同步");
     expect(container.textContent).not.toContain("待登录后同步");
   });
+
+  it("UI-30: renders human-readable summary details and puts raw JSON log inside collapsible details", async () => {
+    const rawJsonLog = JSON.stringify({
+      kind: "inbound",
+      scanned: 12,
+      inserted: 3,
+      updated: 2,
+      skipped: 7,
+      errors: 0,
+      duration_ms: 1500,
+    });
+    const healthyStatus: SystemStatus = {
+      overall: "healthy",
+      components: [
+        { id: "service.local", state: "healthy", message: "本地 WebUI 服务正常" },
+        { id: "coremail.session", state: "healthy", message: "Session 有效" },
+        { id: "sync.inbound", state: "healthy", message: "收件同步正常" },
+      ],
+      data_flows: [],
+    };
+    const jobsPayload = {
+      current: null,
+      history: [
+        {
+          id: 42,
+          type: "fetch",
+          status: "succeeded",
+          started_at: "2026-12-29T08:00:00.000Z",
+          finished_at: "2026-12-29T08:00:02.000Z",
+          log: rawJsonLog,
+          error: null,
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") return Promise.resolve({ ok: true, json: () => Promise.resolve(healthyStatus) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(jobsPayload) });
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<ServiceStatusPanel onLogin={vi.fn()} onRetrySync={vi.fn()} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const row = container.querySelector<HTMLButtonElement>('[data-testid="sync-activity-item-42"] .sync-activity-row');
+    expect(row).not.toBeNull();
+    await act(async () => row?.click());
+
+    const readable = container.querySelector(".sync-activity-readable-summary")?.textContent || "";
+    expect(readable).toContain("收件箱");
+    expect(readable).toContain("12 封");
+    expect(readable).toContain("3 封");
+    expect(readable).toContain("1.5 秒");
+
+    const rawDetails = container.querySelector<HTMLDetailsElement>("details.sync-activity-raw-log");
+    expect(rawDetails).not.toBeNull();
+    expect(rawDetails?.open).toBe(false);
+    expect(rawDetails?.querySelector("pre")?.textContent).toContain('"scanned":12');
+  });
 });

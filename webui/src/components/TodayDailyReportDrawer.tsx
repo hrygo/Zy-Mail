@@ -1124,7 +1124,7 @@ export function TodayDailyReportDrawer({
   const displayTitle = detail?.title
     || (markdownMode && fallbackReport?.title)
     || `${cstToday} 晨间日报`;
-  const shortDate = formatShortDateLabel(detail?.report_date || fallbackDate);
+  const shortDate = formatShortDateLabel(detail?.report_date || (markdownMode ? fallbackDate : cstToday));
 
   return (
     <div

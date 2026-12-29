@@ -165,7 +165,7 @@ export function getCoremailSessionStatus(syncStates, { nowMs = Date.now(), sessi
  * @param {string} [options.sessionPath]
  * @returns {object}
  */
-export function getSystemStatus({ db, now = () => new Date(), deployStatePath = paths.deployState, sessionPath = paths.session } = {}) {
+export function getSystemStatus({ db, now = () => new Date(), deployStatePath = paths.deployState, sessionPath = paths.session, probeSearch = true } = {}) {
   const syncStates = db ? getWebuiSyncState(db) : {};
   const components = [];
   const currentDate = now();
@@ -285,7 +285,7 @@ export function getSystemStatus({ db, now = () => new Date(), deployStatePath = 
 
   // 6. Local search index. This is a rebuildable accelerator; LIKE remains
   // available while it is missing, building, degraded, or failed.
-  const searchIndex = getSearchIndexStatus(db, { probe: true });
+  const searchIndex = getSearchIndexStatus(db, { probe: probeSearch });
   const searchIndexState = searchIndex.ready
     ? "healthy"
     : searchIndex.status === "disabled"

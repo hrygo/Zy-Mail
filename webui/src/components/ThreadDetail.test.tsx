@@ -337,8 +337,16 @@ test("keeps the nested return action available while mail detail loads and after
 
 test("shows reply-latest in topbar and reply/forward in timeline message actions", async () => {
   const onOpenHumanCompose = vi.fn();
+  const multiThread = {
+    ...threadResponse,
+    count: 2,
+    emails: [
+      { ...threadResponse.emails[0], id: 811, subject: "初始预算邮件", date: "2026-08-08T09:00:00+08:00" },
+      threadResponse.emails[0],
+    ],
+  };
   const fetchMock = vi.fn().mockImplementation((url: string) => {
-    if (url.endsWith("/thread")) return Promise.resolve(response(threadResponse));
+    if (url.endsWith("/thread")) return Promise.resolve(response(multiThread));
     if (url.includes("/api/emails/812")) return Promise.resolve(response(mailResponse));
     return Promise.resolve(response(null, false, "not found"));
   });
@@ -543,4 +551,24 @@ test("disables thread agent prompt and provides bulk restore banner when thread 
   expect(JSON.parse(String(restoreCall?.[1]?.body))).toEqual({ email_ids: [912], state: "open" });
   expect(onTriageChange).toHaveBeenCalledWith(912, "open");
   expect(container.querySelector(".thread-detail__spam-banner")).toBeNull();
+});
+
+test("UI-19: hides duplicate timeline compose actions and expand/collapse/locate toolbar on singleton thread", async () => {
+  const onOpenHumanCompose = vi.fn();
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/thread")) return Promise.resolve(response(threadResponse));
+    if (url.includes("/api/emails/812")) return Promise.resolve(response(mailResponse));
+    return Promise.resolve(response(null, false, "not found"));
+  });
+
+  await renderThread(fetchMock, { onOpenHumanCompose });
+
+  const toolbarText = container.querySelector(".thread-timeline")?.textContent || "";
+  expect(toolbarText).not.toContain("全部展开");
+  expect(toolbarText).not.toContain("全部收起");
+  expect(toolbarText).not.toContain("定位最新");
+  expect(container.querySelectorAll(".thread-message__actions .mail-compose-actions")).toHaveLength(0);
+  const actionLabels = Array.from(container.querySelectorAll(".thread-message__actions button")).map((b) => b.textContent?.trim() || "");
+  expect(actionLabels).toEqual(["查看完整邮件", "附件 2", "行动项 1"]);
+  expect(container.querySelector(".thread-detail__topbar")?.textContent).toContain("回复最新");
 });

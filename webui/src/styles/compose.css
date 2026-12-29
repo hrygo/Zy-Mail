@@ -1021,6 +1021,7 @@
 /* Autocomplete Suggestions */
 .recipient-picker {
   position: relative;
+  width: 100%;
   min-width: 0;
 }
 
@@ -1031,13 +1032,11 @@
   right: 0;
   left: 0;
   display: grid;
-  max-height: 300px;
+  max-height: min(260px, 42dvh);
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
-  background: var(--native-popover-bg);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(var(--native-popover-blur));
+  background: var(--bg-surface);
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-native-popover);
@@ -1465,7 +1464,7 @@
 .compose-editor-wrap {
   position: relative;
   flex: 1;
-  min-height: 180px;
+  min-height: 136px;
   display: flex;
   flex-direction: column;
   margin-top: var(--space-2);
@@ -1473,7 +1472,7 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -1483,6 +1482,8 @@
 }
 
 .compose-toolbar {
+  position: relative;
+  z-index: var(--layer-raised);
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -1594,7 +1595,7 @@
   background: var(--bg-app);
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-md);
-  max-height: clamp(96px, 18dvh, 168px);
+  max-height: clamp(124px, 24dvh, 210px);
   overflow-y: auto;
   overscroll-behavior: contain;
   flex-shrink: 0;
@@ -1604,6 +1605,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  padding-bottom: var(--space-1);
 }
 
 .compose-attachment-pill {
@@ -1830,6 +1832,12 @@
   background: var(--compose-kbd-hint-bg);
   border: 1px solid var(--compose-kbd-hint-border);
   border-radius: var(--radius-xs);
+}
+
+.compose-send-btn:disabled .compose-kbd-hint {
+  color: var(--action-disabled-fg);
+  background: var(--bg-surface);
+  border-color: var(--action-disabled-border);
 }
 
 /* Sent Action Bar & Status Badge */
@@ -2568,7 +2576,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-4) var(--space-8) var(--space-6);
+  padding: var(--space-4) var(--space-8) var(--space-8);
 }
 
 .compose-template-steps {
@@ -3106,7 +3114,7 @@
   right: var(--space-3);
   top: calc(100% + var(--space-2));
   width: min(360px, calc(100% - 2 * var(--space-3)));
-  max-height: min(360px, max(200px, calc(100dvh - 370px)));
+  max-height: min(300px, max(180px, calc(100dvh - 380px)));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 var(--space-3) var(--space-3);
@@ -3979,9 +3987,10 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 }
 
 .compose-shell--contextual .compose-participant-context {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1-5);
   margin-bottom: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1-5) var(--space-3);
+  gap: var(--space-0-5);
   border-left-width: 3px;
 }
 
@@ -3991,18 +4000,18 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 
 .compose-shell--contextual .compose-editor-wrap {
   margin-top: var(--space-2);
-  min-height: 160px;
+  min-height: 136px;
 }
 
 .compose-shell--contextual .compose-editor {
   min-height: 120px;
-  padding: var(--space-3) 0;
+  padding: var(--space-2-5) 0;
 }
 
 .compose-shell--contextual .compose-attachments {
   margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  max-height: clamp(88px, 16dvh, 148px);
+  max-height: clamp(124px, 24dvh, 210px);
 }
 
 .compose-shell--contextual .compose-attachments__hint {
@@ -4283,11 +4292,11 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 
   .compose-attachments,
   .compose-shell--contextual .compose-attachments {
-    max-height: 88px;
+    max-height: clamp(124px, 24dvh, 188px);
   }
 
   .compose-template-sheet__body {
-    padding: var(--space-3) var(--space-5) var(--space-4);
+    padding: var(--space-3) var(--space-5) var(--space-8);
   }
 }
 

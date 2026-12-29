@@ -548,7 +548,7 @@ export function ProtectedRecipientsPanel({
     <div className="protected-recipients-title-row ui-header-leading">
       <h1 id="protected-recipients-title" className="protected-recipients-topbar-title ui-header-title">收件人保护</h1>
       {snapshot?.policy_version && (
-        <span className="protected-recipients-version ui-header-pill" data-tabular="true">版本 {snapshot.policy_version}</span>
+        <span className="protected-recipients-version ui-header-pill" data-tabular="true">策略版本 v{snapshot.policy_version}</span>
       )}
       {expiresAtLabel && (
         <span className={`protected-recipients-version ui-header-pill protected-recipients-version--expiry${expired ? " is-expired" : ""}`} data-tabular="true">

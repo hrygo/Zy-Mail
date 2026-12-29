@@ -11,6 +11,7 @@ export type ThreadTimelineProps = {
   focusId: number;
   onOpenMail: (id: number, tab: MailDetailTab) => void;
   onOpenHumanCompose?: (launch: HumanComposeLaunch) => void;
+  hideMessageComposeActions?: boolean;
   loadMailDetail?: MailDetailLoader;
   initialMailDetail?: MailDetailData;
   markRead?: (ids: number[], isRead: boolean, signal?: AbortSignal) => Promise<unknown>;
@@ -120,6 +121,7 @@ export function ThreadTimeline({
   focusId,
   onOpenMail,
   onOpenHumanCompose,
+  hideMessageComposeActions = false,
   loadMailDetail,
   initialMailDetail,
   markRead,
@@ -304,11 +306,13 @@ export function ThreadTimeline({
     <section className="thread-timeline-panel" aria-label="会话通信轨迹">
       <div className="thread-toolbar">
         <span className="thread-toolbar__count">共 {emails.length} 封邮件</span>
-        <div className="thread-toolbar__actions">
-          <button type="button" onClick={expandAll}>全部展开</button>
-          <button type="button" onClick={collapseAll}>全部收起</button>
-          <button type="button" onClick={locateLatest}>定位最新</button>
-        </div>
+        {emails.length > 1 && (
+          <div className="thread-toolbar__actions">
+            <button type="button" onClick={expandAll}>全部展开</button>
+            <button type="button" onClick={collapseAll}>全部收起</button>
+            <button type="button" onClick={locateLatest}>定位最新</button>
+          </div>
+        )}
       </div>
       <ol className="thread-timeline">
         {groupedItems.map((item, index) => {
@@ -437,12 +441,14 @@ export function ThreadTimeline({
                 </div>
                 <div className="thread-message__actions" aria-label={`${senderName(mail)}邮件操作`}>
                   <button type="button" className="btn btn-sm btn-secondary" onClick={() => onOpenMail(mail.id, "body")}>查看完整邮件</button>
-                  <MailComposeActions
-                    mail={mail}
-                    onOpenHumanCompose={onOpenHumanCompose}
-                    compact
-                    blockedReason={isMessageSpam ? "垃圾邮件已禁用回复与转发，请先确认邮件并移出垃圾。" : undefined}
-                  />
+                  {!hideMessageComposeActions && (
+                    <MailComposeActions
+                      mail={mail}
+                      onOpenHumanCompose={onOpenHumanCompose}
+                      compact
+                      blockedReason={isMessageSpam ? "垃圾邮件已禁用回复与转发，请先确认邮件并移出垃圾。" : undefined}
+                    />
+                  )}
                   <button type="button" className="btn btn-sm btn-secondary" onClick={() => onOpenMail(mail.id, "attachments")}>附件 {mail.attachment_count || 0}</button>
                   <button type="button" className="btn btn-sm btn-secondary" onClick={() => onOpenMail(mail.id, "actions")}>行动项 {mail.action_count || 0}</button>
                 </div>

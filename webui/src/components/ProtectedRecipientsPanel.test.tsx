@@ -114,7 +114,7 @@ test("lists the installed recipients with a plain-language scope notice", async 
   // The read endpoint hands back the operator's real addresses, so it is UI-header gated.
   expect(calls[0]).toMatchObject({ method: "GET", url: "/api/protected-recipients", headers: { "x-zymail-ui": "1" } });
   expect(container?.textContent).toContain("收件人保护");
-  expect(container?.textContent).toContain("版本 1.0.0");
+  expect(container?.textContent).toContain("策略版本 v1.0.0");
   expect(container?.textContent).toContain("2 人");
   // The list is a confirmation gate, never a silent block.
   expect(container?.textContent).toContain("需要你再确认一次，不是禁止发送");

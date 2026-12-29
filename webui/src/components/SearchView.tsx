@@ -490,11 +490,15 @@ export function SearchView({
                     </label>
                     <label>
                       <span>{FILTER_LABELS.since}</span>
-                      <input name="since" type="date" autoComplete="off" value={filterDraft.since} onChange={(event) => updateDraft({ since: event.target.value })} />
+                      <span className="search-view__date-field" data-empty={filterDraft.since ? "false" : "true"}>
+                        <input name="since" type="date" autoComplete="off" value={filterDraft.since} onChange={(event) => updateDraft({ since: event.target.value })} />
+                      </span>
                     </label>
                     <label>
                       <span>{FILTER_LABELS.until}</span>
-                      <input name="until" type="date" autoComplete="off" value={filterDraft.until} onChange={(event) => updateDraft({ until: event.target.value })} />
+                      <span className="search-view__date-field" data-empty={filterDraft.until ? "false" : "true"}>
+                        <input name="until" type="date" autoComplete="off" value={filterDraft.until} onChange={(event) => updateDraft({ until: event.target.value })} />
+                      </span>
                     </label>
                     <div className="search-view__filter-actions">
                       <button type="button" className="btn btn-secondary btn-sm" onClick={closeAdvancedFilters}>取消</button>

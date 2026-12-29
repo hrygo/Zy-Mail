@@ -55,6 +55,7 @@ export function GlobalMailSearch({
     onSubmit(nextValue.trim(), scope);
     setExpanded(false);
     setActiveIndex(-1);
+    if (inputRef?.current) inputRef.current.scrollLeft = 0;
   };
 
   const submitSuggestion = (suggestion: MailSearchRecord) => {
@@ -197,6 +198,9 @@ export function GlobalMailSearch({
             setExpanded(true);
             onFocus?.();
           }}
+          onBlur={() => {
+            if (inputRef?.current) inputRef.current.scrollLeft = 0;
+          }}
           onKeyDown={handleKeyDown}
           aria-label="全局邮件搜索"
           aria-autocomplete="list"
@@ -204,7 +208,7 @@ export function GlobalMailSearch({
           aria-expanded={expanded && suggestions.length > 0}
           aria-controls={expanded && suggestions.length > 0 ? listId : undefined}
           aria-activedescendant={activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
-          placeholder={isCompactIdle ? "搜索邮件…" : "搜索全库邮件（主题、发件人、正文或附件）…"}
+          placeholder={isCompactIdle ? "搜索邮件…" : "搜索主题、发件人、正文或附件…"}
           className="global-mail-search__input"
         />
         {value.length > 0 && (
@@ -231,10 +235,11 @@ export function GlobalMailSearch({
               <button
                 type="button"
                 className="global-mail-search__cancel"
-                title="还原为原搜索词 (Esc)"
+                aria-label="取消编辑"
+                title="恢复已应用的搜索词"
                 onClick={onCancelEdit}
               >
-                取消编辑
+                {value.length === 0 ? "还原" : "取消编辑"}
               </button>
             )}
             <button

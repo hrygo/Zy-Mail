@@ -629,4 +629,45 @@ describe("Sidebar", () => {
     expect(onOpenStatus).toHaveBeenCalledTimes(1);
     expect(container.querySelector(".sidebar-more-popover")).toBeNull();
   });
+
+  it("BUG-06: surfaces warning 待更新 badge when systemOverall is stale even if sessionState is healthy", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={null}
+          health={{ sessionState: "healthy" }}
+          systemOverall="stale"
+          syncRunning={false}
+          activeJobType={null}
+          isCollapsed={false}
+          onSync={vi.fn()}
+          onOpenStatus={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    await act(async () => {
+      moreToggle?.click();
+    });
+
+    const statusBadge = container.querySelector('[data-testid="sidebar-status-item"] .sidebar-nav__badge--status-pending');
+    expect(statusBadge?.textContent).toContain("待更新");
+    expect(container.querySelector('[data-testid="sidebar-status-item"]')?.textContent).not.toContain("正常");
+  });
 });

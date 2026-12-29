@@ -169,7 +169,21 @@ function isSameMailDetail(prev: MailDetailData, next: MailDetailData): boolean {
 }
 
 export function PromptUnavailable({ message }: { message?: string | null }) {
-  return <span role="status" style={{ color: "var(--status-warning-fg)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>{message || "无法生成提示词"}</span>;
+  return (
+    <span
+      role="status"
+      style={{
+        color: "var(--status-warning-fg)",
+        fontSize: "var(--font-xs)",
+        fontWeight: "var(--weight-semibold)",
+        whiteSpace: "normal",
+        wordBreak: "keep-all",
+        overflowWrap: "break-word",
+      }}
+    >
+      {message || "无法生成提示词"}
+    </span>
+  );
 }
 
 const MAIL_DETAIL_PANEL_STYLE: React.CSSProperties = {
@@ -322,6 +336,7 @@ export function MailDetail({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
+      event.stopPropagation();
       setShowOverrideMenu(false);
       priorityBtnRef.current?.focus();
     };
@@ -335,14 +350,14 @@ export function MailDetail({
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEscape);
+    window.addEventListener("keydown", handleEscape, true);
     const menuEl = overrideMenuRef.current;
     if (menuEl) {
       menuEl.addEventListener("focusout", handleFocusOut);
     }
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("keydown", handleEscape, true);
       if (menuEl) {
         menuEl.removeEventListener("focusout", handleFocusOut);
       }
@@ -367,13 +382,15 @@ export function MailDetail({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
+      event.stopPropagation();
       setMoreMenuOpen(false);
+      moreMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     };
     document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEscape);
+    window.addEventListener("keydown", handleEscape, true);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("keydown", handleEscape, true);
     };
   }, [moreMenuOpen]);
 
@@ -1208,16 +1225,43 @@ export function MailDetail({
         });
       }
 
-      processImages();
-      document.addEventListener("DOMContentLoaded", processImages);
-      window.addEventListener("load", processImages);
+      function wrapWideTables() {
+        var tables = document.querySelectorAll('table:not([role="presentation"])');
+        tables.forEach(function(table) {
+          if (table.closest('[data-zymail-table-wrap]') || table.closest('[data-mail-block="signature"]')) return;
+          var parent = table.parentElement;
+          if (!parent) return;
+          var availableWidth = parent.clientWidth || document.documentElement.clientWidth || 0;
+          if (availableWidth > 0 && table.scrollWidth > availableWidth) {
+            var wrap = document.createElement("div");
+            wrap.setAttribute("data-zymail-table-wrap", "true");
+            wrap.style.maxWidth = "100%";
+            wrap.style.overflowX = "auto";
+            wrap.style.webkitOverflowScrolling = "touch";
+            parent.insertBefore(wrap, table);
+            wrap.appendChild(table);
+          }
+        });
+      }
+
+      function handleContentRefresh() {
+        processImages();
+        wrapWideTables();
+      }
+
+      handleContentRefresh();
+      document.addEventListener("DOMContentLoaded", handleContentRefresh);
+      window.addEventListener("load", handleContentRefresh);
       window.addEventListener("scroll", positionPreviewTrigger, { passive: true });
-      window.addEventListener("resize", positionPreviewTrigger);
-      setTimeout(processImages, 50);
-      setTimeout(processImages, 200);
-      setTimeout(processImages, 600);
-      setTimeout(processImages, 1500);
-      setTimeout(processImages, 3000);
+      window.addEventListener("resize", function() {
+        positionPreviewTrigger();
+        wrapWideTables();
+      });
+      setTimeout(handleContentRefresh, 50);
+      setTimeout(handleContentRefresh, 200);
+      setTimeout(handleContentRefresh, 600);
+      setTimeout(handleContentRefresh, 1500);
+      setTimeout(handleContentRefresh, 3000);
     })();
   </script>
 </body>
@@ -1945,7 +1989,7 @@ export function MailDetail({
       </div>
 
       {/* Tabs navigation with stable right tools layout (ISS-043) */}
-      <div className="mail-detail__body-tools">
+      <div className={`mail-detail__body-tools${activeTab === "body" && !isLight ? " mail-detail__body-tools--dark" : ""}`}>
         <div className="mail-detail__tablist" role="tablist">
           <button
             type="button"

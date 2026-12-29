@@ -1139,7 +1139,7 @@ export function TodayPanel({
             {activeTab === "today"
               ? "今日"
               : activeTab === "waiting"
-                ? "等待回执"
+                ? "等待中"
                 : "持续跟踪"}
           </h1>
           {latest && (() => {
