@@ -527,3 +527,59 @@ test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit
     expect(container.textContent).toContain("P2 普通");
   }
 });
+
+test("isolates spam view filters, keeps triage=spam on all chip, and renders dedicated empty/notice states", async () => {
+  const onTriageChange = vi.fn();
+  const onReadStatusChange = vi.fn();
+  const onLevelChange = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailboxListPanel
+        folder="inbound"
+        mode="thread"
+        onModeChange={vi.fn()}
+        levelFilter="P0"
+        onLevelChange={onLevelChange}
+        readStatusFilter="all"
+        onReadStatusChange={onReadStatusChange}
+        triageFilter="spam"
+        onTriageChange={onTriageChange}
+        onOpenGlobalSearch={vi.fn()}
+        page={1}
+        pageCount={1}
+        total={0}
+        limit={100}
+        onPageChange={vi.fn()}
+        onLimitChange={vi.fn()}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onClearFilters={vi.fn()}
+        hasRows={false}
+      >
+        <div>rows</div>
+      </MailboxListPanel>,
+    );
+  });
+
+  expect(container.querySelector(".mailbox-spam-notice")?.textContent).toContain("已安全隔离");
+  expect(container.querySelector('[data-filter-chip="all"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector('[data-filter-chip="unread"]')).not.toBeNull();
+  expect(container.querySelector('[data-filter-chip="open"]')).toBeNull();
+  expect(container.querySelector('[data-filter-chip="P0"]')).toBeNull();
+  expect(container.querySelector('[data-filter-chip="P1"]')).toBeNull();
+  expect(container.querySelector(".mailbox-filter-more-btn")).toBeNull();
+  expect(container.textContent).toContain("垃圾邮件箱为空");
+  expect(container.querySelector(".mailbox-state button")).toBeNull();
+
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-filter-chip="all"]')?.click();
+  });
+  expect(onTriageChange).not.toHaveBeenCalled();
+  expect(onLevelChange).toHaveBeenCalledWith("all");
+  expect(onReadStatusChange).toHaveBeenCalledWith("all");
+});

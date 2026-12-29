@@ -14,6 +14,7 @@ interface MailSelectionBarProps {
   allPageSelected: boolean;
   somePageSelected: boolean;
   busy?: boolean;
+  isSpamView?: boolean;
   presetCounts?: MailSelectionPresetCounts;
   onToggleSelectAllPage: () => void;
   onSelectPreset: (preset: MailSelectionPreset) => void;
@@ -36,10 +37,14 @@ export function MailSelectionBar({
   allPageSelected,
   somePageSelected,
   busy = false,
+  isSpamView = false,
   presetCounts,
   onToggleSelectAllPage,
   onSelectPreset,
 }: MailSelectionBarProps) {
+  const presetOptions = isSpamView
+    ? PRESET_OPTIONS.filter((option) => option.preset !== "open")
+    : PRESET_OPTIONS;
   const [menuOpen, setMenuOpen] = useState(false);
   const checkboxRef = useRef<HTMLInputElement | null>(null);
   const menuWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -195,7 +200,7 @@ export function MailSelectionBar({
             aria-label="快速批量选择"
             onKeyDown={handleMenuKeyDown}
           >
-            {PRESET_OPTIONS.map((option, index) => {
+            {presetOptions.map((option, index) => {
               const count = getPresetCount(option.preset);
               return (
                 <button
@@ -215,7 +220,7 @@ export function MailSelectionBar({
               );
             })}
             <button
-              ref={(el) => { itemRefs.current[PRESET_OPTIONS.length] = el; }}
+              ref={(el) => { itemRefs.current[presetOptions.length] = el; }}
               type="button"
               role="menuitem"
               className="mail-selection-bar__menu-item mail-selection-bar__menu-item--danger"

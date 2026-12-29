@@ -168,7 +168,7 @@ function isSameMailDetail(prev: MailDetailData, next: MailDetailData): boolean {
   return true;
 }
 
-function PromptUnavailable({ message }: { message?: string | null }) {
+export function PromptUnavailable({ message }: { message?: string | null }) {
   return <span role="status" style={{ color: "var(--status-warning-fg)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>{message || "无法生成提示词"}</span>;
 }
 
@@ -609,12 +609,14 @@ export function MailDetail({
   // refreshed detail lands: the stale action list must not resurrect the combined offer, and the
   // two pending-work notices stay mutually exclusive by construction.
   const hasTriagePendingAnswer = linkedPendingCount !== null;
+  const isSpam = memoIsSpam;
   // Handling a mail never completes work implicitly, so the combined action is offered next to the
   // pending-work notice instead of sitting beside the plain one-click "mark as handled" button.
-  const canCombineWithPendingWork = !hasTriagePendingAnswer
+  const canCombineWithPendingWork = !isSpam
+    && !hasTriagePendingAnswer
     && rawEmail.triage_state !== "handled"
     && pendingActionsFromDetail > 0;
-  const isSpam = memoIsSpam;
+  const showsSpamPendingNotice = !isSpam && showsPendingWorkNotice;
   const emailPrompt = !isSpam ? buildPromptSafely(() => buildEmailAgentPrompt(data)) : null;
   const threadPrompt = !isSpam ? buildPromptSafely(() => buildThreadAgentPrompt(email.id, {
     thread_id: threadData?.thread_id,
@@ -625,7 +627,7 @@ export function MailDetail({
     : null;
 
   const handleCopyBody = () => {
-    const textToCopy = email.html_body || email.text_body || "";
+    const textToCopy = isSpam ? (email.text_body || "") : (email.html_body || email.text_body || "");
     if (textToCopy) {
       navigator.clipboard.writeText(textToCopy);
       setCopied(true);
@@ -1306,9 +1308,13 @@ export function MailDetail({
         ? result.related_pending_count : null);
       showTriageMessage(state === "handled" && selectedActions?.length
         ? `邮件已处理，已完成 ${selectedActions.length} 项本地待办（飞书不自动同步）`
-        : `已更新为: ${state === "handled"
-          ? selectedActions ? "已处理，关联待办保留" : "已处理"
-          : state === "snoozed" ? "稍后处理" : state === "spam" ? "垃圾邮件" : "未处理"}`, 3000);
+        : state === "spam"
+          ? "已标为垃圾邮件并同步训练本地模型"
+          : isSpam && state === "open"
+            ? "已移出垃圾邮件并恢复至收件箱"
+            : `已更新为: ${state === "handled"
+              ? selectedActions ? "已处理，关联待办保留" : "已处理"
+              : state === "snoozed" ? "稍后处理" : "未处理"}`, 3000);
       onTriageChange?.(id, state);
       setPendingMailDecision(null);
       reloadDetail();
@@ -1398,27 +1404,35 @@ export function MailDetail({
               <button
                 ref={priorityBtnRef}
                 type="button"
-                onClick={() => setShowOverrideMenu((prev) => !prev)}
-                aria-haspopup="menu"
-                aria-expanded={showOverrideMenu}
-                aria-describedby={showsClassificationReason ? priorityReasonId : undefined}
-                title={`分类纠错与覆盖（当前分类：${(email.level?.trim() || "P2").toUpperCase()}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
+                disabled={isSpam}
+                onClick={() => {
+                  if (isSpam) return;
+                  setShowOverrideMenu((prev) => !prev);
+                }}
+                aria-haspopup={isSpam ? undefined : "menu"}
+                aria-expanded={isSpam ? undefined : showOverrideMenu}
+                aria-describedby={!isSpam && showsClassificationReason ? priorityReasonId : undefined}
+                title={isSpam
+                  ? "垃圾邮件固定为 P2，请先移出垃圾后再调整优先级"
+                  : `分类纠错与覆盖（当前分类：${(email.level?.trim() || "P2").toUpperCase()}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
                 className={`mail-detail__priority-btn badge-${(email.level?.trim() || "p2").toLowerCase()}`}
               >
                 <span>{(email.level?.trim() || "P2").toUpperCase()}</span>
-                {isManualClassification && (
+                {!isSpam && isManualClassification && (
                   <span aria-hidden="true" className="mail-detail__priority-manual-mark">✎</span>
                 )}
-                <UiIcon name="chevron-down" size={10} className="mail-detail__priority-chevron" />
+                {!isSpam && (
+                  <UiIcon name="chevron-down" size={10} className="mail-detail__priority-chevron" />
+                )}
               </button>
-              {showsClassificationReason && (
+              {!isSpam && showsClassificationReason && (
                 <span id={priorityReasonId} className="mail-detail__priority-reason sr-only">
                   <strong>{isManualClassification ? `手动判级 ${(email.level?.trim() || "P2").toUpperCase()}` : "自动判级依据"}</strong>
                   {hasClassificationReason && <span>：{classificationReason}</span>}
                 </span>
               )}
 
-              {showOverrideMenu && (
+              {!isSpam && showOverrideMenu && (
                 <div
                   ref={overrideMenuRef}
                   role="menu"
@@ -1525,7 +1539,7 @@ export function MailDetail({
                 ✓ 已处理
               </span>
             )}
-            {rawEmail.triage_state === "spam" && (
+            {isSpam && (
               <span
                 style={{
                   display: "inline-flex",
@@ -1595,7 +1609,7 @@ export function MailDetail({
                   )}
                 </button>
 
-                {rawEmail.triage_state === "handled" ? (
+                {!isSpam && (rawEmail.triage_state === "handled" ? (
                   <button
                     type="button"
                     disabled={triageLoading}
@@ -1625,9 +1639,9 @@ export function MailDetail({
                     <span className="mail-detail__btn-check" aria-hidden="true">✓</span>
                     <span className="mail-detail__btn-label">{" "}标记已处理</span>
                   </button>
-                )}
+                ))}
 
-                {rawEmail.triage_state === "spam" ? (
+                {isSpam ? (
                   <button
                     type="button"
                     disabled={triageLoading}
@@ -1742,7 +1756,7 @@ export function MailDetail({
                           <UiIcon name={rawEmail.is_read === 0 ? "mail-open" : "mail"} size={13} />
                           <span>{readLoading ? "保存中…" : rawEmail.is_read === 0 ? "标为已读" : "标为未读"}</span>
                         </button>
-                        {rawEmail.triage_state === "spam" ? (
+                        {isSpam ? (
                           <button
                             type="button"
                             role="menuitem"
@@ -1823,24 +1837,28 @@ export function MailDetail({
 
         {isSpam && (
           <div className="mail-detail__spam-banner" role="alert">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="mail-detail__spam-banner-copy">
               <UiIcon name="shield-alert" size={16} />
-              <span>
-                <strong>安全拦截：</strong>此邮件已被识别或标记为垃圾邮件。为防范安全风险，已通过前端安全策略禁用正文链接、附件下载与预览、回复与转发等交互操作。
-              </span>
+              <div className="mail-detail__spam-banner-text">
+                <span>
+                  <strong>安全拦截：</strong>此邮件已被识别或标记为垃圾邮件。已自动禁用正文链接、附件预览与下载、回复转发及 Agent 操作。
+                </span>
+                {hasClassificationReason && (
+                  <span className="mail-detail__spam-banner-reason">
+                    拦截依据：{classificationReason}
+                  </span>
+                )}
+              </div>
             </div>
-            {rawEmail.triage_state === "spam" && (
-              <button
-                type="button"
-                className="btn btn-xs btn-secondary"
-                disabled={triageLoading}
-                onClick={() => handleTriage("open")}
-                style={{ flexShrink: 0, fontWeight: "var(--weight-semibold)" }}
-                title="移出垃圾邮件并重新标为未处理"
-              >
-                <UiIcon name="reply" size={12} /> 移出垃圾以恢复
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-xs btn-secondary mail-detail__spam-banner-action"
+              disabled={triageLoading}
+              onClick={() => handleTriage("open")}
+              title="移出垃圾邮件并重新标为未处理"
+            >
+              <UiIcon name="reply" size={12} /> 移出垃圾以恢复
+            </button>
           </div>
         )}
 
@@ -1868,7 +1886,7 @@ export function MailDetail({
             </button>
           </div>
         )}
-        {!embeddedInToday && showsPendingWorkNotice && (
+        {!embeddedInToday && showsSpamPendingNotice && (
           <div role="status" className="mail-detail__linked-pending">
             <div className="mail-detail__linked-pending-info">
               <UiIcon name="clipboard" size={14} />
@@ -1999,9 +2017,10 @@ export function MailDetail({
           <button
             type="button"
             onClick={handleCopyBody}
+            title={isSpam ? "安全隔离：仅复制纯文本正文" : "复制邮件正文"}
             className="btn btn-xs btn-ghost mail-detail__copy-btn"
           >
-            {copied ? "✓ 已复制" : "复制正文"}
+            {copied ? "✓ 已复制" : (isSpam ? "复制纯文本" : "复制正文")}
           </button>
         </div>
       </div>
@@ -2109,7 +2128,7 @@ export function MailDetail({
                       </span>
                     )}
                     <span style={{ fontSize: "var(--font-xs)", color: "var(--text-primary)", padding: "2px 8px", borderRadius: "var(--radius-xs)", background: "var(--color-slate-200)", fontWeight: "var(--weight-semibold)" }}>
-                      {act.status}
+                      {act.status === "pending" ? "待处理" : act.status === "done" ? "已完成" : act.status === "skipped" ? "已跳过" : act.status}
                     </span>
                   </div>
                 </div>

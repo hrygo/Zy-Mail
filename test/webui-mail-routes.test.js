@@ -51,6 +51,17 @@ test("thread list route returns summaries and rejects invalid queries", async ()
     assert.equal(response.json().code, "INVALID_QUERY");
     assert.equal(response.json().message, "Invalid thread query");
   }
+
+  db.prepare(`INSERT INTO emails
+    (id, message_id, subject, from_addr, from_name, to_addr, date, text_body, thread_id, direction)
+    VALUES (8, '<route-spam-8>', 'Spam thread', 'spam@example.invalid', 'Spammer', 'me@example.com',
+            '2026-08-10T10:00:00+08:00', 'spam body', 'spam-thread', 'inbound')`).run();
+  db.prepare("INSERT INTO email_triage (email_id, state, version) VALUES (8, 'spam', 1)").run();
+
+  const spamOnly = await app.inject({ method: "GET", url: "/api/threads?direction=inbound&triage_state=spam&page=1&limit=30" });
+  assert.equal(spamOnly.statusCode, 200);
+  assert.equal(spamOnly.json().total, 1);
+  assert.equal(spamOnly.json().results[0].anchor_email_id, 8);
 });
 
 test("email route supports global direction and bounded sender/date/attachment filters", async () => {

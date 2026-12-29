@@ -107,4 +107,18 @@ describe("navigation persistence", () => {
     expect(window.location.search).toContain("view=mail-drafts");
     expect(window.history.length).toBeGreaterThanOrEqual(startLength + 1);
   });
+
+  it("persists and parses triage=spam for inbound mail view", () => {
+    saveNavigationState({ view: "mail", folder: "inbound", triageFilter: "spam" });
+    expect(window.location.search).toContain("view=mail");
+    expect(window.location.search).toContain("folder=inbound");
+    expect(window.location.search).toContain("triage=spam");
+
+    const fromUrl = parseNavigationFromUrl();
+    expect(fromUrl?.triageFilter).toBe("spam");
+
+    window.history.replaceState(null, "", "/");
+    const fromStorage = parseNavigationFromStorage();
+    expect(fromStorage?.triageFilter).toBe("spam");
+  });
 });

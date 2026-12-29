@@ -6,6 +6,7 @@ export const NAVIGATION_STORAGE_KEY = "zymail_navigation_state";
 export type PersistedNavigation = {
   view: PrimaryAppView;
   folder?: "inbound" | "outbound";
+  triageFilter?: "spam";
   mailId?: number | null;
   threadAnchorId?: number | null;
   mailTab?: MailDetailTab;
@@ -77,6 +78,7 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
 
     const view = rawView as PrimaryAppView;
     const folder = searchParams.get("folder") === "outbound" ? "outbound" : "inbound";
+    const isSpamRoute = view === "mail" && folder !== "outbound" && searchParams.get("triage") === "spam";
     const mailIdStr = searchParams.get("mail_id");
     const mailId = mailIdStr && /^\d+$/.test(mailIdStr) ? Number(mailIdStr) : null;
     const threadIdStr = searchParams.get("thread_id") || searchParams.get("anchor_id");
@@ -89,6 +91,7 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
     return {
       view,
       folder,
+      ...(isSpamRoute ? { triageFilter: "spam" as const } : {}),
       mailId,
       threadAnchorId,
       ...(view === "mail" && mailId && searchParams.get("history_sample") === "1" ? { historySample: true } : {}),
@@ -109,9 +112,12 @@ export function parseNavigationFromStorage(): PersistedNavigation | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && VALID_VIEWS.has(parsed.view)) {
+      const folder = parsed.folder === "outbound" ? "outbound" : "inbound";
+      const isSpamStored = parsed.view === "mail" && folder !== "outbound" && parsed.triageFilter === "spam";
       return {
         view: parsed.view,
-        folder: parsed.folder === "outbound" ? "outbound" : "inbound",
+        folder,
+        ...(isSpamStored ? { triageFilter: "spam" as const } : {}),
         mailId: typeof parsed.mailId === "number" ? parsed.mailId : null,
         threadAnchorId: typeof parsed.threadAnchorId === "number" ? parsed.threadAnchorId : null,
         knowledgeEntryId: typeof parsed.knowledgeEntryId === "string" ? parsed.knowledgeEntryId : null,
@@ -181,6 +187,9 @@ export function saveNavigationState(state: PersistedNavigation, options: { mode?
         params.set("entry", state.knowledgeEntryId);
       } else if (state.view === "mail") {
         if (state.folder) params.set("folder", state.folder);
+        if (state.folder !== "outbound" && state.triageFilter === "spam") {
+          params.set("triage", "spam");
+        }
         if (state.mailId) {
           params.set("mail_id", String(state.mailId));
           if (state.historySample) params.set("history_sample", "1");

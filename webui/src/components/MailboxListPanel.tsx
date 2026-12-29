@@ -138,17 +138,22 @@ export function MailboxListPanel({
   }, [levelFilter, readStatusFilter, triageFilter]);
 
   const isOutbound = folder === "outbound";
-  const isAll =
-    levelFilter === "all" &&
-    (isOutbound || (readStatusFilter === "all" && triageFilter === "all"));
-  const hasSearchFilters = !isAll;
-  const hasActiveFilters = !isAll || sortFilter !== "latest";
+  const isSpamView = folder === "inbound" && triageFilter === "spam";
+  const isAll = isSpamView
+    ? readStatusFilter === "all"
+    : levelFilter === "all" && (isOutbound || (readStatusFilter === "all" && triageFilter === "all"));
+  const hasSearchFilters = isSpamView ? readStatusFilter !== "all" : !isAll;
+  const hasActiveFilters = isSpamView
+    ? (readStatusFilter !== "all" || sortFilter !== "latest")
+    : (!isAll || sortFilter !== "latest");
 
   const handleQuickChip = (type: "all" | "unread" | "open" | "P0" | "P1" | "P2") => {
     if (type === "all") {
       onLevelChange("all");
       onReadStatusChange?.("all");
-      onTriageChange?.("all");
+      if (!isSpamView) {
+        onTriageChange?.("all");
+      }
     } else if (type === "unread") {
       onReadStatusChange?.(readStatusFilter === "unread" ? "all" : "unread");
     } else if (type === "open") {
@@ -242,7 +247,7 @@ export function MailboxListPanel({
               </button>
             )}
 
-            {!isOutbound && onTriageChange && (
+            {!isOutbound && !isSpamView && onTriageChange && (
               <button
                 type="button"
                 data-filter-chip="open"
@@ -255,74 +260,80 @@ export function MailboxListPanel({
               </button>
             )}
 
-            <button
-              type="button"
-              data-filter-chip="P0"
-              onClick={() => handleQuickChip("P0")}
-              className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
-              aria-pressed={levelFilter === "P0"}
-            >
-              <UiIcon name="priority-p0" size={12} /> P0
-            </button>
+            {!isSpamView && (
+              <>
+                <button
+                  type="button"
+                  data-filter-chip="P0"
+                  onClick={() => handleQuickChip("P0")}
+                  className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
+                  aria-pressed={levelFilter === "P0"}
+                >
+                  <UiIcon name="priority-p0" size={12} /> P0
+                </button>
 
-            <button
-              type="button"
-              data-filter-chip="P1"
-              onClick={() => handleQuickChip("P1")}
-              className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
-              aria-pressed={levelFilter === "P1"}
-            >
-              <UiIcon name="priority-p1" size={12} /> P1
-            </button>
+                <button
+                  type="button"
+                  data-filter-chip="P1"
+                  onClick={() => handleQuickChip("P1")}
+                  className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
+                  aria-pressed={levelFilter === "P1"}
+                >
+                  <UiIcon name="priority-p1" size={12} /> P1
+                </button>
+              </>
+            )}
           </div>
         }
         trailing={
           <>
             <div className="mailbox-panel__toolbar-actions">
-              <FilterPopover
-                activeCount={priorityActiveCount}
-                onResetAll={() => onLevelChange("all")}
-                label={priorityActiveCount ? levelFilter : "筛选"}
-                className="mailbox-filter-more-btn"
-              >
-                <button
-                  type="button"
-                  className={`mailbox-filter-popover__item${levelFilter === "P0" ? " mailbox-filter-popover__item--active" : ""}`}
-                  onClick={() => handleQuickChip("P0")}
+              {!isSpamView && (
+                <FilterPopover
+                  activeCount={priorityActiveCount}
+                  onResetAll={() => onLevelChange("all")}
+                  label={priorityActiveCount ? levelFilter : "筛选"}
+                  className="mailbox-filter-more-btn"
                 >
-                  <UiIcon name="priority-p0" size={12} />
-                  <span>P0 紧急</span>
-                </button>
-                <button
-                  type="button"
-                  className={`mailbox-filter-popover__item${levelFilter === "P1" ? " mailbox-filter-popover__item--active" : ""}`}
-                  onClick={() => handleQuickChip("P1")}
-                >
-                  <UiIcon name="priority-p1" size={12} />
-                  <span>P1 重要</span>
-                </button>
-                <button
-                  type="button"
-                  className={`mailbox-filter-popover__item${levelFilter === "P2" ? " mailbox-filter-popover__item--active" : ""}`}
-                  onClick={() => handleQuickChip("P2")}
-                >
-                  <UiIcon name="priority-p2" size={12} />
-                  <span>P2 普通</span>
-                </button>
-                {hasSearchFilters && (
-                  <>
-                    <div className="mailbox-filter-popover__divider" role="separator" />
-                    <button
-                      type="button"
-                      className="mailbox-filter-popover__item"
-                      onClick={() => onOpenGlobalSearch(true)}
-                    >
-                      <UiIcon name="search" size={12} />
-                      <span>沿用当前筛选搜索</span>
-                    </button>
-                  </>
-                )}
-              </FilterPopover>
+                  <button
+                    type="button"
+                    className={`mailbox-filter-popover__item${levelFilter === "P0" ? " mailbox-filter-popover__item--active" : ""}`}
+                    onClick={() => handleQuickChip("P0")}
+                  >
+                    <UiIcon name="priority-p0" size={12} />
+                    <span>P0 紧急</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mailbox-filter-popover__item${levelFilter === "P1" ? " mailbox-filter-popover__item--active" : ""}`}
+                    onClick={() => handleQuickChip("P1")}
+                  >
+                    <UiIcon name="priority-p1" size={12} />
+                    <span>P1 重要</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mailbox-filter-popover__item${levelFilter === "P2" ? " mailbox-filter-popover__item--active" : ""}`}
+                    onClick={() => handleQuickChip("P2")}
+                  >
+                    <UiIcon name="priority-p2" size={12} />
+                    <span>P2 普通</span>
+                  </button>
+                  {hasSearchFilters && (
+                    <>
+                      <div className="mailbox-filter-popover__divider" role="separator" />
+                      <button
+                        type="button"
+                        className="mailbox-filter-popover__item"
+                        onClick={() => onOpenGlobalSearch(true)}
+                      >
+                        <UiIcon name="search" size={12} />
+                        <span>沿用当前筛选搜索</span>
+                      </button>
+                    </>
+                  )}
+                </FilterPopover>
+              )}
 
               {hasSearchFilters && (
                 <button
@@ -339,24 +350,36 @@ export function MailboxListPanel({
               )}
             </div>
 
-            {/* Accessible Level Filter Select for Tests & Keyboard */}
-            <label className={`mailbox-level-filter mailbox-level-filter--${levelFilter.toLowerCase()} mailbox-level-filter--hidden`}>
-              <span className="sr-only">优先级筛选</span>
-              <select
-                value={levelFilter}
-                onChange={(event) => onLevelChange(event.target.value)}
-                title="选择优先级筛选级别"
-                aria-label="优先级筛选"
-              >
-                <option value="all">全部级别</option>
-                <option value="P0">P0 紧急</option>
-                <option value="P1">P1 重要</option>
-                <option value="P2">P2 普通</option>
-              </select>
-            </label>
+            {!isSpamView && (
+              /* Accessible Level Filter Select for Tests & Keyboard */
+              <label className={`mailbox-level-filter mailbox-level-filter--${levelFilter.toLowerCase()} mailbox-level-filter--hidden`}>
+                <span className="sr-only">优先级筛选</span>
+                <select
+                  value={levelFilter}
+                  onChange={(event) => onLevelChange(event.target.value)}
+                  title="选择优先级筛选级别"
+                  aria-label="优先级筛选"
+                >
+                  <option value="all">全部级别</option>
+                  <option value="P0">P0 紧急</option>
+                  <option value="P1">P1 重要</option>
+                  <option value="P2">P2 普通</option>
+                </select>
+              </label>
+            )}
           </>
         }
       />
+
+      {isSpamView && (
+        <div className="mailbox-spam-notice" role="note">
+          <UiIcon name="shield-alert" size={13} />
+          <span>
+            本视图中的邮件已安全隔离：默认禁用正文链接、附件与回复；移出垃圾会同步训练本地识别模型。
+            {mode === "thread" && hasRows ? "切至「逐封」可批量移出。" : ""}
+          </span>
+        </div>
+      )}
 
       {hasRows && selectionBar}
 
@@ -412,9 +435,26 @@ export function MailboxListPanel({
 
         {!loading && !error && !hasRows && (
           <div className="mailbox-state">
-            <strong>{hasActiveFilters ? `暂无符合条件的${modeLabel(mode)}` : `暂无${modeLabel(mode)}`}</strong>
-            <p>{hasActiveFilters ? "调整或清除筛选条件后重试。" : "完成邮件同步后，这里会显示结果。"}</p>
-            {hasActiveFilters && <button type="button" onClick={onClearFilters}>清除筛选</button>}
+            {isSpamView ? (
+              hasActiveFilters ? (
+                <>
+                  <strong>暂无符合条件的垃圾邮件</strong>
+                  <p>清除筛选条件后查看全部隔离邮件。</p>
+                  <button type="button" onClick={onClearFilters}>清除筛选</button>
+                </>
+              ) : (
+                <>
+                  <strong>垃圾邮件箱为空</strong>
+                  <p>被自动拦截或手动标为垃圾的邮件会安全隔离存放在这里。</p>
+                </>
+              )
+            ) : (
+              <>
+                <strong>{hasActiveFilters ? `暂无符合条件的${modeLabel(mode)}` : `暂无${modeLabel(mode)}`}</strong>
+                <p>{hasActiveFilters ? "调整或清除筛选条件后重试。" : "完成邮件同步后，这里会显示结果。"}</p>
+                {hasActiveFilters && <button type="button" onClick={onClearFilters}>清除筛选</button>}
+              </>
+            )}
           </div>
         )}
 

@@ -1,5 +1,5 @@
 import React from "react";
-import { Mail } from "../types";
+import { isSpamEmail, Mail } from "../types";
 import { PriorityBadge } from "./Badge";
 import { cleanSnippet, formatThreadTimestamp } from "../thread-view";
 import { UiIcon } from "./ui/SvgIcon";
@@ -10,6 +10,7 @@ interface MailListProps {
   selectedId?: number;
   selectedIds?: ReadonlySet<number>;
   ariaLabel?: string;
+  isSpamView?: boolean;
   onSelect: (mail: Mail) => void;
   onToggleSelect?: (mail: Mail, shiftKey: boolean) => void;
   onToggleRead?: (mail: Mail, isRead: boolean) => void;
@@ -52,6 +53,7 @@ function matchSnippetNode(mail: Mail) {
 
 export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
   ariaLabel,
+  isSpamView = false,
   onToggleSelect,
   onToggleRead,
   onToggleTriage,
@@ -64,14 +66,22 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
         const isChecked = Boolean(selectedIds?.has(mail.id));
         const hasSelectControl = Boolean(onToggleSelect);
         const isOutbound = folder === "outbound" || (folder === "all" && mail.direction === "outbound");
+        const isSpamMail = isSpamEmail(mail);
         const recipientList = parseAddressList(mail.to_list);
         const primaryRecipient = (recipientList.length > 0 ? recipientList[0] : mail.to_addr) || "未知收件人";
         const fullRecipients = recipientList.length > 0
           ? [...recipientList, ...parseAddressList(mail.cc_list)].join(", ")
           : [mail.to_addr, mail.cc_addr].filter(Boolean).join(", ");
+        const senderName = mail.from_name?.trim() || "";
+        const senderAddr = mail.from_addr?.trim() || "";
+        const inboundMetaText = isSpamView
+          ? (senderName && senderAddr && senderName.toLowerCase() !== senderAddr.toLowerCase()
+            ? `${senderName} <${senderAddr}>`
+            : senderAddr || senderName || "未知发件人")
+          : (senderName || senderAddr || "未知发件人");
         const metaText =
           !isOutbound
-            ? mail.from_name || mail.from_addr || "未知发件人"
+            ? inboundMetaText
             : primaryRecipient
             ? `发至: ${primaryRecipient}${recipientList.length > 1 ? ` 等 ${recipientList.length} 人` : ""}`
             : "未知收件人";
@@ -171,12 +181,19 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
                     {mail.subject || "(无主题)"}
                   </span>
                 </span>
-                {mail.level && <PriorityBadge level={mail.level} />}
+                {mail.level && !(isSpamView && mail.level === "P2") && <PriorityBadge level={mail.level} />}
               </span>
 
               <span className="mail-row__meta">
                 {folder === "all" && <span className={isOutbound ? "mail-row__direction mail-row__direction--outbound" : "mail-row__direction mail-row__direction--inbound"}>{isOutbound ? "发件" : "收件"}</span>}
-                <span className="mail-row__meta-info" title={isOutbound ? (fullRecipients || undefined) : (mail.from_name || mail.from_addr)}>
+                <span
+                  className="mail-row__meta-info"
+                  title={isOutbound
+                    ? (fullRecipients || undefined)
+                    : (isSpamView || isSpamMail) && senderAddr && senderName && senderName !== senderAddr
+                      ? `${senderName} <${senderAddr}>`
+                      : (mail.from_name || mail.from_addr)}
+                >
                   {metaText}
                 </span>
                 <time dateTime={mail.date}>{formatThreadTimestamp(mail.date)}</time>
@@ -212,6 +229,11 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
                 ) : (
                   <span className="mail-row__match-attachment">命中附件：{mail.match_excerpt.attachment_name}</span>
                 )
+              )}
+              {!isSpamView && isSpamMail && (
+                <span className="mail-row__spam-badge">
+                  <UiIcon name="ban" size={11} /> 垃圾邮件
+                </span>
               )}
               {mail.triage_state === "handled" && (
                 <button
