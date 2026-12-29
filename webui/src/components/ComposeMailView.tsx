@@ -633,6 +633,9 @@ export function ComposeMailView({
   const flushUnverified = useRef(false);
   /** Latest applied session, readable from an unmount cleanup. */
   const sessionRef = useRef<HumanComposeSession | null>(null);
+  /** Tracks a reply/forward draft freshly created by the server on open until the user actually edits it. */
+  const freshAutoCreatedIdRef = useRef<string | null>(null);
+  const userTouchedRef = useRef(false);
   const latestDraftRef = useRef<{
     session: HumanComposeSession | null;
     dirty: boolean;
@@ -647,6 +650,9 @@ export function ComposeMailView({
 
   const updateRecipientDraft = useCallback((field: RecipientField, value: string) => {
     recipientDraftSequence.current += 1;
+    if (value.trim().length > 0 && sessionRef.current && isEditableStatus(sessionRef.current.status)) {
+      userTouchedRef.current = true;
+    }
     setRecipientDrafts((current) => ({ ...current, [field]: value }));
   }, []);
 
@@ -799,6 +805,10 @@ export function ComposeMailView({
           pendingCreate.current = { key, api, promise: api.createHumanCompose(createInput) };
         }
         resolved = await pendingCreate.current.promise;
+        freshAutoCreatedIdRef.current = resolved.compose_id || null;
+        userTouchedRef.current = false;
+      } else {
+        freshAutoCreatedIdRef.current = null;
       }
       if (disposed) return;
       applySession(resolved);
@@ -827,6 +837,7 @@ export function ComposeMailView({
 
   const markDirty = useCallback(() => {
     editSeq.current += 1;
+    userTouchedRef.current = true;
     if (pendingSince.current === null) pendingSince.current = Date.now();
     setDirty(true);
     if (conflictLock.current) {
@@ -909,14 +920,15 @@ export function ComposeMailView({
   // A reload/closed tab must not silently drop a recipient that has not become a chip yet,
   // nor interrupt an upload or delivery. Internal return waits for an acknowledged save below.
   useEffect(() => {
-    if (!dirty && !hasPendingRecipient && saveState !== "saving" && !attachmentBusy && !sendBusy && !sendPreparing && !emailTemplateBusy && undoCountdown === null) return;
+    const editableNow = Boolean(session && isEditableStatus(session.status));
+    if (!dirty && !(editableNow && hasPendingRecipient) && saveState !== "saving" && !attachmentBusy && !sendBusy && !sendPreparing && !emailTemplateBusy && undoCountdown === null) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [attachmentBusy, dirty, emailTemplateBusy, hasPendingRecipient, saveState, sendBusy, sendPreparing, undoCountdown]);
+  }, [attachmentBusy, dirty, emailTemplateBusy, hasPendingRecipient, saveState, sendBusy, sendPreparing, session, undoCountdown]);
 
   const isCcVisible = showCc || recipients.cc.length > 0;
   const isBccVisible = showBcc || recipients.bcc.length > 0;
@@ -1204,6 +1216,8 @@ export function ComposeMailView({
     confirmedVersion.current = 0;
     appliedComposeId.current = null;
     createIntentRef.current = createInput;
+    freshAutoCreatedIdRef.current = null;
+    userTouchedRef.current = false;
     const next = pendingSession(intent);
     setSession(next);
     sessionRef.current = next;
@@ -2217,6 +2231,7 @@ export function ComposeMailView({
     lastHtmlRef.current = preview.html;
     setHtmlBody(preview.html);
     setAppliedEmailTemplate({ id: preview.templateId, name: preview.templateName });
+    userTouchedRef.current = true;
     emailTemplatePreviewRef.current = null;
     setEmailTemplatePreview(null);
     setEmailTemplateError(null);
@@ -2374,6 +2389,7 @@ export function ComposeMailView({
       return;
     }
     attachmentInFlight.current = true;
+    userTouchedRef.current = true;
     setAttachmentBusy(true);
     setGeneralError(null);
     try {
@@ -2504,6 +2520,7 @@ export function ComposeMailView({
       return;
     }
     attachmentInFlight.current = true;
+    userTouchedRef.current = true;
     setAttachmentBusy(true);
     try {
       if (saveSettled.current) await saveSettled.current;
@@ -2831,6 +2848,10 @@ export function ComposeMailView({
         : "正在处理附件或发送邮件，请等待完成后再离开。");
       return false;
     }
+    const initial = sessionRef.current;
+    if (!initial || !isEditableStatus(initial.status)) {
+      return true;
+    }
     const pendingField = (["to", "cc", "bcc"] as const).find((field) => recipientDrafts[field].trim());
     if (pendingField) {
       setGeneralError("请先按回车确认收件人地址，或清除未完成的输入，再保存返回。");
@@ -2841,8 +2862,21 @@ export function ComposeMailView({
       setGeneralError("请先选择保留本地内容或载入服务端版本，再返回。");
       return false;
     }
-    const initial = sessionRef.current;
-    if (!initial || !isEditableStatus(initial.status)) {
+    if (
+      freshAutoCreatedIdRef.current === initial.compose_id
+      && !userTouchedRef.current
+      && !latestDraftRef.current.dirty
+      && initial.compose_id
+    ) {
+      try {
+        await api.discardHumanCompose(initial.compose_id, composeVersion(initial));
+        writeStoredComposeId(null);
+        clearDraftBackup(initial.compose_id);
+        setDraftSessions((prev) => prev.filter((item) => item.compose_id !== initial.compose_id));
+        freshAutoCreatedIdRef.current = null;
+      } catch {
+        // Leaving an untouched auto-created reply/forward draft should never trap the user.
+      }
       return true;
     }
     exitInFlight.current = true;
@@ -2899,7 +2933,7 @@ export function ComposeMailView({
       exitInFlight.current = false;
       if (mountedRef.current) setExitBusy(false);
     }
-  }, [pushSave, recipientDrafts, undoCountdown]);
+  }, [api, composeVersion, pushSave, recipientDrafts, undoCountdown]);
 
   useEffect(() => {
     onNavigationGuardChange?.(prepareToLeave);
@@ -2929,6 +2963,11 @@ export function ComposeMailView({
     }
     try {
       const next = await api.discardHumanCompose(session.compose_id, composeVersion(session));
+      freshAutoCreatedIdRef.current = null;
+      userTouchedRef.current = false;
+      clearRecipientDrafts();
+      setRecipientErrors({});
+      setGeneralError(null);
       applySession(next);
       writeStoredComposeId(null);
       clearDraftBackup(session.compose_id);
@@ -2936,15 +2975,27 @@ export function ComposeMailView({
     } catch (error: unknown) {
       setGeneralError(errorMessage(error, "放弃邮件失败"));
     }
-  }, [api, applySession, composeVersion, sendBusy, session, startLocalDraft]);
+  }, [api, applySession, clearRecipientDrafts, composeVersion, sendBusy, session, startLocalDraft]);
+
+  const hasUntouchedAutoDraft = useCallback(() => {
+    const current = sessionRef.current;
+    return Boolean(
+      current?.compose_id
+      && freshAutoCreatedIdRef.current === current.compose_id
+      && !userTouchedRef.current
+      && !latestDraftRef.current.dirty
+      && isEditableStatus(current.status),
+    );
+  }, []);
 
   const handleNewCompose = useCallback(async () => {
     if (emailTemplateWorkRef.current) {
       setGeneralError(EMAIL_TEMPLATE_BUSY_MESSAGE);
       return;
     }
-    if (sendBusy || sendInFlight.current || hasPendingRecipient || attachmentInFlight.current || saveState === "saving" || saveState === "conflict") return;
-    if (dirty || saveState === "failed") {
+    const editableNow = Boolean(session && isEditableStatus(session.status));
+    if (sendBusy || sendInFlight.current || (editableNow && hasPendingRecipient) || attachmentInFlight.current || saveState === "saving" || saveState === "conflict") return;
+    if (editableNow && (dirty || saveState === "failed" || hasUntouchedAutoDraft())) {
       const ok = await prepareToLeave();
       if (!ok) return;
     }
@@ -2952,7 +3003,7 @@ export function ComposeMailView({
     setProtectedConfirm(false);
     setDraftsOpen(false);
     startLocalDraft({ mode: "new", reply_scope: "sender", source: null }, { mode: "new" });
-  }, [dirty, hasPendingRecipient, prepareToLeave, saveState, sendBusy, startLocalDraft]);
+  }, [dirty, hasPendingRecipient, hasUntouchedAutoDraft, prepareToLeave, saveState, sendBusy, session, startLocalDraft]);
 
   const handleDraftsToggle = useCallback(async () => {
     if (draftsOpen) {
@@ -2995,7 +3046,7 @@ export function ComposeMailView({
       setGeneralError("请等待当前操作完成，再切换邮件");
       return;
     }
-    if (dirty || saveState === "failed") {
+    if (dirty || saveState === "failed" || hasUntouchedAutoDraft()) {
       const ok = await prepareToLeave();
       if (!ok) return;
     }
@@ -3032,7 +3083,7 @@ export function ComposeMailView({
       draftSwitchInFlight.current = false;
       setDraftsLoading(false);
     }
-  }, [api, applySession, clearRecipientDrafts, dirty, hasPendingRecipient, prepareToLeave, saveState]);
+  }, [api, applySession, clearRecipientDrafts, dirty, hasPendingRecipient, hasUntouchedAutoDraft, prepareToLeave, saveState]);
 
   const totalAttachmentBytes = useMemo(() => {
     return session?.attachments.reduce((acc, att) => acc + (att.size || 0), 0) || 0;
@@ -3040,14 +3091,29 @@ export function ComposeMailView({
   const hasComposeContent = recipients.to.length > 0 || recipients.cc.length > 0 || recipients.bcc.length > 0
     || hasPendingRecipient || subject.trim().length > 0 || htmlBody.trim().length > 0 || (session?.attachments.length || 0) > 0;
 
+  const isUntouchedAutoDraft = Boolean(
+    session?.compose_id
+    && freshAutoCreatedIdRef.current === session.compose_id
+    && !userTouchedRef.current
+    && !dirty
+    && !hasPendingRecipient
+    && isEditableStatus(session.status)
+    && saveState === "saved"
+  );
+
+  const visibleDraftSessions = useMemo(() => {
+    if (!isUntouchedAutoDraft || !session?.compose_id) return draftSessions;
+    return draftSessions.filter((d) => d.compose_id !== session.compose_id);
+  }, [draftSessions, isUntouchedAutoDraft, session?.compose_id]);
+
   const unresolvedDraftAlert = useMemo(() => {
-    const hasFailed = draftSessions.some((d) => d.status === "failed");
+    const hasFailed = visibleDraftSessions.some((d) => d.status === "failed");
     if (hasFailed) return { type: "danger" as const, title: "有发送失败的写信记录待处理", label: "!" };
-    const hasUnverified = draftSessions.some((d) => d.status === "sent_unverified");
+    const hasUnverified = visibleDraftSessions.some((d) => d.status === "sent_unverified");
     if (hasUnverified) return { type: "warning" as const, title: "有待核验投递结果的写信记录", label: "!" };
-    if (draftSessions.length > 0) return { type: "info" as const, title: `有 ${draftSessions.length} 篇本地撰写草稿`, label: String(draftSessions.length) };
+    if (visibleDraftSessions.length > 0) return { type: "info" as const, title: `有 ${visibleDraftSessions.length} 篇本地撰写草稿`, label: String(visibleDraftSessions.length) };
     return null;
-  }, [draftSessions]);
+  }, [visibleDraftSessions]);
 
   const handleDiscardDraftItem = useCallback(async (event: React.MouseEvent, targetDraft: HumanComposeSession) => {
     event.stopPropagation();
@@ -3343,9 +3409,11 @@ export function ComposeMailView({
               ? "正在保存…"
               : isFailedSession && !dirty && saveState !== "failed" && saveState !== "conflict"
                 ? "发送失败"
-                : saveState === "saved"
-                  ? `已保存于 ${formatTime(session.updated_at)}`
-                  : saveError || (dirty ? "尚未保存 · 正在自动保存" : "尚未保存 · 开始输入后自动保存");
+                : isUntouchedAutoDraft
+                  ? "草稿已就绪（编辑后自动保存）"
+                  : saveState === "saved"
+                    ? `已保存于 ${formatTime(session.updated_at)}`
+                    : saveError || (dirty ? "尚未保存 · 正在自动保存" : "尚未保存 · 开始输入后自动保存");
   const intent = session.intent || { mode: "new" as const, reply_scope: "sender" as const, source: null };
   const modeLabel = intent.mode === "reply" ? "回复邮件" : intent.mode === "forward" ? "转发邮件" : "新邮件";
   const modeHint = intent.mode === "reply"
@@ -3492,7 +3560,7 @@ export function ComposeMailView({
                   <div className="compose-drafts-popover__title-row">
                     <div className="compose-drafts-popover__title">
                       <strong>本地撰写记录</strong>
-                      <span className="compose-drafts-popover__count">({draftSessions.length})</span>
+                      <span className="compose-drafts-popover__count">({visibleDraftSessions.length})</span>
                     </div>
                     <span className="compose-drafts-popover__distinct-badge">我的撰写</span>
                   </div>
@@ -3507,14 +3575,14 @@ export function ComposeMailView({
                   </div>
                 ) : draftsError ? (
                   <div className="compose-drafts-popover__error" role="alert">{draftsError}</div>
-                ) : draftSessions.length === 0 ? (
+                ) : visibleDraftSessions.length === 0 ? (
                   <div className="compose-drafts-popover__empty">
                     <p>暂无未发出的本地撰写草稿</p>
                     <span>在此直接撰写、回复或转发的草稿将保存在此</span>
                   </div>
                 ) : (
                   <div className="compose-drafts-popover__list">
-                    {draftSessions.map((draft) => {
+                    {visibleDraftSessions.map((draft) => {
                       const isCurrent = session ? draft.compose_id === session.compose_id : false;
                       const mode = draft.intent?.mode || "new";
                       const isDiscarding = discardingDraftIds.has(draft.compose_id);
@@ -4727,7 +4795,7 @@ export function ComposeMailView({
             <div className="compose-protected-confirm" role="alert">
               <p>放弃后，这封邮件的正文和附件将无法从写邮件页面恢复。</p>
               <button className="btn btn-danger btn-sm" type="button" onClick={() => void handleDiscard()} disabled={saveState === "saving"}>确认放弃</button>
-              <button className="btn btn-ghost btn-sm" type="button" onClick={() => setDiscardConfirm(false)}>继续编辑</button>
+              <button className="btn btn-secondary btn-sm" type="button" onClick={() => setDiscardConfirm(false)}>继续编辑</button>
             </div>
           )}
 
@@ -4768,7 +4836,9 @@ export function ComposeMailView({
                   )}
                 </>
               )}
-              {isEditableStatus(session.status) && <p id="compose-send-hint" className="compose-send-hint">{sendHint}</p>}
+              {isEditableStatus(session.status) && !(generalError && generalError === sendHint) && (
+                <p id="compose-send-hint" className="compose-send-hint">{sendHint}</p>
+              )}
             </div>
             <div className="compose-action-bar__actions">
               {session.status === "sent_verified" ? (

@@ -446,6 +446,7 @@ export function ThreadDetail({
           focusId={anchorEmailId}
           onOpenMail={openMail}
           onOpenHumanCompose={onOpenHumanCompose}
+          hideMessageComposeActions={data.count === 1}
           loadMailDetail={fetchMailDetail}
           markRead={persistLocalReadState}
           onReadChange={handleInternalReadChange}

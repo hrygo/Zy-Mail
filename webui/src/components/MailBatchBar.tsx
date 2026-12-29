@@ -9,6 +9,7 @@ interface MailBatchBarProps {
   allPageSelected: boolean;
   busy?: boolean;
   isSpamView?: boolean;
+  showSelectionControls?: boolean;
   onToggleSelectAllPage: () => void;
   onClearSelection: () => void;
   onBatchAction: (action: MailBatchAction) => void;
@@ -20,6 +21,7 @@ export function MailBatchBar({
   allPageSelected,
   busy = false,
   isSpamView = false,
+  showSelectionControls = true,
   onToggleSelectAllPage,
   onClearSelection,
   onBatchAction,
@@ -28,29 +30,33 @@ export function MailBatchBar({
 
   return (
     <div className="mail-batch-bar" role="region" aria-label="批量操作栏">
-      <div className="mail-batch-bar__summary">
-        <strong className="mail-batch-bar__count">已选 {selectedCount} 封</strong>
-        <div className="mail-batch-bar__summary-controls">
-          {pageCount > 0 && (
+      {showSelectionControls ? (
+        <div className="mail-batch-bar__summary">
+          <strong className="mail-batch-bar__count">已选 {selectedCount} 封</strong>
+          <div className="mail-batch-bar__summary-controls">
+            {pageCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                disabled={busy}
+                onClick={onToggleSelectAllPage}
+              >
+                {allPageSelected ? "取消全选" : "全选本页"}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-xs"
               disabled={busy}
-              onClick={onToggleSelectAllPage}
+              onClick={onClearSelection}
             >
-              {allPageSelected ? "取消全选" : "全选本页"}
+              清空
             </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs"
-            disabled={busy}
-            onClick={onClearSelection}
-          >
-            清空
-          </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <span className="mail-batch-bar__count sr-only">已选 {selectedCount} 封</span>
+      )}
 
       <div className="mail-batch-bar__actions">
         <button

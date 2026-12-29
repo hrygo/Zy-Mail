@@ -26,12 +26,30 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       assert.ok("dataVersion" in json);
       assert.ok("sync" in json);
       assert.equal("sessionState" in json, false);
+      assert.equal("systemOverall" in json, false);
 
       const uiRes = await app.inject({ method: "GET", url: "/api/health", headers: { "x-zymail-ui": "1" } });
       assert.equal(uiRes.statusCode, 200);
-      const { sessionState, ...baseHealth } = uiRes.json();
+      const { sessionState, systemOverall, ...baseHealth } = uiRes.json();
       assert.ok(["healthy", "unknown", "stale", "failed", "needs_action"].includes(sessionState));
+      assert.ok(["healthy", "unknown", "stale", "failed", "needs_action"].includes(systemOverall));
+      assert.equal(systemOverall, getSystemStatus({ db, probeSearch: false }).overall);
       assert.deepEqual(baseHealth, json);
+
+      // Verify /api/health with x-zymail-ui: 1 skips SQLite temp FTS virtual-table probe DDL
+      const execCalls = [];
+      const origExec = db.exec.bind(db);
+      db.exec = (sql, ...rest) => {
+        execCalls.push(String(sql));
+        return origExec(sql, ...rest);
+      };
+      try {
+        const uiRes2 = await app.inject({ method: "GET", url: "/api/health", headers: { "x-zymail-ui": "1" } });
+        assert.equal(uiRes2.statusCode, 200);
+        assert.equal(execCalls.some((sql) => sql.includes("zymail_fts_probe")), false);
+      } finally {
+        db.exec = origExec;
+      }
     } finally {
       await app.close();
       db.close();

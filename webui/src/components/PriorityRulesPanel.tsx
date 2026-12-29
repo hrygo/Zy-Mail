@@ -607,7 +607,7 @@ export function PriorityRulesPanel({
     <div className="priority-rules-title-row ui-header-leading">
       <h1 id="priority-rules-title" className="priority-rules-topbar-title ui-header-title">优先级规则</h1>
       {serverSnapshot && (
-        <span className="priority-rules-revision ui-header-pill" data-tabular="true">版本 {serverSnapshot.revision}</span>
+        <span className="priority-rules-revision ui-header-pill" data-tabular="true">修订 v{serverSnapshot.revision}</span>
       )}
       {isDirty && (
         <span className="priority-rules-dirty-indicator ui-header-pill" role="status">有未保存更改</span>

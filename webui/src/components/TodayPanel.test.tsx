@@ -2306,4 +2306,39 @@ describe("Today restore latch", () => {
     );
     expect(window.location.search).toContain("today=tracking");
   });
+
+  it("BUG-04 & UI-15: Escape closes only open snooze menu in split view and 等待中 tab renders matching H1", async () => {
+    window.history.replaceState(null, "", "/");
+    stub();
+    await render();
+
+    const firstCard = container.querySelector<HTMLElement>("[data-card-key]");
+    expect(firstCard).not.toBeNull();
+    const openTarget = firstCard!.querySelector<HTMLButtonElement>("button.today-row-select");
+    expect(openTarget).not.toBeNull();
+    await act(async () => openTarget!.click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const inspector = () => container.querySelector('aside.today-inspector[aria-label="工作处理区"]');
+    expect(inspector()).not.toBeNull();
+
+    const snoozeTrigger = container.querySelector<HTMLButtonElement>(".today-snooze-wrap > button");
+    expect(snoozeTrigger).not.toBeNull();
+
+    await act(async () => snoozeTrigger!.click());
+    expect(container.querySelector(".today-snooze-menu")).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+
+    expect(container.querySelector(".today-snooze-menu")).toBeNull();
+    expect(inspector()).not.toBeNull();
+
+    await click("等待中");
+    expect(container.querySelector("h1")?.textContent?.trim()).toBe("等待中");
+  });
 });

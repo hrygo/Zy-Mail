@@ -111,7 +111,24 @@
   border-block-start: var(--border-width) solid var(--border-card);
 }
 
-.daily-schedule__disclosure .btn-ghost {
+.daily-schedule__actions .btn-ghost,
+.daily-schedule__disclosure .btn-ghost,
+.daily-schedule > .btn-ghost {
+  border: var(--border-width) solid var(--border-card);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.daily-schedule__actions .btn-ghost:hover:not(:disabled),
+.daily-schedule__disclosure .btn-ghost:hover:not(:disabled),
+.daily-schedule > .btn-ghost:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.daily-schedule__disclosure .btn-ghost,
+.daily-schedule > .btn-ghost {
   justify-self: start;
 }
 

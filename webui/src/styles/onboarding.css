@@ -156,7 +156,6 @@
   height: 3px;
   background: var(--color-slate-200);
   border-radius: var(--radius-full);
-  transition: background-color var(--native-transition-normal);
 }
 
 .onboarding-step-tab:hover .onboarding-step-tab__track {

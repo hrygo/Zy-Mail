@@ -13,6 +13,7 @@ import {
   MailSearchFilters,
   MailSearchRecord,
   MailSearchResponse,
+  SystemStatus,
   ThreadSummary,
   WorkspaceSelection,
   isSpamEmail,
@@ -235,9 +236,10 @@ function projectMailboxSync(row: NonNullable<HealthResponse["sync"]>["inbound"])
   };
 }
 
-function projectHealth({ sessionState, sync }: HealthResponse): Health {
+function projectHealth({ sessionState, systemOverall, sync }: HealthResponse): Health {
   return {
     sessionState,
+    ...(systemOverall ? { systemOverall } : {}),
     sync: { inbound: projectMailboxSync(sync?.inbound), outbound: projectMailboxSync(sync?.outbound) },
   };
 }
@@ -361,6 +363,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const initialNav = useMemo(() => getInitialNavigation(initialView), [initialView]);
   const resolvedInitialView = resolveWorkspaceEntry(initialNav.view);
   const [health, setHealth] = useState<Health | null>(null);
+  const [systemOverall, setSystemOverall] = useState<SystemStatus["overall"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<AppView>(initialNav.view);
   const navigationGuardRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -1119,6 +1122,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           refreshForExternalDataChangeRef.current();
         }
         updateIfChanged(setHealth, projectHealth(next), isSameDisplayState);
+        if (next.systemOverall) setSystemOverall(next.systemOverall);
         setError(null);
       })
       .catch((reason: unknown) => {
@@ -1219,6 +1223,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         refreshForExternalDataChangeRef.current();
       }
       updateIfChanged(setHealth, projectHealth(next), isSameDisplayState);
+      if (next.systemOverall) setSystemOverall(next.systemOverall);
       setError(null);
     } catch (reason) {
       if (!applyingRestartExpectedRef.current) {
@@ -2403,6 +2408,19 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     />
   ) : null;
 
+  const inSearchJourneyRef = useRef<boolean>(view === "search");
+  useEffect(() => {
+    if (view === "search") {
+      inSearchJourneyRef.current = true;
+    } else if (view !== "compose" && inSearchJourneyRef.current) {
+      inSearchJourneyRef.current = false;
+      setSearchDraft("");
+      setSearchDraftScope("all");
+      setSearchDraftKeywordMode("phrase");
+      setSearchDraftFilters(DEFAULT_MAIL_SEARCH_FILTERS);
+    }
+  }, [view]);
+
   const activeBatchBar = selectedMailIds.size > 0 ? (
     <MailBatchBar
       selectedCount={selectedMailIds.size}
@@ -2410,6 +2428,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       allPageSelected={allPageSelected}
       busy={batchBusy}
       isSpamView={isActiveSpamView}
+      showSelectionControls={false}
       onToggleSelectAllPage={handleToggleSelectAllPage}
       onClearSelection={handleClearBatchSelection}
       onBatchAction={(action) => void handleBatchAction(action)}
@@ -2683,6 +2702,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             triageFilter={triageFilter}
             dashboard={dashboard}
             health={health}
+            systemOverall={systemOverall}
             error={error}
             syncRunning={syncRunning}
             activeJobType={activeJobType}
@@ -2737,9 +2757,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 value: searchDraft,
                 scope: searchDraftScope,
                 keywordMode: searchDraftKeywordMode,
-                committedValue: searchContext.query,
-                committedScope: searchContext.filters.direction,
-                committedKeywordMode: searchContext.keywordMode,
+                committedValue: view === "search" ? searchContext.query : "",
+                committedScope: view === "search" ? searchContext.filters.direction : "all",
+                committedKeywordMode: view === "search" ? searchContext.keywordMode : searchDraftKeywordMode,
                 recentQueries: recentSearches,
                 inputRef: searchInputRef,
                 compact: true,
@@ -2973,6 +2993,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               <ServiceStatusPanel
                 onLogin={handleLoginInstruction}
                 onRetrySync={requestSync}
+                onStatusChange={(next) => setSystemOverall(next.overall)}
                 syncRunning={syncRunning}
                 activeJobType={activeJobType}
                 initialSection={view === "jobs" ? "activity" : undefined}
@@ -3079,14 +3100,20 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     </svg>
                   </div>
                   <h2 className="detail-empty-state__title">
-                    {folder === "inbound" && triageFilter === "spam" ? "请选择一封隔离邮件" : "请选择一封邮件"}
+                    {listMode === "thread"
+                      ? (folder === "inbound" && triageFilter === "spam" ? "请选择一个隔离会话" : "请选择一个会话")
+                      : (folder === "inbound" && triageFilter === "spam" ? "请选择一封隔离邮件" : "请选择一封邮件")}
                   </h2>
                   <p className="detail-empty-state__description">
-                    {folder === "outbound"
-                      ? "选择已发送邮件查看正文、附件与会话线程，或继续跟进并跟踪进展。"
-                      : folder === "inbound" && triageFilter === "spam"
-                        ? "隔离邮件默认禁用正文链接、附件下载与回复转发；核实误判后可一键移出垃圾并恢复至收件箱。"
-                        : "选择邮件查看富文本正文、提取的行动项、附件与会话线程。"}
+                    {listMode === "thread"
+                      ? (folder === "inbound" && triageFilter === "spam"
+                        ? "隔离会话默认禁用正文链接、附件下载与回复转发；核实误判后可一键移出垃圾并恢复至收件箱。"
+                        : "选择会话查看完整往来时间线、参与人与附件。")
+                      : folder === "outbound"
+                        ? "选择已发送邮件查看正文、附件与会话线程，或继续跟进并跟踪进展。"
+                        : folder === "inbound" && triageFilter === "spam"
+                          ? "隔离邮件默认禁用正文链接、附件下载与回复转发；核实误判后可一键移出垃圾并恢复至收件箱。"
+                          : "选择邮件查看富文本正文、提取的行动项、附件与会话线程。"}
                   </p>
                 </section>
               )}

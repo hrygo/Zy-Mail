@@ -4089,5 +4089,71 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   expect(container.textContent).toContain("返回垃圾邮件");
 });
 
+test("UI-02: leaving search view clears draft and committedValue so non-search pages do not stay dirty", async () => {
+  const fetchMock = vi.fn(async (input: string) => {
+    const url = String(input);
+    if (url.startsWith("/api/health")) {
+      return { ok: true, json: async () => ({ status: "ok", dataVersion: 1, sessionState: "healthy", sync: {} }) };
+    }
+    if (url.startsWith("/api/dashboard")) {
+      return { ok: true, json: async () => ({ total: 0, unreadTotal: 0, spamCount: 0, spamUnread: 0, awaitingDraftsCount: 0, byDirection: [] }) };
+    }
+    if (url.startsWith("/api/emails/search") || url.startsWith("/api/search")) {
+      return { ok: true, json: async () => ({ results: [], total: 0, page: 1, pageCount: 1, limit: 50, counts: { all: 0, inbound: 0, outbound: 0 } }) };
+    }
+    if (url.startsWith("/api/action-items")) {
+      return { ok: true, json: async () => ({ items: [] }) };
+    }
+    return { ok: true, json: async () => ({}) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+  await act(async () => {
+    root?.render(<App initialView="mail" />);
+    await flush();
+  });
+
+  const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="全局邮件搜索"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchInput, "zzzxxyyynomatch999");
+  searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await act(async () => { searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await flush(); });
+  expect(searchInput.value).toBe("zzzxxyyynomatch999");
+
+  const actionsNav = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "行动项",
+  );
+  expect(actionsNav).toBeDefined();
+  await act(async () => { actionsNav!.click(); await flush(); });
+
+  const searchShellText = container.querySelector(".global-mail-search")?.textContent || "";
+  expect(searchInput.value).toBe("");
+  expect(searchShellText).not.toContain("还原");
+  expect(searchShellText).not.toContain("取消编辑");
+  expect(searchShellText).not.toContain("按 Enter 搜索");
+
+  // Indirect exit: search -> compose -> actions must also clear searchDraft and avoid dirty edit state
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchInput, "间接跳转测试");
+  searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await act(async () => { searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await flush(); });
+  expect(searchInput.value).toBe("间接跳转测试");
+
+  const composeNav = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "写邮件",
+  );
+  expect(composeNav).toBeDefined();
+  await act(async () => { composeNav!.click(); await flush(); });
+  await act(async () => { actionsNav!.click(); await flush(); });
+
+  const searchShellAfterIndirect = container.querySelector(".global-mail-search")?.textContent || "";
+  expect(searchInput.value).toBe("");
+  expect(searchShellAfterIndirect).not.toContain("还原");
+  expect(searchShellAfterIndirect).not.toContain("取消编辑");
+  expect(searchShellAfterIndirect).not.toContain("按 Enter 搜索");
+});
+
 
 

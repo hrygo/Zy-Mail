@@ -954,4 +954,49 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
     expect(feedback?.textContent).toContain("已标为已处理");
     expect(feedback?.textContent).toContain("撤销 (Z)");
   });
+
+  it("BUG-05: shows today's date in header instead of historical fallbackDate when today has no report", async () => {
+    const cstParts = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10).split("-");
+    const expectedTodayShort = `${Number(cstParts[1])}月${Number(cstParts[2])}日`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [makeReport("2026-11-27-001", null)], has_more: false });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId={null}
+          fallbackReport={{
+            date: "2026-11-27",
+            report_date: "2026-11-27",
+            title: "2026-11-27 晨间日报",
+            deployed_at: null,
+            status: "delivered",
+            file_root: "obsidian-output",
+            file_path: "2026-11-27.md",
+          }}
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const heading = container.querySelector(".today-report-header__title-wrap h2")?.textContent?.trim();
+    expect(heading).toBe(`${expectedTodayShort} 晨报`);
+    expect(heading).not.toContain("11月27日");
+  });
 });

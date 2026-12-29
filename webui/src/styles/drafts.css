@@ -44,7 +44,7 @@
   overflow: hidden;
   white-space: nowrap;
   box-sizing: border-box;
-  transition: background var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
+  transition: box-shadow var(--native-transition-fast);
 }
 
 .mail-drafts-filter-chip[data-count]::after {

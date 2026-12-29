@@ -137,6 +137,7 @@ export interface ServiceStatusPanelProps {
   onLogin?: () => void;
   onRetrySync?: (type: "fetch" | "fetchSent") => void;
   onOpenJobs?: () => void;
+  onStatusChange?: (status: SystemStatus) => void;
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
   initialSection?: "activity";
@@ -315,9 +316,43 @@ function renderColorizedLog(rawLog?: string) {
   });
 }
 
+function formatJobReadableDetails(job: JobStatus): Array<{ label: string; value: string }> {
+  const details: Array<{ label: string; value: string }> = [
+    { label: "同步类型", value: formatJobTitle(job.type) },
+    { label: "执行状态", value: formatJobBadge(job.status) },
+  ];
+  const raw = job.log?.trim() || "";
+  if (raw) {
+    for (const line of raw.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) continue;
+      try {
+        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+        if (typeof parsed.kind === "string") {
+          details.push({
+            label: "方向",
+            value: parsed.kind === "outbound" ? "发件箱" : parsed.kind === "inbound" ? "收件箱" : parsed.kind,
+          });
+        }
+        if (typeof parsed.scanned === "number") details.push({ label: "扫描邮件", value: `${parsed.scanned} 封` });
+        if (typeof parsed.inserted === "number") details.push({ label: "新增入库", value: `${parsed.inserted} 封` });
+        if (typeof parsed.updated === "number") details.push({ label: "更新记录", value: `${parsed.updated} 封` });
+        if (typeof parsed.skipped === "number") details.push({ label: "跳过", value: `${parsed.skipped} 封` });
+        if (typeof parsed.errors === "number") details.push({ label: "错误", value: `${parsed.errors} 项` });
+        if (typeof parsed.duration_ms === "number") details.push({ label: "耗时", value: `${(parsed.duration_ms / 1000).toFixed(1)} 秒` });
+      } catch {
+        // Skip non-JSON log lines.
+      }
+    }
+  }
+  if (job.error?.trim()) details.push({ label: "错误信息", value: job.error.trim() });
+  return details;
+}
+
 export function ServiceStatusPanel({
   onLogin,
   onRetrySync,
+  onStatusChange,
   syncRunning = false,
   activeJobType = null,
   initialSection,
@@ -354,6 +389,7 @@ export function ServiceStatusPanel({
       })
       .then((data) => {
         setStatus(data);
+        onStatusChange?.(data);
         setCheckedAt(new Date());
         setLoading(false);
       })
@@ -361,7 +397,7 @@ export function ServiceStatusPanel({
         setError(err instanceof Error ? err.message : "获取状态失败");
         setLoading(false);
       });
-  }, []);
+  }, [onStatusChange]);
 
   const loadJobs = useCallback(() => {
     fetch("/api/jobs")
@@ -775,6 +811,13 @@ export function ServiceStatusPanel({
     Boolean(onLogin) &&
     (status?.overall === "needs_action" || summary?.sessionComp?.action === "login");
 
+  const mailSyncStale =
+    summary?.inboundComp?.state === "stale" || summary?.outboundComp?.state === "stale";
+  const showHeroSyncActions =
+    Boolean(onRetrySync)
+    && !needsLoginPrimary
+    && (isJobRunning || status?.overall === "failed" || mailSyncStale);
+
   const topbarLeadingContent = (
     <div className="sync-status-topbar-leading ui-header-leading">
       <h1 id="service-status-title" className="sync-status-topbar-title ui-header-title">
@@ -872,7 +915,7 @@ export function ServiceStatusPanel({
                     <StatusIcon kind="key" />
                     去登录
                   </button>
-                ) : onRetrySync ? (
+                ) : showHeroSyncActions && onRetrySync ? (
                   <button
                     type="button"
                     onClick={() => onRetrySync("fetch")}
@@ -887,7 +930,7 @@ export function ServiceStatusPanel({
                   </button>
                 ) : null}
 
-                {!needsLoginPrimary && onRetrySync && (
+                {showHeroSyncActions && onRetrySync && (
                   <button
                     type="button"
                     onClick={() => onRetrySync("fetchSent")}
@@ -1105,8 +1148,17 @@ export function ServiceStatusPanel({
                           </div>
                         )}
 
+                        <div className="sync-activity-readable-summary">
+                          {formatJobReadableDetails(job).map((entry) => (
+                            <div key={entry.label} className="sync-activity-readable-item">
+                              <span className="sync-activity-readable-label">{entry.label}</span>
+                              <span className="sync-activity-readable-value">{entry.value}</span>
+                            </div>
+                          ))}
+                        </div>
+
                         <div className="sync-activity-log-bar">
-                          <span className="sync-activity-log-label">任务 #{job.id} 详细日志</span>
+                          <span className="sync-activity-log-label">任务 #{job.id} 详情</span>
                           <button
                             type="button"
                             className="btn btn-xs btn-secondary"
@@ -1118,9 +1170,12 @@ export function ServiceStatusPanel({
                           </button>
                         </div>
 
-                        <pre className="sync-log-viewer sync-activity-log">
-                          {renderColorizedLog(job.log)}
-                        </pre>
+                        <details className="sync-activity-raw-log">
+                          <summary>查看原始技术日志</summary>
+                          <pre className="sync-log-viewer sync-activity-log">
+                            {renderColorizedLog(job.log)}
+                          </pre>
+                        </details>
                       </div>
                     )}
                   </div>

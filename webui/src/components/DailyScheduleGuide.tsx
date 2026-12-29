@@ -460,7 +460,11 @@ export function DailyScheduleGuide({
         </>
       )}
 
-      {!setup && source && prompt && <p className="daily-schedule__source">{source}</p>}
+      {!setup && source && prompt && (
+        <p className="daily-schedule__source">
+          当前邮箱：{status?.mailbox_hint}（复制指令时会自动附带本机连接信息）
+        </p>
+      )}
 
       {prompt && (
         <HelpDisclosure label={`Agent 找不到 ${BRAND_DISPLAY_NAME}`}>

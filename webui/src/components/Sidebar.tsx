@@ -1,6 +1,6 @@
 import React from "react";
 import { getTauriCurrentWindow, resolveDesktopPlatform, type EmbedMode } from "../embed-mode";
-import { Dashboard, Health } from "../types";
+import { Dashboard, Health, SystemStatus } from "../types";
 import { APP_VERSION, formatDisplayVersion } from "../version";
 import { type UpdateBadgeKind } from "../update/update-presentation";
 import { BRAND_DISPLAY_NAME, BRAND_TAGLINE, splitBrandDisplayName } from "../brand";
@@ -26,6 +26,7 @@ interface SidebarProps {
   triageFilter?: string;
   dashboard: Dashboard | null;
   health?: Health | null;
+  systemOverall?: SystemStatus["overall"] | null;
   error?: string | null;
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
@@ -57,6 +58,7 @@ export function Sidebar({
   triageFilter,
   dashboard,
   health = null,
+  systemOverall = null,
   error = null,
   syncRunning = false,
   isCollapsed = false,
@@ -101,13 +103,29 @@ export function Sidebar({
   const outboundState = health?.sync?.outbound;
   const mailboxSyncFailed = Boolean(inboundState?.failed || outboundState?.failed);
   const systemTone: "healthy" | "error" | "pending" =
-    Boolean(error) || mailboxSyncFailed || health?.sessionState === "needs_action"
+    Boolean(error)
+    || mailboxSyncFailed
+    || health?.sessionState === "needs_action"
+    || systemOverall === "needs_action"
+    || systemOverall === "failed"
       ? "error"
-      : syncRunning || !health || health?.sessionState === "stale" || health?.sessionState === "failed"
+      : syncRunning
+        || !health
+        || health?.sessionState === "stale"
+        || health?.sessionState === "failed"
+        || systemOverall === "stale"
         ? "pending"
         : "healthy";
   const systemStatusLabel =
-    syncRunning ? "同步中…" : systemTone === "healthy" ? "正常" : systemTone === "error" ? "异常" : "连接中";
+    syncRunning
+      ? "同步中…"
+      : systemTone === "error"
+        ? "异常"
+        : systemOverall === "stale" && !error && !mailboxSyncFailed
+          ? "待更新"
+          : systemTone === "healthy"
+            ? "正常"
+            : "连接中";
   const systemStatusSummary =
     systemTone === "healthy"
       ? "服务正常"
@@ -115,12 +133,19 @@ export function Sidebar({
         ? error
         : mailboxSyncFailed
           ? "同步异常"
-          : health?.sessionState === "needs_action"
+          : health?.sessionState === "needs_action" || systemOverall === "needs_action"
             ? "需要重新登录"
-            : syncRunning
-              ? "同步中…"
-              : "连接中";
+            : systemOverall === "failed"
+              ? "部分同步或服务异常"
+              : systemOverall === "stale"
+                ? "部分任务或索引待更新"
+                : syncRunning
+                  ? "同步中…"
+                  : "连接中";
   const showSystemIndicator = Boolean(onOpenStatus || onSync);
+  const blurOnPointerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (event.detail > 0) event.currentTarget.blur();
+  };
 
   const [isMoreExpanded, setIsMoreExpanded] = React.useState(isSecondaryActive);
   const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
@@ -160,7 +185,8 @@ export function Sidebar({
       {/* Group 1: Mail Governance */}
       <button
         type="button"
-        onClick={() => {
+        onClick={(event) => {
+          blurOnPointerClick(event);
           onNavigateSpam?.();
           onItemClick?.();
         }}
@@ -188,7 +214,8 @@ export function Sidebar({
       {/* Priority rules */}
       <button
         type="button"
-        onClick={() => {
+        onClick={(event) => {
+          blurOnPointerClick(event);
           onNavigatePriorityRules();
           onItemClick?.();
         }}
@@ -215,7 +242,8 @@ export function Sidebar({
       {/* Protected recipients */}
       <button
         type="button"
-        onClick={() => {
+        onClick={(event) => {
+          blurOnPointerClick(event);
           onNavigateProtectedRecipients();
           onItemClick?.();
         }}
@@ -238,7 +266,8 @@ export function Sidebar({
       <button
         type="button"
         data-testid="sidebar-status-item"
-        onClick={() => {
+        onClick={(event) => {
+          blurOnPointerClick(event);
           (onOpenStatus ?? onNavigateJobs)();
           onItemClick?.();
         }}
@@ -496,7 +525,10 @@ export function Sidebar({
           type="button"
           data-testid="sidebar-compose"
           aria-label="写邮件"
-          onClick={onNavigateCompose}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateCompose();
+          }}
           className={`btn btn-primary btn-md sidebar-compose-cta${isCollapsed ? " sidebar-compose-cta--collapsed" : ""}`}
           title="写邮件"
         >
@@ -513,7 +545,10 @@ export function Sidebar({
         {/* Today */}
         <button
           type="button"
-          onClick={onNavigateToday}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateToday();
+          }}
           className={getItemClassName(view === "today")}
           aria-current={view === "today" ? "page" : undefined}
           title={isCollapsed ? `今日工作台${todayFocusCount > 0 ? ` (${todayFocusCount})` : ""}` : undefined}
@@ -545,7 +580,10 @@ export function Sidebar({
         {/* Mail Inbound */}
         <button
           type="button"
-          onClick={() => onNavigateMail("inbound")}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateMail("inbound");
+          }}
           className={getItemClassName(isInboxActive)}
           aria-current={isInboxActive ? "page" : undefined}
           title={isCollapsed ? `收件箱${inboundUnread > 0 ? ` (${inboundUnread} 未读)` : ""}` : undefined}
@@ -568,7 +606,10 @@ export function Sidebar({
         {/* Mail Outbound */}
         <button
           type="button"
-          onClick={() => onNavigateMail("outbound")}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateMail("outbound");
+          }}
           className={getItemClassName(view === "mail" && folder === "outbound")}
           aria-current={view === "mail" && folder === "outbound" ? "page" : undefined}
           title={isCollapsed ? `发件箱${outboundUnread > 0 ? ` (${outboundUnread} 未读)` : ""}` : undefined}
@@ -588,7 +629,10 @@ export function Sidebar({
         {/* Mail drafts */}
         <button
           type="button"
-          onClick={onNavigateMailDrafts}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateMailDrafts();
+          }}
           className={getItemClassName(view === "mail-drafts")}
           aria-current={view === "mail-drafts" ? "page" : undefined}
           title={draftsLabel}
@@ -614,7 +658,10 @@ export function Sidebar({
         {/* Action items */}
         <button
           type="button"
-          onClick={onNavigateActions}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateActions();
+          }}
           className={getItemClassName(view === "actions")}
           aria-current={view === "actions" ? "page" : undefined}
           title={isCollapsed ? "行动项" : undefined}
@@ -631,7 +678,10 @@ export function Sidebar({
         {/* Knowledge workbench */}
         <button
           type="button"
-          onClick={onNavigateWorkspace}
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateWorkspace();
+          }}
           className={getItemClassName(view === "knowledge-workbench")}
           aria-current={view === "knowledge-workbench" ? "page" : undefined}
           title={isCollapsed ? "知识" : undefined}
@@ -679,7 +729,10 @@ export function Sidebar({
               data-testid="sidebar-more-toggle"
               aria-expanded={isPopoverOpen}
               title={showSystemIndicator ? `管理与支持 · ${systemStatusSummary}` : "管理与支持"}
-              onClick={() => setIsPopoverOpen((prev) => !prev)}
+              onClick={(event) => {
+                blurOnPointerClick(event);
+                setIsPopoverOpen((prev) => !prev);
+              }}
               className={`sidebar-bottom-toggle sidebar-hub__toggle sidebar-bottom-toggle--collapsed${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
             >
               <div className="sidebar-bottom-toggle__lead">
@@ -703,7 +756,10 @@ export function Sidebar({
                 type="button"
                 data-testid="sidebar-more-toggle"
                 aria-expanded={isMoreExpanded}
-                onClick={() => setIsMoreExpanded((prev) => !prev)}
+                onClick={(event) => {
+                  blurOnPointerClick(event);
+                  setIsMoreExpanded((prev) => !prev);
+                }}
                 className={`sidebar-bottom-toggle sidebar-hub__toggle${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
               >
                 <div className="sidebar-bottom-toggle__lead">

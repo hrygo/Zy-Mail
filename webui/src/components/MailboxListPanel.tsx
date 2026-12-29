@@ -345,7 +345,7 @@ export function MailboxListPanel({
                 >
                   <UiIcon name="search" size={12} className="mailbox-search-inherit__icon" />
                   <span className="mailbox-search-inherit__label">沿用筛选搜索</span>
-                  <span className="mailbox-search-inherit__label-short" aria-hidden="true">沿用</span>
+                  <span className="mailbox-search-inherit__label-short" aria-hidden="true">筛选搜索</span>
                 </button>
               )}
             </div>

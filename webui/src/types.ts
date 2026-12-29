@@ -7,10 +7,11 @@ export type MailboxSyncStatus = {
 
 export type Health = {
   sessionState?: "healthy" | "unknown" | "stale" | "failed" | "needs_action";
+  systemOverall?: SystemStatus["overall"];
   sync?: Partial<Record<"inbound" | "outbound", MailboxSyncStatus>>;
 };
 
-export type HealthResponse = Pick<Health, "sessionState"> & {
+export type HealthResponse = Pick<Health, "sessionState" | "systemOverall"> & {
   dataVersion?: number;
   sync?: Partial<Record<"inbound" | "outbound", {
     last_attempt_at?: string | null;

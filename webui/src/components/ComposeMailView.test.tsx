@@ -3579,3 +3579,152 @@ test("CM-005/CM-007/CM-009: icon-only mode badge, h2 dialog headings, and dirty 
   expect(container.querySelector(".compose-shortcuts-popover h2")).not.toBeNull();
   expect(container.querySelector(".compose-shortcuts-popover h4")).toBeNull();
 });
+
+test("BUG-01: discarding a draft with a pending recipient clears pending text and unlocks leave guard", async () => {
+  const guardRef: { current: (() => Promise<boolean>) | null } = { current: null };
+  const discardHumanCompose = vi.fn().mockResolvedValue({ ...session, status: "discarded", version: 2 });
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue({ ...session, to: [], subject: "", text_body: "", html_body: "" }),
+    discardHumanCompose,
+  });
+
+  await mount(api, session.compose_id, undefined, undefined, 0, undefined, undefined, (guard) => {
+    guardRef.current = guard;
+  });
+
+  const toInput = input("收件人");
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(toInput, "unfinished@example.com");
+    toInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(toInput.value).toBe("unfinished@example.com");
+
+  const discardBtn = Array.from(container!.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "放弃",
+  )!;
+  await act(async () => discardBtn.click());
+  const confirmBtn = Array.from(container!.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "确认放弃",
+  );
+  if (confirmBtn) {
+    await act(async () => {
+      confirmBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  expect(discardHumanCompose).toHaveBeenCalledTimes(1);
+  expect(toInput.value).toBe("");
+  expect(guardRef.current).not.toBeNull();
+  expect(await guardRef.current!()).toBe(true);
+});
+
+test("BUG-08: auto-discards untouched auto-created reply drafts on leave, keeps edited drafts", async () => {
+  const guardRef: { current: (() => Promise<boolean>) | null } = { current: null };
+  const replySession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_auto_reply_1",
+    intent: {
+      mode: "reply",
+      reply_scope: "sender",
+      source: {
+        subject: "原邮件",
+        from: { name: "Alice", email: "alice@example.com" },
+        to: ["zy@example.test"],
+        cc: [],
+        date: "2026-12-28T08:00:00+08:00",
+        attachment_count: 0,
+      },
+    },
+    subject: "Re: 原邮件",
+    text_body: "",
+    html_body: "",
+    version: 1,
+  };
+  const discardHumanCompose = vi.fn().mockResolvedValue({ ...replySession, status: "discarded", version: 2 });
+  const createHumanCompose = vi.fn().mockResolvedValue(replySession);
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>(async (_id, body) => ({
+    ...replySession,
+    version: 2,
+    subject: body.subject ?? replySession.subject,
+  }));
+  const api = createApi({
+    createHumanCompose,
+    discardHumanCompose,
+    updateHumanCompose,
+    humanComposeSessions: vi.fn().mockResolvedValue({ schema_version: 1, items: [replySession], total: 1, next: null }),
+  });
+
+  await mount(
+    api,
+    null,
+    undefined,
+    { mode: "reply", sourceEmailId: 42, replyScope: "sender" },
+    0,
+    undefined,
+    undefined,
+    (guard) => { guardRef.current = guard; },
+  );
+
+  expect(createHumanCompose).toHaveBeenCalledTimes(1);
+  // Untouched auto-created draft must not inflate the "最近撰写" badge
+  expect(container!.querySelector(".compose-recent-badge")).toBeNull();
+  expect(guardRef.current).not.toBeNull();
+  expect(await guardRef.current!()).toBe(true);
+  expect(discardHumanCompose).toHaveBeenCalledTimes(1);
+  expect(discardHumanCompose).toHaveBeenCalledWith("hc_auto_reply_1", 1);
+  expect(container!.querySelector(".compose-recent-badge")).toBeNull();
+
+  await act(() => root?.unmount());
+  container?.remove();
+  discardHumanCompose.mockClear();
+  createHumanCompose.mockClear();
+
+  // Clicking "+ 新建邮件" from an untouched auto-created reply draft must discard it too
+  await mount(
+    api,
+    null,
+    undefined,
+    { mode: "reply", sourceEmailId: 42, replyScope: "sender" },
+    0,
+    undefined,
+    undefined,
+    (guard) => { guardRef.current = guard; },
+  );
+  const newBtn = container!.querySelector<HTMLButtonElement>('[data-testid="compose-new"]')!;
+  await act(async () => {
+    newBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(discardHumanCompose).toHaveBeenCalledTimes(1);
+  expect(discardHumanCompose).toHaveBeenCalledWith("hc_auto_reply_1", 1);
+  expect(container!.querySelector(".compose-recent-badge")).toBeNull();
+
+  await act(() => root?.unmount());
+  container?.remove();
+  discardHumanCompose.mockClear();
+  createHumanCompose.mockClear();
+
+  await mount(
+    api,
+    null,
+    undefined,
+    { mode: "reply", sourceEmailId: 42, replyScope: "sender" },
+    0,
+    undefined,
+    undefined,
+    (guard) => { guardRef.current = guard; },
+  );
+  const subjectInput = container!.querySelector<HTMLInputElement>("#compose-subject")!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(subjectInput, "Re: 原邮件（补充）");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(guardRef.current).not.toBeNull();
+  expect(await guardRef.current!()).toBe(true);
+  expect(discardHumanCompose).not.toHaveBeenCalled();
+});
