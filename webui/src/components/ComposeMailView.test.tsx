@@ -3810,3 +3810,130 @@ test("renders empty dashed dropzone, attachment preview trigger, and pre-send fo
   });
   expect(toggle?.checked).toBe(true);
 });
+
+test("supports timeline table and source-action slash commands plus attachment drop hint", async () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "/api/emails/42") {
+      return {
+        ok: true,
+        json: async () => ({
+          actions: [
+            { id: 1, task: "确认上线窗口", status: "pending", assignee: "张伟", due_date: "12月31日" },
+            { id: 2, task: "已完成事项", status: "done", assignee: "李敏" },
+          ],
+        }),
+      } as Response;
+    }
+    return { ok: false, json: async () => ({}) } as Response;
+  });
+
+  try {
+    const api = createApi({
+      createHumanCompose: vi.fn().mockResolvedValue({
+        ...session,
+        intent: { mode: "reply", reply_scope: "sender", source: null },
+        attachments: [{
+          attachment_id: "att_1",
+          filename: "架构方案.pdf",
+          media_type: "application/pdf",
+          size: 2048,
+          content_hash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          status: "staged",
+          created_at: "2026-09-13T00:00:00.000Z",
+        }],
+      }),
+    });
+    await mount(api, null, undefined, { mode: "reply", sourceEmailId: 42, replyScope: "sender" });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dropHint = container?.querySelector("[data-testid='compose-drop-hint']");
+    expect(dropHint?.textContent).toContain("拖入文件添加附件");
+    expect(dropHint?.textContent).toContain("Quick Look");
+
+    const editor = container?.querySelector(".compose-editor") as HTMLDivElement;
+    expect(editor).toBeTruthy();
+
+    const triggerSlash = async (query: string) => {
+      const textNode = document.createTextNode(query);
+      editor.innerHTML = "";
+      editor.appendChild(textNode);
+      const range = document.createRange();
+      range.setStart(textNode, query.length);
+      range.collapse(true);
+      vi.spyOn(window, "getSelection").mockReturnValue({
+        isCollapsed: true,
+        anchorNode: textNode,
+        anchorOffset: query.length,
+        rangeCount: 1,
+        getRangeAt: () => range,
+        removeAllRanges: () => {},
+        addRange: () => {},
+      } as unknown as Selection);
+      await act(async () => {
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+
+    await triggerSlash("/时间线");
+    expect(container?.querySelector("[data-testid=compose-slash-menu]")?.textContent).toContain("插入时间线表格");
+    await act(async () => {
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(editor.innerHTML).toContain("compose-timeline-table");
+    expect(editor.innerHTML).toContain("里程碑");
+    expect(editor.innerHTML).toContain("责任人");
+
+    await triggerSlash("/待办");
+    expect(container?.querySelector("[data-testid=compose-slash-menu]")?.textContent).toContain("引用原邮件待办");
+    await act(async () => {
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchSpy).toHaveBeenCalledWith("/api/emails/42");
+    expect(editor.innerHTML).toContain("关联待办事项：");
+    expect(editor.innerHTML).toContain("确认上线窗口（张伟 · 12月31日）");
+    expect(editor.innerHTML).not.toContain("已完成事项");
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+test("falls back to starter checklist for source-action slash command on a new mail", async () => {
+  const api = createApi();
+  await mount(api, null, undefined, { mode: "new", fresh: true });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const editor = container?.querySelector(".compose-editor") as HTMLDivElement;
+  const textNode = document.createTextNode("/待办");
+  editor.innerHTML = "";
+  editor.appendChild(textNode);
+  const range = document.createRange();
+  range.setStart(textNode, 3);
+  range.collapse(true);
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: true,
+    anchorNode: textNode,
+    anchorOffset: 3,
+    rangeCount: 1,
+    getRangeAt: () => range,
+    removeAllRanges: () => {},
+    addRange: () => {},
+  } as unknown as Selection);
+  await act(async () => {
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(editor.innerHTML).toContain("待办事项确认：");
+  expect(editor.innerHTML).toContain("事项 1（责任人 · 截止时间）");
+});
