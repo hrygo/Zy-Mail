@@ -190,10 +190,19 @@ test("PATCH /api/emails/triage atomically updates batch triage state and validat
     method: "PATCH",
     url: "/api/emails/triage",
     headers,
-    payload: { email_ids: [7], state: "snoozed" },
+    payload: { email_ids: [7], state: "archived" },
   });
   assert.equal(badState.statusCode, 400);
   assert.equal(badState.json().code, "INVALID_STATE");
+
+  const missingSnooze = await app.inject({
+    method: "PATCH",
+    url: "/api/emails/triage",
+    headers,
+    payload: { email_ids: [7], state: "snoozed" },
+  });
+  assert.equal(missingSnooze.statusCode, 400);
+  assert.equal(missingSnooze.json().code, "INVALID_PARAMS");
 
   const forbidden = await app.inject({
     method: "PATCH",
