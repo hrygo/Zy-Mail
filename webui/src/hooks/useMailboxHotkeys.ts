@@ -18,6 +18,12 @@ export type MailboxHotkeysHandlers = {
   onCompose: (mode: "reply" | "reply_all" | "forward") => void;
   onFocusSearch: () => void;
   onToggleHelp: () => void;
+  onNewCompose?: () => void;
+  onOpenSettings?: () => void;
+  onToggleSidebar?: () => void;
+  onSyncInbox?: () => void;
+  onNavigateSlot?: (slot: 1 | 2 | 3 | 4 | 5 | 6) => void;
+  onEscapeTopLevel?: () => boolean | void;
 };
 
 const NON_TEXT_INPUT_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset"]);
@@ -49,7 +55,7 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const current = latestRef.current;
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (current.disabled) return;
 
       if (current.helpOpen && event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -63,6 +69,38 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
         event.preventDefault();
         current.onFocusSearch();
         return;
+      }
+
+      const mod = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      if (mod && !current.helpOpen && !isInsideDialog(event.target)) {
+        const lowerKey = event.key.toLowerCase();
+        if (event.key === "," && current.onOpenSettings) {
+          event.preventDefault();
+          current.onOpenSettings();
+          return;
+        }
+        if (event.key === "\\" && current.onToggleSidebar) {
+          event.preventDefault();
+          current.onToggleSidebar();
+          return;
+        }
+        if (lowerKey === "r" && current.onSyncInbox) {
+          event.preventDefault();
+          current.onSyncInbox();
+          return;
+        }
+        if (!isEditableElement(event.target)) {
+          if (lowerKey === "n" && current.onNewCompose) {
+            event.preventDefault();
+            current.onNewCompose();
+            return;
+          }
+          if (["1", "2", "3", "4", "5", "6"].includes(event.key) && current.onNavigateSlot) {
+            event.preventDefault();
+            current.onNavigateSlot(Number(event.key) as 1 | 2 | 3 | 4 | 5 | 6);
+            return;
+          }
+        }
       }
 
       if (isEditableElement(event.target)) return;
@@ -99,10 +137,21 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
         return;
       }
 
+      if (event.key === "Escape" && !event.shiftKey && !current.mailboxActive) {
+        if (current.onEscapeTopLevel?.()) {
+          event.preventDefault();
+        }
+        return;
+      }
+
       if (!current.mailboxActive) return;
 
       if (event.key === "Escape" && !event.shiftKey) {
-        current.onClearSelection?.();
+        if (current.onClearSelection) {
+          current.onClearSelection();
+        } else if (current.onEscapeTopLevel?.()) {
+          event.preventDefault();
+        }
         return;
       }
 

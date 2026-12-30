@@ -99,6 +99,8 @@ const MailDraftsPanel = lazyWithPreload(() => import("./components/MailDraftsPan
 const ComposeMailView = lazyWithPreload(() => import("./components/ComposeMailView").then((m) => ({ default: m.ComposeMailView })));
 const SearchView = lazyWithPreload(() => import("./components/SearchView").then((m) => ({ default: m.SearchView })));
 const KnowledgeWorkbench = lazyWithPreload(() => import("./workspace/KnowledgeWorkbench").then((m) => ({ default: m.KnowledgeWorkbench })));
+const SettingsPanel = lazyWithPreload(() => import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+import type { SettingsSection } from "./components/SettingsPanel";
 
 export function preloadLazyViews(): Promise<unknown> {
   return Promise.all([
@@ -113,6 +115,7 @@ export function preloadLazyViews(): Promise<unknown> {
     ComposeMailView.preload(),
     SearchView.preload(),
     KnowledgeWorkbench.preload(),
+    SettingsPanel.preload(),
   ]);
 }
 import { InitialAppView, PrimaryAppView, resolveWorkspaceEntry } from "./workspace/state";
@@ -441,6 +444,18 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [syncRunning, setSyncRunning] = useState<boolean>(false);
   const syncLockRef = useRef<boolean>(false);
   const requestSyncRef = useRef<(type: "fetch" | "fetchSent") => void>(() => {});
+  const openSettingsRef = useRef<(section?: SettingsSection) => void>(() => {});
+  const openHumanComposeRef = useRef<(launch: HumanComposeLaunch) => void>(() => {});
+  const handleToggleSidebarRef = useRef<() => void>(() => {});
+  const focusGlobalSearchRef = useRef<() => void>(() => {});
+  const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6) => void>(() => {});
+  const openUpdateFromMenuRef = useRef<() => void>(() => {});
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const settingsReturnRef = useRef<{ view: Exclude<AppView, "settings">; folder: "inbound" | "outbound"; label: string }>({
+    view: "today",
+    folder: "inbound",
+    label: "返回今日",
+  });
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
   const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
@@ -1236,8 +1251,72 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, []);
 
   useEffect(() => subscribeTrayCommand((event) => {
-    if (event.action === "sync_inbox") requestSyncRef.current("fetch");
+    switch (event.action) {
+      case "sync_inbox":
+        requestSyncRef.current("fetch");
+        break;
+      case "sync_outbound":
+        requestSyncRef.current("fetchSent");
+        break;
+      case "new_compose":
+        openHumanComposeRef.current({ mode: "new" });
+        break;
+      case "open_settings":
+        openSettingsRef.current();
+        break;
+      case "open_update":
+        openUpdateFromMenuRef.current();
+        break;
+      case "toggle_sidebar":
+        handleToggleSidebarRef.current();
+        break;
+      case "focus_search":
+        focusGlobalSearchRef.current();
+        break;
+      case "navigate:today":
+        navigateSlotRef.current(1);
+        break;
+      case "navigate:inbox":
+        navigateSlotRef.current(2);
+        break;
+      case "navigate:outbound":
+        navigateSlotRef.current(3);
+        break;
+      case "navigate:drafts":
+        navigateSlotRef.current(4);
+        break;
+      case "navigate:actions":
+        navigateSlotRef.current(5);
+        break;
+      case "navigate:knowledge":
+        navigateSlotRef.current(6);
+        break;
+      default:
+        break;
+    }
   }), []);
+
+  useEffect(() => {
+    const preventFileNavigationDragOver = (event: DragEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.dataTransfer?.types?.includes("Files")) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "none";
+      }
+    };
+    const preventFileNavigationDrop = (event: DragEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.dataTransfer?.types?.includes("Files")) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("dragover", preventFileNavigationDragOver);
+    window.addEventListener("drop", preventFileNavigationDrop);
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigationDragOver);
+      window.removeEventListener("drop", preventFileNavigationDrop);
+    };
+  }, []);
 
   useEffect(() => subscribeDownloadFinished((event) => {
     presentDownloadFinished(event, {
@@ -1921,7 +2000,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const labels: Partial<Record<AppView, string>> = {
         compose: "返回写邮件", "mail-drafts": "返回草稿箱", today: "返回今日", actions: "返回行动项",
         jobs: "返回同步与状态", "knowledge-workbench": "返回知识工作台",
-        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回同步与状态",
+        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置",
+        "service-status": "返回同步与状态", settings: "返回偏好设置",
       };
       setSearchOrigin({
         ...viewRef.current,
@@ -2575,6 +2655,30 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     onToggleHelp: () => {
       setIsHotkeysOpen((open) => !open);
     },
+    onNewCompose: () => {
+      openHumanComposeRef.current({ mode: "new" });
+    },
+    onOpenSettings: () => {
+      openSettingsRef.current();
+    },
+    onToggleSidebar: () => {
+      handleToggleSidebarRef.current();
+    },
+    onSyncInbox: embedMode === "desktop" ? () => requestSyncRef.current("fetch") : undefined,
+    onNavigateSlot: (slot) => {
+      navigateSlotRef.current(slot);
+    },
+    onEscapeTopLevel: () => {
+      if (view === "settings") {
+        void requestNavigation(() => {
+          const target = settingsReturnRef.current;
+          if (target.view === "mail") setFolder(target.folder);
+          setView(target.view);
+        });
+        return true;
+      }
+      return false;
+    },
   });
 
   const maybeShowComposeSentToast = () => {
@@ -2680,6 +2784,67 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const openSystemStatus = () => void requestNavigation(() => setView("service-status"));
+  const openSettings = (section?: SettingsSection) => void requestNavigation(() => {
+    if (view !== "settings") {
+      const returnLabels: Partial<Record<AppView, string>> = {
+        today: "返回今日",
+        compose: "返回写邮件",
+        "mail-drafts": "返回草稿箱",
+        actions: "返回行动项",
+        search: "返回搜索",
+        jobs: "返回同步与状态",
+        "service-status": "返回同步与状态",
+        "knowledge-workbench": "返回知识工作台",
+        "priority-rules": "返回优先级规则",
+        "protected-recipients": "返回收件人保护",
+      };
+      settingsReturnRef.current = {
+        view,
+        folder,
+        label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : "返回收件箱"),
+      };
+    }
+    if (section) setSettingsSection(section);
+    else if (view !== "settings") setSettingsSection("general");
+    setView("settings");
+  });
+  const returnFromSettings = () => void requestNavigation(() => {
+    const target = settingsReturnRef.current;
+    if (target.view === "mail") setFolder(target.folder);
+    setView(target.view);
+  });
+  const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6) => void requestNavigation(() => {
+    switch (slot) {
+      case 1:
+        setView("today");
+        break;
+      case 2:
+        handleFolderChange("inbound");
+        break;
+      case 3:
+        handleFolderChange("outbound");
+        break;
+      case 4:
+        void refreshDashboard();
+        setView("mail-drafts");
+        break;
+      case 5:
+        openActions();
+        break;
+      case 6:
+        navigateWorkspace();
+        break;
+    }
+  });
+  openSettingsRef.current = openSettings;
+  openHumanComposeRef.current = (launch) => void requestNavigation(() => openHumanCompose(launch));
+  handleToggleSidebarRef.current = handleToggleSidebar;
+  focusGlobalSearchRef.current = () => focusGlobalSearch(view === "mail" ? viewRef.current.folder : undefined);
+  navigateSlotRef.current = navigateSlot;
+  openUpdateFromMenuRef.current = () => {
+    openSettings("shortcuts");
+    void refreshUpdateStatus();
+  };
   const openSoftwareUpdate: React.MouseEventHandler<HTMLButtonElement> = (event) => {
     setUpdateOpener(event.currentTarget);
     void refreshUpdateStatus();
@@ -2751,6 +2916,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             disableCollapse={compactViewport}
             onSync={requestSync}
             onOpenStatus={openSystemStatus}
+            onOpenSettings={() => openSettings()}
             onNavigateHome={() => void requestNavigation(() => setView("today"))}
             onOpenUpdate={openSoftwareUpdate}
             updateBadge={updateBadge}
@@ -3057,6 +3223,27 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 syncRunning={syncRunning}
                 activeJobType={activeJobType}
                 initialSection={view === "jobs" ? "activity" : undefined}
+              />
+            </Suspense>
+          </div>
+        ) : view === "settings" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+              <SettingsPanel
+                initialSection={settingsSection}
+                returnLabel={settingsReturnRef.current.label}
+                onBack={returnFromSettings}
+                onLogin={handleLoginInstruction}
+                onRetrySync={requestSync}
+                onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+                onStatusChange={(next) => setSystemOverall(next.overall)}
+                onHistoryApplied={refreshForExternalDataChange}
+                onNavigationGuardChange={registerNavigationGuard}
+                onOpenUpdate={openSoftwareUpdate}
+                onOpenOnboarding={() => setOnboardingState("manual")}
+                syncRunning={syncRunning}
+                activeJobType={activeJobType}
+                updateBadge={updateBadge}
               />
             </Suspense>
           </div>

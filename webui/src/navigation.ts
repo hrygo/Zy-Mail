@@ -28,6 +28,7 @@ const VALID_VIEWS = new Set<PrimaryAppView>([
   "protected-recipients",
   "service-status",
   "knowledge-workbench",
+  "settings",
 ]);
 
 function getStorage(): Storage | null {

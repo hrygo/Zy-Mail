@@ -29,6 +29,7 @@ describe("HotkeysHelpModal", () => {
       (el) => el.textContent?.trim()
     );
     expect(sectionTitles).toEqual([
+      "应用与视图切换",
       "今日工作台分诊",
       "列表浏览与批量操作",
       "回复与全局导航",

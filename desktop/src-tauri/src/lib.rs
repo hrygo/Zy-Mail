@@ -130,6 +130,25 @@ fn dismiss_desktop_ipc_notifications(app: &tauri::AppHandle, keys: Vec<String>) 
     });
 }
 
+pub(crate) fn menu_command_for_id(id: &str) -> Option<&'static str> {
+    match id {
+        "menu_settings" => Some("open_settings"),
+        "menu_check_updates" => Some("open_update"),
+        "menu_compose" => Some("new_compose"),
+        "menu_sync_inbox" => Some("sync_inbox"),
+        "menu_sync_outbound" => Some("sync_outbound"),
+        "menu_toggle_sidebar" => Some("toggle_sidebar"),
+        "menu_focus_search" => Some("focus_search"),
+        "menu_view_today" => Some("navigate:today"),
+        "menu_view_inbox" => Some("navigate:inbox"),
+        "menu_view_outbound" => Some("navigate:outbound"),
+        "menu_view_drafts" => Some("navigate:drafts"),
+        "menu_view_actions" => Some("navigate:actions"),
+        "menu_view_knowledge" => Some("navigate:knowledge"),
+        _ => None,
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     let about_metadata = tauri::menu::AboutMetadata {
@@ -146,6 +165,14 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
             Some(about_metadata),
         )?)
         .separator()
+        .item(
+            &MenuItemBuilder::with_id("menu_settings", "偏好设置…")
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?,
+        )
+        .item(&MenuItemBuilder::with_id("menu_check_updates", "检查更新…").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_install_cli", "重新检查本机 AI 接入…").build(app)?)
+        .separator()
         .item(&PredefinedMenuItem::services(app, Some("服务"))?)
         .separator()
         .item(&PredefinedMenuItem::hide(
@@ -155,12 +182,30 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
         .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
         .separator()
-        .item(&MenuItemBuilder::with_id("menu_install_cli", "重新检查本机 AI 接入…").build(app)?)
-        .separator()
         .item(&PredefinedMenuItem::quit(
             app,
             Some(&format!("退出 {}", brand::DISPLAY_NAME)),
         )?)
+        .build()?;
+
+    let file_menu = SubmenuBuilder::new(app, "文件")
+        .item(
+            &MenuItemBuilder::with_id("menu_compose", "新建邮件")
+                .accelerator("CmdOrCtrl+N")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_sync_inbox", "立即同步收件箱")
+                .accelerator("CmdOrCtrl+R")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_sync_outbound", "同步发件箱")
+                .accelerator("CmdOrCtrl+Shift+R")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::close_window(app, Some("关闭窗口"))?)
         .build()?;
 
     let edit_menu = SubmenuBuilder::new(app, "编辑")
@@ -173,6 +218,50 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::select_all(app, Some("全选"))?)
         .build()?;
 
+    let view_menu = SubmenuBuilder::new(app, "视图")
+        .item(
+            &MenuItemBuilder::with_id("menu_view_today", "今日")
+                .accelerator("CmdOrCtrl+1")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_view_inbox", "收件箱")
+                .accelerator("CmdOrCtrl+2")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_view_outbound", "发件箱")
+                .accelerator("CmdOrCtrl+3")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_view_drafts", "草稿箱")
+                .accelerator("CmdOrCtrl+4")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_view_actions", "行动项")
+                .accelerator("CmdOrCtrl+5")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_view_knowledge", "知识")
+                .accelerator("CmdOrCtrl+6")
+                .build(app)?,
+        )
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("menu_toggle_sidebar", "折叠/展开边栏")
+                .accelerator("CmdOrCtrl+\\")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_focus_search", "全局搜索")
+                .accelerator("CmdOrCtrl+K")
+                .build(app)?,
+        )
+        .build()?;
+
     let window_show =
         MenuItemBuilder::with_id("menu_show", format!("显示 {}", brand::DISPLAY_NAME))
             .build(app)?;
@@ -181,20 +270,31 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .item(&PredefinedMenuItem::minimize(app, Some("最小化"))?)
         .item(&PredefinedMenuItem::maximize(app, Some("缩放"))?)
+        .item(&PredefinedMenuItem::fullscreen(app, Some("进入全屏"))?)
         .separator()
         .item(&PredefinedMenuItem::close_window(app, Some("关闭窗口"))?)
         .build()?;
 
     let menu = MenuBuilder::new(app)
         .item(&app_menu)
+        .item(&file_menu)
         .item(&edit_menu)
+        .item(&view_menu)
         .item(&window_menu)
         .build()?;
     app.set_menu(menu)?;
-    app.on_menu_event(|app, event| match event.id().as_ref() {
-        "menu_show" => focus_main_window(app),
-        "menu_install_cli" => tray::handle_desktop_integration_menu_retry(app),
-        _ => {}
+    app.on_menu_event(|app, event| {
+        let id = event.id().as_ref();
+        match id {
+            "menu_show" => focus_main_window(app),
+            "menu_install_cli" => tray::handle_desktop_integration_menu_retry(app),
+            _ => {
+                if let Some(action) = menu_command_for_id(id) {
+                    focus_main_window(app);
+                    tray::emit_tray_command(app, action);
+                }
+            }
+        }
     });
     Ok(())
 }
@@ -518,4 +618,33 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::menu_command_for_id;
+
+    #[test]
+    fn menu_command_for_id_maps_all_native_menu_actions() {
+        let cases = [
+            ("menu_settings", Some("open_settings")),
+            ("menu_check_updates", Some("open_update")),
+            ("menu_compose", Some("new_compose")),
+            ("menu_sync_inbox", Some("sync_inbox")),
+            ("menu_sync_outbound", Some("sync_outbound")),
+            ("menu_toggle_sidebar", Some("toggle_sidebar")),
+            ("menu_focus_search", Some("focus_search")),
+            ("menu_view_today", Some("navigate:today")),
+            ("menu_view_inbox", Some("navigate:inbox")),
+            ("menu_view_outbound", Some("navigate:outbound")),
+            ("menu_view_drafts", Some("navigate:drafts")),
+            ("menu_view_actions", Some("navigate:actions")),
+            ("menu_view_knowledge", Some("navigate:knowledge")),
+            ("menu_show", None),
+            ("menu_unknown", None),
+        ];
+        for (id, expected) in cases {
+            assert_eq!(menu_command_for_id(id), expected, "menu id={id}");
+        }
+    }
 }

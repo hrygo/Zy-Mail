@@ -1,0 +1,208 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SettingsPanel } from "./SettingsPanel";
+import type { RuntimeSurfaceInfo } from "../utils/hostSurface";
+
+const DESKTOP_SURFACE: RuntimeSurfaceInfo = {
+  surface: "standalone-desktop",
+  holder: "coremail-standalone",
+  desktopCapabilities: {
+    tray: true,
+    autostart: true,
+    nativeNotifications: true,
+    diagnosticExport: true,
+  },
+  playwrightDisabled: true,
+};
+
+const BROWSER_SURFACE: RuntimeSurfaceInfo = {
+  surface: "browser-cli",
+  holder: null,
+  desktopCapabilities: {
+    tray: false,
+    autostart: false,
+    nativeNotifications: false,
+    diagnosticExport: false,
+  },
+};
+
+let container: HTMLDivElement | undefined;
+let root: ReturnType<typeof createRoot> | undefined;
+
+afterEach(async () => {
+  if (root) await act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  delete (window as unknown as Record<string, unknown>).__TAURI__;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function renderSettings(props: Partial<React.ComponentProps<typeof SettingsPanel>> = {}) {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ items: [], components: [], data_flows: [] }), { status: 200 })));
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(
+      <SettingsPanel
+        onBack={vi.fn()}
+        surfaceOverride={BROWSER_SURFACE}
+        {...props}
+      />,
+    );
+  });
+  return container;
+}
+
+describe("SettingsPanel", () => {
+  it("renders all 6 settings tabs, handles back navigation, and keeps browser-cli free of Tauri IPC calls", async () => {
+    const invokeMock = vi.fn();
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+    const onBack = vi.fn();
+
+    const el = await renderSettings({
+      returnLabel: "返回收件箱",
+      onBack,
+      surfaceOverride: BROWSER_SURFACE,
+    });
+
+    const tabs = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(tabs).toHaveLength(6);
+    expect(el.querySelector('[data-testid="settings-browser-notice"]')).not.toBeNull();
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-notifications"]')?.click();
+    });
+    expect(el.querySelector('[data-testid="settings-notifications-browser-notice"]')).not.toBeNull();
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-integration"]')?.click();
+    });
+    expect(el.querySelector('[data-testid="settings-integration-browser-notice"]')).not.toBeNull();
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-shortcuts"]')?.click();
+    });
+    expect(el.textContent).toContain("应用与视图切换");
+    expect(el.textContent).toContain("⌘N");
+    expect(el.textContent).toContain("⌘,");
+    expect(el.textContent).toContain("⌘\\");
+    expect(el.textContent).not.toContain("vv2.");
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-back-btn"]')?.click();
+    });
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("supports DND 1h and today-rest, integration retry, and diagnostics export on standalone-desktop", async () => {
+    const prefs = {
+      tray_enabled: true,
+      autostart_enabled: false,
+      notifications_enabled: true,
+      onboarding_completed: true,
+      badge_mode: "priority_and_approvals",
+      notification_privacy_mode: "summary",
+      dnd_until_epoch_ms: null as number | null,
+    };
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "get_desktop_preferences") return { ...prefs };
+      if (cmd === "set_dnd_until") {
+        prefs.dnd_until_epoch_ms = args?.epochMs as number | null;
+        return { ...prefs };
+      }
+      if (cmd === "get_desktop_integration_status") {
+        return {
+          schemaVersion: 1,
+          appVersion: "2.2.5",
+          status: "attention",
+          checkedAtEpochSeconds: 1,
+          cli: { status: "ready", state: "installed", wrapperPath: "/usr/local/bin/zy-mail", inPath: true, pathIntegration: "ok" },
+          skills: { status: "synced", hosts: ["codex"], unchanged: [], skippedHosts: [] },
+          dshPlugin: { status: "attention", profiles: ["desktop"], hostActivation: "restart_required" },
+          hostActivation: "restart_required",
+        };
+      }
+      if (cmd === "retry_desktop_integration") {
+        return {
+          schemaVersion: 1,
+          appVersion: "2.2.5",
+          status: "ready",
+          checkedAtEpochSeconds: 2,
+          cli: { status: "ready", state: "installed", wrapperPath: "/usr/local/bin/zy-mail", inPath: true, pathIntegration: "ok" },
+          skills: { status: "synced", hosts: ["codex"], unchanged: [], skippedHosts: [] },
+          dshPlugin: { status: "ready", profiles: ["desktop"], hostActivation: "ready" },
+          hostActivation: "ready",
+        };
+      }
+      if (cmd === "export_sanitized_diagnostics") {
+        return "/tmp/diagnostics-sanitized.log";
+      }
+      return { ...prefs };
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      core: { invoke: invokeMock },
+      notification: { isPermissionGranted: vi.fn(async () => true), requestPermission: vi.fn(async () => "granted") },
+    };
+
+    const el = await renderSettings({
+      initialSection: "notifications",
+      surfaceOverride: DESKTOP_SURFACE,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const todayRestBtn = el.querySelector<HTMLButtonElement>('[data-testid="standalone-dnd-today-rest"]');
+    expect(todayRestBtn).not.toBeNull();
+    await act(async () => {
+      todayRestBtn?.click();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("set_dnd_until", { epochMs: expect.any(Number) });
+    expect(el.querySelector('[data-testid="standalone-dnd-toggle"]')?.textContent).toContain("取消免打扰");
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="standalone-dnd-toggle"]')?.click();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("set_dnd_until", { epochMs: null });
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-integration"]')?.click();
+      await Promise.resolve();
+    });
+    expect(el.textContent).toContain("需关注");
+    expect(el.textContent).toContain("codex");
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-integration-retry"]')?.click();
+      await Promise.resolve();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("retry_desktop_integration", undefined);
+    expect(el.textContent).toContain("已就绪");
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-export-diagnostics"]')?.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid="settings-diagnostics-status"]')?.textContent)
+      .toContain("/tmp/diagnostics-sanitized.log");
+  });
+
+  it("embeds rules panels with guard forwarding when switching sub-tabs", async () => {
+    const onNavigationGuardChange = vi.fn();
+    const el = await renderSettings({
+      initialSection: "rules",
+      onNavigationGuardChange,
+    });
+    expect(el.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-rules-tab-protected"]')?.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid="settings-rules-tab-protected"]')?.getAttribute("aria-selected")).toBe("true");
+  });
+});

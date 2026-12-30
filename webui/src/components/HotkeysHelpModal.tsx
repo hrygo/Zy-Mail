@@ -6,13 +6,23 @@ interface HotkeysHelpModalProps {
   onClose: () => void;
 }
 
-const HOTKEY_SECTIONS: ReadonlyArray<{
+export const HOTKEY_SECTIONS: ReadonlyArray<{
   title: string;
   items: ReadonlyArray<{
     keys: readonly string[];
     description: string;
   }>;
 }> = [
+  {
+    title: "应用与视图切换",
+    items: [
+      { keys: ["⌘N"], description: "新建邮件（Windows/Linux 支持 Ctrl+N）" },
+      { keys: ["⌘,"], description: "打开偏好设置（Windows/Linux 支持 Ctrl+,）" },
+      { keys: ["⌘\\"], description: "折叠 / 展开左侧导航栏（Windows/Linux 支持 Ctrl+\\）" },
+      { keys: ["⌘R"], description: "桌面端立即同步收件箱（浏览器保持原生刷新）" },
+      { keys: ["⌘1", "⌘6"], description: "依次切换今日 / 收件箱 / 发件箱 / 草稿箱 / 行动项 / 知识" },
+    ],
+  },
   {
     title: "今日工作台分诊",
     items: [

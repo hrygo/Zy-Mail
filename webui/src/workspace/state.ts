@@ -1,6 +1,6 @@
 import { CandidateDecisionResult, WorkspaceEntry, WorkspaceSection, WorkspaceSelection } from "./types";
 
-export type PrimaryAppView = "today" | "mail" | "compose" | "search" | "mail-drafts" | "actions" | "jobs" | "priority-rules" | "protected-recipients" | "service-status" | "knowledge-workbench";
+export type PrimaryAppView = "today" | "mail" | "compose" | "search" | "mail-drafts" | "actions" | "jobs" | "priority-rules" | "protected-recipients" | "service-status" | "knowledge-workbench" | "settings";
 export type LegacyWorkspaceView = "files" | "workspace-review" | "workspace-knowledge" | "workspace-evidence" | "workspace-exports" | "workspace-audit";
 export type InitialAppView = PrimaryAppView | LegacyWorkspaceView;
 

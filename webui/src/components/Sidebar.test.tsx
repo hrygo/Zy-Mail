@@ -764,4 +764,72 @@ describe("Sidebar", () => {
     expect(collapsedDot).not.toBeNull();
     expect(collapsedDot?.closest("button")?.getAttribute("aria-label")).toBe("草稿箱，1 封投递待核验");
   });
+
+  it("renders settings gear trigger in expanded and collapsed footer without altering the 4 secondary items", async () => {
+    const onOpenSettings = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="settings"
+          folder="inbound"
+          dashboard={null}
+          isCollapsed={false}
+          onOpenSettings={onOpenSettings}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const settingsBtn = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+    expect(settingsBtn).not.toBeNull();
+    expect(settingsBtn?.getAttribute("aria-current")).toBe("page");
+    expect(settingsBtn?.getAttribute("title")).toBe("偏好设置 (⌘,)");
+    await act(async () => {
+      settingsBtn?.click();
+    });
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
+    });
+    expect(container.querySelectorAll(".sidebar-nav__item--secondary")).toHaveLength(4);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={null}
+          isCollapsed={true}
+          onOpenSettings={onOpenSettings}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+    const collapsedBtn = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+    expect(collapsedBtn?.classList.contains("sidebar-hub__settings-trigger--collapsed")).toBe(true);
+    expect(collapsedBtn?.getAttribute("aria-current")).toBeNull();
+  });
 });

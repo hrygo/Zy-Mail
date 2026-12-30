@@ -236,8 +236,14 @@ describe("hostSurface", () => {
     });
     await Promise.resolve();
     handlers[0]?.({ payload: { schemaVersion: 1, action: "sync_inbox" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "open_settings" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "navigate:drafts" } });
     handlers[0]?.({ payload: { schemaVersion: 2, action: "sync_inbox" } });
-    expect(received).toEqual([{ schemaVersion: 1, action: "sync_inbox" }]);
+    expect(received).toEqual([
+      { schemaVersion: 1, action: "sync_inbox" },
+      { schemaVersion: 1, action: "open_settings" },
+      { schemaVersion: 1, action: "navigate:drafts" },
+    ]);
     stop();
     expect(unlisten).toHaveBeenCalledOnce();
   });

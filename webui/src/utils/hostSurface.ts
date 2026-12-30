@@ -494,9 +494,24 @@ export interface AuthWindowStateEvent {
   snapshot?: DesktopRuntimeSnapshot | null;
 }
 
+export type TrayCommandAction =
+  | "sync_inbox"
+  | "sync_outbound"
+  | "new_compose"
+  | "open_settings"
+  | "open_update"
+  | "toggle_sidebar"
+  | "focus_search"
+  | "navigate:today"
+  | "navigate:inbox"
+  | "navigate:outbound"
+  | "navigate:drafts"
+  | "navigate:actions"
+  | "navigate:knowledge";
+
 export interface TrayCommandEvent {
   schemaVersion: number;
-  action: "sync_inbox";
+  action: TrayCommandAction;
 }
 
 export interface DownloadFinishedEvent {

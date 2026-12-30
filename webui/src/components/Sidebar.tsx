@@ -21,7 +21,7 @@ const versionStates: Record<UpdateBadgeKind, { label: string; shortLabel: string
 
 interface SidebarProps {
   embedMode?: EmbedMode;
-  view: "today" | "mail" | "compose" | "search" | "mail-drafts" | "actions" | "jobs" | "priority-rules" | "protected-recipients" | "service-status" | "knowledge-workbench";
+  view: "today" | "mail" | "compose" | "search" | "mail-drafts" | "actions" | "jobs" | "priority-rules" | "protected-recipients" | "service-status" | "knowledge-workbench" | "settings";
   folder: "inbound" | "outbound";
   triageFilter?: string;
   dashboard: Dashboard | null;
@@ -36,6 +36,7 @@ interface SidebarProps {
   onToggleCollapse?: () => void;
   onSync?: (type: "fetch" | "fetchSent") => void;
   onOpenStatus?: () => void;
+  onOpenSettings?: () => void;
   onNavigateHome?: () => void;
   onOpenUpdate?: React.MouseEventHandler<HTMLButtonElement>;
   updateBadge?: HeaderUpdateBadge | null;
@@ -68,6 +69,7 @@ export function Sidebar({
   onToggleCollapse,
   onSync,
   onOpenStatus,
+  onOpenSettings,
   onNavigateHome,
   onOpenUpdate,
   updateBadge = null,
@@ -696,32 +698,60 @@ export function Sidebar({
           )}
 
           {isCollapsed ? (
-            <button
-              ref={moreToggleRef}
-              type="button"
-              data-testid="sidebar-more-toggle"
-              aria-expanded={isPopoverOpen}
-              title={showSystemIndicator ? `管理与支持 · ${systemStatusSummary}` : "管理与支持"}
-              onClick={(event) => {
-                blurOnPointerClick(event);
-                setIsPopoverOpen((prev) => !prev);
-              }}
-              className={`sidebar-bottom-toggle sidebar-hub__toggle sidebar-bottom-toggle--collapsed${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
-            >
-              <div className="sidebar-bottom-toggle__lead">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-                {showSystemIndicator && (isSecondaryActive || systemTone !== "healthy") && (
-                  <span
-                    className={`sidebar-hub__status-dot sidebar-hub__status-dot--${systemTone} sidebar-hub__status-dot--collapsed`}
-                    aria-hidden="true"
-                    title={systemStatusSummary}
-                  />
-                )}
-              </div>
-            </button>
+            <div className="sidebar-hub__collapsed-stack">
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  data-testid="sidebar-settings-trigger"
+                  aria-label="偏好设置"
+                  aria-current={view === "settings" ? "page" : undefined}
+                  title="偏好设置 (⌘,)"
+                  onClick={(event) => {
+                    blurOnPointerClick(event);
+                    onOpenSettings();
+                  }}
+                  className={`sidebar-hub__settings-trigger sidebar-hub__settings-trigger--collapsed${view === "settings" ? " sidebar-hub__settings-trigger--active" : ""}`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="4" y1="21" x2="4" y2="14" />
+                    <line x1="4" y1="10" x2="4" y2="3" />
+                    <line x1="12" y1="21" x2="12" y2="12" />
+                    <line x1="12" y1="8" x2="12" y2="3" />
+                    <line x1="20" y1="21" x2="20" y2="16" />
+                    <line x1="20" y1="12" x2="20" y2="3" />
+                    <line x1="1" y1="14" x2="7" y2="14" />
+                    <line x1="9" y1="8" x2="15" y2="8" />
+                    <line x1="17" y1="16" x2="23" y2="16" />
+                  </svg>
+                </button>
+              )}
+              <button
+                ref={moreToggleRef}
+                type="button"
+                data-testid="sidebar-more-toggle"
+                aria-expanded={isPopoverOpen}
+                title={showSystemIndicator ? `管理与支持 · ${systemStatusSummary}` : "管理与支持"}
+                onClick={(event) => {
+                  blurOnPointerClick(event);
+                  setIsPopoverOpen((prev) => !prev);
+                }}
+                className={`sidebar-bottom-toggle sidebar-hub__toggle sidebar-bottom-toggle--collapsed${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
+              >
+                <div className="sidebar-bottom-toggle__lead">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                  {showSystemIndicator && (isSecondaryActive || systemTone !== "healthy") && (
+                    <span
+                      className={`sidebar-hub__status-dot sidebar-hub__status-dot--${systemTone} sidebar-hub__status-dot--collapsed`}
+                      aria-hidden="true"
+                      title={systemStatusSummary}
+                    />
+                  )}
+                </div>
+              </button>
+            </div>
           ) : (
             <div className="sidebar-hub__bar">
               <button
@@ -766,6 +796,32 @@ export function Sidebar({
                   </svg>
                 </span>
               </button>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  data-testid="sidebar-settings-trigger"
+                  aria-label="偏好设置"
+                  aria-current={view === "settings" ? "page" : undefined}
+                  title="偏好设置 (⌘,)"
+                  onClick={(event) => {
+                    blurOnPointerClick(event);
+                    onOpenSettings();
+                  }}
+                  className={`sidebar-hub__settings-trigger${view === "settings" ? " sidebar-hub__settings-trigger--active" : ""}`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="4" y1="21" x2="4" y2="14" />
+                    <line x1="4" y1="10" x2="4" y2="3" />
+                    <line x1="12" y1="21" x2="12" y2="12" />
+                    <line x1="12" y1="8" x2="12" y2="3" />
+                    <line x1="20" y1="21" x2="20" y2="16" />
+                    <line x1="20" y1="12" x2="20" y2="3" />
+                    <line x1="1" y1="14" x2="7" y2="14" />
+                    <line x1="9" y1="8" x2="15" y2="8" />
+                    <line x1="17" y1="16" x2="23" y2="16" />
+                  </svg>
+                </button>
+              )}
             </div>
           )}
         </div>

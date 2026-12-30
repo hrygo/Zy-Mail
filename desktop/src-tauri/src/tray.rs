@@ -22,6 +22,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 const TRAY_ID: &str = "zymail-tray";
 const TRAY_COMMAND_EVENT: &str = "zymail://tray-command";
 const DND_DURATION_MS: u64 = 3_600_000;
+const MACOS_TEMPLATE_ICON_SIZE: u32 = 44;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DesktopCounters {
@@ -62,11 +63,13 @@ impl DesktopCountersState {
 }
 
 /// Keeps the original tray icon so warning refreshes do not stack alert dots.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[derive(Debug, Default)]
 pub struct TrayVisualState {
     base_icon: Mutex<Option<Image<'static>>>,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 impl TrayVisualState {
     fn set_base_icon(&self, icon: Image<'static>) {
         *self
@@ -220,6 +223,89 @@ fn current_labels<R: Runtime>(app: &AppHandle<R>) -> TrayLabels {
     )
 }
 
+fn dist_to_segment(px: f32, py: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let len_sq = dx * dx + dy * dy;
+    if len_sq <= f32::EPSILON {
+        return ((px - x1).powi(2) + (py - y1).powi(2)).sqrt();
+    }
+    let t = (((px - x1) * dx + (py - y1) * dy) / len_sq).clamp(0.0, 1.0);
+    let proj_x = x1 + t * dx;
+    let proj_y = y1 + t * dy;
+    ((px - proj_x).powi(2) + (py - proj_y).powi(2)).sqrt()
+}
+
+fn rounded_rect_sdf(px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32) -> f32 {
+    let qx = (px - cx).abs() - (hw - r);
+    let qy = (py - cy).abs() - (hh - r);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    let inside = qx.max(qy).min(0.0);
+    outside + inside - r
+}
+
+/// Render a crisp monochrome template icon (RGB = 0,0,0, alpha = shape) for
+/// the macOS menu bar so AppKit tints it automatically across Light/Dark bars.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn render_macos_template_tray_icon(size: u32, runtime_warning: bool) -> Image<'static> {
+    let s = size.max(16) as usize;
+    let scale = s as f32 / 44.0;
+    let mut rgba = vec![0u8; s * s * 4];
+
+    let cx = s as f32 / 2.0;
+    let cy = s as f32 / 2.0 + 1.0 * scale;
+    let hw = 16.0 * scale;
+    let hh = 11.5 * scale;
+    let corner = 3.8 * scale;
+    let stroke_half = 1.45 * scale;
+
+    // Envelope flap chevron coordinates
+    let flap_y_top = cy - hh + 2.4 * scale;
+    let flap_x_left = cx - hw + 2.6 * scale;
+    let flap_x_right = cx + hw - 2.6 * scale;
+    let flap_y_mid = cy + 1.6 * scale;
+
+    // Warning dot & knockout ring (top-right corner)
+    let dot_cx = cx + hw - 1.0 * scale;
+    let dot_cy = cy - hh + 1.0 * scale;
+    let dot_r = 4.6 * scale;
+    let knockout_r = 6.9 * scale;
+
+    for y in 0..s {
+        for x in 0..s {
+            let px = x as f32 + 0.5;
+            let py = y as f32 + 0.5;
+
+            let rect_d = rounded_rect_sdf(px, py, cx, cy, hw, hh, corner).abs() - stroke_half;
+            let flap_left_d =
+                dist_to_segment(px, py, flap_x_left, flap_y_top, cx, flap_y_mid) - stroke_half;
+            let flap_right_d =
+                dist_to_segment(px, py, cx, flap_y_mid, flap_x_right, flap_y_top) - stroke_half;
+            let env_d = rect_d.min(flap_left_d.min(flap_right_d));
+            let mut alpha = (0.5 - env_d).clamp(0.0, 1.0);
+
+            if runtime_warning {
+                let d_dot = ((px - dot_cx).powi(2) + (py - dot_cy).powi(2)).sqrt();
+                let ring_keep = ((d_dot - knockout_r) + 0.5).clamp(0.0, 1.0);
+                alpha *= ring_keep;
+                let dot_alpha = (0.5 - (d_dot - dot_r)).clamp(0.0, 1.0);
+                alpha = alpha.max(dot_alpha);
+            }
+
+            let a = (alpha * 255.0).round() as u8;
+            if a > 0 {
+                let idx = (y * s + x) * 4;
+                rgba[idx] = 0;
+                rgba[idx + 1] = 0;
+                rgba[idx + 2] = 0;
+                rgba[idx + 3] = a;
+            }
+        }
+    }
+    Image::new_owned(rgba, s as u32, s as u32)
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn alert_tray_icon(base: &Image<'_>) -> Image<'static> {
     let width = base.width();
     let height = base.height();
@@ -267,6 +353,7 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
     let drafts_item = MenuItemBuilder::with_id("tray_drafts", &labels.drafts).build(manager)?;
     let sync_item = MenuItemBuilder::with_id("tray_sync", "立即同步收件箱").build(manager)?;
     let dnd_item = MenuItemBuilder::with_id("tray_dnd", &labels.dnd).build(manager)?;
+    let settings_item = MenuItemBuilder::with_id("tray_settings", "偏好设置…").build(manager)?;
     let ai_status_item = MenuItemBuilder::with_id("tray_ai_status", &labels.ai_status)
         .enabled(false)
         .build(manager)?;
@@ -284,6 +371,8 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
         .item(&sync_item)
         .separator()
         .item(&dnd_item)
+        .separator()
+        .item(&settings_item)
         .separator()
         .item(&ai_status_item)
         .item(&cli_install_item)
@@ -331,7 +420,7 @@ fn handle_dnd_toggle(app: &AppHandle) {
     refresh_system_tray(app);
 }
 
-fn emit_tray_command(app: &AppHandle, action: &str) {
+pub(crate) fn emit_tray_command(app: &AppHandle, action: &str) {
     let payload = TrayCommandEvent {
         schema_version: 1,
         action,
@@ -341,7 +430,20 @@ fn emit_tray_command(app: &AppHandle, action: &str) {
     }
 }
 
+fn tray_menu_command_for_id(id: &str) -> Option<&'static str> {
+    match id {
+        "tray_sync" => Some("sync_inbox"),
+        "tray_settings" => Some("open_settings"),
+        _ => None,
+    }
+}
+
 fn handle_tray_menu_event(app: &AppHandle, id: &str) {
+    if let Some(action) = tray_menu_command_for_id(id) {
+        crate::focus_main_window(app);
+        emit_tray_command(app, action);
+        return;
+    }
     match id {
         "tray_show" => crate::focus_main_window(app),
         "tray_compose" => {
@@ -351,10 +453,6 @@ fn handle_tray_menu_event(app: &AppHandle, id: &str) {
         "tray_drafts" => {
             crate::focus_main_window(app);
             deep_link::handle_incoming_url(app, "zy-mail://view/mail-drafts");
-        }
-        "tray_sync" => {
-            crate::focus_main_window(app);
-            emit_tray_command(app, "sync_inbox");
         }
         "tray_dnd" => handle_dnd_toggle(app),
         "tray_install_cli" => handle_desktop_integration_menu_retry(app),
@@ -385,6 +483,14 @@ pub(crate) fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         });
 
+    #[cfg(target_os = "macos")]
+    {
+        let display_icon =
+            render_macos_template_tray_icon(MACOS_TEMPLATE_ICON_SIZE, labels.runtime_warning);
+        builder = builder.icon_templated(display_icon);
+    }
+
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         let icon = Image::new_owned(icon.rgba().to_vec(), icon.width(), icon.height());
         app.state::<TrayVisualState>().set_base_icon(icon.clone());
@@ -408,6 +514,13 @@ fn try_refresh_system_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> 
     };
     tray.set_menu(Some(menu))?;
     tray.set_tooltip(Some(&labels.tooltip))?;
+    #[cfg(target_os = "macos")]
+    {
+        let display_icon =
+            render_macos_template_tray_icon(MACOS_TEMPLATE_ICON_SIZE, labels.runtime_warning);
+        tray.set_icon_templated(Some(display_icon))?;
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(base_icon) = app.state::<TrayVisualState>().base_icon() {
         let display_icon = if labels.runtime_warning {
             alert_tray_icon(&base_icon)
@@ -532,5 +645,34 @@ mod tests {
         assert_eq!(updated.unread_total, 9);
         assert_eq!(updated.awaiting_approvals, 3);
         assert_eq!(state.snapshot(), updated);
+    }
+
+    #[test]
+    fn macos_template_tray_icon_is_pure_black_alpha_and_distinguishes_warning_state() {
+        let normal = render_macos_template_tray_icon(MACOS_TEMPLATE_ICON_SIZE, false);
+        let warning = render_macos_template_tray_icon(MACOS_TEMPLATE_ICON_SIZE, true);
+        assert_eq!((normal.width(), normal.height()), (44, 44));
+        assert_eq!((warning.width(), warning.height()), (44, 44));
+
+        for img in [&normal, &warning] {
+            let mut opaque_count = 0usize;
+            for pixel in img.rgba().chunks_exact(4) {
+                if pixel[3] > 0 {
+                    assert_eq!(&pixel[..3], &[0, 0, 0]);
+                    opaque_count += 1;
+                }
+            }
+            assert!(opaque_count > 100);
+            assert!(opaque_count < (44 * 44) / 2);
+        }
+
+        assert_ne!(normal.rgba(), warning.rgba());
+    }
+
+    #[test]
+    fn tray_menu_command_maps_sync_and_settings() {
+        assert_eq!(tray_menu_command_for_id("tray_sync"), Some("sync_inbox"));
+        assert_eq!(tray_menu_command_for_id("tray_settings"), Some("open_settings"));
+        assert_eq!(tray_menu_command_for_id("tray_quit"), None);
     }
 }
