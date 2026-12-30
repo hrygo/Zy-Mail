@@ -999,4 +999,93 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
     expect(heading).toBe(`${expectedTodayShort} 晨报`);
     expect(heading).not.toContain("11月27日");
   });
+
+  it("renders human-readable priority labels (紧急 / 重要) instead of raw P0/P1 codes on report cards", async () => {
+    const reportDetail = {
+      ...makeReport("2026-11-28-003", null),
+      counts: { total: 2, p0: 1, p1: 1, p2: 0 },
+      priorities: [
+        {
+          mail_index: 201,
+          level: "P0" as const,
+          subject: "季度预算会签",
+          facts: ["今日需会签"],
+          interpretation: "请优先处理",
+          email_live: {
+            exists: true,
+            subject: "季度预算会签",
+            from_name: "张明",
+            from_addr: "zhangming@example.com",
+            date: "2026-11-28T08:00:00+08:00",
+            thread_id: "t-201",
+            is_read: 0,
+            has_attachment: 0,
+            level: "P0" as const,
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+        },
+        {
+          mail_index: 202,
+          level: "P1" as const,
+          subject: "供应商资料核对",
+          facts: ["本周确认"],
+          interpretation: "常规核对",
+          email_live: {
+            exists: true,
+            subject: "供应商资料核对",
+            from_name: "李华",
+            from_addr: "lihua@example.com",
+            date: "2026-11-28T09:00:00+08:00",
+            thread_id: "t-202",
+            is_read: 0,
+            has_attachment: 0,
+            level: "P1" as const,
+            triage_state: "open" as const,
+            triage_version: 1,
+            reply_status: "unreplied" as const,
+            pending_action_count: 0,
+          },
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/daily-reports") {
+          return response({ items: [makeReport("2026-11-28-003", null)], has_more: false });
+        }
+        if (url.pathname === "/api/daily-reports/2026-11-28-003") {
+          return response({ report: reportDetail });
+        }
+        return response({});
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TodayDailyReportDrawer
+          {...noopProps}
+          isOpen={true}
+          initialRunId="2026-11-28-003"
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const labels = Array.from(container.querySelectorAll(".today-report-level")).map((el) => el.textContent?.trim());
+    expect(labels).toEqual(["紧急", "重要"]);
+    expect(labels).not.toContain("P0");
+    expect(labels).not.toContain("P1");
+  });
 });

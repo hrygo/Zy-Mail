@@ -161,6 +161,17 @@
   gap: var(--space-3);
 }
 
+.settings-canvas--wide .service-status-page,
+.settings-canvas--wide .priority-rules-container,
+.settings-canvas--wide .protected-recipients-container {
+  height: auto;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-transparent);
+  box-shadow: none;
+}
+
 .settings-canvas--wide .zy-page-header-fallback {
   display: flex;
   align-items: center;

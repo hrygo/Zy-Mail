@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatFullChineseDateTime } from "../thread-view";
 import { createWorkspaceApi, WorkspaceApiError } from "../workspace/api";
 import type { MailRecallApprovalRequest } from "../workspace/types";
+import { UiIcon, type UiIconName } from "./ui/SvgIcon";
 
 const REQUEST_KEY = /^req_[A-Za-z0-9_-]{8,128}$/u;
 const PREVIEW_HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -16,6 +17,29 @@ const STATUS = {
   changed: "目标已变更",
 };
 
+type RecallStatusKey = keyof typeof STATUS;
+type RecallTone = "warning" | "success" | "neutral" | "danger";
+
+const STATUS_TONE: Record<RecallStatusKey, RecallTone> = {
+  pending: "warning",
+  approved: "success",
+  rejected: "neutral",
+  revoked: "neutral",
+  expired: "danger",
+  consumed: "success",
+  changed: "danger",
+};
+
+const STATUS_ICON: Record<RecallStatusKey, UiIconName> = {
+  pending: "shield-alert",
+  approved: "shield-check",
+  rejected: "x-circle",
+  revoked: "ban",
+  expired: "x-circle",
+  consumed: "check-circle",
+  changed: "alert-triangle",
+};
+
 const GUIDANCE = {
   pending: "核对已发送邮件。批准后，请回原会话确认继续撤回。",
   approved: "邮件尚未撤回。请回原会话确认继续，由 Agent 执行。",
@@ -25,6 +49,25 @@ const GUIDANCE = {
   consumed: "请回原会话查看撤回结果。",
   changed: "请回原会话重新定位并预览邮件。",
 };
+
+function formatRecallRemainingTtl(expiresAt: string, now: number): string | null {
+  const expiryMs = Date.parse(expiresAt);
+  if (!Number.isFinite(expiryMs)) return null;
+  const remainingMs = expiryMs - now;
+  if (remainingMs <= 0) return null;
+  if (remainingMs < 60_000) return "不足 1 分钟";
+  const totalMinutes = Math.floor(remainingMs / 60_000);
+  if (totalMinutes < 60) return `${totalMinutes} 分钟`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `${hours} 小时 ${minutes} 分钟` : `${hours} 小时`;
+}
+
+function formatRecallShortHash(hash: string): string | null {
+  if (!PREVIEW_HASH.test(hash)) return null;
+  const hex = hash.slice("sha256:".length);
+  return `sha256:${hex.slice(0, 8)}…${hex.slice(-4)}`;
+}
 
 function requestStatus(detail: MailRecallApprovalRequest, now: number) {
   if (detail.status === "pending" || detail.status === "approved") {
@@ -111,11 +154,16 @@ export function MailRecallApprovalView({ requestId }: { requestId: string }) {
   }
 
   const preview = detail?.preview;
+  const statusTone = status ? STATUS_TONE[status] : null;
+  const shortHash = detail ? formatRecallShortHash(detail.preview_hash) : null;
+  const remainingTtl = detail && (status === "pending" || status === "approved")
+    ? formatRecallRemainingTtl(detail.expires_at, now)
+    : null;
   return (
     <main className="mail-recall-review-shell">
       <header className="mail-recall-review-heading">
         <h1>邮件撤回批准</h1>
-        <a href="/" className="btn btn-secondary">返回工作台</a>
+        <a href="/" className="btn btn-secondary btn-sm">返回工作台</a>
       </header>
       <section className="mail-draft-agent-approval" aria-label="撤回申请">
         {!validRequest ? (
@@ -124,18 +172,38 @@ export function MailRecallApprovalView({ requestId }: { requestId: string }) {
           <>
             <p role="alert">{error}</p>
             <div>
-              <button type="button" className="btn btn-secondary" onClick={() => {
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
                 setError(null);
                 setReload((count) => count + 1);
               }}>重新读取</button>
             </div>
           </>
-        ) : !detail || !status ? (
+        ) : !detail || !status || !statusTone ? (
           <p role="status">正在读取撤回申请…</p>
         ) : (
           <>
-            <p className="mail-recall-review-status" role="status">
-              <strong>{STATUS[status]}</strong>
+            <div className="mail-recall-review-lockbar" data-testid="mail-recall-approval-lockbar">
+              <span className={`mail-recall-review-badge mail-recall-review-badge--${statusTone}`}>
+                <UiIcon name={STATUS_ICON[status]} size={13} />
+                <strong>{STATUS[status]}</strong>
+              </span>
+              {(remainingTtl || shortHash) && (
+                <div className="mail-recall-review-meta">
+                  {remainingTtl && (
+                    <span className="mail-recall-review-ttl">
+                      <UiIcon name="clock" size={12} />
+                      <span>有效期 剩 {remainingTtl}</span>
+                    </span>
+                  )}
+                  {shortHash && (
+                    <code className="mail-recall-review-hash" title={detail.preview_hash}>
+                      {shortHash}
+                    </code>
+                  )}
+                </div>
+              )}
+            </div>
+            <p className={`mail-recall-review-status mail-recall-review-status--${statusTone}`} role="status">
               <span>{GUIDANCE[status]}</span>
             </p>
             {preview && (
@@ -153,12 +221,17 @@ export function MailRecallApprovalView({ requestId }: { requestId: string }) {
               </dl>
             )}
             {status === "pending" && detail.actionable && (
-              <div className="mail-draft-confirm-actions">
-                <button type="button" className="btn btn-secondary btn-md" data-testid="recall-reject"
-                  disabled={busy} onClick={() => void submit("reject")}>拒绝</button>
-                <button type="button" className="btn btn-danger btn-md" data-testid="recall-approve"
-                  disabled={busy} onClick={() => void submit("approve")}>批准由 Agent 撤回</button>
-              </div>
+              <>
+                <div className="mail-draft-confirm-actions">
+                  <button type="button" className="btn btn-secondary btn-md" data-testid="recall-reject"
+                    disabled={busy} onClick={() => void submit("reject")}>拒绝</button>
+                  <button type="button" className="btn btn-danger btn-md" data-testid="recall-approve"
+                    disabled={busy} onClick={() => void submit("approve")}>批准由 Agent 撤回</button>
+                </div>
+                <p className="mail-recall-review-boundary-note">
+                  批准仅授权本次绑定快照；实际撤回仍需回到原会话由你确认后由 Agent 执行。
+                </p>
+              </>
             )}
           </>
         )}

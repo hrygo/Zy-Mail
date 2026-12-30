@@ -4280,6 +4280,12 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   border: var(--border-width) solid var(--status-warning-border);
 }
 
+.today-report-level--p2 {
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+  border: var(--border-width) solid var(--status-neutral-border);
+}
+
 .today-report-badge {
   display: inline-flex;
   align-items: center;

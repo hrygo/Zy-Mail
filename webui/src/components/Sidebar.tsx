@@ -753,7 +753,23 @@ export function Sidebar({
               </button>
             </div>
           ) : (
-            <div className="sidebar-hub__bar">
+            <>
+              {health?.sessionState === "needs_action" && onOpenStatus && (
+                <button
+                  type="button"
+                  data-testid="sidebar-session-relogin"
+                  className="sidebar-hub__session-cta"
+                  onClick={(event) => {
+                    blurOnPointerClick(event);
+                    onOpenStatus();
+                  }}
+                  title="邮箱会话已过期，点击前往账户与状态页重新登录（离线缓存邮件仍可只读浏览）"
+                >
+                  <span className="sidebar-hub__session-cta-dot" aria-hidden="true" />
+                  <span>会话待重登 · 点击重新登录</span>
+                </button>
+              )}
+              <div className="sidebar-hub__bar">
               <button
                 ref={moreToggleRef}
                 type="button"
@@ -822,7 +838,8 @@ export function Sidebar({
                   </svg>
                 </button>
               )}
-            </div>
+              </div>
+            </>
           )}
         </div>
       </div>

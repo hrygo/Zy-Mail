@@ -13,6 +13,7 @@ import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { formatFocusDate, getCstTodayDateStr } from "./today-presentation";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 export interface TodayDailyReportDrawerProps {
   isOpen: boolean;
@@ -914,7 +915,7 @@ export function TodayDailyReportDrawer({
           <div className="today-report-card__head">
             <div className="today-report-card__title-row">
               <span className={`today-report-level today-report-level--${item.level.toLowerCase()}`}>
-                {item.level}
+                {formatPriorityLabel(item.level)}
               </span>
               <h3 className="today-report-card__subject">{displaySubject}</h3>
             </div>

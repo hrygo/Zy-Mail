@@ -131,3 +131,29 @@ test("a failed action receipt leaves a read-only recovery before permitting anot
   expect(fetchMock.mock.calls[2][1]?.method ?? "GET").toBe("GET");
   expect(element.querySelector("[data-testid=recall-approve]")).not.toBeNull();
 });
+
+test("renders lockbar with short sha256 fingerprint, single-剩 TTL and two-step boundary note", async () => {
+  const expiresAt = new Date(Date.now() + 14 * 60_000 + 30_000).toISOString();
+  const { element } = await open({ ...pending, expires_at: expiresAt });
+  const lockbar = element.querySelector("[data-testid=mail-recall-approval-lockbar]");
+  expect(lockbar).not.toBeNull();
+  expect(lockbar?.textContent).toContain("待批准");
+  expect(lockbar?.textContent).toContain("sha256:aaaaaaaa…aaaa");
+  expect(lockbar?.textContent).not.toContain("sha256:sha256:");
+  expect(lockbar?.textContent).toMatch(/有效期 剩 14 分钟/);
+  expect(lockbar?.textContent).not.toContain("剩 剩");
+  expect(element.querySelector(".mail-recall-review-badge--warning")).not.toBeNull();
+  expect(element.querySelector(".mail-recall-review-boundary-note")?.textContent).toContain("实际撤回仍需回到原会话");
+});
+
+test.each([
+  ["revoked", "已取消批准", "neutral"],
+  ["consumed", "批准已使用", "success"],
+  ["rejected", "已拒绝", "neutral"],
+])("renders semantic %s tone without write actions", async (status, label, tone) => {
+  const { element } = await open({ ...pending, status, actionable: false });
+  expect(element.textContent).toContain(label);
+  expect(element.querySelector(`.mail-recall-review-badge--${tone}`)).not.toBeNull();
+  expect(element.querySelector(`.mail-recall-review-status--${tone}`)).not.toBeNull();
+  expect(element.querySelector("[data-testid=recall-approve], [data-testid=recall-reject]")).toBeNull();
+});

@@ -601,7 +601,7 @@ time, .tabular-nums, [data-tabular="true"] {
 
 .jobs-panel__eyebrow {
   margin-bottom: 3px;
-  color: var(--color-blue-700);
+  color: var(--status-info-fg);
   font-size: var(--font-xs);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-widest);
@@ -649,7 +649,7 @@ time, .tabular-nums, [data-tabular="true"] {
 
 .jobs-panel__status-card--current {
   background: var(--gradient-jobs-status-current);
-  border-color: var(--color-blue-200);
+  border-color: var(--status-info-border);
 }
 
 .jobs-panel__status-card strong {
@@ -690,10 +690,10 @@ time, .tabular-nums, [data-tabular="true"] {
   font-weight: var(--weight-semibold);
 }
 
-.jobs-panel__state-text--succeeded { color: var(--color-emerald-700) !important; }
-.jobs-panel__state-text--failed { color: var(--color-rose-700) !important; }
-.jobs-panel__state-text--interrupted { color: var(--color-slate-700) !important; }
-.jobs-panel__state-text--running { color: var(--color-blue-700) !important; }
+.jobs-panel__state-text--succeeded { color: var(--status-success-fg) !important; }
+.jobs-panel__state-text--failed { color: var(--status-danger-fg) !important; }
+.jobs-panel__state-text--interrupted { color: var(--text-secondary) !important; }
+.jobs-panel__state-text--running { color: var(--status-info-fg) !important; }
 
 .jobs-panel__content {
   display: grid;
@@ -746,9 +746,9 @@ time, .tabular-nums, [data-tabular="true"] {
   gap: 8px;
   width: 100%;
   padding: 9px 10px;
-  border: 1px solid var(--color-slate-200);
+  border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-sm);
-  background: var(--color-slate-50);
+  background: var(--surface-subtle);
   color: var(--text-secondary);
   cursor: pointer;
   font: inherit;
@@ -758,9 +758,9 @@ time, .tabular-nums, [data-tabular="true"] {
 
 .jobs-panel__history-item:hover,
 .jobs-panel__history-item--selected {
-  border-color: var(--color-blue-200);
-  background: var(--color-blue-50);
-  color: var(--color-blue-800);
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
 }
 
 .jobs-panel__history-item:focus-visible {
@@ -9786,7 +9786,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   overflow: auto;
   overscroll-behavior: contain;
   padding: clamp(20px, 4vw, 48px) 20px;
-  background: var(--color-slate-50);
+  background: var(--surface-app);
+  color: var(--text-primary);
 }
 
 .mail-recall-review-shell > * {
@@ -9806,12 +9807,127 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mail-recall-review-heading h1 {
   margin: 0;
   font-size: var(--font-2xl);
+  color: var(--text-primary);
+}
+
+.mail-recall-review-lockbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+
+.mail-recall-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-0-5) var(--space-2);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.mail-recall-review-badge--warning {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+
+.mail-recall-review-badge--success {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+}
+
+.mail-recall-review-badge--danger {
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+}
+
+.mail-recall-review-badge--neutral {
+  border-color: var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+}
+
+.mail-recall-review-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mail-recall-review-ttl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-recall-review-hash {
+  padding: 2px var(--space-2);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-default);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .mail-recall-review-status {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+}
+
+.mail-recall-review-status--warning {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+
+.mail-recall-review-status--success {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+}
+
+.mail-recall-review-status--danger {
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+}
+
+.mail-recall-review-status--neutral {
+  border-color: var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+}
+
+.mail-recall-review-boundary-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
 }
 
 .mail-recall-review-facts {
@@ -9820,16 +9936,20 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   gap: 10px 16px;
   margin: 0;
   padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: var(--border-width) solid var(--border-subtle);
 }
 
 .mail-recall-review-facts dt {
-  color: var(--color-slate-600);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
 }
 
 .mail-recall-review-facts dd {
   overflow-wrap: anywhere;
   margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-sm);
 }
 
 @media (max-width: 560px) {

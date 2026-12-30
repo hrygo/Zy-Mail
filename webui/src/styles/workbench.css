@@ -688,13 +688,13 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .controlled-files__roots button[aria-selected="true"] {
-  border-color: var(--color-blue-200);
-  background: var(--color-blue-50);
-  color: var(--color-blue-700);
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
 }
 
 .controlled-files__roots button:disabled {
-  background: var(--color-slate-50);
+  background: var(--surface-subtle);
   color: var(--text-muted);
   cursor: not-allowed;
 }
@@ -788,7 +788,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   padding: var(--space-2);
   border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-sm);
-  background: var(--color-slate-50);
+  background: var(--surface-subtle);
   color: var(--text-primary);
   font: inherit;
   text-align: left;
@@ -797,8 +797,8 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .controlled-files__entry:hover {
-  border-color: var(--color-blue-200);
-  background: var(--color-blue-50);
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
 }
 
 .controlled-files__entry-name,
@@ -853,8 +853,8 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   overscroll-behavior: contain;
   border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-md);
-  background: var(--color-slate-50);
-  color: var(--status-success-fg);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--font-xs);
   line-height: var(--leading-relaxed);

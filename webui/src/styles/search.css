@@ -842,6 +842,43 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   min-width: 0;
 }
 
+.sidebar-hub__session-cta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 100%;
+  min-height: var(--button-height-sm);
+  margin-bottom: var(--space-1);
+  padding: var(--space-1) var(--space-2-5);
+  border: var(--border-width) solid var(--status-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.sidebar-hub__session-cta:hover {
+  background: var(--status-danger-hover-bg);
+}
+
+.sidebar-hub__session-cta:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sidebar-hub__session-cta-dot {
+  flex: 0 0 auto;
+  width: var(--indicator-sm);
+  height: var(--indicator-sm);
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+
 .sidebar-hub__collapsed-stack {
   display: flex;
   flex-direction: column;
@@ -2596,6 +2633,16 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
 html[data-embed="desktop"][data-window-focused="false"] .workspace-sidebar-nav {
   opacity: 0.84;
   transition: opacity 140ms ease;
+}
+
+html[data-embed="desktop"][data-window-focused="false"] .sidebar-nav__item--active {
+  background: var(--surface-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta.btn-primary {
+  filter: saturate(0.35);
 }
 
 /* Compact single-button sync menu for narrower widths */

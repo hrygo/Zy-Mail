@@ -832,4 +832,48 @@ describe("Sidebar", () => {
     expect(collapsedBtn?.classList.contains("sidebar-hub__settings-trigger--collapsed")).toBe(true);
     expect(collapsedBtn?.getAttribute("aria-current")).toBeNull();
   });
+
+  it("shows direct session relogin CTA only when expanded and session needs_action", async () => {
+    const onOpenStatus = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    const baseProps = {
+      view: "today" as const,
+      folder: "inbound" as const,
+      dashboard: null,
+      onOpenStatus,
+      onNavigateToday: vi.fn(),
+      onNavigateMail: vi.fn(),
+      onNavigateCompose: vi.fn(),
+      onNavigateMailDrafts: vi.fn(),
+      onNavigateActions: vi.fn(),
+      onNavigatePriorityRules: vi.fn(),
+      onNavigateProtectedRecipients: vi.fn(),
+      onNavigateJobs: vi.fn(),
+      onNavigateWorkspace: vi.fn(),
+    };
+
+    await act(async () => {
+      root?.render(<Sidebar {...baseProps} health={{ sessionState: "needs_action" }} />);
+    });
+    const reloginBtn = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-session-relogin"]');
+    expect(reloginBtn).not.toBeNull();
+    expect(reloginBtn?.textContent).toContain("会话待重登 · 点击重新登录");
+    await act(async () => {
+      reloginBtn?.click();
+    });
+    expect(onOpenStatus).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root?.render(<Sidebar {...baseProps} health={{ sessionState: "healthy" }} />);
+    });
+    expect(container.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+
+    await act(async () => {
+      root?.render(<Sidebar {...baseProps} health={{ sessionState: "needs_action" }} isCollapsed={true} />);
+    });
+    expect(container.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+  });
 });
