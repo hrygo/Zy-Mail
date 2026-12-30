@@ -202,6 +202,9 @@ describe("UnifiedBannerSlot", () => {
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("boss@example.com");
     expect(dialog?.textContent).toContain("ops@example.com");
+    expect(dialog?.textContent).toContain("紧急");
+    expect(dialog?.textContent).toContain("重要");
+    expect(dialog?.textContent ?? "").not.toMatch(/\bP[012]\b/);
 
     const acceptButtons = Array.from(dialog?.querySelectorAll("button") ?? []).filter((b) =>
       b.textContent?.includes("采纳规则"),

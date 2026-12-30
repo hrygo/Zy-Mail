@@ -1337,7 +1337,7 @@
       <!-- WebUI Wireframe Preview -->
       <div class="webui-frame">
         <div class="webui-topbar">
-          <span><strong style="color: var(--color-slate-900);">小原 Mail 本地邮件中心</strong> <span style="color: var(--color-blue-700); font-weight: 700; margin-left: 6px;">v1.20.4</span></span>
+          <span><strong style="color: var(--color-slate-900);">小原 Mail 本地邮件中心</strong> <span style="color: var(--color-blue-700); font-weight: 700; margin-left: 6px;">v2.3.0</span></span>
           <span style="color: var(--color-slate-500);">全局搜索 (⌘K) &nbsp;|&nbsp; 收发同步胶囊 &nbsp;|&nbsp; 指南</span>
         </div>
         <div class="webui-body">
@@ -1349,7 +1349,7 @@
             <div class="webui-side-btn"><span>草稿箱</span><span style="color: var(--color-amber-700);">1 待确认</span></div>
             <div class="webui-side-btn"><span>行动项</span></div>
             <div class="webui-side-btn"><span>知识</span></div>
-            <div style="border-top: 1px dashed var(--color-slate-200); margin: 0.8mm 0; padding-top: 0.8mm; font-size: 6.6pt; color: var(--color-slate-600);">管理与支持 ▾ 垃圾邮件 · 优先级规则 · 收件人保护 · 同步记录</div>
+            <div style="border-top: 1px dashed var(--color-slate-200); margin: 0.8mm 0; padding-top: 0.8mm; font-size: 6.6pt; color: var(--color-slate-600);">垃圾邮件 · 底栏：同步状态 / 偏好设置 (⌘,)</div>
           </div>
           <div class="webui-main">
             <div class="three-col-grid" style="margin: 0;">
@@ -1656,7 +1656,7 @@
       <div class="fact-list accent-rose">
         <div class="fact-title">受保护收件人机制：关键收件人二次确认与失败关闭（Fail-Closed）</div>
         <div class="fact-desc">
-          针对组织策略预置或用户在「管理与支持 → 收件人保护」中维护的重要联系人，无论是工作台人工直写还是 AI 草稿审批，系统均会触发<strong>显式二次确认拦截</strong>，防范误选或群发波及。当策略文件缺失、过期或校验异常时，投递链路严格执行“失败关闭”并阻断发送；软件版本升级时，本机已配置的非空保护名单将完整保留。
+          针对组织策略预置或用户在「偏好设置 → 规则与保护 → 收件人保护」中维护的重要联系人，无论是工作台人工直写还是 AI 草稿审批，系统均会触发<strong>显式二次确认拦截</strong>，防范误选或群发波及。当策略文件缺失、过期或校验异常时，投递链路严格执行“失败关闭”并阻断发送；软件版本升级时，本机已配置的非空保护名单将完整保留。
         </div>
       </div>
 
@@ -1777,7 +1777,7 @@
         <div class="panel-card">
           <div class="panel-card-title">「优先级规则」：动态调优</div>
           <div class="panel-card-desc">
-            在「优先级规则」设置固定级别或关注。保存后用于新来信。历史邮件可按发件人或全部入站邮件预览，再应用重算，单封手动判级会保留。
+            在「偏好设置 → 规则与保护 → 优先级规则」设置固定级别或关注。保存后用于新来信。历史邮件可按发件人或全部入站邮件预览，再应用重算，单封手动判级会保留。
           </div>
         </div>
       </div>
@@ -2103,7 +2103,7 @@
 
         <div class="faq-item">
           <div class="faq-question"><span class="faq-q-badge">Q</span>如何查看邮件同步明细或排查服务连接异常？</div>
-          <div class="faq-answer">通过工作台左侧导航「管理与支持 → 同步记录」可查阅历次自动与手动同步的执行进度及明细日志；亦可随时在终端运行 <code>zy-mail doctor --online</code> 获取完整的在线健康诊断报告。</div>
+          <div class="faq-answer">通过「偏好设置 → 账户与同步」（或顶栏同步菜单「最近同步记录」）可查阅历次自动与手动同步的执行进度及明细日志；亦可随时在终端运行 <code>zy-mail doctor --online</code> 获取完整的在线健康诊断报告。</div>
         </div>
       </div>
     </div>

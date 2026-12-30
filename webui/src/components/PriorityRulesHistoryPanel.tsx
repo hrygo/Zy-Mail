@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PriorityLevel } from "../types";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 type HistoryIconKind = "alert" | "check" | "history";
 
@@ -295,8 +296,8 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
                       邮件 #{sample.email_id}
                     </a>
                     {" · "}{sample.from_level === sample.to_level
-                      ? `${sample.to_level}，更新依据`
-                      : `${sample.from_level ?? "未分级"} → ${sample.to_level}`}
+                      ? `${formatPriorityLabel(sample.to_level)}，更新依据`
+                      : `${sample.from_level ? formatPriorityLabel(sample.from_level) : "未分级"} → ${formatPriorityLabel(sample.to_level)}`}
                   </li>
                 ))}
               </ul>

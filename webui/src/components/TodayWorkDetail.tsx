@@ -13,6 +13,7 @@ import type { HumanComposeLaunch } from "./ComposeMailView";
 import type { MailDetailTodaySlot } from "./MailDetail";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
 import { UiIcon } from "./ui/SvgIcon";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 export interface TodayWorkDetailProps {
   card: FocusCard | null;
@@ -1395,7 +1396,7 @@ export function TodayWorkDetail({
           <summary>
             <span>事项信息与管理</span>
             <span className="today-more-summary-meta">
-              {[statusLabels[situation.status] || situation.status, situation.priority, situation.waiting_on ? `等待 ${situation.waiting_on}` : null].filter(Boolean).join(" · ")}
+              {[statusLabels[situation.status] || situation.status, situation.priority ? formatPriorityLabel(situation.priority) : null, situation.waiting_on ? `等待 ${situation.waiting_on}` : null].filter(Boolean).join(" · ")}
             </span>
           </summary>
           <div className="today-metadata-grid">
@@ -1407,7 +1408,7 @@ export function TodayWorkDetail({
             </div>
             <div className="today-metadata-cell">
               <span className="today-metadata-label">优先级</span>
-              <span className="today-metadata-value">{situation.priority}</span>
+              <span className="today-metadata-value">{formatPriorityLabel(situation.priority)}</span>
             </div>
             {situation.waiting_on && (
               <div className="today-metadata-cell">

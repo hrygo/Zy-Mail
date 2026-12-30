@@ -108,7 +108,7 @@ status: implemented
 - 请求由 `buildDesktopIpcRequest` 生成并符合 `contracts/desktop-ipc-v1.schema.json`：8 个动作（`negotiate`、`status_query`、`unread_overview`、`sync_request`、`login_request`、`draft_open_review`、`focus_window`、`cancel`），`timeout_ms` 100–30000，`request_id` 与幂等键受约束；`sync_request` / `login_request` / `draft_open_review` / `focus_window` / `cancel` 必带幂等键；`forge` principal 只能做 `negotiate` / `status_query` / `unread_overview` / `focus_window`。
 - Host 客户端只调用其中三个导航动作。`negotiate` 返回的 `capabilities` 决定是否允许（缺失 → `UNSUPPORTED_CAPABILITY`）。
 - 响应严格校验：`kind: "response"`、`protocol_version`、`request_id` / `action` 必须匹配、`ok` 布尔、成功必须 `error: null` 且 `result` 为对象、失败必须 `result: null` 且 `error` 使用合约错误码。任何不合约的响应 → `DESKTOP_IPC_PROTOCOL_INVALID`。
-- **服务端状态**：本仓库目前**没有** `/control/desktop-ipc` 的服务端实现（`desktop/src-tauri` 未包含该路由）。在原生 App 实现它之前，所有动作都走 Deep Link 回退；这只影响“优先 IPC”的路径，不影响状态读取与 Deep Link 导航。
+- **服务端状态**：`desktop/src-tauri`（`ipc_server.rs` 与 `desktop_ipc.rs`）已实现 `POST /control/desktop-ipc` 路由及 7/7 能力；原生 App 未运行或 IPC 不可用时，动作自动回退到 Deep Link。
 
 ## 五、Forge 轻量协同边界
 
@@ -186,7 +186,7 @@ status: implemented
 ## 九、验收缺口
 
 - **DSH 宿主完整重启实机验收未完成**（issue #17 验收清单第二项）：需在真实宿主核对胶囊、面板搜索、未安装 App 的安装引导、已安装 App 点击唤起 `zy-mail://`、`zymail_status` 与 Agent Skill 全部闭环。本仓库只有源码与自动化测试证据。
-- **`desktop-ipc` 原生服务端尚未实现**：`desktop/src-tauri` 没有 `/control/desktop-ipc` 路由；Host 客户端已按契约就绪，当前动作在 IPC 尝试后经 Deep Link 回退。`zy-mail://` 协议处理器是否已在原生 App 中注册属原生端验收范围。
+- **`desktop-ipc` 实机联调待纳入宿主验收**：`desktop/src-tauri` 已实现 `/control/desktop-ipc`（7/7 能力），Host 客户端在 IPC 不可用时自动经 Deep Link 回退；真实 DSH 宿主重启后的端到端 IPC 联调与 `zy-mail://` 协议注册仍属实机验收范围。
 - Linux 当前发行不提供 Zy-Mail 原生 App：`platform_supported: false`、`native_app.state: "missing"`，面板只展示下载引导；依赖 Deep Link 的动作返回 `EMAIL_APP_NOT_INSTALLED`。
 
 ## 十、相关

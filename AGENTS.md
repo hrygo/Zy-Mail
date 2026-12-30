@@ -65,7 +65,7 @@ CLI 的回归入口为 `test/cli-compatibility.test.js`、`test/cli-strict-input
 - **状态**。`setup.state()` 为 schema_version 1（runtime / configuration / session / webui / native_app / notifications / recent_mails / next_action：`RETRY` / `NODE_UNAVAILABLE` / `INSTALL_APP` / `ONBOARD` / `LOGIN` / `SETUP` / `OPEN`）；`webui` 是 native_app 与 attach 的投影，attached 时通过带 `x-coremail-local-token` 的 loopback API 读通知与最近邮件。`zymail_status` 为 schema_version 3（runtime / configuration_issues / agent_cli / remote_session / native_app / skill / next_actions）。观测不到就是 `unknown` / `null`，不伪造。
 - **Forge 轻量协同**。`GET /dsh-mail/forge-probe` 与 `GET /dsh-mail/forge-integration` 是公开只读 exact 路由，遵循 `contracts/forge-integration-v1.schema.json`；不返回邮件数据、路径或令牌。
 - **Skill 加载**。DSH 声明 `servedBy: "bundle"`，从产品安装目录的 `skill/` 注册 CLI Skill。安装器不写独立副本，诊断报告 `served_by_bundle`。
-- **已知缺口**。DSH 宿主完整重启后的实机验收尚未执行；`desktop/src-tauri` 尚未实现 `/control/desktop-ipc` 服务端（当前动作回退 Deep Link）；Linux 暂无原生 App。
+- **已知缺口**。DSH 宿主完整重启后的实机验收尚未执行；`desktop/src-tauri`（`ipc_server.rs` / `desktop_ipc.rs`）已实现 `POST /control/desktop-ipc`（7/7 能力），原生 App 未运行或 IPC 不可用时自动回退 `zy-mail://` Deep Link；Linux 暂无原生 App。
 
 ### 改动后验证
 

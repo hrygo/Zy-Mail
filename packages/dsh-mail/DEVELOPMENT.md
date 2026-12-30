@@ -109,7 +109,7 @@ profile 发现只接受 `<dshHome>/profiles/<name>/package.json` 已初始化的
 - 8 个动作；幂等键必须存在于 `sync_request` / `login_request` / `draft_open_review` / `focus_window` / `cancel`；`forge` principal 只能用 `negotiate` / `status_query` / `unread_overview` / `focus_window`。
 - Host 客户端只调用 `focus_window` / `login_request` / `draft_open_review`。首次调用前 `negotiate`，缓存能力；不在 `capabilities` 中 → `UNSUPPORTED_CAPABILITY`。
 - 所有传输/协议失败都返回 `{ ok: false, code }` 值，不抛出；`DESKTOP_IPC_UNAVAILABLE`、`DESKTOP_IPC_PROTOCOL_INVALID` 等错误码由 `send` 归一。
-- **原生服务端尚未实现**：`desktop/src-tauri` 没有 `/control/desktop-ipc` 路由；在原生 App 实现前，动作总能回退到 Deep Link。
+- **原生服务端状态**：`desktop/src-tauri`（`ipc_server.rs` 与 `desktop_ipc.rs`）已实现 `POST /control/desktop-ipc`（7/7 能力）；原生 App 未运行或 IPC 不可用时，动作自动回退到 Deep Link。
 
 ## Forge 轻量协同
 
@@ -180,7 +180,7 @@ cd packages/dsh-mail && npm pack --dry-run --ignore-scripts
 ## 验收缺口
 
 - **DSH 宿主完整重启后的实机验收未完成**（issue #17）：胶囊、面板搜索、未安装 App 引导、已安装 App 点击唤起 `zy-mail://`、`zymail_status` 与 Agent Skill 的实机闭环仍需在真实宿主核对。
-- **`desktop-ipc` 服务端未实现**：`desktop/src-tauri` 尚无 `/control/desktop-ipc` 处理器；当前动作经 Deep Link 回退。
+- **`desktop-ipc` 实机联调待纳入宿主验收**：`desktop/src-tauri` 已实现 `/control/desktop-ipc`（7/7 能力）并保留 Deep Link 回退；真实 DSH 宿主重启后的端到端 IPC 联调仍待实机核验。
 - Linux 当前无原生 App：`platform_supported: false`、`native_app.state: "missing"`；依赖 Deep Link 的动作返回 `EMAIL_APP_NOT_INSTALLED`。
 
 入口约束与 Forge 边界见 [宿主规格](../../docs/specs/dsh-mail-host-surface.md)。
