@@ -456,8 +456,6 @@
   --surface-sidebar-bg: var(--color-slate-50);
   --surface-sidebar-item-hover: rgba(15, 23, 42, 0.055);
   --surface-sidebar-item-active: rgba(15, 23, 42, 0.09);
-  --surface-sidebar-hub-open: rgba(255, 255, 255, 0.9);
-  --shadow-sidebar-hub-open: 0 4px 16px -4px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
   --filter-chip-active-bg: var(--color-slate-800);
   --filter-chip-active-hover-bg: var(--color-slate-900);
   --filter-chip-active-fg: var(--color-white);
@@ -828,7 +826,6 @@
   --surface-sidebar-bg: #1c1c1f;
   --surface-sidebar-item-hover: rgba(255, 255, 255, 0.06);
   --surface-sidebar-item-active: rgba(255, 255, 255, 0.11);
-  --surface-sidebar-hub-open: rgba(38, 38, 41, 0.96);
   --surface-thread-highlight: #1a2233;
   --surface-thread-category: #1e2038;
   --surface-today-item-hover: #27272c;
@@ -1065,8 +1062,7 @@
     --surface-sidebar-bg: #1c1c1f;
     --surface-sidebar-item-hover: rgba(255, 255, 255, 0.06);
     --surface-sidebar-item-active: rgba(255, 255, 255, 0.11);
-    --surface-sidebar-hub-open: rgba(38, 38, 41, 0.96);
-    --surface-thread-highlight: #1a2233;
+      --surface-thread-highlight: #1a2233;
     --surface-thread-category: #1e2038;
     --surface-today-item-hover: #27272c;
     --surface-segmented-hover: rgba(255, 255, 255, 0.08);

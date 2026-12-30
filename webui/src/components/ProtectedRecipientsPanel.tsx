@@ -203,8 +203,10 @@ async function readSnapshotResponse(response: Response): Promise<ProtectedRecipi
 
 export function ProtectedRecipientsPanel({
   onNavigationGuardChange,
+  embedded = false,
 }: {
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
+  embedded?: boolean;
 } = {}) {
 
   const [snapshot, setSnapshot] = useState<ProtectedRecipientsSnapshot | null>(null);
@@ -594,7 +596,29 @@ export function ProtectedRecipientsPanel({
 
   return (
     <section className="protected-recipients-container" aria-labelledby="protected-recipients-title" aria-busy={loading}>
-      <PageHeaderPortal leading={topbarHeading} trailing={topbarActions} className="protected-recipients-header" />
+      {embedded ? (
+        <div className="settings-inline-toolbar" data-testid="protected-recipients-inline-toolbar">
+          <div className="settings-inline-toolbar__meta">
+            <h3 id="protected-recipients-title" className="sr-only">收件人保护</h3>
+            {snapshot?.policy_version && (
+              <span className="protected-recipients-version ui-header-pill" data-tabular="true">策略版本 v{snapshot.policy_version}</span>
+            )}
+            {expiresAtLabel && (
+              <span className={`protected-recipients-version ui-header-pill protected-recipients-version--expiry${expired ? " is-expired" : ""}`} data-tabular="true">
+                {expired ? "已于 " : "有效期至 "}{expiresAtLabel}
+              </span>
+            )}
+            {isDirty ? (
+              <span className="protected-recipients-dirty ui-header-pill" role="status">有未保存更改</span>
+            ) : (
+              <span data-tabular="true">共 {draft.length} 位保护对象</span>
+            )}
+          </div>
+          {topbarActions}
+        </div>
+      ) : (
+        <PageHeaderPortal leading={topbarHeading} trailing={topbarActions} className="protected-recipients-header" />
+      )}
 
       <div className="protected-recipients-canvas archetype-canvas" data-canvas-size="sm">
         {/* Layer 1: Overview & Quick-Add Hero Card */}

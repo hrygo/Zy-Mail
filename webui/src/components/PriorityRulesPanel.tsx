@@ -317,9 +317,11 @@ function newRulePreview(draft: NewRuleDraft): string {
 export function PriorityRulesPanel({
   onHistoryApplied,
   onNavigationGuardChange,
+  embedded = false,
 }: {
   onHistoryApplied?: () => void;
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
+  embedded?: boolean;
 }) {
 
   const [serverSnapshot, setServerSnapshot] = useState<PriorityRulesSnapshot | null>(null);
@@ -650,7 +652,25 @@ export function PriorityRulesPanel({
 
   return (
     <section className="priority-rules-container" aria-labelledby="priority-rules-title" aria-busy={loading}>
-      <PageHeaderPortal leading={topbarHeading} trailing={topbarActions} className="priority-rules-header" />
+      {embedded ? (
+        <div className="settings-inline-toolbar" data-testid="priority-rules-inline-toolbar">
+          <div className="settings-inline-toolbar__meta">
+            <h3 id="priority-rules-title" className="sr-only">优先级规则</h3>
+            {serverSnapshot && (
+              <span className="priority-rules-revision ui-header-pill" data-tabular="true">修订 v{serverSnapshot.revision}</span>
+            )}
+            <span data-tabular="true">共 {draftRules.length} 条规则</span>
+            {isDirty ? (
+              <span className="priority-rules-dirty-indicator ui-header-pill" role="status">有未保存更改</span>
+            ) : (
+              <span>已保存</span>
+            )}
+          </div>
+          {topbarActions}
+        </div>
+      ) : (
+        <PageHeaderPortal leading={topbarHeading} trailing={topbarActions} className="priority-rules-header" />
+      )}
 
       <div className="priority-rules-canvas archetype-canvas" data-canvas-size="sm">
         {/* Layer 1: Overview & Quick Actions Card */}

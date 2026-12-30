@@ -3,7 +3,6 @@ import { APP_VERSION } from "../version";
 import { BRAND_DISPLAY_NAME } from "../brand";
 import type { SystemStatus } from "../types";
 import type { HeaderUpdateBadge } from "./Header";
-import { HeaderSlotContext } from "./HeaderSlotContext";
 import { PageHeaderPortal } from "./ui";
 import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
 import { HOTKEY_SECTIONS } from "./HotkeysHelpModal";
@@ -38,11 +37,15 @@ export type SettingsSection =
 
 export interface SettingsPanelProps {
   initialSection?: SettingsSection;
+  initialRulesTab?: "priority" | "protected";
+  accountFocus?: "activity" | null;
+  accountFocusNonce?: number;
   returnLabel?: string;
   onBack: () => void;
+  onSectionChange?: (section: SettingsSection, rulesTab?: "priority" | "protected") => void;
+  onNavigateWorkspace?: () => void;
   onLogin?: () => void;
   onRetrySync?: (type: "fetch" | "fetchSent") => void;
-  onOpenJobs?: () => void;
   onStatusChange?: (status: SystemStatus) => void;
   onHistoryApplied?: () => void;
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
@@ -56,15 +59,25 @@ export interface SettingsPanelProps {
   surfaceOverride?: RuntimeSurfaceInfo | null;
 }
 
-const EMPTY_HEADER_SLOTS = { leadingEl: null, trailingEl: null };
-
 const SETTINGS_NAV: ReadonlyArray<{ id: SettingsSection; label: string; description: string }> = [
   { id: "general", label: "通用与桌面", description: "托盘、自启动与桌面体验" },
   { id: "notifications", label: "通知与免打扰", description: "徽标、隐私模式与系统权限" },
-  { id: "account", label: "账户与同步健康", description: "邮箱会话、增量同步与日志" },
-  { id: "rules", label: "优先级与保护", description: "优先级规则与收件人保护名单" },
+  { id: "account", label: "账户与同步", description: "邮箱会话、增量同步与日志" },
+  { id: "rules", label: "规则与保护", description: "优先级规则与收件人保护名单" },
   { id: "integration", label: "AI 与宿主集成", description: "CLI Wrapper、Skills 与 DSH 插件" },
   { id: "shortcuts", label: "快捷键与更新", description: "键盘速查、版本与发行信息" },
+];
+
+const GENERAL_OVERVIEW_LINKS: ReadonlyArray<{
+  id: SettingsSection;
+  label: string;
+  summary: string;
+  tone: "success" | "info";
+}> = [
+  { id: "notifications", label: "通知与免打扰", summary: "应用徽标、锁屏隐私模式与免打扰时段", tone: "success" },
+  { id: "account", label: "账户与同步", summary: "邮箱会话状态、增量同步健康与任务日志", tone: "success" },
+  { id: "rules", label: "规则与保护", summary: "优先级规则与历史重算、受保护收件人名单", tone: "info" },
+  { id: "integration", label: "AI 与宿主集成", summary: `CLI 与 DSH 插件状态 · 唯一脱敏诊断导出入口`, tone: "success" },
 ];
 
 const INTEGRATION_STATE_LABEL: Record<string, string> = {
@@ -116,11 +129,15 @@ function getUpdateSummary(updateBadge: HeaderUpdateBadge | null | undefined): st
 
 export function SettingsPanel({
   initialSection = "general",
+  initialRulesTab = "priority",
+  accountFocus = null,
+  accountFocusNonce = 0,
   returnLabel = "返回今日",
   onBack,
+  onSectionChange,
+  onNavigateWorkspace,
   onLogin,
   onRetrySync,
-  onOpenJobs,
   onStatusChange,
   onHistoryApplied,
   onNavigationGuardChange,
@@ -137,7 +154,7 @@ export function SettingsPanel({
   const isStandaloneDesktop = !surfaceLoading && surfaceInfo?.surface === "standalone-desktop";
 
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
-  const [rulesSubTab, setRulesSubTab] = useState<"priority" | "protected">("priority");
+  const [rulesSubTab, setRulesSubTab] = useState<"priority" | "protected">(initialRulesTab);
   const childGuardRef = useRef<(() => Promise<boolean>) | null>(null);
 
   const [integrationStatus, setIntegrationStatus] = useState<DesktopIntegrationStatus | null>(null);
@@ -167,6 +184,10 @@ export function SettingsPanel({
   useEffect(() => {
     setActiveSection(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    setRulesSubTab(initialRulesTab);
+  }, [initialRulesTab]);
 
   const handleChildGuardChange = useCallback(
     (guard: (() => Promise<boolean>) | null) => {
@@ -205,8 +226,9 @@ export function SettingsPanel({
       const allowed = await confirmLeaveCurrentChild();
       if (!allowed) return;
       setActiveSection(next);
+      onSectionChange?.(next, next === "rules" ? rulesSubTab : undefined);
     },
-    [activeSection, confirmLeaveCurrentChild],
+    [activeSection, confirmLeaveCurrentChild, onSectionChange, rulesSubTab],
   );
 
   const switchRulesSubTab = useCallback(
@@ -215,8 +237,9 @@ export function SettingsPanel({
       const allowed = await confirmLeaveCurrentChild();
       if (!allowed) return;
       setRulesSubTab(next);
+      onSectionChange?.("rules", next);
     },
-    [rulesSubTab, confirmLeaveCurrentChild],
+    [rulesSubTab, confirmLeaveCurrentChild, onSectionChange],
   );
 
   const loadIntegration = useCallback(async () => {
@@ -358,14 +381,14 @@ export function SettingsPanel({
             <div className="settings-canvas">
               <div className="settings-section-head">
                 <h2>通用与桌面</h2>
-                <p>管理窗口行为、开机自启与 {BRAND_DISPLAY_NAME} 原生菜单栏体验</p>
+                <p>管理窗口常驻行为、外观主题与上手引导；通知、同步、规则与 AI 集成各自归入左侧独立分区，不再多处重复配置。</p>
               </div>
 
               {isStandaloneDesktop ? (
                 <section className="settings-card" aria-label="桌面常驻行为">
                   <h3 className="settings-card__title">桌面常驻行为</h3>
                   <DesktopPreferencesSection
-                    mode="settings-general"
+                    mode="general"
                     surfaceInfo={surfaceInfo}
                     active={activeSection === "general"}
                   />
@@ -380,7 +403,7 @@ export function SettingsPanel({
               )}
 
               <section className="settings-card">
-                <h3 className="settings-card__title">外观与菜单栏图标</h3>
+                <h3 className="settings-card__title">外观、菜单栏与上手引导</h3>
                 <div className="settings-info-row">
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">应用外观</span>
@@ -431,7 +454,7 @@ export function SettingsPanel({
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">交互引导与快捷键</span>
                     <span className="settings-info-row__hint">
-                      可随时重看工作流上手指南，或按 <kbd className="settings-kbd">?</kbd> 查看全部键盘快捷键。
+                      上手指南仅保留工作流教学，不再内置重复的桌面偏好与诊断导出表单；可按 <kbd className="settings-kbd">?</kbd> 查看全部快捷键。
                     </span>
                   </div>
                   <div className="settings-pref-actions">
@@ -455,6 +478,33 @@ export function SettingsPanel({
                   </div>
                 </div>
               </section>
+
+              <section className="settings-card" aria-label="其他配置分区导览">
+                <div className="settings-card__head">
+                  <h3 className="settings-card__title">其他配置分区</h3>
+                  <span className="settings-info-row__hint">旧设置路由会自动重定向至此</span>
+                </div>
+                {GENERAL_OVERVIEW_LINKS.map((item) => (
+                  <div className="settings-info-row" key={item.id}>
+                    <div className="settings-overview-row-lead">
+                      <span
+                        className={`settings-overview-dot settings-overview-dot--${item.tone}`}
+                        aria-hidden="true"
+                      />
+                      <span className="settings-info-row__label">{item.label}</span>
+                      <span className="settings-info-row__hint">{item.summary}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      data-testid={`settings-overview-jump-${item.id}`}
+                      onClick={() => void switchSection(item.id)}
+                    >
+                      前往配置 →
+                    </button>
+                  </div>
+                ))}
+              </section>
             </div>
           )}
 
@@ -469,7 +519,7 @@ export function SettingsPanel({
                 <section className="settings-card" aria-label="通知与免打扰设置">
                   <h3 className="settings-card__title">提醒策略</h3>
                   <DesktopPreferencesSection
-                    mode="settings-notifications"
+                    mode="notifications"
                     surfaceInfo={surfaceInfo}
                     active={activeSection === "notifications"}
                   />
@@ -487,56 +537,75 @@ export function SettingsPanel({
 
           {activeSection === "account" && (
             <div className="settings-canvas settings-canvas--wide">
-              <HeaderSlotContext.Provider value={EMPTY_HEADER_SLOTS}>
-                <ServiceStatusPanel
-                  onLogin={onLogin}
-                  onRetrySync={onRetrySync}
-                  onOpenJobs={onOpenJobs}
-                  onStatusChange={onStatusChange}
-                  syncRunning={syncRunning}
-                  activeJobType={activeJobType}
-                />
-              </HeaderSlotContext.Provider>
+              <ServiceStatusPanel
+                embedded
+                onLogin={onLogin}
+                onRetrySync={onRetrySync}
+                onStatusChange={onStatusChange}
+                syncRunning={syncRunning}
+                activeJobType={activeJobType}
+                initialSection={accountFocus ?? undefined}
+                focusNonce={accountFocusNonce}
+              />
             </div>
           )}
 
           {activeSection === "rules" && (
             <div className="settings-canvas settings-canvas--wide">
-              <div className="settings-subtabs" role="tablist" aria-label="规则类别">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={rulesSubTab === "priority"}
-                  data-testid="settings-rules-tab-priority"
-                  className={`settings-subtab${rulesSubTab === "priority" ? " settings-subtab--active" : ""}`}
-                  onClick={() => void switchRulesSubTab("priority")}
-                >
-                  优先级规则
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={rulesSubTab === "protected"}
-                  data-testid="settings-rules-tab-protected"
-                  className={`settings-subtab${rulesSubTab === "protected" ? " settings-subtab--active" : ""}`}
-                  onClick={() => void switchRulesSubTab("protected")}
-                >
-                  收件人保护
-                </button>
+              <div className="settings-section-head settings-section-head--row">
+                <div className="settings-section-head__lead">
+                  <h2>规则与保护</h2>
+                  <p>统一管理优先级判定规则与收件人保护名单，切换分区时保留未保存守卫。</p>
+                </div>
+                <div className="settings-segmented" role="tablist" aria-label="规则类别">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rulesSubTab === "priority"}
+                    data-testid="settings-rules-tab-priority"
+                    className={`settings-segmented__item${rulesSubTab === "priority" ? " settings-segmented__item--active" : ""}`}
+                    onClick={() => void switchRulesSubTab("priority")}
+                  >
+                    优先级规则
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rulesSubTab === "protected"}
+                    data-testid="settings-rules-tab-protected"
+                    className={`settings-segmented__item${rulesSubTab === "protected" ? " settings-segmented__item--active" : ""}`}
+                    onClick={() => void switchRulesSubTab("protected")}
+                  >
+                    收件人保护
+                  </button>
+                </div>
               </div>
 
-              <HeaderSlotContext.Provider value={EMPTY_HEADER_SLOTS}>
-                {rulesSubTab === "priority" ? (
-                  <PriorityRulesPanel
-                    onHistoryApplied={onHistoryApplied}
-                    onNavigationGuardChange={handleChildGuardChange}
-                  />
-                ) : (
-                  <ProtectedRecipientsPanel
-                    onNavigationGuardChange={handleChildGuardChange}
-                  />
+              {rulesSubTab === "priority" ? (
+                <PriorityRulesPanel
+                  embedded
+                  onHistoryApplied={onHistoryApplied}
+                  onNavigationGuardChange={handleChildGuardChange}
+                />
+              ) : (
+                <ProtectedRecipientsPanel
+                  embedded
+                  onNavigationGuardChange={handleChildGuardChange}
+                />
+              )}
+
+              <div className="settings-boundary-note" data-testid="settings-knowledge-policy-boundary">
+                <span>知识自动沉淀「可信来源」策略保留在「知识」工作台右侧抽屉，不在此重复配置。</span>
+                {onNavigateWorkspace && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={onNavigateWorkspace}
+                  >
+                    前往知识工作台 →
+                  </button>
                 )}
-              </HeaderSlotContext.Provider>
+              </div>
             </div>
           )}
 

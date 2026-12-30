@@ -141,6 +141,8 @@ export interface ServiceStatusPanelProps {
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
   initialSection?: "activity";
+  embedded?: boolean;
+  focusNonce?: number;
 }
 
 type ConnectionTone = "healthy" | "needs_action" | "failed" | "stale" | "muted";
@@ -356,6 +358,8 @@ export function ServiceStatusPanel({
   syncRunning = false,
   activeJobType = null,
   initialSection,
+  embedded = false,
+  focusNonce = 0,
 }: ServiceStatusPanelProps) {
 
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -438,7 +442,7 @@ export function ServiceStatusPanel({
     if (initialSection === "activity" && activitySectionRef.current) {
       activitySectionRef.current.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
-  }, [initialSection]);
+  }, [initialSection, focusNonce]);
 
   useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -854,11 +858,32 @@ export function ServiceStatusPanel({
       data-testid="service-status-page"
       aria-labelledby="service-status-title"
     >
-      <PageHeaderPortal
-        leading={topbarLeadingContent}
-        trailing={topbarTrailingContent}
-        className="sync-status-inline-header"
-      />
+      {embedded ? (
+        <div className="settings-section-head settings-section-head--row">
+          <div className="settings-section-head__lead">
+            <div className="settings-section-head__title-line">
+              <h2 id="service-status-title">账户与同步</h2>
+              {overallMeta && (
+                <span
+                  className={`service-status-overall-pill ui-header-pill is-${overallMeta.tone}`}
+                  data-testid="service-status-overall"
+                >
+                  <span className="service-status-overall-dot" aria-hidden="true" />
+                  {overallMeta.label}
+                </span>
+              )}
+            </div>
+            <p>管理邮箱会话登录状态、增量同步健康度与最近同步记录</p>
+          </div>
+          {topbarTrailingContent}
+        </div>
+      ) : (
+        <PageHeaderPortal
+          leading={topbarLeadingContent}
+          trailing={topbarTrailingContent}
+          className="sync-status-inline-header"
+        />
+      )}
 
       <div className="service-status-container archetype-canvas" data-canvas-size="sm" aria-busy={loading}>
         {error && (

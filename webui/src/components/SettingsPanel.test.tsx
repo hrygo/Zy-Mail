@@ -71,12 +71,30 @@ describe("SettingsPanel", () => {
 
     const tabs = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     expect(tabs).toHaveLength(6);
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      expect.stringContaining("通用与桌面"),
+      expect.stringContaining("通知与免打扰"),
+      expect.stringContaining("账户与同步"),
+      expect.stringContaining("规则与保护"),
+      expect.stringContaining("AI 与宿主集成"),
+      expect.stringContaining("快捷键与更新"),
+    ]);
     expect(el.querySelector('[data-testid="settings-browser-notice"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="settings-overview-jump-notifications"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="standalone-badge-mode"]')).toBeNull();
+    expect(el.querySelectorAll("h1")).toHaveLength(1);
 
     await act(async () => {
-      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-notifications"]')?.click();
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-overview-jump-notifications"]')?.click();
     });
     expect(el.querySelector('[data-testid="settings-notifications-browser-notice"]')).not.toBeNull();
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-account"]')?.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelectorAll("h1")).toHaveLength(1);
+    expect(el.querySelector(".settings-content-pane .zy-page-header-fallback")).toBeNull();
 
     await act(async () => {
       el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-integration"]')?.click();
@@ -192,18 +210,26 @@ describe("SettingsPanel", () => {
       .toContain("/tmp/diagnostics-sanitized.log");
   });
 
-  it("embeds rules panels with guard forwarding when switching sub-tabs", async () => {
+  it("embeds rules panels without duplicate headers, keeps boundary notice, and forwards guard on switch", async () => {
     const onNavigationGuardChange = vi.fn();
+    const onNavigateWorkspace = vi.fn();
     const el = await renderSettings({
       initialSection: "rules",
       onNavigationGuardChange,
+      onNavigateWorkspace,
     });
+    expect(el.querySelectorAll("h1")).toHaveLength(1);
+    expect(el.querySelector(".settings-content-pane .zy-page-header-fallback")).toBeNull();
+    expect(el.querySelector('[data-testid="priority-rules-inline-toolbar"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="settings-knowledge-policy-boundary"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
     await act(async () => {
       el.querySelector<HTMLButtonElement>('[data-testid="settings-rules-tab-protected"]')?.click();
       await Promise.resolve();
     });
     expect(el.querySelector('[data-testid="settings-rules-tab-protected"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(el.querySelector('[data-testid="protected-recipients-inline-toolbar"]')).not.toBeNull();
+    expect(el.querySelectorAll("h1")).toHaveLength(1);
   });
 
   it("supports 3-state appearance switching in both browser and desktop modes", async () => {

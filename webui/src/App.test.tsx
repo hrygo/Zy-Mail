@@ -138,16 +138,7 @@ function updateDialog() {
 }
 
 async function updateEntry(scope: ParentNode) {
-  let button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
-  if (!button) {
-    const moreToggle = scope.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-    if (moreToggle) {
-      await act(async () => {
-        moreToggle.click();
-      });
-    }
-    button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
-  }
+  const button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
   expect(button).not.toBeNull();
   return button!;
 }
@@ -501,7 +492,7 @@ test("follows the first server check and submits only after confirmation in the 
   await act(async () => root?.render(<App initialView="mail" />));
 
   const opener = await updateEntry(container);
-  const focused = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')!;
+  const focused = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')!;
   focused.focus();
   await act(async () => vi.advanceTimersByTimeAsync(30_000));
   expect(fetchMock.mock.calls.filter(([url]) => url === "/api/update/status")).toHaveLength(1);
@@ -1174,7 +1165,6 @@ test("carries the spam state from the spam mailbox into a primary-entry search",
 
   const sidebarItem = (label: string) => Array.from(container!.querySelectorAll("button"))
     .find((item) => item.textContent?.trim().startsWith(label));
-  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click(); await flush(); });
   await act(async () => { sidebarItem("垃圾邮件")?.click(); await flush(); });
   expect(container!.querySelector(".mailbox-panel")?.getAttribute("aria-label")).toBe("垃圾邮件列表");
 
@@ -1866,12 +1856,8 @@ test("shows the local service and the local files workspace", async () => {
     await Promise.resolve();
   });
 
-  await act(async () => {
-    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
-    await Promise.resolve();
-  });
-  expect(container.textContent).toContain("同步与状态");
-  expect(container.textContent).toContain("正常");
+  expect(container.querySelector('[data-testid="sidebar-sync-status"]')?.textContent).toContain("已同步");
+  expect(container.querySelector('[data-testid="sidebar-settings-trigger"]')).not.toBeNull();
   expect(container.textContent).toContain("知识");
   expect(container.textContent).toContain("收件箱");
 });
@@ -2083,9 +2069,6 @@ test("keeps header renders stable when background statistics do not change the d
       source.emit("change", { type, dataVersion: 1 });
       await vi.advanceTimersByTimeAsync(250);
     });
-    await act(async () => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
-    });
     header.mockClear();
     fetchMock.mockClear();
 
@@ -2105,7 +2088,8 @@ test("keeps header renders stable when background statistics do not change the d
     health.sessionState = "needs_action";
     await emit("sync_status");
     expect(header).toHaveBeenCalledTimes(1);
-    expect(container?.querySelector(".sidebar-nav__badge--status-error")).not.toBeNull();
+    expect(container?.querySelector(".sidebar-hub__status-dot--error")).not.toBeNull();
+    expect(container?.querySelector('[data-testid="sidebar-sync-status"]')?.textContent).toContain("会话待重登");
 
     health.sync.inbound.consecutive_failures = 1;
     await emit("sync_status");
@@ -2534,11 +2518,7 @@ test("wires the status login action to a safe CLI instruction", async () => {
   const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
   await act(async () => { root?.render(<App initialView="mail" />); await flush(); });
 
-  await act(async () => {
-    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
-    await flush();
-  });
-  const statusButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("同步与状态"));
+  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-sync-status"]');
   await act(async () => { statusButton?.click(); await flush(); });
   const loginButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("去登录"));
   expect(loginButton).toBeDefined();
@@ -2680,21 +2660,22 @@ test("navigates to priority rules and returns to mail without changing mailbox b
     await Promise.resolve();
   });
 
-  const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-  if (moreToggle) {
-    await act(async () => {
-      moreToggle.click();
-      await Promise.resolve();
-    });
-  }
-  const priorityRulesButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "优先级规则");
-  expect(priorityRulesButton).toBeDefined();
+  const settingsButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+  expect(settingsButton).not.toBeNull();
   await act(async () => {
-    priorityRulesButton?.click();
+    settingsButton?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(container!.textContent).toContain("优先级规则");
+  const rulesTab = container.querySelector<HTMLButtonElement>('[data-testid="settings-tab-rules"]');
+  expect(rulesTab).not.toBeNull();
+  await act(async () => {
+    rulesTab?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
+  expect(container.textContent).toContain("优先级规则");
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/priority-rules")).toBe(true);
 
   await act(async () => {
@@ -2725,6 +2706,9 @@ test("accepts priority-rules as an initial view without affecting the default ma
     await Promise.resolve();
   });
 
+  expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+  expect(container.querySelectorAll("h1")).toHaveLength(1);
   expect(container.textContent).toContain("优先级规则");
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/priority-rules")).toBe(true);
 });
@@ -2819,14 +2803,7 @@ test("opens tasks and logs as a workspace page instead of an overlay", async () 
     await Promise.resolve();
   });
 
-  const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-  if (moreToggle) {
-    await act(async () => {
-      moreToggle.click();
-      await Promise.resolve();
-    });
-  }
-  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-item"]');
+  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-sync-status"]');
   expect(statusButton).not.toBeNull();
   await act(async () => {
     statusButton?.click();
@@ -2834,7 +2811,9 @@ test("opens tasks and logs as a workspace page instead of an overlay", async () 
     await Promise.resolve();
   });
 
+  expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
   expect(container.querySelector(".workspace-single-pane [data-testid='service-status-page']")).not.toBeNull();
+  expect(container.querySelectorAll("h1")).toHaveLength(1);
   expect(container.textContent).toContain("最近同步记录");
 });
 
@@ -4067,8 +4046,7 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   await act(async () => { p0Chip?.click(); await flush(); });
 
   // Switch to Spam -> leaked level=P0 must be reset and URL must carry triage=spam
-  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click(); await flush(); });
-  const spamNav = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim().startsWith("垃圾邮件"));
+  const spamNav = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
   await act(async () => { spamNav?.click(); await flush(); });
 
   const lastSpamReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";

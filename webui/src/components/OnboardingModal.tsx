@@ -5,7 +5,6 @@ import { ONBOARDING_STORAGE_KEY } from "../onboarding-state";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
 import { BRAND_DISPLAY_NAME } from "../brand";
-import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
 import {
   fetchDesktopPreferences,
   updateDesktopPreference,
@@ -19,6 +18,7 @@ interface OnboardingModalProps {
   isOpen: boolean;
   manualOpen?: boolean;
   onClose: () => void;
+  onOpenSettings?: () => void;
   onViewTodayReport?: () => void;
   todayReportAvailable?: boolean;
   surfaceOverride?: RuntimeSurfaceInfo | null;
@@ -32,7 +32,7 @@ const STEPS = [
   { id: "peaceofmind", shortLabel: "安心保障", label: "安心保障" },
 ];
 
-export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTodayReport, todayReportAvailable, surfaceOverride }: OnboardingModalProps) {
+export function OnboardingModal({ isOpen, manualOpen = false, onClose, onOpenSettings, onViewTodayReport, todayReportAvailable, surfaceOverride }: OnboardingModalProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const totalSteps = STEPS.length;
@@ -576,29 +576,34 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTod
                   </div>
                 </div>
 
-                <div className="onboarding-feature-item">
+                <div className="onboarding-feature-item onboarding-feature-item--action-row">
                   <div className="onboarding-feature-icon">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z" />
-                      <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z" />
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
                   </div>
-                  <div>
-                    <h3 className="onboarding-feature-title">左侧导航还有更多入口</h3>
+                  <div className="onboarding-feature-body">
+                    <h3 className="onboarding-feature-title">更多外观、桌面与规则配置</h3>
                     <p className="onboarding-feature-desc">
-                      知识、行动项、同步记录与优先级规则都在左侧导航，随时切换使用。
+                      外观主题、桌面托盘、通知免打扰、账户同步、优先级规则与收件人保护已统一收口至「偏好设置（⌘,）」。
                     </p>
                   </div>
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary onboarding-feature-action"
+                      data-testid="onboarding-open-settings"
+                      onClick={() => {
+                        handleComplete();
+                        onOpenSettings();
+                      }}
+                    >
+                      打开偏好设置
+                    </button>
+                  )}
                 </div>
               </div>
-
-              {showStandaloneDesktopControls && (
-                <DesktopPreferencesSection
-                  mode="onboarding"
-                  surfaceInfo={surfaceInfo}
-                  active={isOpen}
-                />
-              )}
 
               <div className="onboarding-callout">
                 <span className="onboarding-callout-icon"><UiIcon name="rocket" size={20} /></span>

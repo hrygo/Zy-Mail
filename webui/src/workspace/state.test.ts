@@ -9,6 +9,14 @@ test("resolves every legacy workspace entry to the single conclusions surface", 
   }
 });
 
+test("resolves legacy standalone settings views to unified SettingsPanel sections", () => {
+  expect(resolveWorkspaceEntry("service-status")).toEqual({ app_view: "settings", settings_section: "account" });
+  expect(resolveWorkspaceEntry("jobs")).toEqual({ app_view: "settings", settings_section: "account", settings_account_focus: "activity" });
+  expect(resolveWorkspaceEntry("priority-rules")).toEqual({ app_view: "settings", settings_section: "rules", settings_rules_tab: "priority" });
+  expect(resolveWorkspaceEntry("protected-recipients")).toEqual({ app_view: "settings", settings_section: "rules", settings_rules_tab: "protected" });
+  expect(resolveWorkspaceEntry("settings")).toEqual({ app_view: "settings", settings_section: "general" });
+});
+
 test("leaves non-workspace entries unchanged and points a direct workbench entry at conclusions", () => {
   expect(resolveWorkspaceEntry("mail")).toEqual({ app_view: "mail" });
   expect(resolveWorkspaceEntry("mail-drafts")).toEqual({ app_view: "mail-drafts" });

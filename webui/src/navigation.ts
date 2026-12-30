@@ -1,5 +1,10 @@
 import { MailDetailTab } from "./types";
-import { PrimaryAppView, resolveWorkspaceEntry } from "./workspace/state";
+import {
+  LegacySettingsView,
+  PrimaryAppView,
+  resolveWorkspaceEntry,
+  SettingsRouteSection,
+} from "./workspace/state";
 
 export const NAVIGATION_STORAGE_KEY = "zymail_navigation_state";
 
@@ -14,6 +19,9 @@ export type PersistedNavigation = {
   knowledgeEntryId?: string | null;
   actionSourceEmailId?: number | null;
   mailDraftId?: string | null;
+  settingsSection?: SettingsRouteSection;
+  settingsRulesTab?: "priority" | "protected";
+  settingsAccountFocus?: "activity";
 };
 
 const VALID_VIEWS = new Set<PrimaryAppView>([
@@ -23,13 +31,46 @@ const VALID_VIEWS = new Set<PrimaryAppView>([
   "search",
   "mail-drafts",
   "actions",
+  "knowledge-workbench",
+  "settings",
+]);
+
+const LEGACY_SETTINGS_VIEWS = new Set<LegacySettingsView>([
   "jobs",
   "priority-rules",
   "protected-recipients",
   "service-status",
-  "knowledge-workbench",
-  "settings",
 ]);
+
+const VALID_SETTINGS_SECTIONS = new Set<SettingsRouteSection>([
+  "general",
+  "notifications",
+  "account",
+  "rules",
+  "integration",
+  "shortcuts",
+]);
+
+function normalizeSettingsFields(
+  rawSection?: string | null,
+  rawTab?: string | null,
+  rawFocus?: string | null,
+): Pick<PersistedNavigation, "settingsSection" | "settingsRulesTab" | "settingsAccountFocus"> {
+  const settingsSection: SettingsRouteSection =
+    rawSection && VALID_SETTINGS_SECTIONS.has(rawSection as SettingsRouteSection)
+      ? (rawSection as SettingsRouteSection)
+      : "general";
+  const result: Pick<PersistedNavigation, "settingsSection" | "settingsRulesTab" | "settingsAccountFocus"> = {
+    settingsSection,
+  };
+  if (settingsSection === "rules" && (rawTab === "priority" || rawTab === "protected")) {
+    result.settingsRulesTab = rawTab;
+  }
+  if (settingsSection === "account" && rawFocus === "activity") {
+    result.settingsAccountFocus = "activity";
+  }
+  return result;
+}
 
 function getStorage(): Storage | null {
   try {
@@ -67,13 +108,39 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
         rawView = hashParams.get("view");
       } else {
         const parts = hash.split("/");
-        if (parts[0] && VALID_VIEWS.has(parts[0] as PrimaryAppView)) {
+        if (
+          parts[0]
+          && (VALID_VIEWS.has(parts[0] as PrimaryAppView) || LEGACY_SETTINGS_VIEWS.has(parts[0] as LegacySettingsView))
+        ) {
           rawView = parts[0];
         }
       }
     }
 
-    if (!rawView || !VALID_VIEWS.has(rawView as PrimaryAppView)) {
+    if (!rawView) {
+      return null;
+    }
+
+    // Silently normalize legacy standalone settings views to unified SettingsPanel routes.
+    if (LEGACY_SETTINGS_VIEWS.has(rawView as LegacySettingsView)) {
+      const resolved = resolveWorkspaceEntry(rawView as LegacySettingsView);
+      if (resolved.app_view === "settings") {
+        return {
+          view: "settings",
+          folder: "inbound",
+          mailId: null,
+          threadAnchorId: null,
+          knowledgeEntryId: null,
+          actionSourceEmailId: null,
+          mailDraftId: null,
+          settingsSection: resolved.settings_section,
+          ...(resolved.settings_rules_tab ? { settingsRulesTab: resolved.settings_rules_tab } : {}),
+          ...(resolved.settings_account_focus ? { settingsAccountFocus: resolved.settings_account_focus } : {}),
+        };
+      }
+    }
+
+    if (!VALID_VIEWS.has(rawView as PrimaryAppView)) {
       return null;
     }
 
@@ -88,6 +155,14 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
     const actionSourceStr = searchParams.get("source_id") || searchParams.get("action_source_id");
     const actionSourceEmailId = actionSourceStr && /^\d+$/.test(actionSourceStr) ? Number(actionSourceStr) : null;
     const mailDraftId = searchParams.get("draft_id") || null;
+    const settingsFields =
+      view === "settings"
+        ? normalizeSettingsFields(
+            searchParams.get("section"),
+            searchParams.get("tab"),
+            searchParams.get("focus"),
+          )
+        : {};
 
     return {
       view,
@@ -99,6 +174,7 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
       knowledgeEntryId,
       actionSourceEmailId,
       mailDraftId,
+      ...settingsFields,
     };
   } catch {
     return null;
@@ -112,9 +188,30 @@ export function parseNavigationFromStorage(): PersistedNavigation | null {
     const raw = storage.getItem(NAVIGATION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && LEGACY_SETTINGS_VIEWS.has(parsed.view)) {
+      const resolved = resolveWorkspaceEntry(parsed.view as LegacySettingsView);
+      if (resolved.app_view === "settings") {
+        return {
+          view: "settings",
+          folder: "inbound",
+          mailId: null,
+          threadAnchorId: null,
+          knowledgeEntryId: null,
+          actionSourceEmailId: null,
+          mailDraftId: null,
+          settingsSection: resolved.settings_section,
+          ...(resolved.settings_rules_tab ? { settingsRulesTab: resolved.settings_rules_tab } : {}),
+          ...(resolved.settings_account_focus ? { settingsAccountFocus: resolved.settings_account_focus } : {}),
+        };
+      }
+    }
     if (parsed && typeof parsed === "object" && VALID_VIEWS.has(parsed.view)) {
       const folder = parsed.folder === "outbound" ? "outbound" : "inbound";
       const isSpamStored = parsed.view === "mail" && folder !== "outbound" && parsed.triageFilter === "spam";
+      const settingsFields =
+        parsed.view === "settings"
+          ? normalizeSettingsFields(parsed.settingsSection, parsed.settingsRulesTab, parsed.settingsAccountFocus)
+          : {};
       return {
         view: parsed.view,
         folder,
@@ -124,6 +221,7 @@ export function parseNavigationFromStorage(): PersistedNavigation | null {
         knowledgeEntryId: typeof parsed.knowledgeEntryId === "string" ? parsed.knowledgeEntryId : null,
         actionSourceEmailId: typeof parsed.actionSourceEmailId === "number" ? parsed.actionSourceEmailId : null,
         mailDraftId: typeof parsed.mailDraftId === "string" ? parsed.mailDraftId : null,
+        ...settingsFields,
       };
     }
   } catch {
@@ -136,6 +234,14 @@ export function getInitialNavigation(explicitInitialView?: string): PersistedNav
   // If an explicit view other than the default "today" is provided in props (e.g. in tests), honor it
   if (explicitInitialView && explicitInitialView !== "today") {
     const resolved = resolveWorkspaceEntry(explicitInitialView as any);
+    if (resolved.app_view === "settings") {
+      return {
+        view: "settings",
+        settingsSection: resolved.settings_section,
+        ...(resolved.settings_rules_tab ? { settingsRulesTab: resolved.settings_rules_tab } : {}),
+        ...(resolved.settings_account_focus ? { settingsAccountFocus: resolved.settings_account_focus } : {}),
+      };
+    }
     return { view: resolved.app_view };
   }
 
@@ -200,6 +306,14 @@ export function saveNavigationState(state: PersistedNavigation, options: { mode?
         params.set("source_id", String(state.actionSourceEmailId));
       } else if (state.view === "mail-drafts" && state.mailDraftId) {
         params.set("draft_id", state.mailDraftId);
+      } else if (state.view === "settings") {
+        const section = state.settingsSection || "general";
+        params.set("section", section);
+        if (section === "rules" && state.settingsRulesTab) {
+          params.set("tab", state.settingsRulesTab);
+        } else if (section === "account" && state.settingsAccountFocus === "activity") {
+          params.set("focus", "activity");
+        }
       }
 
       const queryString = params.toString();
