@@ -491,4 +491,50 @@ describe("Header", () => {
       delete document.documentElement.dataset.desktopPlatform;
     }
   });
+
+  it("supports ArrowDown/ArrowUp cycling and Escape focus restoration on the sync menu", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenStatus={() => {}}
+          syncRunning={false}
+        />,
+      );
+    });
+
+    const caret = container.querySelector<HTMLButtonElement>(".zymail-header__sync-compact-caret")!;
+    caret.focus();
+    await act(async () => {
+      caret.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+
+    const items = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    expect(items.length).toBeGreaterThanOrEqual(2);
+    expect(document.activeElement).toBe(items[0]);
+
+    await act(async () => {
+      items[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(items[1]);
+
+    await act(async () => {
+      items[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(items[0]);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector(".zymail-header__sync-menu")).toBeNull();
+    expect(document.activeElement).toBe(caret);
+  });
 });

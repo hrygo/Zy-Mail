@@ -433,8 +433,8 @@
   height: var(--space-4);
   padding: 0 var(--space-1);
   border-radius: var(--radius-full);
-  background: var(--accent-blue);
-  color: var(--color-white);
+  background: var(--filter-chip-active-bg);
+  color: var(--filter-chip-active-fg);
   font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
@@ -692,4 +692,77 @@
   font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
+}
+
+.zy-row-context-menu {
+  position: fixed;
+  z-index: var(--layer-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 184px;
+  max-width: min(260px, calc(100vw - 16px));
+  margin: 0;
+  inset: auto;
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--native-popover-border);
+  border-radius: var(--radius-md);
+  background: var(--native-popover-bg);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(var(--native-popover-blur));
+  box-shadow: var(--shadow-native-popover);
+  color: var(--text-primary);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.zy-row-context-menu__divider {
+  height: var(--border-width);
+  margin: var(--space-1) var(--space-1-5);
+  background: var(--border-divider);
+}
+
+.zy-row-context-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--button-height-sm);
+  padding: 0 var(--space-2-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-transparent);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
+}
+
+.zy-row-context-menu__item:hover:not(:disabled),
+.zy-row-context-menu__item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.zy-row-context-menu__item:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.zy-row-context-menu__item:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.zy-row-context-menu__item--danger {
+  color: var(--status-danger-fg);
+}
+
+.zy-row-context-menu__item--danger:hover:not(:disabled),
+.zy-row-context-menu__item--danger:focus-visible {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
 }

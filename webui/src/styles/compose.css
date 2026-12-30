@@ -160,13 +160,15 @@
 }
 
 .compose-recent-badge--danger {
-  background: var(--accent-rose);
-  color: var(--color-white);
+  border: var(--border-width) solid var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
 }
 
 .compose-recent-badge--warning {
-  background: var(--accent-amber);
-  color: var(--color-white);
+  border: var(--border-width) solid var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
 }
 
 .compose-recent-badge--info {
@@ -2784,7 +2786,7 @@
 .compose-template-step--done .compose-template-step__num {
   background: var(--status-success-fg);
   border-color: var(--status-success-fg);
-  color: var(--color-white);
+  color: var(--surface-default);
 }
 
 .compose-template-step__copy {
@@ -3850,14 +3852,14 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 }
 
 .compose-undo-bar__btn--send-now {
-  background: var(--accent-blue) !important;
-  color: var(--color-white) !important;
+  background: var(--action-primary-bg) !important;
+  color: var(--action-primary-fg) !important;
   border: 1px solid var(--color-transparent) !important;
 }
 
 .compose-undo-bar__btn--send-now:hover {
-  background: var(--status-info-fg) !important;
-  color: var(--color-white) !important;
+  background: var(--action-primary-hover-bg) !important;
+  color: var(--action-primary-fg) !important;
 }
 
 .compose-undo-spinner {

@@ -108,6 +108,7 @@ export function ThreadDetail({
   const [readStateError, setReadStateError] = useState<string | null>(null);
   const [spamRestoreBusy, setSpamRestoreBusy] = useState(false);
   const [spamRestoreError, setSpamRestoreError] = useState<string | null>(null);
+  const [quickReplyDraft, setQuickReplyDraft] = useState("");
   const timelineRef = useRef<HTMLDivElement>(null);
   const savedTimelineScrollTopRef = useRef<number | null>(null);
   const pendingTimelineScrollTopRef = useRef<number | null>(null);
@@ -137,6 +138,7 @@ export function ThreadDetail({
       setError(null);
       setOpenedMail(null);
       setReadStateError(null);
+      setQuickReplyDraft("");
       readRequestControllerRef.current?.abort();
       readRequestControllerRef.current = null;
       readMutationGenerationRef.current += 1;
@@ -295,6 +297,19 @@ export function ThreadDetail({
   const latestMail = [...(data.emails || [])].sort(compareThreadMailNewestFirst)[0];
   const spamMails = (data.emails || []).filter((m) => isSpamEmail(m));
   const hasSpamInThread = spamMails.length > 0;
+  const quickReplyTarget = latestMail?.from_name?.trim() || latestMail?.from_addr?.trim() || "发件人";
+
+  const submitQuickReply = (replyScope: "sender" | "all") => {
+    if (!latestMail || !onOpenHumanCompose || hasSpamInThread) return;
+    const trimmed = quickReplyDraft.trim();
+    setQuickReplyDraft("");
+    onOpenHumanCompose({
+      mode: "reply",
+      sourceEmailId: latestMail.id,
+      replyScope,
+      ...(trimmed ? { initialBodyText: trimmed } : {}),
+    });
+  };
 
   const handleRestoreSpamThread = async () => {
     if (spamRestoreBusy || spamMails.length === 0) return;
@@ -452,6 +467,48 @@ export function ThreadDetail({
           onReadChange={handleInternalReadChange}
         />
       </div>
+      {openedMail === null && !hasSpamInThread && latestMail && onOpenHumanCompose && (
+        <form
+          className="thread-quick-reply"
+          data-testid="thread-quick-reply"
+          aria-label="快速回复会话"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitQuickReply("sender");
+          }}
+        >
+          <input
+            type="text"
+            className="thread-quick-reply__input"
+            aria-label="快速回复会话"
+            placeholder={`快速回复 ${quickReplyTarget}…（回车进入写信确认）`}
+            value={quickReplyDraft}
+            onChange={(event) => setQuickReplyDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                submitQuickReply("sender");
+              }
+            }}
+          />
+          <div className="thread-quick-reply__actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={() => submitQuickReply("all")}
+            >
+              回复全部
+            </button>
+            <button
+              type="submit"
+              className="btn btn-sm btn-primary"
+            >
+              回复
+            </button>
+          </div>
+        </form>
+      )}
       {openedMail && (
         <MailDetail
           id={openedMail.id}

@@ -1873,9 +1873,9 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-analysis-editor__discard-actions .workspace-btn-warning {
-  border-color: var(--color-amber-500);
-  background: var(--color-amber-500);
-  color: var(--color-white);
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
 }
 
 .workspace-analysis-editor__title {
@@ -2162,10 +2162,10 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   height: var(--control-sm);
   min-height: var(--control-sm);
   padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-blue-600);
+  border: var(--border-width) solid var(--action-primary-border);
   border-radius: var(--radius-md);
-  background: var(--color-blue-600);
-  color: var(--color-white);
+  background: var(--action-primary-bg);
+  color: var(--action-primary-fg);
   font-size: var(--font-xs);
   font-weight: var(--weight-semibold);
   cursor: pointer;
@@ -2257,16 +2257,16 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-analysis-editor__actions button[type="submit"] {
-  border-color: var(--color-blue-600);
-  background: var(--color-blue-600);
-  color: var(--color-white);
+  border-color: var(--action-primary-border);
+  background: var(--action-primary-bg);
+  color: var(--action-primary-fg);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-sm);
 }
 
 .workspace-analysis-editor__actions button[type="submit"]:hover:not(:disabled) {
-  background: var(--color-blue-700);
-  border-color: var(--color-blue-700);
+  background: var(--action-primary-hover-bg);
+  border-color: var(--action-primary-hover-border);
   box-shadow: var(--shadow-action-primary-hover);
 }
 
@@ -2280,10 +2280,10 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   height: var(--button-height-md);
   min-height: var(--button-height-md);
   padding: 0 var(--space-4);
-  border: var(--border-width) solid var(--color-amber-500);
+  border: var(--border-width) solid var(--status-warning-border);
   border-radius: var(--radius-md);
-  background: var(--color-amber-500);
-  color: var(--color-white);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
   font-size: var(--font-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
@@ -2292,8 +2292,9 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-btn-warning:hover {
-  background: var(--color-amber-600);
-  border-color: var(--color-amber-600);
+  background: var(--status-warning-hover-bg);
+  border-color: var(--status-warning-hover-border);
+  color: var(--status-warning-hover-fg);
 }
 
 /* ==========================================================================
@@ -3295,16 +3296,17 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-analysis-editor__actions .workspace-btn-warning {
-  background: var(--color-amber-500);
-  color: var(--color-white);
-  border-color: var(--color-amber-600);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  border-color: var(--status-warning-border);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-sm);
 }
 
 .workspace-analysis-editor__actions .workspace-btn-warning:hover:not(:disabled) {
-  background: var(--color-amber-600);
-  border-color: var(--color-amber-700);
+  background: var(--status-warning-hover-bg);
+  border-color: var(--status-warning-hover-border);
+  color: var(--status-warning-hover-fg);
 }
 
 @keyframes workspace-modal-enter {
@@ -3329,20 +3331,22 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--floating-island-border);
   border-radius: var(--radius-full);
-  background: var(--color-slate-900);
-  color: var(--color-white);
+  background: var(--floating-island-bg);
+  color: var(--floating-island-fg);
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
-  box-shadow: var(--shadow-native-popover);
+  box-shadow: var(--shadow-floating-island);
   pointer-events: auto;
   animation: workspace-toast-enter var(--native-transition-normal);
   white-space: nowrap;
 }
 
 .workspace-toast--error {
-  background: var(--color-rose-700);
-  color: var(--color-white);
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
 }
 
 .workspace-toast__icon {

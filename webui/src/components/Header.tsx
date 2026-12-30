@@ -60,6 +60,7 @@ export function Header({
   const [syncMenuOpen, setSyncMenuOpen] = React.useState(false);
   const [windowMaximized, setWindowMaximized] = React.useState(false);
   const syncMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const syncCaretRef = React.useRef<HTMLButtonElement | null>(null);
 
   const isDesktop = embedMode === "desktop";
   const desktopPlatform = isDesktop ? resolveDesktopPlatform() : "other";
@@ -79,6 +80,7 @@ export function Header({
         event.preventDefault();
         event.stopPropagation();
         setSyncMenuOpen(false);
+        syncCaretRef.current?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -208,8 +210,18 @@ export function Header({
               </span>
             </button>
             <button
+              ref={syncCaretRef}
               type="button"
               onClick={() => setSyncMenuOpen((open) => !open)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setSyncMenuOpen(true);
+                  window.requestAnimationFrame(() => {
+                    syncMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+                  });
+                }
+              }}
               disabled={syncRunning}
               className="btn btn-sm zymail-header__sync-compact-caret"
               aria-haspopup="menu"
@@ -222,7 +234,32 @@ export function Header({
               </svg>
             </button>
             {syncMenuOpen && (
-              <div className="zymail-header__sync-menu" role="menu" aria-label="同步选项">
+              <div
+                className="zymail-header__sync-menu"
+                role="menu"
+                aria-label="同步选项"
+                onKeyDown={(event) => {
+                  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+                  const items = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+                  );
+                  if (items.length === 0) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const current = items.indexOf(document.activeElement as HTMLButtonElement);
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? items.length - 1
+                        : event.key === "ArrowDown"
+                          ? (current + 1) % items.length
+                          : current <= 0
+                            ? items.length - 1
+                            : current - 1;
+                  items[next]?.focus();
+                }}
+              >
                 <div className="zymail-header__sync-metrics" aria-label="邮件数量统计">
                   <div className="zymail-header__sync-metric">
                     <span className="zymail-header__metric-label">总计</span>

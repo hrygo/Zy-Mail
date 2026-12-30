@@ -1957,6 +1957,30 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
   };
 
+  const handleSetMailSpamState = async (mail: Mail, state: "spam" | "open") => {
+    try {
+      const res = await fetch(`/api/emails/${mail.id}/triage`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({
+          state,
+          version: mail.triage_version ?? 0,
+        }),
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 409) {
+          fetchMailbox(viewRef.current, { preserveRows: true });
+        }
+        setSyncMsg(result?.message || (state === "spam" ? "移至垃圾邮件失败" : "移出垃圾邮件失败"));
+        return;
+      }
+      handleEmailTriageChange(mail.id, state);
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : (state === "spam" ? "移至垃圾邮件失败" : "移出垃圾邮件失败"));
+    }
+  };
+
   const handleClearFilters = () => {
     invalidateMailbox();
     clearWorkspaceSelection();
@@ -3356,6 +3380,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     onToggleSelect={folder === "outbound" ? undefined : handleToggleMailSelect}
                     onToggleRead={folder === "outbound" ? undefined : handleToggleMailRead}
                     onToggleTriage={folder === "outbound" ? undefined : handleToggleMailTriage}
+                    onReply={(mail, scope) => openHumanCompose({ mode: "reply", sourceEmailId: mail.id, replyScope: scope })}
+                    onForward={(mail) => openHumanCompose({ mode: "forward", sourceEmailId: mail.id })}
+                    onMoveToSpam={folder === "outbound" ? undefined : (mail) => void handleSetMailSpamState(mail, "spam")}
+                    onRestoreFromSpam={folder === "outbound" ? undefined : (mail) => void handleSetMailSpamState(mail, "open")}
                   />
                 )}
               </MailboxListPanel>

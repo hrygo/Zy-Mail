@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +9,13 @@ const tokenValues = new Map(
   [...rootBlock.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]),
 );
 
+const darkBlock = tokensCss.match(/:root\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+if (!darkBlock.trim()) throw new Error('Missing :root[data-theme="dark"] block in styles/tokens.css');
+const darkTokenValues = new Map(tokenValues);
+for (const match of darkBlock.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)) {
+  darkTokenValues.set(match[1], match[2].trim());
+}
+
 type RGB = [number, number, number];
 
 function parseHex(hex: string): RGB {
@@ -16,14 +23,18 @@ function parseHex(hex: string): RGB {
   return [0, 2, 4].map((offset) => Number.parseInt(normalized.slice(offset, offset + 2), 16)) as RGB;
 }
 
-function resolveTokenColors(token: string, visiting = new Set<string>()): RGB[] {
-  const value = tokenValues.get(token);
+function resolveTokenColors(
+  token: string,
+  visiting = new Set<string>(),
+  palette: Map<string, string> = tokenValues,
+): RGB[] {
+  const value = palette.get(token);
   expect(value, `missing design token ${token}`).toBeDefined();
   if (visiting.has(token)) throw new Error(`cyclic token reference: ${token}`);
   const nextVisiting = new Set(visiting).add(token);
   const directColors = [...value!.matchAll(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi)].map((match) => parseHex(match[1]));
   const references = [...value!.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)].map((match) => match[1]);
-  const referencedColors = references.flatMap((reference) => resolveTokenColors(reference, nextVisiting));
+  const referencedColors = references.flatMap((reference) => resolveTokenColors(reference, nextVisiting, palette));
   const colors = [...directColors, ...referencedColors];
   if (colors.length === 0) throw new Error(`token has no resolvable color: ${token}`);
   return [...new Map(colors.map((color) => [color.join(","), color])).values()];
@@ -60,12 +71,18 @@ function compositeSurface(token: string, underlay: string): RGB {
   return overlay.color.map((channel, index) => Math.round(channel * overlay.alpha + base[index] * (1 - overlay.alpha))) as RGB;
 }
 
-function expectContrastAtLeast(foreground: string, background: string, minimum: number) {
-  for (const foregroundColor of resolveTokenColors(foreground)) {
-    for (const backgroundColor of resolveTokenColors(background)) {
+function expectContrastAtLeast(
+  foreground: string,
+  background: string,
+  minimum: number,
+  palette: Map<string, string> = tokenValues,
+  label = "",
+) {
+  for (const foregroundColor of resolveTokenColors(foreground, new Set(), palette)) {
+    for (const backgroundColor of resolveTokenColors(background, new Set(), palette)) {
       expect(
         contrastRatio(foregroundColor, backgroundColor),
-        `${foreground} on ${background} must reach ${minimum}:1`,
+        `${label}${foreground} on ${background} must reach ${minimum}:1`,
       ).toBeGreaterThanOrEqual(minimum);
     }
   }
@@ -163,5 +180,56 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
         }
       }
     }
+  });
+
+  it("keeps dark-mode core text, status badges, floating islands and actions at 4.5:1", () => {
+    const textRoles = ["--text-primary", "--text-secondary", "--text-muted", "--link-color"];
+    const surfaces = ["--surface-app", "--surface-default", "--surface-subtle"];
+    for (const foreground of textRoles) {
+      for (const background of surfaces) {
+        expectContrastAtLeast(foreground, background, 4.5, darkTokenValues, "[dark] ");
+      }
+    }
+
+    for (const status of ["info", "success", "warning", "danger", "attention", "neutral"]) {
+      expectContrastAtLeast(`--status-${status}-fg`, `--status-${status}-bg`, 4.5, darkTokenValues, "[dark] ");
+    }
+
+    const pairs: Array<[string, string]> = [
+      ["--floating-island-fg", "--floating-island-bg"],
+      ["--filter-chip-active-fg", "--filter-chip-active-bg"],
+      ["--action-primary-fg", "--action-primary-bg"],
+      ["--action-danger-fg", "--action-danger-bg"],
+      ["--surface-default", "--status-success-fg"],
+    ];
+    for (const [foreground, background] of pairs) {
+      expectContrastAtLeast(foreground, background, 4.5, darkTokenValues, "[dark] ");
+    }
+    expectContrastAtLeast("--surface-default", "--status-success-fg", 4.5, tokenValues, "[light] ");
+  });
+
+  it("prevents pairing white text with lightened dark-mode palette variables in stylesheets", () => {
+    const stylesDir = resolve(process.cwd(), "webui/src/styles");
+    const files = [
+      resolve(process.cwd(), "webui/src/index.css"),
+      ...readdirSync(stylesDir)
+        .filter((name) => name.endsWith(".css") && name !== "tokens.css")
+        .map((name) => resolve(stylesDir, name)),
+    ];
+    const forbiddenBg = /background(?:-color)?\s*:\s*[^;]*var\(--(?:color-slate-900|color-blue-[678]00|color-emerald-600|color-amber-[56]00|color-rose-700|accent-blue|accent-amber|accent-rose|status-info-fg|status-success-fg)\)/;
+    const whiteFg = /color\s*:\s*var\(--color-white\)/;
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const content = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of content.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+        const selector = match[1].trim().replace(/\s+/g, " ");
+        const body = match[2];
+        if (whiteFg.test(body) && forbiddenBg.test(body)) {
+          violations.push(`${file.replace(`${process.cwd()}/`, "")}: ${selector}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

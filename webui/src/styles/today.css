@@ -1718,7 +1718,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-row-checkbox--checked .today-row-checkbox-circle {
   border-color: var(--status-success-fg);
   background: var(--status-success-fg);
-  color: var(--color-white);
+  color: var(--surface-default);
 }
 
 .today-row-action-badge {

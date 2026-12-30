@@ -587,9 +587,9 @@
 }
 
 .update-card__step--active > span:first-child {
-  border-color: var(--status-info-fg);
-  background: var(--status-info-fg);
-  color: var(--color-white);
+  border-color: var(--filter-chip-active-bg);
+  background: var(--filter-chip-active-bg);
+  color: var(--filter-chip-active-fg);
 }
 
 .update-card__step--done {

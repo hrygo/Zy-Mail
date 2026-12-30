@@ -81,7 +81,21 @@ export type HumanComposeLaunch = {
   sourceEmailId?: number;
   replyScope?: HumanComposeReplyScope;
   includeAttachments?: boolean;
+  initialBodyText?: string;
 };
+
+function plainTextToHtmlParagraphs(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+  return escaped
+    .split(/\r?\n/)
+    .map((line) => (line.length > 0 ? `<p>${line}</p>` : "<p><br></p>"))
+    .join("");
+}
 
 const defaultApi = createWorkspaceApi();
 const COMPOSE_STORAGE_KEY = "zymail.compose_id";
@@ -789,7 +803,7 @@ export function ComposeMailView({
   }, [notifySessionChange]);
 
   useEffect(() => {
-    const key = composeId || (launch ? `launch:${launch.mode}:${launch.sourceEmailId ?? ""}:${launch.replyScope || ""}:${launch.includeAttachments ?? ""}` : "latest");
+    const key = composeId || (launch ? `launch:${launch.mode}:${launch.sourceEmailId ?? ""}:${launch.replyScope || ""}:${launch.includeAttachments ?? ""}:${launch.initialBodyText ?? ""}` : "latest");
     let disposed = false;
     setLoading(true);
     setGeneralError(null);
@@ -859,8 +873,21 @@ export function ComposeMailView({
       // A safety copy that is newer than what the server holds is the only thing standing between
       // the user and lost text; offer it instead of silently dropping it.
       const backup = readDraftBackup(resolved.compose_id);
-      if (backup && backupIsNewer(backup, resolved)) setBackupOffer(backup);
+      const hasNewerBackup = Boolean(backup && backupIsNewer(backup, resolved));
+      if (hasNewerBackup && backup) setBackupOffer(backup);
       else if (backup) clearDraftBackup(resolved.compose_id);
+      const quickReplyText = !next && resolved.intent?.mode === "reply" ? (launch?.initialBodyText?.trim() ?? "") : "";
+      if (quickReplyText && !hasNewerBackup) {
+        const combined = sanitizeEmailHtml(`${plainTextToHtmlParagraphs(quickReplyText)}${sanitizeEmailHtml(resolved.html_body)}`);
+        setHtmlBody(combined);
+        lastHtmlRef.current = combined;
+        if (editorRef.current) editorRef.current.innerHTML = combined;
+        editSeq.current += 1;
+        userTouchedRef.current = true;
+        if (pendingSince.current === null) pendingSince.current = Date.now();
+        setDirty(true);
+        setSaveState("idle");
+      }
       setLoading(false);
       if (resolved.intent?.mode === "reply") {
         requestAnimationFrame(() => {
@@ -877,7 +904,7 @@ export function ComposeMailView({
     return () => {
       disposed = true;
     };
-  }, [api, applySession, composeId, launch?.mode, launch?.fresh, launch?.sourceEmailId, launch?.replyScope, launch?.includeAttachments]);
+  }, [api, applySession, composeId, launch?.mode, launch?.fresh, launch?.sourceEmailId, launch?.replyScope, launch?.includeAttachments, launch?.initialBodyText]);
 
   const markDirty = useCallback(() => {
     editSeq.current += 1;
