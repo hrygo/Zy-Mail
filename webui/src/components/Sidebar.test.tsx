@@ -701,4 +701,67 @@ describe("Sidebar", () => {
     expect(compose?.textContent).toContain("新建一封");
     expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
   });
+
+  it("shows amber unverified delivery dot on Drafts and avoids conflicting sidebar-nav__header class on topbar", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={{ total: 10, unreadTotal: 0, awaitingDraftsCount: 1 }}
+          unverifiedDeliveriesCount={2}
+          isCollapsed={false}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const topbar = container.querySelector(".sidebar-nav__topbar");
+    expect(topbar).not.toBeNull();
+    expect(topbar?.classList.contains("sidebar-nav__header")).toBe(false);
+    expect(container.querySelector(".sidebar-nav__collapse")?.getAttribute("title")).toContain("⌘\\");
+
+    const dot = container.querySelector(".sidebar-nav__unverified-dot");
+    expect(dot).not.toBeNull();
+    const draftsBtn = dot?.closest("button");
+    expect(draftsBtn?.getAttribute("aria-label")).toBe("草稿箱，1 封待确认，2 封投递待核验");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={{ total: 10, unreadTotal: 0, awaitingDraftsCount: 0 }}
+          unverifiedDeliveriesCount={1}
+          isCollapsed={true}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const collapsedDot = container.querySelector(".sidebar-nav__unverified-dot--collapsed");
+    expect(collapsedDot).not.toBeNull();
+    expect(collapsedDot?.closest("button")?.getAttribute("aria-label")).toBe("草稿箱，1 封投递待核验");
+  });
 });

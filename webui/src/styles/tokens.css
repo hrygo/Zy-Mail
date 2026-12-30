@@ -691,6 +691,7 @@
   --shadow-native-dialog: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.06);
   --native-drawer-bg: var(--surface-default);
   --native-drawer-border: var(--border-hairline);
+  --native-drawer-scrim: rgba(15, 23, 42, 0.16);
   --shadow-native-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.14), -2px 0 8px -2px rgba(15, 23, 42, 0.06);
 
   /* ==========================================================================

@@ -15,6 +15,7 @@ import {
   MailSearchResponse,
   SystemStatus,
   ThreadSummary,
+  TodayWorkSummary,
   WorkspaceSelection,
   isSpamEmail,
 } from "./types";
@@ -443,6 +444,31 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
   const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
+  const [workAlerts, setWorkAlerts] = useState<{
+    unverifiedDeliveriesCount: number;
+    unverifiedTarget: "personal" | "done" | "draft" | null;
+    failedJobsCount: number;
+  }>({
+    unverifiedDeliveriesCount: 0,
+    unverifiedTarget: null,
+    failedJobsCount: 0,
+  });
+  const applyWorkAlerts = useCallback((summary: TodayWorkSummary | null | undefined) => {
+    const nextUnverified = Math.max(0, Number(summary?.unverified_deliveries_count ?? 0));
+    const nextTarget = summary?.unverified_target ?? null;
+    const nextFailed = Math.max(0, Number(summary?.failed_jobs_count ?? 0));
+    setWorkAlerts((prev) =>
+      prev.unverifiedDeliveriesCount === nextUnverified &&
+      prev.unverifiedTarget === nextTarget &&
+      prev.failedJobsCount === nextFailed
+        ? prev
+        : {
+            unverifiedDeliveriesCount: nextUnverified,
+            unverifiedTarget: nextTarget,
+            failedJobsCount: nextFailed,
+          },
+    );
+  }, []);
   const setSyncMsg = useCallback((message: string | null) => {
     if (!message) return;
     const isError = /失败|无法|未找到|不可用|错误/.test(message);
@@ -874,6 +900,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       .finally(() => {
         if (dashboardController.current === controller) dashboardController.current = null;
       });
+    fetch("/api/today/work-summary", { signal: controller.signal, cache: "no-store", credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || typeof data !== "object" || controller.signal.aborted || generation !== dashboardRequestGeneration.current) return;
+        if ("pending_actions_total" in data || "unverified_deliveries_count" in data || "failed_jobs_count" in data) {
+          applyWorkAlerts(data as TodayWorkSummary);
+        }
+      })
+      .catch(() => {});
   };
   refreshDashboardRef.current = refreshDashboard;
 
@@ -2706,6 +2741,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             folder={folder}
             triageFilter={triageFilter}
             dashboard={dashboard}
+            unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
             health={health}
             systemOverall={systemOverall}
             error={error}
@@ -2788,6 +2824,24 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       <UnifiedBannerSlot
         navigationError={navigationError}
         onDismissNavigationError={() => setNavigationError(null)}
+        unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
+        unverifiedTarget={workAlerts.unverifiedTarget}
+        onNavigateUnverifiedDeliveries={(target) => void requestNavigation(() => {
+          draftsNavigationRef.current = {
+            filter: target || "personal",
+            page: 1,
+            limit: 30,
+            selectedId: null,
+            selectedPersonalId: null,
+            activeTab: "review",
+            approvalRequestId: null,
+          };
+          setDraftsInstance((current) => current + 1);
+          void refreshDashboard();
+          setView("mail-drafts");
+        })}
+        failedJobsCount={workAlerts.failedJobsCount}
+        onOpenFailedJobs={openSystemStatus}
         sentLookup={sentLookup}
         showSentLookup={view === "mail" && folder === "outbound"}
         syncRunning={syncRunning}
@@ -2811,6 +2865,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               version={todayVersion}
               todayReportRequested={todayReportRequested}
               onLatestReportDate={setLatestReportDate}
+              onWorkSummaryChange={applyWorkAlerts}
               onTodayReportOpened={consumeTodayReportRequest}
               initialViewState={todayNavigationRef.current ?? undefined}
               onViewStateChange={(state) => { todayNavigationRef.current = state; }}

@@ -34,6 +34,7 @@ export interface TodayDailyReportDrawerProps {
   onPlanActionToday: (actionId: number, version: number) => Promise<void> | void;
   onAdoptSuggestion: (emailId: number, action: DailyReportActionItem) => Promise<void> | void;
   onOpenActions?: (emailId?: number) => void;
+  onSwitchToPlan?: () => void;
   onUndo?: () => Promise<void> | void;
 }
 
@@ -135,6 +136,7 @@ export function TodayDailyReportDrawer({
   onPlanActionToday,
   onAdoptSuggestion,
   onOpenActions,
+  onSwitchToPlan,
   onUndo,
 }: TodayDailyReportDrawerProps) {
   const api = useRef(createWorkspaceApi()).current;
@@ -1169,6 +1171,30 @@ export function TodayDailyReportDrawer({
         )}
 
         <div className="today-report-drawer__reading" hidden={scheduleOpen}>
+          {onSwitchToPlan && (
+            <nav className="today-drawer-tabs" role="tablist" aria-label="晨报与规划切换">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={true}
+                className="today-drawer-tab today-drawer-tab--active"
+              >
+                <span>晨报重点</span>
+                {(detail?.progress.unhandled_priority_count ?? 0) > 0 && (
+                  <span className="today-drawer-tab__count">{detail?.progress.unhandled_priority_count}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={false}
+                className="today-drawer-tab"
+                onClick={onSwitchToPlan}
+              >
+                <span>规划今天</span>
+              </button>
+            </nav>
+          )}
           <header className="today-report-header">
             <div className="today-report-header__left">
               <div className="today-report-header__title-wrap">

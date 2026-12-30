@@ -489,6 +489,31 @@
   right: auto;
 }
 
+.zy-filter-popover__panel--portal {
+  position: fixed;
+  margin: 0;
+  z-index: var(--layer-popover);
+}
+
+.zy-filter-popover__trigger--icon-only {
+  width: var(--button-icon-size);
+  min-width: var(--button-icon-size);
+  height: var(--button-icon-size);
+  min-height: var(--button-icon-size);
+  padding: 0;
+  justify-content: center;
+  position: relative;
+}
+
+.zy-filter-popover__trigger--icon-only .zy-filter-popover__badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+}
+
 .zy-filter-popover__footer {
   display: flex;
   align-items: center;

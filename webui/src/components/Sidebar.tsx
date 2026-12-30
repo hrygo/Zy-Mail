@@ -25,6 +25,7 @@ interface SidebarProps {
   folder: "inbound" | "outbound";
   triageFilter?: string;
   dashboard: Dashboard | null;
+  unverifiedDeliveriesCount?: number;
   health?: Health | null;
   systemOverall?: SystemStatus["overall"] | null;
   error?: string | null;
@@ -57,6 +58,7 @@ export function Sidebar({
   folder,
   triageFilter,
   dashboard,
+  unverifiedDeliveriesCount = 0,
   health = null,
   systemOverall = null,
   error = null,
@@ -89,11 +91,15 @@ export function Sidebar({
   const spamTotal = dashboard?.spamCount ?? 0;
   const spamUnread = dashboard?.spamUnread ?? 0;
   const awaitingDrafts = dashboard?.awaitingDraftsCount ?? 0;
+  const unverifiedDeliveries = Math.max(0, Number(unverifiedDeliveriesCount) || 0);
   const todayFocusCount = dashboard?.todayFocusCount ?? 0;
   const todayOverdueCount = dashboard?.todayOverdueCount ?? 0;
   // Dashboard draftsCount mixes only some proposal/session states. An explicitly
   // scoped approval badge is useful without presenting that partial sum as a total.
-  const draftsLabel = awaitingDrafts > 0 ? `草稿箱，${awaitingDrafts} 封待确认` : "草稿箱";
+  const draftsLabelParts: string[] = [];
+  if (awaitingDrafts > 0) draftsLabelParts.push(`${awaitingDrafts} 封待确认`);
+  if (unverifiedDeliveries > 0) draftsLabelParts.push(`${unverifiedDeliveries} 封投递待核验`);
+  const draftsLabel = draftsLabelParts.length > 0 ? `草稿箱，${draftsLabelParts.join("，")}` : "草稿箱";
 
   const isSpamActive = view === "mail" && folder === "inbound" && triageFilter === "spam";
   const isInboxActive = view === "mail" && folder === "inbound" && triageFilter !== "spam";
@@ -451,7 +457,7 @@ export function Sidebar({
       <div className="sidebar-nav__top">
         {/* Topbar (52px): quiet native desktop action row aligned with right workspace header (no top-left brand or version) */}
         <div
-          className={`sidebar-nav__topbar sidebar-nav__header${showComposeInTopbar ? " sidebar-nav__topbar--with-compose" : ""}`}
+          className={`sidebar-nav__topbar${showComposeInTopbar ? " sidebar-nav__topbar--with-compose" : ""}`}
           data-window-drag={isDesktop ? "true" : undefined}
           data-tauri-drag-region={isDesktop ? "" : undefined}
           onDoubleClick={handleTopbarDoubleClick}
@@ -464,7 +470,7 @@ export function Sidebar({
               onClick={onToggleCollapse}
               aria-expanded={!isCollapsed}
               aria-label={isCollapsed ? "展开导航" : "折叠导航"}
-              title={isCollapsed ? "展开导航" : "折叠导航"}
+              title={isCollapsed ? "展开导航 (⌘\\)" : "折叠导航 (⌘\\)"}
               className="btn btn-ghost sidebar-nav__collapse"
             >
               {isCollapsed ? (
@@ -598,11 +604,26 @@ export function Sidebar({
               <line x1="9" y1="17" x2="13" y2="17" />
             </svg>
             {!isCollapsed && <span>草稿箱</span>}
-            {isCollapsed && awaitingDrafts > 0 && (
-              <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--drafts" aria-hidden="true" title={`待审批草稿 ${awaitingDrafts} 封`} />
+            {isCollapsed && (awaitingDrafts > 0 || unverifiedDeliveries > 0) && (
+              <span
+                className={awaitingDrafts > 0 ? "sidebar-nav__unread-indicator sidebar-nav__unread-indicator--drafts" : "sidebar-nav__unverified-dot sidebar-nav__unverified-dot--collapsed"}
+                aria-hidden="true"
+                title={draftsLabel}
+              />
             )}
-            {!isCollapsed && awaitingDrafts > 0 && (
-              <span className="sidebar-nav__badge sidebar-nav__badge--awaiting" title={`${awaitingDrafts} 封草稿待审查放行`}>{awaitingDrafts} 待确认</span>
+            {!isCollapsed && (awaitingDrafts > 0 || unverifiedDeliveries > 0) && (
+              <span className="sidebar-nav__drafts-indicators">
+                {unverifiedDeliveries > 0 && (
+                  <span
+                    className="sidebar-nav__unverified-dot"
+                    aria-hidden="true"
+                    title={`含 ${unverifiedDeliveries} 封投递待核验/失败草稿`}
+                  />
+                )}
+                {awaitingDrafts > 0 && (
+                  <span className="sidebar-nav__badge sidebar-nav__badge--awaiting" title={`${awaitingDrafts} 封草稿待审查放行`}>{awaitingDrafts} 待确认</span>
+                )}
+              </span>
             )}
           </div>
         </button>

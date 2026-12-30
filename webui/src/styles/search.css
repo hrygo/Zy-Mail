@@ -49,7 +49,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -485,6 +485,55 @@ html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen
   font-weight: var(--weight-bold);
   letter-spacing: var(--compose-eyebrow-spacing);
   text-transform: uppercase;
+}
+
+html[data-embed="desktop"] .workspace-sidebar-nav .sidebar-nav__topbar {
+  border-bottom: var(--border-width) solid var(--border-divider);
+}
+
+html[data-embed="desktop"] .workspace-sidebar-nav .sidebar-nav__body {
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+html[data-embed="desktop"] .workspace-sidebar-nav .sidebar-nav__footer {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+html[data-embed="desktop"] .workspace-sidebar-nav[data-collapsed="true"] .sidebar-nav__body,
+html[data-embed="desktop"] .workspace-sidebar-nav[data-collapsed="true"] .sidebar-nav__footer {
+  padding-inline: var(--space-1);
+}
+
+.sidebar-nav__drafts-indicators {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.sidebar-nav__unverified-dot {
+  width: var(--indicator-xs);
+  height: var(--indicator-xs);
+  border-radius: var(--radius-full);
+  background: var(--accent-amber);
+  flex-shrink: 0;
+}
+
+.sidebar-nav__unverified-dot--collapsed {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+
+.zymail-header__drag-spacer {
+  flex: 1 1 0;
+  min-width: var(--space-2);
+  height: 100%;
+}
+
+html[data-embed="desktop"][data-desktop-platform="windows"] .zymail-header__drag-spacer {
+  min-width: var(--space-12);
 }
 
 .sidebar-nav__collapse {
@@ -2362,6 +2411,30 @@ html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen
 }
 
 /* Header progressive container folding (L1 >= 860px, L2 680-859px, L3 520-679px, L4 < 520px) */
+@container header-bar (max-width: 1140px) {
+  html[data-embed="desktop"][data-desktop-platform="windows"] .global-mail-search__control > .global-mail-search__shortcut {
+    display: none;
+  }
+
+  html[data-embed="desktop"][data-desktop-platform="windows"] .zymail-header__btn--onboarding {
+    width: var(--native-action-height);
+    min-width: var(--native-action-height);
+    padding: 0;
+    justify-content: center;
+  }
+
+  html[data-embed="desktop"][data-desktop-platform="windows"] .zymail-header__btn--onboarding span {
+    display: none;
+  }
+}
+
+@container header-bar (max-width: 980px) {
+  html[data-embed="desktop"] .global-mail-search__control > .global-mail-search__shortcut,
+  .global-mail-search__control > .global-mail-search__shortcut {
+    display: none;
+  }
+}
+
 @container header-bar (max-width: 859px) {
   .zymail-header__sync-label {
     display: none;
@@ -2409,7 +2482,7 @@ html[data-embed="desktop"][data-desktop-platform="macos"][data-window-fullscreen
   }
 }
 
-@container header-bar (max-width: 519px) {
+@media (max-width: 480px) {
   .zymail-header__sync-compact-caret {
     display: none;
   }

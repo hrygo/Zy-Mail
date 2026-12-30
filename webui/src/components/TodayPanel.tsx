@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PageHeaderPortal } from "./ui";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { FilterPopover, PageHeaderPortal } from "./ui";
 import type { ActionItem, FocusCard, FocusSection, TodayWorkSummary, WaitingCandidate } from "../types";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
@@ -28,6 +29,7 @@ interface TodayPanelProps {
   todayReportRequested?: boolean;
   onTodayReportOpened?: () => void;
   onLatestReportDate?: (date: string | null) => void;
+  onWorkSummaryChange?: (summary: TodayWorkSummary | null) => void;
   onSelectMailById?: (id: number) => void;
   onSelectThread?: (anchorEmailId: number) => void;
   onOpenHumanCompose?: (launch: HumanComposeLaunch) => void;
@@ -230,6 +232,7 @@ export function TodayPanel({
   todayReportRequested = false,
   onTodayReportOpened,
   onLatestReportDate,
+  onWorkSummaryChange,
   onSelectMailById,
   onSelectThread,
   onOpenHumanCompose,
@@ -300,15 +303,21 @@ export function TodayPanel({
   const [reportPreviewRunId, setReportPreviewRunId] = useState<string | null>(null);
   const api = useRef(createWorkspaceApi()).current;
 
+  const onLatestReportDateRef = useRef(onLatestReportDate);
+  onLatestReportDateRef.current = onLatestReportDate;
+  const onWorkSummaryChangeRef = useRef(onWorkSummaryChange);
+  onWorkSummaryChangeRef.current = onWorkSummaryChange;
+
   const loadWorkSummary = useCallback(async () => {
     const response = await fetch("/api/today/work-summary", { credentials: "same-origin" });
     if (!response.ok) throw new Error("无法读取工作总量");
     const summary: TodayWorkSummary = await response.json();
     setWorkSummary(summary);
+    onWorkSummaryChangeRef.current?.(summary);
     const report = summary.latest_report;
-    onLatestReportDate?.(report && (report.has_structured_report || (report.file_root && report.file_path))
+    onLatestReportDateRef.current?.(report && (report.has_structured_report || (report.file_root && report.file_path))
       ? (report.report_date || report.date || null) : null);
-  }, [onLatestReportDate]);
+  }, []);
 
   const loadWaitingCandidates = useCallback(
     async (signal?: AbortSignal) => {
@@ -370,28 +379,69 @@ export function TodayPanel({
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const progressPopoverRef = useRef<HTMLDivElement>(null);
+  const progressTriggerRef = useRef<HTMLButtonElement>(null);
+  const progressPanelRef = useRef<HTMLDivElement>(null);
+  const [progressPanelStyle, setProgressPanelStyle] = useState<CSSProperties | undefined>(undefined);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const splitDismissedRef = useRef(false);
+
+  const updateProgressPopoverPosition = useCallback(() => {
+    if (!progressTriggerRef.current) return;
+    const rect = progressTriggerRef.current.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const width = Math.min(340, Math.max(240, vw - 24));
+    let left = rect.left;
+    if (left + width > vw - 12) left = vw - width - 12;
+    if (left < 12) left = 12;
+    let top = rect.bottom + 6;
+    const estHeight = progressPanelRef.current?.offsetHeight || 220;
+    if (top + estHeight > vh - 12 && rect.top - 6 - estHeight >= 12) {
+      top = rect.top - 6 - estHeight;
+    }
+    setProgressPanelStyle({
+      position: "fixed",
+      top: `${Math.round(top)}px`,
+      left: `${Math.round(left)}px`,
+      right: "auto",
+      width: `${Math.round(width)}px`,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!showDoneList) return undefined;
+    updateProgressPopoverPosition();
+    const raf = window.requestAnimationFrame(updateProgressPopoverPosition);
+    window.addEventListener("resize", updateProgressPopoverPosition);
+    window.addEventListener("scroll", updateProgressPopoverPosition, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", updateProgressPopoverPosition);
+      window.removeEventListener("scroll", updateProgressPopoverPosition, true);
+    };
+  }, [showDoneList, updateProgressPopoverPosition]);
 
   useEffect(() => {
     if (!showDoneList) return undefined;
     const handleOutside = (event: MouseEvent) => {
-      if (progressPopoverRef.current && !progressPopoverRef.current.contains(event.target as Node)) {
-        setShowDoneList(false);
-      }
+      const target = event.target as Node;
+      if (progressPopoverRef.current?.contains(target)) return;
+      if (progressPanelRef.current?.contains(target)) return;
+      setShowDoneList(false);
     };
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         setShowDoneList(false);
+        progressTriggerRef.current?.focus();
       }
     };
     document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleEsc);
+    window.addEventListener("keydown", handleEsc, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleEsc);
+      window.removeEventListener("keydown", handleEsc, true);
     };
   }, [showDoneList]);
   const scrollPositions = useRef({
@@ -1146,169 +1196,131 @@ export function TodayPanel({
   const showInspectorPane = hasDetail || pinnedSplit;
 
   const togglePinnedSplit = () => {
-    const next = !pinnedSplit;
-    setPinnedSplit(next);
-    writeBoolStorage(SPLIT_PINNED_STORAGE_KEY, next);
-    splitDismissedRef.current = false;
-    if (next && !selectedKey && visibleCards.length > 0) {
-      setSelectedKey(visibleCards[0].key);
-    } else if (!next) {
+    if (showInspectorPane) {
+      setPinnedSplit(false);
+      writeBoolStorage(SPLIT_PINNED_STORAGE_KEY, false);
+      splitDismissedRef.current = true;
       setSelectedKey(null);
       setReading(null);
+      return;
+    }
+    setPinnedSplit(true);
+    writeBoolStorage(SPLIT_PINNED_STORAGE_KEY, true);
+    splitDismissedRef.current = false;
+    if (!selectedKey && visibleCards.length > 0) {
+      setSelectedKey(visibleCards[0].key);
     }
   };
+
+  const progressTotal = Math.max(completedToday, totalTodayTarget);
+  const ringCircumference = 34.56;
+  const ringDashOffset = progressTotal > 0 ? ringCircumference * (1 - progressPct / 100) : ringCircumference;
+  const activeFilterDef = filterChipDefs.find((cat) => cat.id === filterCategory) ?? null;
+
+  const progressPopoverNode =
+    showDoneList && canOpenProgressPopover ? (
+      <div
+        ref={progressPanelRef}
+        className="today-done-popover today-done-popover--portal"
+        role="dialog"
+        aria-label="今日已闭环事项"
+        style={progressPanelStyle}
+      >
+        <div className="today-done-popover-header">
+          <span>
+            今日进展{doneCount > 0 ? ` · 本次操作 (${doneCount})` : ""}
+          </span>
+          <button
+            type="button"
+            className="today-done-popover-close"
+            onClick={() => {
+              setShowDoneList(false);
+              progressTriggerRef.current?.focus();
+            }}
+            aria-label="关闭已办面板"
+          >
+            ×
+          </button>
+        </div>
+        {workSummary && (
+          <>
+            <div className="today-done-popover-stats">
+              <span>已完成待办 {workSummary.completed_actions_today}</span>
+              <span>·</span>
+              <span>已处理邮件 {workSummary.handled_mails_today}</span>
+            </div>
+            <div className="today-done-popover-pool">
+              <span>待办池 {workSummary.pending_actions_total} 项</span>
+              <button
+                type="button"
+                className="today-text-button"
+                onClick={() => {
+                  setShowDoneList(false);
+                  setPlanDrawerOpen(true);
+                }}
+              >
+                去规划 →
+              </button>
+            </div>
+          </>
+        )}
+        <div className="today-progress-track" aria-hidden="true">
+          <div className="today-progress-fill" style={{ width: `${progressPct}%` }} />
+        </div>
+        {doneRecords.length > 0 ? (
+          <ul className="today-done-items">
+            {doneRecords.map((r) => (
+              <li key={r.key} className="today-done-item">
+                <span className="today-done-icon" aria-hidden="true">✓</span>
+                <span className="today-done-title">{r.title}</span>
+                <span className="today-done-time">{r.time}</span>
+                {r.undo && (
+                  <button
+                    type="button"
+                    className="today-text-button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await r.undo?.();
+                        return { text: "已撤销，事项已恢复" };
+                      })
+                    }
+                  >
+                    撤销
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="today-muted">本次页面停留暂无新增本地操作记录。</p>
+        )}
+      </div>
+    ) : null;
 
   const leadingControls = (
     <>
       <h1 className="ui-header-title">
-            {activeTab === "today"
-              ? "今日"
-              : activeTab === "waiting"
-                ? "等待中"
-                : "持续跟踪"}
-          </h1>
-          {latest && (() => {
-            const fullDate = formatFocusHeaderDate(latest);
-            const [datePart, weekdayPart] = fullDate.split(/\s+/, 2);
-            return (
-              <span className="today-date-text ui-header-pill" title={fullDate}>
-                <span className="today-date-text__day">{datePart}</span>
-                {weekdayPart && <span className="today-date-text__weekday"> {weekdayPart}</span>}
-              </span>
-            );
-          })()}
-          <span className="today-command-sep" aria-hidden="true" />
-          <div
-            className="today-segmented"
-            role="tablist"
-            aria-label="视图切换"
-            onKeyDown={(event) => {
-              if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-              event.preventDefault();
-              const order: ("today" | "waiting" | "tracking")[] = ["today", "waiting", "tracking"];
-              const idx = Math.max(0, order.indexOf(activeTab));
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? order.length - 1
-                    : (idx + (event.key === "ArrowRight" ? 1 : -1) + order.length) % order.length;
-              const nextTab = order[next];
-              setActiveTab(nextTab);
-              close();
-              splitDismissedRef.current = false;
-              const btns = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-              btns[next]?.focus();
-              btns[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-            }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "today"}
-              tabIndex={activeTab === "today" ? 0 : -1}
-              className={`today-segmented-btn${activeTab === "today" ? " today-segmented-btn--active" : ""}`}
-              onClick={() => {
-                setActiveTab("today");
-                close();
-                splitDismissedRef.current = false;
-              }}
-            >
-              聚焦
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "waiting"}
-              tabIndex={activeTab === "waiting" ? 0 : -1}
-              className={`today-segmented-btn${activeTab === "waiting" ? " today-segmented-btn--active" : ""}`}
-              onClick={() => {
-                setActiveTab("waiting");
-                close();
-                splitDismissedRef.current = false;
-              }}
-            >
-              等待中{waitingCount > 0 ? ` (${waitingCount})` : ""}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "tracking"}
-              tabIndex={activeTab === "tracking" ? 0 : -1}
-              className={`today-segmented-btn${activeTab === "tracking" ? " today-segmented-btn--active" : ""}`}
-              onClick={() => {
-                setActiveTab("tracking");
-                close();
-                splitDismissedRef.current = false;
-              }}
-            >
-              持续跟踪{trackingCount > 0 ? ` (${trackingCount})` : ""}
-            </button>
-          </div>
-    </>
-  );
-
-  const metaControls = (
-    <>
-      {activeTab === "today" && (() => {
-        const report = workSummary?.latest_report;
-        const cstToday = getCstTodayDateStr();
-        const reportDate = report?.report_date || report?.date || null;
-        const isTodayReport = Boolean(reportDate && reportDate === cstToday);
-
-        if (!report || !isTodayReport) {
-          return (
-            <div className="today-cockpit__briefing">
-              <button
-                type="button"
-                className="today-report-pill today-report-pill--clickable today-report-pill--stale"
-                onClick={() => openReportPreview(null)}
-                title="查看晨间日报和定时设置"
-              >
-                <UiIcon name="calendar" size={12} />
-                <span className="today-report-pill__label">{report ? "今日暂未生成晨报" : "晨间日报"}</span>
-              </button>
-            </div>
-          );
-        }
-
-        const isStructured = Boolean(report.has_structured_report);
-        const isUnread = isStructured && !report.reviewed_at;
-        const unhandledCount = report.unhandled_priority_count ?? 0;
-        const isCleared = isStructured && !isUnread && unhandledCount === 0;
-        const pillLabel = !isStructured
-          ? `${report.title} 已就绪`
-          : isUnread
-            ? `${report.title} · ${unhandledCount > 0 ? `${unhandledCount} 条重点` : "未阅"}`
-            : isCleared
-              ? `${report.title} · 已清零`
-              : `${report.title} · 余 ${unhandledCount} 项`;
-        const pillClass = [
-          "today-report-pill",
-          "today-report-pill--clickable",
-          isUnread ? "today-report-pill--unread" : "",
-          isCleared ? "today-report-pill--done" : "",
-        ].filter(Boolean).join(" ");
-
+        {activeTab === "today"
+          ? "今日"
+          : activeTab === "waiting"
+            ? "等待中"
+            : "持续跟踪"}
+      </h1>
+      {latest && (() => {
+        const fullDate = formatFocusHeaderDate(latest);
+        const [datePart, weekdayPart] = fullDate.split(/\s+/, 2);
         return (
-          <div className="today-cockpit__briefing">
-            <button
-              type="button"
-              className={pillClass}
-              onClick={() => openReportPreview(report.run_id ?? null)}
-              title={isStructured ? "点击打开晨报工作台联动处置" : "点击查看最新日报全文"}
-            >
-              {isUnread && <span className="today-report-pill__dot" aria-hidden="true" />}
-              <UiIcon name={isCleared ? "check-circle" : "sparkles"} size={12} />
-              <span className="today-report-pill__label">{pillLabel}</span>
-            </button>
-          </div>
+          <span className="today-date-text ui-header-pill" title={fullDate}>
+            <span className="today-date-text__day">{datePart}</span>
+            {weekdayPart && <span className="today-date-text__weekday"> {weekdayPart}</span>}
+          </span>
         );
       })()}
       {activeTab === "today" && (
-        <div className="today-cockpit__progress today-inline-progress-wrap" ref={progressPopoverRef}>
+        <div className="today-inline-progress-wrap today-header-progress" ref={progressPopoverRef}>
           <button
+            ref={progressTriggerRef}
             type="button"
             className={`today-progress-summary${canOpenProgressPopover ? " today-progress-summary--interactive" : ""}`}
             onClick={() => {
@@ -1316,191 +1328,192 @@ export function TodayPanel({
             }}
             title={
               canOpenProgressPopover
-                ? "点击查看今日完成分解与撤销记录。左侧为今日聚焦完成度（不含折叠的未来 3 天临期），右侧为全局未完成待办总数。"
-                : "今日完成量来自本地持久状态"
+                ? "点击查看今日聚焦完成分解与待办池入口"
+                : "今日聚焦完成量来自本地持久状态"
             }
             aria-expanded={canOpenProgressPopover ? showDoneList : undefined}
           >
-            {workSummary && (
-              <span className="today-mini-progress-track" aria-hidden="true">
-                <span className="today-mini-progress-fill" style={{ width: `${progressPct}%` }} />
-              </span>
-            )}
+            <svg className="today-progress-ring" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <circle className="today-progress-ring__track" cx="8" cy="8" r="5.5" strokeWidth="2" />
+              <circle
+                className="today-progress-ring__fill"
+                cx="8"
+                cy="8"
+                r="5.5"
+                strokeWidth="2"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringDashOffset}
+                strokeLinecap="round"
+              />
+            </svg>
             <span className="today-capsule-text today-capsule-text--full">
-              {workSummary
-                ? `今日已完成 ${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 全部未完成待办 ${workSummary.pending_actions_total}`
-                : "工作总量暂不可用"}
+              {workSummary ? `今日聚焦 ${completedToday}/${progressTotal}` : "进度暂不可用"}
             </span>
             <span className="today-capsule-text today-capsule-text--compact" aria-hidden="true">
-              {workSummary
-                ? `${completedToday}/${Math.max(completedToday, totalTodayTarget)} · 待办 ${workSummary.pending_actions_total}`
-                : "—"}
+              {workSummary ? `${completedToday}/${progressTotal}` : "—"}
             </span>
-            {canOpenProgressPopover && (
-              <span className="today-progress-summary__chevron" aria-hidden="true">
-                {showDoneList ? "▴" : "▾"}
-              </span>
-            )}
           </button>
-
-          {showDoneList && canOpenProgressPopover && (
-            <div className="today-done-popover" role="dialog" aria-label="今日已闭环事项">
-              <div className="today-done-popover-header">
-                <span>
-                  今日进展{doneCount > 0 ? ` · 本次操作 (${doneCount})` : ""}
-                </span>
-                <button
-                  type="button"
-                  className="today-done-popover-close"
-                  onClick={() => setShowDoneList(false)}
-                  aria-label="关闭已办面板"
-                >
-                  ×
-                </button>
-              </div>
-              {workSummary && (
-                <div className="today-done-popover-stats">
-                  <span>已完成待办 {workSummary.completed_actions_today}</span>
-                  <span>·</span>
-                  <span>已处理邮件 {workSummary.handled_mails_today}</span>
-                  <span>·</span>
-                  <span>未完成待办 {workSummary.pending_actions_total}</span>
-                </div>
-              )}
-              <div className="today-progress-track" aria-hidden="true">
-                <div className="today-progress-fill" style={{ width: `${progressPct}%` }} />
-              </div>
-              {doneRecords.length > 0 ? (
-                <ul className="today-done-items">
-                  {doneRecords.map((r) => (
-                    <li key={r.key} className="today-done-item">
-                      <span className="today-done-icon" aria-hidden="true">✓</span>
-                      <span className="today-done-title">{r.title}</span>
-                      <span className="today-done-time">{r.time}</span>
-                      {r.undo && (
-                        <button
-                          type="button"
-                          className="today-text-button"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              await r.undo?.();
-                              return { text: "已撤销，事项已恢复" };
-                            })
-                          }
-                        >
-                          撤销
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="today-muted">本次页面停留暂无新增本地操作记录。</p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      {activeTab === "today" && workSummary && ((workSummary.awaiting_drafts_count ?? 0) > 0 || (workSummary.unverified_deliveries_count ?? 0) > 0 || (workSummary.failed_jobs_count ?? 0) > 0) && (
-        <div className="today-cockpit__alerts" role="region" aria-label="待办提醒">
-          {(workSummary.failed_jobs_count ?? 0) > 0 && (
-            <button
-              type="button"
-              className="today-attention-chip today-attention-chip--danger"
-              onClick={onOpenStatus}
-              disabled={!onOpenStatus}
-            >
-              <UiIcon name="alert-triangle" size={12} />
-              <span>同步任务异常 {workSummary.failed_jobs_count} 次</span>
-            </button>
-          )}
-          {(workSummary.awaiting_drafts_count ?? 0) > 0 && (
-            <button
-              type="button"
-              className="today-attention-chip today-attention-chip--warning"
-              onClick={() => onNavigateMailDrafts?.("awaiting")}
-              disabled={!onNavigateMailDrafts}
-            >
-              <UiIcon name="file-text" size={12} />
-              <span>待审批草稿 {workSummary.awaiting_drafts_count} 封</span>
-              {onNavigateMailDrafts && <span className="today-attention-chip__cta">去放行 →</span>}
-            </button>
-          )}
-          {(workSummary.unverified_deliveries_count ?? 0) > 0 && (
-            <button
-              type="button"
-              className="today-attention-chip today-attention-chip--warning"
-              onClick={() => onNavigateMailDrafts?.(workSummary.unverified_target || "personal")}
-              disabled={!onNavigateMailDrafts}
-            >
-              <UiIcon name="clock" size={12} />
-              <span>投递待核验/失败 {workSummary.unverified_deliveries_count} 封</span>
-              {onNavigateMailDrafts && <span className="today-attention-chip__cta">核验</span>}
-            </button>
-          )}
+          {progressPopoverNode && typeof document !== "undefined"
+            ? createPortal(progressPopoverNode, document.body)
+            : progressPopoverNode}
         </div>
       )}
     </>
   );
 
+  const subnavTabs = (
+    <div
+      className="today-subnav__tabs"
+      role="tablist"
+      aria-label="视图切换"
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const order: ("today" | "waiting" | "tracking")[] = ["today", "waiting", "tracking"];
+        const idx = Math.max(0, order.indexOf(activeTab));
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? order.length - 1
+              : (idx + (event.key === "ArrowRight" ? 1 : -1) + order.length) % order.length;
+        const nextTab = order[next];
+        setActiveTab(nextTab);
+        close();
+        splitDismissedRef.current = false;
+        const btns = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+        btns[next]?.focus();
+        btns[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      }}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "today"}
+        tabIndex={activeTab === "today" ? 0 : -1}
+        className={`today-subnav-tab${activeTab === "today" ? " today-subnav-tab--active" : ""}`}
+        onClick={() => {
+          setActiveTab("today");
+          close();
+          splitDismissedRef.current = false;
+        }}
+      >
+        聚焦
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "waiting"}
+        tabIndex={activeTab === "waiting" ? 0 : -1}
+        className={`today-subnav-tab${activeTab === "waiting" ? " today-subnav-tab--active" : ""}`}
+        onClick={() => {
+          setActiveTab("waiting");
+          close();
+          splitDismissedRef.current = false;
+        }}
+      >
+        等待中{waitingCount > 0 ? ` (${waitingCount})` : ""}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "tracking"}
+        tabIndex={activeTab === "tracking" ? 0 : -1}
+        className={`today-subnav-tab${activeTab === "tracking" ? " today-subnav-tab--active" : ""}`}
+        onClick={() => {
+          setActiveTab("tracking");
+          close();
+          splitDismissedRef.current = false;
+        }}
+      >
+        持续跟踪{trackingCount > 0 ? ` (${trackingCount})` : ""}
+      </button>
+    </div>
+  );
+
+  const renderBriefingButton = () => {
+    const report = workSummary?.latest_report;
+    const cstToday = getCstTodayDateStr();
+    const reportDate = report?.report_date || report?.date || null;
+    const isTodayReport = Boolean(reportDate && reportDate === cstToday);
+    const isStructured = Boolean(isTodayReport && report?.has_structured_report);
+    const isUnread = isStructured && !report?.reviewed_at;
+    const unhandledCount = report?.unhandled_priority_count ?? 0;
+    const isCleared = isStructured && !isUnread && unhandledCount === 0;
+    const title = !report || !isTodayReport
+      ? "查看晨间日报和定时设置"
+      : isStructured
+        ? `${report.title}${isUnread ? ` · ${unhandledCount > 0 ? `${unhandledCount} 条重点` : "未阅"}` : isCleared ? " · 已清零" : ` · 余 ${unhandledCount} 项`}（点击打开晨报工作台）`
+        : `${report.title} 已就绪（点击查看最新日报全文）`;
+
+    return (
+      <button
+        type="button"
+        className={`btn btn-sm btn-ghost today-briefing-btn${isUnread ? " today-briefing-btn--unread" : ""}${isCleared ? " today-briefing-btn--done" : ""}`}
+        aria-label={isUnread ? `晨报（${unhandledCount > 0 ? `${unhandledCount} 条未读重点` : "未阅"}）` : "晨报"}
+        title={title}
+        onClick={() => openReportPreview(isTodayReport ? (report?.run_id ?? null) : null)}
+      >
+        <span className="today-briefing-btn__icon-wrap">
+          <UiIcon name={isCleared ? "check-circle" : "file-text"} size={13} />
+          {isUnread && <span className="today-briefing-btn__dot" aria-hidden="true" />}
+        </span>
+        <span className="today-briefing-btn__label">晨报</span>
+      </button>
+    );
+  };
+
+  const handleFilterKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    if (filterChipDefs.length === 0) return;
+    event.preventDefault();
+    const radios = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    );
+    const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
+    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? filterChipDefs.length - 1
+          : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
+    const target = filterChipDefs[next];
+    if (!target) return;
+    setFilterCategory(target.id);
+    radios[next]?.focus();
+    radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+
   const trailingControls = (
     <>
+      {renderBriefingButton()}
       <button
-            type="button"
-            className={`btn btn-sm today-split-toggle${pinnedSplit ? " btn-primary" : " btn-ghost"}`}
-            aria-pressed={pinnedSplit}
-            aria-label="切换分栏视图"
-            title="切换宽屏常驻双栏视图"
-            onClick={togglePinnedSplit}
-          >
-            <svg className="today-split-toggle__icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1.8" />
-              <line x1="6.5" y1="2.5" x2="6.5" y2="13.5" />
-            </svg>
-            <span className="today-split-toggle__label">分栏</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost today-plan-btn"
-            aria-label="规划今天"
-            title="规划今天"
-            onClick={() => setPlanDrawerOpen(true)}
-          >
-            <UiIcon name="calendar" size={13} className="today-plan-btn__icon" />
-            <span className="today-plan-btn__label">规划今天</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost today-refresh-btn"
-            disabled={loading}
-            aria-label={loading ? "更新中" : "刷新"}
-            title="刷新今日工作视图（拉取新邮件请使用顶部同步收件）"
-            onClick={() => {
-              void Promise.all([
-                refresh(),
-                loadWorkSummary().catch(() => {}),
-                activeTab === "waiting" ? loadWaitingCandidates().catch(() => {}) : Promise.resolve(),
-              ]);
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              width="15"
-              height="15"
-              className={loading ? "today-spin" : undefined}
-              aria-hidden="true"
-            >
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <polyline points="21 3 21 9 15 9" />
-            </svg>
-            <span className="sr-only">{loading ? "更新中…" : "刷新"}</span>
-          </button>
+        type="button"
+        className="btn btn-sm btn-ghost today-plan-btn"
+        aria-label="规划今天"
+        title="规划今天"
+        onClick={() => setPlanDrawerOpen(true)}
+      >
+        <UiIcon name="calendar" size={13} className="today-plan-btn__icon" />
+        <span className="today-plan-btn__label">规划今天</span>
+      </button>
+      <button
+        type="button"
+        className={`btn btn-sm today-split-toggle${showInspectorPane ? " today-split-toggle--active btn-secondary" : " btn-ghost"}`}
+        aria-pressed={showInspectorPane}
+        aria-label="切换分栏视图"
+        title={showInspectorPane ? "收起分栏视图" : "展开宽屏双栏视图"}
+        onClick={togglePinnedSplit}
+      >
+        <svg className="today-split-toggle__icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.8" />
+          <line x1="6.5" y1="2.5" x2="6.5" y2="13.5" />
+        </svg>
+        <span className="today-split-toggle__label">分栏</span>
+      </button>
     </>
   );
 
@@ -1522,78 +1535,66 @@ export function TodayPanel({
         tabIndex={-1}
         aria-label="今日工作列表"
       >
-        {activeTab === "today" && (
-          <div className="today-overview__header">
-            <div className="today-cockpit" role="region" aria-label="今日工作概览">
-              {metaControls}
-            </div>
-          </div>
-        )}
-        {activeTab !== "today" && showFilterToolbar && (
-          <div className="today-overview__header">
-            <div
-              className="today-filter-strip today-filter-toolbar"
-              role="toolbar"
-              aria-label="分类筛选"
-            >
-              <div
-                className="today-filter-chips"
-                role="radiogroup"
-                aria-label="分类筛选"
-                onKeyDown={(event) => {
-                  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-                  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-                  if (filterChipDefs.length === 0) return;
-                  event.preventDefault();
-                  const radios = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-                  );
-                  const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
-                  const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? filterChipDefs.length - 1
-                        : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
-                  const target = filterChipDefs[next];
-                  if (!target) return;
-                  setFilterCategory(target.id);
-                  radios[next]?.focus();
-                  radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-                }}
+        <div className="today-overview__header">
+          <div className="today-subnav" role="region" aria-label="今日子视图导航">
+            {subnavTabs}
+            {showFilterToolbar && (
+              <FilterPopover
+                label="筛选"
+                iconOnly
+                portal
+                align="end"
+                activeCount={filterCategory === "all" ? 0 : 1}
+                onResetAll={() => setFilterCategory("all")}
               >
-                {filterChipDefs.map((cat) => {
-                  const count = categoryCounts[cat.id];
-                  const isActive = filterCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      aria-label={`${cat.full} (${count})`}
-                      title={cat.hint}
-                      className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
-                      onClick={() => setFilterCategory(cat.id)}
-                    >
-                      <span className="today-filter-chip__label">
-                        <span className="today-chip-text-full">{cat.full}</span>
-                        <span className="today-chip-text-short">{cat.short}</span>
-                      </span>
-                      <span
-                        className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}
+                <div
+                  className="today-filter-chips today-filter-chips--popover"
+                  role="radiogroup"
+                  aria-label="分类筛选"
+                  onKeyDown={handleFilterKeyDown}
+                >
+                  {filterChipDefs.map((cat) => {
+                    const count = categoryCounts[cat.id];
+                    const isActive = filterCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        tabIndex={isActive ? 0 : -1}
+                        aria-label={`${cat.full} (${count})`}
+                        title={cat.hint}
+                        className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
+                        onClick={() => setFilterCategory(cat.id)}
                       >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                        <span className="today-filter-chip__label">{cat.full}</span>
+                        <span
+                          className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </FilterPopover>
+            )}
           </div>
-        )}
+          {activeFilterDef && filterCategory !== "all" && (
+            <div className="today-active-filter-bar" role="status">
+              <button
+                type="button"
+                className="today-active-filter-chip"
+                onClick={() => setFilterCategory("all")}
+                aria-label={`清除筛选：${activeFilterDef.full}`}
+              >
+                <span>筛选：{activeFilterDef.full}</span>
+                <UiIcon name="x" size={11} />
+              </button>
+            </div>
+          )}
+        </div>
 
         <div
           className="today-list-scroll"
@@ -1608,75 +1609,16 @@ export function TodayPanel({
 
           <div className="today-sections">
             {filterCategory !== "all" && visibleCards.length === 0 && categoryCounts.all > 0 ? (
-              <>
-                {activeTab === "today" && showFilterToolbar && (
-                  <div className="today-inline-filters" role="toolbar" aria-label="分类筛选">
-                    <div
-                      className="today-filter-chips today-filter-chips--inline today-filter-strip"
-                      role="radiogroup"
-                      aria-label="分类筛选"
-                      onKeyDown={(event) => {
-                        if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-                        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-                        if (filterChipDefs.length === 0) return;
-                        event.preventDefault();
-                        const radios = Array.from(
-                          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-                        );
-                        const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
-                        const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-                        const next =
-                          event.key === "Home"
-                            ? 0
-                            : event.key === "End"
-                              ? filterChipDefs.length - 1
-                              : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
-                        const target = filterChipDefs[next];
-                        if (!target) return;
-                        setFilterCategory(target.id);
-                        radios[next]?.focus();
-                        radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-                      }}
-                    >
-                      {filterChipDefs.map((cat) => {
-                        const count = categoryCounts[cat.id];
-                        const isActive = filterCategory === cat.id;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={isActive}
-                            tabIndex={isActive ? 0 : -1}
-                            aria-label={`${cat.full} (${count})`}
-                            title={cat.hint}
-                            className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
-                            onClick={() => setFilterCategory(cat.id)}
-                          >
-                            <span className="today-filter-chip__label">
-                              <span className="today-chip-text-full">{cat.full}</span>
-                              <span className="today-chip-text-short">{cat.short}</span>
-                            </span>
-                            <span className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}>
-                              {count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                <div className="today-filter-empty" role="status">
-                  <p>当前筛选分类下暂无事项，共有 {categoryCounts.all} 项位于全部视图。</p>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-secondary"
-                    onClick={() => setFilterCategory("all")}
-                  >
-                    查看全部 ({categoryCounts.all})
-                  </button>
-                </div>
-              </>
+              <div className="today-filter-empty" role="status">
+                <p>当前筛选分类下暂无事项，共有 {categoryCounts.all} 项位于全部视图。</p>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => setFilterCategory("all")}
+                >
+                  查看全部 ({categoryCounts.all})
+                </button>
+              </div>
             ) : visibleSections.map((section) => {
               const state = states[section];
               const filteredItems = orderedVisibleSectionItems(section);
@@ -1713,68 +1655,9 @@ export function TodayPanel({
                   aria-labelledby={`today-section-${section}`}
                 >
                   {(todayClearedWithReviewPending || showZeroInbox || showMergedIdleEmpty || showCompactEmptyToday) ? (
-                    <>
-                      <h2 id={`today-section-${section}`} className="sr-only">
-                        {sectionCopy[section][0]}
-                      </h2>
-                      {isTodaySection && activeTab === "today" && showFilterToolbar && (
-                        <div className="today-inline-filters" role="toolbar" aria-label="分类筛选">
-                          <div
-                            className="today-filter-chips today-filter-chips--inline"
-                            role="radiogroup"
-                            aria-label="分类筛选"
-                            onKeyDown={(event) => {
-                              if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-                              if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-                              if (filterChipDefs.length === 0) return;
-                              event.preventDefault();
-                              const radios = Array.from(
-                                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-                              );
-                              const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
-                              const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-                              const next =
-                                event.key === "Home"
-                                  ? 0
-                                  : event.key === "End"
-                                    ? filterChipDefs.length - 1
-                                    : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
-                              const target = filterChipDefs[next];
-                              if (!target) return;
-                              setFilterCategory(target.id);
-                              radios[next]?.focus();
-                              radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-                            }}
-                          >
-                            {filterChipDefs.map((cat) => {
-                              const count = categoryCounts[cat.id];
-                              const isActive = filterCategory === cat.id;
-                              return (
-                                <button
-                                  key={cat.id}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={isActive}
-                                  tabIndex={isActive ? 0 : -1}
-                                  aria-label={`${cat.full} (${count})`}
-                                  title={cat.hint}
-                                  className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
-                                  onClick={() => setFilterCategory(cat.id)}
-                                >
-                                  <span className="today-filter-chip__label">
-                                    <span className="today-chip-text-full">{cat.full}</span>
-                                    <span className="today-chip-text-short">{cat.short}</span>
-                                  </span>
-                                  <span className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}>
-                                    {count}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </>
+                    <h2 id={`today-section-${section}`} className="sr-only">
+                      {sectionCopy[section][0]}
+                    </h2>
                   ) : section === "upcoming" ? (() => {
                     const highCount = filteredItems.filter((c) => c.actions.some((a) => a.priority === "high") || c.situation?.priority === "P0" || c.mail?.level === "P0").length;
                     const p1Count = filteredItems.filter((c) => c.situation?.priority === "P1" || c.mail?.level === "P1" || (!highCount && c.actions.some((a) => a.priority === "normal"))).length;
@@ -1810,31 +1693,8 @@ export function TodayPanel({
                       </button>
                     </header>
                     );
-                  })() : (() => {
-                    const handleFilterKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-                      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-                      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-                      if (filterChipDefs.length === 0) return;
-                      event.preventDefault();
-                      const radios = Array.from(
-                        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-                      );
-                      const current = filterChipDefs.findIndex((cat) => cat.id === filterCategory);
-                      const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-                      const next =
-                        event.key === "Home"
-                          ? 0
-                          : event.key === "End"
-                            ? filterChipDefs.length - 1
-                            : (Math.max(0, current) + delta + filterChipDefs.length) % filterChipDefs.length;
-                      const target = filterChipDefs[next];
-                      if (!target) return;
-                      setFilterCategory(target.id);
-                      radios[next]?.focus();
-                      radios[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-                    };
-                    return (
-                    <header className="today-section-heading today-section-heading--with-filters">
+                  })() : (
+                    <header className="today-section-heading">
                       <div className="today-section-heading__left">
                         <h2 id={`today-section-${section}`}>
                           {sectionCopy[section][0]}
@@ -1848,38 +1708,8 @@ export function TodayPanel({
                         </h2>
                         <span className="today-section-desc">{sectionCopy[section][1]}</span>
                       </div>
-                      {isTodaySection && activeTab === "today" && showFilterToolbar && (
-                        <div className="today-filter-chips today-filter-chips--inline today-filter-strip" role="radiogroup" aria-label="分类筛选" onKeyDown={handleFilterKeyDown}>
-                          {filterChipDefs.map((cat) => {
-                            const count = categoryCounts[cat.id];
-                            const isActive = filterCategory === cat.id;
-                            return (
-                              <button
-                                key={cat.id}
-                                type="button"
-                                role="radio"
-                                aria-checked={isActive}
-                                tabIndex={isActive ? 0 : -1}
-                                aria-label={`${cat.full} (${count})`}
-                                title={cat.hint}
-                                className={`today-filter-chip${isActive ? " today-filter-chip--active active" : ""}${count === 0 && !isActive ? " today-filter-chip--empty" : ""}`}
-                                onClick={() => setFilterCategory(cat.id)}
-                              >
-                                <span className="today-filter-chip__label">
-                                  <span className="today-chip-text-full">{cat.full}</span>
-                                  <span className="today-chip-text-short">{cat.short}</span>
-                                </span>
-                                <span className={`today-filter-chip__count${count === 0 ? " today-filter-chip__count--zero" : ""}`}>
-                                  {count}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </header>
-                    );
-                  })()}
+                  )}
                   {(section !== "upcoming" || upcomingExpanded) && (
                   <TodayWorkList
                     showCounts={false}
@@ -1963,9 +1793,17 @@ export function TodayPanel({
                     <div className="today-section-cleared">
                       <span className="today-section-cleared__badge" aria-hidden="true">✓</span>
                       <div className="today-section-cleared__copy">
-                        <span>
-                          今天要做已清空（待办 {workSummary?.pending_actions_total ?? "—"} · 待阅 {reviewPending}）
+                        <strong>今日必办已清空</strong>
+                        <span className="today-section-cleared__meta">
+                          待阅 {reviewPending} 封 · 待办池 {workSummary?.pending_actions_total ?? "—"} 件
                         </span>
+                        <button
+                          type="button"
+                          className="today-text-button today-section-cleared__jump"
+                          onClick={() => setPlanDrawerOpen(true)}
+                        >
+                          去规划 →
+                        </button>
                         {upcomingCount > 0 && (
                           <button
                             type="button"
@@ -2390,6 +2228,11 @@ export function TodayPanel({
         todayCards={states.today.feed?.items || []}
         upcomingCards={states.upcoming.feed?.items || []}
         trackingCards={states.tracking.feed?.items || []}
+        reportUnhandledCount={workSummary?.latest_report?.unhandled_priority_count ?? 0}
+        onSwitchToReport={() => {
+          setPlanDrawerOpen(false);
+          openReportPreview(workSummary?.latest_report?.run_id ?? null);
+        }}
         onClose={() => setPlanDrawerOpen(false)}
         onPlanAction={(id, ver) =>
           patchAction(
@@ -2486,6 +2329,11 @@ export function TodayPanel({
           })
         }
         onOpenActions={onOpenActions}
+        onSwitchToPlan={() => {
+          setReportPreviewOpen(false);
+          setReportPreviewRunId(null);
+          setPlanDrawerOpen(true);
+        }}
         onUndo={notice?.undo ? triggerNoticeUndo : undefined}
       />
 

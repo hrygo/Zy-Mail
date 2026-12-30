@@ -445,4 +445,50 @@ describe("Header", () => {
     });
     expect(onOpenStatus).toHaveBeenCalledTimes(1);
   });
+
+  it("renders a dedicated drag spacer in desktop mode and retains fetchSent inside the compact sync menu", async () => {
+    const onSync = vi.fn();
+    document.documentElement.dataset.desktopPlatform = "windows";
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root?.render(
+          <Header
+            health={null}
+            error={null}
+            dashboard={null}
+            onSync={onSync}
+            onOpenJobs={() => {}}
+            syncRunning={false}
+            embedMode="desktop"
+          />
+        );
+      });
+
+      const spacer = container.querySelector(".zymail-header__drag-spacer");
+      expect(spacer).not.toBeNull();
+      expect(spacer?.getAttribute("data-window-drag")).toBe("true");
+      expect(spacer?.hasAttribute("data-tauri-drag-region")).toBe(true);
+      expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+
+      const caret = container.querySelector<HTMLButtonElement>(".zymail-header__sync-compact-caret");
+      await act(async () => {
+        caret?.click();
+      });
+
+      const sentBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"))
+        .find((btn) => btn.textContent?.includes("同步发件箱"));
+      expect(sentBtn).not.toBeUndefined();
+
+      await act(async () => {
+        sentBtn?.click();
+      });
+      expect(onSync).toHaveBeenCalledWith("fetchSent");
+    } finally {
+      delete document.documentElement.dataset.desktopPlatform;
+    }
+  });
 });

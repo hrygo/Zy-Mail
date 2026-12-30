@@ -156,6 +156,13 @@ export function Header({
         <div className="zymail-header__view-leading" ref={leadingSlotRef} />
       </div>
 
+      <div
+        className="zymail-header__drag-spacer"
+        data-window-drag={isDesktop ? "true" : undefined}
+        data-tauri-drag-region={isDesktop ? "" : undefined}
+        aria-hidden="true"
+      />
+
       <div className="zymail-header__right">
         {health?.sessionState === "needs_action" && (
           <button

@@ -1880,6 +1880,7 @@ html[data-embed="desktop"] .search-view__body {
 }
 
 html[data-embed="desktop"] .workspace-sidebar-nav {
+  padding: 0;
   border: 0;
   border-right: var(--border-width) solid var(--border-divider);
   border-radius: 0;

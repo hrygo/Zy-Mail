@@ -301,7 +301,7 @@ pub fn run() {
                 builder = builder
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
-                    .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
+                    .traffic_light_position(tauri::LogicalPosition::new(16.0, 26.0));
             }
 
             #[cfg(target_os = "windows")]

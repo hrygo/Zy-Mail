@@ -238,7 +238,11 @@ describe("responsive layout architecture contract", () => {
 
     expect(todayCss).toMatch(/\.today-list-scroll\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
     expect(todayCss).toMatch(/\.today-work-detail__body\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
-    expect(todayCss).toMatch(/@container overview \(min-width: 560px\)\s*\{[\s\S]*?\.today-cockpit\s+\.today-done-popover\s*\{[^}]*left:\s*auto;[^}]*right:\s*0;/);
+    expect(todayCss).toMatch(/\.today-overview\s*\{[^}]*overflow:\s*clip;/);
+    expect(todayCss).toMatch(/\.today-overview__header\s*\{[^}]*z-index:\s*var\(--layer-raised\);/);
+    expect(todayCss).toMatch(/\.today-done-popover--portal\s*\{[^}]*position:\s*fixed;/);
+    expect(todayCss).toMatch(/\.today-filter-chip\s*\{[^}]*flex:\s*0\s+0\s+auto;/);
+    expect(todayCss).toMatch(/\.today-split-toggle__icon\s*\{[^}]*display:\s*inline-flex;/);
     expect(todayCss).not.toContain("@container today-page (max-width: 979px)");
     expect(indexCss).toMatch(/\.action-items-container\s*\{[^}]*padding:\s*0;[^}]*overflow:\s*hidden;/);
     expect(indexCss).toMatch(/\.action-items-container\s*>\s*\.archetype-canvas\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
