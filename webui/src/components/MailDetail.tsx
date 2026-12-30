@@ -27,6 +27,8 @@ import { MailComposeActions } from "./MailComposeActions";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
+import { formatPriorityLabel, normalizePriorityCode } from "../utils/priority-labels";
+import { getResolvedAppearanceTheme, subscribeAppearanceChanges } from "../utils/appearance";
 
 export interface MailDetailTodaySlot {
   headerClose?: React.ReactNode;
@@ -287,8 +289,16 @@ export function MailDetail({
 
   const [bodyTheme, setBodyTheme] = useState<"light" | "dark">(() => {
     const stored = typeof localStorage !== "undefined" ? localStorage.getItem("zymail_body_theme") : null;
-    return stored === "dark" ? "dark" : "light";
+    if (stored === "dark" || stored === "light") return stored;
+    return getResolvedAppearanceTheme();
   });
+
+  useEffect(() => subscribeAppearanceChanges(({ resolved }) => {
+    const stored = typeof localStorage !== "undefined" ? localStorage.getItem("zymail_body_theme") : null;
+    if (stored !== "dark" && stored !== "light") {
+      setBodyTheme(resolved);
+    }
+  }), []);
 
   const [triageMessage, setTriageMessage] = useState<string | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
@@ -838,8 +848,8 @@ export function MailDetail({
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Micro Hei", "Segoe UI", Roboto, sans-serif;
-      color: #f8fafc;
-      background: #0f172a;
+      color: #f5f5f7;
+      background: #151517;
       padding: 14px 16px 20px;
       margin: 0;
       line-height: 1.72;
@@ -848,7 +858,7 @@ export function MailDetail({
       font-size: 14px;
     }
     a, pre, code { overflow-wrap: break-word; word-break: break-word; }
-    a { color: #38bdf8; text-decoration: underline; font-weight: 500; }
+    a { color: #6ca6ff; text-decoration: underline; font-weight: 500; }
     ${RESPONSIVE_EMAIL_IMAGE_CSS}
     ${imagePreviewCss}
     ${spamIframeCss}
@@ -1411,7 +1421,7 @@ export function MailDetail({
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.message || "覆盖分类失败");
-      showTriageMessage(`分类已纠错为: ${level}`, 3000);
+      showTriageMessage(`优先级已调整为：${formatPriorityLabel(level)}`, 3000);
       onClassificationChange?.(id, level);
       reloadDetail();
     } catch (err) {
@@ -1455,9 +1465,10 @@ export function MailDetail({
         />
       )}
 
-      {/* Subject & Meta Top Block: Two-Tier Layout (ISS-043) */}
+      {/* Subject & Meta Top Block: Crisp 2-Row Header (Row 1: subject + actions, Row 2: ContactHeader) */}
       <div className="mail-detail__subject-row">
         <div className="mail-detail__native-header">
+        <div className="mail-detail__header-top">
         {/* Tier 1: Badges & Subject */}
         <div className="mail-detail__subject-tier">
           <div className="mail-detail__priority-badges">
@@ -1474,11 +1485,11 @@ export function MailDetail({
                 aria-expanded={isSpam ? undefined : showOverrideMenu}
                 aria-describedby={!isSpam && showsClassificationReason ? priorityReasonId : undefined}
                 title={isSpam
-                  ? "垃圾邮件固定为 P2，请先移出垃圾后再调整优先级"
-                  : `分类纠错与覆盖（当前分类：${(email.level?.trim() || "P2").toUpperCase()}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
-                className={`mail-detail__priority-btn badge-${(email.level?.trim() || "p2").toLowerCase()}`}
+                  ? "垃圾邮件固定为常规级，请先移出垃圾后再调整优先级"
+                  : `调整优先级（当前：${formatPriorityLabel(email.level)}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
+                className={`mail-detail__priority-btn badge-${normalizePriorityCode(email.level).toLowerCase()}`}
               >
-                <span>{(email.level?.trim() || "P2").toUpperCase()}</span>
+                <span>{formatPriorityLabel(email.level)}</span>
                 {!isSpam && isManualClassification && (
                   <span aria-hidden="true" className="mail-detail__priority-manual-mark">✎</span>
                 )}
@@ -1488,7 +1499,7 @@ export function MailDetail({
               </button>
               {!isSpam && showsClassificationReason && (
                 <span id={priorityReasonId} className="mail-detail__priority-reason sr-only">
-                  <strong>{isManualClassification ? `手动判级 ${(email.level?.trim() || "P2").toUpperCase()}` : "自动判级依据"}</strong>
+                  <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
                   {hasClassificationReason && <span>：{classificationReason}</span>}
                 </span>
               )}
@@ -1502,7 +1513,7 @@ export function MailDetail({
                 >
                   {showsClassificationReason && (
                     <div role="presentation" className="mail-detail__priority-reason-menu">
-                      <strong>{isManualClassification ? `手动判级 ${(email.level?.trim() || "P2").toUpperCase()}` : "自动判级依据"}</strong>
+                      <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
                       {hasClassificationReason && <span>{classificationReason}</span>}
                     </div>
                   )}
@@ -1521,7 +1532,7 @@ export function MailDetail({
                       cursor: "pointer",
                     }}
                   >
-                    改判为 P0
+                    改判为 紧急
                   </button>
                   <button
                     type="button"
@@ -1538,7 +1549,7 @@ export function MailDetail({
                       cursor: "pointer",
                     }}
                   >
-                    改判为 P1
+                    改判为 重要
                   </button>
                   <button
                     type="button"
@@ -1555,7 +1566,7 @@ export function MailDetail({
                       cursor: "pointer",
                     }}
                   >
-                    改判为 P2
+                    改判为 常规
                   </button>
                   {isManualClassification && (
                     <button
@@ -1806,6 +1817,7 @@ export function MailDetail({
           </div>
         </div>
         </div>
+        </div>
 
         <div className="mail-detail__meta-strip">
         {!embeddedInToday && email.direction === "outbound" && trackProgressOpen && (
@@ -1977,35 +1989,43 @@ export function MailDetail({
             邮件正文
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "actions"}
-            onClick={() => setActiveTab("actions")}
-            className={`mail-detail__tab ${activeTab === "actions" ? "mail-detail__tab--active" : ""}`}
-          >
-            行动项 ({actions.length})
-          </button>
+          {(actions.length > 0 || activeTab === "actions") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "actions"}
+              onClick={() => setActiveTab("actions")}
+              className={`mail-detail__tab ${activeTab === "actions" ? "mail-detail__tab--active" : ""}`}
+            >
+              行动项 ({actions.length})
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "attachments"}
-            onClick={() => setActiveTab("attachments")}
-            className={`mail-detail__tab ${activeTab === "attachments" ? "mail-detail__tab--active" : ""}`}
-          >
-            附件 ({attachments.length})
-          </button>
+          {(attachments.length > 0 || activeTab === "attachments") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "attachments"}
+              onClick={() => setActiveTab("attachments")}
+              className={`mail-detail__tab ${activeTab === "attachments" ? "mail-detail__tab--active" : ""}`}
+            >
+              附件 ({attachments.length})
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "thread"}
-            onClick={() => setActiveTab("thread")}
-            className={`mail-detail__tab ${activeTab === "thread" ? "mail-detail__tab--active" : ""}`}
-          >
-            会话线程 ({threadData?.count ?? threadMails.length + 1})
-          </button>
+          {(!threadData || threadData.count > 1 || threadMails.length > 0 || activeTab === "thread") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "thread"}
+              onClick={() => setActiveTab("thread")}
+              className={`mail-detail__tab ${activeTab === "thread" ? "mail-detail__tab--active" : ""}`}
+            >
+              {threadData || threadMails.length > 0
+                ? `会话线程 (${threadData?.count ?? threadMails.length + 1})`
+                : "会话线程"}
+            </button>
+          )}
         </div>
 
         {/* Stable Right Tools (pure white canvas by default; dark toggle moved into More menu) */}

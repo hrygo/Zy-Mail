@@ -1171,7 +1171,7 @@ details.mail-draft-tech-details[open] > summary {
   margin-top: 0;
   border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-md);
-  background: var(--body-paper-bg);
+  background: var(--surface-default);
   box-shadow: none;
 }
 

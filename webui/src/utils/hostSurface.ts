@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { AppearanceMode } from "./appearance";
 
 export type HostSurfaceKind = "standalone-desktop" | "browser-cli";
 
@@ -253,6 +254,7 @@ export interface DesktopPreferences {
   onboarding_completed: boolean;
   badge_mode?: DesktopBadgeMode;
   notification_privacy_mode?: DesktopNotificationPrivacyMode;
+  appearance_mode?: AppearanceMode;
   dnd_until_epoch_ms?: number | null;
   window_bounds?: DesktopWindowBounds | null;
 }
@@ -399,6 +401,17 @@ export async function setDesktopNotificationPrivacyMode(
 ): Promise<DesktopPreferences | null> {
   return invokeDesktopCommand<DesktopPreferences>(
     "set_notification_privacy_mode",
+    { mode },
+    surfaceOverride,
+  );
+}
+
+export async function setDesktopAppearanceMode(
+  mode: AppearanceMode,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  return invokeDesktopCommand<DesktopPreferences>(
+    "set_appearance_mode",
     { mode },
     surfaceOverride,
   );

@@ -205,4 +205,41 @@ describe("SettingsPanel", () => {
     });
     expect(el.querySelector('[data-testid="settings-rules-tab-protected"]')?.getAttribute("aria-selected")).toBe("true");
   });
+
+  it("supports 3-state appearance switching in both browser and desktop modes", async () => {
+    const el = await renderSettings({
+      initialSection: "general",
+      surfaceOverride: BROWSER_SURFACE,
+    });
+    const darkRadio = el.querySelector<HTMLButtonElement>('[data-testid="settings-appearance-dark"]')!;
+    const systemRadio = el.querySelector<HTMLButtonElement>('[data-testid="settings-appearance-system"]')!;
+    expect(darkRadio).not.toBeNull();
+    await act(async () => {
+      darkRadio.click();
+    });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(darkRadio.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      systemRadio.click();
+    });
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(systemRadio.getAttribute("aria-checked")).toBe("true");
+
+    const onAppearanceModeChange = vi.fn();
+    await act(async () => {
+      root?.render(
+        <SettingsPanel
+          initialSection="general"
+          onBack={vi.fn()}
+          appearanceMode="light"
+          onAppearanceModeChange={onAppearanceModeChange}
+          surfaceOverride={DESKTOP_SURFACE}
+        />,
+      );
+    });
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-appearance-dark"]')?.click();
+    });
+    expect(onAppearanceModeChange).toHaveBeenCalledWith("dark");
+  });
 });

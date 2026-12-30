@@ -23,15 +23,24 @@ import { Header, type HeaderUpdateBadge } from "./components/Header";
 import { HeaderSlotContext } from "./components/HeaderSlotContext";
 import { UnifiedBannerSlot } from "./components/UnifiedBannerSlot";
 import {
+  fetchDesktopPreferences,
   fetchDesktopRuntimeStatus,
   getCachedRuntimeSurface,
   hasTauriBridge,
+  loadRuntimeSurface,
   openCoremailLoginWebview,
+  setDesktopAppearanceMode,
   subscribeTrayCommand,
   revealDownloadedFile,
   subscribeDownloadFinished,
   type RuntimeSurfaceInfo,
 } from "./utils/hostSurface";
+import {
+  applyAppearanceMode,
+  readStoredAppearanceMode,
+  subscribeAppearanceChanges,
+  type AppearanceMode,
+} from "./utils/appearance";
 import { presentDownloadFinished } from "./utils/downloadFeedback";
 import {
   getEmbedMode,
@@ -67,6 +76,7 @@ import { ONBOARDING_STORAGE_KEY } from "./onboarding-state";
 import { TodayPanel, type TodayViewState } from "./components/TodayPanel";
 import { getCstTodayDateStr } from "./components/today-presentation";
 import { MailRecallApprovalView } from "./components/MailRecallApprovalView";
+import { CommandPalette } from "./components/CommandPalette";
 import type { MailDraftsNavigationState } from "./components/MailDraftsPanel";
 import type { HumanComposeLaunch } from "./components/ComposeMailView";
 
@@ -548,6 +558,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [latestReportDate, setLatestReportDate] = useState<string | null>();
   const [todayReportRequested, setTodayReportRequested] = useState(false);
   const consumeTodayReportRequest = useCallback(() => setTodayReportRequested(false), []);
+  const [todayPlanRequested, setTodayPlanRequested] = useState(false);
+  const consumeTodayPlanRequest = useCallback(() => setTodayPlanRequested(false), []);
+  const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(() => readStoredAppearanceMode());
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [composeLaunch, setComposeLaunch] = useState<HumanComposeLaunch>({ mode: "new" });
   const [composeId, setComposeId] = useState<string | null>(null);
   const [composeInstance, setComposeInstance] = useState(0);
@@ -1250,6 +1264,35 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     };
   }, []);
 
+  useEffect(() => subscribeAppearanceChanges(({ mode }) => {
+    setAppearanceMode(mode);
+  }), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadRuntimeSurface()
+      .then(async (surface) => {
+        if (cancelled || surface.surface !== "standalone-desktop") return;
+        const prefs = await fetchDesktopPreferences(surface);
+        if (cancelled || !prefs?.appearance_mode) return;
+        applyAppearanceMode(prefs.appearance_mode);
+        setAppearanceMode(prefs.appearance_mode);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAppearanceModeChange = useCallback((mode: AppearanceMode) => {
+    applyAppearanceMode(mode);
+    setAppearanceMode(mode);
+    const cached = getCachedRuntimeSurface();
+    if (cached?.surface === "standalone-desktop") {
+      void setDesktopAppearanceMode(mode, cached).catch(() => {});
+    }
+  }, []);
+
   useEffect(() => subscribeTrayCommand((event) => {
     switch (event.action) {
       case "sync_inbox":
@@ -1271,7 +1314,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         handleToggleSidebarRef.current();
         break;
       case "focus_search":
-        focusGlobalSearchRef.current();
+        setIsCommandPaletteOpen(true);
         break;
       case "navigate:today":
         navigateSlotRef.current(1);
@@ -2558,6 +2601,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   useMailboxHotkeys({
     disabled: Boolean(updateOpener || isOnboardingOpen),
     helpOpen: isHotkeysOpen,
+    commandPaletteOpen: isCommandPaletteOpen,
     mailboxActive: view === "mail" || view === "search",
     onMoveSelection: (delta) => {
       if (view === "search") {
@@ -2651,6 +2695,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     },
     onFocusSearch: () => {
       focusGlobalSearch(view === "mail" ? viewRef.current.folder : undefined);
+    },
+    onOpenCommandPalette: () => {
+      setIsCommandPaletteOpen((open) => !open);
     },
     onToggleHelp: () => {
       setIsHotkeysOpen((open) => !open);
@@ -3033,6 +3080,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onLatestReportDate={setLatestReportDate}
               onWorkSummaryChange={applyWorkAlerts}
               onTodayReportOpened={consumeTodayReportRequest}
+              todayPlanRequested={todayPlanRequested}
+              onTodayPlanOpened={consumeTodayPlanRequest}
               initialViewState={todayNavigationRef.current ?? undefined}
               onViewStateChange={(state) => { todayNavigationRef.current = state; }}
               onOpenActions={openActions}
@@ -3244,6 +3293,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 syncRunning={syncRunning}
                 activeJobType={activeJobType}
                 updateBadge={updateBadge}
+                appearanceMode={appearanceMode}
+                onAppearanceModeChange={handleAppearanceModeChange}
               />
             </Suspense>
           </div>
@@ -3435,6 +3486,68 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           />
         </Suspense>
       )}
+
+      <CommandPalette
+        open={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        recentQueries={recentSearches}
+        appearanceMode={appearanceMode}
+        onSubmitSearch={(query, record) => {
+          void requestNavigation(() => submitGlobalSearch(query, record ? record.filters.direction : "all", record));
+        }}
+        onNewCompose={() => openHumanComposeRef.current({ mode: "new" })}
+        onOpenPlanToday={() => void requestNavigation(() => {
+          setView("today");
+          setTodayPlanRequested(true);
+        })}
+        onOpenDailyReport={() => void requestNavigation(() => {
+          setView("today");
+          setTodayReportRequested(true);
+        })}
+        onSyncInbox={() => requestSyncRef.current("fetch")}
+        onSyncOutbound={() => requestSyncRef.current("fetchSent")}
+        onOpenSettings={() => openSettingsRef.current()}
+        onToggleSidebar={() => handleToggleSidebarRef.current()}
+        onOpenHotkeys={() => setIsHotkeysOpen(true)}
+        onNavigateView={(target) => void requestNavigation(() => {
+          switch (target) {
+            case "today":
+              setView("today");
+              break;
+            case "inbox":
+              handleFolderChange("inbound");
+              break;
+            case "outbound":
+              handleFolderChange("outbound");
+              break;
+            case "drafts":
+              void refreshDashboard();
+              setView("mail-drafts");
+              break;
+            case "actions":
+              openActions();
+              break;
+            case "knowledge":
+              navigateWorkspace();
+              break;
+            case "spam":
+              setFolder("inbound");
+              setTriageFilter("spam");
+              setView("mail");
+              break;
+            case "status":
+              setView("service-status");
+              break;
+            case "rules":
+              setView("priority-rules");
+              break;
+            case "protected":
+              setView("protected-recipients");
+              break;
+          }
+        })}
+        onChangeAppearance={handleAppearanceModeChange}
+      />
 
     </div>
   );

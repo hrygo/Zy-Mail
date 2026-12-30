@@ -18,6 +18,14 @@ import {
   type DesktopIntegrationStatus,
   type RuntimeSurfaceInfo,
 } from "../utils/hostSurface";
+import {
+  applyAppearanceMode,
+  getSystemTheme,
+  readStoredAppearanceMode,
+  subscribeAppearanceChanges,
+  type AppearanceMode,
+  type ResolvedTheme,
+} from "../utils/appearance";
 import "../styles/settings.css";
 
 export type SettingsSection =
@@ -43,6 +51,8 @@ export interface SettingsPanelProps {
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
   updateBadge?: HeaderUpdateBadge | null;
+  appearanceMode?: AppearanceMode;
+  onAppearanceModeChange?: (mode: AppearanceMode) => void;
   surfaceOverride?: RuntimeSurfaceInfo | null;
 }
 
@@ -119,6 +129,8 @@ export function SettingsPanel({
   syncRunning = false,
   activeJobType = null,
   updateBadge = null,
+  appearanceMode: controlledAppearanceMode,
+  onAppearanceModeChange,
   surfaceOverride,
 }: SettingsPanelProps) {
   const { surfaceInfo, loading: surfaceLoading } = useRuntimeSurface(surfaceOverride);
@@ -133,6 +145,24 @@ export function SettingsPanel({
   const [integrationError, setIntegrationError] = useState<string | null>(null);
   const [retryingIntegration, setRetryingIntegration] = useState(false);
   const [diagMessage, setDiagMessage] = useState<string | null>(null);
+  const [localAppearanceMode, setLocalAppearanceMode] = useState<AppearanceMode>(() => readStoredAppearanceMode());
+  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
+
+  const currentAppearanceMode = controlledAppearanceMode ?? localAppearanceMode;
+
+  useEffect(() => subscribeAppearanceChanges(({ mode, systemTheme: nextSystem }) => {
+    setLocalAppearanceMode(mode);
+    setSystemTheme(nextSystem);
+  }), []);
+
+  const handleSelectAppearance = (mode: AppearanceMode) => {
+    setLocalAppearanceMode(mode);
+    if (onAppearanceModeChange) {
+      onAppearanceModeChange(mode);
+    } else {
+      applyAppearanceMode(mode);
+    }
+  };
 
   useEffect(() => {
     setActiveSection(initialSection);
@@ -351,6 +381,43 @@ export function SettingsPanel({
 
               <section className="settings-card">
                 <h3 className="settings-card__title">外观与菜单栏图标</h3>
+                <div className="settings-info-row">
+                  <div className="settings-info-row__meta">
+                    <span className="settings-info-row__label">应用外观</span>
+                    <span className="settings-info-row__hint">
+                      跟随系统时自动响应操作系统深浅色切换（当前系统：{systemTheme === "dark" ? "深色" : "浅色"}）。
+                    </span>
+                  </div>
+                  <div
+                    className="settings-segmented"
+                    role="radiogroup"
+                    aria-label="应用外观"
+                    data-testid="settings-appearance-control"
+                  >
+                    {(
+                      [
+                        { id: "system", label: `跟随系统` },
+                        { id: "light", label: "浅色" },
+                        { id: "dark", label: "深色" },
+                      ] as const
+                    ).map((option) => {
+                      const active = currentAppearanceMode === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-testid={`settings-appearance-${option.id}`}
+                          className={`settings-segmented__item${active ? " settings-segmented__item--active" : ""}`}
+                          onClick={() => handleSelectAppearance(option.id)}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="settings-info-row">
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">macOS 菜单栏自适应单色模板图标</span>

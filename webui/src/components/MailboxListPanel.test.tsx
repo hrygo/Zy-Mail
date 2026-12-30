@@ -524,7 +524,7 @@ test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit
   const filterTrigger = container.querySelector<HTMLButtonElement>(".mailbox-filter-more-btn button, button[aria-haspopup='true']");
   if (filterTrigger) {
     await act(async () => filterTrigger.click());
-    expect(container.textContent).toContain("P2 普通");
+    expect(container.textContent).toContain("常规");
   }
 });
 

@@ -11,6 +11,7 @@ import {
   type ComposeDraftBackup,
 } from "../compose-draft-backup";
 import { buildEmailPreviewSrcDoc, sanitizeEmailHtml } from "../email-html";
+import { getResolvedAppearanceTheme, subscribeAppearanceChanges, type ResolvedTheme } from "../utils/appearance";
 import { MailboxPagination } from "./MailboxPagination";
 import { ConfirmModal } from "./ConfirmModal";
 import { parseContactString } from "./ContactHeader";
@@ -1207,6 +1208,10 @@ function AgentApprovalSection({
 
 export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialState, onStateChange, loadMailDetail = fetchMailDetail, onOpenCompose, onDashboardUpdate, onNavigationGuardChange }: MailDraftsPanelProps) {
   const api = useMemo(() => providedApi || createWorkspaceApi(), [providedApi]);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => getResolvedAppearanceTheme());
+  useEffect(() => subscribeAppearanceChanges(({ resolved }) => {
+    setResolvedTheme(resolved);
+  }), []);
   const [entryState] = useState<MailDraftsNavigationState & { restored: boolean; linked: boolean }>(() => {
     // A saved return location wins over the URL that originally opened this panel.
     const link = initialState ? null : readApprovalDeepLink();
@@ -2754,9 +2759,9 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   ]);
 
   const editorHtmlBody = editor?.htmlBody ?? "";
-  const previewHtml = useMemo(() => buildEmailPreviewSrcDoc(editorHtmlBody), [editorHtmlBody]);
+  const previewHtml = useMemo(() => buildEmailPreviewSrcDoc(editorHtmlBody, { theme: resolvedTheme }), [editorHtmlBody, resolvedTheme]);
   const personalEditorHtmlBody = personalEditor?.htmlBody ?? "";
-  const personalPreviewHtml = useMemo(() => buildEmailPreviewSrcDoc(personalEditorHtmlBody), [personalEditorHtmlBody]);
+  const personalPreviewHtml = useMemo(() => buildEmailPreviewSrcDoc(personalEditorHtmlBody, { theme: resolvedTheme }), [personalEditorHtmlBody, resolvedTheme]);
 
   const hasPreviewConfirmation = Boolean(preview && approvalToken);
   const focusNotice: {
@@ -3597,7 +3602,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           {bodyExpanded ? "收起正文" : "展开阅读"}
                         </button>
                       </div>
-                      <iframe title="个人草稿预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(selectedPersonalDraft.html_body || "")} />
+                      <iframe title="个人草稿预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(selectedPersonalDraft.html_body || "", { theme: resolvedTheme })} />
                     </section>
                   </section>
                 </div>
@@ -4573,7 +4578,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                             {bodyExpanded ? "收起正文" : "展开阅读"}
                           </button>
                         </div>
-                        <iframe title="草稿正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(draft.current_revision.html_body || "")} />
+                        <iframe title="草稿正文预览" sandbox="" srcDoc={buildEmailPreviewSrcDoc(draft.current_revision.html_body || "", { theme: resolvedTheme })} />
                       </div>
                     </section>
                   ) : (
@@ -4625,7 +4630,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           <iframe
                             title="以前版本的正文"
                             sandbox=""
-                            srcDoc={buildEmailPreviewSrcDoc(inspectedRevision.html_body || "")}
+                            srcDoc={buildEmailPreviewSrcDoc(inspectedRevision.html_body || "", { theme: resolvedTheme })}
                           />
                         </div>
 

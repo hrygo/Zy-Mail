@@ -429,11 +429,11 @@ describe("TodayWorkList Component", () => {
     });
     expect(onReplyCard).toHaveBeenCalledWith(p0MailCard);
 
-    // P1 card starts collapsed under "今日未读重要来信（P1）"
-    expect(container.textContent).toContain("今日未读重要来信（P1）");
+    // P1 card starts collapsed under "今日未读重要来信"
+    expect(container.textContent).toContain("今日未读重要来信");
     expect(container.textContent).not.toContain("今日未读 P1 周报");
     const p1Toggle = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("今日未读重要来信（P1）"),
+      b.textContent?.includes("今日未读重要来信"),
     );
     await act(async () => {
       p1Toggle?.click();

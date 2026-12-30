@@ -2542,6 +2542,11 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
   opacity: 0.76;
 }
 
+html[data-embed="desktop"][data-window-focused="false"] .workspace-sidebar-nav {
+  opacity: 0.84;
+  transition: opacity 140ms ease;
+}
+
 /* Compact single-button sync menu for narrower widths */
 .zymail-header__sync-compact {
   position: relative;

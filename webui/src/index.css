@@ -2,10 +2,6 @@
   box-sizing: border-box;
 }
 
-html {
-  color-scheme: light;
-}
-
 html, body, #root {
   height: 100%;
   max-height: 100vh;
@@ -15,8 +11,8 @@ html, body, #root {
   overflow: hidden;
   font-family: var(--font-sans);
   letter-spacing: var(--tracking-ui);
-  background-color: var(--color-slate-50);
-  color: var(--color-slate-900);
+  background-color: var(--surface-app);
+  color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
@@ -2161,7 +2157,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 5px 10px;
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-sm);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--color-slate-700);
   cursor: pointer;
   font: inherit;
@@ -2434,15 +2430,29 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   flex-shrink: 0;
 }
 
+.mail-detail {
+  container-type: inline-size;
+  container-name: mail-detail;
+}
+
 .mail-detail__native-header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--native-chrome-padding-y) var(--native-chrome-padding-x) var(--space-2);
+  gap: var(--space-1-5);
+  padding: var(--space-2-5) var(--native-chrome-padding-x) var(--space-2);
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   user-select: none;
   -webkit-user-select: none;
+}
+
+.mail-detail__header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .mail-detail--embedded {
@@ -2450,7 +2460,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .mail-detail--embedded .mail-detail__native-header {
-  padding: 0 0 var(--space-2);
+  padding: 0 0 var(--space-1-5);
   background: var(--color-transparent);
   border-bottom: 0;
 }
@@ -2469,6 +2479,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex: 1 1 280px;
   min-width: 0;
 }
 
@@ -2575,15 +2586,46 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   word-break: break-word;
 }
 
-/* ISS-043 / #135 / #136: Mail Detail Header Two-Tier Layout & Single-Row Action Bar */
+/* Crisp 2-Row Mail Detail Header: Row 1 (Subject + Actions when wide), Row 2 (ContactHeader) */
 .mail-detail__action-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-1) var(--space-2);
   margin: 0;
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   min-width: 0;
+}
+
+.mail-detail--embedded .mail-detail__header-top {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1-5);
+}
+
+.mail-detail--embedded .mail-detail__subject-tier {
+  flex: 1 1 auto;
+}
+
+.mail-detail--embedded .mail-detail__action-bar {
+  justify-content: space-between;
+}
+
+@container mail-detail (max-width: 820px) {
+  .mail-detail__header-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1-5);
+  }
+
+  .mail-detail__subject-tier {
+    flex: 1 1 auto;
+  }
+
+  .mail-detail__action-bar {
+    justify-content: space-between;
+  }
 }
 
 .mail-detail__action-primary-group {
@@ -3235,7 +3277,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 0 28px 0 10px;
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-md);
-  background-color: var(--color-white);
+  background-color: var(--surface-default);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
@@ -3379,7 +3421,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mailbox-state button {
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-sm);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--color-slate-900);
   cursor: pointer;
   font: inherit;
@@ -3390,7 +3432,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mailbox-panel__footer button {
   border: 1px solid var(--color-slate-200);
   border-radius: var(--radius-xs);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--color-slate-600);
   cursor: pointer;
   font: inherit;
@@ -3534,7 +3576,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 0 2px;
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-xs);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--color-blue-600);
   font-family: inherit;
   font-size: var(--font-sm);
@@ -3555,7 +3597,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .pagination-page-input:focus {
   border-color: var(--color-blue-500);
   box-shadow: var(--focus-ring);
-  background: var(--color-white);
+  background: var(--surface-default);
 }
 
 .mailbox-panel__footer select {
@@ -3568,7 +3610,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: var(--space-0) var(--space-6) var(--space-0) var(--space-2);
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-md);
-  background-color: var(--color-white);
+  background-color: var(--surface-default);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 7px center;
@@ -4804,7 +4846,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 3px 7px;
   border: 1px solid var(--color-rose-300);
   border-radius: var(--radius-sm);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--color-rose-700);
   cursor: pointer;
   font: inherit;
@@ -4991,7 +5033,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .thread-tab-hero__badge {
   padding: 1px 8px;
   border-radius: var(--radius-full);
-  background: var(--color-white);
+  background: var(--surface-default);
   border: 1px solid var(--color-blue-200);
   color: var(--color-blue-700);
   font-size: var(--font-2xs);
@@ -5054,7 +5096,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 32px 16px;
   border: 1px solid var(--border-card);
   border-radius: var(--radius-lg);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--text-muted);
   font-size: var(--font-sm);
   text-align: center;
@@ -5075,7 +5117,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 6px 12px;
   border: 1px solid var(--color-rose-300);
   border-radius: var(--radius-sm);
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--color-rose-700);
   font-family: inherit;
   font-size: var(--font-xs);
@@ -6710,7 +6752,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-white);
+  background: var(--surface-default);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-lg); /* 12px */
   box-shadow: var(--shadow-sm);
@@ -6721,7 +6763,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   flex: 0 0 auto;
   padding: 14px 16px 12px;
   border-bottom: 1px solid var(--color-slate-100);
-  background: var(--color-white);
+  background: var(--surface-default);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -6841,7 +6883,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1) var(--space-2) var(--space-2);
-  background: var(--color-white);
+  background: var(--surface-default);
 }
 
 .mail-draft-muted-box {
@@ -7118,7 +7160,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-white);
+  background: var(--surface-default);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-lg); /* 12px */
   box-shadow: var(--shadow-sm);
@@ -7135,7 +7177,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   gap: 12px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--color-slate-100);
-  background: var(--color-white);
+  background: var(--surface-default);
   min-height: 48px;
 }
 
@@ -7179,7 +7221,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: var(--color-white);
+  background: var(--surface-default);
 }
 
 .mail-draft-header-section {
@@ -7339,9 +7381,9 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .mail-draft-body-pane-option:has(input:checked) {
-  background: var(--color-blue-600);
-  color: var(--color-white);
-  border-color: var(--color-blue-600);
+  background: var(--action-primary-pressed-bg);
+  color: var(--action-primary-fg);
+  border-color: var(--action-primary-border);
 }
 
 .mail-draft-body-pane-option input:focus-visible + span {
@@ -7399,7 +7441,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mail-draft-original-card {
   margin: 4px 14px 10px;
-  background: var(--color-white);
+  background: var(--surface-default);
   border: 1px solid var(--color-blue-100);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
@@ -7595,7 +7637,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   align-items: center;
   padding: 1px 7px;
   border-radius: var(--radius-xs); /* 4px */
-  background: var(--color-white);
+  background: var(--surface-default);
   border: 1px solid var(--color-slate-300);
   font-size: var(--font-xs);
   color: var(--text-primary);
@@ -7713,7 +7755,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 8px 12px;
   border: 1px solid var(--color-slate-200);
   border-radius: var(--radius-sm); /* 6px */
-  background: var(--color-white);
+  background: var(--surface-default);
   font-size: var(--font-sm);
 }
 
@@ -8304,7 +8346,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   border-top: var(--border-width) solid var(--border-subtle);
   position: sticky;
   bottom: 0;
-  background: var(--color-white);
+  background: var(--surface-default);
   margin-inline: calc(-1 * var(--mail-draft-form-pad-inline));
   padding-inline: var(--mail-draft-form-pad-inline);
 }
@@ -8426,7 +8468,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: var(--color-white);
+  background: var(--surface-default);
 }
 
 .mail-draft-attachment-picker {
@@ -8453,7 +8495,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 8px 12px;
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-sm); /* 6px */
-  background: var(--color-white);
+  background: var(--surface-default);
   color: var(--text-primary);
   font-family: inherit;
   font-size: var(--font-base);
@@ -8487,7 +8529,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   padding: 8px 10px;
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-sm); /* 6px */
-  background: var(--color-white);
+  background: var(--surface-default);
 }
 
 .mail-draft-candidate-item--added {
@@ -8695,7 +8737,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mail-draft-shortcut-hint kbd {
   padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: var(--color-white);
+  background: var(--surface-default);
   border: 1px solid var(--color-slate-300);
   font-family: var(--font-mono);
   font-size: var(--font-2xs);

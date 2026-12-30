@@ -138,18 +138,19 @@ test("updates the visible automatic reasoning and manual result on detail refres
 
   classification = { level: "P2", classified_by: "user", reason_code: "user_override", reasoning: "用户在WebUI手动改判" };
   await render(4);
-  expect(priority()).toContain("手动判级 P2");
+  expect(priority()).toContain("手动判级：常规");
   expect(priority()).not.toContain("自动判级");
 
   classification = { ...classification, reasoning: "user_manual_override" };
   await render(5);
-  expect(priority()).toBe("手动判级 P2");
+  expect(priority()).toBe("手动判级：常规");
 
   // Issue #135/#136: priority reason is sr-only in header and revealed inside the override dropdown
   const reasonNode = container?.querySelector(".mail-detail__priority-reason");
   expect(reasonNode?.className).toContain("sr-only");
   const priorityBtn = container?.querySelector(".mail-detail__priority-btn") as HTMLButtonElement;
   expect(priorityBtn).not.toBeNull();
+  expect(priorityBtn.textContent).toContain("常规");
   expect(priorityBtn.getAttribute("aria-haspopup")).toBe("menu");
   expect(priorityBtn.getAttribute("aria-describedby")).toBe(reasonNode?.getAttribute("id"));
   expect(priorityBtn.getAttribute("aria-expanded")).toBe("false");
@@ -157,7 +158,11 @@ test("updates the visible automatic reasoning and manual result on detail refres
   expect(priorityBtn.getAttribute("aria-expanded")).toBe("true");
   const menuReason = container?.querySelector(".mail-detail__priority-reason-menu");
   expect(menuReason?.getAttribute("role")).toBe("presentation");
-  expect(menuReason?.textContent).toContain("手动判级 P2");
+  expect(menuReason?.textContent).toContain("手动判级：常规");
+  expect(container?.querySelector(".mail-detail__override-menu")?.textContent).toContain("改判为 紧急");
+  // Empty secondary tabs (行动项/附件) are hidden; lazy 会话线程 remains accessible
+  const tabLabels = Array.from(container?.querySelectorAll(".mail-detail__tab") ?? []).map((el) => el.textContent?.trim());
+  expect(tabLabels).toEqual(["邮件正文", "会话线程"]);
 });
 
 test("marks an inbound mail locally after it is opened", async () => {
@@ -851,9 +856,9 @@ test("closes the image lightbox when leaving the body tab or switching mail", as
   dispatchPreviewMessage(iframe.contentWindow, "/api/images/7");
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 
-  const attachmentTab = Array.from(container?.querySelectorAll("button") || [])
-    .find((element) => element.textContent?.includes("附件"));
-  act(() => attachmentTab?.click());
+  const threadTab = Array.from(container?.querySelectorAll("button") || [])
+    .find((element) => element.textContent?.includes("会话线程"));
+  act(() => threadTab?.click());
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 
   act(() => {

@@ -89,7 +89,7 @@ function resolveReasonText(card: FocusCard, asOf?: string): { full: string; comp
   }
   if ((reason === "direct_mail" || reason === "today_p1") && card.mail?.date) {
     const age = formatRelativeMailAge(card.mail.date, asOf);
-    const prefix = reason === "today_p1" ? "P1" : "P0";
+    const prefix = reason === "today_p1" ? "重要" : "紧急";
     return {
       full: age ? `${prefix} · ${age}` : focusReasonLabels[reason],
       compact: age || focusReasonCompactLabels[reason],
@@ -514,7 +514,7 @@ export function TodayWorkList({
                 onClick={() => setP1Expanded(!isP1Open)}
               >
                 <span className="today-collapsible-row__title">
-                  <span>今日未读重要来信（P1）</span>
+                  <span>今日未读重要来信</span>
                   <span className="today-section-count">{p1Items.length} 封</span>
                 </span>
                 <span className="today-collapsible-row__action">{isP1Open ? "收起 ▴" : "展开查看 ▾"}</span>

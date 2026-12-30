@@ -70,6 +70,7 @@ export type SanitizeEmailHtmlOptions = {
 
 export type EmailPreviewSrcDocOptions = {
   disableLinks?: boolean;
+  theme?: "light" | "dark";
 };
 
 export { isSpamEmail } from "./types";
@@ -240,5 +241,9 @@ export function buildEmailPreviewSrcDoc(html: string, options?: EmailPreviewSrcD
     bodyHtml = parsed.body.innerHTML;
   }
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${PREVIEW_IFRAME_CSS}</style></head><body>${bodyHtml}</body></html>`;
+  const darkOverrideCss = options?.theme === "dark"
+    ? "\nhtml { color-scheme: dark; }\nbody { background: #1e1e22; color: #f5f5f7; }\na { color: #6ca6ff; }\nblockquote { border-left-color: #6ca6ff; color: #c7cbd1; }\n"
+    : "";
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${PREVIEW_IFRAME_CSS}${darkOverrideCss}</style></head><body>${bodyHtml}</body></html>`;
 }

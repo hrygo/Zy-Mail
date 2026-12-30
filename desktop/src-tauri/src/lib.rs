@@ -360,6 +360,7 @@ pub fn run() {
             commands::set_onboarding_completed,
             commands::set_badge_mode,
             commands::set_notification_privacy_mode,
+            commands::set_appearance_mode,
             commands::set_dnd_until,
             commands::sync_desktop_badge,
             commands::dismiss_native_notifications,
@@ -586,7 +587,13 @@ pub fn run() {
                         window_state::track_window_geometry(window);
                     }
                     WindowEvent::ThemeChanged(theme) => {
-                        window_state::apply_platform_theme(window, *theme);
+                        let effective = window
+                            .app_handle()
+                            .state::<DesktopPreferencesState>()
+                            .appearance_mode()
+                            .to_tauri_theme()
+                            .unwrap_or(*theme);
+                        window_state::apply_platform_theme(window, effective);
                     }
                     WindowEvent::Focused(focused) => {
                         window_state::apply_platform_focus(window, *focused);

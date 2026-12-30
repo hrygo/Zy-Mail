@@ -250,4 +250,58 @@ describe("useMailboxHotkeys", () => {
     window.dispatchEvent(reloadEvent);
     expect(reloadEvent.defaultPrevented).toBe(false);
   });
+
+  test("routes Cmd/Ctrl+K to command palette when provided while keeping Cmd/Ctrl+/ on global search", () => {
+    const handlers = createHandlers({
+      onOpenCommandPalette: vi.fn(),
+    });
+    renderHarness(handlers);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true, cancelable: true }));
+
+    expect(handlers.onOpenCommandPalette).toHaveBeenCalledTimes(1);
+    expect(handlers.onFocusSearch).toHaveBeenCalledTimes(1);
+
+    const input = container!.querySelector<HTMLInputElement>('[data-testid="text-input"]')!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onOpenCommandPalette).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root?.render(<Harness {...handlers} commandPaletteOpen />);
+    });
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onOpenCommandPalette).toHaveBeenCalledTimes(2);
+
+    // Background shortcuts must stay blocked while command palette is open or inside native <dialog open>
+    const bgHandlers = createHandlers({
+      commandPaletteOpen: true,
+      onOpenCommandPalette: vi.fn(),
+      onOpenSettings: vi.fn(),
+      onToggleSidebar: vi.fn(),
+      onSyncInbox: vi.fn(),
+    });
+    act(() => {
+      root?.render(<Harness {...bgHandlers} />);
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    expect(bgHandlers.onOpenSettings).not.toHaveBeenCalled();
+    expect(bgHandlers.onToggleHelp).not.toHaveBeenCalled();
+    expect(bgHandlers.onMoveSelection).not.toHaveBeenCalled();
+
+    const nativeDialog = document.createElement("dialog");
+    nativeDialog.setAttribute("open", "");
+    const nativeDialogBtn = document.createElement("button");
+    nativeDialog.appendChild(nativeDialogBtn);
+    container!.appendChild(nativeDialog);
+    act(() => {
+      root?.render(<Harness {...bgHandlers} commandPaletteOpen={false} />);
+    });
+    nativeDialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    nativeDialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    expect(bgHandlers.onOpenSettings).not.toHaveBeenCalled();
+    expect(bgHandlers.onMoveSelection).not.toHaveBeenCalled();
+  });
 });

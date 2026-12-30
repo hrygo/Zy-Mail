@@ -254,6 +254,52 @@
   flex-shrink: 0;
 }
 
+.settings-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-0-5);
+  border: var(--border-width) solid var(--native-segmented-track-border);
+  border-radius: var(--radius-md);
+  background: var(--native-segmented-track-bg);
+  flex-shrink: 0;
+}
+
+.settings-segmented__item {
+  height: var(--button-height-xs);
+  padding: 0 var(--space-2-5);
+  border: var(--border-width) solid var(--color-transparent);
+  border-radius: var(--radius-sm);
+  background: var(--color-transparent);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--native-transition-fast),
+    color var(--native-transition-fast),
+    border-color var(--native-transition-fast);
+}
+
+.settings-segmented__item:hover {
+  color: var(--text-primary);
+  background: var(--surface-segmented-hover);
+}
+
+.settings-segmented__item--active {
+  background: var(--native-segmented-thumb-bg);
+  border-color: var(--native-segmented-thumb-border);
+  color: var(--native-segmented-thumb-fg);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-segmented-active);
+}
+
+.settings-segmented__item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .settings-info-row {
   display: flex;
   align-items: center;

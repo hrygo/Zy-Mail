@@ -3,6 +3,7 @@ import { MailboxFolder } from "../types";
 import { MailboxPagination } from "./MailboxPagination";
 import { FilterPopover, PageHeaderPortal, SubToolbar } from "./ui";
 import { UiIcon } from "./ui/SvgIcon";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 export type MailboxListMode = "thread" | "mail";
 
@@ -296,7 +297,7 @@ export function MailboxListPanel({
                 <FilterPopover
                   activeCount={priorityActiveCount}
                   onResetAll={() => onLevelChange("all")}
-                  label={priorityActiveCount ? levelFilter : "筛选"}
+                  label={priorityActiveCount ? formatPriorityLabel(levelFilter) : "筛选"}
                   className="mailbox-filter-more-btn"
                 >
                   <button
@@ -305,7 +306,7 @@ export function MailboxListPanel({
                     onClick={() => handleQuickChip("P0")}
                   >
                     <UiIcon name="priority-p0" size={12} />
-                    <span>P0 紧急</span>
+                    <span>紧急</span>
                   </button>
                   <button
                     type="button"
@@ -313,7 +314,7 @@ export function MailboxListPanel({
                     onClick={() => handleQuickChip("P1")}
                   >
                     <UiIcon name="priority-p1" size={12} />
-                    <span>P1 重要</span>
+                    <span>重要</span>
                   </button>
                   <button
                     type="button"
@@ -321,7 +322,7 @@ export function MailboxListPanel({
                     onClick={() => handleQuickChip("P2")}
                   >
                     <UiIcon name="priority-p2" size={12} />
-                    <span>P2 普通</span>
+                    <span>常规</span>
                   </button>
                   {hasSearchFilters && (
                     <>
@@ -379,9 +380,9 @@ export function MailboxListPanel({
                   aria-label="优先级筛选"
                 >
                   <option value="all">全部级别</option>
-                  <option value="P0">P0 紧急</option>
-                  <option value="P1">P1 重要</option>
-                  <option value="P2">P2 普通</option>
+                  <option value="P0">紧急</option>
+                  <option value="P1">重要</option>
+                  <option value="P2">常规</option>
                 </select>
               </label>
             )}

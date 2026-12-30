@@ -31,6 +31,7 @@ const jsxAuditRelativeFiles = [
   "components/ActionItemsPanel.tsx",
   "components/AgentPromptAction.tsx",
   "components/Badge.tsx",
+  "components/CommandPalette.tsx",
   "components/ComposeMailView.tsx",
   "components/ConfirmModal.tsx",
   "components/ContactHeader.tsx",
@@ -47,6 +48,7 @@ const jsxAuditRelativeFiles = [
   "components/TodayWorkDetail.tsx",
   "components/RecipientPicker.tsx",
   "components/ServiceStatusPanel.tsx",
+  "components/SettingsPanel.tsx",
   "components/SyncToast.tsx",
   "components/ThreadTimeline.tsx",
   "components/TodayAttentionStrip.tsx",
@@ -550,21 +552,29 @@ const allDeclaredTokens = new Set(
   [...`${tokensCss}\n${indexCss}`.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map((match) => match[1]),
 );
 
-function resolveColor(token: string, seen = new Set<string>()): string {
+function parseTokenMap(block: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const match of block.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)) {
+    map.set(match[1], match[2].trim());
+  }
+  return map;
+}
+
+function resolveColorFromMap(token: string, map: Map<string, string>, seen = new Set<string>()): string {
   if (seen.has(token)) throw new Error(`Circular color token reference: ${token}`);
-  const declaration = tokensCss.match(new RegExp(`${token}\\s*:\\s*([^;]+);`))?.[1].trim();
+  const declaration = map.get(token);
   if (!declaration) throw new Error(`Missing color token: ${token}`);
   const hex = declaration.match(/^#[0-9a-f]{6}$/i)?.[0];
   if (hex) return hex;
   const alias = declaration.match(/var\(\s*(--[a-zA-Z0-9_-]+)/)?.[1];
   if (!alias) throw new Error(`Unsupported color token value: ${token} = ${declaration}`);
   seen.add(token);
-  return resolveColor(alias, seen);
+  return resolveColorFromMap(alias, map, seen);
 }
 
-function contrastRatio(foreground: string, background: string): number {
+function contrastRatioFromMap(foreground: string, background: string, map: Map<string, string>): number {
   const luminance = (token: string) => {
-    const hex = resolveColor(token).slice(1);
+    const hex = resolveColorFromMap(token, map).slice(1);
     const channels = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255);
     const linear = channels.map((channel) => channel <= 0.04045
       ? channel / 12.92
@@ -573,6 +583,53 @@ function contrastRatio(foreground: string, background: string): number {
   };
   const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
   return (values[0] + 0.05) / (values[1] + 0.05);
+}
+
+function extractThemeBlocks(css: string): {
+  rootBlock: string;
+  lightBlock: string;
+  darkAttrBlock: string;
+  darkMediaBlock: string;
+  topLevelSelectors: string[];
+} {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rootMatch = clean.match(/(?:^|\n)\s*:root\s*\{([\s\S]*?)\n\}/);
+  const lightMatch = clean.match(/:root\[data-theme="light"\]\s*\{([\s\S]*?)\n\}/);
+  const darkAttrMatch = clean.match(/:root\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/);
+  const darkMediaMatch = clean.match(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\n\s*\}\s*\n\}/);
+  const topLevelSelectors: string[] = [];
+  let depth = 0;
+  let buf = "";
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (ch === "{") {
+      if (depth === 0) topLevelSelectors.push(buf.trim().replace(/\s+/g, " "));
+      depth += 1;
+      buf = "";
+    } else if (ch === "}") {
+      depth -= 1;
+      buf = "";
+    } else if (depth === 0) {
+      buf += ch;
+    }
+  }
+  return {
+    rootBlock: rootMatch?.[1] ?? "",
+    lightBlock: lightMatch?.[1] ?? "",
+    darkAttrBlock: darkAttrMatch?.[1] ?? "",
+    darkMediaBlock: darkMediaMatch?.[1] ?? "",
+    topLevelSelectors,
+  };
+}
+
+function resolveColor(token: string, seen = new Set<string>()): string {
+  const { rootBlock } = extractThemeBlocks(tokensCss);
+  return resolveColorFromMap(token, parseTokenMap(rootBlock), seen);
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const { rootBlock } = extractThemeBlocks(tokensCss);
+  return contrastRatioFromMap(foreground, background, parseTokenMap(rootBlock));
 }
 
 function readCssDeclaration(selector: string, property: string, stylesheet = todayCss): string {
@@ -1223,12 +1280,82 @@ describe("Global Design Token Architecture & System Integrity", () => {
 describe("Global single-source token architecture", () => {
   const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
-  it("keeps tokens.css as a single :root token block without scoped theme overrides", () => {
+  it("keeps tokens.css limited to :root and symmetric Light/Dark theme overrides", () => {
     const cleanTokens = stripComments(tokensCss);
     expect(cleanTokens).not.toContain(".zy-experience");
     expect(cleanTokens).not.toContain("--zy-");
-    const ruleSelectors = [...cleanTokens.matchAll(/([^{}]+)\{[^}]*\}/g)].map((match) => match[1].trim());
-    expect(ruleSelectors).toEqual([":root"]);
+    const blocks = extractThemeBlocks(tokensCss);
+    expect(blocks.topLevelSelectors).toEqual([
+      ":root",
+      ':root[data-theme="light"]',
+      ':root[data-theme="dark"]',
+      "@media (prefers-color-scheme: dark)",
+    ]);
+    expect(blocks.rootBlock).toContain("color-scheme: light dark;");
+    expect(blocks.lightBlock).toContain("color-scheme: light;");
+    const normalizeBlock = (text: string) =>
+      text
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join("\n");
+    expect(normalizeBlock(blocks.darkMediaBlock)).toBe(normalizeBlock(blocks.darkAttrBlock));
+  });
+
+  it("meets WCAG 2.1 AA contrast across both Light and Dark semantic token sets", () => {
+    const blocks = extractThemeBlocks(tokensCss);
+    const lightMap = parseTokenMap(blocks.rootBlock);
+    const darkMap = new Map([...lightMap.entries(), ...parseTokenMap(blocks.darkAttrBlock).entries()]);
+
+    const textPairs: ReadonlyArray<[string, string]> = [
+      ["--text-primary", "--surface-default"],
+      ["--text-primary", "--surface-subtle"],
+      ["--text-primary", "--surface-app"],
+      ["--text-secondary", "--surface-default"],
+      ["--text-secondary", "--surface-subtle"],
+      ["--text-muted", "--surface-default"],
+      ["--text-muted", "--surface-subtle"],
+      ["--text-muted", "--surface-app"],
+      ["--text-placeholder", "--surface-default"],
+      ["--text-placeholder", "--surface-subtle"],
+      ["--link-color", "--surface-default"],
+      ["--accent-emerald", "--surface-default"],
+      ["--accent-amber", "--surface-default"],
+      ["--status-info-fg", "--status-info-bg"],
+      ["--status-success-fg", "--status-success-bg"],
+      ["--status-warning-fg", "--status-warning-bg"],
+      ["--status-warning-fg", "--surface-default"],
+      ["--status-danger-fg", "--status-danger-bg"],
+      ["--status-attention-fg", "--status-attention-bg"],
+      ["--status-neutral-fg", "--status-neutral-bg"],
+      ["--action-primary-fg", "--action-primary-pressed-bg"],
+      ["--action-danger-fg", "--action-danger-bg"],
+      ["--avatar-blue-fg", "--avatar-blue-bg"],
+      ["--avatar-emerald-fg", "--avatar-emerald-bg"],
+      ["--avatar-amber-fg", "--avatar-amber-bg"],
+      ["--avatar-violet-fg", "--avatar-violet-bg"],
+      ["--avatar-rose-fg", "--avatar-rose-bg"],
+      ["--avatar-sky-fg", "--avatar-sky-bg"],
+      ["--avatar-purple-fg", "--avatar-purple-bg"],
+      ["--avatar-indigo-fg", "--avatar-indigo-bg"],
+    ];
+
+    for (const [themeName, map] of [["light", lightMap], ["dark", darkMap]] as const) {
+      for (const [fg, bg] of textPairs) {
+        expect(
+          contrastRatioFromMap(fg, bg, map),
+          `${themeName}: ${fg} (${resolveColorFromMap(fg, map)}) on ${bg} (${resolveColorFromMap(bg, map)})`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(
+        contrastRatioFromMap("--color-blue-500", "--surface-subtle", map),
+        `${themeName}: progress fill blue vs track`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatioFromMap("--status-success-fg", "--surface-subtle", map),
+        `${themeName}: progress fill success vs track`,
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it("prevents scoped design overrides or orphaned --zy-* tokens across all stylesheets", () => {

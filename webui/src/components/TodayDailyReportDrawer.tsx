@@ -1468,7 +1468,7 @@ export function TodayDailyReportDrawer({
                   <span className="today-report-brief-bar__lead">
                     <UiIcon name="sparkles" size={13} className="today-report-brief-bar__icon" />
                     <span className="today-report-brief-bar__stats">
-                      共 {detail.counts.total} 封（P0 {detail.counts.p0} / P1 {detail.counts.p1} / P2 {detail.counts.p2}）
+                      共 {detail.counts.total} 封（紧急 {detail.counts.p0} / 重要 {detail.counts.p1} / 常规 {detail.counts.p2}）
                     </span>
                     {(detail.signals?.risk_count ?? 0) > 0 && (
                       <span className="today-report-badge today-report-badge--danger">
@@ -1518,7 +1518,7 @@ export function TodayDailyReportDrawer({
                 <section
                   className={`today-report-risk-banner${unhandledPromotedRiskCount === 0 ? " today-report-risk-banner--cleared" : ""}`}
                   role="region"
-                  aria-label="P2 风险提级"
+                  aria-label="常规邮件风险提级"
                 >
                   <button
                     type="button"
@@ -1530,8 +1530,8 @@ export function TodayDailyReportDrawer({
                       <UiIcon name="shield-alert" size={14} />
                       <strong>
                         {unhandledPromotedRiskCount > 0
-                          ? `${unhandledPromotedRiskCount} 条 P2 风险提级待核查`
-                          : `P2 风险提级（${promotedRisks.length} 条均已核查）`}
+                          ? `${unhandledPromotedRiskCount} 条风险提级待核查`
+                          : `风险提级（${promotedRisks.length} 条均已核查）`}
                       </strong>
                       {!risksExpanded && promotedRisks[0] && (
                         <span className="today-report-risk-banner__preview">
@@ -1633,7 +1633,7 @@ export function TodayDailyReportDrawer({
                         className={`today-report-tab${activeTab === "p0" ? " today-report-tab--active" : ""}`}
                         onClick={() => setActiveTab("p0")}
                       >
-                        <span>P0 紧急</span>
+                        <span>紧急</span>
                         <span className="today-report-tab__count">{priorityCounts.p0}</span>
                       </button>
                     )}
@@ -1645,7 +1645,7 @@ export function TodayDailyReportDrawer({
                         className={`today-report-tab${activeTab === "p1" ? " today-report-tab--active" : ""}`}
                         onClick={() => setActiveTab("p1")}
                       >
-                        <span>P1 关注</span>
+                        <span>重要</span>
                         <span className="today-report-tab__count">{priorityCounts.p1}</span>
                       </button>
                     )}
@@ -1691,7 +1691,7 @@ export function TodayDailyReportDrawer({
                 <>
                   <section className="today-report-section">
                     {detail.priorities.length === 0 ? (
-                      <p className="today-muted">本次晨报无 P0 / P1 重点邮件。</p>
+                      <p className="today-muted">本次晨报无紧急或重要重点邮件。</p>
                     ) : filteredPriorities.length === 0 ? (
                       <div className="today-report-filtered-empty">
                         <p className="today-muted">当前筛选下已全部处理完毕。</p>
@@ -1764,7 +1764,7 @@ export function TodayDailyReportDrawer({
               {detail.other_messages.length > 0 && (
                 <section className="today-report-section">
                   <details className="today-more-expandable">
-                    <summary>其余低优邮件（P2 · {detail.other_messages.length} 封）</summary>
+                    <summary>其余常规邮件（{detail.other_messages.length} 封）</summary>
                     <div className="today-more-content">
                       {detail.other_messages.map((item) => (
                         <div key={item.mail_index} className="today-report-p2-row">

@@ -114,6 +114,7 @@ trait GeometryWindow {
     fn center_window(&self) -> tauri::Result<()>;
     fn maximize_window(&self) -> tauri::Result<()>;
     fn current_theme(&self) -> tauri::Result<Theme>;
+    fn set_window_theme(&self, theme: Option<Theme>) -> tauri::Result<()>;
     #[cfg(target_os = "windows")]
     fn raw_hwnd(&self) -> tauri::Result<*mut std::ffi::c_void>;
 }
@@ -173,6 +174,10 @@ macro_rules! impl_geometry_window {
                 self.theme()
             }
 
+            fn set_window_theme(&self, theme: Option<Theme>) -> tauri::Result<()> {
+                self.set_theme(theme)
+            }
+
             #[cfg(target_os = "windows")]
             fn raw_hwnd(&self) -> tauri::Result<*mut std::ffi::c_void> {
                 Ok(self.hwnd()?.0 as _)
@@ -215,7 +220,12 @@ fn restore_window<W: GeometryWindow>(window: &W) {
         RestorePlan::LeaveDefault => {}
     }
 
-    apply_theme(window, window.current_theme().unwrap_or(Theme::Light));
+    let explicit_theme = preferences.appearance_mode().to_tauri_theme();
+    let _ = window.set_window_theme(explicit_theme);
+    let effective_theme = explicit_theme
+        .or_else(|| window.current_theme().ok())
+        .unwrap_or(Theme::Light);
+    apply_theme(window, effective_theme);
 }
 
 fn apply_saved_bounds<W: GeometryWindow>(
@@ -623,6 +633,18 @@ pub(crate) fn apply_platform_focus(_window: &Window, _focused: bool) {}
 
 pub(crate) fn apply_platform_theme(window: &Window, theme: Theme) {
     apply_theme(window, theme);
+}
+
+pub fn apply_appearance_mode(
+    window: &tauri::WebviewWindow,
+    mode: crate::desktop_preferences::AppearanceMode,
+) {
+    let explicit_theme = mode.to_tauri_theme();
+    let _ = window.set_window_theme(explicit_theme);
+    let effective_theme = explicit_theme
+        .or_else(|| window.current_theme().ok())
+        .unwrap_or(Theme::Light);
+    apply_theme(window, effective_theme);
 }
 
 #[cfg(test)]

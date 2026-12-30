@@ -444,9 +444,9 @@ export function SearchView({
                       <span>{FILTER_LABELS.level}</span>
                       <select name="level" value={filterDraft.level} onChange={(event) => updateDraft({ level: event.target.value as MailSearchFilters["level"] })}>
                         <option value="all">全部级别</option>
-                        <option value="P0">P0</option>
-                        <option value="P1">P1</option>
-                        <option value="P2">P2</option>
+                        <option value="P0">紧急</option>
+                        <option value="P1">重要</option>
+                        <option value="P2">常规</option>
                       </select>
                     </label>
                     <label>

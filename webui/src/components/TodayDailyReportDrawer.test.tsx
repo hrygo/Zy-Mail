@@ -431,7 +431,7 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
     expect(container.textContent).not.toContain("附件待核");
     expect(container.querySelector(".today-report-brief-bar__list")).toBeNull();
     expect(container.querySelector(".today-report-promoted-risk")).toBeNull();
-    expect(container.textContent).toContain("1 条 P2 风险提级待核查");
+    expect(container.textContent).toContain("1 条风险提级待核查");
 
     // Expand summary and verify numbered bullets are parsed cleanly
     const briefToggle = container.querySelector(".today-report-brief-bar__toggle") as HTMLButtonElement;
@@ -518,8 +518,8 @@ describe("TodayDailyReportDrawer refactored UX and state handling", () => {
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain("本次晨报无 P0 / P1 重点邮件");
-    expect(container.textContent).not.toContain("P2 风险提级");
+    expect(container.textContent).toContain("本次晨报无紧急或重要重点邮件");
+    expect(container.textContent).not.toContain("风险提级");
     expect(container.textContent).not.toContain("风险 ");
     expect(container.textContent).not.toContain("附件待核");
   });

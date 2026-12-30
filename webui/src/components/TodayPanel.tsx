@@ -28,6 +28,8 @@ interface TodayPanelProps {
   version?: number;
   todayReportRequested?: boolean;
   onTodayReportOpened?: () => void;
+  todayPlanRequested?: boolean;
+  onTodayPlanOpened?: () => void;
   onLatestReportDate?: (date: string | null) => void;
   onWorkSummaryChange?: (summary: TodayWorkSummary | null) => void;
   onSelectMailById?: (id: number) => void;
@@ -231,6 +233,8 @@ export function TodayPanel({
   version = 0,
   todayReportRequested = false,
   onTodayReportOpened,
+  todayPlanRequested = false,
+  onTodayPlanOpened,
   onLatestReportDate,
   onWorkSummaryChange,
   onSelectMailById,
@@ -361,6 +365,14 @@ export function TodayPanel({
       onTodayReportOpened?.();
     }
   }, [todayReportRequested, openReportPreview, onTodayReportOpened]);
+
+  useEffect(() => {
+    if (todayPlanRequested) {
+      setActiveTab("today");
+      setPlanDrawerOpen(true);
+      onTodayPlanOpened?.();
+    }
+  }, [todayPlanRequested, onTodayPlanOpened]);
 
   const [pendingMailDecision, setPendingMailDecision] = useState<{ id: number; actions: ActionItem[] } | null>(null);
   const [showDoneList, setShowDoneList] = useState(false);
@@ -1176,7 +1188,7 @@ export function TodayPanel({
       (
         [
           { id: "all", full: "全部", short: "全部", hint: "当前聚焦队列（今天要做 + 待你回应，不含折叠的未来 3 天临期）" },
-          { id: "urgent", full: "紧急/逾期", short: "紧急", hint: "已逾期、P0 重要或高优先级事项（可能与「待办」「待我回复」重叠）" },
+          { id: "urgent", full: "紧急/逾期", short: "紧急", hint: "已逾期、紧急或高优先级事项（可能与「待办」「待我回复」重叠）" },
           { id: "action", full: "待办", short: "待办", hint: "包含待处理行动项的卡片（可能与「紧急」「待我回复」重叠）" },
           { id: "unreplied", full: "待我回复", short: "待回复", hint: "尚未回复的来信或关联邮件更新（可能与「紧急」「待办」重叠）" },
         ] as const
@@ -1683,7 +1695,7 @@ export function TodayPanel({
                           {highCount > 0 ? (
                             <span className="zy-badge zy-badge--danger today-upcoming-priority-pill">含 {highCount} 项高优</span>
                           ) : p1Count > 0 ? (
-                            <span className="zy-badge zy-badge--warning today-upcoming-priority-pill">含 {p1Count} 项 P1</span>
+                            <span className="zy-badge zy-badge--warning today-upcoming-priority-pill">含 {p1Count} 项重要</span>
                           ) : null}
                           <span className="today-section-desc">{sectionCopy[section][1]}</span>
                         </span>

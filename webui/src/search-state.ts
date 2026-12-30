@@ -11,6 +11,7 @@ import type {
   MailSearchSort,
   MailSearchTriageState,
 } from "./types";
+import { formatPriorityLabel } from "./utils/priority-labels";
 
 export const DEFAULT_MAIL_SEARCH_PAGE_SIZE = 30;
 export const MAX_RECENT_SEARCHES = 6;
@@ -129,7 +130,7 @@ export function mailSearchFilterEntries(
 ): Array<{ key: keyof MailSearchFilters; label: string }> {
   const normalized = normalizeMailSearchFilters(filters);
   const entries: Array<{ key: keyof MailSearchFilters; label: string }> = [];
-  if (normalized.level !== "all") entries.push({ key: "level", label: `优先级 ${normalized.level}` });
+  if (normalized.level !== "all") entries.push({ key: "level", label: `优先级 ${formatPriorityLabel(normalized.level)}` });
   if (normalized.readStatus !== "all") entries.push({ key: "readStatus", label: normalized.readStatus === "unread" ? "未读" : "已读" });
   if (normalized.triageState !== "all") {
     entries.push({
