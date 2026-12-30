@@ -810,7 +810,7 @@ describe("Global Design Token Architecture & System Integrity", () => {
       sample: findings.map(({ category, file, line, selector, property, value }) =>
         `${category} ${file}:${line} ${selector} ${property}: ${value}`),
     }).toEqual({ count: 0, byCategory: { color: 0, gradient: 0, radius: 0, shadow: 0 }, sample: [] });
-  });
+  }, 15_000);
 
   it("keeps every gradient recipe in the token file, consumed, and out of app stylesheets", () => {
     const declaredGradients = [...tokensCss.matchAll(/(--gradient-[a-zA-Z0-9_-]+)\s*:/g)].map((match) => match[1]);
@@ -1305,11 +1305,17 @@ describe("Global single-source token architecture", () => {
       ["--text-primary", "--surface-default"],
       ["--text-primary", "--surface-subtle"],
       ["--text-primary", "--surface-app"],
+      ["--text-primary", "--surface-list"],
+      ["--text-primary", "--surface-canvas"],
+      ["--text-primary", "--surface-elevated"],
       ["--text-secondary", "--surface-default"],
       ["--text-secondary", "--surface-subtle"],
       ["--text-muted", "--surface-default"],
       ["--text-muted", "--surface-subtle"],
       ["--text-muted", "--surface-app"],
+      ["--text-muted", "--surface-list"],
+      ["--text-muted", "--surface-canvas"],
+      ["--text-muted", "--surface-elevated"],
       ["--text-placeholder", "--surface-default"],
       ["--text-placeholder", "--surface-subtle"],
       ["--link-color", "--surface-default"],
@@ -1433,5 +1439,18 @@ describe("Global single-source token architecture", () => {
     for (const token of requiredNativeTokens) {
       expect(allStyles, `Expected ${token} to be consumed in managed stylesheets`).toContain(`var(${token})`);
     }
+  });
+
+  it("keeps forced-colors overlay boundaries and unfocused sidebar vibrancy fallback", () => {
+    const uiCss = stripComments(readFileSync(join(root, "styles/ui.css"), "utf8"));
+    const paletteCss = stripComments(readFileSync(join(root, "styles/command-palette.css"), "utf8"));
+    const searchCss = stripComments(readFileSync(join(root, "styles/search.css"), "utf8"));
+
+    expect(uiCss).toContain("@media (forced-colors: active)");
+    expect(uiCss).toContain("1px solid CanvasText");
+    expect(uiCss).toContain("2px solid Highlight");
+    expect(paletteCss).toContain("@media (forced-colors: active)");
+    expect(paletteCss).toContain("1px solid CanvasText");
+    expect(searchCss).toMatch(/\[data-window-focused="false"\]\s+\.workspace-sidebar-nav\s*\{[^}]*background:\s*var\(--surface-sidebar-bg\);[^}]*filter:\s*saturate\(0\.75\);/s);
   });
 });

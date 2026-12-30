@@ -219,3 +219,14 @@ dialog.command-palette::backdrop {
   font-size: var(--font-2xs);
   flex-shrink: 0;
 }
+
+@media (forced-colors: active) {
+  dialog.command-palette {
+    border: 1px solid CanvasText;
+  }
+
+  .command-palette__item--active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

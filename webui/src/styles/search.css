@@ -2484,8 +2484,10 @@ html[data-embed="desktop"][data-window-focused="false"] .zymail-header__window-c
 }
 
 html[data-embed="desktop"][data-window-focused="false"] .workspace-sidebar-nav {
-  opacity: 0.84;
-  transition: opacity 140ms ease;
+  background: var(--surface-sidebar-bg);
+  opacity: 0.86;
+  filter: saturate(0.75);
+  transition: background-color 140ms ease, opacity 140ms ease, filter 140ms ease;
 }
 
 html[data-embed="desktop"][data-window-focused="false"] .sidebar-nav__item--active {
