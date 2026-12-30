@@ -36,6 +36,8 @@ export function SideDrawer({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
         event.stopPropagation();
         onClose();
         return;

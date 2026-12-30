@@ -17,6 +17,10 @@ export function LinkedActionsDialog({
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -24,10 +28,26 @@ export function LinkedActionsDialog({
     return () => restoreFocusSafely(previous);
   }, []);
 
-  const handleKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape" && !busy) {
+  // Capture Escape so it never leaks to underlying drawers or global shortcuts.
+  useEffect(() => {
+    const handleCaptureKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229 || event.key !== "Escape") return;
       event.preventDefault();
-      onCancel();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (!busyRef.current) onCancelRef.current();
+    };
+    document.addEventListener("keydown", handleCaptureKeyDown, true);
+    return () => document.removeEventListener("keydown", handleCaptureKeyDown, true);
+  }, []);
+
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopImmediatePropagation();
+      if (!busy) onCancel();
       return;
     }
     trapFocusInContainer(dialogRef.current, event);

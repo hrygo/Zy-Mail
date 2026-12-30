@@ -88,4 +88,21 @@ describe("ConfirmModal dialog semantics", () => {
     });
     expect(state.onCancel).toHaveBeenCalledTimes(2);
   });
+
+  it("captures Escape without leaking to an underlying document listener", async () => {
+    const drawerEscListener = vi.fn();
+    document.addEventListener("keydown", drawerEscListener);
+    try {
+      const state = await renderModal();
+      await act(async () => {
+        container!.querySelector('[role="dialog"]')!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(state.onCancel).toHaveBeenCalledTimes(1);
+      expect(drawerEscListener).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", drawerEscListener);
+    }
+  });
 });

@@ -135,7 +135,11 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTod
     if (!modalVisible) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         handleComplete();
       } else if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, [contenteditable=true]")) {
         return;
@@ -146,8 +150,8 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTod
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [modalVisible, currentStep, totalSteps]);
 
   if (!modalVisible) return null;

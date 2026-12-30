@@ -1646,6 +1646,36 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   box-shadow: none;
 }
 
+.today-work-row[data-reason="overdue"]::before,
+.today-work-row[data-reason="direct_mail"]::before,
+.today-work-row[data-reason="due_today"]::before,
+.today-work-row[data-reason="today_p1"]::before,
+.today-work-row[data-reason="waiting"]::before,
+.today-work-row[data-reason="follow_up"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: var(--radius-full);
+}
+
+.today-work-row[data-reason="overdue"]::before,
+.today-work-row[data-reason="direct_mail"]::before {
+  background: var(--status-danger-fg);
+}
+
+.today-work-row[data-reason="due_today"]::before,
+.today-work-row[data-reason="today_p1"]::before {
+  background: var(--status-warning-fg);
+}
+
+.today-work-row[data-reason="waiting"]::before,
+.today-work-row[data-reason="follow_up"]::before {
+  background: var(--accent-blue);
+}
+
 .today-work-row--selected::before {
   content: "";
   position: absolute;
@@ -1752,9 +1782,9 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-card-type-icon--situation {
-  background: var(--color-violet-50);
-  color: var(--color-violet-700);
-  border: var(--border-width) solid var(--color-violet-200);
+  background: var(--avatar-violet-bg);
+  color: var(--avatar-violet-fg);
+  border: var(--border-width) solid var(--avatar-violet-border);
 }
 
 .today-card-type-icon--mail {
@@ -1767,6 +1797,63 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   background: var(--status-info-bg);
   color: var(--status-info-fg);
   border-color: var(--status-info-border);
+}
+
+.today-card-avatar {
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.today-card-avatar--0 {
+  background: var(--avatar-blue-bg);
+  color: var(--avatar-blue-fg);
+  border-color: var(--avatar-blue-border);
+}
+
+.today-card-avatar--1 {
+  background: var(--avatar-emerald-bg);
+  color: var(--avatar-emerald-fg);
+  border-color: var(--avatar-emerald-border);
+}
+
+.today-card-avatar--2 {
+  background: var(--avatar-amber-bg);
+  color: var(--avatar-amber-fg);
+  border-color: var(--avatar-amber-border);
+}
+
+.today-card-avatar--3 {
+  background: var(--avatar-violet-bg);
+  color: var(--avatar-violet-fg);
+  border-color: var(--avatar-violet-border);
+}
+
+.today-card-avatar--4 {
+  background: var(--avatar-rose-bg);
+  color: var(--avatar-rose-fg);
+  border-color: var(--avatar-rose-border);
+}
+
+.today-card-avatar--5 {
+  background: var(--avatar-sky-bg);
+  color: var(--avatar-sky-fg);
+  border-color: var(--avatar-sky-border);
+}
+
+.today-card-avatar--6 {
+  background: var(--avatar-purple-bg);
+  color: var(--avatar-purple-fg);
+  border-color: var(--avatar-purple-border);
+}
+
+.today-card-avatar--7 {
+  background: var(--avatar-indigo-bg);
+  color: var(--avatar-indigo-fg);
+  border-color: var(--avatar-indigo-border);
 }
 
 .today-unread-dot {

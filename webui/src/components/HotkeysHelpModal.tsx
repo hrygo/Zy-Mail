@@ -51,6 +51,9 @@ export const HOTKEY_SECTIONS: ReadonlyArray<{
       { keys: ["r"], description: "回复发件人（今日视图与邮件列表通用）" },
       { keys: ["a"], description: "回复全部收件人" },
       { keys: ["f"], description: "转发当前邮件" },
+      { keys: ["⌘↵"], description: "发送邮件，或在会话底部快捷回复栏提交回复（Windows/Linux 支持 Ctrl+↵）" },
+      { keys: ["右键"], description: "在今日、会话与邮件列表打开行级快捷菜单（Shift+右键 保留浏览器原生菜单）" },
+      { keys: ["Space"], description: "在邮件正文图片上打开或关闭大图预览" },
       { keys: ["⌘K"], description: "打开全局命令面板（搜邮件 / 切视图 / 调操作）" },
       { keys: ["/", "⌘/"], description: "聚焦全局邮件搜索（Windows/Linux 支持 Ctrl+/）" },
       { keys: ["?"], description: "打开或关闭快捷键说明" },
@@ -90,9 +93,11 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
       }}
       onClick={onClose}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape" || event.key === "?") {
           event.preventDefault();
           event.stopPropagation();
+          event.nativeEvent.stopImmediatePropagation();
           onClose();
           return;
         }

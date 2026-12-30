@@ -3092,6 +3092,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
           <main
             id="main-content"
+            aria-label="工作区"
             tabIndex={-1}
             className={`workspace-grid ${effectiveSidebarCollapsed ? "workspace-grid--sidebar-collapsed" : ""} ${view !== "mail" ? "workspace-grid--single-content" : ""}`}
           >
@@ -3366,8 +3367,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 {listMode === "thread" ? (
                   <ThreadList
                     threads={threads}
+                    isSpamView={folder === "inbound" && triageFilter === "spam"}
                     selectedAnchorId={selection?.kind === "thread" ? selection.anchorEmailId : undefined}
                     onSelect={selectThread}
+                    onReplyLatest={(thread, scope) => openHumanCompose({ mode: "reply", sourceEmailId: thread.anchor_email_id, replyScope: scope })}
+                    onForwardLatest={(thread) => openHumanCompose({ mode: "forward", sourceEmailId: thread.anchor_email_id })}
                   />
                 ) : (
                   <MailList
