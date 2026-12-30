@@ -462,6 +462,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const openUpdateFromMenuRef = useRef<() => void>(() => {});
   const openPlanTodayRef = useRef<() => void>(() => {});
   const openDailyReportRef = useRef<() => void>(() => {});
+  const menuMailActionRef = useRef<(action: "mail_reply" | "mail_reply_all" | "mail_forward" | "mail_mark_handled" | "mail_snooze") => void>(() => {});
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const settingsReturnRef = useRef<{ view: Exclude<AppView, "settings">; folder: "inbound" | "outbound"; label: string }>({
     view: "today",
@@ -1303,6 +1304,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       case "sync_outbound":
         requestSyncRef.current("fetchSent");
         break;
+      case "print_current":
+        if (typeof window !== "undefined" && typeof window.print === "function") {
+          window.print();
+        }
+        break;
       case "new_compose":
         openHumanComposeRef.current({ mode: "new" });
         break;
@@ -1326,6 +1332,18 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         break;
       case "toggle_sidebar":
         handleToggleSidebarRef.current();
+        break;
+      case "toggle_split":
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("zymail:menu-action", { detail: { action: "toggle_split" } }));
+        }
+        break;
+      case "mail_reply":
+      case "mail_reply_all":
+      case "mail_forward":
+      case "mail_mark_handled":
+      case "mail_snooze":
+        menuMailActionRef.current(event.action);
         break;
       case "focus_search":
         setIsCommandPaletteOpen(true);
@@ -2942,6 +2960,30 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       setTodayReportRequested(true);
     });
   };
+  menuMailActionRef.current = (action) => {
+    const currentView = activeViewRef.current;
+    if (currentView === "today") {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("zymail:menu-action", { detail: { action } }));
+      }
+      return;
+    }
+    if (currentView !== "mail" && currentView !== "search") return;
+    if (!activeHotkeyMail || isSpamEmail(activeHotkeyMail) || (currentView === "mail" && triageFilter === "spam")) {
+      return;
+    }
+    if (action === "mail_reply") {
+      openHumanCompose({ mode: "reply", sourceEmailId: activeHotkeyMail.id, replyScope: "sender" });
+    } else if (action === "mail_reply_all") {
+      openHumanCompose({ mode: "reply", sourceEmailId: activeHotkeyMail.id, replyScope: "all" });
+    } else if (action === "mail_forward") {
+      openHumanCompose({ mode: "forward", sourceEmailId: activeHotkeyMail.id });
+    } else if (action === "mail_mark_handled") {
+      const nextState = activeHotkeyMail.triage_state === "handled" ? "open" : "handled";
+      if (currentView === "search") void handleSearchTriageRequest(activeHotkeyMail, nextState);
+      else void handleToggleMailTriage(activeHotkeyMail, nextState);
+    }
+  };
   const openSoftwareUpdate: React.MouseEventHandler<HTMLButtonElement> = (event) => {
     setUpdateOpener(event.currentTarget);
     void refreshUpdateStatus();
@@ -3047,7 +3089,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
               onOpenStatus={openSystemStatus}
               onOpenUpdate={openSoftwareUpdate}
-              onOpenOnboarding={() => setOnboardingState("manual")}
+              onOpenOnboarding={embedMode === "desktop" ? undefined : () => setOnboardingState("manual")}
               syncRunning={syncRunning}
               activeJobType={activeJobType}
               updateBadge={updateBadge}

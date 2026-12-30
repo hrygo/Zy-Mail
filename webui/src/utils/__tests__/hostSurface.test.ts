@@ -241,6 +241,13 @@ describe("hostSurface", () => {
     handlers[0]?.({ payload: { schemaVersion: 1, action: "open_daily_report" } });
     handlers[0]?.({ payload: { schemaVersion: 1, action: "open_onboarding" } });
     handlers[0]?.({ payload: { schemaVersion: 1, action: "open_hotkeys" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "print_current" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "toggle_split" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "mail_reply" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "mail_reply_all" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "mail_forward" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "mail_mark_handled" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "mail_snooze" } });
     handlers[0]?.({ payload: { schemaVersion: 1, action: "navigate:drafts" } });
     handlers[0]?.({ payload: { schemaVersion: 2, action: "sync_inbox" } });
     expect(received).toEqual([
@@ -250,6 +257,13 @@ describe("hostSurface", () => {
       { schemaVersion: 1, action: "open_daily_report" },
       { schemaVersion: 1, action: "open_onboarding" },
       { schemaVersion: 1, action: "open_hotkeys" },
+      { schemaVersion: 1, action: "print_current" },
+      { schemaVersion: 1, action: "toggle_split" },
+      { schemaVersion: 1, action: "mail_reply" },
+      { schemaVersion: 1, action: "mail_reply_all" },
+      { schemaVersion: 1, action: "mail_forward" },
+      { schemaVersion: 1, action: "mail_mark_handled" },
+      { schemaVersion: 1, action: "mail_snooze" },
       { schemaVersion: 1, action: "navigate:drafts" },
     ]);
     stop();

@@ -3082,12 +3082,17 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   gap: var(--space-1);
 }
 
+.mail-detail__daily-insight--collapsed {
+  padding: var(--space-1-5) var(--space-2-5);
+}
+
 .mail-detail__daily-insight-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .mail-detail__daily-insight-badge {
@@ -3097,8 +3102,27 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-size: var(--font-xs);
   font-weight: var(--weight-semibold);
   color: var(--status-info-fg);
+  flex-shrink: 0;
 }
 
+.mail-detail__daily-insight-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+
+.mail-detail__daily-insight-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.mail-detail__daily-insight-toggle,
 .mail-detail__daily-insight-link {
   padding: 0;
   border: 0;
@@ -3108,10 +3132,20 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-size: var(--font-xs);
   font-weight: var(--weight-semibold);
   cursor: pointer;
+  white-space: nowrap;
 }
 
+.mail-detail__daily-insight-toggle:hover,
 .mail-detail__daily-insight-link:hover {
   text-decoration: underline;
+}
+
+.mail-detail__search-highlight {
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  font-weight: var(--weight-semibold);
 }
 
 .mail-detail__daily-insight-text {

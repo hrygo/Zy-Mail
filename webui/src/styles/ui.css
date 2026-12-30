@@ -631,6 +631,32 @@
   z-index: var(--layer-drawer-popover);
 }
 
+/* L3 quiet ghost action for Agent handoff */
+.agent-prompt-action__btn {
+  position: relative;
+  border: var(--border-width) solid var(--action-agent-border);
+  background: var(--action-agent-bg);
+  color: var(--action-agent-fg);
+  line-height: var(--leading-none);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  box-shadow: var(--shadow-none);
+  white-space: nowrap;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast);
+}
+
+.agent-prompt-action__btn:hover:not(:disabled) {
+  background: var(--action-agent-hover-bg);
+  color: var(--action-agent-fg);
+}
+
+.agent-prompt-action__btn--copied,
+.agent-prompt-action__btn--copied:hover:not(:disabled) {
+  border-color: var(--action-agent-copied-border);
+  background: var(--action-agent-copied-bg);
+  color: var(--action-agent-copied-fg);
+}
+
 /* 5. UnifiedBannerSlot (single-slot 36px / 32px short-window banner) */
 .zy-unified-banner {
   display: flex;

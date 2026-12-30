@@ -53,6 +53,21 @@ interface SidebarProps {
   onNavigateWorkspace: () => void;
 }
 
+function formatRelativeSyncAge(iso: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return null;
+  const diffMs = Math.max(0, nowMs - ts);
+  const seconds = Math.floor(diffMs / 1000);
+  if (seconds < 60) return "刚刚";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  return `${days} 天前`;
+}
+
 export function Sidebar({
   embedMode = "web",
   view,
@@ -150,7 +165,31 @@ export function Sidebar({
                 : syncRunning
                   ? "同步中…"
                   : "连接中";
+  const latestSyncAt =
+    inboundState?.last_success_at ||
+    inboundState?.last_sync_at ||
+    outboundState?.last_success_at ||
+    outboundState?.last_sync_at ||
+    null;
+  const relativeSyncAge = formatRelativeSyncAge(latestSyncAt);
   const showSystemIndicator = Boolean(onOpenStatus || onSync);
+  const footerStatusText = syncRunning
+    ? "同步中…"
+    : health?.sessionState === "needs_action" || systemOverall === "needs_action"
+      ? "会话待重登"
+      : systemTone === "error"
+        ? mailboxSyncFailed
+          ? "同步异常"
+          : "服务异常"
+        : systemOverall === "stale"
+          ? "部分待更新"
+          : health && systemTone === "healthy"
+            ? relativeSyncAge
+              ? `已同步 · ${relativeSyncAge}`
+              : "已同步"
+            : showSystemIndicator
+              ? "连接中"
+              : "管理与支持";
   const blurOnPointerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (event.detail > 0) event.currentTarget.blur();
   };
@@ -426,12 +465,12 @@ export function Sidebar({
       data-testid="sidebar-compose"
       aria-label={isComposeActive ? "新建一封" : "写邮件"}
       aria-current={isComposeActive ? "page" : undefined}
+      title={isComposeActive ? "新建一封 (⌘N)" : "写邮件 (⌘N)"}
       onClick={(event) => {
         blurOnPointerClick(event);
         onNavigateCompose();
       }}
-      className={`btn ${isComposeActive ? "btn-secondary" : "btn-primary"} ${inTopbar ? "btn-sm" : "btn-md"} sidebar-compose-cta${isCollapsed ? " sidebar-compose-cta--collapsed" : ""}${inTopbar ? " sidebar-compose-cta--topbar" : ""}${isComposeActive ? " sidebar-compose-cta--muted" : ""}`}
-      title={isComposeActive ? "新建一封" : "写邮件"}
+      className={`btn btn-secondary ${inTopbar ? "btn-sm" : "btn-md"} sidebar-compose-cta${isCollapsed ? " sidebar-compose-cta--collapsed" : ""}${inTopbar ? " sidebar-compose-cta--topbar" : ""}${isComposeActive ? " sidebar-compose-cta--muted" : ""}`}
     >
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {isComposeActive ? (
@@ -775,6 +814,8 @@ export function Sidebar({
                 type="button"
                 data-testid="sidebar-more-toggle"
                 aria-expanded={isMoreExpanded}
+                aria-label={`管理与支持 · ${footerStatusText}`}
+                title={`${footerStatusText} · 点击展开管理与支持`}
                 onClick={(event) => {
                   blurOnPointerClick(event);
                   setIsMoreExpanded((prev) => !prev);
@@ -782,20 +823,21 @@ export function Sidebar({
                 className={`sidebar-bottom-toggle sidebar-hub__toggle${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
               >
                 <div className="sidebar-bottom-toggle__lead">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                  </svg>
-                  <span className="sidebar-bottom-toggle__title">管理与支持</span>
-                </div>
-                <span className="sidebar-bottom-toggle__trail">
-                  {(showSystemIndicator || hasUpdateAttention) && (
+                  {(showSystemIndicator || hasUpdateAttention) ? (
                     <span
                       className={`sidebar-hub__status-dot sidebar-hub__status-dot--${hasUpdateAttention && systemTone === "healthy" ? "pending" : systemTone}`}
                       aria-hidden="true"
                       title={hasUpdateAttention && systemTone === "healthy" ? updateDetail || "有可用更新" : systemStatusSummary}
                     />
+                  ) : (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
                   )}
+                  <span className="sidebar-bottom-toggle__title">{footerStatusText}</span>
+                </div>
+                <span className="sidebar-bottom-toggle__trail">
                   <svg
                     width="12"
                     height="12"

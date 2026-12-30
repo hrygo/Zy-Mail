@@ -90,6 +90,7 @@ impl TrayVisualState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TrayLabels {
+    status_summary: String,
     open: String,
     drafts: String,
     dnd: String,
@@ -142,7 +143,18 @@ fn build_tray_labels(
         Some(warning) => format!("{} v{version} · {warning}", brand::DISPLAY_NAME),
         None => format!("{} v{version}", brand::DISPLAY_NAME),
     };
+    let counts_summary = match (counters.unread_total, counters.awaiting_approvals) {
+        (0, 0) => "全部已读 · 无待审批草稿".to_string(),
+        (unread, 0) => format!("未读邮件 {unread} · 无待审批草稿"),
+        (0, approvals) => format!("全部已读 · 待审批草稿 {approvals}"),
+        (unread, approvals) => format!("未读邮件 {unread} · 待审批草稿 {approvals}"),
+    };
+    let status_summary = match runtime_warning {
+        Some(warning) => format!("{warning} · {counts_summary}"),
+        None => counts_summary,
+    };
     TrayLabels {
+        status_summary,
         open,
         drafts: format!("草稿箱（{} 待审批）", counters.awaiting_approvals),
         dnd: if dnd_active {
@@ -350,6 +362,10 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
     manager: &M,
     labels: &TrayLabels,
 ) -> tauri::Result<Menu<R>> {
+    let status_summary_item =
+        MenuItemBuilder::with_id("tray_status_summary", &labels.status_summary)
+            .enabled(false)
+            .build(manager)?;
     let show_item = MenuItemBuilder::with_id("tray_show", &labels.open).build(manager)?;
     let compose_item = MenuItemBuilder::with_id("tray_compose", "写新邮件").build(manager)?;
     let drafts_item = MenuItemBuilder::with_id("tray_drafts", &labels.drafts).build(manager)?;
@@ -367,6 +383,8 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
         .build(manager)?;
 
     MenuBuilder::new(manager)
+        .item(&status_summary_item)
+        .separator()
         .item(&show_item)
         .item(&compose_item)
         .item(&drafts_item)
@@ -559,6 +577,7 @@ mod tests {
             true,
             None,
         );
+        assert_eq!(labels.status_summary, "未读邮件 3 · 待审批草稿 1");
         assert_eq!(labels.open, "打开小原 Mail（3 未读 / 1 待审批）");
         assert_eq!(labels.drafts, "草稿箱（1 待审批）");
         assert_eq!(labels.dnd, "免打扰 1 小时");
@@ -579,6 +598,10 @@ mod tests {
             true,
             false,
             Some("会话失效，需登录"),
+        );
+        assert_eq!(
+            labels.status_summary,
+            "会话失效，需登录 · 未读邮件 2 · 待审批草稿 1"
         );
         assert_eq!(
             labels.open,
@@ -677,5 +700,11 @@ mod tests {
         assert_eq!(tray_menu_command_for_id("tray_sync"), Some("sync_inbox"));
         assert_eq!(tray_menu_command_for_id("tray_settings"), Some("open_settings"));
         assert_eq!(tray_menu_command_for_id("tray_quit"), None);
+    }
+
+    #[test]
+    fn tray_status_summary_handles_zero_counts_cleanly() {
+        let labels = build_tray_labels("2.2.5", DesktopCounters::default(), false, true, None);
+        assert_eq!(labels.status_summary, "全部已读 · 无待审批草稿");
     }
 }

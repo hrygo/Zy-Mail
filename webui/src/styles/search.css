@@ -325,6 +325,16 @@
 .sidebar-compose-cta {
   width: 100%;
   margin-bottom: var(--space-2);
+  border: var(--border-width) solid var(--border-card);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-native-control);
+}
+
+.sidebar-compose-cta:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--control-border-hover);
+  color: var(--text-primary);
 }
 
 .sidebar-compose-cta--collapsed {
@@ -2641,8 +2651,8 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-nav__item--acti
   color: var(--text-secondary);
 }
 
-html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta.btn-primary {
-  filter: saturate(0.35);
+html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
+  opacity: 0.78;
 }
 
 /* Compact single-button sync menu for narrower widths */
@@ -2736,6 +2746,13 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta.btn
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
+}
+
+.zymail-header__sync-menu--portal {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: var(--layer-popover, 1000);
 }
 
 .zymail-header__sync-menu-item {

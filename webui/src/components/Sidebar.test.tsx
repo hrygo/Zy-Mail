@@ -47,7 +47,8 @@ describe("Sidebar", () => {
     const compose = nav?.querySelector('[data-testid="sidebar-compose"]');
 
     expect(compose).not.toBeNull();
-    expect(compose?.className).toContain("btn-primary");
+    expect(compose?.className).toContain("btn-secondary");
+    expect(compose?.className).not.toContain("btn-primary");
     expect(buttons.findIndex((button) => button.dataset.testid === "sidebar-compose")).toBeLessThan(
       buttons.findIndex((button) => button.textContent?.includes("今日")),
     );
@@ -60,7 +61,7 @@ describe("Sidebar", () => {
     const compose = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-compose"]');
 
     expect(compose?.getAttribute("aria-label")).toBe("写邮件");
-    expect(compose?.getAttribute("title")).toBe("写邮件");
+    expect(compose?.getAttribute("title")).toBe("写邮件 (⌘N)");
   });
 
   it("shows unread indicator only when there are unread emails in collapsed mode", async () => {
@@ -184,6 +185,7 @@ describe("Sidebar", () => {
     expect(divider).not.toBeNull();
     expect(moreContainer).not.toBeNull();
     expect(toggleButton).not.toBeNull();
+    expect(toggleButton?.getAttribute("aria-label")).toContain("管理与支持");
     expect(toggleButton?.textContent).toContain("管理与支持");
 
     // Because triageFilter is spam, drawer is automatically open
@@ -875,5 +877,77 @@ describe("Sidebar", () => {
       root?.render(<Sidebar {...baseProps} health={{ sessionState: "needs_action" }} isCollapsed={true} />);
     });
     expect(container.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+  });
+
+  it("shows direct sync status labels in the expanded footer toggle", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    const baseProps = {
+      view: "today" as const,
+      folder: "inbound" as const,
+      dashboard: null,
+      onOpenStatus: vi.fn(),
+      onNavigateToday: vi.fn(),
+      onNavigateMail: vi.fn(),
+      onNavigateCompose: vi.fn(),
+      onNavigateMailDrafts: vi.fn(),
+      onNavigateActions: vi.fn(),
+      onNavigatePriorityRules: vi.fn(),
+      onNavigateProtectedRecipients: vi.fn(),
+      onNavigateJobs: vi.fn(),
+      onNavigateWorkspace: vi.fn(),
+    };
+
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60_000).toISOString();
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          health={{
+            sessionState: "healthy",
+            sync: { inbound: { last_success_at: twoMinutesAgo, failed: false } },
+          }}
+        />,
+      );
+    });
+    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    expect(toggle?.textContent).toContain("已同步 · 2 分钟前");
+    expect(toggle?.getAttribute("aria-label")).toContain("管理与支持");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          syncRunning={true}
+          health={{ sessionState: "healthy" }}
+        />,
+      );
+    });
+    expect(toggle?.textContent).toContain("同步中…");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          health={{
+            sessionState: "healthy",
+            sync: { inbound: { failed: true } },
+          }}
+        />,
+      );
+    });
+    expect(toggle?.textContent).toContain("同步异常");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          health={{ sessionState: "needs_action" }}
+        />,
+      );
+    });
+    expect(toggle?.textContent).toContain("会话待重登");
   });
 });

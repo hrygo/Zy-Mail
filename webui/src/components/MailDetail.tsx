@@ -55,6 +55,55 @@ interface MailDetailProps {
   autoMarkRead?: boolean;
   embeddedInToday?: boolean;
   todaySlot?: MailDetailTodaySlot;
+  highlightQuery?: string;
+}
+
+const MAX_HIGHLIGHT_TOKENS = 8;
+const MAX_HIGHLIGHT_MATCHES = 200;
+
+export function extractHighlightTokens(query?: string): string[] {
+  if (!query) return [];
+  const unique = new Set<string>();
+  for (const part of query.trim().split(/\s+/)) {
+    const cleaned = part.trim();
+    if (cleaned.length > 0) unique.add(cleaned);
+  }
+  return Array.from(unique)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MAX_HIGHLIGHT_TOKENS);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderHighlightedText(text: string, tokens: string[]): React.ReactNode {
+  if (!text || tokens.length === 0) return text;
+  const pattern = new RegExp(`(${tokens.map(escapeRegExp).join("|")})`, "gi");
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let matchCount = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match[0].length === 0) {
+      pattern.lastIndex += 1;
+      continue;
+    }
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    nodes.push(
+      <mark key={`${match.index}-${matchCount}`} className="mail-detail__search-highlight">
+        {match[0]}
+      </mark>,
+    );
+    lastIndex = match.index + match[0].length;
+    matchCount += 1;
+    if (matchCount >= MAX_HIGHLIGHT_MATCHES) break;
+  }
+  if (nodes.length === 0) return text;
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  return nodes;
 }
 
 type PromptBuildResult =
@@ -272,7 +321,9 @@ export function MailDetail({
   autoMarkRead = true,
   embeddedInToday = false,
   todaySlot,
+  highlightQuery,
 }: MailDetailProps) {
+  const highlightTokens = useMemo(() => extractHighlightTokens(highlightQuery), [highlightQuery]);
   const priorityReasonId = useId();
   const [data, setData] = useState<MailDetailData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -313,6 +364,7 @@ export function MailDetail({
   const [trackProgressOpen, setTrackProgressOpen] = useState(false);
   const [trackSubmitting, setTrackSubmitting] = useState(false);
   const [matchedSituation, setMatchedSituation] = useState<MatchedOpenSituation | null>(null);
+  const [dailyInsightExpanded, setDailyInsightExpanded] = useState(false);
   const readRequestControllerRef = useRef<AbortController | null>(null);
   const readMutationGeneration = useRef(0);
   const autoReadIdRef = useRef<number | null>(null);
@@ -377,6 +429,7 @@ export function MailDetail({
     setMoreMenuOpen(false);
     setTrackProgressOpen(false);
     setMatchedSituation(null);
+    setDailyInsightExpanded(false);
   }, [id]);
 
   useEffect(() => {
@@ -830,6 +883,7 @@ export function MailDetail({
     table:not([role="presentation"]) > tfoot > tr > th,
     table:not([role="presentation"]) > tr > th { background: #f1f5f9; color: #0f172a; font-weight: 700; word-break: keep-all; }
     blockquote { border-left: 3px solid #2563eb; margin: 8px 0; padding: 4px 0 4px 12px; color: #334155; background: #f8fafc; border-radius: 0 4px 4px 0; }
+    mark.zymail-search-highlight { background: #fef3c7; color: #78350f; border-radius: 2px; padding: 0 1px; }
   `
     : `
     html { color-scheme: dark; }
@@ -952,6 +1006,7 @@ export function MailDetail({
     table:not([role="presentation"]) > tfoot > tr > th,
     table:not([role="presentation"]) > tr > th { background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 700; word-break: keep-all; }
     blockquote { border-left: 3px solid #38bdf8; margin: 8px 0; padding: 4px 0 4px 12px; color: #cbd5e1; background: rgba(255, 255, 255, 0.05); border-radius: 0 4px 4px 0; }
+    mark.zymail-search-highlight { background: #593f12; color: #fde68a; border-radius: 2px; padding: 0 1px; }
     
     /* Smart Dark Mode Contrast Correction for Inline Dark Styles */
     [style*="color: black"], [style*="color: #000"], [style*="color:#000"],
@@ -1271,9 +1326,54 @@ export function MailDetail({
         });
       }
 
+      function highlightSearchTerms() {
+        var tokens = ${JSON.stringify(highlightTokens).replace(/</g, "\\u003c")};
+        if (!tokens || !tokens.length || !document.body || !document.createTreeWalker) return;
+        if (document.body.dataset.zymailHighlighted === "true") return;
+        document.body.dataset.zymailHighlighted = "true";
+        var escaped = tokens.map(function(t) { return String(t).replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&"); });
+        var regex;
+        try { regex = new RegExp("(" + escaped.join("|") + ")", "gi"); } catch (e) { return; }
+        var skipTags = { SCRIPT: 1, STYLE: 1, MARK: 1, BUTTON: 1, TEXTAREA: 1 };
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+          acceptNode: function(node) {
+            if (!node.nodeValue || !node.parentElement) return NodeFilter.FILTER_REJECT;
+            if (skipTags[node.parentElement.tagName]) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        var textNodes = [];
+        var current;
+        while ((current = walker.nextNode())) textNodes.push(current);
+        var matchCount = 0;
+        for (var i = 0; i < textNodes.length && matchCount < ${MAX_HIGHLIGHT_MATCHES}; i += 1) {
+          var node = textNodes[i];
+          var text = node.nodeValue || "";
+          regex.lastIndex = 0;
+          var match = regex.exec(text);
+          if (!match) continue;
+          var frag = document.createDocumentFragment();
+          var lastIndex = 0;
+          while (match && matchCount < ${MAX_HIGHLIGHT_MATCHES}) {
+            if (match[0].length === 0) { regex.lastIndex += 1; match = regex.exec(text); continue; }
+            if (match.index > lastIndex) frag.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            var mark = document.createElement("mark");
+            mark.className = "zymail-search-highlight";
+            mark.appendChild(document.createTextNode(match[0]));
+            frag.appendChild(mark);
+            lastIndex = match.index + match[0].length;
+            matchCount += 1;
+            match = regex.exec(text);
+          }
+          if (lastIndex < text.length) frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+          if (node.parentNode) node.parentNode.replaceChild(frag, node);
+        }
+      }
+
       function handleContentRefresh() {
         processImages();
         wrapWideTables();
+        highlightSearchTerms();
       }
 
       handleContentRefresh();
@@ -1634,7 +1734,7 @@ export function MailDetail({
           </div>
 
           <h2 className="mail-detail__subject-title">
-            {email.subject || "(无主题)"}
+            {renderHighlightedText(email.subject || "(无主题)", highlightTokens)}
           </h2>
           {embeddedInToday && todaySlot?.headerClose && (
             <div className="mail-detail__embedded-close">{todaySlot.headerClose}</div>
@@ -1945,26 +2045,45 @@ export function MailDetail({
         />
 
         {data.latest_daily_insight && (
-          <div className="mail-detail__daily-insight" role="note" aria-label="晨报研判">
+          <div
+            className={`mail-detail__daily-insight${dailyInsightExpanded ? "" : " mail-detail__daily-insight--collapsed"}`}
+            role="note"
+            aria-label="晨报研判"
+          >
             <div className="mail-detail__daily-insight-head">
               <span className="mail-detail__daily-insight-badge">
                 <UiIcon name="sparkles" size={12} />
                 <span>晨报研判 · {data.latest_daily_insight.report_date}</span>
               </span>
-              {onOpenDailyReport && (
+              {!dailyInsightExpanded && (
+                <span className="mail-detail__daily-insight-preview">
+                  {data.latest_daily_insight.interpretation || (data.latest_daily_insight.risk ? `风险提示：${data.latest_daily_insight.risk}` : "点击展开查看摘要")}
+                </span>
+              )}
+              <div className="mail-detail__daily-insight-actions">
                 <button
                   type="button"
-                  className="mail-detail__daily-insight-link"
-                  onClick={() => onOpenDailyReport(data.latest_daily_insight!.run_id)}
+                  className="mail-detail__daily-insight-toggle"
+                  aria-expanded={dailyInsightExpanded}
+                  onClick={() => setDailyInsightExpanded((prev) => !prev)}
                 >
-                  查看完整晨报 →
+                  {dailyInsightExpanded ? "收起" : "展开"}
                 </button>
-              )}
+                {onOpenDailyReport && (
+                  <button
+                    type="button"
+                    className="mail-detail__daily-insight-link"
+                    onClick={() => onOpenDailyReport(data.latest_daily_insight!.run_id)}
+                  >
+                    {dailyInsightExpanded ? "查看完整晨报 →" : "完整晨报 →"}
+                  </button>
+                )}
+              </div>
             </div>
-            {data.latest_daily_insight.interpretation && (
+            {dailyInsightExpanded && data.latest_daily_insight.interpretation && (
               <p className="mail-detail__daily-insight-text">{data.latest_daily_insight.interpretation}</p>
             )}
-            {data.latest_daily_insight.risk && (
+            {dailyInsightExpanded && data.latest_daily_insight.risk && (
               <p className="mail-detail__daily-insight-risk">
                 <UiIcon name="alert-triangle" size={12} />
                 <span>风险提示：{data.latest_daily_insight.risk}</span>
@@ -2079,7 +2198,7 @@ export function MailDetail({
                   transition: "background 0.2s ease, color 0.2s ease, border-color 0.2s ease",
                 }}
               >
-                {email.text_body || "(无正文内容)"}
+                {renderHighlightedText(email.text_body || "(无正文内容)", highlightTokens)}
               </pre>
             )}
           </div>

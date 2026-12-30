@@ -35,7 +35,10 @@ async function openComposeSplitMenu(scope: ParentNode): Promise<HTMLElement> {
   return menu!;
 }
 
-async function renderHtmlMail(htmlBody = '<img src="/api/images/7" alt="架构图">'): Promise<HTMLIFrameElement> {
+async function renderHtmlMail(
+  htmlBody = '<img src="/api/images/7" alt="架构图">',
+  props: { highlightQuery?: string } = {},
+): Promise<HTMLIFrameElement> {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
@@ -56,7 +59,7 @@ async function renderHtmlMail(htmlBody = '<img src="/api/images/7" alt="架构�
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<MailDetail id={7} />);
+    root?.render(<MailDetail id={7} {...props} />);
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -1896,6 +1899,9 @@ test("renders latest_daily_insight card below ContactHeader and opens full daily
   const insightCard = container.querySelector(".mail-detail__daily-insight");
   expect(insightCard).not.toBeNull();
   expect(insightCard?.textContent).toContain("需要今日 17:00 前确认盖章清单");
+  const expandBtn = container.querySelector<HTMLButtonElement>(".mail-detail__daily-insight-toggle");
+  expect(expandBtn?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => expandBtn?.click());
   expect(insightCard?.textContent).toContain("逾期将顺延结算周期");
 
   const openReportBtn = container.querySelector(".mail-detail__daily-insight-link") as HTMLButtonElement;
@@ -2004,4 +2010,116 @@ test("injects slim themed scrollbar styles into html body iframe in light and da
   expect(darkSrcDoc).toContain("scrollbar-width: thin;");
   expect(darkSrcDoc).toContain("scrollbar-color: rgba(148, 163, 184, 0.42) transparent;");
   expect(darkSrcDoc).toContain("@supports not (scrollbar-color: auto)");
+});
+
+test("renders daily insight collapsed to one line by default and expands on click", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (String(url).includes("/thread")) {
+      return Promise.resolve({ ok: true, json: async () => ({ thread_id: "t-9", count: 1, emails: [] }) });
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({
+        email: {
+          id: 99,
+          message_id: "<m99@example.com>",
+          subject: "季度预算复盘",
+          from_name: "张伟",
+          from_addr: "zhangwei@example.com",
+          date: "2026-12-30T09:00:00+08:00",
+          direction: "inbound",
+          is_read: 1,
+          text_body: "请于周五前确认预算变更。",
+        },
+        actions: [],
+        attachments: [],
+        threadMails: [],
+        latest_daily_insight: {
+          run_id: "run-1",
+          report_date: "2026-12-30",
+          interpretation: "需在周五前完成跨部门预算签核",
+          risk: "逾期将影响下季度立项",
+        },
+      }),
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<MailDetail id={99} onOpenDailyReport={vi.fn()} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const strip = container.querySelector(".mail-detail__daily-insight");
+  expect(strip?.classList.contains("mail-detail__daily-insight--collapsed")).toBe(true);
+  expect(container.querySelector(".mail-detail__daily-insight-text")).toBeNull();
+  expect(container.querySelector(".mail-detail__daily-insight-preview")?.textContent).toContain("需在周五前完成跨部门预算签核");
+
+  const toggle = container.querySelector<HTMLButtonElement>(".mail-detail__daily-insight-toggle");
+  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    toggle?.click();
+  });
+  expect(strip?.classList.contains("mail-detail__daily-insight--collapsed")).toBe(false);
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector(".mail-detail__daily-insight-text")?.textContent).toContain("需在周五前完成跨部门预算签核");
+  expect(container.querySelector(".mail-detail__daily-insight-risk")?.textContent).toContain("逾期将影响下季度立项");
+});
+
+test("highlights search query tokens safely in subject, plain text body, and HTML iframe srcDoc", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (String(url).includes("/thread")) {
+      return Promise.resolve({ ok: true, json: async () => ({ thread_id: "t-100", count: 1, emails: [] }) });
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({
+        email: {
+          id: 100,
+          message_id: "<m100@example.com>",
+          subject: "预算审批通知",
+          from_name: "李敏",
+          from_addr: "limin@example.com",
+          date: "2026-12-30T09:00:00+08:00",
+          direction: "inbound",
+          is_read: 1,
+          text_body: "请于周五前确认预算明细。",
+        },
+        actions: [],
+        attachments: [],
+        threadMails: [],
+      }),
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<MailDetail id={100} highlightQuery="预算 审批" />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const subjectMarks = Array.from(container.querySelectorAll(".mail-detail__subject-title mark.mail-detail__search-highlight"))
+    .map((el) => el.textContent);
+  expect(subjectMarks).toEqual(["预算", "审批"]);
+  const bodyMarks = Array.from(container.querySelectorAll("pre mark.mail-detail__search-highlight"))
+    .map((el) => el.textContent);
+  expect(bodyMarks).toEqual(["预算"]);
+
+  await act(async () => root?.unmount());
+  container.remove();
+  container = undefined;
+  root = undefined;
+
+  const iframe = await renderHtmlMail("<p>请核对预算表</p>", { highlightQuery: "预算 </script><img src=x onerror=alert(1)>" });
+  const srcDoc = iframe.getAttribute("srcdoc") || "";
+  expect(srcDoc).toContain("highlightSearchTerms()");
+  expect(srcDoc).toContain("zymail-search-highlight");
+  expect(srcDoc).not.toContain("</script><img");
+  expect(srcDoc).toContain("\\u003c/script>");
 });

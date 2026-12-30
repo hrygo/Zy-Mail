@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { getTauriCurrentWindow, resolveDesktopPlatform, type EmbedMode } from "../embed-mode";
 import { Dashboard, Health } from "../types";
 import { type UpdateBadgeKind } from "../update/update-presentation";
@@ -60,6 +61,7 @@ export function Header({
   const [syncMenuOpen, setSyncMenuOpen] = React.useState(false);
   const [windowMaximized, setWindowMaximized] = React.useState(false);
   const syncMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const syncDropdownRef = React.useRef<HTMLDivElement | null>(null);
   const syncCaretRef = React.useRef<HTMLButtonElement | null>(null);
 
   const isDesktop = embedMode === "desktop";
@@ -68,12 +70,43 @@ export function Header({
   const showWindowsCaptions = isDesktop && desktopPlatform === "windows";
   const showMacCollapsedExpand = isMacDesktop && sidebarCollapsed && Boolean(onToggleSidebar);
 
+  const updateSyncMenuPosition = React.useCallback(() => {
+    const anchor = syncMenuRef.current;
+    if (!anchor || typeof window === "undefined") return;
+    const rect = anchor.getBoundingClientRect();
+    const minMargin = 8;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const estimatedWidth = 228;
+    const estimatedHeight = 160;
+    const rawRight = Math.max(minMargin, vw - rect.right);
+    const maxRight = Math.max(minMargin, vw - estimatedWidth - minMargin);
+    const right = Math.min(rawRight, maxRight);
+    const belowTop = rect.bottom + 6;
+    const top =
+      belowTop + estimatedHeight <= vh - minMargin
+        ? belowTop
+        : Math.max(minMargin, rect.top - estimatedHeight - 6);
+    const dropdown = syncDropdownRef.current;
+    if (dropdown) {
+      dropdown.style.top = `${Math.round(top)}px`;
+      dropdown.style.right = `${Math.round(right)}px`;
+    }
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!syncMenuOpen) return;
+    updateSyncMenuPosition();
+  }, [syncMenuOpen, updateSyncMenuPosition]);
+
   React.useEffect(() => {
     if (!syncMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (syncMenuRef.current && !syncMenuRef.current.contains(event.target as Node)) {
-        setSyncMenuOpen(false);
+      const target = event.target as Node;
+      if (syncMenuRef.current?.contains(target) || syncDropdownRef.current?.contains(target)) {
+        return;
       }
+      setSyncMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -83,13 +116,18 @@ export function Header({
         syncCaretRef.current?.focus({ preventScroll: true });
       }
     };
+    const onViewportChange = () => updateSyncMenuPosition();
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [syncMenuOpen]);
+  }, [syncMenuOpen, updateSyncMenuPosition]);
 
   React.useEffect(() => {
     if (!showWindowsCaptions) return;
@@ -218,7 +256,7 @@ export function Header({
                   event.preventDefault();
                   setSyncMenuOpen(true);
                   window.requestAnimationFrame(() => {
-                    syncMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+                    syncDropdownRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
                   });
                 }
               }}
@@ -233,72 +271,50 @@ export function Header({
                 <path d="m3 4.5 3 3 3-3" />
               </svg>
             </button>
-            {syncMenuOpen && (
-              <div
-                className="zymail-header__sync-menu"
-                role="menu"
-                aria-label="同步选项"
-                onKeyDown={(event) => {
-                  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-                  const items = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
-                  );
-                  if (items.length === 0) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const current = items.indexOf(document.activeElement as HTMLButtonElement);
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? items.length - 1
-                        : event.key === "ArrowDown"
-                          ? (current + 1) % items.length
-                          : current <= 0
+            {syncMenuOpen &&
+              (() => {
+                const menuNode = (
+                  <div
+                    ref={syncDropdownRef}
+                    className="zymail-header__sync-menu zymail-header__sync-menu--portal"
+                    role="menu"
+                    aria-label="同步选项"
+                    onKeyDown={(event) => {
+                      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+                      const items = Array.from(
+                        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+                      );
+                      if (items.length === 0) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+                      const next =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
                             ? items.length - 1
-                            : current - 1;
-                  items[next]?.focus();
-                }}
-              >
-                <div className="zymail-header__sync-metrics" aria-label="邮件数量统计">
-                  <div className="zymail-header__sync-metric">
-                    <span className="zymail-header__metric-label">总计</span>
-                    <b className="zymail-header__metric-value">{totalCnt}</b>
-                  </div>
-                  <div className="zymail-header__sync-metric">
-                    <span className="zymail-header__metric-label">收件</span>
-                    <b className="zymail-header__metric-value zymail-header__metric-value--inbound">{inboundCnt}</b>
-                  </div>
-                  <div className="zymail-header__sync-metric">
-                    <span className="zymail-header__metric-label">发件</span>
-                    <b className="zymail-header__metric-value zymail-header__metric-value--outbound">{outboundCnt}</b>
-                  </div>
-                </div>
-                <div className="zymail-header__sync-menu-divider" aria-hidden="true" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="zymail-header__sync-menu-item"
-                  onClick={() => {
-                    setSyncMenuOpen(false);
-                    onSync("fetch");
-                  }}
-                >
-                  同步收件箱
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="zymail-header__sync-menu-item"
-                  onClick={() => {
-                    setSyncMenuOpen(false);
-                    onSync("fetchSent");
-                  }}
-                >
-                  同步发件箱
-                </button>
-                {(onOpenStatus || onOpenJobs) && (
-                  <>
+                            : event.key === "ArrowDown"
+                              ? (current + 1) % items.length
+                              : current <= 0
+                                ? items.length - 1
+                                : current - 1;
+                      items[next]?.focus();
+                    }}
+                  >
+                    <div className="zymail-header__sync-metrics" aria-label="邮件数量统计">
+                      <div className="zymail-header__sync-metric">
+                        <span className="zymail-header__metric-label">总计</span>
+                        <b className="zymail-header__metric-value">{totalCnt}</b>
+                      </div>
+                      <div className="zymail-header__sync-metric">
+                        <span className="zymail-header__metric-label">收件</span>
+                        <b className="zymail-header__metric-value zymail-header__metric-value--inbound">{inboundCnt}</b>
+                      </div>
+                      <div className="zymail-header__sync-metric">
+                        <span className="zymail-header__metric-label">发件</span>
+                        <b className="zymail-header__metric-value zymail-header__metric-value--outbound">{outboundCnt}</b>
+                      </div>
+                    </div>
                     <div className="zymail-header__sync-menu-divider" aria-hidden="true" />
                     <button
                       type="button"
@@ -306,15 +322,42 @@ export function Header({
                       className="zymail-header__sync-menu-item"
                       onClick={() => {
                         setSyncMenuOpen(false);
-                        (onOpenStatus ?? onOpenJobs)?.();
+                        onSync("fetch");
                       }}
                     >
-                      同步与状态
+                      同步收件箱
                     </button>
-                  </>
-                )}
-              </div>
-            )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="zymail-header__sync-menu-item"
+                      onClick={() => {
+                        setSyncMenuOpen(false);
+                        onSync("fetchSent");
+                      }}
+                    >
+                      同步发件箱
+                    </button>
+                    {(onOpenStatus || onOpenJobs) && (
+                      <>
+                        <div className="zymail-header__sync-menu-divider" aria-hidden="true" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="zymail-header__sync-menu-item"
+                          onClick={() => {
+                            setSyncMenuOpen(false);
+                            (onOpenStatus ?? onOpenJobs)?.();
+                          }}
+                        >
+                          同步与状态
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+                return typeof document !== "undefined" ? createPortal(menuNode, document.body) : menuNode;
+              })()}
           </div>
 
           <div className="zymail-header__view-trailing" ref={trailingSlotRef} />

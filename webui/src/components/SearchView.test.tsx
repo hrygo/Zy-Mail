@@ -6,8 +6,8 @@ import type { Mail } from "../types";
 import { SearchView } from "./SearchView";
 
 vi.mock("./MailDetail", () => ({
-  MailDetail: ({ id, backLabel }: { id: number; backLabel?: string }) => (
-    <div data-testid="mock-mail-detail">详情 {id} {backLabel}</div>
+  MailDetail: ({ id, backLabel, highlightQuery }: { id: number; backLabel?: string; highlightQuery?: string }) => (
+    <div data-testid="mock-mail-detail" data-highlight-query={highlightQuery ?? ""}>详情 {id} {backLabel}</div>
   ),
 }));
 
@@ -473,5 +473,28 @@ describe("SearchView", () => {
     });
     expect(container?.querySelector(".search-view__add-filter-btn")?.textContent?.trim()).toBe("筛选 (2)");
     expect(container?.textContent).not.toContain("筛选(true)");
+  });
+
+  it("passes the search query into MailDetail for right-pane keyword highlighting", async () => {
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "预算" }),
+      selectedEmailId: 42,
+      results: [
+        {
+          id: 42,
+          subject: "年度预算复核",
+          from_name: "李敏",
+          from_addr: "limin@example.com",
+          date: "2026-12-30T10:00:00+08:00",
+          direction: "inbound",
+          is_read: 1,
+          snippet: "附上最新预算说明。",
+        },
+      ],
+      total: 1,
+    });
+
+    const detail = container?.querySelector<HTMLElement>('[data-testid="mock-mail-detail"]');
+    expect(detail?.getAttribute("data-highlight-query")).toBe("预算");
   });
 });

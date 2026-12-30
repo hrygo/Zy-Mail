@@ -516,14 +516,16 @@
   --action-disabled-border: var(--color-slate-400);
   --toast-success-bg: #047857;
   --toast-danger-bg: var(--action-danger-bg);
-  --action-agent-fg: var(--color-white);
-  --action-agent-border: #3730a3;
+  --action-agent-fg: #4338ca;
+  --action-agent-bg: #eef2ff;
+  --action-agent-hover-bg: #e0e7ff;
+  --action-agent-border: #c7d2fe;
+  --action-agent-copied-fg: var(--color-white);
   --action-agent-copied-bg: #047857;
   --action-agent-copied-border: #047857;
 
   /* Deliberate gradients with centralized color stops */
   --gradient-workspace-app: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-slate-200) 100%);
-  --gradient-agent-action: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
   --gradient-brand-icon: linear-gradient(135deg, var(--color-blue-500) 0%, var(--color-blue-600) 35%, var(--color-blue-700) 70%, var(--color-blue-900) 100%);
   --gradient-jobs-status-current: linear-gradient(135deg, var(--color-blue-50), var(--bg-surface));
   --gradient-skeleton-sheen: linear-gradient(90deg, var(--color-white) 0%, var(--color-slate-100) 50%, var(--color-white) 100%);
@@ -922,6 +924,14 @@
   --action-disabled-bg: #262629;
   --action-disabled-border: #3f3f46;
 
+  --action-agent-fg: #a5b4fc;
+  --action-agent-bg: #23243b;
+  --action-agent-hover-bg: #2d2f4f;
+  --action-agent-border: #434778;
+  --action-agent-copied-fg: var(--color-white);
+  --action-agent-copied-bg: #047857;
+  --action-agent-copied-border: #047857;
+
   --desktop-card-surface: rgba(30, 30, 34, 0.94);
   --desktop-input-bg: rgba(255, 255, 255, 0.06);
   --desktop-input-hover-bg: rgba(255, 255, 255, 0.09);
@@ -1150,6 +1160,14 @@
     --action-disabled-fg: #9ca3af;
     --action-disabled-bg: #262629;
     --action-disabled-border: #3f3f46;
+
+    --action-agent-fg: #a5b4fc;
+    --action-agent-bg: #23243b;
+    --action-agent-hover-bg: #2d2f4f;
+    --action-agent-border: #434778;
+    --action-agent-copied-fg: var(--color-white);
+    --action-agent-copied-bg: #047857;
+    --action-agent-copied-border: #047857;
 
     --desktop-card-surface: rgba(30, 30, 34, 0.94);
     --desktop-input-bg: rgba(255, 255, 255, 0.06);

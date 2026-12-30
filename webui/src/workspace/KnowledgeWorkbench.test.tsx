@@ -82,7 +82,9 @@ test("renders one 结论 surface with no tab bar and the agent-memory header", a
   await renderWorkbench({ initialSection: "audit" });
 
   expect(container?.querySelector("h1")?.textContent).toBe("知识");
-  expect(container?.textContent).toContain("沉淀中枢");
+  expect(container?.querySelector(".knowledge-workbench__badge")).toBeNull();
+  expect(container?.querySelector(".knowledge-workbench__policy-summary")).toBeNull();
+  expect(container?.querySelector(".knowledge-workbench__policy-trigger")?.textContent?.trim()).toBe("可信来源");
   expect(container?.querySelectorAll('[role="tab"]')).toHaveLength(0);
   expect(container?.querySelector('[role="tablist"]')).toBeNull();
   expect(container?.querySelector("form[role=search]")).toBeNull();
@@ -221,7 +223,7 @@ test("places the trust policy trigger in the header and opening settings only re
   await renderWorkbench();
 
   const toggleBtn = container?.querySelector<HTMLButtonElement>(".knowledge-workbench__policy-trigger");
-  expect(toggleBtn?.textContent?.trim()).toBe("可信来源设置");
+  expect(toggleBtn?.textContent?.trim()).toBe("可信来源");
   expect(toggleBtn?.getAttribute("aria-expanded")).toBe("false");
   expect(container?.querySelector("#knowledge-policy-region")).toBeNull();
 
@@ -233,7 +235,8 @@ test("places the trust policy trigger in the header and opening settings only re
 
   expect(toggleBtn?.getAttribute("aria-expanded")).toBe("true");
   expect(container?.querySelector("#knowledge-policy-region")).not.toBeNull();
-  expect(container?.textContent).toContain("已启用 1 条可信来源");
+  expect(toggleBtn?.textContent?.trim()).toBe("可信来源 (1)");
+  expect(toggleBtn?.getAttribute("title")).toContain("已启用 1 条可信来源");
 
   const calledUrls = fetchMock.mock.calls.map(([url, init]) => `${(init as RequestInit | undefined)?.method || "GET"} ${url}`);
   expect(calledUrls).toContain("GET /api/workspace/knowledge-policy");
@@ -241,14 +244,13 @@ test("places the trust policy trigger in the header and opening settings only re
   expect(calledUrls.some((item) => item.includes("/api/knowledge/write"))).toBe(false);
   expect(calledUrls.some((item) => item.startsWith("PUT "))).toBe(false);
 
-  // Collapsing keeps the header summary badge while reclaiming reading space
+  // Collapsing keeps the concise count on the trigger button while reclaiming reading space
   await act(async () => {
     toggleBtn?.click();
   });
   expect(container?.querySelector("#knowledge-policy-region")).toBeNull();
-  expect(container?.querySelector(".knowledge-workbench__policy-summary")?.textContent).toContain(
-    "已启用 1 条可信来源",
-  );
+  expect(toggleBtn?.textContent?.trim()).toBe("可信来源 (1)");
+  expect(toggleBtn?.getAttribute("title")).toContain("已启用 1 条可信来源");
 
   // Re-opening and adding an unsaved channel preserves the draft across collapse/re-open
   await act(async () => {
@@ -266,9 +268,9 @@ test("places the trust policy trigger in the header and opening settings only re
   await act(async () => {
     toggleBtn?.click();
   });
-  expect(container?.querySelector(".knowledge-workbench__policy-summary")?.textContent).toContain(
-    "可信来源有未保存更改",
-  );
+  expect(toggleBtn?.textContent?.trim()).toBe("可信来源 · 未保存");
+  expect(toggleBtn?.getAttribute("data-dirty")).toBe("true");
+  expect(toggleBtn?.getAttribute("title")).toContain("可信来源有未保存更改");
 
   await act(async () => {
     toggleBtn?.click();

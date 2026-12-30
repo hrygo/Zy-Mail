@@ -688,6 +688,7 @@ export function SearchView({
               onOpenHumanCompose={onOpenHumanCompose}
               onOpenActions={onOpenActions}
               readState={selectedMail?.is_read}
+              highlightQuery={context.query}
             />
           ) : (
             <div className="search-view__detail-placeholder">选择邮件查看详情。</div>

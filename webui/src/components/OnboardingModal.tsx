@@ -569,9 +569,9 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onViewTod
                     </svg>
                   </div>
                   <div>
-                    <h3 className="onboarding-feature-title">右上角「指南」随时查阅</h3>
+                    <h3 className="onboarding-feature-title">随时重新查阅上手指南</h3>
                     <p className="onboarding-feature-desc">
-                      任何时候遗忘功能，点击右上角「指南」按钮即可重新调阅本教程。
+                      可随时在「偏好设置」或「帮助」菜单中重新调阅本教程。
                     </p>
                   </div>
                 </div>

@@ -1083,6 +1083,45 @@ export function TodayPanel({
   }, [visibleCards, selectedKey, reading, selected, pendingMailDecision, planDrawerOpen, reportPreviewOpen, showDoneList, snoozeOpenCardKey, notice, triggerNoticeUndo, handleReplyCard, select, close, canAdvanceOnActionMutation]);
 
   useEffect(() => {
+    const handleMenuAction = (event: Event) => {
+      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+      if (!action) return;
+      if (action === "toggle_split") {
+        togglePinnedSplit();
+        return;
+      }
+      if (!selected) return;
+      const targetEmailId = selected.mail?.id ?? (selected.email_ids.length === 1 ? selected.email_ids[0] : null);
+      if (action === "mail_reply") {
+        handleReplyCard(selected);
+      } else if (action === "mail_reply_all") {
+        if (targetEmailId !== null && openHumanCompose) {
+          openHumanCompose({ mode: "reply", sourceEmailId: targetEmailId, replyScope: "all" });
+        } else if (targetEmailId !== null) {
+          onSelectMailById?.(targetEmailId);
+        }
+      } else if (action === "mail_forward") {
+        if (targetEmailId !== null && openHumanCompose) {
+          openHumanCompose({ mode: "forward", sourceEmailId: targetEmailId });
+        } else if (targetEmailId !== null) {
+          onSelectMailById?.(targetEmailId);
+        }
+      } else if (action === "mail_mark_handled") {
+        if (selected.actions.length === 1 && selected.actions[0].status === "pending") {
+          const advanceKey = canAdvanceOnActionMutation(selected, "complete") ? selected.key : undefined;
+          void completeAction(selected.actions[0].id, selected.actions[0].version, advanceKey);
+        } else if (selected.mail) {
+          void triage(selected.mail.id, "handled", 1, undefined, undefined, selected.key);
+        }
+      } else if (action === "mail_snooze" && (selected.mail || selected.actions.length === 1)) {
+        setSnoozeOpenCardKey((prev) => (prev === selected.key ? null : selected.key));
+      }
+    };
+    window.addEventListener("zymail:menu-action", handleMenuAction);
+    return () => window.removeEventListener("zymail:menu-action", handleMenuAction);
+  });
+
+  useEffect(() => {
     if (!selectedKey || !listRef.current) return;
     const rows = listRef.current.querySelectorAll<HTMLElement>("[data-card-key]");
     const targetRow = Array.from(rows).find((el) => el.dataset.cardKey === selectedKey);

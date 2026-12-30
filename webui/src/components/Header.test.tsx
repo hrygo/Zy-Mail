@@ -357,8 +357,12 @@ describe("Header", () => {
       compactTrigger?.click();
     });
 
-    const items = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"));
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"));
     expect(items).toHaveLength(3);
+    const portalMenu = document.body.querySelector(".zymail-header__sync-menu");
+    expect(portalMenu?.parentElement).toBe(document.body);
+    expect(container.querySelector(".zymail-header__sync-menu")).toBeNull();
+    expect(container.querySelector(".zymail-header__btn--onboarding")).toBeNull();
 
     await act(async () => {
       items[0]?.click();
@@ -479,7 +483,7 @@ describe("Header", () => {
         caret?.click();
       });
 
-      const sentBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"))
+      const sentBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"))
         .find((btn) => btn.textContent?.includes("同步发件箱"));
       expect(sentBtn).not.toBeUndefined();
 
@@ -517,7 +521,7 @@ describe("Header", () => {
       await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
     });
 
-    const items = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
     expect(items.length).toBeGreaterThanOrEqual(2);
     expect(document.activeElement).toBe(items[0]);
 
@@ -534,7 +538,7 @@ describe("Header", () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
-    expect(container.querySelector(".zymail-header__sync-menu")).toBeNull();
+    expect(document.body.querySelector(".zymail-header__sync-menu")).toBeNull();
     expect(document.activeElement).toBe(caret);
   });
 });

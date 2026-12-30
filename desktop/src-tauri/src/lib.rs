@@ -250,8 +250,15 @@ pub(crate) fn menu_command_for_id(id: &str) -> Option<&'static str> {
         "menu_compose" => Some("new_compose"),
         "menu_sync_inbox" => Some("sync_inbox"),
         "menu_sync_outbound" => Some("sync_outbound"),
+        "menu_print" => Some("print_current"),
         "menu_toggle_sidebar" => Some("toggle_sidebar"),
+        "menu_toggle_split" => Some("toggle_split"),
         "menu_focus_search" => Some("focus_search"),
+        "menu_mail_reply" => Some("mail_reply"),
+        "menu_mail_reply_all" => Some("mail_reply_all"),
+        "menu_mail_forward" => Some("mail_forward"),
+        "menu_mail_mark_handled" => Some("mail_mark_handled"),
+        "menu_mail_snooze" => Some("mail_snooze"),
         "menu_view_today" => Some("navigate:today"),
         "menu_view_inbox" => Some("navigate:inbox"),
         "menu_view_outbound" => Some("navigate:outbound"),
@@ -322,6 +329,12 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
                 .build(app)?,
         )
         .separator()
+        .item(
+            &MenuItemBuilder::with_id("menu_print", "打印…")
+                .accelerator("CmdOrCtrl+P")
+                .build(app)?,
+        )
+        .separator()
         .item(&PredefinedMenuItem::close_window(app, Some("关闭窗口"))?)
         .build()?;
 
@@ -373,6 +386,11 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
                 .build(app)?,
         )
         .item(
+            &MenuItemBuilder::with_id("menu_toggle_split", "切换分栏")
+                .accelerator("CmdOrCtrl+Shift+L")
+                .build(app)?,
+        )
+        .item(
             &MenuItemBuilder::with_id("menu_focus_search", "全局搜索")
                 .accelerator("CmdOrCtrl+K")
                 .build(app)?,
@@ -380,6 +398,15 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .item(&MenuItemBuilder::with_id("menu_plan_today", "规划今天").build(app)?)
         .item(&MenuItemBuilder::with_id("menu_daily_report", "今日晨报").build(app)?)
+        .build()?;
+
+    let mail_menu = SubmenuBuilder::new(app, "邮件")
+        .item(&MenuItemBuilder::with_id("menu_mail_reply", "回复").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_mail_reply_all", "回复全部").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_mail_forward", "转发").build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("menu_mail_mark_handled", "标为已处理").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_mail_snooze", "推迟").build(app)?)
         .build()?;
 
     let window_show =
@@ -407,6 +434,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&file_menu)
         .item(&edit_menu)
         .item(&view_menu)
+        .item(&mail_menu)
         .item(&window_menu)
         .item(&help_menu)
         .build()?;
@@ -783,8 +811,15 @@ mod tests {
             ("menu_compose", Some("new_compose")),
             ("menu_sync_inbox", Some("sync_inbox")),
             ("menu_sync_outbound", Some("sync_outbound")),
+            ("menu_print", Some("print_current")),
             ("menu_toggle_sidebar", Some("toggle_sidebar")),
+            ("menu_toggle_split", Some("toggle_split")),
             ("menu_focus_search", Some("focus_search")),
+            ("menu_mail_reply", Some("mail_reply")),
+            ("menu_mail_reply_all", Some("mail_reply_all")),
+            ("menu_mail_forward", Some("mail_forward")),
+            ("menu_mail_mark_handled", Some("mail_mark_handled")),
+            ("menu_mail_snooze", Some("mail_snooze")),
             ("menu_view_today", Some("navigate:today")),
             ("menu_view_inbox", Some("navigate:inbox")),
             ("menu_view_outbound", Some("navigate:outbound")),

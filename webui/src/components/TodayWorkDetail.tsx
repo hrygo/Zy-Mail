@@ -940,9 +940,23 @@ export function TodayWorkDetail({
 
       {card.actions.length > 0 && (
         <section className="today-detail-section">
-          <h3>
-            下一步 <span className="today-muted">{card.actions.length}</span>
-          </h3>
+          <div className="today-detail-section-head">
+            <h3>
+              下一步 <span className="today-muted">{card.actions.length}</span>
+            </h3>
+            {onCreateAction && convertEmailId && (
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                data-testid="today-detail-inline-add-action"
+                disabled={disabled}
+                onClick={() => setCreateActionOpen((prev) => !prev)}
+              >
+                {createActionOpen ? "收起" : "+ 新增待办"}
+              </button>
+            )}
+          </div>
+          {!mail && renderCreateActionForm()}
           <div className="today-detail-actions">
             {card.actions.map((action) => {
               const isPlannedToday = Boolean(action.planned_for && action.planned_for <= cstToday);

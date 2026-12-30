@@ -2767,6 +2767,13 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   border-radius: 0;
 }
 
+.today-detail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .today-inbound-alert {
   padding: var(--space-3) var(--space-4);
   background: var(--status-info-bg);

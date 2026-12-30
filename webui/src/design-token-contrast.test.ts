@@ -122,8 +122,9 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
 
   it("keeps agent and toast action labels at 4.5:1 against all action fills", () => {
     const pairs = [
-      ["--action-agent-fg", "--gradient-agent-action"],
-      ["--action-agent-fg", "--action-agent-copied-bg"],
+      ["--action-agent-fg", "--action-agent-bg"],
+      ["--action-agent-fg", "--action-agent-hover-bg"],
+      ["--action-agent-copied-fg", "--action-agent-copied-bg"],
       ["--color-white", "--toast-success-bg"],
       ["--color-white", "--toast-danger-bg"],
     ];
@@ -200,6 +201,9 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
       ["--filter-chip-active-fg", "--filter-chip-active-bg"],
       ["--action-primary-fg", "--action-primary-bg"],
       ["--action-danger-fg", "--action-danger-bg"],
+      ["--action-agent-fg", "--action-agent-bg"],
+      ["--action-agent-fg", "--action-agent-hover-bg"],
+      ["--action-agent-copied-fg", "--action-agent-copied-bg"],
       ["--surface-default", "--status-success-fg"],
     ];
     for (const [foreground, background] of pairs) {

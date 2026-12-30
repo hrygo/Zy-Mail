@@ -91,38 +91,34 @@ export function KnowledgeWorkbench({
         leading={(
           <div className="knowledge-workbench__title-row ui-header-leading">
             <h1 id="knowledge-workbench-title" className="ui-page-header-title ui-header-title">知识</h1>
-            <span className="knowledge-workbench__badge">沉淀中枢</span>
-            {policySummary && (
-              <span
-                className="ui-header-pill knowledge-workbench__policy-summary"
-                data-tone={
-                  policySummary.isDirty
-                    ? "warning"
-                    : policySummary.enabledCount > 0
-                      ? "active"
-                      : "default"
-                }
-              >
-                {policySummary.isDirty
-                  ? "可信来源有未保存更改"
-                  : policySummary.enabledCount > 0
-                    ? `已启用 ${policySummary.enabledCount} 条可信来源`
-                    : "默认严格模式（0 条可信来源）"}
-              </span>
-            )}
           </div>
         )}
-        trailing={(
-          <button
-            type="button"
-            className={`btn btn-sm ${showPolicy ? "btn-tint-blue" : "btn-secondary"} knowledge-workbench__policy-trigger`}
-            aria-expanded={showPolicy}
-            aria-controls="knowledge-policy-region"
-            onClick={() => setShowPolicy((open) => !open)}
-          >
-            可信来源设置
-          </button>
-        )}
+        trailing={(() => {
+          const policyLabel = policySummary?.isDirty
+            ? "可信来源 · 未保存"
+            : policySummary && policySummary.enabledCount > 0
+              ? `可信来源 (${policySummary.enabledCount})`
+              : "可信来源";
+          const policyDescription = policySummary?.isDirty
+            ? "可信来源有未保存更改"
+            : policySummary && policySummary.enabledCount > 0
+              ? `已启用 ${policySummary.enabledCount} 条可信来源`
+              : "默认严格模式（0 条可信来源）";
+          return (
+            <button
+              type="button"
+              className={`btn btn-sm ${showPolicy ? "btn-tint-blue" : policySummary?.isDirty ? "btn-tint-amber" : "btn-secondary"} knowledge-workbench__policy-trigger`}
+              data-dirty={policySummary?.isDirty ? "true" : undefined}
+              aria-expanded={showPolicy}
+              aria-controls="knowledge-policy-region"
+              aria-label={`${policyLabel}（${policyDescription}）`}
+              title={policyDescription}
+              onClick={() => setShowPolicy((open) => !open)}
+            >
+              {policyLabel}
+            </button>
+          );
+        })()}
       />
 
       <SideDrawer
