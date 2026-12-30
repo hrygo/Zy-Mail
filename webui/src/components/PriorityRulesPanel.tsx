@@ -162,10 +162,10 @@ function validateRuleDrafts(rules: PriorityRule[]): Map<string, string> {
   return errors;
 }
 const RULE_ACTIONS = {
-  P0: "固定为 P0",
-  P1: "固定为 P1",
-  P2: "固定为 P2",
-  watch: "关注（至少 P1）",
+  P0: "固定为 紧急",
+  P1: "固定为 重要",
+  P2: "固定为 常规",
+  watch: "关注（至少重要）",
 } satisfies Record<PriorityLevel | "watch", string>;
 
 type RuleAction = keyof typeof RULE_ACTIONS;
@@ -685,8 +685,8 @@ export function PriorityRulesPanel({
             <div className="priority-rules-hero-copy">
               <HeroHeading className="priority-rules-hero-title">按列表顺序自动判定邮件优先级</HeroHeading>
               <p className="priority-rules-description">
-                固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条 P0 规则并继续匹配。
-                没有适用的固定规则时，命中关注规则会将优先级提高到至少 P1。
+                固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条「紧急」规则并继续匹配。
+                没有适用的固定规则时，命中关注规则会将优先级提高到至少「重要」。
               </p>
             </div>
           </div>

@@ -42,6 +42,7 @@ import {
   type AppearanceMode,
 } from "./utils/appearance";
 import { presentDownloadFinished } from "./utils/downloadFeedback";
+import { formatPriorityLabel } from "./utils/priority-labels";
 import {
   getEmbedMode,
   readSidebarPreference,
@@ -815,7 +816,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.message || "采纳规则失败");
-      setSuggestionMsg(`已将规则 ${s.pattern} -> ${s.proposed_level} 写入优先级规则`);
+      setSuggestionMsg(`已将规则 ${s.pattern} -> ${formatPriorityLabel(s.proposed_level)} 写入优先级规则`);
       setTimeout(() => setSuggestionMsg(null), 4000);
       loadSuggestions();
       fetchMailbox();

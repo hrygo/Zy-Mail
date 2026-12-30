@@ -105,7 +105,8 @@ test("renders a compact rule summary, ordered positions, and level badges", asyn
   expect(container?.querySelector("[data-rules-summary]")?.textContent).toContain("2 条规则");
   expect(container?.querySelector("[data-rules-summary]")?.textContent).toContain("2 条启用");
   expect(container?.querySelector('[data-rule-row="legacy-sender"] [data-rule-position]')?.textContent).toBe("01");
-  expect(container?.querySelector('[data-rule-row="legacy-sender"] [data-priority-level="P1"]')?.textContent).toBe("关注（至少 P1）");
+  expect(container?.querySelector('[data-rule-row="legacy-sender"] [data-priority-level="P1"]')?.textContent).toBe("关注（至少重要）");
+  expect(container?.textContent ?? "").not.toMatch(/\bP[012]\b/);
   expect(container?.querySelector('[data-rule-row="keyword-1"] [data-rule-position]')?.textContent).toBe("02");
   expect(container?.querySelector("[data-rules-feedback][aria-live='polite']")).not.toBeNull();
 });
@@ -478,7 +479,8 @@ test("distinguishes fixed P1 from legacy watch when editing and creating rules",
     { ...keywordRule, mode: "fixed" },
     expect.objectContaining({ type: "keyword", pattern: "人工跟进", level: "P1", mode: "watch" }),
   ]);
-  expect(container?.textContent).toContain("跳过该条 P0 规则");
+  expect(container?.textContent).toContain("跳过该条「紧急」规则");
+  expect(container?.textContent ?? "").not.toMatch(/\bP[012]\b/);
 });
 
 const historyPreview = {
@@ -512,8 +514,9 @@ test("previews a precise sender and explicitly applies the matching snapshot bef
   await clickButton("预览历史重算");
   expect(container?.textContent).toContain("保留手动判级 2 封");
   expect(container?.textContent).toContain("其中 1 封仅更新判级依据");
-  expect(container?.textContent).toContain("P2 → P1");
-  expect(container?.textContent).toContain("P2，更新依据");
+  expect(container?.textContent).toContain("常规 → 重要");
+  expect(container?.textContent).toContain("常规，更新依据");
+  expect(container?.textContent ?? "").not.toMatch(/\bP[012]\b/);
   const sampleLink = container?.querySelector<HTMLAnchorElement>('a[aria-label="邮件 #23（在新标签页打开详情）"]');
   expect(sampleLink?.getAttribute("href")).toBe("?view=mail&mail_id=23&history_sample=1");
   expect(sampleLink?.target).toBe("_blank");

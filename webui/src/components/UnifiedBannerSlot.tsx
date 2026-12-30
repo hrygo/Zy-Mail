@@ -4,6 +4,7 @@ import type { HumanComposeSession } from "../workspace/types";
 import { StandaloneDesktopStatusBanner } from "./StandaloneDesktopStatusBanner";
 import { SideDrawer } from "./ui";
 import { UiIcon } from "./ui/SvgIcon";
+import { formatPriorityLabel } from "../utils/priority-labels";
 
 export interface UnifiedBannerSlotProps {
   navigationError: string | null;
@@ -216,7 +217,7 @@ export function UnifiedBannerSlot({
             <div key={s.id} className="app-notice__row">
               <span>
                 <UiIcon name="lightbulb" size={14} /> 检测到发件人 <code>{s.pattern}</code> 已累计{" "}
-                {s.evidence_count} 次手动纠错，建议规则设定为 <strong>{s.proposed_level}</strong>。
+                {s.evidence_count} 次手动纠错，建议规则设定为 <strong>{formatPriorityLabel(s.proposed_level)}</strong>。
               </span>
               <div className="app-notice__actions">
                 <button

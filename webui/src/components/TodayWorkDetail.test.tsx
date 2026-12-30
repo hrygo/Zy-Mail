@@ -867,7 +867,9 @@ describe("TodayWorkDetail Component", () => {
 
     // Scannable situation summary inside <details>
     const situationMeta = container.querySelector(".today-more-summary-meta");
-    expect(situationMeta?.textContent).toContain("P1");
+    expect(situationMeta?.textContent).toContain("重要");
+    expect(situationMeta?.textContent ?? "").not.toMatch(/\bP[012]\b/);
+    expect(container.querySelector(".today-metadata-grid")?.textContent ?? "").not.toMatch(/\bP[012]\b/);
     expect(situationMeta?.textContent).toContain("等待 法务部");
 
     // Open dropdown and press Escape -> dropdown closes, event is defaultPrevented, focus returns to summary
