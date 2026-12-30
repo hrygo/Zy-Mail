@@ -1,6 +1,6 @@
 [package]
 name = "zy-mail-desktop"
-version = "2.2.5"
+version = "2.3.0"
 description = "小原 Mail standalone native desktop shell (coremail-standalone)"
 authors = ["hrygo"]
 edition = "2021"

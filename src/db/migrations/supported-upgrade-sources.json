@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
-  "target_version": "2.2.5",
+  "target_version": "2.3.0",
   "minimum_source_version": "0.0.0",
-  "source_range": ">=0.0.0 <2.2.5",
+  "source_range": ">=0.0.0 <2.3.0",
   "allow_reinstall": true,
   "allow_downgrade": false,
   "target_schema": {
@@ -19,8 +19,8 @@
     "reinstall",
     "resume"
   ],
-  "catalog_hash": "sha256:2a86ae0c678b59c19eadf7e2c002ef1541963b219fc0f4b2f3733d34d0a54f57",
-  "migration_bundle_hash": "sha256:f2aa6c23d7b5607a54ac118f208f2256a6305f999ec80e146933c316b6a6fdfe",
+  "catalog_hash": "sha256:25b12a68122ec43da5371d0ffd518ae74bd88761546ea4b4064022c86c9a4de9",
+  "migration_bundle_hash": "sha256:8f9117c0c1b66a4f07bf1197c8be739107db8dc40134cb6d780070ab11a9e991",
   "contract": "executable",
   "current_schema": "v2-005-priority-rule-history",
   "workspace_schema": "v2-005-priority-rule-history",
@@ -64,6 +64,12 @@
     {
       "version": "2.2.4",
       "revision": "3a50b90ab8fcfd4565cb3c01ee3c60b2c7bfc24b",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.2.5",
+      "revision": "e0d82c37170e3e209967187fa7bbc70195d3b71a",
       "profile_id": "epoch-2-f9d55734d40ea146",
       "migrated_profile_id": null
     }
@@ -118,5 +124,5 @@
     "historical_fingerprint": "disabled",
     "legacy_files_contract": "disabled"
   },
-  "policy_hash": "sha256:611b74faa3c086e382ed9c549d778769ee6e788b05d4facdd065a470dd984f09"
+  "policy_hash": "sha256:e7c4fa8c2c78056818493e6b10c7fbc62441d5f2891e83a22ec1fa5d7a8b3837"
 }
