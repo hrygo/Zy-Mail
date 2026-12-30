@@ -133,6 +133,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function formatAvatarInitial(entry: string): string {
+  const local = entry.split("@")[0]?.trim() || entry.trim();
+  const char = local.match(/[A-Za-z0-9\u4e00-\u9fa5]/)?.[0] || local[0] || "@";
+  return char.toUpperCase();
+}
+
+function extractEntryDomain(entry: string): string | null {
+  const atIndex = entry.lastIndexOf("@");
+  if (atIndex <= 0 || atIndex === entry.length - 1) return null;
+  return entry.slice(atIndex + 1).toLowerCase();
+}
+
 /** Mirror the server's normalization so the UI never submits something it would reject. */
 export function normalizeEntry(raw: string): string {
   const trimmed = raw.trim();
@@ -887,12 +899,19 @@ export function ProtectedRecipientsPanel({
             ) : (
               <div className="protected-recipients-inset-group">
                 <ul className="protected-recipients-list" aria-label="保护收件人名单">
-                  {rendered.map((entry) => (
+                  {rendered.map((entry) => {
+                    const domain = extractEntryDomain(entry);
+                    return (
                     <li key={entry} className="protected-recipients-row" data-protected-recipient={entry}>
-                      <span className="protected-recipients-row-icon" aria-hidden="true">
-                        <ProtectIcon kind="mail" size={14} />
+                      <span className="protected-recipients-avatar" aria-hidden="true">
+                        {formatAvatarInitial(entry)}
                       </span>
                       <span className="protected-recipients-address">{entry}</span>
+                      {domain && (
+                        <span className="protected-recipients-domain-tag" title={`域名 ${domain}`}>
+                          {domain}
+                        </span>
+                      )}
                       <button
                         type="button"
                         className="protected-recipients-remove"
@@ -904,7 +923,8 @@ export function ProtectedRecipientsPanel({
                         移除
                       </button>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
                 {draft.length > rendered.length && (
                   <div className="protected-recipients-overflow" role="status">

@@ -3209,6 +3209,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       <UnifiedBannerSlot
         navigationError={navigationError}
         onDismissNavigationError={() => setNavigationError(null)}
+        sessionNeedsAction={health?.sessionState === "needs_action"}
+        onOpenSessionStatus={openSystemStatus}
         unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
         unverifiedTarget={workAlerts.unverifiedTarget}
         onNavigateUnverifiedDeliveries={() => void requestNavigation(() => {
@@ -3459,6 +3461,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             <div className={`mailbox-pane ${selection ? "workspace-pane--hidden-narrow" : ""}`}>
               <MailboxListPanel
                 folder={folder}
+                sessionReadOnly={health?.sessionState === "needs_action"}
                 mode={listMode}
                 onModeChange={handleModeChange}
                 levelFilter={levelFilter}
@@ -3508,6 +3511,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     folder={folder}
                     mails={mails}
                     isSpamView={folder === "inbound" && triageFilter === "spam"}
+                    sessionReadOnly={health?.sessionState === "needs_action"}
                     selectedId={selection?.kind === "mail" ? selection.emailId : undefined}
                     selectedIds={folder === "outbound" ? undefined : selectedMailIds}
                     onSelect={selectMail}

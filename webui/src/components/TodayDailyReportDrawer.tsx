@@ -1850,6 +1850,20 @@ export function TodayDailyReportDrawer({
             </div>
           )}
 
+          <div className="today-report-schedule-strip" data-testid="today-report-schedule-strip">
+            <span className="today-report-schedule-strip__copy">
+              <UiIcon name="clock" size={13} />
+              <span>晨间日报定时任务由本机 Agent 驱动</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-xs btn-secondary"
+              onClick={() => setScheduleOpen(true)}
+            >
+              定时设置
+            </button>
+          </div>
+
           {detail && !markdownMode && (activeTab === "actions" || detail.priorities.length > 0) && (
             <footer className="today-report-footer-hints" aria-hidden="true">
               {activeTab !== "actions" && (

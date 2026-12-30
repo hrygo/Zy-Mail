@@ -563,3 +563,61 @@ test("offers 回复原信 in evidence drawer for non-spam mails, hides for spam,
   const undoPatch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
   expect(JSON.parse(String(undoPatch?.[1]?.body))).toEqual({ status: "pending", version: 5 });
 });
+
+test("supports undo toast with ⌘Z keycap for plan_today and shows thread count in source preview", async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => ({ item: { id: 81, version: 3 } }) };
+    }
+    if (url.includes("/api/emails/88/thread")) {
+      return { ok: true, status: 200, json: async () => ({ count: 4, emails: [] }) };
+    }
+    if (url.includes("/api/emails/88")) {
+      return { ok: true, status: 200, json: async () => ({ id: 88, subject: "Thread mail", from_name: "Bob", date: "2026-08-10", body_text: "Thread body" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [{ id: 81, version: 2, description: "Follow up", priority: "normal", status: "pending", email_id: 88, subject: "Thread mail", planned_for: null }],
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel onSelectMailById={vi.fn()} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const srcBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Thread mail"));
+  await act(async () => {
+    srcBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(document.body.textContent).toContain("会话共 4 封");
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')?.click());
+
+  const planBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === "安排今天");
+  await act(async () => {
+    planBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const toast = container.querySelector('[data-testid="action-items-undo-toast"]');
+  expect(toast?.textContent).toContain("⌘Z");
+  await act(async () => {
+    toast?.querySelector<HTMLButtonElement>('[data-testid="action-items-undo-btn"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
+  expect(patches).toHaveLength(2);
+  expect(JSON.parse(String(patches[1]?.[1]?.body))).toEqual({ planned_for: null, version: 3 });
+});

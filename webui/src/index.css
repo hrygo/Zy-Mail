@@ -1651,6 +1651,13 @@ time, .tabular-nums, [data-tabular="true"] {
   color: var(--floating-island-fg);
 }
 
+.action-items-undo-toast__kbd {
+  border-color: var(--floating-island-border);
+  background: var(--floating-island-btn-bg);
+  color: var(--floating-island-fg);
+  flex-shrink: 0;
+}
+
 .action-items-undo-toast__progress {
   position: absolute;
   left: 0;
@@ -3520,8 +3527,31 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-1) var(--space-2) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-3);
   background: var(--surface-default);
+}
+
+.mail-row__cached-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.mailbox-readonly-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--border-width) solid var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+  font-size: var(--font-2xs);
 }
 
 .mailbox-loading {

@@ -284,6 +284,58 @@ describe("SearchView", () => {
     expect(onFiltersApply).not.toHaveBeenCalled();
   });
 
+  it("saves search presets locally and shows matched attachment shortcut card in detail pane", async () => {
+    const store = new Map<string, string>();
+    const storageMock: Storage = {
+      get length() { return store.size; },
+      clear: () => store.clear(),
+      getItem: (key) => store.get(key) ?? null,
+      key: (index) => Array.from(store.keys())[index] ?? null,
+      removeItem: (key) => { store.delete(key); },
+      setItem: (key, value) => { store.set(key, String(value)); },
+    };
+    const originalStorageDescriptor = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", { configurable: true, value: storageMock });
+    try {
+      const onSelectMailById = vi.fn();
+      const withAttachment = [{
+        ...results[0],
+        id: 77,
+        has_attachment: 1,
+        match_fields: ["attachment_name" as const],
+        match_excerpt: { field: "attachment_name" as const, text: "budget.pdf", highlight_start: 0, highlight_end: 6, attachment_name: "budget.pdf" },
+      }];
+      await renderSearch({
+        results: withAttachment,
+        total: 1,
+        selectedEmailId: 77,
+        selectedTab: "body",
+        onSelectMailById,
+      });
+
+      const queryLine = container?.querySelector(".search-view__query");
+      expect(queryLine?.textContent).not.toContain("不含垃圾邮件");
+
+      const saveBtn = container?.querySelector<HTMLButtonElement>('[data-testid="search-save-preset-btn"]');
+      expect(saveBtn?.textContent).toBe("存为常用");
+      await act(async () => saveBtn?.click());
+      expect(saveBtn?.textContent).toBe("已存常用");
+      expect(store.get("zymail_saved_searches_v1")).toContain("项目");
+      expect(container?.querySelector(".search-view__saved-bar")?.textContent).toContain("项目");
+
+      const attCard = container?.querySelector('[data-testid="search-matched-attachments-card"]');
+      expect(attCard?.textContent).toContain("budget.pdf");
+      await act(async () => attCard?.querySelector("button")?.click());
+      expect(onSelectMailById).toHaveBeenCalledWith(77, "attachments");
+    } finally {
+      if (originalStorageDescriptor) {
+        Object.defineProperty(window, "localStorage", originalStorageDescriptor);
+      } else {
+        delete (window as { localStorage?: Storage }).localStorage;
+      }
+    }
+  });
+
   it("uses a focus-trapped bottom-sheet filter dialog in a narrow content container", async () => {
     const originalResizeObserver = globalThis.ResizeObserver;
     class TestResizeObserver {
@@ -321,7 +373,8 @@ describe("SearchView", () => {
     await renderSearch({
       context: createEmptyMailSearchContext({ query: "项目", filters: { ...DEFAULT_MAIL_SEARCH_FILTERS } }),
     });
-    expect(container?.querySelector(".search-view__filter-summary")?.textContent).toBe(" · 全部邮件（不含垃圾邮件）");
+    expect(container?.querySelector(".search-view__filter-summary")).toBeNull();
+    expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：全部邮件（不含垃圾邮件）");
 
     await act(async () => root?.unmount());
     root = undefined;
@@ -331,7 +384,8 @@ describe("SearchView", () => {
         filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, includeSpam: true },
       }),
     });
-    expect(container?.querySelector(".search-view__filter-summary")?.textContent).toBe(" · 全部邮件（含垃圾邮件）");
+    expect(container?.querySelector(".search-view__filter-summary")).toBeNull();
+    expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：全部邮件（含垃圾邮件）");
   });
 
   it("explains that clearing filters keeps the keyword and the mail range", async () => {
