@@ -13,13 +13,14 @@ const PAGE_COMPONENTS = [
   "components/SearchView.tsx",
   "components/ActionItemsPanel.tsx",
   "workspace/KnowledgeWorkbench.tsx",
+  "components/SettingsPanel.tsx",
   "components/PriorityRulesPanel.tsx",
   "components/ProtectedRecipientsPanel.tsx",
   "components/ServiceStatusPanel.tsx",
 ];
 
 describe("UI/UX layout consistency contract", () => {
-  it("all 10 page components adopt PageHeaderPortal and zero legacy useHeaderSlots calls remain", () => {
+  it("all 11 page components adopt PageHeaderPortal and zero legacy useHeaderSlots calls remain", () => {
     for (const rel of PAGE_COMPONENTS) {
       const source = readSrc(rel);
       expect(source, `${rel} should render PageHeaderPortal`).toContain("PageHeaderPortal");

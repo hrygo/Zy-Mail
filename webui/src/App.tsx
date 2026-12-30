@@ -101,10 +101,7 @@ function lazyWithPreload<T extends React.ComponentType<any>>(loader: () => Promi
 const HotkeysHelpModal = lazyWithPreload(() => import("./components/HotkeysHelpModal").then((m) => ({ default: m.HotkeysHelpModal })));
 const SoftwareUpdateModal = lazyWithPreload(() => import("./components/SoftwareUpdateModal").then((m) => ({ default: m.SoftwareUpdateModal })));
 const OnboardingModal = lazyWithPreload(() => import("./components/OnboardingModal").then((m) => ({ default: m.OnboardingModal })));
-const ServiceStatusPanel = lazyWithPreload(() => import("./components/ServiceStatusPanel").then((m) => ({ default: m.ServiceStatusPanel })));
 const ActionItemsPanel = lazyWithPreload(() => import("./components/ActionItemsPanel").then((m) => ({ default: m.ActionItemsPanel })));
-const PriorityRulesPanel = lazyWithPreload(() => import("./components/PriorityRulesPanel").then((m) => ({ default: m.PriorityRulesPanel })));
-const ProtectedRecipientsPanel = lazyWithPreload(() => import("./components/ProtectedRecipientsPanel").then((m) => ({ default: m.ProtectedRecipientsPanel })));
 const MailDraftsPanel = lazyWithPreload(() => import("./components/MailDraftsPanel").then((m) => ({ default: m.MailDraftsPanel })));
 const ComposeMailView = lazyWithPreload(() => import("./components/ComposeMailView").then((m) => ({ default: m.ComposeMailView })));
 const SearchView = lazyWithPreload(() => import("./components/SearchView").then((m) => ({ default: m.SearchView })));
@@ -117,10 +114,7 @@ export function preloadLazyViews(): Promise<unknown> {
     HotkeysHelpModal.preload(),
     SoftwareUpdateModal.preload(),
     OnboardingModal.preload(),
-    ServiceStatusPanel.preload(),
     ActionItemsPanel.preload(),
-    PriorityRulesPanel.preload(),
-    ProtectedRecipientsPanel.preload(),
     MailDraftsPanel.preload(),
     ComposeMailView.preload(),
     SearchView.preload(),
@@ -454,7 +448,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [syncRunning, setSyncRunning] = useState<boolean>(false);
   const syncLockRef = useRef<boolean>(false);
   const requestSyncRef = useRef<(type: "fetch" | "fetchSent") => void>(() => {});
-  const openSettingsRef = useRef<(section?: SettingsSection) => void>(() => {});
+  const openSettingsRef = useRef<(section?: SettingsSection, options?: { rulesTab?: "priority" | "protected"; accountFocus?: "activity" }) => void>(() => {});
   const openHumanComposeRef = useRef<(launch: HumanComposeLaunch) => void>(() => {});
   const handleToggleSidebarRef = useRef<() => void>(() => {});
   const focusGlobalSearchRef = useRef<() => void>(() => {});
@@ -463,10 +457,25 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const openPlanTodayRef = useRef<() => void>(() => {});
   const openDailyReportRef = useRef<() => void>(() => {});
   const menuMailActionRef = useRef<(action: "mail_reply" | "mail_reply_all" | "mail_forward" | "mail_mark_handled" | "mail_snooze") => void>(() => {});
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
-  const settingsReturnRef = useRef<{ view: Exclude<AppView, "settings">; folder: "inbound" | "outbound"; label: string }>({
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    () => (initialNav.view === "settings" ? (initialNav.settingsSection ?? "general") : "general"),
+  );
+  const [settingsRulesTab, setSettingsRulesTab] = useState<"priority" | "protected">(
+    () => (initialNav.view === "settings" && initialNav.settingsRulesTab ? initialNav.settingsRulesTab : "priority"),
+  );
+  const [settingsAccountFocus, setSettingsAccountFocus] = useState<"activity" | null>(
+    () => (initialNav.view === "settings" && initialNav.settingsAccountFocus === "activity" ? "activity" : null),
+  );
+  const [settingsAccountFocusNonce, setSettingsAccountFocusNonce] = useState(0);
+  const settingsReturnRef = useRef<{
+    view: Exclude<AppView, "settings">;
+    folder: "inbound" | "outbound";
+    triageFilter: "all" | "spam";
+    label: string;
+  }>({
     view: "today",
     folder: "inbound",
+    triageFilter: "all",
     label: "返回今日",
   });
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
@@ -702,6 +711,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       navState.knowledgeEntryId = knowledgeSelectedEntryId;
     } else if (view === "actions") {
       navState.actionSourceEmailId = actionSourceEmailId;
+    } else if (view === "settings") {
+      navState.settingsSection = settingsSection;
+      if (settingsSection === "rules") {
+        navState.settingsRulesTab = settingsRulesTab;
+      } else if (settingsSection === "account" && settingsAccountFocus === "activity") {
+        navState.settingsAccountFocus = "activity";
+      }
     }
     const prevNav = lastNavViewRef.current;
     const isSpamNav = folder !== "outbound" && triageFilter === "spam" ? "spam" : "all";
@@ -712,7 +728,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     isRestoringPopStateRef.current = false;
     saveNavigationState(navState, { mode: shouldPush ? "push" : "replace" });
     navigationUrlRef.current = window.location.href;
-  }, [view, folder, triageFilter, selection, knowledgeSelectedEntryId, actionSourceEmailId]);
+  }, [view, folder, triageFilter, selection, knowledgeSelectedEntryId, actionSourceEmailId, settingsSection, settingsRulesTab, settingsAccountFocus]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -739,6 +755,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             setKnowledgeSelectedEntryId(nav.knowledgeEntryId ?? null);
           } else if (nav.view === "actions") {
             setActionSourceEmailId(nav.actionSourceEmailId ?? null);
+          } else if (nav.view === "settings") {
+            const nextSection = nav.settingsSection ?? "general";
+            setSettingsSection(nextSection);
+            setSettingsRulesTab(nextSection === "rules" ? (nav.settingsRulesTab ?? "priority") : "priority");
+            setSettingsAccountFocus(nav.settingsAccountFocus ?? null);
+            if (nav.settingsAccountFocus === "activity") {
+              setSettingsAccountFocusNonce((n) => n + 1);
+            }
           } else if (nav.view === "mail-drafts" && nav.mailDraftId) {
             // A newly opened approval link explicitly chooses another proposal;
             // it must not inherit the last in-app list snapshot.
@@ -1629,7 +1653,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, [refreshUpdateStatus]);
 
   useEffect(() => {
-    const selectors = ".service-status-page, .priority-rules-container, .protected-recipients-container, .archetype-canvas";
+    const selectors = ".settings-content-pane, .archetype-canvas";
     document.querySelectorAll<HTMLElement>(selectors).forEach((el) => {
       el.scrollTop = 0;
     });
@@ -2098,9 +2122,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const currentCompose = activeComposeSessionRef.current;
       const labels: Partial<Record<AppView, string>> = {
         compose: "返回写邮件", "mail-drafts": "返回草稿箱", today: "返回今日", actions: "返回行动项",
-        jobs: "返回同步与状态", "knowledge-workbench": "返回知识工作台",
-        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置",
-        "service-status": "返回同步与状态", settings: "返回偏好设置",
+        "knowledge-workbench": "返回知识工作台", settings: "返回偏好设置",
       };
       setSearchOrigin({
         ...viewRef.current,
@@ -2773,11 +2795,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     },
     onEscapeTopLevel: () => {
       if (view === "settings") {
-        void requestNavigation(() => {
-          const target = settingsReturnRef.current;
-          if (target.view === "mail") setFolder(target.folder);
-          setView(target.view);
-        });
+        returnFromSettings();
         return true;
       }
       return false;
@@ -2886,34 +2904,76 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       });
   };
 
-  const openSystemStatus = () => void requestNavigation(() => setView("service-status"));
-  const openSettings = (section?: SettingsSection) => void requestNavigation(() => {
-    if (view !== "settings") {
-      const returnLabels: Partial<Record<AppView, string>> = {
-        today: "返回今日",
-        compose: "返回写邮件",
-        "mail-drafts": "返回草稿箱",
-        actions: "返回行动项",
-        search: "返回搜索",
-        jobs: "返回同步与状态",
-        "service-status": "返回同步与状态",
-        "knowledge-workbench": "返回知识工作台",
-        "priority-rules": "返回优先级规则",
-        "protected-recipients": "返回收件人保护",
-      };
-      settingsReturnRef.current = {
-        view,
-        folder,
-        label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : "返回收件箱"),
-      };
+  const openSettings = (
+    section?: SettingsSection,
+    options?: { rulesTab?: "priority" | "protected"; accountFocus?: "activity" },
+  ) => {
+    const nextSection = section ?? (view === "settings" ? settingsSection : "general");
+    const nextRulesTab = nextSection === "rules" ? (options?.rulesTab ?? settingsRulesTab) : settingsRulesTab;
+
+    // Avoid prompting to discard edits when re-invoking the already active settings view/tab.
+    if (
+      view === "settings"
+      && nextSection === settingsSection
+      && (nextSection !== "rules" || nextRulesTab === settingsRulesTab)
+    ) {
+      if (nextSection === "account" && options?.accountFocus === "activity") {
+        setSettingsAccountFocus("activity");
+        setSettingsAccountFocusNonce((n) => n + 1);
+      } else if (nextSection === "account") {
+        setSettingsAccountFocus(null);
+      }
+      return;
     }
-    if (section) setSettingsSection(section);
-    else if (view !== "settings") setSettingsSection("general");
-    setView("settings");
-  });
+
+    void requestNavigation(() => {
+      if (view !== "settings") {
+        const returnLabels: Partial<Record<AppView, string>> = {
+          today: "返回今日",
+          compose: "返回写邮件",
+          "mail-drafts": "返回草稿箱",
+          actions: "返回行动项",
+          search: "返回搜索",
+          "knowledge-workbench": "返回知识工作台",
+        };
+        const returnTriage: "all" | "spam" = triageFilter === "spam" ? "spam" : "all";
+        settingsReturnRef.current = {
+          view,
+          folder,
+          triageFilter: returnTriage,
+          label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : (returnTriage === "spam" ? "返回垃圾邮件" : "返回收件箱")),
+        };
+      }
+      setSettingsSection(nextSection);
+      if (nextSection === "rules" && options?.rulesTab) {
+        setSettingsRulesTab(options.rulesTab);
+      }
+      if (nextSection === "account" && options?.accountFocus === "activity") {
+        setSettingsAccountFocus("activity");
+        setSettingsAccountFocusNonce((n) => n + 1);
+      } else {
+        setSettingsAccountFocus(null);
+      }
+      setView("settings");
+    });
+  };
+  const openSystemStatus = () => openSettings("account");
+  const openSyncActivity = () => openSettings("account", { accountFocus: "activity" });
+  const handleSettingsSectionChange = useCallback(
+    (nextSection: SettingsSection, nextRulesTab?: "priority" | "protected") => {
+      setSettingsSection(nextSection);
+      if (nextRulesTab) setSettingsRulesTab(nextRulesTab);
+      setSettingsAccountFocus(null);
+    },
+    [],
+  );
   const returnFromSettings = () => void requestNavigation(() => {
     const target = settingsReturnRef.current;
-    if (target.view === "mail") setFolder(target.folder);
+    setSettingsAccountFocus(null);
+    if (target.view === "mail") {
+      setFolder(target.folder);
+      setTriageFilter(target.folder === "outbound" ? "all" : target.triageFilter);
+    }
     setView(target.view);
   });
   const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6) => void requestNavigation(() => {
@@ -3055,7 +3115,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             disableCollapse={compactViewport}
             onSync={requestSync}
             onOpenStatus={openSystemStatus}
-            onOpenSettings={() => openSettings()}
+            onOpenSettings={() => openSettings("general")}
             onNavigateHome={() => void requestNavigation(() => setView("today"))}
             onOpenUpdate={openSoftwareUpdate}
             updateBadge={updateBadge}
@@ -3070,9 +3130,6 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               setView("mail-drafts");
             })}
             onNavigateActions={() => void requestNavigation(() => openActions())}
-            onNavigatePriorityRules={() => void requestNavigation(() => setView("priority-rules"))}
-            onNavigateProtectedRecipients={() => void requestNavigation(() => setView("protected-recipients"))}
-            onNavigateJobs={() => void requestNavigation(() => setView("jobs"))}
             onNavigateWorkspace={() => void requestNavigation(() => navigateWorkspace())}
           />
         </div>
@@ -3086,7 +3143,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               embedMode={embedMode}
               onSync={requestSync}
               onNavigateHome={() => void requestNavigation(() => setView("today"))}
-              onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+              onOpenJobs={openSyncActivity}
               onOpenStatus={openSystemStatus}
               onOpenUpdate={openSoftwareUpdate}
               onOpenOnboarding={embedMode === "desktop" ? undefined : () => setOnboardingState("manual")}
@@ -3146,7 +3203,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           setView("mail-drafts");
         })}
         failedJobsCount={workAlerts.failedJobsCount}
-        onOpenFailedJobs={openSystemStatus}
+        onOpenFailedJobs={openSyncActivity}
         sentLookup={sentLookup}
         showSentLookup={view === "mail" && folder === "outbound"}
         syncRunning={syncRunning}
@@ -3211,16 +3268,6 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onEmailReadChanges={handleEmailReadChanges}
               syncRunning={syncRunning}
             />
-          </div>
-        ) : view === "priority-rules" ? (
-          <div className="workspace-single-pane">
-            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
-              <PriorityRulesPanel onHistoryApplied={refreshForExternalDataChange} onNavigationGuardChange={registerNavigationGuard} />
-            </Suspense>
-          </div>
-        ) : view === "protected-recipients" ? (
-          <div className="workspace-single-pane">
-            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}><ProtectedRecipientsPanel onNavigationGuardChange={registerNavigationGuard} /></Suspense>
           </div>
         ) : view === "mail-drafts" ? (
           <div className="workspace-single-pane">
@@ -3356,29 +3403,20 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               />
             </Suspense>
           </div>
-        ) : view === "jobs" || view === "service-status" ? (
-          <div className="workspace-single-pane">
-            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
-              <ServiceStatusPanel
-                onLogin={handleLoginInstruction}
-                onRetrySync={requestSync}
-                onStatusChange={(next) => setSystemOverall(next.overall)}
-                syncRunning={syncRunning}
-                activeJobType={activeJobType}
-                initialSection={view === "jobs" ? "activity" : undefined}
-              />
-            </Suspense>
-          </div>
         ) : view === "settings" ? (
           <div className="workspace-single-pane">
             <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
               <SettingsPanel
                 initialSection={settingsSection}
+                initialRulesTab={settingsRulesTab}
+                accountFocus={settingsAccountFocus}
+                accountFocusNonce={settingsAccountFocusNonce}
                 returnLabel={settingsReturnRef.current.label}
                 onBack={returnFromSettings}
+                onSectionChange={handleSettingsSectionChange}
+                onNavigateWorkspace={() => void requestNavigation(() => navigateWorkspace())}
                 onLogin={handleLoginInstruction}
                 onRetrySync={requestSync}
-                onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
                 onStatusChange={(next) => setSystemOverall(next.overall)}
                 onHistoryApplied={refreshForExternalDataChange}
                 onNavigationGuardChange={registerNavigationGuard}
@@ -3534,7 +3572,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       <SyncToast
         toast={syncToast}
         onClose={() => setSyncToast(null)}
-        onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+        onOpenJobs={openSyncActivity}
       />
 
 
@@ -3570,6 +3608,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             isOpen={isOnboardingOpen}
             manualOpen={onboardingState === "manual"}
             onClose={() => setOnboardingState("closed")}
+            onOpenSettings={() => openSettings("general")}
             todayReportAvailable={view === "today" && latestReportDate !== undefined ? latestReportDate === getCstTodayDateStr() : undefined}
             onViewTodayReport={() => void requestNavigation(() => {
               setView("today");
@@ -3607,7 +3646,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         })}
         onSyncInbox={() => requestSyncRef.current("fetch")}
         onSyncOutbound={() => requestSyncRef.current("fetchSent")}
-        onOpenSettings={() => openSettingsRef.current()}
+        onOpenSettings={(section, options) => openSettingsRef.current(section, options)}
         onToggleSidebar={() => handleToggleSidebarRef.current()}
         onOpenHotkeys={() => setIsHotkeysOpen(true)}
         onNavigateView={(target) => void requestNavigation(() => {
@@ -3635,15 +3674,6 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               setFolder("inbound");
               setTriageFilter("spam");
               setView("mail");
-              break;
-            case "status":
-              setView("service-status");
-              break;
-            case "rules":
-              setView("priority-rules");
-              break;
-            case "protected":
-              setView("protected-recipients");
               break;
           }
         })}

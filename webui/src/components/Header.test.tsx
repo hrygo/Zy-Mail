@@ -14,9 +14,6 @@ const baseSidebarProps = {
   onNavigateCompose: () => {},
   onNavigateMailDrafts: () => {},
   onNavigateActions: () => {},
-  onNavigatePriorityRules: () => {},
-  onNavigateProtectedRecipients: () => {},
-  onNavigateJobs: () => {},
   onNavigateWorkspace: () => {},
 };
 
@@ -60,7 +57,7 @@ describe("Header", () => {
     expect(container.querySelector('[role="search"]')?.querySelector(".sync-popover")).toBeNull();
   });
 
-  it("shows the current application version beside the brand in sidebar topbar", async () => {
+  it("keeps brand/version out of sidebar topbar and shows web update trigger directly in footer", async () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -72,17 +69,14 @@ describe("Header", () => {
           health={null}
           error={null}
           syncRunning={false}
+          onOpenUpdate={() => {}}
         />
       );
     });
 
-    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-    await act(async () => {
-      moreToggle?.click();
-    });
     const versionBadge = container.querySelector(".brand-banner-silver__version");
-    expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
-    expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+    expect(versionBadge?.textContent).toContain(`v${packageJson.version}`);
+    expect(versionBadge?.getAttribute("aria-label")).toContain(`当前版本 v${packageJson.version}`);
     expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
   });
 
@@ -135,12 +129,9 @@ describe("Header", () => {
       );
     });
 
-    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-    await act(async () => {
-      moreToggle?.click();
-    });
     const versionButton = container.querySelector<HTMLButtonElement>("button#software-update-trigger");
     expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
+    expect(versionButton).not.toBeNull();
     expect(versionButton?.dataset.open).toBeUndefined();
     expect(versionButton?.getAttribute("aria-expanded")).toBe("false");
     expect(versionButton?.textContent).toContain(`v${packageJson.version}`);
@@ -317,13 +308,8 @@ describe("Header", () => {
           />
         );
       });
-      const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-      await act(async () => {
-        moreToggle?.click();
-      });
-      const versionBadge = container.querySelector(".brand-banner-silver__version");
-      expect(versionBadge?.textContent).toBe(`v${packageJson.version}`);
-      expect(versionBadge?.getAttribute("aria-label")).toBe(`版本 v${packageJson.version}`);
+      expect(container.querySelector("#software-update-trigger")).toBeNull();
+      expect(container.querySelector(".sidebar-hub__meta-footer")).toBeNull();
     } finally {
       delete document.documentElement.dataset.desktopPlatform;
     }
@@ -422,13 +408,7 @@ describe("Header", () => {
 
     expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
     expect(container.querySelector(".sidebar-nav__topbar [data-testid='sidebar-compose']")).not.toBeNull();
-
-    const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-    await act(async () => {
-      moreToggle?.click();
-    });
-    expect(container.querySelector(".sidebar-hub__meta-footer .sidebar-hub__meta-brand")?.textContent).toBe("小原 Mail");
-    expect(container.querySelector(".sidebar-hub__meta-footer .brand-banner-silver__version")?.textContent).toBe(`v${packageJson.version}`);
+    expect(container.querySelector(".sidebar-hub__meta-footer")).toBeNull();
 
     await act(async () => {
       root?.render(

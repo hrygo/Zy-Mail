@@ -121,4 +121,85 @@ describe("navigation persistence", () => {
     const fromStorage = parseNavigationFromStorage();
     expect(fromStorage?.triageFilter).toBe("spam");
   });
+
+  it("silently redirects legacy standalone settings views from URL, storage, and initialView props", () => {
+    const cases: Array<[string, string, string | undefined, string | undefined]> = [
+      ["service-status", "account", undefined, undefined],
+      ["jobs", "account", undefined, "activity"],
+      ["priority-rules", "rules", "priority", undefined],
+      ["protected-recipients", "rules", "protected", undefined],
+    ];
+    for (const [legacyView, section, rulesTab, accountFocus] of cases) {
+      window.history.replaceState(null, "", `/?view=${legacyView}`);
+      const fromUrl = parseNavigationFromUrl();
+      expect(fromUrl?.view).toBe("settings");
+      expect(fromUrl?.settingsSection).toBe(section);
+      expect(fromUrl?.settingsRulesTab).toBe(rulesTab);
+      expect(fromUrl?.settingsAccountFocus).toBe(accountFocus);
+
+      window.history.replaceState(null, "", "/");
+      window.localStorage.setItem(NAVIGATION_STORAGE_KEY, JSON.stringify({ view: legacyView }));
+      const fromStorage = parseNavigationFromStorage();
+      expect(fromStorage?.view).toBe("settings");
+      expect(fromStorage?.settingsSection).toBe(section);
+      expect(fromStorage?.settingsRulesTab).toBe(rulesTab);
+      expect(fromStorage?.settingsAccountFocus).toBe(accountFocus);
+
+      const fromProp = getInitialNavigation(legacyView);
+      expect(fromProp.view).toBe("settings");
+      expect(fromProp.settingsSection).toBe(section);
+      expect(fromProp.settingsRulesTab).toBe(rulesTab);
+      expect(fromProp.settingsAccountFocus).toBe(accountFocus);
+    }
+  });
+
+  it("round-trips unified settings section, rules tab, and account focus query parameters", () => {
+    saveNavigationState({ view: "settings", settingsSection: "rules", settingsRulesTab: "protected" });
+    expect(window.location.search).toContain("view=settings");
+    expect(window.location.search).toContain("section=rules");
+    expect(window.location.search).toContain("tab=protected");
+    expect(parseNavigationFromUrl()?.settingsRulesTab).toBe("protected");
+
+    saveNavigationState({ view: "settings", settingsSection: "account", settingsAccountFocus: "activity" });
+    expect(window.location.search).toContain("section=account");
+    expect(window.location.search).toContain("focus=activity");
+    expect(parseNavigationFromUrl()?.settingsAccountFocus).toBe("activity");
+  });
+
+  it("parses hash-based settings routes and safely falls back on malformed params", () => {
+    window.history.replaceState(null, "", "/#view=settings&section=rules&tab=protected");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "rules",
+      settingsRulesTab: "protected",
+    });
+
+    window.history.replaceState(null, "", "/#/settings?section=rules&tab=protected");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "rules",
+      settingsRulesTab: "protected",
+    });
+
+    window.history.replaceState(null, "", "/#/jobs?from=toast");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "account",
+      settingsAccountFocus: "activity",
+    });
+
+    window.history.replaceState(null, "", "/#view=priority-rules");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "rules",
+      settingsRulesTab: "priority",
+    });
+
+    window.history.replaceState(null, "", "/?view=settings&section=bogus&tab=nope&focus=bad");
+    const malformed = parseNavigationFromUrl();
+    expect(malformed?.view).toBe("settings");
+    expect(malformed?.settingsSection).toBe("general");
+    expect(malformed?.settingsRulesTab).toBeUndefined();
+    expect(malformed?.settingsAccountFocus).toBeUndefined();
+  });
 });

@@ -133,10 +133,11 @@ describe("responsive layout architecture contract", () => {
     expect(onboardingCss).toContain("max-height: min(90dvh, calc(100dvh - var(--space-6)));");
     expect(desktopBridgeCss).not.toMatch(/\.zm-desktop-card:hover\s*\{[^}]*translateY/);
 
-    // Expanded sidebar scrolls safely in short native windows while collapsed popover stays unclipped and compact
+    // Expanded sidebar scrolls safely in short native windows while collapsed footer keeps a single gear trigger
     expect(searchCss).toMatch(/\.workspace-sidebar-nav\[data-collapsed="false"\]\s*\{[^}]*overflow-y:\s*auto;/);
     expect(searchCss).toMatch(/\.workspace-sidebar-nav\[data-collapsed="true"\]\s*\{[^}]*overflow:\s*visible;/);
-    expect(searchCss).toMatch(/\.sidebar-more-popover\s*\{[^}]*width:\s*min\(236px,/);
+    expect(searchCss).not.toContain(".sidebar-more-popover");
+    expect(searchCss).toMatch(/\.sidebar-hub__settings-trigger\s*\{[^}]*position:\s*relative;/);
     expect(indexCss).toMatch(/\.sync-toast-container\s*\{[^}]*width:\s*min\(420px,\s*calc\(100% - var\(--space-8\)\)\);/);
 
     // M3 & M4: mailbox list & detail/thread native ergonomics

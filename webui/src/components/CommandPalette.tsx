@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MailSearchRecord } from "../types";
 import type { AppearanceMode } from "../utils/appearance";
+import type { SettingsSection } from "./SettingsPanel";
 import { describeMailSearchRecord } from "../search-state";
 import { UiIcon, type UiIconName } from "./ui/SvgIcon";
 import { restoreFocusSafely } from "../utils/focusTrap";
@@ -17,7 +18,10 @@ export interface CommandPaletteProps {
   onOpenDailyReport: () => void;
   onSyncInbox: () => void;
   onSyncOutbound: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (
+    section?: SettingsSection,
+    options?: { rulesTab?: "priority" | "protected"; accountFocus?: "activity" },
+  ) => void;
   onToggleSidebar: () => void;
   onOpenHotkeys: () => void;
   onNavigateView: (target:
@@ -27,10 +31,7 @@ export interface CommandPaletteProps {
     | "drafts"
     | "actions"
     | "knowledge"
-    | "spam"
-    | "status"
-    | "rules"
-    | "protected") => void;
+    | "spam") => void;
   onChangeAppearance: (mode: AppearanceMode) => void;
 }
 
@@ -129,10 +130,50 @@ export function CommandPalette({
       id: "action-settings",
       group: "快捷操作",
       label: "打开偏好设置",
-      keywords: "settings preferences config 设置 偏好 选项",
+      keywords: "settings preferences config general 设置 偏好 选项 通用 桌面",
       icon: "target",
       shortcut: "⌘,",
-      run: onOpenSettings,
+      run: () => onOpenSettings("general"),
+    },
+    {
+      id: "settings-notifications",
+      group: "快捷操作",
+      label: "偏好设置：通知与免打扰",
+      keywords: "settings notifications dnd badge privacy 通知 免打扰 徽标 隐私",
+      icon: "clock",
+      run: () => onOpenSettings("notifications"),
+    },
+    {
+      id: "settings-account",
+      group: "快捷操作",
+      label: "偏好设置：账户与同步",
+      keywords: "settings status sync health jobs account 日志 状态 同步 账户",
+      icon: "bar-chart",
+      run: () => onOpenSettings("account"),
+    },
+    {
+      id: "settings-rules",
+      group: "快捷操作",
+      label: "偏好设置：优先级规则",
+      keywords: "settings priority rules 优先级 规则",
+      icon: "ruler",
+      run: () => onOpenSettings("rules", { rulesTab: "priority" }),
+    },
+    {
+      id: "settings-protected",
+      group: "快捷操作",
+      label: "偏好设置：收件人保护",
+      keywords: "settings protected recipients guard 收件人 保护",
+      icon: "shield-check",
+      run: () => onOpenSettings("rules", { rulesTab: "protected" }),
+    },
+    {
+      id: "settings-integration",
+      group: "快捷操作",
+      label: "偏好设置：AI 与宿主集成",
+      keywords: "settings ai dsh cli skill diagnostics 集成 诊断",
+      icon: "sparkles",
+      run: () => onOpenSettings("integration"),
     },
     {
       id: "action-toggle-sidebar",
@@ -213,30 +254,6 @@ export function CommandPalette({
       keywords: "spam junk quarantine 垃圾 隔离",
       icon: "shield-alert",
       run: () => onNavigateView("spam"),
-    },
-    {
-      id: "view-status",
-      group: "前往视图",
-      label: "同步与状态",
-      keywords: "status sync health jobs 日志 状态 同步",
-      icon: "bar-chart",
-      run: () => onNavigateView("status"),
-    },
-    {
-      id: "view-rules",
-      group: "前往视图",
-      label: "优先级规则",
-      keywords: "priority rules 优先级 规则",
-      icon: "ruler",
-      run: () => onNavigateView("rules"),
-    },
-    {
-      id: "view-protected",
-      group: "前往视图",
-      label: "收件人保护",
-      keywords: "protected recipients guard 收件人 保护",
-      icon: "shield-check",
-      run: () => onNavigateView("protected"),
     },
     {
       id: "appearance-system",

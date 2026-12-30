@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import "../styles/onboarding.css";
+import "../styles/settings.css";
 import { BRAND_DISPLAY_NAME } from "../brand";
 import {
-  exportDesktopDiagnostics,
   fetchDesktopPreferences,
   setDesktopBadgeMode,
   setDesktopDndUntil,
@@ -18,11 +17,7 @@ import {
   type NativeNotificationPermissionState,
 } from "../utils/nativeNotifications";
 
-export type DesktopPreferencesMode =
-  | "onboarding"
-  | "settings-general"
-  | "settings-notifications"
-  | "settings-diagnostics";
+export type DesktopPreferencesMode = "general" | "notifications";
 
 export interface DesktopPreferencesSectionProps {
   mode: DesktopPreferencesMode;
@@ -72,12 +67,10 @@ export function DesktopPreferencesSection({
   const [notificationPermission, setNotificationPermission] = useState<
     NativeNotificationPermissionState | "checking"
   >("checking");
-  const [diagnosticExportMessage, setDiagnosticExportMessage] = useState<string | null>(null);
 
   const isStandalone = surfaceInfo?.surface === "standalone-desktop";
-  const showGeneral = mode === "onboarding" || mode === "settings-general";
-  const showNotifications = mode === "onboarding" || mode === "settings-notifications";
-  const showDiagnostics = mode === "onboarding" || mode === "settings-diagnostics";
+  const showGeneral = mode === "general";
+  const showNotifications = mode === "notifications";
 
   useEffect(() => {
     if (!active || !isStandalone || !surfaceInfo) return;
@@ -169,25 +162,20 @@ export function DesktopPreferencesSection({
 
   return (
     <div
-      className={mode === "onboarding" ? "onboarding-prefs-group" : "settings-prefs-group"}
-      data-testid={mode === "onboarding" ? "standalone-desktop-preferences" : `settings-desktop-${mode}`}
+      className="settings-prefs-group"
+      data-testid={`settings-desktop-${mode}`}
     >
-      {mode === "onboarding" && (
-        <div className="onboarding-prefs-group__header">
-          <h4 className="onboarding-callout-title">桌面端常驻偏好</h4>
-        </div>
-      )}
-      <div className="onboarding-prefs-list">
+      <div className="settings-prefs-list">
         {showNotifications && (
-          <label className="onboarding-pref-row onboarding-pref-row--select">
-            <span className="onboarding-pref-row__meta">
-              <span className="onboarding-pref-row__label">应用程序徽标</span>
-              <span className="onboarding-pref-row__hint">
+          <label className="settings-pref-row settings-pref-row--select">
+            <span className="settings-pref-row__meta">
+              <span className="settings-pref-row__label">应用程序徽标</span>
+              <span className="settings-pref-row__hint">
                 控制 Dock 或任务栏中的未读提醒计数
               </span>
             </span>
             <select
-              className="onboarding-pref-select"
+              className="settings-pref-select"
               data-testid="standalone-badge-mode"
               aria-label="应用程序徽标计数模式"
               value={badgeMode}
@@ -203,12 +191,12 @@ export function DesktopPreferencesSection({
         )}
 
         {showGeneral && surfaceInfo.desktopCapabilities.tray && (
-          <label className="onboarding-pref-row">
-            <span className="onboarding-pref-row__label">关闭窗口时最小化到系统托盘</span>
-            <span className="onboarding-switch">
+          <label className="settings-pref-row">
+            <span className="settings-pref-row__label">关闭窗口时最小化到系统托盘</span>
+            <span className="settings-switch">
               <input
                 type="checkbox"
-                className="onboarding-switch__input"
+                className="settings-switch__input"
                 checked={trayEnabled}
                 onChange={(e) => {
                   const enabled = e.target.checked;
@@ -216,18 +204,18 @@ export function DesktopPreferencesSection({
                   void updateDesktopPreference("tray", enabled, surfaceInfo).catch(() => {});
                 }}
               />
-              <span className="onboarding-switch__track" aria-hidden="true" />
+              <span className="settings-switch__track" aria-hidden="true" />
             </span>
           </label>
         )}
 
         {showGeneral && surfaceInfo.desktopCapabilities.autostart && (
-          <label className="onboarding-pref-row">
-            <span className="onboarding-pref-row__label">开机自动启动 {BRAND_DISPLAY_NAME}</span>
-            <span className="onboarding-switch">
+          <label className="settings-pref-row">
+            <span className="settings-pref-row__label">开机自动启动 {BRAND_DISPLAY_NAME}</span>
+            <span className="settings-switch">
               <input
                 type="checkbox"
-                className="onboarding-switch__input"
+                className="settings-switch__input"
                 checked={autostartEnabled}
                 onChange={(e) => {
                   const enabled = e.target.checked;
@@ -235,24 +223,24 @@ export function DesktopPreferencesSection({
                   void updateDesktopPreference("autostart", enabled, surfaceInfo).catch(() => {});
                 }}
               />
-              <span className="onboarding-switch__track" aria-hidden="true" />
+              <span className="settings-switch__track" aria-hidden="true" />
             </span>
           </label>
         )}
 
         {showNotifications && surfaceInfo.desktopCapabilities.nativeNotifications && (
           <>
-            <label className="onboarding-pref-row">
-              <span className="onboarding-pref-row__meta">
-                <span className="onboarding-pref-row__label">启用系统新邮件通知</span>
-                <span className="onboarding-pref-row__hint">
+            <label className="settings-pref-row">
+              <span className="settings-pref-row__meta">
+                <span className="settings-pref-row__label">启用系统新邮件通知</span>
+                <span className="settings-pref-row__hint">
                   主窗口在前台时仍使用应用内轻提示，不重复弹横幅
                 </span>
               </span>
-              <span className="onboarding-switch">
+              <span className="settings-switch">
                 <input
                   type="checkbox"
-                  className="onboarding-switch__input"
+                  className="settings-switch__input"
                   checked={notificationsEnabled}
                   onChange={(e) => {
                     const enabled = e.target.checked;
@@ -261,18 +249,18 @@ export function DesktopPreferencesSection({
                     if (enabled) handleNotificationPermissionRequest();
                   }}
                 />
-                <span className="onboarding-switch__track" aria-hidden="true" />
+                <span className="settings-switch__track" aria-hidden="true" />
               </span>
             </label>
-            <label className="onboarding-pref-row onboarding-pref-row--select">
-              <span className="onboarding-pref-row__meta">
-                <span className="onboarding-pref-row__label">通知隐私模式</span>
-                <span className="onboarding-pref-row__hint">
+            <label className="settings-pref-row settings-pref-row--select">
+              <span className="settings-pref-row__meta">
+                <span className="settings-pref-row__label">通知隐私模式</span>
+                <span className="settings-pref-row__hint">
                   锁屏或共享屏幕时可隐藏发件人与主题
                 </span>
               </span>
               <select
-                className="onboarding-pref-select"
+                className="settings-pref-select"
                 data-testid="standalone-notification-privacy"
                 aria-label="通知隐私模式"
                 value={notificationPrivacyMode}
@@ -286,16 +274,16 @@ export function DesktopPreferencesSection({
                 <option value="minimal">锁屏极简隐藏</option>
               </select>
             </label>
-            <div className="onboarding-pref-row onboarding-pref-row--action">
-              <span className="onboarding-pref-row__meta">
-                <span className="onboarding-pref-row__label">免打扰</span>
-                <span className="onboarding-pref-row__hint">
+            <div className="settings-pref-row settings-pref-row--action">
+              <span className="settings-pref-row__meta">
+                <span className="settings-pref-row__label">免打扰</span>
+                <span className="settings-pref-row__hint">
                   {dndActive
                     ? "已开启，常规新邮件通知将暂时静音"
                     : "到点前不弹系统通知；登录失效提醒仍会放行"}
                 </span>
               </span>
-              <div className={mode === "settings-notifications" ? "settings-pref-actions" : undefined}>
+              <div className="settings-pref-actions">
                 <button
                   type="button"
                   className="btn btn-sm btn-secondary"
@@ -304,7 +292,7 @@ export function DesktopPreferencesSection({
                 >
                   {dndActive ? "取消免打扰" : "免打扰 1 小时"}
                 </button>
-                {mode === "settings-notifications" && !dndActive && (
+                {!dndActive && (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
@@ -316,13 +304,13 @@ export function DesktopPreferencesSection({
                 )}
               </div>
             </div>
-            <div className="onboarding-pref-row onboarding-pref-row--action">
-              <span className="onboarding-pref-row__meta">
-                <span className="onboarding-pref-row__label">系统通知权限</span>
+            <div className="settings-pref-row settings-pref-row--action">
+              <span className="settings-pref-row__meta">
+                <span className="settings-pref-row__label">系统通知权限</span>
                 <span
-                  className={`onboarding-pref-row__hint${
+                  className={`settings-pref-row__hint${
                     notificationPermission === "denied"
-                      ? " onboarding-pref-row__hint--warning"
+                      ? " settings-pref-row__hint--warning"
                       : ""
                   }`}
                   data-testid="standalone-notification-permission-status"
@@ -343,35 +331,6 @@ export function DesktopPreferencesSection({
               )}
             </div>
           </>
-        )}
-
-        {showDiagnostics && surfaceInfo.desktopCapabilities.diagnosticExport && (
-          <div className="onboarding-pref-row onboarding-pref-row--action">
-            <span className="onboarding-pref-row__meta">
-              <span className="onboarding-pref-row__label">诊断日志</span>
-              {diagnosticExportMessage && (
-                <span className="onboarding-callout-text" data-testid="standalone-export-diagnostics-status">
-                  {diagnosticExportMessage}
-                </span>
-              )}
-            </span>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              data-testid="standalone-export-diagnostics"
-              onClick={() => {
-                void exportDesktopDiagnostics(surfaceInfo)
-                  .then((outPath) => {
-                    setDiagnosticExportMessage(outPath ? `已导出脱敏诊断日志：${outPath}` : "当前环境不支持导出");
-                  })
-                  .catch(() => {
-                    setDiagnosticExportMessage("导出脱敏诊断日志失败");
-                  });
-              }}
-            >
-              导出脱敏诊断日志
-            </button>
-          </div>
         )}
       </div>
     </div>

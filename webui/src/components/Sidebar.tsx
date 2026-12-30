@@ -21,7 +21,7 @@ const versionStates: Record<UpdateBadgeKind, { label: string; shortLabel: string
 
 interface SidebarProps {
   embedMode?: EmbedMode;
-  view: "today" | "mail" | "compose" | "search" | "mail-drafts" | "actions" | "jobs" | "priority-rules" | "protected-recipients" | "service-status" | "knowledge-workbench" | "settings";
+  view: "today" | "mail" | "compose" | "search" | "mail-drafts" | "actions" | "knowledge-workbench" | "settings";
   folder: "inbound" | "outbound";
   triageFilter?: string;
   dashboard: Dashboard | null;
@@ -47,9 +47,6 @@ interface SidebarProps {
   onNavigateCompose: () => void;
   onNavigateMailDrafts: () => void;
   onNavigateActions: () => void;
-  onNavigatePriorityRules: () => void;
-  onNavigateProtectedRecipients: () => void;
-  onNavigateJobs: () => void;
   onNavigateWorkspace: () => void;
 }
 
@@ -95,9 +92,6 @@ export function Sidebar({
   onNavigateCompose,
   onNavigateMailDrafts,
   onNavigateActions,
-  onNavigatePriorityRules,
-  onNavigateProtectedRecipients,
-  onNavigateJobs,
   onNavigateWorkspace,
 }: SidebarProps) {
   const byDirection = dashboard?.byDirection || [];
@@ -120,7 +114,6 @@ export function Sidebar({
 
   const isSpamActive = view === "mail" && folder === "inbound" && triageFilter === "spam";
   const isInboxActive = view === "mail" && folder === "inbound" && triageFilter !== "spam";
-  const isSecondaryActive = isSpamActive || view === "priority-rules" || view === "protected-recipients" || view === "jobs" || view === "service-status";
 
   const inboundState = health?.sync?.inbound;
   const outboundState = health?.sync?.outbound;
@@ -139,16 +132,6 @@ export function Sidebar({
         || systemOverall === "stale"
         ? "pending"
         : "healthy";
-  const systemStatusLabel =
-    syncRunning
-      ? "同步中…"
-      : systemTone === "error"
-        ? "异常"
-        : systemOverall === "stale" && !error && !mailboxSyncFailed
-          ? "待更新"
-          : systemTone === "healthy"
-            ? "正常"
-            : "连接中";
   const systemStatusSummary =
     systemTone === "healthy"
       ? "服务正常"
@@ -189,229 +172,13 @@ export function Sidebar({
               : "已同步"
             : showSystemIndicator
               ? "连接中"
-              : "管理与支持";
+              : "账户与同步";
   const blurOnPointerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (event.detail > 0) event.currentTarget.blur();
   };
 
-  const [isMoreExpanded, setIsMoreExpanded] = React.useState(isSecondaryActive);
-  const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
-  const moreToggleRef = React.useRef<HTMLButtonElement | null>(null);
-
-  React.useEffect(() => {
-    if (isSecondaryActive || updateOpen) {
-      setIsMoreExpanded(true);
-    }
-  }, [isSecondaryActive, updateOpen]);
-
-  React.useEffect(() => {
-    if (!isCollapsed) {
-      setIsPopoverOpen(false);
-    }
-  }, [isCollapsed]);
-
-  React.useEffect(() => {
-    if (!isCollapsed || !isPopoverOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setIsPopoverOpen(false);
-        moreToggleRef.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isCollapsed, isPopoverOpen]);
-
   const getItemClassName = (active: boolean, isSecondary = false) =>
     `sidebar-nav__item${isSecondary ? " sidebar-nav__item--secondary" : ""}${active ? " sidebar-nav__item--active" : ""}${isCollapsed ? " sidebar-nav__item--collapsed" : ""}`;
-
-  const renderSecondaryItems = (onItemClick?: () => void) => (
-    <>
-      {/* Group 1: Mail Governance */}
-      <button
-        type="button"
-        onClick={(event) => {
-          blurOnPointerClick(event);
-          onNavigateSpam?.();
-          onItemClick?.();
-        }}
-        className={getItemClassName(isSpamActive, true)}
-        aria-current={isSpamActive ? "page" : undefined}
-        aria-label={isCollapsed ? `垃圾邮件${spamTotal > 0 ? `（${spamTotal} 封）` : ""}` : undefined}
-        title={isCollapsed ? `垃圾邮件${spamTotal > 0 ? ` (${spamTotal})` : ""}` : undefined}
-      >
-        <div className="sidebar-nav__item-content">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            <line x1="9.5" y1="9.5" x2="14.5" y2="14.5" />
-            <line x1="14.5" y1="9.5" x2="9.5" y2="14.5" />
-          </svg>
-          {(!isCollapsed || onItemClick) && <span>垃圾邮件</span>}
-          {(!isCollapsed || onItemClick) && spamTotal > 0 && (
-            <span className="sidebar-nav__badge sidebar-nav__badge--spam">{spamTotal}</span>
-          )}
-          {isCollapsed && !onItemClick && spamUnread > 0 && (
-            <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读垃圾邮件 ${spamUnread} 封`} />
-          )}
-        </div>
-      </button>
-
-      {/* Priority rules */}
-      <button
-        type="button"
-        onClick={(event) => {
-          blurOnPointerClick(event);
-          onNavigatePriorityRules();
-          onItemClick?.();
-        }}
-        className={getItemClassName(view === "priority-rules", true)}
-        aria-current={view === "priority-rules" ? "page" : undefined}
-        title={isCollapsed ? "优先级规则" : undefined}
-      >
-        <div className="sidebar-nav__item-content">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <line x1="4" y1="21" x2="4" y2="14" />
-            <line x1="4" y1="10" x2="4" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12" y2="3" />
-            <line x1="20" y1="21" x2="20" y2="16" />
-            <line x1="20" y1="12" x2="20" y2="3" />
-            <line x1="1" y1="14" x2="7" y2="14" />
-            <line x1="9" y1="8" x2="15" y2="8" />
-            <line x1="17" y1="16" x2="23" y2="16" />
-          </svg>
-          {(!isCollapsed || onItemClick) && <span>优先级规则</span>}
-        </div>
-      </button>
-
-      {/* Protected recipients */}
-      <button
-        type="button"
-        onClick={(event) => {
-          blurOnPointerClick(event);
-          onNavigateProtectedRecipients();
-          onItemClick?.();
-        }}
-        className={getItemClassName(view === "protected-recipients", true)}
-        aria-current={view === "protected-recipients" ? "page" : undefined}
-        title={isCollapsed ? "收件人保护" : undefined}
-      >
-        <div className="sidebar-nav__item-content">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            <path d="m9 12 2 2 4-4" />
-          </svg>
-          {(!isCollapsed || onItemClick) && <span>收件人保护</span>}
-        </div>
-      </button>
-
-      <div className="sidebar-hub__group-divider" aria-hidden="true" />
-
-      {/* Group 2: Unified Sync & Status */}
-      <button
-        type="button"
-        data-testid="sidebar-status-item"
-        onClick={(event) => {
-          blurOnPointerClick(event);
-          (onOpenStatus ?? onNavigateJobs)();
-          onItemClick?.();
-        }}
-        className={getItemClassName(view === "service-status" || view === "jobs", true)}
-        aria-current={view === "service-status" || view === "jobs" ? "page" : undefined}
-        title={`${systemStatusSummary} · 点击查看同步进度与服务状态`}
-      >
-        <div className="sidebar-nav__item-content">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-          </svg>
-          {(!isCollapsed || onItemClick) && <span>同步与状态</span>}
-          {(!isCollapsed || onItemClick) && (
-            <span className={`sidebar-nav__badge sidebar-nav__badge--status sidebar-nav__badge--status-${systemTone}`}>
-              <span className="sidebar-nav__status-dot" aria-hidden="true" />
-              {systemStatusLabel}
-            </span>
-          )}
-        </div>
-      </button>
-      {(!isCollapsed || onItemClick) && (
-        <div className="sidebar-hub__meta-footer">
-          <span className="sidebar-hub__meta-brand">{BRAND_DISPLAY_NAME}</span>
-          {embedMode !== "desktop" && onOpenUpdate ? (
-            <button
-              id="software-update-trigger"
-              type="button"
-              className="brand-banner-silver__version version-update-trigger"
-              data-update-state={updateBadge?.kind}
-              data-open={updateOpen ? "true" : undefined}
-              aria-haspopup="dialog"
-              aria-expanded={updateOpen}
-              aria-label={updateLabel}
-              title={updateDetail || "查看软件更新与版本信息"}
-              onClick={(event) => {
-                onOpenUpdate(event);
-                onItemClick?.();
-              }}
-            >
-              <span className="version-update-trigger__version">{APP_VERSION}</span>
-              {visibleStatusLabel && versionState ? (
-                <span className="version-update-trigger__status">
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 12 12"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className={versionState.spin ? "version-update-trigger__icon spin-icon" : "version-update-trigger__icon"}
-                    aria-hidden="true"
-                  >
-                    <path d={versionState.icon} />
-                  </svg>
-                  <span className="version-update-trigger__status-label">{visibleStatusLabel}</span>
-                </span>
-              ) : (
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="version-update-trigger__icon version-update-trigger__icon--idle"
-                  aria-hidden="true"
-                >
-                  <path d={idleUpdateIcon} />
-                </svg>
-              )}
-              {progressPercent !== undefined && (
-                <progress
-                  className="version-update-trigger__progress"
-                  max={100}
-                  value={progressPercent}
-                  aria-hidden="true"
-                />
-              )}
-              {showPulse && <span key={pulseCandidate} className="version-update-trigger__pulse" aria-hidden="true" />}
-            </button>
-          ) : (
-            <span
-              className="brand-banner-silver__version"
-              aria-label={`版本 ${APP_VERSION}`}
-            >
-              {APP_VERSION}
-            </span>
-          )}
-        </div>
-      )}
-      <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
-    </>
-  );
 
   const isDesktop = embedMode === "desktop";
   const desktopPlatform = isDesktop ? resolveDesktopPlatform() : "other";
@@ -446,6 +213,18 @@ export function Sidebar({
   const hasUpdateAttention = Boolean(
     updateBadge && (updateBadge.kind === "available" || updateBadge.kind === "ready" || updateBadge.kind === "resumable" || updateBadge.kind === "migration" || updateBadge.kind === "needs_support"),
   );
+  const collapsedAlertParts: string[] = [];
+  if (showSystemIndicator && systemTone !== "healthy") {
+    collapsedAlertParts.push(systemStatusSummary);
+  }
+  if (hasUpdateAttention) {
+    collapsedAlertParts.push(updateDetail || "有可用更新");
+  }
+  if (collapsedAlertParts.length === 0 && showSystemIndicator) {
+    collapsedAlertParts.push(systemStatusSummary);
+  }
+  const collapsedAlertSummary = collapsedAlertParts.join(" · ");
+  const isSessionNeedsAction = health?.sessionState === "needs_action";
   const showCollapseInSidebar = Boolean(onToggleCollapse) && !(isMacDesktop && isCollapsed);
   const showComposeInTopbar = !isCollapsed && !isMacDesktop;
 
@@ -708,179 +487,177 @@ export function Sidebar({
             {!isCollapsed && <span>知识</span>}
           </div>
         </button>
+
+        {/* Quiet hairline-separated mailbox folder (not a settings item) */}
+        <div className="sidebar-destination-divider" aria-hidden="true" />
+        <button
+          type="button"
+          data-testid="sidebar-spam-item"
+          onClick={(event) => {
+            blurOnPointerClick(event);
+            onNavigateSpam?.();
+          }}
+          className={getItemClassName(isSpamActive, true)}
+          aria-current={isSpamActive ? "page" : undefined}
+          aria-label={isCollapsed ? `垃圾邮件${spamTotal > 0 ? `（${spamTotal} 封）` : ""}` : undefined}
+          title={isCollapsed ? `垃圾邮件${spamTotal > 0 ? ` (${spamTotal})` : ""}` : "垃圾邮件"}
+        >
+          <div className="sidebar-nav__item-content">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <line x1="9.5" y1="9.5" x2="14.5" y2="14.5" />
+              <line x1="14.5" y1="9.5" x2="9.5" y2="14.5" />
+            </svg>
+            {!isCollapsed && <span>垃圾邮件</span>}
+            {!isCollapsed && spamTotal > 0 && (
+              <span className="sidebar-nav__badge sidebar-nav__badge--spam">{spamTotal}</span>
+            )}
+            {isCollapsed && spamUnread > 0 && (
+              <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读垃圾邮件 ${spamUnread} 封`} />
+            )}
+          </div>
+        </button>
         </div>
       </div>
 
-      {/* === Bottom Footer: Collapsible System & Management Hub === */}
+      {/* === Bottom Footer: Single unified Preferences entry + direct sync status === */}
       <div className="sidebar-nav__footer">
         <div className="sidebar-destination-divider sidebar-nav__divider" aria-hidden="true" />
-        <div className={`sidebar-hub sidebar-bottom-dock sidebar-more-container${isCollapsed ? " sidebar-hub--collapsed" : ""}${!isCollapsed && isMoreExpanded ? " sidebar-hub--open" : ""}`}>
-          {/* Collapsed mode: Unified management & system popover floating to the right */}
-          {isCollapsed && isPopoverOpen && (
-            <>
-              <div
-                className="sidebar-more-popover-backdrop"
-                onClick={() => setIsPopoverOpen(false)}
-                aria-hidden="true"
-              />
-              <div className="sidebar-more-popover" role="dialog" aria-label="管理与支持">
-                {renderSecondaryItems(() => setIsPopoverOpen(false))}
-              </div>
-            </>
-          )}
-
-          {/* Expanded mode: Collapsible drawer housing unified management & system items */}
-          {!isCollapsed && isMoreExpanded && (
-            <div className="sidebar-more-drawer sidebar-hub__drawer" role="region" aria-label="管理与支持">
-              {renderSecondaryItems()}
-            </div>
-          )}
-
+        <div className={`sidebar-hub sidebar-bottom-dock${isCollapsed ? " sidebar-hub--collapsed" : ""}`}>
           {isCollapsed ? (
-            <div className="sidebar-hub__collapsed-stack">
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  data-testid="sidebar-settings-trigger"
-                  aria-label="偏好设置"
-                  aria-current={view === "settings" ? "page" : undefined}
-                  title="偏好设置 (⌘,)"
-                  onClick={(event) => {
-                    blurOnPointerClick(event);
-                    onOpenSettings();
-                  }}
-                  className={`sidebar-hub__settings-trigger sidebar-hub__settings-trigger--collapsed${view === "settings" ? " sidebar-hub__settings-trigger--active" : ""}`}
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <line x1="4" y1="21" x2="4" y2="14" />
-                    <line x1="4" y1="10" x2="4" y2="3" />
-                    <line x1="12" y1="21" x2="12" y2="12" />
-                    <line x1="12" y1="8" x2="12" y2="3" />
-                    <line x1="20" y1="21" x2="20" y2="16" />
-                    <line x1="20" y1="12" x2="20" y2="3" />
-                    <line x1="1" y1="14" x2="7" y2="14" />
-                    <line x1="9" y1="8" x2="15" y2="8" />
-                    <line x1="17" y1="16" x2="23" y2="16" />
-                  </svg>
-                </button>
-              )}
+            (onOpenSettings || onOpenStatus) && (
               <button
-                ref={moreToggleRef}
                 type="button"
-                data-testid="sidebar-more-toggle"
-                aria-expanded={isPopoverOpen}
-                title={showSystemIndicator ? `管理与支持 · ${systemStatusSummary}` : "管理与支持"}
+                data-testid="sidebar-settings-trigger"
+                aria-label={`偏好设置${collapsedAlertSummary ? ` · ${collapsedAlertSummary}` : ""}`}
+                aria-current={view === "settings" ? "page" : undefined}
+                title={`偏好设置 (⌘,)${collapsedAlertSummary ? ` · ${collapsedAlertSummary}` : ""}`}
                 onClick={(event) => {
                   blurOnPointerClick(event);
-                  setIsPopoverOpen((prev) => !prev);
+                  (onOpenSettings ?? onOpenStatus)?.();
                 }}
-                className={`sidebar-bottom-toggle sidebar-hub__toggle sidebar-bottom-toggle--collapsed${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
+                className={`sidebar-hub__settings-trigger sidebar-hub__settings-trigger--collapsed${view === "settings" ? " sidebar-hub__settings-trigger--active" : ""}`}
               >
-                <div className="sidebar-bottom-toggle__lead">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                  </svg>
-                  {showSystemIndicator && (isSecondaryActive || systemTone !== "healthy") && (
-                    <span
-                      className={`sidebar-hub__status-dot sidebar-hub__status-dot--${systemTone} sidebar-hub__status-dot--collapsed`}
-                      aria-hidden="true"
-                      title={systemStatusSummary}
-                    />
-                  )}
-                </div>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+                {(showSystemIndicator || hasUpdateAttention) && (systemTone !== "healthy" || hasUpdateAttention) && (
+                  <span
+                    className={`sidebar-hub__status-dot sidebar-hub__status-dot--${hasUpdateAttention && systemTone === "healthy" ? "pending" : systemTone} sidebar-hub__status-dot--collapsed`}
+                    aria-hidden="true"
+                  />
+                )}
               </button>
-            </div>
+            )
           ) : (
             <>
-              {health?.sessionState === "needs_action" && onOpenStatus && (
+              <div className="sidebar-hub__bar">
                 <button
                   type="button"
-                  data-testid="sidebar-session-relogin"
-                  className="sidebar-hub__session-cta"
+                  data-testid="sidebar-sync-status"
+                  aria-label={`账户与同步 · ${footerStatusText}`}
+                  title={isSessionNeedsAction
+                    ? "邮箱会话已过期，点击前往偏好设置 → 账户与同步重新登录（离线缓存邮件仍可只读浏览）"
+                    : `${systemStatusSummary} · 点击前往偏好设置 → 账户与同步`}
                   onClick={(event) => {
                     blurOnPointerClick(event);
-                    onOpenStatus();
+                    (onOpenStatus ?? onOpenSettings)?.();
                   }}
-                  title="邮箱会话已过期，点击前往账户与状态页重新登录（离线缓存邮件仍可只读浏览）"
+                  className={`sidebar-hub__status-trigger${isSessionNeedsAction ? " sidebar-hub__status-trigger--danger" : ""}`}
                 >
-                  <span className="sidebar-hub__session-cta-dot" aria-hidden="true" />
-                  <span>会话待重登 · 点击重新登录</span>
+                  <span
+                    className={`sidebar-hub__status-dot sidebar-hub__status-dot--${systemTone}`}
+                    aria-hidden="true"
+                  />
+                  <span className="sidebar-bottom-toggle__title">{footerStatusText}</span>
                 </button>
-              )}
-              <div className="sidebar-hub__bar">
-              <button
-                ref={moreToggleRef}
-                type="button"
-                data-testid="sidebar-more-toggle"
-                aria-expanded={isMoreExpanded}
-                aria-label={`管理与支持 · ${footerStatusText}`}
-                title={`${footerStatusText} · 点击展开管理与支持`}
-                onClick={(event) => {
-                  blurOnPointerClick(event);
-                  setIsMoreExpanded((prev) => !prev);
-                }}
-                className={`sidebar-bottom-toggle sidebar-hub__toggle${isSecondaryActive ? " sidebar-bottom-toggle--active" : ""}`}
-              >
-                <div className="sidebar-bottom-toggle__lead">
-                  {(showSystemIndicator || hasUpdateAttention) ? (
-                    <span
-                      className={`sidebar-hub__status-dot sidebar-hub__status-dot--${hasUpdateAttention && systemTone === "healthy" ? "pending" : systemTone}`}
-                      aria-hidden="true"
-                      title={hasUpdateAttention && systemTone === "healthy" ? updateDetail || "有可用更新" : systemStatusSummary}
-                    />
-                  ) : (
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    data-testid="sidebar-settings-trigger"
+                    aria-label="偏好设置"
+                    aria-current={view === "settings" ? "page" : undefined}
+                    title={isDesktop && hasUpdateAttention ? `偏好设置 (⌘,) · ${updateDetail || "有可用更新"}` : "偏好设置 (⌘,)"}
+                    onClick={(event) => {
+                      blurOnPointerClick(event);
+                      onOpenSettings();
+                    }}
+                    className={`sidebar-hub__settings-trigger${view === "settings" ? " sidebar-hub__settings-trigger--active" : ""}`}
+                  >
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <circle cx="12" cy="12" r="3" />
                       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
-                  )}
-                  <span className="sidebar-bottom-toggle__title">{footerStatusText}</span>
-                </div>
-                <span className="sidebar-bottom-toggle__trail">
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className={`sidebar-bottom-toggle__chevron${isMoreExpanded ? " sidebar-bottom-toggle__chevron--open" : ""}`}
-                    aria-hidden="true"
-                  >
-                    <polyline points="18 15 12 9 6 15" />
-                  </svg>
-                </span>
-              </button>
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  data-testid="sidebar-settings-trigger"
-                  aria-label="偏好设置"
-                  aria-current={view === "settings" ? "page" : undefined}
-                  title="偏好设置 (⌘,)"
-                  onClick={(event) => {
-                    blurOnPointerClick(event);
-                    onOpenSettings();
-                  }}
-                  className={`sidebar-hub__settings-trigger${view === "settings" ? " sidebar-hub__settings-trigger--active" : ""}`}
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <line x1="4" y1="21" x2="4" y2="14" />
-                    <line x1="4" y1="10" x2="4" y2="3" />
-                    <line x1="12" y1="21" x2="12" y2="12" />
-                    <line x1="12" y1="8" x2="12" y2="3" />
-                    <line x1="20" y1="21" x2="20" y2="16" />
-                    <line x1="20" y1="12" x2="20" y2="3" />
-                    <line x1="1" y1="14" x2="7" y2="14" />
-                    <line x1="9" y1="8" x2="15" y2="8" />
-                    <line x1="17" y1="16" x2="23" y2="16" />
-                  </svg>
-                </button>
-              )}
+                    {isDesktop && hasUpdateAttention && (
+                      <span className="sidebar-hub__update-dot" aria-hidden="true" title={updateDetail || "有可用更新"} />
+                    )}
+                  </button>
+                )}
               </div>
+              {embedMode !== "desktop" && onOpenUpdate && (
+                <div className="sidebar-hub__meta-footer">
+                  <span className="sidebar-hub__meta-brand">{BRAND_DISPLAY_NAME}</span>
+                  <button
+                    id="software-update-trigger"
+                    type="button"
+                    className="brand-banner-silver__version version-update-trigger"
+                    data-update-state={updateBadge?.kind}
+                    data-open={updateOpen ? "true" : undefined}
+                    aria-haspopup="dialog"
+                    aria-expanded={updateOpen}
+                    aria-label={updateLabel}
+                    title={updateDetail || "查看软件更新与版本信息"}
+                    onClick={onOpenUpdate}
+                  >
+                    <span className="version-update-trigger__version">{APP_VERSION}</span>
+                    {visibleStatusLabel && versionState ? (
+                      <span className="version-update-trigger__status">
+                        <svg
+                          width="10"
+                          height="10"
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className={versionState.spin ? "version-update-trigger__icon spin-icon" : "version-update-trigger__icon"}
+                          aria-hidden="true"
+                        >
+                          <path d={versionState.icon} />
+                        </svg>
+                        <span className="version-update-trigger__status-label">{visibleStatusLabel}</span>
+                      </span>
+                    ) : (
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="version-update-trigger__icon version-update-trigger__icon--idle"
+                        aria-hidden="true"
+                      >
+                        <path d={idleUpdateIcon} />
+                      </svg>
+                    )}
+                    {progressPercent !== undefined && (
+                      <progress
+                        className="version-update-trigger__progress"
+                        max={100}
+                        value={progressPercent}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {showPulse && <span key={pulseCandidate} className="version-update-trigger__pulse" aria-hidden="true" />}
+                  </button>
+                </div>
+              )}
+              <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
             </>
           )}
         </div>

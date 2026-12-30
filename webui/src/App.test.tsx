@@ -138,16 +138,7 @@ function updateDialog() {
 }
 
 async function updateEntry(scope: ParentNode) {
-  let button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
-  if (!button) {
-    const moreToggle = scope.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-    if (moreToggle) {
-      await act(async () => {
-        moreToggle.click();
-      });
-    }
-    button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
-  }
+  const button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
   expect(button).not.toBeNull();
   return button!;
 }
@@ -501,7 +492,7 @@ test("follows the first server check and submits only after confirmation in the 
   await act(async () => root?.render(<App initialView="mail" />));
 
   const opener = await updateEntry(container);
-  const focused = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')!;
+  const focused = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')!;
   focused.focus();
   await act(async () => vi.advanceTimersByTimeAsync(30_000));
   expect(fetchMock.mock.calls.filter(([url]) => url === "/api/update/status")).toHaveLength(1);
@@ -1174,7 +1165,6 @@ test("carries the spam state from the spam mailbox into a primary-entry search",
 
   const sidebarItem = (label: string) => Array.from(container!.querySelectorAll("button"))
     .find((item) => item.textContent?.trim().startsWith(label));
-  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click(); await flush(); });
   await act(async () => { sidebarItem("垃圾邮件")?.click(); await flush(); });
   expect(container!.querySelector(".mailbox-panel")?.getAttribute("aria-label")).toBe("垃圾邮件列表");
 
@@ -1866,12 +1856,8 @@ test("shows the local service and the local files workspace", async () => {
     await Promise.resolve();
   });
 
-  await act(async () => {
-    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
-    await Promise.resolve();
-  });
-  expect(container.textContent).toContain("同步与状态");
-  expect(container.textContent).toContain("正常");
+  expect(container.querySelector('[data-testid="sidebar-sync-status"]')?.textContent).toContain("已同步");
+  expect(container.querySelector('[data-testid="sidebar-settings-trigger"]')).not.toBeNull();
   expect(container.textContent).toContain("知识");
   expect(container.textContent).toContain("收件箱");
 });
@@ -2083,9 +2069,6 @@ test("keeps header renders stable when background statistics do not change the d
       source.emit("change", { type, dataVersion: 1 });
       await vi.advanceTimersByTimeAsync(250);
     });
-    await act(async () => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
-    });
     header.mockClear();
     fetchMock.mockClear();
 
@@ -2105,7 +2088,8 @@ test("keeps header renders stable when background statistics do not change the d
     health.sessionState = "needs_action";
     await emit("sync_status");
     expect(header).toHaveBeenCalledTimes(1);
-    expect(container?.querySelector(".sidebar-nav__badge--status-error")).not.toBeNull();
+    expect(container?.querySelector(".sidebar-hub__status-dot--error")).not.toBeNull();
+    expect(container?.querySelector('[data-testid="sidebar-sync-status"]')?.textContent).toContain("会话待重登");
 
     health.sync.inbound.consecutive_failures = 1;
     await emit("sync_status");
@@ -2534,11 +2518,7 @@ test("wires the status login action to a safe CLI instruction", async () => {
   const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
   await act(async () => { root?.render(<App initialView="mail" />); await flush(); });
 
-  await act(async () => {
-    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
-    await flush();
-  });
-  const statusButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("同步与状态"));
+  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-sync-status"]');
   await act(async () => { statusButton?.click(); await flush(); });
   const loginButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("去登录"));
   expect(loginButton).toBeDefined();
@@ -2680,21 +2660,22 @@ test("navigates to priority rules and returns to mail without changing mailbox b
     await Promise.resolve();
   });
 
-  const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-  if (moreToggle) {
-    await act(async () => {
-      moreToggle.click();
-      await Promise.resolve();
-    });
-  }
-  const priorityRulesButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "优先级规则");
-  expect(priorityRulesButton).toBeDefined();
+  const settingsButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+  expect(settingsButton).not.toBeNull();
   await act(async () => {
-    priorityRulesButton?.click();
+    settingsButton?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(container!.textContent).toContain("优先级规则");
+  const rulesTab = container.querySelector<HTMLButtonElement>('[data-testid="settings-tab-rules"]');
+  expect(rulesTab).not.toBeNull();
+  await act(async () => {
+    rulesTab?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
+  expect(container.textContent).toContain("优先级规则");
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/priority-rules")).toBe(true);
 
   await act(async () => {
@@ -2725,6 +2706,9 @@ test("accepts priority-rules as an initial view without affecting the default ma
     await Promise.resolve();
   });
 
+  expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+  expect(container.querySelectorAll("h1")).toHaveLength(1);
   expect(container.textContent).toContain("优先级规则");
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/priority-rules")).toBe(true);
 });
@@ -2819,14 +2803,7 @@ test("opens tasks and logs as a workspace page instead of an overlay", async () 
     await Promise.resolve();
   });
 
-  const moreToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
-  if (moreToggle) {
-    await act(async () => {
-      moreToggle.click();
-      await Promise.resolve();
-    });
-  }
-  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-item"]');
+  const statusButton = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-sync-status"]');
   expect(statusButton).not.toBeNull();
   await act(async () => {
     statusButton?.click();
@@ -2834,7 +2811,9 @@ test("opens tasks and logs as a workspace page instead of an overlay", async () 
     await Promise.resolve();
   });
 
+  expect(container.querySelector('[data-testid="settings-page"]')).not.toBeNull();
   expect(container.querySelector(".workspace-single-pane [data-testid='service-status-page']")).not.toBeNull();
+  expect(container.querySelectorAll("h1")).toHaveLength(1);
   expect(container.textContent).toContain("最近同步记录");
 });
 
@@ -4067,8 +4046,7 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   await act(async () => { p0Chip?.click(); await flush(); });
 
   // Switch to Spam -> leaked level=P0 must be reset and URL must carry triage=spam
-  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click(); await flush(); });
-  const spamNav = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim().startsWith("垃圾邮件"));
+  const spamNav = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
   await act(async () => { spamNav?.click(); await flush(); });
 
   const lastSpamReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
@@ -4177,6 +4155,115 @@ test("UI-02: leaving search view clears draft and committedValue so non-search p
   expect(searchShellAfterIndirect).not.toContain("取消编辑");
   expect(searchShellAfterIndirect).not.toContain("按 Enter 搜索");
 });
+
+test("unified settings avoids spurious leave prompts on no-op Cmd+, clears sticky activity focus, restores spam return, and resets rules tab on popstate", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/health") return Promise.resolve({ ok: true, json: async () => ({ status: "ok", service: "zy-mail-webui" }) });
+    if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 0, byDirection: [], spamCount: 1 }) });
+    if (url === "/api/classification-suggestions") return Promise.resolve({ ok: true, json: async () => ({ suggestions: [] }) });
+    if (url === "/api/priority-rules") {
+      return Promise.resolve({ ok: true, json: async () => ({ schema_version: 1, revision: 1, updated_at: "2026-08-31T09:00:00+08:00", rules: [] }) });
+    }
+    if (url === "/api/protected-recipients") {
+      return Promise.resolve({ ok: true, json: async () => ({ available: true, policy_version: "1.0.0", entries: [], history: [] }) });
+    }
+    if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ overall: "healthy", components: [], data_flows: [] }) });
+    if (url === "/api/jobs") return Promise.resolve({ ok: true, json: async () => ({ current: null, history: [] }) });
+    if (url.startsWith("/api/emails?")) return Promise.resolve({ ok: true, json: async () => ({ count: 0, total: 0, page: 1, pageCount: 1, limit: 100, results: [] }) });
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  window.history.replaceState(null, "", "/?view=mail&folder=inbound&triage=spam");
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const flush = async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  await act(async () => {
+    root?.render(<App />);
+    await flush();
+  });
+
+  // Spam -> Settings -> Return restores spam triageFilter
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')?.click();
+    await flush();
+  });
+  expect(container.querySelector('[data-testid="settings-back-btn"]')?.textContent).toContain("返回垃圾邮件");
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-back-btn"]')?.click();
+    await flush();
+  });
+  expect(window.location.search).toContain("triage=spam");
+
+  // Enter Settings -> rules/priority, make dirty, press Cmd+, -> must NOT open leave modal
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-tab-rules"]')?.click();
+    await flush();
+  });
+  const addSenderBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+    b.textContent?.includes("新增发件人规则"),
+  );
+  await act(async () => {
+    addSenderBtn?.click();
+    await flush();
+  });
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    await flush();
+  });
+  expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(container.textContent).not.toContain("放弃更改并离开");
+
+  // Discard draft via switching to protected, then popstate to ?view=settings&section=rules resets to priority
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-rules-tab-protected"]')?.click();
+    await flush();
+  });
+  const confirmDiscard = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+    b.textContent?.includes("放弃") || b.textContent?.includes("离开"),
+  );
+  await act(async () => {
+    confirmDiscard?.click();
+    await flush();
+  });
+  expect(container.querySelector('[data-testid="settings-rules-tab-protected"]')?.getAttribute("aria-selected")).toBe("true");
+
+  await act(async () => {
+    window.history.pushState(null, "", "/?view=settings&section=rules");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+  });
+  expect(container.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+
+  // Sticky focus=activity clears when navigating via sidebar gear -> general -> account tab
+  await act(async () => {
+    window.history.pushState(null, "", "/?view=settings&section=account&focus=activity");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+  });
+  expect(window.location.search).toContain("focus=activity");
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-tab-account"]')?.click();
+    await flush();
+  });
+  expect(window.location.search).toContain("section=account");
+  expect(window.location.search).not.toContain("focus=activity");
+});
+
 
 
 

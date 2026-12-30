@@ -233,6 +233,21 @@
   border-color: var(--border-hairline);
 }
 
+.onboarding-feature-item--action-row {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.onboarding-feature-body {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.onboarding-feature-action {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .onboarding-feature-icon {
   display: flex;
   align-items: center;
@@ -395,150 +410,6 @@
 
 .onboarding-gesture-detail strong {
   color: var(--text-primary);
-}
-
-/* macOS Settings Grouped Preferences (Standalone Desktop Step 5) */
-.onboarding-prefs-group {
-  margin-top: var(--space-3);
-  border: var(--border-width) solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  overflow: hidden;
-}
-
-.onboarding-prefs-group__header {
-  padding: var(--space-2-5) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border-divider);
-  background: var(--surface-default);
-}
-
-.onboarding-prefs-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.onboarding-pref-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2-5) var(--space-4);
-  cursor: pointer;
-  transition: background-color var(--native-transition-fast);
-}
-
-.onboarding-pref-row + .onboarding-pref-row {
-  border-top: var(--border-width) solid var(--border-divider);
-}
-
-.onboarding-pref-row:hover {
-  background: var(--surface-hover);
-}
-
-.onboarding-pref-row--action {
-  cursor: default;
-}
-
-.onboarding-pref-row--action:hover {
-  background: var(--color-transparent);
-}
-
-.onboarding-pref-row__meta {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0-5);
-  min-width: 0;
-}
-
-.onboarding-pref-row__label {
-  font-size: var(--font-sm);
-  font-weight: var(--weight-medium);
-  color: var(--text-primary);
-}
-
-.onboarding-pref-row__hint {
-  font-size: var(--font-xs);
-  color: var(--text-muted);
-  line-height: var(--leading-normal);
-}
-
-.onboarding-pref-row__hint--warning {
-  color: var(--status-danger-fg);
-}
-
-.onboarding-pref-row--select {
-  cursor: default;
-}
-
-.onboarding-pref-select {
-  min-width: 164px;
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--native-control-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-default);
-  color: var(--text-primary);
-  font-size: var(--font-sm);
-}
-
-.onboarding-pref-select:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
-}
-
-/* Native Toggle Switch */
-.onboarding-switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  width: 36px;
-  height: 20px;
-}
-
-.onboarding-switch__input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.onboarding-switch__track {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--desktop-switch-track-off);
-  transition: background-color var(--native-transition-fast);
-  pointer-events: none;
-}
-
-.onboarding-switch__track::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-full);
-  background: var(--surface-default);
-  box-shadow: var(--shadow-desktop-switch-thumb);
-  transition: transform var(--native-transition-fast);
-}
-
-.onboarding-switch__input:checked + .onboarding-switch__track {
-  background: var(--desktop-switch-track-on);
-}
-
-.onboarding-switch__input:checked + .onboarding-switch__track::after {
-  transform: translateX(16px);
-}
-
-.onboarding-switch__input:focus-visible + .onboarding-switch__track {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
 }
 
 /* Callout Note Box */
@@ -708,10 +579,7 @@
   .onboarding-step-tab,
   .onboarding-step-tab__track,
   .onboarding-feature-item,
-  .onboarding-diagram-row,
-  .onboarding-pref-row,
-  .onboarding-switch__track,
-  .onboarding-switch__track::after {
+  .onboarding-diagram-row {
     transition: none;
   }
 }

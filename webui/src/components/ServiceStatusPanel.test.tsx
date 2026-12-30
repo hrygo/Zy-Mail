@@ -568,4 +568,46 @@ describe("ServiceStatusPanel Component", () => {
     expect(rawDetails?.open).toBe(false);
     expect(rawDetails?.querySelector("pre")?.textContent).toContain('"scanned":12');
   });
+
+  it("defers activity scrollIntoView until /api/status resolves on cold mount", async () => {
+    let resolveStatus: ((res: unknown) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") {
+          return new Promise((resolve) => {
+            resolveStatus = resolve;
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ current: null, history: [] }) });
+      }),
+    );
+
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollSpy;
+    try {
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+
+      await act(async () => {
+        root?.render(<ServiceStatusPanel embedded initialSection="activity" focusNonce={1} />);
+        await Promise.resolve();
+      });
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveStatus?.({
+          ok: true,
+          json: () => Promise.resolve({ overall: "healthy", components: [], data_flows: [] }),
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
 });

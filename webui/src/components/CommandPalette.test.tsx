@@ -151,4 +151,23 @@ describe("CommandPalette", () => {
     expect(props.onChangeAppearance).toHaveBeenCalledWith("dark");
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("routes settings sections through unified onOpenSettings without legacy standalone views", async () => {
+    const props = createProps();
+    await renderPalette(props);
+    expect(container!.querySelector('[data-command-id="view-status"]')).toBeNull();
+    expect(container!.querySelector('[data-command-id="view-rules"]')).toBeNull();
+    expect(container!.querySelector('[data-command-id="view-protected"]')).toBeNull();
+
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-command-id="settings-account"]')?.click();
+    });
+    expect(props.onOpenSettings).toHaveBeenCalledWith("account");
+    expect(props.onNavigateView).not.toHaveBeenCalled();
+
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-command-id="settings-protected"]')?.click();
+    });
+    expect(props.onOpenSettings).toHaveBeenCalledWith("rules", { rulesTab: "protected" });
+  });
 });

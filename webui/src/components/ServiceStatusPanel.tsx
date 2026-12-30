@@ -136,11 +136,12 @@ function StatusIcon({ kind, className }: { kind: IconKind; className?: string })
 export interface ServiceStatusPanelProps {
   onLogin?: () => void;
   onRetrySync?: (type: "fetch" | "fetchSent") => void;
-  onOpenJobs?: () => void;
   onStatusChange?: (status: SystemStatus) => void;
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
   initialSection?: "activity";
+  embedded?: boolean;
+  focusNonce?: number;
 }
 
 type ConnectionTone = "healthy" | "needs_action" | "failed" | "stale" | "muted";
@@ -356,6 +357,8 @@ export function ServiceStatusPanel({
   syncRunning = false,
   activeJobType = null,
   initialSection,
+  embedded = false,
+  focusNonce = 0,
 }: ServiceStatusPanelProps) {
 
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -375,6 +378,7 @@ export function ServiceStatusPanel({
   const [copiedDiag, setCopiedDiag] = useState<boolean>(false);
 
   const activitySectionRef = useRef<HTMLElement | null>(null);
+  const pendingActivityScrollRef = useRef(false);
   const prevRunningJobIdRef = useRef<number | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -435,10 +439,15 @@ export function ServiceStatusPanel({
   }, [isJobRunning, loadJobs]);
 
   useEffect(() => {
-    if (initialSection === "activity" && activitySectionRef.current) {
+    pendingActivityScrollRef.current = initialSection === "activity";
+  }, [initialSection, focusNonce]);
+
+  useEffect(() => {
+    if (pendingActivityScrollRef.current && !loading && activitySectionRef.current) {
+      pendingActivityScrollRef.current = false;
       activitySectionRef.current.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
-  }, [initialSection]);
+  }, [initialSection, focusNonce, loading, status]);
 
   useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -848,17 +857,40 @@ export function ServiceStatusPanel({
     </button>
   );
 
+  const SectionHeading = embedded ? "h3" : "h2";
+
   return (
     <section
       className="service-status-page"
       data-testid="service-status-page"
       aria-labelledby="service-status-title"
     >
-      <PageHeaderPortal
-        leading={topbarLeadingContent}
-        trailing={topbarTrailingContent}
-        className="sync-status-inline-header"
-      />
+      {embedded ? (
+        <div className="settings-section-head settings-section-head--row">
+          <div className="settings-section-head__lead">
+            <div className="settings-section-head__title-line">
+              <h2 id="service-status-title">账户与同步</h2>
+              {overallMeta && (
+                <span
+                  className={`service-status-overall-pill ui-header-pill is-${overallMeta.tone}`}
+                  data-testid="service-status-overall"
+                >
+                  <span className="service-status-overall-dot" aria-hidden="true" />
+                  {overallMeta.label}
+                </span>
+              )}
+            </div>
+            <p>管理邮箱会话登录状态、增量同步健康度与最近同步记录</p>
+          </div>
+          {topbarTrailingContent}
+        </div>
+      ) : (
+        <PageHeaderPortal
+          leading={topbarLeadingContent}
+          trailing={topbarTrailingContent}
+          className="sync-status-inline-header"
+        />
+      )}
 
       <div className="service-status-container archetype-canvas" data-canvas-size="sm" aria-busy={loading}>
         {error && (
@@ -902,7 +934,7 @@ export function ServiceStatusPanel({
                 )}
               </div>
               <div className="sync-hero-copy">
-                <h2 className="sync-hero-title">{heroCopy.title}</h2>
+                <SectionHeading className="sync-hero-title">{heroCopy.title}</SectionHeading>
                 <p className="sync-hero-desc">{heroCopy.desc}</p>
               </div>
               <div className="sync-hero-actions">
@@ -978,9 +1010,9 @@ export function ServiceStatusPanel({
         {status && connectionRows.length > 0 && (
           <section className="sync-section" aria-labelledby="sync-connections-heading">
             <div className="sync-section-head">
-              <h2 id="sync-connections-heading" className="sync-section-title">
+              <SectionHeading id="sync-connections-heading" className="sync-section-title">
                 连接与核心服务
-              </h2>
+              </SectionHeading>
               {summary && summary.issueCount > 0 && (
                 <span className="sync-section-hint">需关注项已置顶</span>
               )}
@@ -1034,9 +1066,9 @@ export function ServiceStatusPanel({
         >
           <div className="sync-section-head">
             <div className="sync-section-title-group">
-              <h2 id="sync-activity-heading" className="sync-section-title">
+              <SectionHeading id="sync-activity-heading" className="sync-section-title">
                 最近同步记录
-              </h2>
+              </SectionHeading>
               <span className="sync-section-count">
                 {visibleJobs.length > DEFAULT_VISIBLE_JOBS_LIMIT && !showAllJobs
                   ? `最近 ${DEFAULT_VISIBLE_JOBS_LIMIT} / 共 ${visibleJobs.length} 条`
