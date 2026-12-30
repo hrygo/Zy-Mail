@@ -4156,5 +4156,114 @@ test("UI-02: leaving search view clears draft and committedValue so non-search p
   expect(searchShellAfterIndirect).not.toContain("按 Enter 搜索");
 });
 
+test("unified settings avoids spurious leave prompts on no-op Cmd+, clears sticky activity focus, restores spam return, and resets rules tab on popstate", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/health") return Promise.resolve({ ok: true, json: async () => ({ status: "ok", service: "zy-mail-webui" }) });
+    if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 0, byDirection: [], spamCount: 1 }) });
+    if (url === "/api/classification-suggestions") return Promise.resolve({ ok: true, json: async () => ({ suggestions: [] }) });
+    if (url === "/api/priority-rules") {
+      return Promise.resolve({ ok: true, json: async () => ({ schema_version: 1, revision: 1, updated_at: "2026-08-31T09:00:00+08:00", rules: [] }) });
+    }
+    if (url === "/api/protected-recipients") {
+      return Promise.resolve({ ok: true, json: async () => ({ available: true, policy_version: "1.0.0", entries: [], history: [] }) });
+    }
+    if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ overall: "healthy", components: [], data_flows: [] }) });
+    if (url === "/api/jobs") return Promise.resolve({ ok: true, json: async () => ({ current: null, history: [] }) });
+    if (url.startsWith("/api/emails?")) return Promise.resolve({ ok: true, json: async () => ({ count: 0, total: 0, page: 1, pageCount: 1, limit: 100, results: [] }) });
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  window.history.replaceState(null, "", "/?view=mail&folder=inbound&triage=spam");
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const flush = async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  await act(async () => {
+    root?.render(<App />);
+    await flush();
+  });
+
+  // Spam -> Settings -> Return restores spam triageFilter
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')?.click();
+    await flush();
+  });
+  expect(container.querySelector('[data-testid="settings-back-btn"]')?.textContent).toContain("返回垃圾邮件");
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-back-btn"]')?.click();
+    await flush();
+  });
+  expect(window.location.search).toContain("triage=spam");
+
+  // Enter Settings -> rules/priority, make dirty, press Cmd+, -> must NOT open leave modal
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-tab-rules"]')?.click();
+    await flush();
+  });
+  const addSenderBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+    b.textContent?.includes("新增发件人规则"),
+  );
+  await act(async () => {
+    addSenderBtn?.click();
+    await flush();
+  });
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    await flush();
+  });
+  expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(container.textContent).not.toContain("放弃更改并离开");
+
+  // Discard draft via switching to protected, then popstate to ?view=settings&section=rules resets to priority
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-rules-tab-protected"]')?.click();
+    await flush();
+  });
+  const confirmDiscard = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+    b.textContent?.includes("放弃") || b.textContent?.includes("离开"),
+  );
+  await act(async () => {
+    confirmDiscard?.click();
+    await flush();
+  });
+  expect(container.querySelector('[data-testid="settings-rules-tab-protected"]')?.getAttribute("aria-selected")).toBe("true");
+
+  await act(async () => {
+    window.history.pushState(null, "", "/?view=settings&section=rules");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+  });
+  expect(container.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+
+  // Sticky focus=activity clears when navigating via sidebar gear -> general -> account tab
+  await act(async () => {
+    window.history.pushState(null, "", "/?view=settings&section=account&focus=activity");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+  });
+  expect(window.location.search).toContain("focus=activity");
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="settings-tab-account"]')?.click();
+    await flush();
+  });
+  expect(window.location.search).toContain("section=account");
+  expect(window.location.search).not.toContain("focus=activity");
+});
+
+
 
 

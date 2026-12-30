@@ -213,6 +213,18 @@ export function Sidebar({
   const hasUpdateAttention = Boolean(
     updateBadge && (updateBadge.kind === "available" || updateBadge.kind === "ready" || updateBadge.kind === "resumable" || updateBadge.kind === "migration" || updateBadge.kind === "needs_support"),
   );
+  const collapsedAlertParts: string[] = [];
+  if (showSystemIndicator && systemTone !== "healthy") {
+    collapsedAlertParts.push(systemStatusSummary);
+  }
+  if (hasUpdateAttention) {
+    collapsedAlertParts.push(updateDetail || "有可用更新");
+  }
+  if (collapsedAlertParts.length === 0 && showSystemIndicator) {
+    collapsedAlertParts.push(systemStatusSummary);
+  }
+  const collapsedAlertSummary = collapsedAlertParts.join(" · ");
+  const isSessionNeedsAction = health?.sessionState === "needs_action";
   const showCollapseInSidebar = Boolean(onToggleCollapse) && !(isMacDesktop && isCollapsed);
   const showComposeInTopbar = !isCollapsed && !isMacDesktop;
 
@@ -517,9 +529,9 @@ export function Sidebar({
               <button
                 type="button"
                 data-testid="sidebar-settings-trigger"
-                aria-label={`偏好设置${hasUpdateAttention ? `（${updateDetail || "有可用更新"}）` : showSystemIndicator ? ` · ${systemStatusSummary}` : ""}`}
+                aria-label={`偏好设置${collapsedAlertSummary ? ` · ${collapsedAlertSummary}` : ""}`}
                 aria-current={view === "settings" ? "page" : undefined}
-                title={`偏好设置 (⌘,)${hasUpdateAttention ? ` · ${updateDetail || "有可用更新"}` : showSystemIndicator ? ` · ${systemStatusSummary}` : ""}`}
+                title={`偏好设置 (⌘,)${collapsedAlertSummary ? ` · ${collapsedAlertSummary}` : ""}`}
                 onClick={(event) => {
                   blurOnPointerClick(event);
                   (onOpenSettings ?? onOpenStatus)?.();
@@ -540,32 +552,19 @@ export function Sidebar({
             )
           ) : (
             <>
-              {health?.sessionState === "needs_action" && onOpenStatus && (
-                <button
-                  type="button"
-                  data-testid="sidebar-session-relogin"
-                  className="sidebar-hub__session-cta"
-                  onClick={(event) => {
-                    blurOnPointerClick(event);
-                    onOpenStatus();
-                  }}
-                  title="邮箱会话已过期，点击前往偏好设置 → 账户与同步重新登录（离线缓存邮件仍可只读浏览）"
-                >
-                  <span className="sidebar-hub__session-cta-dot" aria-hidden="true" />
-                  <span>会话待重登 · 账户与同步</span>
-                </button>
-              )}
               <div className="sidebar-hub__bar">
                 <button
                   type="button"
                   data-testid="sidebar-sync-status"
                   aria-label={`账户与同步 · ${footerStatusText}`}
-                  title={`${systemStatusSummary} · 点击前往偏好设置 → 账户与同步`}
+                  title={isSessionNeedsAction
+                    ? "邮箱会话已过期，点击前往偏好设置 → 账户与同步重新登录（离线缓存邮件仍可只读浏览）"
+                    : `${systemStatusSummary} · 点击前往偏好设置 → 账户与同步`}
                   onClick={(event) => {
                     blurOnPointerClick(event);
                     (onOpenStatus ?? onOpenSettings)?.();
                   }}
-                  className="sidebar-hub__status-trigger"
+                  className={`sidebar-hub__status-trigger${isSessionNeedsAction ? " sidebar-hub__status-trigger--danger" : ""}`}
                 >
                   <span
                     className={`sidebar-hub__status-dot sidebar-hub__status-dot--${systemTone}`}
@@ -579,7 +578,7 @@ export function Sidebar({
                     data-testid="sidebar-settings-trigger"
                     aria-label="偏好设置"
                     aria-current={view === "settings" ? "page" : undefined}
-                    title={hasUpdateAttention ? `偏好设置 (⌘,) · ${updateDetail || "有可用更新"}` : "偏好设置 (⌘,)"}
+                    title={isDesktop && hasUpdateAttention ? `偏好设置 (⌘,) · ${updateDetail || "有可用更新"}` : "偏好设置 (⌘,)"}
                     onClick={(event) => {
                       blurOnPointerClick(event);
                       onOpenSettings();
@@ -590,7 +589,7 @@ export function Sidebar({
                       <circle cx="12" cy="12" r="3" />
                       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
-                    {hasUpdateAttention && (
+                    {isDesktop && hasUpdateAttention && (
                       <span className="sidebar-hub__update-dot" aria-hidden="true" title={updateDetail || "有可用更新"} />
                     )}
                   </button>

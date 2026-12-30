@@ -136,7 +136,6 @@ function StatusIcon({ kind, className }: { kind: IconKind; className?: string })
 export interface ServiceStatusPanelProps {
   onLogin?: () => void;
   onRetrySync?: (type: "fetch" | "fetchSent") => void;
-  onOpenJobs?: () => void;
   onStatusChange?: (status: SystemStatus) => void;
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
@@ -379,6 +378,7 @@ export function ServiceStatusPanel({
   const [copiedDiag, setCopiedDiag] = useState<boolean>(false);
 
   const activitySectionRef = useRef<HTMLElement | null>(null);
+  const pendingActivityScrollRef = useRef(false);
   const prevRunningJobIdRef = useRef<number | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -439,10 +439,15 @@ export function ServiceStatusPanel({
   }, [isJobRunning, loadJobs]);
 
   useEffect(() => {
-    if (initialSection === "activity" && activitySectionRef.current) {
+    pendingActivityScrollRef.current = initialSection === "activity";
+  }, [initialSection, focusNonce]);
+
+  useEffect(() => {
+    if (pendingActivityScrollRef.current && !loading && activitySectionRef.current) {
+      pendingActivityScrollRef.current = false;
       activitySectionRef.current.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
-  }, [initialSection, focusNonce]);
+  }, [initialSection, focusNonce, loading, status]);
 
   useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -852,6 +857,8 @@ export function ServiceStatusPanel({
     </button>
   );
 
+  const SectionHeading = embedded ? "h3" : "h2";
+
   return (
     <section
       className="service-status-page"
@@ -927,7 +934,7 @@ export function ServiceStatusPanel({
                 )}
               </div>
               <div className="sync-hero-copy">
-                <h2 className="sync-hero-title">{heroCopy.title}</h2>
+                <SectionHeading className="sync-hero-title">{heroCopy.title}</SectionHeading>
                 <p className="sync-hero-desc">{heroCopy.desc}</p>
               </div>
               <div className="sync-hero-actions">
@@ -1003,9 +1010,9 @@ export function ServiceStatusPanel({
         {status && connectionRows.length > 0 && (
           <section className="sync-section" aria-labelledby="sync-connections-heading">
             <div className="sync-section-head">
-              <h2 id="sync-connections-heading" className="sync-section-title">
+              <SectionHeading id="sync-connections-heading" className="sync-section-title">
                 连接与核心服务
-              </h2>
+              </SectionHeading>
               {summary && summary.issueCount > 0 && (
                 <span className="sync-section-hint">需关注项已置顶</span>
               )}
@@ -1059,9 +1066,9 @@ export function ServiceStatusPanel({
         >
           <div className="sync-section-head">
             <div className="sync-section-title-group">
-              <h2 id="sync-activity-heading" className="sync-section-title">
+              <SectionHeading id="sync-activity-heading" className="sync-section-title">
                 最近同步记录
-              </h2>
+              </SectionHeading>
               <span className="sync-section-count">
                 {visibleJobs.length > DEFAULT_VISIBLE_JOBS_LIMIT && !showAllJobs
                   ? `最近 ${DEFAULT_VISIBLE_JOBS_LIMIT} / 共 ${visibleJobs.length} 条`

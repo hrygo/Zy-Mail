@@ -341,17 +341,32 @@ export function Header({
                     {(onOpenStatus || onOpenJobs) && (
                       <>
                         <div className="zymail-header__sync-menu-divider" aria-hidden="true" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="zymail-header__sync-menu-item"
-                          onClick={() => {
-                            setSyncMenuOpen(false);
-                            (onOpenStatus ?? onOpenJobs)?.();
-                          }}
-                        >
-                          同步与状态
-                        </button>
+                        {onOpenStatus && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="zymail-header__sync-menu-item"
+                            onClick={() => {
+                              setSyncMenuOpen(false);
+                              onOpenStatus();
+                            }}
+                          >
+                            账户与同步
+                          </button>
+                        )}
+                        {onOpenJobs && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="zymail-header__sync-menu-item"
+                            onClick={() => {
+                              setSyncMenuOpen(false);
+                              onOpenJobs();
+                            }}
+                          >
+                            最近同步记录
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

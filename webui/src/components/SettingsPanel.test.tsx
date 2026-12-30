@@ -82,6 +82,8 @@ describe("SettingsPanel", () => {
     expect(el.querySelector('[data-testid="settings-browser-notice"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="settings-overview-jump-notifications"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="standalone-badge-mode"]')).toBeNull();
+    expect(el.textContent).not.toContain("macOS 菜单栏自适应单色模板图标");
+    expect(el.textContent).not.toContain("唯一脱敏诊断导出入口");
     expect(el.querySelectorAll("h1")).toHaveLength(1);
 
     await act(async () => {
@@ -109,6 +111,7 @@ describe("SettingsPanel", () => {
     expect(el.textContent).toContain("⌘,");
     expect(el.textContent).toContain("⌘\\");
     expect(el.textContent).not.toContain("vv2.");
+    expect(el.textContent).not.toContain("桌面端仅提供只读更新发现");
 
     await act(async () => {
       el.querySelector<HTMLButtonElement>('[data-testid="settings-back-btn"]')?.click();
@@ -210,26 +213,105 @@ describe("SettingsPanel", () => {
       .toContain("/tmp/diagnostics-sanitized.log");
   });
 
-  it("embeds rules panels without duplicate headers, keeps boundary notice, and forwards guard on switch", async () => {
+  it("embeds rules panels without duplicate headers, resets scroll, and enforces dirty guards on switch", async () => {
     const onNavigationGuardChange = vi.fn();
     const onNavigateWorkspace = vi.fn();
-    const el = await renderSettings({
-      initialSection: "rules",
-      onNavigationGuardChange,
-      onNavigateWorkspace,
+    const onSectionChange = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/priority-rules") {
+        return new Response(
+          JSON.stringify({ schema_version: 1, revision: 1, updated_at: "2026-08-31T09:00:00+08:00", rules: [] }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/protected-recipients") {
+        return new Response(
+          JSON.stringify({ available: true, policy_version: "1.0.0", entries: [], history: [] }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ items: [], components: [], data_flows: [] }), { status: 200 });
+    }));
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <SettingsPanel
+          initialSection="rules"
+          onBack={vi.fn()}
+          onNavigationGuardChange={onNavigationGuardChange}
+          onNavigateWorkspace={onNavigateWorkspace}
+          onSectionChange={onSectionChange}
+          surfaceOverride={BROWSER_SURFACE}
+        />,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
     });
+    const el = container;
     expect(el.querySelectorAll("h1")).toHaveLength(1);
     expect(el.querySelector(".settings-content-pane .zy-page-header-fallback")).toBeNull();
     expect(el.querySelector('[data-testid="priority-rules-inline-toolbar"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="settings-knowledge-policy-boundary"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(onNavigationGuardChange.mock.calls.some(([arg]) => typeof arg === "function")).toBe(true);
+
+    const contentPane = el.querySelector<HTMLDivElement>(".settings-content-pane")!;
+    contentPane.scrollTop = 240;
+
+    // Trigger dirty draft state via "新增发件人规则" and verify switch is blocked until confirmed.
+    const addSenderBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("新增发件人规则"),
+    );
+    expect(addSenderBtn).toBeDefined();
+    await act(async () => {
+      addSenderBtn?.click();
+      await Promise.resolve();
+    });
     await act(async () => {
       el.querySelector<HTMLButtonElement>('[data-testid="settings-rules-tab-protected"]')?.click();
       await Promise.resolve();
     });
+    // Cancel leave -> stays on priority tab
+    const stayBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("继续编辑"),
+    );
+    expect(stayBtn).toBeDefined();
+    await act(async () => {
+      stayBtn?.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid="settings-rules-tab-priority"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(onSectionChange).not.toHaveBeenCalled();
+
+    // Retry switch and confirm leave -> moves to protected, calls onSectionChange, resets scrollTop
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-rules-tab-protected"]')?.click();
+      await Promise.resolve();
+    });
+    const leaveBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("放弃") || b.textContent?.includes("离开"),
+    );
+    expect(leaveBtn).toBeDefined();
+    await act(async () => {
+      leaveBtn?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(el.querySelector('[data-testid="settings-rules-tab-protected"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(onSectionChange).toHaveBeenCalledWith("rules", "protected");
     expect(el.querySelector('[data-testid="protected-recipients-inline-toolbar"]')).not.toBeNull();
     expect(el.querySelectorAll("h1")).toHaveLength(1);
+    expect(contentPane.scrollTop).toBe(0);
+
+    // Clicking boundary CTA navigates to knowledge workspace
+    const workspaceBtn = el.querySelector<HTMLButtonElement>('[data-testid="settings-knowledge-policy-boundary"] button');
+    expect(workspaceBtn).not.toBeNull();
+    await act(async () => {
+      workspaceBtn?.click();
+    });
+    expect(onNavigateWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it("supports 3-state appearance switching in both browser and desktop modes", async () => {

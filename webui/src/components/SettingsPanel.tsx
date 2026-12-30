@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { resolveDesktopPlatform } from "../embed-mode";
 import { APP_VERSION } from "../version";
 import { BRAND_DISPLAY_NAME } from "../brand";
 import type { SystemStatus } from "../types";
 import type { HeaderUpdateBadge } from "./Header";
 import { PageHeaderPortal } from "./ui";
-import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
 import { HOTKEY_SECTIONS } from "./HotkeysHelpModal";
 import { ServiceStatusPanel } from "./ServiceStatusPanel";
 import { PriorityRulesPanel } from "./PriorityRulesPanel";
 import { ProtectedRecipientsPanel } from "./ProtectedRecipientsPanel";
+import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
 import {
   exportDesktopDiagnostics,
   fetchDesktopIntegrationStatus,
@@ -68,17 +69,41 @@ const SETTINGS_NAV: ReadonlyArray<{ id: SettingsSection; label: string; descript
   { id: "shortcuts", label: "快捷键与更新", description: "键盘速查、版本与发行信息" },
 ];
 
-const GENERAL_OVERVIEW_LINKS: ReadonlyArray<{
+function getGeneralOverviewLinks(isStandaloneDesktop: boolean): ReadonlyArray<{
   id: SettingsSection;
   label: string;
   summary: string;
   tone: "success" | "info";
-}> = [
-  { id: "notifications", label: "通知与免打扰", summary: "应用徽标、锁屏隐私模式与免打扰时段", tone: "success" },
-  { id: "account", label: "账户与同步", summary: "邮箱会话状态、增量同步健康与任务日志", tone: "success" },
-  { id: "rules", label: "规则与保护", summary: "优先级规则与历史重算、受保护收件人名单", tone: "info" },
-  { id: "integration", label: "AI 与宿主集成", summary: `CLI 与 DSH 插件状态 · 唯一脱敏诊断导出入口`, tone: "success" },
-];
+}> {
+  return [
+    {
+      id: "notifications",
+      label: "通知与免打扰",
+      summary: isStandaloneDesktop ? "应用徽标、锁屏隐私模式与免打扰时段" : "浏览器模式下仅启用应用内轻提示",
+      tone: "success",
+    },
+    {
+      id: "account",
+      label: "账户与同步",
+      summary: "邮箱会话状态、增量同步健康与任务日志",
+      tone: "success",
+    },
+    {
+      id: "rules",
+      label: "规则与保护",
+      summary: "优先级规则与历史重算、受保护收件人名单",
+      tone: "info",
+    },
+    {
+      id: "integration",
+      label: "AI 与宿主集成",
+      summary: isStandaloneDesktop
+        ? "CLI Wrapper、Skills、DSH 插件与脱敏诊断导出"
+        : "查看 CLI 与 DSH 接入说明（桌面 App 支持一键重检与诊断导出）",
+      tone: "success",
+    },
+  ];
+}
 
 const INTEGRATION_STATE_LABEL: Record<string, string> = {
   ready: "已就绪",
@@ -152,10 +177,12 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const { surfaceInfo, loading: surfaceLoading } = useRuntimeSurface(surfaceOverride);
   const isStandaloneDesktop = !surfaceLoading && surfaceInfo?.surface === "standalone-desktop";
+  const isMacDesktop = isStandaloneDesktop && resolveDesktopPlatform() === "macos";
 
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
   const [rulesSubTab, setRulesSubTab] = useState<"priority" | "protected">(initialRulesTab);
   const childGuardRef = useRef<(() => Promise<boolean>) | null>(null);
+  const contentPaneRef = useRef<HTMLDivElement | null>(null);
 
   const [integrationStatus, setIntegrationStatus] = useState<DesktopIntegrationStatus | null>(null);
   const [integrationLoading, setIntegrationLoading] = useState(false);
@@ -188,6 +215,13 @@ export function SettingsPanel({
   useEffect(() => {
     setRulesSubTab(initialRulesTab);
   }, [initialRulesTab]);
+
+  useEffect(() => {
+    if (activeSection === "account" && accountFocus === "activity") return;
+    if (contentPaneRef.current) {
+      contentPaneRef.current.scrollTop = 0;
+    }
+  }, [activeSection, rulesSubTab, accountFocus]);
 
   const handleChildGuardChange = useCallback(
     (guard: (() => Promise<boolean>) | null) => {
@@ -376,7 +410,7 @@ export function SettingsPanel({
           </div>
         </aside>
 
-        <div className="settings-content-pane" role="tabpanel" aria-label={activeMeta.label}>
+        <div ref={contentPaneRef} className="settings-content-pane" role="tabpanel" aria-label={activeMeta.label}>
           {activeSection === "general" && (
             <div className="settings-canvas">
               <div className="settings-section-head">
@@ -441,15 +475,17 @@ export function SettingsPanel({
                     })}
                   </div>
                 </div>
-                <div className="settings-info-row">
-                  <div className="settings-info-row__meta">
-                    <span className="settings-info-row__label">macOS 菜单栏自适应单色模板图标</span>
-                    <span className="settings-info-row__hint">
-                      桌面端默认启用纯黑 Alpha 模板图标，自动适配浅色/深色菜单栏；存在会话或连接异常时在右上角渲染镂空警示圆点。
-                    </span>
+                {isMacDesktop && (
+                  <div className="settings-info-row">
+                    <div className="settings-info-row__meta">
+                      <span className="settings-info-row__label">macOS 菜单栏自适应单色模板图标</span>
+                      <span className="settings-info-row__hint">
+                        桌面端默认启用纯黑 Alpha 模板图标，自动适配浅色/深色菜单栏；存在会话或连接异常时在右上角渲染镂空警示圆点。
+                      </span>
+                    </div>
+                    <span className="settings-pill settings-pill--success">已启用</span>
                   </div>
-                  <span className="settings-pill settings-pill--success">已启用</span>
-                </div>
+                )}
                 <div className="settings-info-row">
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">交互引导与快捷键</span>
@@ -484,7 +520,7 @@ export function SettingsPanel({
                   <h3 className="settings-card__title">其他配置分区</h3>
                   <span className="settings-info-row__hint">旧设置路由会自动重定向至此</span>
                 </div>
-                {GENERAL_OVERVIEW_LINKS.map((item) => (
+                {getGeneralOverviewLinks(isStandaloneDesktop).map((item) => (
                   <div className="settings-info-row" key={item.id}>
                     <div className="settings-overview-row-lead">
                       <span
@@ -742,7 +778,9 @@ export function SettingsPanel({
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">{BRAND_DISPLAY_NAME} {APP_VERSION}</span>
                     <span className="settings-info-row__hint">
-                      {getUpdateSummary(updateBadge)} · 桌面端仅提供只读更新发现，升级请替换并重开新版安装包。
+                      {isStandaloneDesktop
+                        ? `${getUpdateSummary(updateBadge)} · 桌面端仅提供只读更新发现，升级请替换并重开新版安装包。`
+                        : `${getUpdateSummary(updateBadge)} · 可点击右侧按钮检查版本并查看更新详情。`}
                     </span>
                   </div>
                   {onOpenUpdate && (

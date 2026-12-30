@@ -87,9 +87,43 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
   if (typeof window === "undefined" || !window.location) return null;
   try {
     const searchParams = new URLSearchParams(window.location.search || "");
+    let hashParams: URLSearchParams | null = null;
+    let hashView: string | null = null;
+
+    if (window.location.hash) {
+      const rawHash = window.location.hash.replace(/^#\/?/, "");
+      const queryIndex = rawHash.indexOf("?");
+      if (queryIndex >= 0) {
+        const hashPath = rawHash.slice(0, queryIndex);
+        const hashQuery = rawHash.slice(queryIndex + 1);
+        hashParams = new URLSearchParams(hashQuery);
+        const pathHead = hashPath.split("/")[0];
+        if (
+          pathHead
+          && (VALID_VIEWS.has(pathHead as PrimaryAppView) || LEGACY_SETTINGS_VIEWS.has(pathHead as LegacySettingsView))
+        ) {
+          hashView = pathHead;
+        } else {
+          hashView = hashParams.get("view");
+        }
+      } else if (rawHash.includes("=")) {
+        hashParams = new URLSearchParams(rawHash);
+        hashView = hashParams.get("view");
+      } else {
+        const pathHead = rawHash.split("/")[0];
+        if (
+          pathHead
+          && (VALID_VIEWS.has(pathHead as PrimaryAppView) || LEGACY_SETTINGS_VIEWS.has(pathHead as LegacySettingsView))
+        ) {
+          hashView = pathHead;
+        }
+      }
+    }
+
+    const getParam = (key: string): string | null => searchParams.get(key) ?? hashParams?.get(key) ?? null;
 
     // Check approval deep link first
-    const approvalDraftId = searchParams.get("mail_draft_id");
+    const approvalDraftId = getParam("mail_draft_id");
     if (approvalDraftId) {
       return {
         view: "mail-drafts",
@@ -97,26 +131,8 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
       };
     }
 
-    // Check query param "view"
-    let rawView = searchParams.get("view");
-
-    // Fallback: check hash (e.g. #/knowledge-workbench or #view=...)
-    if (!rawView && window.location.hash) {
-      const hash = window.location.hash.replace(/^#\/?/, "");
-      if (hash.includes("=")) {
-        const hashParams = new URLSearchParams(hash);
-        rawView = hashParams.get("view");
-      } else {
-        const parts = hash.split("/");
-        if (
-          parts[0]
-          && (VALID_VIEWS.has(parts[0] as PrimaryAppView) || LEGACY_SETTINGS_VIEWS.has(parts[0] as LegacySettingsView))
-        ) {
-          rawView = parts[0];
-        }
-      }
-    }
-
+    // Check query param "view", falling back to hash route
+    const rawView = searchParams.get("view") ?? hashView;
     if (!rawView) {
       return null;
     }
@@ -145,22 +161,22 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
     }
 
     const view = rawView as PrimaryAppView;
-    const folder = searchParams.get("folder") === "outbound" ? "outbound" : "inbound";
-    const isSpamRoute = view === "mail" && folder !== "outbound" && searchParams.get("triage") === "spam";
-    const mailIdStr = searchParams.get("mail_id");
+    const folder = getParam("folder") === "outbound" ? "outbound" : "inbound";
+    const isSpamRoute = view === "mail" && folder !== "outbound" && getParam("triage") === "spam";
+    const mailIdStr = getParam("mail_id");
     const mailId = mailIdStr && /^\d+$/.test(mailIdStr) ? Number(mailIdStr) : null;
-    const threadIdStr = searchParams.get("thread_id") || searchParams.get("anchor_id");
+    const threadIdStr = getParam("thread_id") || getParam("anchor_id");
     const threadAnchorId = threadIdStr && /^\d+$/.test(threadIdStr) ? Number(threadIdStr) : null;
-    const knowledgeEntryId = searchParams.get("entry") || searchParams.get("knowledge_id") || null;
-    const actionSourceStr = searchParams.get("source_id") || searchParams.get("action_source_id");
+    const knowledgeEntryId = getParam("entry") || getParam("knowledge_id") || null;
+    const actionSourceStr = getParam("source_id") || getParam("action_source_id");
     const actionSourceEmailId = actionSourceStr && /^\d+$/.test(actionSourceStr) ? Number(actionSourceStr) : null;
-    const mailDraftId = searchParams.get("draft_id") || null;
+    const mailDraftId = getParam("draft_id") || null;
     const settingsFields =
       view === "settings"
         ? normalizeSettingsFields(
-            searchParams.get("section"),
-            searchParams.get("tab"),
-            searchParams.get("focus"),
+            getParam("section"),
+            getParam("tab"),
+            getParam("focus"),
           )
         : {};
 
@@ -170,7 +186,7 @@ export function parseNavigationFromUrl(): PersistedNavigation | null {
       ...(isSpamRoute ? { triageFilter: "spam" as const } : {}),
       mailId,
       threadAnchorId,
-      ...(view === "mail" && mailId && searchParams.get("history_sample") === "1" ? { historySample: true } : {}),
+      ...(view === "mail" && mailId && getParam("history_sample") === "1" ? { historySample: true } : {}),
       knowledgeEntryId,
       actionSourceEmailId,
       mailDraftId,

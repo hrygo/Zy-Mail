@@ -251,11 +251,52 @@ describe("Sidebar", () => {
     expect(statusBtn.getAttribute("aria-label")).toContain("账户与同步");
     expect(statusBtn.querySelector(".sidebar-hub__status-dot--healthy")).not.toBeNull();
     expect(settingsBtn.getAttribute("aria-current")).toBe("page");
-    expect(settingsBtn.querySelector(".sidebar-hub__update-dot")).not.toBeNull();
+    // Web/CLI expanded footer already shows #software-update-trigger; gear dot is desktop-only.
+    expect(settingsBtn.querySelector(".sidebar-hub__update-dot")).toBeNull();
 
     await act(async () => {
-      statusBtn.click();
-      settingsBtn.click();
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            embedMode: "desktop",
+            view: "settings",
+            onOpenStatus,
+            onOpenSettings,
+            health: {
+              sessionState: "healthy",
+              sync: { inbound: { last_success_at: twoMinutesAgo, failed: false } },
+            },
+            updateBadge: { kind: "available", version: "2.4.0" },
+          })}
+        />,
+      );
+    });
+    expect(
+      container!.querySelector('[data-testid="sidebar-settings-trigger"] .sidebar-hub__update-dot'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            view: "settings",
+            onOpenStatus,
+            onOpenSettings,
+            health: {
+              sessionState: "healthy",
+              sync: { inbound: { last_success_at: twoMinutesAgo, failed: false } },
+            },
+            updateBadge: { kind: "available", version: "2.4.0" },
+          })}
+        />,
+      );
+    });
+    const webStatusBtn = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-sync-status"]')!;
+    const webSettingsBtn = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]')!;
+
+    await act(async () => {
+      webStatusBtn.click();
+      webSettingsBtn.click();
     });
     expect(onOpenStatus).toHaveBeenCalledTimes(1);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
@@ -327,14 +368,16 @@ describe("Sidebar", () => {
     expect(collapsedDot?.closest("button")?.getAttribute("aria-label")).toBe("草稿箱，1 封投递待核验");
   });
 
-  it("shows direct session relogin CTA only when expanded and session needs_action", async () => {
+  it("highlights sidebar-sync-status as danger when session needs_action without rendering a duplicate CTA", async () => {
     const onOpenStatus = vi.fn();
     await renderSidebar({ onOpenStatus, health: { sessionState: "needs_action" } });
-    const reloginBtn = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-session-relogin"]');
-    expect(reloginBtn).not.toBeNull();
-    expect(reloginBtn?.textContent).toContain("会话待重登 · 账户与同步");
+    expect(container!.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+    const syncBtn = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-sync-status"]');
+    expect(syncBtn).not.toBeNull();
+    expect(syncBtn?.classList.contains("sidebar-hub__status-trigger--danger")).toBe(true);
+    expect(syncBtn?.textContent).toContain("会话待重登");
     await act(async () => {
-      reloginBtn?.click();
+      syncBtn?.click();
     });
     expect(onOpenStatus).toHaveBeenCalledTimes(1);
 
@@ -342,10 +385,27 @@ describe("Sidebar", () => {
       root?.render(<Sidebar {...baseProps({ onOpenStatus, health: { sessionState: "healthy" } })} />);
     });
     expect(container!.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+    expect(
+      container!.querySelector('[data-testid="sidebar-sync-status"]')?.classList.contains("sidebar-hub__status-trigger--danger"),
+    ).toBe(false);
 
     await act(async () => {
-      root?.render(<Sidebar {...baseProps({ onOpenStatus, health: { sessionState: "needs_action" }, isCollapsed: true })} />);
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            onOpenStatus,
+            health: { sessionState: "needs_action" },
+            updateBadge: { kind: "available", version: "2.4.0" },
+            isCollapsed: true,
+          })}
+        />,
+      );
     });
     expect(container!.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+    const collapsedGear = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+    expect(collapsedGear?.getAttribute("aria-label")).toContain("需要重新登录");
+    expect(collapsedGear?.getAttribute("aria-label")).toContain("2.4.0");
+    expect(collapsedGear?.getAttribute("title")).toContain("需要重新登录");
+    expect(collapsedGear?.getAttribute("title")).toContain("2.4.0");
   });
 });

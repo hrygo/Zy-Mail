@@ -203,14 +203,18 @@ async function run() {
   await settle(page, 900);
   await shot(page, "drafts");
 
-  // 7. 知识 / 行动项 / 同步记录 / 优先级规则
+  // 7. 知识 / 行动项 / 偏好设置（账户与同步 / 规则与保护）
   await navTo(page, "知识");
   await shot(page, "knowledge");
   await navTo(page, "行动项");
   await shot(page, "actions");
-  await navTo(page, "同步记录");
+  await page.locator('[data-testid="sidebar-settings-trigger"]').first().click();
+  await page.locator('[data-testid="settings-page"]').waitFor({ state: "visible", timeout: 10000 });
+  await page.locator('[data-testid="settings-tab-account"]').click();
+  await settle(page, 900);
   await shot(page, "jobs");
-  await navTo(page, "优先级规则");
+  await page.locator('[data-testid="settings-tab-rules"]').click();
+  await settle(page, 900);
   await shot(page, "priority-rules");
 
   // 8. 全局搜索（放最后，避免输入的关键词残留在顶栏里带进其他截图）
@@ -264,10 +268,10 @@ const SHEET_GROUPS = [
       { file: "webui-search.png", title: "全局搜索", desc: "顶部常驻入口，跨收件箱与发件箱检索主题、发件人、正文和附件，支持筛选、分页与结果详情。" },
       { file: "webui-compose.png", title: "写邮件", desc: "独立的人类撰写通道：实时自动保存、版本冲突保护、附件本地暂存，发送后回读核验。" },
       { file: "webui-drafts.png", title: "草稿箱", desc: "待确认 / 草稿 / 已发送三态分开，Agent 代笔的草稿在这里审核放行。" },
-      { file: "webui-priority-rules.png", title: "优先级规则", desc: "发件人与关键词规则按序命中、第一条生效，revision 乐观锁避免并发覆盖。" },
+      { file: "webui-priority-rules.png", title: "规则与保护 · 优先级规则", desc: "位于「偏好设置 → 规则与保护」：发件人与关键词规则按序命中、第一条生效，revision 乐观锁避免并发覆盖。" },
       { file: "webui-knowledge.png", title: "知识", desc: "日报在本地沉淀的可复用结论，每条都能回到原邮件核对出处。" },
       { file: "webui-actions.png", title: "行动项", desc: "从邮件里提取的待办，只能从 pending 确认完成，不做整卡模糊完成。" },
-      { file: "webui-jobs.png", title: "同步记录", desc: "后台同步任务的进度、耗时、执行状态与实时终端日志。" },
+      { file: "webui-jobs.png", title: "账户与同步", desc: "位于「偏好设置 → 账户与同步」：后台同步任务的进度、耗时、执行状态与最近同步日志。" },
     ],
   },
 ];

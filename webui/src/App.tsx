@@ -467,9 +467,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     () => (initialNav.view === "settings" && initialNav.settingsAccountFocus === "activity" ? "activity" : null),
   );
   const [settingsAccountFocusNonce, setSettingsAccountFocusNonce] = useState(0);
-  const settingsReturnRef = useRef<{ view: Exclude<AppView, "settings">; folder: "inbound" | "outbound"; label: string }>({
+  const settingsReturnRef = useRef<{
+    view: Exclude<AppView, "settings">;
+    folder: "inbound" | "outbound";
+    triageFilter: "all" | "spam";
+    label: string;
+  }>({
     view: "today",
     folder: "inbound",
+    triageFilter: "all",
     label: "返回今日",
   });
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
@@ -750,8 +756,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           } else if (nav.view === "actions") {
             setActionSourceEmailId(nav.actionSourceEmailId ?? null);
           } else if (nav.view === "settings") {
-            setSettingsSection(nav.settingsSection ?? "general");
-            if (nav.settingsRulesTab) setSettingsRulesTab(nav.settingsRulesTab);
+            const nextSection = nav.settingsSection ?? "general";
+            setSettingsSection(nextSection);
+            setSettingsRulesTab(nextSection === "rules" ? (nav.settingsRulesTab ?? "priority") : "priority");
             setSettingsAccountFocus(nav.settingsAccountFocus ?? null);
             if (nav.settingsAccountFocus === "activity") {
               setSettingsAccountFocusNonce((n) => n + 1);
@@ -1646,7 +1653,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, [refreshUpdateStatus]);
 
   useEffect(() => {
-    const selectors = ".service-status-page, .priority-rules-container, .protected-recipients-container, .archetype-canvas";
+    const selectors = ".settings-content-pane, .archetype-canvas";
     document.querySelectorAll<HTMLElement>(selectors).forEach((el) => {
       el.scrollTop = 0;
     });
@@ -2788,11 +2795,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     },
     onEscapeTopLevel: () => {
       if (view === "settings") {
-        void requestNavigation(() => {
-          const target = settingsReturnRef.current;
-          if (target.view === "mail") setFolder(target.folder);
-          setView(target.view);
-        });
+        returnFromSettings();
         return true;
       }
       return false;
@@ -2904,48 +2907,73 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const openSettings = (
     section?: SettingsSection,
     options?: { rulesTab?: "priority" | "protected"; accountFocus?: "activity" },
-  ) => void requestNavigation(() => {
-    if (view !== "settings") {
-      const returnLabels: Partial<Record<AppView, string>> = {
-        today: "返回今日",
-        compose: "返回写邮件",
-        "mail-drafts": "返回草稿箱",
-        actions: "返回行动项",
-        search: "返回搜索",
-        "knowledge-workbench": "返回知识工作台",
-      };
-      settingsReturnRef.current = {
-        view,
-        folder,
-        label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : (triageFilter === "spam" ? "返回垃圾邮件" : "返回收件箱")),
-      };
-    }
+  ) => {
     const nextSection = section ?? (view === "settings" ? settingsSection : "general");
-    setSettingsSection(nextSection);
-    if (nextSection === "rules" && options?.rulesTab) {
-      setSettingsRulesTab(options.rulesTab);
+    const nextRulesTab = nextSection === "rules" ? (options?.rulesTab ?? settingsRulesTab) : settingsRulesTab;
+
+    // Avoid prompting to discard edits when re-invoking the already active settings view/tab.
+    if (
+      view === "settings"
+      && nextSection === settingsSection
+      && (nextSection !== "rules" || nextRulesTab === settingsRulesTab)
+    ) {
+      if (nextSection === "account" && options?.accountFocus === "activity") {
+        setSettingsAccountFocus("activity");
+        setSettingsAccountFocusNonce((n) => n + 1);
+      } else if (nextSection === "account") {
+        setSettingsAccountFocus(null);
+      }
+      return;
     }
-    if (nextSection === "account" && options?.accountFocus === "activity") {
-      setSettingsAccountFocus("activity");
-      setSettingsAccountFocusNonce((n) => n + 1);
-    } else if (nextSection === "account") {
-      setSettingsAccountFocus(null);
-    }
-    setView("settings");
-  });
+
+    void requestNavigation(() => {
+      if (view !== "settings") {
+        const returnLabels: Partial<Record<AppView, string>> = {
+          today: "返回今日",
+          compose: "返回写邮件",
+          "mail-drafts": "返回草稿箱",
+          actions: "返回行动项",
+          search: "返回搜索",
+          "knowledge-workbench": "返回知识工作台",
+        };
+        const returnTriage: "all" | "spam" = triageFilter === "spam" ? "spam" : "all";
+        settingsReturnRef.current = {
+          view,
+          folder,
+          triageFilter: returnTriage,
+          label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : (returnTriage === "spam" ? "返回垃圾邮件" : "返回收件箱")),
+        };
+      }
+      setSettingsSection(nextSection);
+      if (nextSection === "rules" && options?.rulesTab) {
+        setSettingsRulesTab(options.rulesTab);
+      }
+      if (nextSection === "account" && options?.accountFocus === "activity") {
+        setSettingsAccountFocus("activity");
+        setSettingsAccountFocusNonce((n) => n + 1);
+      } else {
+        setSettingsAccountFocus(null);
+      }
+      setView("settings");
+    });
+  };
   const openSystemStatus = () => openSettings("account");
   const openSyncActivity = () => openSettings("account", { accountFocus: "activity" });
   const handleSettingsSectionChange = useCallback(
     (nextSection: SettingsSection, nextRulesTab?: "priority" | "protected") => {
       setSettingsSection(nextSection);
       if (nextRulesTab) setSettingsRulesTab(nextRulesTab);
-      if (nextSection !== "account") setSettingsAccountFocus(null);
+      setSettingsAccountFocus(null);
     },
     [],
   );
   const returnFromSettings = () => void requestNavigation(() => {
     const target = settingsReturnRef.current;
-    if (target.view === "mail") setFolder(target.folder);
+    setSettingsAccountFocus(null);
+    if (target.view === "mail") {
+      setFolder(target.folder);
+      setTriageFilter(target.folder === "outbound" ? "all" : target.triageFilter);
+    }
     setView(target.view);
   });
   const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6) => void requestNavigation(() => {
@@ -3175,7 +3203,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           setView("mail-drafts");
         })}
         failedJobsCount={workAlerts.failedJobsCount}
-        onOpenFailedJobs={openSystemStatus}
+        onOpenFailedJobs={openSyncActivity}
         sentLookup={sentLookup}
         showSentLookup={view === "mail" && folder === "outbound"}
         syncRunning={syncRunning}

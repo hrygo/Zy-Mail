@@ -650,6 +650,9 @@ export function PriorityRulesPanel({
     </div>
   );
 
+  const HeroHeading = embedded ? "h4" : "h2";
+  const SubHeading = embedded ? "h4" : "h3";
+
   return (
     <section className="priority-rules-container" aria-labelledby="priority-rules-title" aria-busy={loading}>
       {embedded ? (
@@ -680,7 +683,7 @@ export function PriorityRulesPanel({
               <RuleIcon kind="sliders" size={20} />
             </div>
             <div className="priority-rules-hero-copy">
-              <h2 className="priority-rules-hero-title">按列表顺序自动判定邮件优先级</h2>
+              <HeroHeading className="priority-rules-hero-title">按列表顺序自动判定邮件优先级</HeroHeading>
               <p className="priority-rules-description">
                 固定规则按列表顺序生效。本人未在收件人 To 中时，跳过该条 P0 规则并继续匹配。
                 没有适用的固定规则时，命中关注规则会将优先级提高到至少 P1。
@@ -805,7 +808,7 @@ export function PriorityRulesPanel({
           <section ref={composerRef} className="priority-rules-new-rule" data-new-rule aria-labelledby="priority-new-rule-title">
             <div className="priority-rules-new-rule-header">
               <div>
-                <h3 id="priority-new-rule-title">新建{newRuleDraft.type === "sender" ? "发件人" : "关键词"}规则</h3>
+                <SubHeading id="priority-new-rule-title">新建{newRuleDraft.type === "sender" ? "发件人" : "关键词"}规则</SubHeading>
                 <p className="priority-rules-new-rule-description">先填写条件，确认后加入当前草稿；保存后才会影响后续同步。</p>
               </div>
               <button
@@ -915,7 +918,7 @@ export function PriorityRulesPanel({
             <section className="priority-rules-section" aria-label="规则列表">
               <div className="priority-rules-section-head">
                 <div className="priority-rules-section-title-group">
-                  <h3 className="priority-rules-section-title">规则顺序</h3>
+                  <SubHeading className="priority-rules-section-title">规则顺序</SubHeading>
                   <span className="priority-rules-section-hint">匹配到第一条适用的固定规则后即采用该等级</span>
                 </div>
                 <span className="priority-rules-order-hint">

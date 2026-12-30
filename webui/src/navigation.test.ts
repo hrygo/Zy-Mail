@@ -165,4 +165,41 @@ describe("navigation persistence", () => {
     expect(window.location.search).toContain("focus=activity");
     expect(parseNavigationFromUrl()?.settingsAccountFocus).toBe("activity");
   });
+
+  it("parses hash-based settings routes and safely falls back on malformed params", () => {
+    window.history.replaceState(null, "", "/#view=settings&section=rules&tab=protected");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "rules",
+      settingsRulesTab: "protected",
+    });
+
+    window.history.replaceState(null, "", "/#/settings?section=rules&tab=protected");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "rules",
+      settingsRulesTab: "protected",
+    });
+
+    window.history.replaceState(null, "", "/#/jobs?from=toast");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "account",
+      settingsAccountFocus: "activity",
+    });
+
+    window.history.replaceState(null, "", "/#view=priority-rules");
+    expect(parseNavigationFromUrl()).toMatchObject({
+      view: "settings",
+      settingsSection: "rules",
+      settingsRulesTab: "priority",
+    });
+
+    window.history.replaceState(null, "", "/?view=settings&section=bogus&tab=nope&focus=bad");
+    const malformed = parseNavigationFromUrl();
+    expect(malformed?.view).toBe("settings");
+    expect(malformed?.settingsSection).toBe("general");
+    expect(malformed?.settingsRulesTab).toBeUndefined();
+    expect(malformed?.settingsAccountFocus).toBeUndefined();
+  });
 });
