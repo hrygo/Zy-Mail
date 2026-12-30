@@ -3207,10 +3207,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           </div>
 
       <UnifiedBannerSlot
+        sessionExpired={health?.sessionState === "needs_action"}
+        onSessionRelogin={handleLoginInstruction}
         navigationError={navigationError}
         onDismissNavigationError={() => setNavigationError(null)}
-        sessionNeedsAction={health?.sessionState === "needs_action"}
-        onOpenSessionStatus={openSystemStatus}
         unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
         unverifiedTarget={workAlerts.unverifiedTarget}
         onNavigateUnverifiedDeliveries={() => void requestNavigation(() => {

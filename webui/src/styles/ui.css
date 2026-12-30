@@ -698,6 +698,11 @@
   white-space: nowrap;
 }
 
+.zy-unified-banner__sub {
+  font-weight: var(--weight-regular);
+  opacity: 0.9;
+}
+
 .zy-unified-banner__actions {
   display: inline-flex;
   align-items: center;

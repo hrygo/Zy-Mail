@@ -3706,6 +3706,13 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   color: var(--text-primary);
 }
 
+.workspace-knowledge-history__notice {
+  margin: 0;
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
 .workspace-knowledge-history__list {
   list-style: none;
   margin: 0;

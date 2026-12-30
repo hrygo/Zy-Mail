@@ -208,6 +208,11 @@ export function KnowledgeHistory({
       {revisions.length === 0 && (
         <p className="workspace-analysis-editor__hint">没有更早的修订。</p>
       )}
+      {revisions.length > 0 && Boolean(onRestore) && (
+        <p className="workspace-knowledge-history__notice" data-testid="knowledge-history-restore-notice">
+          恢复历史版本将生成新版本，不直接覆写
+        </p>
+      )}
       <ol className="workspace-knowledge-history__list workspace-analysis-sources">
         {revisions.map((revision) => {
           const isExpanded = expandedRevisionId === revision.revision_id;
@@ -242,7 +247,7 @@ export function KnowledgeHistory({
                       onClick={() => onRestore(revision)}
                       aria-label={`恢复第 ${revision.revision_no} 版`}
                     >
-                      恢复此版本
+                      恢复为新版本
                     </button>
                   )}
                 </div>

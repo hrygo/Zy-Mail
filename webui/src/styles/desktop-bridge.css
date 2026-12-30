@@ -318,6 +318,13 @@
   color: var(--text-muted);
 }
 
+.zm-desktop-keychain-note {
+  margin: 0;
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
 .zm-desktop-detail-group {
   display: flex;
   flex-direction: column;

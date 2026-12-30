@@ -954,10 +954,40 @@ describe("StandaloneDesktopStatusBanner", () => {
     const steps = Array.from(container.querySelectorAll(".zm-desktop-step"));
     expect(steps).toHaveLength(3);
     expect(steps.map((el) => el.textContent?.trim())).toEqual([
-      "1配置与登录",
-      "2自动检测并启动",
+      "1邮箱配置",
+      "2原生窗口登录",
       "3本地就绪",
     ]);
+    expect(container.querySelector('[data-testid="native-login-keychain-note"]')?.textContent).toContain("系统钥匙串");
+
+    await act(async () => root.unmount());
+  });
+
+  it("shows read-only offline cache note for returning users when session expired", async () => {
+    const returningSnap = {
+      phase: "needs_login",
+      holder: "coremail-standalone",
+      webuiPort: null,
+      webuiOrigin: null,
+      canonicalAccountEmail: "alice@example.com",
+      savedCoremailUrl: "https://mail.example.com",
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const invokeMock = vi.fn(async (cmd: string) => (cmd === "get_desktop_runtime_status" ? returningSnap : null));
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    expect(container.textContent).toContain("仍可只读浏览");
+    expect(container.querySelector('[data-testid="native-login-keychain-note"]')?.textContent).toContain("系统钥匙串");
 
     await act(async () => root.unmount());
   });
