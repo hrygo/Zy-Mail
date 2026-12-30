@@ -38,6 +38,7 @@ interface MailboxListPanelProps {
   onToggleBulkSelect?: () => void;
   selectionBar?: React.ReactNode;
   batchBar?: React.ReactNode;
+  sessionReadOnly?: boolean;
   children: React.ReactNode;
 }
 
@@ -80,6 +81,7 @@ export function MailboxListPanel({
   onToggleBulkSelect,
   selectionBar,
   batchBar,
+  sessionReadOnly = false,
   children,
 }: MailboxListPanelProps) {
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
@@ -397,6 +399,13 @@ export function MailboxListPanel({
             本视图中的邮件已安全隔离：默认禁用正文链接、附件与回复；移出垃圾会同步训练本地识别模型。
             {mode === "thread" && hasRows ? "切至「逐封」可批量移出。" : ""}
           </span>
+        </div>
+      )}
+
+      {sessionReadOnly && hasRows && (
+        <div className="mailbox-readonly-notice" role="note" data-testid="mailbox-readonly-notice">
+          <UiIcon name="clock" size={12} />
+          <span>当前为离线缓存只读视图</span>
         </div>
       )}
 

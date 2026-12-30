@@ -866,7 +866,7 @@ mod tests {
                     ready: true,
                     authenticated: true,
                     holder: Some("coremail-standalone".to_string()),
-                    app_version: "2.2.5".to_string(),
+                    app_version: "2.3.0".to_string(),
                     capabilities: granted_capabilities_for_principal(&principal_kind),
                     needs_user_action: false,
                 },

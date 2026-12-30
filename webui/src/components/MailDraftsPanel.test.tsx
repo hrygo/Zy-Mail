@@ -1779,7 +1779,7 @@ test("a draft-only deep link opens the draft review list without auto-approving"
   }
 });
 
-test("renders lock header and 4-check horizontal safety preflight strip accurately across states", async () => {
+test("renders lock header and 5-check horizontal safety preflight strip accurately across states", async () => {
   const request = approvalRequest({
     content_hash: "sha256:9f2c8b1e4a7d6c5f3b0a1d2e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5eb81a",
     force_required: true,
@@ -1813,22 +1813,26 @@ test("renders lock header and 4-check horizontal safety preflight strip accurate
   expect(lockbar?.textContent).not.toContain("剩 剩");
 
   const items = () => Array.from(container?.querySelectorAll("[data-testid='mail-draft-approval-preflight'] li") || []);
-  expect(items()).toHaveLength(4);
+  expect(items()).toHaveLength(5);
   expect(items().map((el) => [el.getAttribute("data-check-id"), el.getAttribute("data-check-state")])).toEqual([
     ["binding", "pass"],
     ["recipients", "warn"],
     ["thread", "pass"],
+    ["signature", "pass"],
     ["validity", "pass"],
   ]);
-  expect(items()[3].textContent).toContain("1 个附件已锁定");
+  expect(items()[3].textContent).toContain("正文与签名已核验");
+  expect(items()[4].textContent).toContain("1 个附件已锁定");
 
   const force = container?.querySelector<HTMLInputElement>("[data-testid='mail-draft-agent-approval-force']");
+  expect(force?.closest("label")?.textContent).toContain("vip@example.com");
   await act(async () => {
     force?.click();
     await Promise.resolve();
   });
   expect(items()[1].getAttribute("data-check-state")).toBe("pass");
   expect(container?.textContent).toContain("仅授予本次修订发送许可，不会立即发出");
+  expect(container?.querySelector("[data-testid='mail-draft-agent-approval-return-edit']")).not.toBeNull();
 });
 
 test("marks binding and reply-target failures in the approval preflight strip", async () => {
@@ -1865,6 +1869,7 @@ test("marks binding and reply-target failures in the approval preflight strip", 
     ["binding", "fail"],
     ["recipients", "pass"],
     ["thread", "fail"],
+    ["signature", "neutral"],
     ["validity", "fail"],
   ]);
 });

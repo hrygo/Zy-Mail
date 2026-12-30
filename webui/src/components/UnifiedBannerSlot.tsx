@@ -9,6 +9,8 @@ import { formatPriorityLabel } from "../utils/priority-labels";
 export interface UnifiedBannerSlotProps {
   navigationError: string | null;
   onDismissNavigationError: () => void;
+  sessionNeedsAction?: boolean;
+  onOpenSessionStatus?: () => void;
   unverifiedDeliveriesCount?: number;
   unverifiedTarget?: "personal" | "done" | "draft" | null;
   onNavigateUnverifiedDeliveries?: (target?: "personal" | "done" | "draft") => void;
@@ -29,6 +31,7 @@ export interface UnifiedBannerSlotProps {
  * Single-slot banner arbitration above the main workspace:
  * P1: StandaloneDesktopStatusBanner (runtime/login/migration)
  * P2: navigationError
+ * P2.2: sessionNeedsAction (Coremail session expired, offline cached read-only mode)
  * P2.5a: unverifiedDeliveriesCount (sent_unverified / failed deliveries)
  * P2.5b: failedJobsCount (sync job failures)
  * P3: sentLookup (outbound view only)
@@ -37,6 +40,8 @@ export interface UnifiedBannerSlotProps {
 export function UnifiedBannerSlot({
   navigationError,
   onDismissNavigationError,
+  sessionNeedsAction = false,
+  onOpenSessionStatus,
   unverifiedDeliveriesCount = 0,
   unverifiedTarget = null,
   onNavigateUnverifiedDeliveries,
@@ -59,19 +64,21 @@ export function UnifiedBannerSlot({
   const normalizedFailedJobs = Math.max(0, Number(failedJobsCount) || 0);
 
   const hasP2 = Boolean(navigationError);
+  const hasP2_2 = Boolean(sessionNeedsAction);
   const hasP2_5a = normalizedUnverified > 0;
   const hasP2_5b = normalizedFailedJobs > 0;
   const hasP3 = showSentLookup && Boolean(sentLookup);
   const hasP4 = suggestions.length > 0;
 
-  const activeCount = [desktopBannerActive, hasP2, hasP2_5a, hasP2_5b, hasP3, hasP4].filter(Boolean).length;
+  const activeCount = [desktopBannerActive, hasP2, hasP2_2, hasP2_5a, hasP2_5b, hasP3, hasP4].filter(Boolean).length;
   const queuedCount = Math.max(0, activeCount - 1);
 
   const showP2 = !desktopBannerActive && hasP2;
-  const showP2_5a = !desktopBannerActive && !showP2 && hasP2_5a;
-  const showP2_5b = !desktopBannerActive && !showP2 && !showP2_5a && hasP2_5b;
-  const showP3 = !desktopBannerActive && !showP2 && !showP2_5a && !showP2_5b && hasP3;
-  const showP4 = !desktopBannerActive && !showP2 && !showP2_5a && !showP2_5b && !showP3 && hasP4;
+  const showP2_2 = !desktopBannerActive && !showP2 && hasP2_2;
+  const showP2_5a = !desktopBannerActive && !showP2 && !showP2_2 && hasP2_5a;
+  const showP2_5b = !desktopBannerActive && !showP2 && !showP2_2 && !showP2_5a && hasP2_5b;
+  const showP3 = !desktopBannerActive && !showP2 && !showP2_2 && !showP2_5a && !showP2_5b && hasP3;
+  const showP4 = !desktopBannerActive && !showP2 && !showP2_2 && !showP2_5a && !showP2_5b && !showP3 && hasP4;
 
   const queueBadge = queuedCount > 0 ? (
     <span
@@ -98,6 +105,32 @@ export function UnifiedBannerSlot({
             <button type="button" className="btn btn-ghost btn-sm" onClick={onDismissNavigationError}>
               关闭提示
             </button>
+          </div>
+        </section>
+      )}
+
+      {showP2_2 && (
+        <section
+          className="zy-unified-banner zy-unified-banner--warning"
+          role="status"
+          data-testid="session-expired-banner"
+        >
+          <span className="zy-unified-banner__message">
+            <UiIcon name="clock" size={14} />
+            <strong>Coremail 会话已过期</strong>
+            <span>· 当前可离线只读浏览已缓存邮件</span>
+          </span>
+          <div className="zy-unified-banner__actions">
+            {queueBadge}
+            {onOpenSessionStatus && (
+              <button
+                type="button"
+                className="btn btn-xs btn-tint-amber"
+                onClick={onOpenSessionStatus}
+              >
+                前往重新登录 →
+              </button>
+            )}
           </div>
         </section>
       )}

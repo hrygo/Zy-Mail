@@ -1236,6 +1236,26 @@ details.mail-draft-tech-details[open] > summary {
   gap: var(--space-2);
 }
 
+.mail-draft-approval-list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mail-draft-approval-list-item > .mail-draft-approval-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.mail-draft-approval-row__revoke {
+  flex-shrink: 0;
+  color: var(--status-danger-fg);
+}
+
+.mail-draft-approval-lockbar__ttl[data-tabular="true"] {
+  font-variant-numeric: tabular-nums;
+}
+
 .mail-draft-action-card .mail-draft-approval-row {
   flex-wrap: nowrap;
   gap: var(--space-3);

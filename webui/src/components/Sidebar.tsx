@@ -376,7 +376,7 @@ export function Sidebar({
               <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--inbound" aria-hidden="true" title={`未读 ${inboundUnread} 封`} />
             )}
             {!isCollapsed && inboundUnread > 0 && (
-              <span className="sidebar-nav__badge sidebar-nav__badge--alert">{inboundUnread}</span>
+              <span className="sidebar-nav__badge sidebar-nav__badge--unread">{inboundUnread}</span>
             )}
           </div>
         </button>

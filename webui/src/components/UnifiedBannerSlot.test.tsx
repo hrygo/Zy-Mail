@@ -279,4 +279,26 @@ describe("UnifiedBannerSlot", () => {
     await act(async () => statusBtn?.click());
     expect(onOpenFailedJobs).toHaveBeenCalledTimes(1);
   });
+
+  it("renders session expired amber banner at P2.2 between navigation error and unverified deliveries", async () => {
+    const onOpenSessionStatus = vi.fn();
+    await act(async () => {
+      root.render(
+        <UnifiedBannerSlot
+          {...makeProps({
+            sessionNeedsAction: true,
+            onOpenSessionStatus,
+            unverifiedDeliveriesCount: 2,
+          })}
+        />,
+      );
+    });
+    const sessionBanner = container.querySelector('[data-testid="session-expired-banner"]');
+    expect(sessionBanner).not.toBeNull();
+    expect(sessionBanner?.textContent).toContain("离线只读浏览已缓存邮件");
+    expect(container.querySelector('[data-testid="unverified-deliveries-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="banner-queue-badge"]')?.textContent).toBe("+1");
+    await act(async () => sessionBanner?.querySelector("button")?.click());
+    expect(onOpenSessionStatus).toHaveBeenCalledTimes(1);
+  });
 });

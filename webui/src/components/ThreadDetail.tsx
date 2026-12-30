@@ -495,6 +495,15 @@ export function ThreadDetail({
           <div className="thread-quick-reply__actions">
             <button
               type="button"
+              className="btn btn-sm btn-ghost"
+              data-testid="thread-quick-reply-expand"
+              title="打开完整写信工作台（支持附件与富文本）"
+              onClick={() => submitQuickReply("sender")}
+            >
+              完整撰写
+            </button>
+            <button
+              type="button"
               className="btn btn-sm btn-secondary"
               onClick={() => submitQuickReply("all")}
             >

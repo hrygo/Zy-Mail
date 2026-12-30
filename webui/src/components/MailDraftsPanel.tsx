@@ -31,6 +31,7 @@ import type {
   MailDraftEvent,
   MailDraftMode,
   MailDraftPreview,
+  MailDraftPreviewContent,
   MailDraftRevision,
   MailDraftRevisionInput,
   MailDraftStatus,
@@ -748,10 +749,38 @@ const APPROVAL_SOURCE_LABELS: Record<string, string> = {
 type ApprovalPreflightState = "pass" | "warn" | "fail" | "neutral";
 
 type ApprovalPreflightCheck = {
-  id: "binding" | "recipients" | "thread" | "validity";
+  id: "binding" | "recipients" | "thread" | "signature" | "validity";
   state: ApprovalPreflightState;
   label: string;
 };
+
+function formatApprovalCountdown(expiresAt: string | null, now = Date.now()): string | null {
+  if (!expiresAt) return null;
+  const target = Date.parse(expiresAt);
+  if (!Number.isFinite(target)) return null;
+  const diffMs = target - now;
+  if (diffMs <= 0) return "已超时";
+  if (diffMs <= 60 * 60 * 1000) {
+    const totalSeconds = Math.ceil(diffMs / 1000);
+    const mm = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+    const ss = String(totalSeconds % 60).padStart(2, "0");
+    return `剩 ${mm}:${ss}`;
+  }
+  const hours = Math.floor(diffMs / (1000 * 60 * 60));
+  if (hours >= 24) return `剩 ${Math.floor(hours / 24)}d`;
+  return `剩 ${hours}h`;
+}
+
+function formatProtectedRecipientSummary(preview: MailDraftPreviewContent | undefined): string {
+  if (!preview) return "";
+  const all = [...(preview.to || []), ...(preview.cc || []), ...(preview.bcc || [])]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean);
+  const unique = Array.from(new Set(all));
+  if (unique.length === 0) return "";
+  if (unique.length <= 3) return `（${unique.join("、")}）`;
+  return `（${unique.slice(0, 3).join("、")} 等）`;
+}
 
 function formatShortContentHash(hash: string | null | undefined): string | null {
   const trimmed = String(hash || "").trim();
@@ -785,6 +814,10 @@ function buildApprovalPreflightChecks(
         : { id: "thread", state: "neutral", label: "线程模式 · 请核对原信" }
     : { id: "thread", state: "pass", label: "新建邮件模式" };
 
+  const signatureCheck: ApprovalPreflightCheck = detail.binding_current && Boolean(detail.preview?.html?.trim())
+    ? { id: "signature", state: "pass", label: "正文与签名已核验" }
+    : { id: "signature", state: "neutral", label: "正文待核对" };
+
   const attachmentCount = detail.preview?.attachments?.length ?? 0;
   const validityCheck: ApprovalPreflightCheck = detail.status === "pending" && detail.expired
     ? { id: "validity", state: "fail", label: "批准请求已超时" }
@@ -792,7 +825,7 @@ function buildApprovalPreflightChecks(
       ? { id: "validity", state: "pass", label: `${attachmentCount} 个附件已锁定` }
       : { id: "validity", state: "pass", label: "有效期内 · 无附件" };
 
-  return [bindingCheck, recipientsCheck, threadCheck, validityCheck];
+  return [bindingCheck, recipientsCheck, threadCheck, signatureCheck, validityCheck];
 }
 
 function preflightIconName(state: ApprovalPreflightState): "check-circle" | "alert-triangle" | "x-circle" | "clock" {
@@ -844,6 +877,7 @@ function AgentApprovalSection({
   tryBeginOperation,
   finishOperation,
   readOnly = false,
+  onRequestEdit,
 }: {
   api: AgentApprovalApi;
   draftId: string;
@@ -856,6 +890,7 @@ function AgentApprovalSection({
   tryBeginOperation: () => boolean;
   finishOperation: () => void;
   readOnly?: boolean;
+  onRequestEdit?: () => void;
 }) {
   const [requests, setRequests] = useState<MailDraftApprovalSummary[]>([]);
   const [detail, setDetail] = useState<MailDraftApprovalRequest | null>(null);
@@ -870,6 +905,7 @@ function AgentApprovalSection({
   const [requestError, setRequestError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const listGenerationRef = useRef(0);
   const detailGenerationRef = useRef(0);
   const openedRequestRef = useRef<string | null>(null);
@@ -896,6 +932,21 @@ function AgentApprovalSection({
   useEffect(() => {
     onDetailChange?.(Boolean(detail && !detailLoading));
   }, [detail, detailLoading, onDetailChange]);
+
+  useEffect(() => {
+    if (!detail || (detail.status !== "pending" && detail.status !== "approved") || detail.expired) {
+      return undefined;
+    }
+    const targetMs = Date.parse(detail.expires_at);
+    if (!Number.isFinite(targetMs)) return undefined;
+    const remaining = targetMs - Date.now();
+    if (remaining <= 0 || remaining > 60 * 60 * 1000) return undefined;
+    setNowMs(Date.now());
+    const ticker = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(ticker);
+  }, [detail]);
 
   useEffect(() => {
     if (!onSummaryChange) return;
@@ -1077,8 +1128,9 @@ function AgentApprovalSection({
         ? "请让 AI 助手重新发起请求"
         : `请在 ${formatDate(item.expires_at)} 前确认`
       : `发起于 ${formatDate(item.created_at)}`;
+    const inlineRevocable = !readOnly && item.status === "approved";
     return (
-      <li key={item.approval_request_id}>
+      <li key={item.approval_request_id} className="mail-draft-approval-list-item">
         <button
           type="button"
           className={`mail-draft-approval-row ${detail?.approval_request_id === item.approval_request_id ? "active" : ""}`}
@@ -1098,6 +1150,17 @@ function AgentApprovalSection({
             {detail?.approval_request_id === item.approval_request_id ? "正在查看" : "查看"}
           </span>
         </button>
+        {inlineRevocable && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs mail-draft-approval-row__revoke"
+            data-testid={`mail-draft-approval-revoke-${item.approval_request_id}`}
+            disabled={busy}
+            onClick={() => setConfirmRevoke(true)}
+          >
+            取消批准
+          </button>
+        )}
       </li>
     );
   };
@@ -1182,10 +1245,11 @@ function AgentApprovalSection({
 
       {detail && !detailLoading && (() => {
         const shortHash = formatShortContentHash(detail.content_hash);
-        const remainingShort = detail.status === "pending" && !detail.expired
-          ? formatApprovalRemainingShort(detail.expires_at)
+        const remainingShort = (detail.status === "pending" || detail.status === "approved") && !detail.expired
+          ? formatApprovalCountdown(detail.expires_at, nowMs)
           : null;
         const preflightChecks = buildApprovalPreflightChecks(detail, forceAck);
+        const protectedSummary = formatProtectedRecipientSummary(detail.preview);
         return (
         <div className="mail-draft-approval-detail" data-testid="mail-draft-approval-detail">
           <div className="mail-draft-approval-lockbar" data-testid="mail-draft-approval-lockbar">
@@ -1194,7 +1258,7 @@ function AgentApprovalSection({
                 {APPROVAL_STATUS_LABELS[detail.status]}
               </span>
               {remainingShort && (
-                <span className="mail-draft-approval-lockbar__ttl">
+                <span className="mail-draft-approval-lockbar__ttl" data-tabular="true">
                   <UiIcon name="clock" size={12} /> 有效期 {remainingShort}
                 </span>
               )}
@@ -1227,7 +1291,18 @@ function AgentApprovalSection({
 
           {!detail.binding_current ? (
             <div className="mail-draft-action-note mail-draft-action-note--warning">
-              这封邮件后来被改过，这条请求已经失效，不能再同意。请让 AI 助手重新发起请求。
+              <span>这封邮件后来被改过，这条请求已经失效，不能再同意。请让 AI 助手重新发起请求。</span>
+              {onRequestEdit && !readOnly && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  data-testid="mail-draft-agent-approval-return-edit"
+                  disabled={busy}
+                  onClick={onRequestEdit}
+                >
+                  退回修订
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -1271,7 +1346,7 @@ function AgentApprovalSection({
                       onChange={(event) => setForceAck(event.currentTarget.checked)}
                       disabled={busy || readOnly}
                     />
-                    这个收件人在受保护名单中。我确认仍要发送给这个收件人。
+                    这个收件人在受保护名单中{protectedSummary}。我确认仍要发送给这个收件人。
                   </label>
                 </div>
               )}
@@ -1295,6 +1370,17 @@ function AgentApprovalSection({
                 >
                   不同意
                 </button>
+                {onRequestEdit && !readOnly && detail.status === "pending" && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-md"
+                    data-testid="mail-draft-agent-approval-return-edit"
+                    onClick={onRequestEdit}
+                    disabled={busy}
+                  >
+                    退回修订
+                  </button>
+                )}
               </div>
               <p className="mail-draft-confirm-boundary-note">
                 仅授予本次修订发送许可，不会立即发出；批准后请回原 AI 会话确认发送。
@@ -4903,6 +4989,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       tryBeginOperation={tryBeginApprovalOperation}
                       finishOperation={finishApprovalOperation}
                       readOnly={draft.status !== "awaiting_confirmation"}
+                      onRequestEdit={draft.status === "awaiting_confirmation" ? startEdit : undefined}
                     />
                   )}
 

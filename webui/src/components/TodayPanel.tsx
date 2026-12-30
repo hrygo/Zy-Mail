@@ -345,11 +345,60 @@ export function TodayPanel({
     return () => controller.abort();
   }, [activeTab, loadWaitingCandidates, version]);
 
+  const [noticePaused, setNoticePaused] = useState(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const noticeRemainingRef = useRef<number>(8000);
+  const noticeStartedAtRef = useRef<number>(0);
+  const noticePausedRef = useRef<boolean>(false);
+
   useEffect(() => {
-    if (!notice || notice.relatedPendingCount !== undefined) return undefined;
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    if (!notice || notice.relatedPendingCount !== undefined) {
+      noticePausedRef.current = false;
+      setNoticePaused(false);
+      return undefined;
+    }
     const timeoutMs = notice.undo ? 8000 : 5000;
-    const timer = setTimeout(() => setNotice(null), timeoutMs);
-    return () => clearTimeout(timer);
+    noticeRemainingRef.current = timeoutMs;
+    noticeStartedAtRef.current = Date.now();
+    noticePausedRef.current = false;
+    setNoticePaused(false);
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, timeoutMs);
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+    };
+  }, [notice]);
+
+  const pauseNoticeTimer = useCallback(() => {
+    if (!notice || notice.relatedPendingCount !== undefined || noticePausedRef.current) return;
+    noticePausedRef.current = true;
+    setNoticePaused(true);
+    const elapsed = Date.now() - noticeStartedAtRef.current;
+    noticeRemainingRef.current = Math.max(1000, noticeRemainingRef.current - elapsed);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+  }, [notice]);
+
+  const resumeNoticeTimer = useCallback(() => {
+    if (!notice || notice.relatedPendingCount !== undefined || !noticePausedRef.current) return;
+    noticePausedRef.current = false;
+    setNoticePaused(false);
+    noticeStartedAtRef.current = Date.now();
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, noticeRemainingRef.current);
   }, [notice]);
 
   const openReportPreview = useCallback((runId: string | null) => {
@@ -2388,7 +2437,14 @@ export function TodayPanel({
       />
 
       {notice && (
-        <div className="today-notice" role="status">
+        <div
+          className={`today-notice${notice.undo ? " today-notice--undo" : ""}${noticePaused ? " today-notice--paused" : ""}`}
+          role="status"
+          onMouseEnter={pauseNoticeTimer}
+          onMouseLeave={resumeNoticeTimer}
+          onFocus={pauseNoticeTimer}
+          onBlur={resumeNoticeTimer}
+        >
           <span>{notice.text}</span>
           {onOpenActions && notice.relatedPendingCount !== undefined && (
             <button type="button" className="today-text-button" onClick={() => onOpenActions(notice.relatedEmailId)}>
@@ -2405,7 +2461,7 @@ export function TodayPanel({
               >
                 撤销
               </button>
-              <kbd className="today-kbd" aria-hidden="true">Z</kbd>
+              <kbd className="today-kbd" aria-hidden="true">⌘Z</kbd>
             </span>
           )}
           <button
@@ -2416,6 +2472,13 @@ export function TodayPanel({
           >
             关闭
           </button>
+          {notice.undo && notice.relatedPendingCount === undefined && (
+            <span
+              key={notice.text}
+              className="today-notice__progress"
+              aria-hidden="true"
+            />
+          )}
         </div>
       )}
     </div>

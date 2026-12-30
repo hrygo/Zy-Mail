@@ -12,6 +12,7 @@ interface MailListProps {
   selectedIds?: ReadonlySet<number>;
   ariaLabel?: string;
   isSpamView?: boolean;
+  sessionReadOnly?: boolean;
   onSelect: (mail: Mail) => void;
   onToggleSelect?: (mail: Mail, shiftKey: boolean) => void;
   onToggleRead?: (mail: Mail, isRead: boolean) => void;
@@ -59,6 +60,7 @@ function matchSnippetNode(mail: Mail) {
 export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
   ariaLabel,
   isSpamView = false,
+  sessionReadOnly = false,
   onToggleSelect,
   onToggleRead,
   onToggleTriage,
@@ -378,6 +380,11 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
               {!isSpamView && isSpamMail && (
                 <span className="mail-row__spam-badge">
                   <UiIcon name="ban" size={11} /> 垃圾邮件
+                </span>
+              )}
+              {sessionReadOnly && (
+                <span className="mail-row__cached-badge" data-testid="mail-row-cached-badge" title="Coremail 会话已过期，当前显示离线缓存（只读）">
+                  已缓存 · 只读
                 </span>
               )}
               {mail.triage_state === "handled" && (

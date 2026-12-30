@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   Mail,
   MailDetailTab,
@@ -12,8 +12,62 @@ import { MailList } from "./MailList";
 import { MailDetail } from "./MailDetail";
 import { MailboxPagination } from "./MailboxPagination";
 import { PageHeaderPortal } from "./ui";
+import { UiIcon } from "./ui/SvgIcon";
 import type { HumanComposeLaunch } from "./ComposeMailView";
 import { isMailSearchContextEffective, mailSearchFilterEntries, normalizeMailSearchFilters } from "../search-state";
+
+const SAVED_SEARCHES_KEY = "zymail_saved_searches_v1";
+const MAX_SAVED_SEARCHES = 8;
+
+function readSavedSearches(): MailSearchRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is MailSearchRecord => (
+        Boolean(item)
+        && typeof item === "object"
+        && typeof item.id === "string"
+        && typeof item.query === "string"
+        && (item.keywordMode === "phrase" || item.keywordMode === "all_words")
+        && (item.sort === "relevance" || item.sort === "latest")
+        && Boolean(item.filters)
+      ))
+      .slice(0, MAX_SAVED_SEARCHES);
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedSearches(records: readonly MailSearchRecord[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(records.slice(0, MAX_SAVED_SEARCHES)));
+  } catch {
+    // Ignore storage quota or sandbox errors.
+  }
+}
+
+function savedSearchSignature(record: Pick<MailSearchRecord, "query" | "keywordMode" | "filters" | "sort">): string {
+  return JSON.stringify({
+    query: record.query.trim(),
+    keywordMode: record.keywordMode,
+    filters: normalizeMailSearchFilters(record.filters),
+    sort: record.sort,
+  });
+}
+
+function formatSavedSearchLabel(record: MailSearchRecord): string {
+  const q = record.query.trim();
+  const entryCount = mailSearchFilterEntries(record.filters).length;
+  if (q && entryCount > 0) return `${q}（${entryCount}项）`;
+  if (q) return q;
+  if (entryCount > 0) return `${scopeLabel(record.filters.direction)}（${entryCount}项）`;
+  return scopeLabel(record.filters.direction);
+}
 
 export type SearchViewProps = {
   context: MailSearchContext;
@@ -125,6 +179,7 @@ export function SearchView({
   const [moreOpen, setMoreOpen] = useState(false);
   const [compactLayout, setCompactLayout] = useState(false);
   const [filterDraft, setFilterDraft] = useState(() => normalizeMailSearchFilters(context.filters));
+  const [savedSearches, setSavedSearches] = useState<MailSearchRecord[]>(() => readSavedSearches());
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollRestoreRef = useRef<number | null>(null);
   const restoreFocusEmailIdRef = useRef<number | null>(null);
@@ -140,6 +195,48 @@ export function SearchView({
   const hasFilters = filterEntries.length > 0;
   const selectedMail = results.find((mail) => mail.id === selectedEmailId);
   const showList = selectedEmailId === null;
+  const currentSignature = hasEffectiveSearch
+    ? savedSearchSignature({
+        query: context.query,
+        keywordMode: context.keywordMode,
+        filters: context.filters,
+        sort: context.sort,
+      })
+    : null;
+  const isCurrentSearchSaved = Boolean(
+    currentSignature && savedSearches.some((item) => savedSearchSignature(item) === currentSignature),
+  );
+  const handleSaveCurrentSearch = useCallback(() => {
+    if (!hasEffectiveSearch || !currentSignature) return;
+    setSavedSearches((prev) => {
+      if (prev.some((item) => savedSearchSignature(item) === currentSignature)) return prev;
+      const next: MailSearchRecord[] = [
+        {
+          id: `saved-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          query: context.query.trim(),
+          keywordMode: context.keywordMode,
+          filters: normalizeMailSearchFilters(context.filters),
+          sort: context.sort,
+        },
+        ...prev,
+      ].slice(0, MAX_SAVED_SEARCHES);
+      writeSavedSearches(next);
+      return next;
+    });
+  }, [context.filters, context.keywordMode, context.query, context.sort, currentSignature, hasEffectiveSearch]);
+  const handleRemoveSavedSearch = useCallback((id: string) => {
+    setSavedSearches((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      writeSavedSearches(next);
+      return next;
+    });
+  }, []);
+  const hasAttachmentMatch = Boolean(
+    selectedMail?.match_fields?.some((f) => f === "attachment_name" || f === "attachment_summary"),
+  );
+  const showAttachmentCard = Boolean(
+    selectedMail && selectedTab !== "attachments" && onSelectMailById && (hasAttachmentMatch || Boolean(selectedMail.has_attachment)),
+  );
 
   useEffect(() => {
     if (advancedOpen) setFilterDraft(normalizeMailSearchFilters(context.filters));
@@ -393,7 +490,6 @@ export function SearchView({
               </div>
               <p className="search-view__query">
                 {hasQuery ? <span className="search-view__query-keyword">“{context.query}”</span> : "邮件搜索"}
-                <span className="search-view__filter-summary"> · {scopeDescription(context.filters)}</span>
               </p>
             </div>
           }
@@ -576,6 +672,17 @@ export function SearchView({
             )}
           </div>
           <div className="search-view__token-trailing">
+            {hasEffectiveSearch && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs search-view__save-btn"
+                data-testid="search-save-preset-btn"
+                disabled={isCurrentSearchSaved}
+                onClick={handleSaveCurrentSearch}
+              >
+                {isCurrentSearchSaved ? "已存常用" : "存为常用"}
+              </button>
+            )}
             <label className="search-view__sort">
               <span className="sr-only">搜索结果排序</span>
               <select value={context.sort} onChange={(event) => onSortChange(event.target.value as MailSearchSort)}>
@@ -585,6 +692,31 @@ export function SearchView({
             </label>
           </div>
         </div>
+
+        {savedSearches.length > 0 && hasEffectiveSearch && (
+          <div className="search-view__saved-bar" aria-label="常用搜索">
+            <span className="search-view__saved-label">常用：</span>
+            {savedSearches.map((record) => (
+              <span className="search-view__saved-chip" key={record.id}>
+                <button
+                  type="button"
+                  className="search-view__saved-apply"
+                  onClick={() => onUseRecentSearch(record)}
+                >
+                  {formatSavedSearchLabel(record)}
+                </button>
+                <button
+                  type="button"
+                  className="search-view__saved-remove"
+                  aria-label={`移除常用搜索 ${formatSavedSearchLabel(record)}`}
+                  onClick={() => handleRemoveSavedSearch(record.id)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
 
         {staleResults && (
           <div className="search-view__notice search-view__notice--warning" role="status">
@@ -610,6 +742,30 @@ export function SearchView({
             <div className="search-view__empty" role="status">
               <strong>输入关键词，或添加筛选条件</strong>
               <span>可搜索主题、发件人、正文、附件名称和摘要；范围本身不会加载全部邮件，全部邮件默认不含垃圾邮件。</span>
+              {savedSearches.length > 0 && (
+                <div className="search-view__recent" aria-label="常用搜索">
+                  <span>常用搜索</span>
+                  {savedSearches.map((record) => (
+                    <span className="search-view__saved-chip" key={record.id}>
+                      <button
+                        type="button"
+                        className="search-view__saved-apply"
+                        onClick={() => onUseRecentSearch(record)}
+                      >
+                        {formatSavedSearchLabel(record)}
+                      </button>
+                      <button
+                        type="button"
+                        className="search-view__saved-remove"
+                        aria-label={`移除常用搜索 ${formatSavedSearchLabel(record)}`}
+                        onClick={() => handleRemoveSavedSearch(record.id)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               {recentQueries.length > 0 && (
                 <div className="search-view__recent" aria-label="最近搜索">
                   <span>最近搜索</span>
@@ -674,22 +830,45 @@ export function SearchView({
 
         <div className={`search-view__detail-pane${showList ? " search-view__detail-pane--empty" : ""}`}>
           {selectedEmailId !== null ? (
-            <MailDetail
-              key={`search-mail-${selectedEmailId}`}
-              id={selectedEmailId}
-              version={detailVersion}
-              initialTab={selectedTab}
-              backLabel={detailBackLabel}
-              onBack={handleDetailBack}
-              onSelectMailById={onSelectMailById}
-              onTriageChange={onTriageChange}
-              onClassificationChange={onClassificationChange}
-              onReadChange={onReadChange}
-              onOpenHumanCompose={onOpenHumanCompose}
-              onOpenActions={onOpenActions}
-              readState={selectedMail?.is_read}
-              highlightQuery={context.query}
-            />
+            <>
+              <MailDetail
+                key={`search-mail-${selectedEmailId}`}
+                id={selectedEmailId}
+                version={detailVersion}
+                initialTab={selectedTab}
+                backLabel={detailBackLabel}
+                onBack={handleDetailBack}
+                onSelectMailById={onSelectMailById}
+                onTriageChange={onTriageChange}
+                onClassificationChange={onClassificationChange}
+                onReadChange={onReadChange}
+                onOpenHumanCompose={onOpenHumanCompose}
+                onOpenActions={onOpenActions}
+                readState={selectedMail?.is_read}
+                highlightQuery={context.query}
+              />
+              {showAttachmentCard && selectedMail && (
+                <div className="search-view__attachment-card" data-testid="search-matched-attachments-card">
+                  <div className="search-view__attachment-card-copy">
+                    <UiIcon name="paperclip" size={14} />
+                    <span>
+                      {selectedMail.match_excerpt?.attachment_name
+                        ? `命中附件：${selectedMail.match_excerpt.attachment_name}`
+                        : hasAttachmentMatch
+                          ? "命中附件内容"
+                          : "此邮件包含附件"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-secondary"
+                    onClick={() => onSelectMailById?.(selectedMail.id, "attachments")}
+                  >
+                    查看附件 →
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <div className="search-view__detail-placeholder">选择邮件查看详情。</div>
           )}

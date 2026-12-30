@@ -139,7 +139,7 @@ describe("SettingsPanel", () => {
       if (cmd === "get_desktop_integration_status") {
         return {
           schemaVersion: 1,
-          appVersion: "2.2.5",
+          appVersion: "2.3.0",
           status: "attention",
           checkedAtEpochSeconds: 1,
           cli: { status: "ready", state: "installed", wrapperPath: "/usr/local/bin/zy-mail", inPath: true, pathIntegration: "ok" },
@@ -151,7 +151,7 @@ describe("SettingsPanel", () => {
       if (cmd === "retry_desktop_integration") {
         return {
           schemaVersion: 1,
-          appVersion: "2.2.5",
+          appVersion: "2.3.0",
           status: "ready",
           checkedAtEpochSeconds: 2,
           cli: { status: "ready", state: "installed", wrapperPath: "/usr/local/bin/zy-mail", inPath: true, pathIntegration: "ok" },

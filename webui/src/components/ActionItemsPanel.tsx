@@ -31,12 +31,22 @@ type BannerMessage = {
   text: string;
 };
 
-type UndoToastState = {
-  item: ActionItem;
-  nextVersion?: number;
-  text: string;
-  tone: "success" | "warning";
-};
+type UndoToastState =
+  | {
+      kind: "complete";
+      item: ActionItem;
+      nextVersion?: number;
+      text: string;
+      tone: "success" | "warning";
+    }
+  | {
+      kind: "plan_today";
+      item: ActionItem;
+      previousPlannedFor: string | null;
+      nextVersion?: number;
+      text: string;
+      tone: "success" | "warning";
+    };
 
 type HorizonBucketKey = "overdue" | "today" | "upcoming";
 
@@ -114,7 +124,7 @@ function diffDaysFromToday(dateStr: string, todayStr: string): number {
 type MailPreviewState =
   | { kind: "idle" }
   | { kind: "loading"; emailId: number }
-  | { kind: "ready"; emailId: number; mail: PreviewMail }
+  | { kind: "ready"; emailId: number; mail: PreviewMail; threadCount?: number }
   | { kind: "not_found"; emailId: number }
   | { kind: "error"; emailId: number; message: string };
 
@@ -310,6 +320,22 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           return;
         }
         setPreviewState({ kind: "ready", emailId, mail });
+        void fetch(`/api/emails/${emailId}/thread`)
+          .then(async (threadRes) => {
+            if (!threadRes?.ok) return;
+            const threadData = await threadRes.json() as { count?: unknown };
+            if (generation !== previewGeneration.current) return;
+            if (typeof threadData?.count === "number" && threadData.count > 1) {
+              setPreviewState((prev) =>
+                prev.kind === "ready" && prev.emailId === emailId
+                  ? { ...prev, threadCount: threadData.count as number }
+                  : prev,
+              );
+            }
+          })
+          .catch(() => {
+            // Optional enrichment only; ignore missing or offline thread count.
+          });
       })
       .catch((error: unknown) => {
         if (generation !== previewGeneration.current) return;
@@ -358,6 +384,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           ? "已完成本地待办（飞书任务不会自动联动）"
           : "行动项已完成";
       showUndoToast({
+        kind: "complete",
         item: target,
         nextVersion,
         text: toastText,
@@ -385,7 +412,10 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
     setUndoToast(null);
     setBusyItemId(target.item.id);
     try {
-      const payload: { status: "pending"; version?: number } = { status: "pending" };
+      const payload: { status?: "pending"; planned_for?: string | null; version?: number } =
+        target.kind === "plan_today"
+          ? { planned_for: target.previousPlannedFor }
+          : { status: "pending" };
       if (target.nextVersion !== undefined) payload.version = target.nextVersion;
       const response = await fetch(`/api/action-items/${target.item.id}`, {
         method: "PATCH",
@@ -398,18 +428,23 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
         loadItems();
         return;
       }
-      if (!response.ok) throw new Error(result.message || "撤销完成失败");
-      showBanner("success", "已撤销完成，恢复为待处理");
+      if (!response.ok) throw new Error(result.message || (target.kind === "plan_today" ? "撤销安排失败" : "撤销完成失败"));
+      showBanner("success", target.kind === "plan_today" ? "已撤销安排今天" : "已撤销完成，恢复为待处理");
       loadItems();
       onCompleted?.();
     } catch (error: unknown) {
-      showBanner("error", error instanceof Error ? error.message : "撤销完成失败");
+      showBanner("error", error instanceof Error ? error.message : (target.kind === "plan_today" ? "撤销安排失败" : "撤销完成失败"));
     } finally {
       setBusyItemId(null);
     }
   };
 
-  const updateReviewItem = async (item: ActionItem, change: { status?: "skipped" | "pending"; planned_for?: string }, text: string) => {
+  const updateReviewItem = async (
+    item: ActionItem,
+    change: { status?: "skipped" | "pending"; planned_for?: string },
+    text: string,
+    undoKind?: "plan_today",
+  ) => {
     if (busyItemId !== null || bulkBusy) return;
     setBusyItemId(item.id);
     try {
@@ -425,7 +460,27 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
         return;
       }
       if (!response.ok) throw new Error(result.message || "待办更新失败");
-      showBanner("success", text);
+      if (undoKind === "plan_today") {
+        const nextVersion = typeof result?.actionItem?.version === "number"
+          ? result.actionItem.version
+          : typeof result?.item?.version === "number"
+            ? result.item.version
+            : typeof result?.version === "number"
+              ? result.version
+              : typeof item.version === "number"
+                ? item.version + 1
+                : undefined;
+        showUndoToast({
+          kind: "plan_today",
+          item,
+          previousPlannedFor: item.planned_for ?? null,
+          nextVersion,
+          text,
+          tone: "success",
+        });
+      } else {
+        showBanner("success", text);
+      }
       loadItems();
       onCompleted?.();
     } catch (error) {
@@ -437,7 +492,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
 
   const planReviewItem = (item: ActionItem) => {
     const date = getCstDateStr();
-    void updateReviewItem(item, { planned_for: date }, "已安排今天，待办仍保持未完成");
+    void updateReviewItem(item, { planned_for: date }, "已安排今天，待办仍保持未完成", "plan_today");
   };
 
   const runBulkPatch = async (change: { planned_for?: string; status?: "skipped" }, label: string) => {
@@ -1083,7 +1138,11 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
       <SideDrawer
         open={previewOpen}
         title={previewState.kind === "ready" ? (previewState.mail.subject || "来源邮件预览") : "来源邮件预览"}
-        subtitle={previewState.kind === "ready" ? `${previewState.mail.from_name || previewState.mail.from_addr || previewState.mail.from_email || ""} · ${formatThreadDate(previewState.mail.date)}` : undefined}
+        subtitle={
+          previewState.kind === "ready"
+            ? `${previewState.mail.from_name || previewState.mail.from_addr || previewState.mail.from_email || ""} · ${formatThreadDate(previewState.mail.date)}${previewState.threadCount && previewState.threadCount > 1 ? ` · 会话共 ${previewState.threadCount} 封` : ""}`
+            : undefined
+        }
         width="wide"
         onClose={closeSourcePreview}
         headerActions={
@@ -1184,6 +1243,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           >
             撤销
           </button>
+          <kbd className="today-kbd action-items-undo-toast__kbd" aria-hidden="true">⌘Z</kbd>
           <button
             type="button"
             className="action-items-message__dismiss action-items-undo-toast__dismiss"

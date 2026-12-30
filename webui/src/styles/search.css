@@ -72,10 +72,9 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
-  margin-left: auto;
 }
 
 .zymail-header__actions {
@@ -526,7 +525,7 @@ html[data-embed="desktop"] .workspace-sidebar-nav[data-collapsed="true"] .sideba
 
 .zymail-header__drag-spacer {
   flex: 1 1 0;
-  min-width: var(--space-2);
+  min-width: 0;
   height: 100%;
 }
 
@@ -573,10 +572,28 @@ html[data-embed="desktop"][data-desktop-platform="windows"] .zymail-header__drag
 }
 
 .sidebar-nav__item--active {
-  border-color: var(--status-info-border);
+  position: relative;
+  border-color: var(--color-transparent);
   background: var(--status-info-bg);
   color: var(--status-info-fg);
   font-weight: var(--weight-semibold);
+}
+
+.sidebar-nav__item--active::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  background: var(--accent-blue);
+  transform: translateY(-50%);
+}
+
+.sidebar-nav__item--collapsed.sidebar-nav__item--active::before {
+  left: 2px;
+  height: 16px;
 }
 
 .sidebar-nav__item--collapsed {
@@ -690,6 +707,12 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 .sidebar-nav__badge--spam {
   background: var(--color-slate-100);
   color: var(--text-muted);
+}
+
+.sidebar-nav__badge--unread {
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+  font-weight: var(--weight-semibold);
 }
 
 .sidebar-nav__badge--alert {
@@ -1372,6 +1395,93 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   min-height: 0;
   max-width: 100%;
   overflow-x: hidden;
+}
+
+.search-view__saved-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-4);
+  border-top: var(--border-width) solid var(--native-chrome-border);
+  background: var(--surface-default);
+}
+
+.search-view__saved-label {
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.search-view__saved-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  max-width: 220px;
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-full);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.search-view__saved-apply {
+  min-width: 0;
+  padding: var(--space-0-5) var(--space-2);
+  border: 0;
+  background: var(--color-transparent);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-view__saved-apply:hover {
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+}
+
+.search-view__saved-remove {
+  padding: var(--space-0-5) var(--space-1-5) var(--space-0-5) var(--space-0-5);
+  border: 0;
+  background: var(--color-transparent);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.search-view__saved-remove:hover {
+  color: var(--status-danger-fg);
+}
+
+.search-view__attachment-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-2) var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--status-info-border);
+  border-radius: var(--radius-md);
+  background: var(--status-info-bg);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  flex-shrink: 0;
+}
+
+.search-view__attachment-card-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.search-view__attachment-card-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .search-view__list-pane--hidden {
@@ -2105,7 +2215,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 .zymail-header__search-slot {
   display: flex;
   min-width: 140px;
-  flex: 0 1 320px;
+  flex: 0 1 280px;
   max-width: var(--layout-search-max-width);
   justify-content: center;
   transition: flex-basis var(--transition-fast);
@@ -2155,7 +2265,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   }
 
   .zymail-header__search-slot {
-    flex-basis: clamp(240px, 26vw, 320px);
+    flex-basis: clamp(160px, 20vw, 240px);
   }
 }
 

@@ -359,6 +359,15 @@ fn alert_tray_icon(base: &Image<'_>) -> Image<'static> {
     Image::new_owned(rgba, width, height)
 }
 
+fn tray_menu_accelerator_for_id(id: &str) -> Option<&'static str> {
+    match id {
+        "tray_compose" => Some("CmdOrCtrl+N"),
+        "tray_sync" => Some("CmdOrCtrl+R"),
+        "tray_settings" => Some("CmdOrCtrl+,"),
+        _ => None,
+    }
+}
+
 fn build_tray_menu<R: Runtime, M: Manager<R>>(
     manager: &M,
     labels: &TrayLabels,
@@ -368,11 +377,17 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
             .enabled(false)
             .build(manager)?;
     let show_item = MenuItemBuilder::with_id("tray_show", &labels.open).build(manager)?;
-    let compose_item = MenuItemBuilder::with_id("tray_compose", "写新邮件").build(manager)?;
+    let compose_item = MenuItemBuilder::with_id("tray_compose", "写新邮件")
+        .accelerator(tray_menu_accelerator_for_id("tray_compose").unwrap_or_default())
+        .build(manager)?;
     let drafts_item = MenuItemBuilder::with_id("tray_drafts", &labels.drafts).build(manager)?;
-    let sync_item = MenuItemBuilder::with_id("tray_sync", "立即同步收件箱").build(manager)?;
+    let sync_item = MenuItemBuilder::with_id("tray_sync", "立即同步收件箱")
+        .accelerator(tray_menu_accelerator_for_id("tray_sync").unwrap_or_default())
+        .build(manager)?;
     let dnd_item = MenuItemBuilder::with_id("tray_dnd", &labels.dnd).build(manager)?;
-    let settings_item = MenuItemBuilder::with_id("tray_settings", "偏好设置…").build(manager)?;
+    let settings_item = MenuItemBuilder::with_id("tray_settings", "偏好设置…")
+        .accelerator(tray_menu_accelerator_for_id("tray_settings").unwrap_or_default())
+        .build(manager)?;
     let ai_status_item = MenuItemBuilder::with_id("tray_ai_status", &labels.ai_status)
         .enabled(false)
         .build(manager)?;
@@ -705,7 +720,15 @@ mod tests {
 
     #[test]
     fn tray_status_summary_handles_zero_counts_cleanly() {
-        let labels = build_tray_labels("2.2.5", DesktopCounters::default(), false, true, None);
+        let labels = build_tray_labels("2.3.0", DesktopCounters::default(), false, true, None);
         assert_eq!(labels.status_summary, "全部已读 · 无待审批草稿");
+    }
+
+    #[test]
+    fn tray_menu_accelerators_match_expected_shortcuts() {
+        assert_eq!(tray_menu_accelerator_for_id("tray_compose"), Some("CmdOrCtrl+N"));
+        assert_eq!(tray_menu_accelerator_for_id("tray_sync"), Some("CmdOrCtrl+R"));
+        assert_eq!(tray_menu_accelerator_for_id("tray_settings"), Some("CmdOrCtrl+,"));
+        assert_eq!(tray_menu_accelerator_for_id("tray_quit"), None);
     }
 }
