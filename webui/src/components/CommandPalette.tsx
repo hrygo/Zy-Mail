@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { MailSearchRecord } from "../types";
+import type { Mail, MailSearchRecord } from "../types";
 import type { AppearanceMode } from "../utils/appearance";
 import type { SettingsSection } from "./SettingsPanel";
 import { describeMailSearchRecord } from "../search-state";
@@ -13,6 +13,8 @@ export interface CommandPaletteProps {
   recentQueries: readonly MailSearchRecord[];
   appearanceMode: AppearanceMode;
   onSubmitSearch: (query: string, record?: MailSearchRecord) => void;
+  searchEmails?: (query: string, signal: AbortSignal) => Promise<Mail[]>;
+  onSelectEmail?: (emailId: number) => void;
   onNewCompose: () => void;
   onOpenPlanToday: () => void;
   onOpenDailyReport: () => void;
@@ -35,12 +37,13 @@ export interface CommandPaletteProps {
   onChangeAppearance: (mode: AppearanceMode) => void;
 }
 
-type PaletteGroup = "搜索" | "快捷操作" | "前往视图" | "外观模式" | "最近搜索";
+type PaletteGroup = "搜索" | "匹配邮件" | "快捷操作" | "前往视图" | "外观模式" | "最近搜索";
 
 interface PaletteItem {
   id: string;
   group: PaletteGroup;
   label: string;
+  meta?: string;
   keywords: string;
   icon: UiIconName;
   shortcut?: string;
@@ -61,6 +64,8 @@ export function CommandPalette({
   recentQueries,
   appearanceMode,
   onSubmitSearch,
+  searchEmails,
+  onSelectEmail,
   onNewCompose,
   onOpenPlanToday,
   onOpenDailyReport,
@@ -77,6 +82,8 @@ export function CommandPalette({
   const invokerRef = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [matchedEmails, setMatchedEmails] = useState<Mail[]>([]);
+  const [matchingLoading, setMatchingLoading] = useState(false);
   const listId = `command-palette-list-${useId().replace(/:/g, "")}`;
   const titleId = `command-palette-title-${useId().replace(/:/g, "")}`;
 
@@ -124,6 +131,7 @@ export function CommandPalette({
       label: "同步发件箱",
       keywords: "sync fetchsent outbound sent 同步 发件",
       icon: "send",
+      shortcut: "⇧⌘R",
       run: onSyncOutbound,
     },
     {
@@ -296,6 +304,34 @@ export function CommandPalette({
     onToggleSidebar,
   ]);
 
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || !searchEmails || trimmed.length < 2) {
+      setMatchedEmails([]);
+      setMatchingLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setMatchingLoading(true);
+    const timer = window.setTimeout(() => {
+      searchEmails(trimmed, controller.signal)
+        .then((results) => {
+          if (controller.signal.aborted) return;
+          setMatchedEmails(Array.isArray(results) ? results.slice(0, 5) : []);
+          setMatchingLoading(false);
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setMatchedEmails([]);
+          setMatchingLoading(false);
+        });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query, searchEmails]);
+
   const items = useMemo<PaletteItem[]>(() => {
     const trimmed = query.trim();
     const normalized = trimmed.toLocaleLowerCase();
@@ -311,6 +347,22 @@ export function CommandPalette({
         shortcut: "↵",
         run: () => onSubmitSearch(trimmed),
       });
+    }
+
+    if (trimmed.length >= 2 && matchedEmails.length > 0 && onSelectEmail) {
+      for (const mail of matchedEmails) {
+        const sender = mail.from_name?.trim() || mail.from_addr?.trim() || "未知发件人";
+        const dateLabel = mail.date ? mail.date.slice(0, 10) : "";
+        result.push({
+          id: `email-${mail.id}`,
+          group: "匹配邮件",
+          label: mail.subject || "（无主题）",
+          meta: dateLabel ? `${sender} · ${dateLabel}` : sender,
+          keywords: `${mail.subject || ""} ${sender}`,
+          icon: mail.direction === "outbound" ? "send" : "mail",
+          run: () => onSelectEmail(mail.id),
+        });
+      }
     }
 
     for (const item of staticItems) {
@@ -337,7 +389,7 @@ export function CommandPalette({
     }
 
     return result;
-  }, [onSubmitSearch, query, recentQueries, staticItems]);
+  }, [matchedEmails, onSelectEmail, onSubmitSearch, query, recentQueries, staticItems]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -528,6 +580,11 @@ export function CommandPalette({
         </div>
 
         <div className="command-palette__list" id={listId} role="listbox" aria-label="可用命令">
+          {matchingLoading && (
+            <div className="command-palette__matching-status" role="status" aria-live="polite">
+              正在匹配邮件…
+            </div>
+          )}
           {groupedItems.length === 0 ? (
             <div className="command-palette__empty">未找到匹配命令</div>
           ) : (
@@ -550,7 +607,12 @@ export function CommandPalette({
                     >
                       <span className="command-palette__item-lead">
                         <UiIcon name={item.icon} size={14} className="command-palette__item-icon" />
-                        <span className="command-palette__item-label">{item.label}</span>
+                        <span className="command-palette__item-copy">
+                          <span className="command-palette__item-label">{item.label}</span>
+                          {item.meta && (
+                            <span className="command-palette__item-meta">{item.meta}</span>
+                          )}
+                        </span>
                         {item.badge && (
                           <span className="command-palette__item-badge">{item.badge}</span>
                         )}

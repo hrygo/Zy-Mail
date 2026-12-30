@@ -1,3 +1,5 @@
+export type MailDraftsTargetFilter = "awaiting" | "personal" | "done" | "draft" | "exceptions";
+
 export type MailboxSyncStatus = {
   last_sync_at?: string | null;
   last_success_at?: string | null;

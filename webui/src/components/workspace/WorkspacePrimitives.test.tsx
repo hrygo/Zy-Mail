@@ -73,7 +73,6 @@ test("keeps workbench visual values behind shared design tokens", () => {
   const style = readFileSync(resolve(process.cwd(), "webui/src/styles/workbench.css"), "utf8");
   const componentSources = ["WorkspaceState.tsx", "WorkspaceBadge.tsx", "WorkspaceList.tsx", "WorkspaceDetail.tsx"]
     .map((name) => readFileSync(resolve(componentRoot, name), "utf8"))
-    .concat(readFileSync(resolve(process.cwd(), "webui/src/components/FilesPanel.tsx"), "utf8"))
     .join("\n");
 
   expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

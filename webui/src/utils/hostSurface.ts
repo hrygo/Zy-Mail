@@ -465,6 +465,93 @@ export async function revealDownloadedFile(
   );
 }
 
+export interface DroppedAttachmentPayload {
+  name: string;
+  mimeType: string;
+  base64Data: string;
+  localPath: string;
+}
+
+export interface DesktopFileDropEvent {
+  token: string;
+  files: Array<{ name: string; size: number }>;
+}
+
+export async function readDroppedAttachment(
+  token: string,
+  index: number,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DroppedAttachmentPayload | null> {
+  return invokeDesktopCommand<DroppedAttachmentPayload>(
+    "read_dropped_attachment",
+    { token, index },
+    surfaceOverride,
+  );
+}
+
+export async function quickLookLocalFile(
+  path: string,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<void | null> {
+  return invokeDesktopCommand<void>(
+    "quick_look_file",
+    { path },
+    surfaceOverride,
+  );
+}
+
+export function subscribeDesktopFileDrag(
+  handlers: {
+    onDragState?: (state: "enter" | "leave" | "drop") => void;
+    onDrop?: (event: DesktopFileDropEvent) => void;
+  },
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): () => void {
+  if (surfaceOverride && surfaceOverride.surface !== "standalone-desktop") {
+    return () => {};
+  }
+  if (typeof window === "undefined") return () => {};
+  const listen = (window as unknown as {
+    __TAURI__?: {
+      event?: {
+        listen?: <T>(
+          name: string,
+          cb: (e: { payload?: T }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }).__TAURI__?.event?.listen;
+  if (typeof listen !== "function") return () => {};
+  let disposed = false;
+  const unlisteners: Array<() => void> = [];
+  if (handlers.onDragState) {
+    void listen<{ state?: "enter" | "leave" | "drop" }>("desktop-file-drag", (e) => {
+      if (!disposed && e?.payload?.state) handlers.onDragState?.(e.payload.state);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisteners.push(fn);
+      })
+      .catch(() => {});
+  }
+  if (handlers.onDrop) {
+    void listen<DesktopFileDropEvent>("desktop-file-drop", (e) => {
+      if (!disposed && e?.payload?.token && Array.isArray(e.payload.files)) {
+        handlers.onDrop?.(e.payload);
+      }
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisteners.push(fn);
+      })
+      .catch(() => {});
+  }
+  return () => {
+    disposed = true;
+    for (const fn of unlisteners) fn();
+  };
+}
+
 export async function updateDesktopPreference(
   kind: "tray" | "autostart" | "notifications" | "onboarding",
   enabled: boolean,

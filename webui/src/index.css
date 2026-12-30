@@ -1972,13 +1972,37 @@ html[data-embed="desktop"] .search-view__body {
   padding: 0;
 }
 
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  html[data-embed="desktop"] .zymail-header {
+    border-bottom-width: 0.5px;
+  }
+
+  html[data-embed="desktop"] .workspace-sidebar-nav,
+  html[data-embed="desktop"] .mailbox-panel,
+  html[data-embed="desktop"] .today-list-pane,
+  html[data-embed="desktop"] .mail-drafts-list,
+  html[data-embed="desktop"] .search-view__list-pane,
+  html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-library"] .workspace-list-container,
+  .knowledge-category-rail {
+    border-right-width: 0.5px;
+  }
+
+  .knowledge-dual-drawer__pane + .knowledge-dual-drawer__pane {
+    border-left-width: 0.5px;
+  }
+}
+
 html[data-embed="desktop"] .workspace-sidebar-nav {
   padding: 0;
   border: 0;
-  border-right: var(--border-width) solid var(--border-divider);
+  border-right: var(--hairline-width) solid var(--border-divider);
   border-radius: 0;
   box-shadow: none;
   background: var(--surface-sidebar-bg);
+}
+
+html[data-embed="desktop"][data-desktop-platform="macos"][data-vibrancy="true"] .workspace-sidebar-nav {
+  background: var(--surface-sidebar-vibrant-bg);
 }
 
 html[data-embed="desktop"] .mailbox-panel,
@@ -1986,7 +2010,7 @@ html[data-embed="desktop"] .today-list-pane,
 html[data-embed="desktop"] .mail-drafts-list,
 html[data-embed="desktop"] .search-view__list-pane {
   border: 0;
-  border-right: var(--border-width) solid var(--border-divider);
+  border-right: var(--hairline-width) solid var(--border-divider);
   border-radius: 0;
   box-shadow: none;
 }

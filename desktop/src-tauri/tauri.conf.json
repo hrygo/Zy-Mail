@@ -19,7 +19,7 @@
         "resizable": true,
         "visible": true,
         "create": false,
-        "dragDropEnabled": false
+        "dragDropEnabled": true
       }
     ],
     "security": {

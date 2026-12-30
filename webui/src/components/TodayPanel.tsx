@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { FilterPopover, PageHeaderPortal } from "./ui";
-import type { ActionItem, FocusCard, FocusSection, TodayWorkSummary, WaitingCandidate } from "../types";
+import type { ActionItem, FocusCard, FocusSection, MailDraftsTargetFilter, TodayWorkSummary, WaitingCandidate } from "../types";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
 import { TodayWorkList } from "./TodayWorkList";
 import { LinkedActionsDialog, pendingActionsForEmail } from "./LinkedActionsDialog";
 import { TodayWorkDetail } from "./TodayWorkDetail";
-import type { MailDraftsTargetFilter } from "./TodayAttentionStrip";
 import { TodayDailyReportDrawer } from "./TodayDailyReportDrawer";
 import { TodayPlanDrawer } from "./TodayPlanDrawer";
 import { formatDefaultWaitingOn, TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";

@@ -764,7 +764,39 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       )}
 
       {(visibleItems.length > 0 || selectedId !== null) && (
-        <div className="workspace-split archetype-split" data-detail-open={Boolean(selectedId)} data-detail-only={visibleItems.length === 0 || undefined}>
+        <div
+          className="workspace-split archetype-split"
+          data-detail-open={Boolean(selectedId)}
+          data-detail-only={visibleItems.length === 0 || undefined}
+          data-has-category-rail="true"
+        >
+          <aside className="knowledge-category-rail" aria-label="知识分类" data-testid="knowledge-category-rail">
+            <div className="knowledge-category-rail__title">分类</div>
+            <ul className="knowledge-category-rail__list" role="list">
+              {KIND_FILTERS.map((option) => {
+                const active = kindFilter === option.value;
+                const count = option.value
+                  ? items.filter((item) => item.kind === option.value).length
+                  : items.length;
+                return (
+                  <li key={option.value || "all"}>
+                    <button
+                      type="button"
+                      className={`knowledge-category-rail__item${active ? " knowledge-category-rail__item--active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => setKindFilter(option.value)}
+                    >
+                      <span className="knowledge-category-rail__item-lead">
+                        <UiIcon name={option.value ? knowledgeKindIcon(option.value as KnowledgeKind) : "folder"} size={13} />
+                        <span>{option.label}</span>
+                      </span>
+                      <span className="knowledge-category-rail__count">{count}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
           {visibleItems.length > 0 && <div className="workspace-list-container">
             <WorkspaceList
               ariaLabel="知识条目"
@@ -876,13 +908,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 <button
                   type="button"
                   className="knowledge-detail-btn knowledge-detail-btn--history"
-                  onClick={() => {
-                    setShowHistory((shown) => {
-                      const next = !shown;
-                      if (next) setOpenCitation(null);
-                      return next;
-                    });
-                  }}
+                  onClick={() => setShowHistory((shown) => !shown)}
                   disabled={detailLoading}
                 >
                   {showHistory ? "隐藏历史" : "修订历史"}
@@ -1001,10 +1027,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                         <button
                           type="button"
                           className="workspace-analysis-sources__open"
-                          onClick={() => {
-                            setShowHistory(false);
-                            setOpenCitation(citation);
-                          }}
+                          onClick={() => setOpenCitation(citation)}
                         >
                           查看来源
                         </button>
@@ -1150,35 +1173,74 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       )}
 
       <SideDrawer
-        open={showHistory && Boolean(selectedId) && !openCitation}
-        title="修订历史"
+        open={(showHistory && Boolean(selectedId)) || Boolean(openCitation)}
+        title={showHistory && selectedId && openCitation ? "修订历史与引用来源" : showHistory && selectedId ? "修订历史" : "引用来源"}
         subtitle={heading}
-        onClose={() => setShowHistory(false)}
-        closeLabel="关闭历史"
+        onClose={() => {
+          setShowHistory(false);
+          setOpenCitation(null);
+        }}
+        closeLabel={showHistory && selectedId && openCitation ? "关闭对比面板" : showHistory && selectedId ? "关闭历史" : "关闭来源"}
         width="wide"
       >
-        {showHistory && selectedId && !openCitation && (
+        {showHistory && selectedId && openCitation ? (
+          <div className="knowledge-dual-drawer" data-testid="knowledge-dual-drawer">
+            <div className="knowledge-dual-drawer__pane">
+              <div className="knowledge-dual-drawer__pane-head">
+                <span>修订历史</span>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost"
+                  aria-label="关闭历史"
+                  onClick={() => setShowHistory(false)}
+                >
+                  关闭
+                </button>
+              </div>
+              <KnowledgeHistory
+                api={api}
+                entryId={selectedId}
+                refreshToken={historyToken}
+                currentSummary={document_?.summary ?? null}
+                currentDocument={document_?.document ?? null}
+                currentRevisionId={document_?.current_revision_id ?? null}
+                embeddedInDrawer
+                onRestore={(revision) => { setPending({ kind: "restore", revision, reason: "" }); setActionReason(""); }}
+              />
+            </div>
+            <div className="knowledge-dual-drawer__pane">
+              <div className="knowledge-dual-drawer__pane-head">
+                <span>引用来源</span>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost"
+                  aria-label="关闭来源"
+                  onClick={() => setOpenCitation(null)}
+                >
+                  关闭
+                </button>
+              </div>
+              <KnowledgeSourceDrawer
+                api={api}
+                citation={openCitation}
+                entryTitle={heading}
+                onClose={() => setOpenCitation(null)}
+                embeddedInDrawer
+              />
+            </div>
+          </div>
+        ) : showHistory && selectedId ? (
           <KnowledgeHistory
             api={api}
             entryId={selectedId}
             refreshToken={historyToken}
             currentSummary={document_?.summary ?? null}
             currentDocument={document_?.document ?? null}
+            currentRevisionId={document_?.current_revision_id ?? null}
             embeddedInDrawer
             onRestore={(revision) => { setPending({ kind: "restore", revision, reason: "" }); setActionReason(""); }}
           />
-        )}
-      </SideDrawer>
-
-      <SideDrawer
-        open={Boolean(openCitation) && !showHistory}
-        title="引用来源"
-        subtitle={heading}
-        onClose={() => setOpenCitation(null)}
-        closeLabel="关闭来源"
-        width="wide"
-      >
-        {openCitation && !showHistory && (
+        ) : openCitation ? (
           <KnowledgeSourceDrawer
             api={api}
             citation={openCitation}
@@ -1186,7 +1248,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             onClose={() => setOpenCitation(null)}
             embeddedInDrawer
           />
-        )}
+        ) : null}
       </SideDrawer>
     </div>
   );

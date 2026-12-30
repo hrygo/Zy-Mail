@@ -17,6 +17,7 @@ export type GlobalMailSearchProps = {
   onSubmit: (value: string, scope: MailSearchDirection, record?: MailSearchRecord) => void;
   onCancelEdit?: () => void;
   onFocus?: () => void;
+  onOpenCommandPalette?: () => void;
   scopeHint?: string;
   compact?: boolean;
 };
@@ -36,6 +37,7 @@ export function GlobalMailSearch({
   onSubmit,
   onCancelEdit,
   onFocus,
+  onOpenCommandPalette,
   scopeHint,
   compact = false,
 }: GlobalMailSearchProps) {
@@ -252,8 +254,22 @@ export function GlobalMailSearch({
               <span className="sr-only">按 Enter 搜索</span>
             </button>
           </div>
+        ) : onOpenCommandPalette ? (
+          <button
+            type="button"
+            className="global-mail-search__shortcut global-mail-search__cmdk-btn"
+            aria-label="打开命令面板 (⌘K)"
+            title="打开命令面板 (⌘K)"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onOpenCommandPalette();
+            }}
+          >
+            ⌘K
+          </button>
         ) : (
-          <kbd className="global-mail-search__shortcut" aria-label="快捷键 Command 斜杠">⌘/</kbd>
+          <kbd className="global-mail-search__shortcut" aria-label="快捷键 Command K">⌘K</kbd>
         )}
       </div>
       {expanded && scopeHint && <div className="global-mail-search__scope-hint">{scopeHint}</div>}

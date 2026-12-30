@@ -51,7 +51,6 @@ const jsxAuditRelativeFiles = [
   "components/SettingsPanel.tsx",
   "components/SyncToast.tsx",
   "components/ThreadTimeline.tsx",
-  "components/TodayAttentionStrip.tsx",
   "components/TodaySnoozeMenu.tsx",
   "components/TodayPlanDrawer.tsx",
   "components/TodayWorkList.tsx",
@@ -1200,15 +1199,10 @@ describe("Global Design Token Architecture & System Integrity", () => {
       [workbenchCss, ".workspace-state button", "min-height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-state button", "height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-state button", "border-radius", "var(--radius-md)"],
-      [workbenchCss, ".controlled-files__roots button", "min-height", "var(--button-height-sm)"],
-      [workbenchCss, ".controlled-files__roots button", "border-radius", "var(--radius-md)"],
-      [workbenchCss, ".controlled-files__preview-actions a", "min-height", "var(--button-height-sm)"],
-      [workbenchCss, ".controlled-files__preview-actions a", "border-radius", "var(--radius-md)"],
       [workbenchCss, ".workspace-analysis-editor__actions button", "min-height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-analysis-editor__actions button", "height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-analysis-editor__actions button", "border-radius", "var(--radius-md)"],
       [workbenchCss, ".workspace-search__controls input", "border-radius", "var(--radius-md)"],
-      [workbenchCss, ".controlled-files__filter input", "border-radius", "var(--radius-md)"],
     ] as const;
 
     for (const [stylesheet, selector, property, expected] of geometry) {

@@ -167,7 +167,6 @@ describe("responsive layout architecture contract", () => {
     // M10, M11 & M12: Workbench, Governance & Global Modals native ergonomics
     expect(workbenchCss).toMatch(/\.workspace-modal-container\s*\{[^}]*max-height:\s*calc\(100dvh - var\(--space-8\)\);/);
     expect(workbenchCss).toMatch(/\.workspace-merge-modal\s*\{[^}]*max-height:\s*calc\(100dvh - var\(--space-8\)\);/);
-    expect(workbenchCss).toMatch(/\.controlled-files__content\s*\{[^}]*overscroll-behavior:\s*contain;/);
     expect(desktopBridgeCss).toMatch(/\.app-shell-root\.zm-desktop-shell\s*\{[^}]*overscroll-behavior:\s*contain;/);
     expect(indexCss).toMatch(/\.confirm-modal,\s*\.hotkeys-modal,\s*\.status-modal-content\s*\{[^}]*max-height:\s*min\(86dvh,/);
   });

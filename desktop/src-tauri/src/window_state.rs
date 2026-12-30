@@ -618,7 +618,18 @@ pub fn install_native_chrome(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn install_native_chrome(_window: &tauri::WebviewWindow) {}
+pub fn install_native_chrome(_window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let effects = tauri::window::EffectsBuilder::new()
+            .effect(tauri::window::Effect::Sidebar)
+            .state(tauri::window::EffectState::FollowsWindowActiveState)
+            .build();
+        if let Err(err) = _window.set_effects(effects) {
+            tracing::warn!(error = %err, "Failed to apply macOS Sidebar vibrancy effect");
+        }
+    }
+}
 
 #[cfg(target_os = "windows")]
 pub(crate) fn apply_platform_focus(window: &Window, focused: bool) {

@@ -34,6 +34,7 @@ type KnowledgeHistoryProps = {
   refreshToken?: number;
   currentSummary?: KnowledgeSummary | null;
   currentDocument?: KnowledgeDocument | null;
+  currentRevisionId?: string | null;
   /** Restoring an old revision is a new version, not an undo, so it needs a decision. */
   onRestore?: (revision: KnowledgeRevisionRow) => void;
   /** Suppresses the inner heading when already hosted inside `SideDrawer`. */
@@ -105,6 +106,7 @@ export function KnowledgeHistory({
   refreshToken = 0,
   currentSummary = null,
   currentDocument = null,
+  currentRevisionId = null,
   onRestore,
   embeddedInDrawer = false,
 }: KnowledgeHistoryProps) {
@@ -233,7 +235,7 @@ export function KnowledgeHistory({
                       {isExpanded ? "收起对比" : "对比差异"}
                     </button>
                   )}
-                  {onRestore && revision.revision_no > 1 && (
+                  {onRestore && (currentRevisionId ? revision.revision_id !== currentRevisionId : true) && (
                     <button
                       type="button"
                       className="workspace-knowledge-history__restore-btn"

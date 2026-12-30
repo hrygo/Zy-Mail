@@ -224,6 +224,8 @@
   --control-md: 36px;
   --control-2xs: 14px;
   --border-width: 1px;
+  --hairline-width: 1px;
+  --surface-sidebar-vibrant-bg: rgba(244, 246, 250, 0.72);
   --layout-list-width: var(--shell-list-width);
   --layout-decision-width: 280px;
   --layout-content-max: 1280px;
@@ -711,7 +713,7 @@
     radial-gradient(640px 380px at 50% 0%, rgba(255, 255, 255, 0.72), transparent 68%),
     var(--surface-app);
   --gradient-desktop-progress: linear-gradient(90deg, var(--color-blue-500) 0%, var(--color-blue-600) 100%);
-  --desktop-card-max-width: 500px;
+  --desktop-card-max-width: 520px;
   --desktop-card-surface: rgba(255, 255, 255, 0.92);
   --desktop-input-bg: rgba(15, 23, 42, 0.032);
   --desktop-input-hover-bg: rgba(15, 23, 42, 0.05);
@@ -820,10 +822,11 @@
   --color-teal-700: #5eead4;
 
   --surface-app: #151517;
-  --surface-default: #1e1e22;
-  --surface-subtle: #262629;
+  --surface-default: #151517;
+  --surface-subtle: #202024;
   --surface-hover: #2f2f34;
-  --surface-sidebar-bg: #1c1c1f;
+  --surface-sidebar-bg: #18181b;
+  --surface-sidebar-vibrant-bg: rgba(24, 24, 27, 0.72);
   --surface-sidebar-item-hover: rgba(255, 255, 255, 0.06);
   --surface-sidebar-item-active: rgba(255, 255, 255, 0.11);
   --surface-thread-highlight: #1a2233;
@@ -905,10 +908,10 @@
   --native-toolbar-ghost-hover-bg: rgba(255, 255, 255, 0.08);
   --native-toolbar-ghost-active-bg: rgba(255, 255, 255, 0.14);
 
-  --native-popover-bg: rgba(34, 34, 38, 0.96);
-  --native-dialog-bg: #1e1e22;
+  --native-popover-bg: rgba(38, 38, 41, 0.94);
+  --native-dialog-bg: #262629;
   --native-dialog-scrim: rgba(0, 0, 0, 0.56);
-  --native-drawer-bg: #1e1e22;
+  --native-drawer-bg: #1c1c1f;
   --native-drawer-scrim: rgba(0, 0, 0, 0.36);
   --overlay-scrim: rgba(0, 0, 0, 0.62);
   --search-filter-backdrop-scrim: rgba(0, 0, 0, 0.56);
@@ -1056,10 +1059,11 @@
     --color-teal-700: #5eead4;
 
     --surface-app: #151517;
-    --surface-default: #1e1e22;
-    --surface-subtle: #262629;
+    --surface-default: #151517;
+    --surface-subtle: #202024;
     --surface-hover: #2f2f34;
-    --surface-sidebar-bg: #1c1c1f;
+    --surface-sidebar-bg: #18181b;
+    --surface-sidebar-vibrant-bg: rgba(24, 24, 27, 0.72);
     --surface-sidebar-item-hover: rgba(255, 255, 255, 0.06);
     --surface-sidebar-item-active: rgba(255, 255, 255, 0.11);
       --surface-thread-highlight: #1a2233;
@@ -1141,10 +1145,10 @@
     --native-toolbar-ghost-hover-bg: rgba(255, 255, 255, 0.08);
     --native-toolbar-ghost-active-bg: rgba(255, 255, 255, 0.14);
 
-    --native-popover-bg: rgba(34, 34, 38, 0.96);
-    --native-dialog-bg: #1e1e22;
+    --native-popover-bg: rgba(38, 38, 41, 0.94);
+    --native-dialog-bg: #262629;
     --native-dialog-scrim: rgba(0, 0, 0, 0.56);
-    --native-drawer-bg: #1e1e22;
+    --native-drawer-bg: #1c1c1f;
     --native-drawer-scrim: rgba(0, 0, 0, 0.36);
     --overlay-scrim: rgba(0, 0, 0, 0.62);
     --search-filter-backdrop-scrim: rgba(0, 0, 0, 0.56);

@@ -927,4 +927,38 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("renders three explicit onboarding steps including 本地就绪", async () => {
+    const needsLoginSnap: DesktopRuntimeSnapshot = {
+      phase: "needs_login",
+      dataDir: "/Users/test/.coremail-local",
+      holder: "coremail-standalone",
+      webuiPort: null,
+      webuiOrigin: null,
+      canonicalAccountEmail: null,
+      keychainDegraded: false,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const invokeMock = vi.fn(async (cmd: string) => (cmd === "get_desktop_runtime_status" ? needsLoginSnap : null));
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    const steps = Array.from(container.querySelectorAll(".zm-desktop-step"));
+    expect(steps).toHaveLength(3);
+    expect(steps.map((el) => el.textContent?.trim())).toEqual([
+      "1配置与登录",
+      "2自动检测并启动",
+      "3本地就绪",
+    ]);
+
+    await act(async () => root.unmount());
+  });
 });
