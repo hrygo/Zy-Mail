@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActionItem, Mail } from "../types";
+import { ActionItem, isSpamEmail, Mail } from "../types";
 import { formatThreadDate } from "../thread-view";
+import { PriorityBadge } from "./Badge";
+import type { HumanComposeLaunch } from "./ComposeMailView";
 import { ConfirmModal } from "./ConfirmModal";
 import { MailboxPagination } from "./MailboxPagination";
 import { FilterPopover, PageHeaderPortal, SideDrawer, SubToolbar } from "./ui";
@@ -8,6 +10,7 @@ import { UiIcon } from "./ui/SvgIcon";
 
 interface ActionItemsPanelProps {
   onSelectMailById?: (id: number) => void;
+  onOpenHumanCompose?: (launch: HumanComposeLaunch) => void;
   onCompleted?: () => void;
   sourceEmailId?: number | null;
   onClearSource?: () => void;
@@ -115,7 +118,7 @@ type MailPreviewState =
   | { kind: "not_found"; emailId: number }
   | { kind: "error"; emailId: number; message: string };
 
-export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId, onClearSource }: ActionItemsPanelProps) {
+export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompleted, sourceEmailId, onClearSource }: ActionItemsPanelProps) {
   const [status, setStatus] = useState<"pending" | "done" | "skipped" | "all">("pending");
   const [reviewHandled, setReviewHandled] = useState(false);
   const [repliedOnly, setRepliedOnly] = useState(false);
@@ -126,6 +129,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<BannerMessage | null>(null);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const [undoPaused, setUndoPaused] = useState(false);
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMode, setBulkMode] = useState(false);
@@ -163,6 +167,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const pauseUndoTimer = () => {
     if (!undoToast || undoPausedRef.current) return;
     undoPausedRef.current = true;
+    setUndoPaused(true);
     const elapsed = Date.now() - undoStartedAtRef.current;
     undoRemainingRef.current = Math.max(1000, undoRemainingRef.current - elapsed);
     clearUndoTimer();
@@ -171,11 +176,13 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   const resumeUndoTimer = () => {
     if (!undoToast || !undoPausedRef.current) return;
     undoPausedRef.current = false;
+    setUndoPaused(false);
     scheduleUndoDismiss(undoRemainingRef.current);
   };
 
   const showUndoToast = (toast: UndoToastState) => {
     undoPausedRef.current = false;
+    setUndoPaused(false);
     setUndoToast(toast);
     scheduleUndoDismiss(UNDO_TIMEOUT_MS);
   };
@@ -508,9 +515,31 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null;
+      const isEditable = Boolean(
+        target
+        && (target.tagName === "INPUT"
+          || target.tagName === "TEXTAREA"
+          || target.tagName === "SELECT"
+          || target.isContentEditable),
+      );
       if (event.key === "Escape" && openMenuItemId !== null) {
         event.preventDefault();
         setOpenMenuItemId(null);
+        return;
+      }
+      if (
+        undoToast !== null
+        && (event.metaKey || event.ctrlKey)
+        && !event.shiftKey
+        && !event.altKey
+        && event.key.toLowerCase() === "z"
+        && !isEditable
+        && !skipItem
+        && !deleteItem
+        && !target?.closest('[role="dialog"], dialog[open]')
+      ) {
+        event.preventDefault();
+        void undoComplete();
         return;
       }
       if (
@@ -521,17 +550,11 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         || skipItem
         || deleteItem
         || previewState.kind !== "idle"
-        || target?.closest('[role="dialog"]')
+        || target?.closest('[role="dialog"], dialog[open]')
       ) {
         return;
       }
-      if (
-        target
-        && (target.tagName === "INPUT"
-          || target.tagName === "TEXTAREA"
-          || target.tagName === "SELECT"
-          || target.isContentEditable)
-      ) {
+      if (isEditable) {
         return;
       }
       if (displayedItems.length === 0) return;
@@ -797,45 +820,47 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         {!loading && showBulkBar && paginatedItems.length > 0 && (
           <div className="action-items-bulk-bar" role="region" aria-label="批量操作">
             <span className="action-items-bulk-bar__count">已选 {selectedIds.size} 项</span>
-            <button
-              type="button"
-              className="btn btn-xs btn-secondary"
-              disabled={bulkBusy}
-              onClick={() => {
-                const pageIds = paginatedItems.map((item) => item.id);
-                const allSelected = pageIds.every((id) => selectedIds.has(id));
-                setSelectedIds(allSelected ? new Set() : new Set(pageIds));
-              }}
-            >
-              {paginatedItems.every((item) => selectedIds.has(item.id)) ? "取消全选" : "全选当前页"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-xs btn-primary"
-              disabled={bulkBusy || selectedIds.size === 0}
-              onClick={() => void runBulkPatch({ planned_for: cstToday }, "安排今天")}
-            >
-              批量安排今天
-            </button>
-            <button
-              type="button"
-              className="btn btn-xs btn-secondary"
-              disabled={bulkBusy || selectedIds.size === 0}
-              onClick={() => void runBulkPatch({ status: "skipped" }, "跳过")}
-            >
-              批量跳过
-            </button>
-            <button
-              type="button"
-              className="btn btn-xs btn-ghost"
-              disabled={bulkBusy}
-              onClick={() => {
-                setSelectedIds(new Set());
-                setBulkMode(false);
-              }}
-            >
-              取消选择
-            </button>
+            <div className="action-items-bulk-bar__actions" role="toolbar" aria-label="批量待办操作">
+              <button
+                type="button"
+                className="btn btn-xs btn-secondary"
+                disabled={bulkBusy}
+                onClick={() => {
+                  const pageIds = paginatedItems.map((item) => item.id);
+                  const allSelected = pageIds.every((id) => selectedIds.has(id));
+                  setSelectedIds(allSelected ? new Set() : new Set(pageIds));
+                }}
+              >
+                {paginatedItems.every((item) => selectedIds.has(item.id)) ? "取消全选" : "全选当前页"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                disabled={bulkBusy || selectedIds.size === 0}
+                onClick={() => void runBulkPatch({ planned_for: cstToday }, "安排今天")}
+              >
+                批量安排今天
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs btn-secondary"
+                disabled={bulkBusy || selectedIds.size === 0}
+                onClick={() => void runBulkPatch({ status: "skipped" }, "跳过")}
+              >
+                批量跳过
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                disabled={bulkBusy}
+                onClick={() => {
+                  setSelectedIds(new Set());
+                  setBulkMode(false);
+                }}
+              >
+                取消选择
+              </button>
+            </div>
           </div>
         )}
         {!loading && (() => {
@@ -1062,18 +1087,35 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
         width="wide"
         onClose={closeSourcePreview}
         headerActions={
-          previewState.kind === "ready" && previewEmailId !== null && onSelectMailById ? (
-            <button
-              type="button"
-              className="btn btn-xs btn-primary"
-              onClick={() => {
-                const targetId = previewEmailId;
-                closeSourcePreview();
-                onSelectMailById(targetId);
-              }}
-            >
-              在收件箱中打开
-            </button>
+          previewState.kind === "ready" && previewEmailId !== null ? (
+            <>
+              {onOpenHumanCompose && !isSpamEmail(previewState.mail) && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-secondary"
+                  onClick={() => {
+                    const targetId = previewEmailId;
+                    closeSourcePreview();
+                    onOpenHumanCompose({ mode: "reply", sourceEmailId: targetId, replyScope: "sender" });
+                  }}
+                >
+                  回复原信
+                </button>
+              )}
+              {onSelectMailById && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-primary"
+                  onClick={() => {
+                    const targetId = previewEmailId;
+                    closeSourcePreview();
+                    onSelectMailById(targetId);
+                  }}
+                >
+                  在收件箱中打开
+                </button>
+              )}
+            </>
           ) : undefined
         }
       >
@@ -1109,7 +1151,10 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
           return (
             <article className="action-item-preview" data-testid="action-item-mail-preview">
               <div className="action-item-preview__meta">
-                <span>发件人：{mail.from_name || mail.from_addr || mail.from_email || "未知"}</span>
+                <div className="action-item-preview__meta-row">
+                  <span>发件人：{mail.from_name || mail.from_addr || mail.from_email || "未知"}</span>
+                  {mail.level && <PriorityBadge level={mail.level} />}
+                </div>
                 {recipients && <span>收件人：{recipients}</span>}
               </div>
               <pre className="action-item-preview__body">{bodyText}</pre>
@@ -1120,7 +1165,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
 
       {undoToast && (
         <div
-          className={`action-items-undo-toast action-items-undo-toast--${undoToast.tone}`}
+          className={`action-items-undo-toast action-items-undo-toast--${undoToast.tone}${undoPaused ? " action-items-undo-toast--paused" : ""}`}
           data-testid="action-items-undo-toast"
           role="status"
           aria-live="polite"
@@ -1141,7 +1186,7 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
           </button>
           <button
             type="button"
-            className="action-items-message__dismiss"
+            className="action-items-message__dismiss action-items-undo-toast__dismiss"
             aria-label="关闭撤销提示"
             onClick={() => {
               clearUndoTimer();
@@ -1150,6 +1195,11 @@ export function ActionItemsPanel({ onSelectMailById, onCompleted, sourceEmailId,
           >
             ✕
           </button>
+          <span
+            key={`${undoToast.item.id}-${undoToast.nextVersion ?? 0}`}
+            className="action-items-undo-toast__progress"
+            aria-hidden="true"
+          />
         </div>
       )}
 

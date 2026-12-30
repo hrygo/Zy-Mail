@@ -36,6 +36,8 @@ type KnowledgeHistoryProps = {
   currentDocument?: KnowledgeDocument | null;
   /** Restoring an old revision is a new version, not an undo, so it needs a decision. */
   onRestore?: (revision: KnowledgeRevisionRow) => void;
+  /** Suppresses the inner heading when already hosted inside `SideDrawer`. */
+  embeddedInDrawer?: boolean;
 };
 
 function revisionTone(action: string): "neutral" | "info" | "success" | "warning" {
@@ -104,6 +106,7 @@ export function KnowledgeHistory({
   currentSummary = null,
   currentDocument = null,
   onRestore,
+  embeddedInDrawer = false,
 }: KnowledgeHistoryProps) {
   const api = providedApi || createWorkspaceApi();
   const [revisions, setRevisions] = useState<KnowledgeRevisionRow[]>([]);
@@ -190,10 +193,16 @@ export function KnowledgeHistory({
   const currentBody = currentDocument ? documentToMarkdown(currentDocument) : "";
 
   return (
-    <section className="workspace-knowledge-history" aria-labelledby="knowledge-history-title">
-      <div className="workspace-knowledge-history__header">
-        <h3 id="knowledge-history-title">修订历史</h3>
-      </div>
+    <section
+      className="workspace-knowledge-history"
+      aria-labelledby={embeddedInDrawer ? undefined : "knowledge-history-title"}
+      aria-label={embeddedInDrawer ? "修订历史" : undefined}
+    >
+      {!embeddedInDrawer && (
+        <div className="workspace-knowledge-history__header">
+          <h3 id="knowledge-history-title">修订历史</h3>
+        </div>
+      )}
       {revisions.length === 0 && (
         <p className="workspace-analysis-editor__hint">没有更早的修订。</p>
       )}

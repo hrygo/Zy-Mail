@@ -3254,6 +3254,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 sourceEmailId={actionSourceEmailId}
                 onClearSource={() => setActionSourceEmailId(null)}
                 onSelectMailById={handleActionSourceSelect}
+                onOpenHumanCompose={openHumanCompose}
                 onCompleted={() => {
                   refreshDashboardAndMailbox();
                   if (selectionRef.current !== null) setDetailVersion((value) => value + 1);

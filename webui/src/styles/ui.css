@@ -523,11 +523,22 @@
 }
 
 /* 4. SideDrawer (unified right slide-over, layer-drawer: 500) */
+@keyframes zySideDrawerSlideIn {
+  from {
+    transform: translateX(20px);
+    opacity: 0.92;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
 .zy-side-drawer__backdrop {
   position: fixed;
   inset: var(--native-toolbar-height) 0 0 0;
   z-index: var(--layer-drawer);
-  background: var(--native-dialog-scrim);
+  background: var(--native-drawer-scrim);
   display: flex;
   justify-content: flex-end;
 }
@@ -544,6 +555,13 @@
   box-shadow: var(--shadow-native-drawer);
   outline: none;
   overflow: hidden;
+  animation: zySideDrawerSlideIn 220ms var(--native-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zy-side-drawer {
+    animation: none;
+  }
 }
 
 .zy-side-drawer--wide {

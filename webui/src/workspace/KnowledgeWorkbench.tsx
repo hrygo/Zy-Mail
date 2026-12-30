@@ -91,7 +91,7 @@ export function KnowledgeWorkbench({
         leading={(
           <div className="knowledge-workbench__title-row ui-header-leading">
             <h1 id="knowledge-workbench-title" className="ui-page-header-title ui-header-title">知识</h1>
-            <span className="ui-header-pill knowledge-workbench__badge">沉淀中枢</span>
+            <span className="knowledge-workbench__badge">沉淀中枢</span>
             {policySummary && (
               <span
                 className="ui-header-pill knowledge-workbench__policy-summary"

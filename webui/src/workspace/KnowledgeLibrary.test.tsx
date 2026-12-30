@@ -1175,3 +1175,59 @@ test("KN-007 & KN-008 & KN-009: reviewDueOnly empty state clears stale detail, F
   await click("关闭错误提示");
   expect(container?.querySelector(".workspace-toast--error")).toBeNull();
 });
+
+test("hosts revision history inside SideDrawer and keeps it mutually exclusive with citation source drawer", async () => {
+  const entry = summaryOf("kn_drawer_mutex", "抽屉互斥测试", { source_count: 1 });
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([entry])),
+    knowledgeRead: vi.fn().mockImplementation(async (input: { items: Array<Record<string, unknown>> }) => {
+      const view = input.items[0].view;
+      if (view === "history") {
+        return readResult([{
+          view: "history",
+          entry_id: entry.entry_id,
+          next_cursor: null,
+          revisions: [{
+            revision_id: "kr_2",
+            revision_no: 2,
+            action: "revise",
+            created_at: "2026-09-06T08:00:00+08:00",
+            created_by: "user",
+            title: "抽屉互斥测试",
+          }],
+        }]);
+      }
+      if (view === "source") {
+        return readResult([{
+          view: "source",
+          source_version_id: "sv_mutex",
+          source_kind: "email",
+          verification: "captured",
+          display_name: "引用原文",
+          text: "证据片段",
+          truncated: false,
+          next_cursor: null,
+          warnings: [],
+        }]);
+      }
+      return readResult([documentItem(entry, {
+        citations: [{ id: "ct_mutex", excerpt: "证据片段", source_version_id: "sv_mutex" }],
+      })]);
+    }),
+  });
+  await flush();
+
+  // Open revision history -> mounted inside SideDrawer with embedded heading deduplication
+  await click("修订历史");
+  await flush();
+  expect(container?.querySelectorAll("[data-testid='side-drawer-backdrop']")).toHaveLength(1);
+  expect(container?.querySelector(".zy-side-drawer__title")?.textContent).toBe("修订历史");
+  expect(container?.querySelector(".workspace-knowledge-history__header")).toBeNull();
+
+  // Switching to source drawer closes history drawer cleanly (mutual exclusion)
+  await click("查看来源");
+  await flush();
+  expect(container?.querySelectorAll("[data-testid='side-drawer-backdrop']")).toHaveLength(1);
+  expect(container?.querySelector(".zy-side-drawer__title")?.textContent).toBe("引用来源");
+  expect(container?.querySelector(".workspace-knowledge-history")).toBeNull();
+});

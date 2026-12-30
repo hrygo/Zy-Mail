@@ -1292,6 +1292,14 @@ time, .tabular-nums, [data-tabular="true"] {
   color: var(--text-secondary);
 }
 
+.action-item-preview__meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .action-item-preview__body {
   margin: 0;
   padding: var(--space-4);
@@ -1307,11 +1315,11 @@ time, .tabular-nums, [data-tabular="true"] {
 }
 
 .action-item-card {
-  padding: 12px;
+  padding: var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-card);
-  background: var(--color-slate-50);
-  margin-bottom: 10px;
+  border: var(--border-width) solid var(--border-card);
+  background: var(--surface-default);
+  margin-bottom: var(--space-2-5);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -1376,11 +1384,14 @@ time, .tabular-nums, [data-tabular="true"] {
 }
 
 .action-item-card__source {
-  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
   padding: 0;
   border: 0;
   background: var(--color-transparent);
-  color: var(--color-blue-600);
+  color: var(--link-color);
   font-family: inherit;
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
@@ -1426,6 +1437,13 @@ time, .tabular-nums, [data-tabular="true"] {
 .action-items-bulk-bar__count {
   font-weight: var(--weight-semibold);
   margin-right: var(--space-1);
+}
+
+.action-items-bulk-bar__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
 }
 
 .action-items-group {
@@ -1572,6 +1590,15 @@ time, .tabular-nums, [data-tabular="true"] {
   font-size: var(--font-2xs);
 }
 
+@keyframes actionUndoCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 .action-items-undo-toast {
   position: fixed;
   left: 50%;
@@ -1581,20 +1608,89 @@ time, .tabular-nums, [data-tabular="true"] {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+  max-width: min(560px, calc(100vw - var(--space-8)));
   padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--border-card);
+  border: var(--border-width) solid var(--floating-island-border);
   border-radius: var(--radius-full);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-md);
+  background: var(--floating-island-bg);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(var(--native-popover-blur));
+  color: var(--floating-island-fg);
+  box-shadow: var(--shadow-floating-island);
   font-size: var(--font-xs);
   white-space: nowrap;
+  overflow: hidden;
+}
+
+.action-items-undo-toast__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action-items-undo-toast__btn {
+  border-color: var(--floating-island-border);
+  background: var(--floating-island-btn-bg);
+  color: var(--floating-island-fg);
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.action-items-undo-toast__btn:hover:not(:disabled) {
+  border-color: var(--floating-island-border);
+  background: var(--floating-island-btn-hover-bg);
+  color: var(--floating-island-fg);
+}
+
+.action-items-undo-toast__dismiss {
+  color: var(--floating-island-muted);
+  flex-shrink: 0;
+}
+
+.action-items-undo-toast__dismiss:hover:not(:disabled) {
+  color: var(--floating-island-fg);
+}
+
+.action-items-undo-toast__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent-blue);
+  transform-origin: left center;
+  animation: actionUndoCountdown 5000ms linear forwards;
+  pointer-events: none;
+}
+
+.action-items-undo-toast--paused .action-items-undo-toast__progress {
+  animation-play-state: paused;
 }
 
 .action-items-undo-toast--warning {
   border-color: var(--status-warning-border);
   background: var(--status-warning-bg);
   color: var(--status-warning-fg);
+}
+
+.action-items-undo-toast--warning .action-items-undo-toast__btn {
+  border-color: var(--status-warning-border);
+  background: var(--surface-default);
+  color: var(--status-warning-fg);
+}
+
+.action-items-undo-toast--warning .action-items-undo-toast__dismiss {
+  color: var(--status-warning-fg);
+}
+
+.action-items-undo-toast--warning .action-items-undo-toast__progress {
+  background: var(--status-warning-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-items-undo-toast__progress {
+    animation: none;
+  }
 }
 
 /* Contact Header Component Unified Styles */
@@ -5314,6 +5410,86 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   font-size: var(--font-base);
   color: var(--color-slate-900);
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
+}
+
+.sync-toast__lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  flex: 1;
+  min-width: 0;
+}
+
+.sync-toast__spinner {
+  flex-shrink: 0;
+}
+
+.sync-toast__badge {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  color: var(--color-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-sm);
+  font-weight: var(--weight-bold);
+  flex-shrink: 0;
+}
+
+.sync-toast__badge--success {
+  background: var(--toast-success-bg);
+}
+
+.sync-toast__badge--error {
+  background: var(--toast-danger-bg);
+}
+
+.sync-toast__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sync-toast__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+}
+
+.sync-toast__action-btn {
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border-card);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sync-toast__action-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sync-toast__action-btn--running {
+  border-color: var(--status-info-border);
+  color: var(--status-info-fg);
+}
+
+.sync-toast__action-btn--success {
+  border-color: var(--status-success-border);
+  color: var(--status-success-fg);
+}
+
+.sync-toast__action-btn--error {
+  border-color: var(--status-danger-border);
+  color: var(--status-danger-fg);
 }
 
 .sync-toast__title {
