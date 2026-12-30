@@ -1,6 +1,6 @@
 # 小原 Mail — 产品手册
 
-> v2.2.4 · AI Agent 驱动的企业邮件智能处理系统 · HotPlex 团队出品
+> v2.2.5 · AI Agent 驱动的企业邮件智能处理系统 · HotPlex 团队出品
 
 ## 目录
 
