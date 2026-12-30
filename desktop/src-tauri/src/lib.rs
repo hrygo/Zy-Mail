@@ -243,6 +243,7 @@ fn dismiss_desktop_ipc_notifications(app: &tauri::AppHandle, keys: Vec<String>) 
     });
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn menu_command_for_id(id: &str) -> Option<&'static str> {
     match id {
         "menu_settings" => Some("open_settings"),

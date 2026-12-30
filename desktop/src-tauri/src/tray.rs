@@ -22,6 +22,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 const TRAY_ID: &str = "zymail-tray";
 const TRAY_COMMAND_EVENT: &str = "zymail://tray-command";
 const DND_DURATION_MS: u64 = 3_600_000;
+#[cfg(any(target_os = "macos", test))]
 const MACOS_TEMPLATE_ICON_SIZE: u32 = 44;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
