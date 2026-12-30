@@ -400,23 +400,72 @@ export function SearchView({
           trailing={
             <div className="search-view__result-actions">
             {hasEffectiveSearch && <span className="search-view__result-badge" aria-live="polite">共 {total} 封</span>}
-            <label className="search-view__sort">
-              <span className="sr-only">搜索结果排序</span>
-              <select value={context.sort} onChange={(event) => onSortChange(event.target.value as MailSearchSort)}>
-                <option value="relevance" disabled={!hasQuery}>相关度</option>
-                <option value="latest">最新</option>
-              </select>
-            </label>
+            {onResetSearch && (
+              <div className="search-view__more-anchor">
+                <button
+                  ref={moreButtonRef}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  aria-haspopup="menu"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((open) => !open)}
+                  onKeyDown={handleMoreButtonKeyDown}
+                >
+                  更多
+                </button>
+                {moreOpen && (
+                  <div
+                    ref={moreMenuRef}
+                    className="search-view__more-menu"
+                    role="menu"
+                    aria-label="更多搜索操作"
+                    onKeyDown={handleMoreMenuKeyDown}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="search-view__more-item"
+                      onClick={() => {
+                        closeMoreMenu();
+                        onResetSearch();
+                      }}
+                    >
+                      重置搜索
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          }
+        />
+
+        <div className="search-view__token-bar" role="region" aria-label="搜索条件栏" data-testid="search-token-bar">
+          <div className="search-view__token-track">
+            <span className="search-view__scope-token" data-testid="search-scope-token">
+              范围：{scopeDescription(context.filters)}
+            </span>
+            {filterEntries.map((entry) => (
+              <button
+                type="button"
+                className="search-view__filter-chip"
+                key={entry.key}
+                aria-label={`移除${entry.label}`}
+                onClick={() => removeFilter(entry.key)}
+              >
+                {entry.label} <span aria-hidden="true">×</span>
+              </button>
+            ))}
             <div className="search-view__filter-anchor">
               <button
                 ref={filterButtonRef}
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-xs search-view__add-filter-btn"
                 aria-expanded={advancedOpen}
                 aria-haspopup={compactLayout ? "dialog" : "true"}
                 onClick={() => setAdvancedOpen((open) => !open)}
               >
-                筛选{hasFilters ? `(${hasFilters})` : ""}
+                {hasFilters ? `筛选 (${filterEntries.length})` : "+ 添加筛选"}
               </button>
               {advancedOpen && (
                 <>
@@ -511,71 +560,31 @@ export function SearchView({
                 </>
               )}
             </div>
-            {onResetSearch && (
-              <div className="search-view__more-anchor">
+            {hasFilters && (
+              <>
                 <button
-                  ref={moreButtonRef}
                   type="button"
-                  className="btn btn-secondary btn-sm"
-                  aria-haspopup="menu"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((open) => !open)}
-                  onKeyDown={handleMoreButtonKeyDown}
+                  className="btn btn-ghost btn-xs"
+                  title="清除筛选条件，保留关键词和邮件范围"
+                  aria-describedby="search-clear-filters-hint"
+                  onClick={onClearFilters}
                 >
-                  更多
+                  清除条件
                 </button>
-                {moreOpen && (
-                  <div
-                    ref={moreMenuRef}
-                    className="search-view__more-menu"
-                    role="menu"
-                    aria-label="更多搜索操作"
-                    onKeyDown={handleMoreMenuKeyDown}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="search-view__more-item"
-                      onClick={() => {
-                        closeMoreMenu();
-                        onResetSearch();
-                      }}
-                    >
-                      重置搜索
-                    </button>
-                  </div>
-                )}
-              </div>
+                <span id="search-clear-filters-hint" className="sr-only">清除筛选条件，保留关键词和邮件范围</span>
+              </>
             )}
           </div>
-          }
-        />
-
-        {hasFilters && (
-          <div className="search-view__filter-chips" aria-label="已应用筛选">
-            {filterEntries.map((entry) => (
-              <button
-                type="button"
-                className="search-view__filter-chip"
-                key={entry.key}
-                aria-label={`移除${entry.label}`}
-                onClick={() => removeFilter(entry.key)}
-              >
-                {entry.label} <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              title="清除筛选条件，保留关键词和邮件范围"
-              aria-describedby="search-clear-filters-hint"
-              onClick={onClearFilters}
-            >
-              清除条件
-            </button>
-            <span id="search-clear-filters-hint" className="sr-only">清除筛选条件，保留关键词和邮件范围</span>
+          <div className="search-view__token-trailing">
+            <label className="search-view__sort">
+              <span className="sr-only">搜索结果排序</span>
+              <select value={context.sort} onChange={(event) => onSortChange(event.target.value as MailSearchSort)}>
+                <option value="relevance" disabled={!hasQuery}>相关度</option>
+                <option value="latest">最新</option>
+              </select>
+            </label>
           </div>
-        )}
+        </div>
 
         {staleResults && (
           <div className="search-view__notice search-view__notice--warning" role="status">

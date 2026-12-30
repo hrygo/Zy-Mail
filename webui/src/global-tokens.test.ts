@@ -1338,6 +1338,8 @@ describe("Global single-source token architecture", () => {
       ["--avatar-sky-fg", "--avatar-sky-bg"],
       ["--avatar-purple-fg", "--avatar-purple-bg"],
       ["--avatar-indigo-fg", "--avatar-indigo-bg"],
+      ["--floating-island-fg", "--floating-island-bg"],
+      ["--floating-island-muted", "--floating-island-bg"],
     ];
 
     for (const [themeName, map] of [["light", lightMap], ["dark", darkMap]] as const) {

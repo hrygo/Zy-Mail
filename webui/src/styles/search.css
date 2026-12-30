@@ -1333,21 +1333,71 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   box-shadow: var(--focus-ring);
 }
 
+.search-view__token-bar {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-1-5) var(--space-4);
+  border-top: var(--border-width) solid var(--native-chrome-border);
+  background: var(--surface-subtle);
+}
+
+.search-view__token-track {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.search-view__scope-token {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 var(--space-2-5);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-full);
+  background: var(--surface-default);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.search-view__add-filter-btn {
+  min-height: 26px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.search-view__token-trailing {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .search-view__filter-chips {
   grid-column: 1 / -1;
   flex-wrap: wrap;
 }
 
 .search-view__filter-chip {
-  min-height: var(--control-sm);
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-slate-200);
-  border-radius: var(--radius-sm);
-  background: var(--color-slate-50);
-  color: var(--text-secondary);
+  min-height: 26px;
+  padding: 0 var(--space-2-5);
+  border: var(--border-width) solid var(--status-info-border);
+  border-radius: var(--radius-full);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
   cursor: pointer;
   font: inherit;
   font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
 }
 
 .search-view__filter-chip:hover,
@@ -1406,7 +1456,8 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   position: absolute;
   z-index: var(--layer-popover);
   top: calc(100% + var(--space-2));
-  right: 0;
+  right: auto;
+  left: 0;
   display: grid;
   width: min(460px, calc(100cqw - var(--space-6)));
   grid-template-columns: repeat(2, minmax(0, 1fr));

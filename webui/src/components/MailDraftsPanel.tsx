@@ -710,6 +710,63 @@ const APPROVAL_SOURCE_LABELS: Record<string, string> = {
   cli_send: "命令行发送",
 };
 
+type ApprovalPreflightState = "pass" | "warn" | "fail" | "neutral";
+
+type ApprovalPreflightCheck = {
+  id: "binding" | "recipients" | "thread" | "validity";
+  state: ApprovalPreflightState;
+  label: string;
+};
+
+function formatShortContentHash(hash: string | null | undefined): string | null {
+  const trimmed = String(hash || "").trim();
+  if (!trimmed) return null;
+  const body = trimmed.replace(/^sha256:/i, "");
+  if (!body) return null;
+  if (body.length > 14) return `${body.slice(0, 8)}…${body.slice(-4)}`;
+  return body;
+}
+
+function buildApprovalPreflightChecks(
+  detail: MailDraftApprovalRequest,
+  forceAck: boolean,
+): ApprovalPreflightCheck[] {
+  const bindingCheck: ApprovalPreflightCheck = detail.binding_current
+    ? { id: "binding", state: "pass", label: "内容修订已锁定" }
+    : { id: "binding", state: "fail", label: "内容已变更，请求失效" };
+
+  const recipientsCheck: ApprovalPreflightCheck = !detail.force_required
+    ? { id: "recipients", state: "pass", label: "收件人保护已通过" }
+    : (detail.force_approved || forceAck)
+      ? { id: "recipients", state: "pass", label: "受保护收件人已确认" }
+      : { id: "recipients", state: "warn", label: "受保护收件人需勾选" };
+
+  const mode = detail.preview?.mode;
+  const threadCheck: ApprovalPreflightCheck = (mode === "reply" || mode === "threaded-forward")
+    ? detail.preview?.reply_target_resolved === true
+      ? { id: "thread", state: "pass", label: mode === "reply" ? "回复原线程已绑定" : "转发原线程已绑定" }
+      : detail.preview?.reply_target_resolved === false
+        ? { id: "thread", state: "fail", label: "原邮件未在本机定位" }
+        : { id: "thread", state: "neutral", label: "线程模式 · 请核对原信" }
+    : { id: "thread", state: "pass", label: "新建邮件模式" };
+
+  const attachmentCount = detail.preview?.attachments?.length ?? 0;
+  const validityCheck: ApprovalPreflightCheck = detail.status === "pending" && detail.expired
+    ? { id: "validity", state: "fail", label: "批准请求已超时" }
+    : attachmentCount > 0
+      ? { id: "validity", state: "pass", label: `${attachmentCount} 个附件已锁定` }
+      : { id: "validity", state: "pass", label: "有效期内 · 无附件" };
+
+  return [bindingCheck, recipientsCheck, threadCheck, validityCheck];
+}
+
+function preflightIconName(state: ApprovalPreflightState): "check-circle" | "alert-triangle" | "x-circle" | "clock" {
+  if (state === "pass") return "check-circle";
+  if (state === "warn") return "alert-triangle";
+  if (state === "fail") return "x-circle";
+  return "clock";
+}
+
 const DRAFT_ID_PATTERN = /^dr_[A-Za-z0-9_-]{1,120}$/u;
 const APPROVAL_REQUEST_ID_PATTERN = /^req_[A-Za-z0-9_-]{1,120}$/u;
 
@@ -1088,8 +1145,51 @@ function AgentApprovalSection({
 
       {detailLoading && <p className="mail-draft-muted">正在加载请求内容…</p>}
 
-      {detail && !detailLoading && (
+      {detail && !detailLoading && (() => {
+        const shortHash = formatShortContentHash(detail.content_hash);
+        const remainingShort = detail.status === "pending" && !detail.expired
+          ? formatApprovalRemainingShort(detail.expires_at)
+          : null;
+        const preflightChecks = buildApprovalPreflightChecks(detail, forceAck);
+        return (
         <div className="mail-draft-approval-detail" data-testid="mail-draft-approval-detail">
+          <div className="mail-draft-approval-lockbar" data-testid="mail-draft-approval-lockbar">
+            <div className="mail-draft-approval-lockbar__status">
+              <span className={`mail-draft-status mail-draft-status--${detail.status}`}>
+                {APPROVAL_STATUS_LABELS[detail.status]}
+              </span>
+              {remainingShort && (
+                <span className="mail-draft-approval-lockbar__ttl">
+                  <UiIcon name="clock" size={12} /> 有效期 {remainingShort}
+                </span>
+              )}
+            </div>
+            {shortHash && (
+              <code className="mail-draft-approval-lockbar__hash" title={detail.content_hash}>
+                sha256:{shortHash}
+              </code>
+            )}
+          </div>
+
+          <ul
+            className="mail-draft-preflight-strip"
+            data-testid="mail-draft-approval-preflight"
+            aria-label="发送前安全预检"
+          >
+            {preflightChecks.map((check) => (
+              <li
+                key={check.id}
+                className={`mail-draft-preflight-item mail-draft-preflight-item--${check.state}`}
+                data-check-id={check.id}
+                data-check-state={check.state}
+                title={check.label}
+              >
+                <UiIcon name={preflightIconName(check.state)} size={13} />
+                <span>{check.label}</span>
+              </li>
+            ))}
+          </ul>
+
           {!detail.binding_current ? (
             <div className="mail-draft-action-note mail-draft-action-note--warning">
               这封邮件后来被改过，这条请求已经失效，不能再同意。请让 AI 助手重新发起请求。
@@ -1099,9 +1199,6 @@ function AgentApprovalSection({
               <div className="mail-draft-approval-target">
                 <div className="mail-draft-approval-target__heading">
                   <span className="mail-draft-approval-target__label">这次请求针对的内容</span>
-                  <span className={`mail-draft-status mail-draft-status--${detail.status}`}>
-                    {APPROVAL_STATUS_LABELS[detail.status]}
-                  </span>
                 </div>
                 {detail.preview ? (
                   <>
@@ -1164,6 +1261,9 @@ function AgentApprovalSection({
                   不同意
                 </button>
               </div>
+              <p className="mail-draft-confirm-boundary-note">
+                仅授予本次修订发送许可，不会立即发出；批准后请回原 AI 会话确认发送。
+              </p>
 
               <details key={`${detail.approval_request_id}:tech`} className="mail-draft-meta-disclosure mail-draft-tech-details">
                 <summary>技术详情（排查问题时使用）</summary>
@@ -1201,7 +1301,8 @@ function AgentApprovalSection({
             </>
           )}
         </div>
-      )}
+        );
+      })()}
     </section>
   );
 }

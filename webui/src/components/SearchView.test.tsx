@@ -454,4 +454,24 @@ describe("SearchView", () => {
     });
     expect(Array.from(container?.querySelectorAll("button") || []).some((button) => button.textContent?.trim() === "改搜全部邮件")).toBe(false);
   });
+
+  it("renders the single-row token filter bar with scope token and accurate numeric filter count", async () => {
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "项目" }),
+    });
+    expect(container?.querySelector("[data-testid='search-token-bar']")).not.toBeNull();
+    expect(container?.querySelector("[data-testid='search-scope-token']")?.textContent).toContain("范围：全部邮件（不含垃圾邮件）");
+    expect(container?.querySelector(".search-view__add-filter-btn")?.textContent?.trim()).toBe("+ 添加筛选");
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "项目",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, hasAttachment: "true", level: "P0" },
+      }),
+    });
+    expect(container?.querySelector(".search-view__add-filter-btn")?.textContent?.trim()).toBe("筛选 (2)");
+    expect(container?.textContent).not.toContain("筛选(true)");
+  });
 });

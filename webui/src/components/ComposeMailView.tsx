@@ -16,7 +16,7 @@ import {
 } from "../compose-draft-backup";
 import { createWorkspaceApi, newWorkspaceRequestId, WorkspaceApi, WorkspaceApiError } from "../workspace/api";
 import { upsertWaitingSituation, type TrackProgressApiSubset } from "../workspace/track-progress";
-import type { MatchedOpenSituation } from "../types";
+import type { MatchedOpenSituation, ProtectedRecipientsSnapshot } from "../types";
 import { ComposeParticipantPicker } from "./ComposeParticipantPicker";
 import { normalizeRecipient, RecipientPicker, splitDraft, type RecipientField } from "./RecipientPicker";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
@@ -56,7 +56,9 @@ export type ComposeMailApi = Pick<
   | "attachSituationThread"
   | "situationMatch"
   | "situations"
->>;
+>> & {
+  protectedRecipients?: () => Promise<ProtectedRecipientsSnapshot>;
+};
 
 type RecipientLists = Record<RecipientField, string[]>;
 type SaveState = "idle" | "saving" | "saved" | "failed" | "conflict";
@@ -529,6 +531,42 @@ export function ComposeMailView({
   const [protectedConfirm, setProtectedConfirm] = useState(false);
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [protectedCount, setProtectedCount] = useState(0);
+  const [protectedRecipientSet, setProtectedRecipientSet] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        let snapshot: ProtectedRecipientsSnapshot | null = null;
+        if (api.protectedRecipients) {
+          snapshot = await api.protectedRecipients();
+        } else {
+          const response = await fetch("/api/protected-recipients", {
+            headers: { "x-zymail-ui": "1" },
+            signal: controller.signal,
+          });
+          if (!response.ok) return;
+          snapshot = await response.json() as ProtectedRecipientsSnapshot;
+        }
+        if (!active || !snapshot || !snapshot.available || snapshot.status === "unavailable" || !Array.isArray(snapshot.recipients)) {
+          return;
+        }
+        const normalized = new Set<string>();
+        for (const raw of snapshot.recipients) {
+          const addr = normalizeRecipient(String(raw || ""));
+          if (addr) normalized.add(addr);
+        }
+        setProtectedRecipientSet(normalized);
+      } catch {
+        // Silent best-effort precheck; authoritative protection check still runs on Send.
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [api]);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const attachmentInFlight = useRef(false);
@@ -3098,6 +3136,23 @@ export function ComposeMailView({
   const totalAttachmentBytes = useMemo(() => {
     return session?.attachments.reduce((acc, att) => acc + (att.size || 0), 0) || 0;
   }, [session?.attachments]);
+  const matchedProtectedRecipients = useMemo(() => {
+    if (protectedRecipientSet.size === 0) return [];
+    const seen = new Set<string>();
+    const matched: string[] = [];
+    for (const raw of [...recipients.to, ...recipients.cc, ...recipients.bcc]) {
+      const addr = normalizeRecipient(raw) || raw.trim().toLowerCase();
+      if (!addr || seen.has(addr) || !protectedRecipientSet.has(addr)) continue;
+      seen.add(addr);
+      matched.push(addr);
+    }
+    return matched;
+  }, [protectedRecipientSet, recipients.to, recipients.cc, recipients.bcc]);
+  const protectedPreviewText = useMemo(() => {
+    if (matchedProtectedRecipients.length === 0) return "";
+    const labels = matchedProtectedRecipients.slice(0, 2).map((addr) => pickedContacts[addr]?.name?.trim() || addr);
+    return matchedProtectedRecipients.length > 2 ? `${labels.join("、")} 等` : labels.join("、");
+  }, [matchedProtectedRecipients, pickedContacts]);
   const hasComposeContent = recipients.to.length > 0 || recipients.cc.length > 0 || recipients.bcc.length > 0
     || hasPendingRecipient || subject.trim().length > 0 || htmlBody.trim().length > 0 || (session?.attachments.length || 0) > 0;
 
@@ -3994,6 +4049,7 @@ export function ComposeMailView({
                   values={recipients.to}
                   existingRecipients={recipients}
                   contactLabels={pickedContacts}
+                  protectedRecipients={protectedRecipientSet}
                   disabled={!editable}
                   api={api}
                   onChange={(values) => updateRecipientList("to", values)}
@@ -4043,6 +4099,7 @@ export function ComposeMailView({
                     values={recipients.cc}
                     existingRecipients={recipients}
                     contactLabels={pickedContacts}
+                    protectedRecipients={protectedRecipientSet}
                     disabled={!editable}
                     api={api}
                     onChange={(values) => updateRecipientList("cc", values)}
@@ -4080,6 +4137,7 @@ export function ComposeMailView({
                     values={recipients.bcc}
                     existingRecipients={recipients}
                     contactLabels={pickedContacts}
+                    protectedRecipients={protectedRecipientSet}
                     disabled={!editable}
                     api={api}
                     onChange={(values) => updateRecipientList("bcc", values)}
@@ -4107,6 +4165,19 @@ export function ComposeMailView({
             )}
 
             {/* Subject */}
+            {editable && matchedProtectedRecipients.length > 0 && !protectedConfirm && (
+              <div
+                className="compose-protected-precheck"
+                role="status"
+                aria-live="polite"
+                data-testid="compose-protected-precheck"
+              >
+                <UiIcon name="shield-alert" size={14} className="compose-protected-precheck__icon" />
+                <span className="compose-protected-precheck__text">
+                  已命中 {matchedProtectedRecipients.length} 位受保护收件人（{protectedPreviewText}），发送前将进行二次确认。
+                </span>
+              </div>
+            )}
             <div className="compose-field compose-field--subject">
               <label className="compose-field__label" htmlFor="compose-subject">主题</label>
               <div className="compose-field__control">

@@ -3,6 +3,7 @@ import React, { KeyboardEvent, useEffect, useId, useMemo, useRef, useState } fro
 import { match as matchPinyin } from "pinyin-pro";
 
 import type { ContactCandidate, ContactSearchResponse } from "../workspace/types";
+import { UiIcon } from "./ui/SvgIcon";
 
 export type RecipientField = "to" | "cc" | "bcc";
 
@@ -16,6 +17,7 @@ type RecipientPickerProps = {
   values: string[];
   existingRecipients?: Partial<Record<RecipientField, string[]>>;
   contactLabels?: Readonly<Record<string, ContactCandidate>>;
+  protectedRecipients?: ReadonlySet<string>;
   disabled?: boolean;
   api: RecipientPickerApi;
   onChange: (values: string[]) => void;
@@ -184,6 +186,7 @@ export function RecipientPicker({
   values,
   existingRecipients,
   contactLabels,
+  protectedRecipients,
   disabled = false,
   api,
   onChange,
@@ -526,27 +529,36 @@ export function RecipientPicker({
           const chipLabel = contactName
             ? (disambiguation ? `${contactName}（${disambiguation}）` : contactName)
             : address;
-          const chipTitle = contactName
+          const isProtected = Boolean(protectedRecipients?.has(normalizedAddr));
+          const baseTitle = contactName
             ? [
               `${contactName} <${address}>`,
               contactInfo?.duty?.trim() || "",
               normalizeDeptSegments(contactInfo?.dept).join("/"),
             ].filter(Boolean).join(" · ")
             : address;
+          const chipTitle = isProtected
+            ? `${baseTitle} · 受保护收件人（发送前需二次确认）`
+            : baseTitle;
           return (
             <span
-              className="compose-recipient-chip"
+              className={`compose-recipient-chip${isProtected ? " compose-recipient-chip--protected" : ""}`}
               data-testid="recipient-chip"
               data-email={address}
+              data-protected={isProtected ? "true" : undefined}
               title={chipTitle}
               key={`${field}-${address}`}
             >
-              <span
-                className="compose-recipient-chip__avatar"
-                data-initial={initial}
-                style={{ backgroundColor: palette.bg, color: palette.color, borderColor: palette.border }}
-                aria-hidden="true"
-              />
+              {isProtected ? (
+                <UiIcon name="shield-alert" size={12} className="compose-recipient-chip__shield" />
+              ) : (
+                <span
+                  className="compose-recipient-chip__avatar"
+                  data-initial={initial}
+                  style={{ backgroundColor: palette.bg, color: palette.color, borderColor: palette.border }}
+                  aria-hidden="true"
+                />
+              )}
               {chipLabel}
               <button
                 className="compose-recipient-chip__remove"

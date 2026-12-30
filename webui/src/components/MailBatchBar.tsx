@@ -29,36 +29,34 @@ export function MailBatchBar({
   if (selectedCount <= 0) return null;
 
   return (
-    <div className="mail-batch-bar" role="region" aria-label="批量操作栏">
-      {showSelectionControls ? (
-        <div className="mail-batch-bar__summary">
-          <strong className="mail-batch-bar__count">已选 {selectedCount} 封</strong>
-          <div className="mail-batch-bar__summary-controls">
-            {pageCount > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs"
-                disabled={busy}
-                onClick={onToggleSelectAllPage}
-              >
-                {allPageSelected ? "取消全选" : "全选本页"}
-              </button>
-            )}
+    <div className="mail-batch-bar" role="region" aria-label="批量操作栏" data-testid="mail-batch-bar">
+      <div className="mail-batch-bar__summary">
+        <strong className="mail-batch-bar__count">已选 {selectedCount} 封</strong>
+        <div className="mail-batch-bar__summary-controls">
+          {showSelectionControls && pageCount > 0 && (
             <button
               type="button"
-              className="btn btn-ghost btn-xs"
+              className="btn btn-ghost btn-xs mail-batch-bar__control"
               disabled={busy}
-              onClick={onClearSelection}
+              onClick={onToggleSelectAllPage}
             >
-              清空
+              {allPageSelected ? "取消全选" : "全选本页"}
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            className={`btn btn-ghost btn-xs mail-batch-bar__control${showSelectionControls ? "" : " mail-batch-bar__dismiss"}`}
+            disabled={busy}
+            aria-label="清空选择"
+            title="清空选择"
+            onClick={onClearSelection}
+          >
+            {showSelectionControls ? "清空" : <UiIcon name="x" size={12} />}
+          </button>
         </div>
-      ) : (
-        <span className="mail-batch-bar__count sr-only">已选 {selectedCount} 封</span>
-      )}
+      </div>
 
-      <div className="mail-batch-bar__actions">
+      <div className="mail-batch-bar__actions" role="toolbar" aria-label="批量邮件操作">
         <button
           type="button"
           className="btn btn-secondary btn-xs"

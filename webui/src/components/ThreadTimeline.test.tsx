@@ -533,3 +533,34 @@ test("maintains monotonic date order even when backfilled emails have higher ids
   const firstSender = container.querySelector(".thread-message__subject")?.textContent;
   expect(firstSender).toBe("最新的讨论邮件");
 });
+
+test("collapses historical read messages into compact single-line rows while keeping latest, current, and unread standard", async () => {
+  const mixedReadData: ThreadData = {
+    ...data,
+    count: 4,
+    emails: [
+      { ...data.emails[0], id: 40, subject: "最新回复", date: "2026-08-11T10:00:00+08:00", is_read: 1, text_body: "Latest body" },
+      { ...data.emails[1], id: 30, subject: "当前锚点", date: "2026-08-10T10:00:00+08:00", is_read: 1, text_body: "Current body" },
+      { ...data.emails[1], id: 20, subject: "未读历史", date: "2026-08-09T12:00:00+08:00", is_read: 0, text_body: "Unread history body" },
+      { ...data.emails[2], id: 10, subject: "已读历史", date: "2026-08-09T09:00:00+08:00", is_read: 1, text_body: "Read history snippet" },
+    ],
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root.render(<ThreadTimeline data={mixedReadData} focusId={30} onOpenMail={vi.fn()} />);
+    await Promise.resolve();
+  });
+
+  const rows = Array.from(container.querySelectorAll<HTMLElement>(".thread-message"));
+  expect(rows).toHaveLength(4);
+  expect(rows[0].getAttribute("data-compact")).toBe("false"); // latest
+  expect(rows[1].getAttribute("data-compact")).toBe("false"); // current anchor
+  expect(rows[2].getAttribute("data-compact")).toBe("false"); // unread
+  expect(rows[3].getAttribute("data-compact")).toBe("true"); // historical read
+  expect(rows[3].classList.contains("thread-message--compact")).toBe(true);
+  expect(rows[3].querySelector(".thread-message__inline-summary")?.textContent).toContain("Read history snippet");
+  expect(rows[3].querySelector(".thread-message__summary")).toBeNull();
+});

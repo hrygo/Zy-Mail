@@ -274,7 +274,7 @@ export function MailboxListPanel({
                   className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
                   aria-pressed={levelFilter === "P0"}
                 >
-                  <UiIcon name="priority-p0" size={12} /> P0
+                  <UiIcon name="priority-p0" size={12} /> 紧急
                 </button>
 
                 <button
@@ -284,7 +284,7 @@ export function MailboxListPanel({
                   className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
                   aria-pressed={levelFilter === "P1"}
                 >
-                  <UiIcon name="priority-p1" size={12} /> P1
+                  <UiIcon name="priority-p1" size={12} /> 重要
                 </button>
               </>
             )}

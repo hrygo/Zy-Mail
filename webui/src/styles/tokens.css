@@ -695,6 +695,15 @@
   --native-drawer-scrim: rgba(15, 23, 42, 0.16);
   --shadow-native-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.14), -2px 0 8px -2px rgba(15, 23, 42, 0.06);
 
+  /* Floating Dark-Glass Batch Island */
+  --floating-island-bg: #18181b;
+  --floating-island-fg: #f8fafc;
+  --floating-island-muted: #cbd5e1;
+  --floating-island-border: rgba(255, 255, 255, 0.14);
+  --floating-island-btn-bg: rgba(255, 255, 255, 0.1);
+  --floating-island-btn-hover-bg: rgba(255, 255, 255, 0.18);
+  --shadow-floating-island: 0 12px 28px -6px rgba(15, 23, 42, 0.36), 0 4px 10px -2px rgba(15, 23, 42, 0.22);
+
   /* ==========================================================================
      Standalone Desktop Bridge & First-Login Native Sheet Tokens
      ========================================================================== */
@@ -952,6 +961,10 @@
   --shadow-native-control: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-today-item: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-today-item-hover: 0 4px 12px rgba(0, 0, 0, 0.38);
+
+  --floating-island-bg: #27272a;
+  --floating-island-border: rgba(255, 255, 255, 0.16);
+  --shadow-floating-island: 0 14px 32px -6px rgba(0, 0, 0, 0.62), 0 4px 12px -2px rgba(0, 0, 0, 0.42);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1177,5 +1190,9 @@
     --shadow-native-control: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --shadow-today-item: 0 1px 2px rgba(0, 0, 0, 0.28);
     --shadow-today-item-hover: 0 4px 12px rgba(0, 0, 0, 0.38);
+
+    --floating-island-bg: #27272a;
+    --floating-island-border: rgba(255, 255, 255, 0.16);
+    --shadow-floating-island: 0 14px 32px -6px rgba(0, 0, 0, 0.62), 0 4px 12px -2px rgba(0, 0, 0, 0.42);
   }
 }

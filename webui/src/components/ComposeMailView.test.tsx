@@ -3756,3 +3756,35 @@ test("BUG-08: auto-discards untouched auto-created reply drafts on leave, keeps 
   expect(await guardRef.current!()).toBe(true);
   expect(discardHumanCompose).not.toHaveBeenCalled();
 });
+
+test("shows upfront single-line protected-recipient precheck bar and clears when recipient removed", async () => {
+  const api = createApi({
+    protectedRecipients: vi.fn().mockResolvedValue({
+      schema_version: 1,
+      available: true,
+      status: "ready",
+      policy_version: "v1",
+      expires_at: null,
+      profile_present: true,
+      recipients: ["alice@example.test"],
+      history: [],
+    }),
+  });
+  await mount(api, session.compose_id);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const precheck = container?.querySelector("[data-testid='compose-protected-precheck']");
+  expect(precheck).not.toBeNull();
+  expect(precheck?.textContent).toContain("已命中 1 位受保护收件人");
+  expect(precheck?.textContent).toContain("alice@example.test");
+  expect(container?.querySelector("[data-testid='recipient-chip'][data-protected='true']")).not.toBeNull();
+
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>(".compose-recipient-chip__remove")?.click();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("[data-testid='compose-protected-precheck']")).toBeNull();
+});
