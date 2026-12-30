@@ -263,20 +263,34 @@ export function StandaloneDesktopStatusBanner({
   const isReturningUser = Boolean(snapshot?.canonicalAccountEmail || snapshot?.savedCoremailUrl);
   const showIntegrationIssue = Boolean(integrationStatus && integrationStatus.status !== "ready");
   const showIntegrationNotice = integrationReadyNotice;
-  const hasVisibleBanner = Boolean(
-    isStandalone
-    && snapshot
-    && (
-      isBooting
-      || needsMigration
-      || needsMigrationRetry
-      || needsLogin
-      || hasError
-      || showKeychainWarning
-      || showIntegrationIssue
-      || showIntegrationNotice
-    ),
-  );
+  type DesktopBannerKind =
+    | "booting"
+    | "error"
+    | "migration"
+    | "login"
+    | "integration_issue"
+    | "integration_ready"
+    | "keychain";
+  const activeSlots: Array<{ kind: DesktopBannerKind; label: string }> = [];
+  if (isBooting) activeSlots.push({ kind: "booting", label: "本地引擎启动中" });
+  if (hasError) activeSlots.push({ kind: "error", label: "本地邮件引擎异常" });
+  if (needsMigration || needsMigrationRetry) activeSlots.push({ kind: "migration", label: "旧版服务接管" });
+  if (needsLogin) activeSlots.push({ kind: "login", label: "Coremail 登录" });
+  if (showIntegrationIssue && integrationStatus) activeSlots.push({ kind: "integration_issue", label: "本机 AI 接入处理" });
+  if (showIntegrationNotice && !showIntegrationIssue) activeSlots.push({ kind: "integration_ready", label: "本机 AI 接入已同步" });
+  if (showKeychainWarning) activeSlots.push({ kind: "keychain", label: "系统钥匙串权限受限" });
+  const activeSlot = activeSlots[0]?.kind ?? null;
+  const queuedSlots = activeSlots.slice(1);
+  const queueBadge = queuedSlots.length > 0 ? (
+    <span
+      className="zm-desktop-queue-badge"
+      data-testid="desktop-banner-queue-badge"
+      title={`队列中还有：${queuedSlots.map((slot) => slot.label).join("、")}`}
+    >
+      +{queuedSlots.length}
+    </span>
+  ) : null;
+  const hasVisibleBanner = Boolean(isStandalone && snapshot && activeSlot !== null);
 
   useEffect(() => {
     onActiveChange?.(hasVisibleBanner);
@@ -497,7 +511,7 @@ export function StandaloneDesktopStatusBanner({
 
   return (
     <div className="zm-desktop-stack" data-testid="standalone-desktop-status-banner">
-      {isBooting && (
+      {activeSlot === "booting" && (
         <div
           className="zm-desktop-card zm-desktop-card--boot"
           data-testid="standalone-desktop-booting-banner"
@@ -514,6 +528,7 @@ export function StandaloneDesktopStatusBanner({
                 正在检查本地会话与数据目录，完成后将自动进入邮箱工作台。
               </p>
             </div>
+            {queueBadge}
           </div>
           <div className="zm-desktop-progress" role="progressbar" aria-label="启动进度">
             <div className="zm-desktop-progress-bar" />
@@ -521,7 +536,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {hasError && (
+      {activeSlot === "error" && (
         <div
           className="zm-desktop-card zm-desktop-card--error"
           data-testid="standalone-desktop-error-banner"
@@ -539,6 +554,7 @@ export function StandaloneDesktopStatusBanner({
                 {snapshot.lastError || "Sidecar 进程多次重启失败。您可以导出脱敏诊断日志以便排查。"}
               </p>
             </div>
+            {queueBadge}
           </div>
           <div className="zm-desktop-actions">
             <button
@@ -559,7 +575,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {(needsMigration || needsMigrationRetry) && (
+      {activeSlot === "migration" && (
         <div
           className="zm-desktop-card zm-desktop-card--migration"
           data-testid="legacy-cli-migration-banner"
@@ -588,6 +604,7 @@ export function StandaloneDesktopStatusBanner({
                 </p>
               ) : null}
             </div>
+            {queueBadge}
           </div>
 
           <div className="zm-desktop-detail-group">
@@ -644,7 +661,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {needsLogin && (
+      {activeSlot === "login" && (
         <div
           className="zm-desktop-card zm-desktop-card--login"
           data-testid="standalone-native-login-banner"
@@ -666,6 +683,7 @@ export function StandaloneDesktopStatusBanner({
                   : "独立桌面版不依赖外部浏览器。首次使用会先在本机保存公开默认邮箱配置（仅 Webmail 地址与账号校验，不含组织策略），随后打开登录窗口。"}
               </p>
             </div>
+            {queueBadge}
           </div>
 
           <div className="zm-desktop-steps" aria-label="登录步骤">
@@ -801,7 +819,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {showIntegrationIssue && integrationStatus && (
+      {activeSlot === "integration_issue" && integrationStatus && (
         <div
           className={`zm-desktop-card ${integrationStatus.status === "degraded" ? "zm-desktop-card--error" : "zm-desktop-card--warn"}`}
           data-testid="desktop-integration-status-banner"
@@ -825,6 +843,7 @@ export function StandaloneDesktopStatusBanner({
                 不影响打开邮箱。App 会在下次启动时自动重试；未知 CLI 和正在使用的 DSH profile 不会被强制改写。
               </p>
             </div>
+            {queueBadge}
           </div>
 
           <div className="zm-desktop-detail-group" data-testid="desktop-integration-issues">
@@ -868,7 +887,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {showIntegrationNotice && !showIntegrationIssue && (
+      {activeSlot === "integration_ready" && (
         <div
           className="zm-desktop-card zm-desktop-card--success"
           data-testid="desktop-integration-ready-banner"
@@ -887,6 +906,7 @@ export function StandaloneDesktopStatusBanner({
                 {integrationStatus?.dshPlugin.profiles.length ? " 已打开的 DSH / Agent 需完整重启后加载新版本。" : ""}
               </p>
             </div>
+            {queueBadge}
           </div>
           <div className="zm-desktop-actions">
             <button
@@ -909,7 +929,7 @@ export function StandaloneDesktopStatusBanner({
         </div>
       )}
 
-      {showKeychainWarning && (
+      {activeSlot === "keychain" && (
         <div
           className="zm-desktop-card zm-desktop-card--warn"
           data-testid="keychain-degraded-banner"
@@ -927,6 +947,7 @@ export function StandaloneDesktopStatusBanner({
                 当前系统钥匙串拒绝了加密密钥访问，登录会话已改用仅当前用户可读的本机密钥文件保存，更新和重启后无需重新登录。在系统钥匙串授权 {BRAND_DISPLAY_NAME} 后可恢复钥匙串保护。
               </p>
             </div>
+            {queueBadge}
           </div>
         </div>
       )}

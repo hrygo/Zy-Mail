@@ -15,6 +15,7 @@ import type {
   MailDraftDeliveryResponse,
   MailDraftPreview,
   MailDraftSummary,
+  MailRecallApprovalRequest,
 } from "../workspace/types";
 
 let container: HTMLDivElement | undefined;
@@ -2618,7 +2619,7 @@ test("supports header refresh, new draft button, and filters without in-page lis
   await mount(api);
 
   const chips = Array.from(container?.querySelectorAll<HTMLButtonElement>(".mail-drafts-filter-chip") ?? []);
-  expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["待确认", "未完成", "已发送", "我写的"]);
+  expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["待确认", "未完成", "已发送", "我写的", "异常/撤回"]);
   const searchInput = container?.querySelector<HTMLInputElement>(".mail-drafts-search-input");
   expect(searchInput).toBeNull();
 
@@ -3107,18 +3108,20 @@ test("filter tabs use roving focus and arrow keys without moving draft selection
   const api = createApi();
   await mount(api);
   const tabs = Array.from(container?.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="草稿筛选"] [role="tab"]') ?? []);
+  expect(tabs).toHaveLength(5);
   expect(tabs.filter((tab) => tab.tabIndex === 0)).toHaveLength(1);
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   tabs[0].focus();
   await act(async () => tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
   expect(document.activeElement).toBe(tabs[1]);
   expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  const lastTab = tabs[tabs.length - 1];
   await act(async () => tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })));
-  expect(document.activeElement).toBe(tabs[3]);
-  expect(tabs[3].getAttribute("aria-selected")).toBe("true");
-  expect(container?.querySelector("#mail-drafts-results")?.getAttribute("aria-labelledby")).toBe(tabs[3].id);
+  expect(document.activeElement).toBe(lastTab);
+  expect(lastTab.getAttribute("aria-selected")).toBe("true");
+  expect(container?.querySelector("#mail-drafts-results")?.getAttribute("aria-labelledby")).toBe(lastTab.id);
   const calls = vi.mocked(api.mailDraft).mock.calls.length;
-  await act(async () => tabs[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+  await act(async () => lastTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
   expect(api.mailDraft).toHaveBeenCalledTimes(calls);
 });
 
@@ -4415,7 +4418,7 @@ test("prioritizes HITL review tabs, expands key disclosures, closes more menu on
 
   // MB-001: Agent HITL tabs first, AI review badge visible, header new-mail CTA secondary
   const tabLabels = Array.from(container?.querySelectorAll(".mail-drafts-filter-chip") ?? []).map((el) => el.textContent?.trim());
-  expect(tabLabels).toEqual(["待确认", "未完成", "已发送", "我写的"]);
+  expect(tabLabels).toEqual(["待确认", "未完成", "已发送", "我写的", "异常/撤回"]);
   expect(container?.querySelector(".mail-drafts-role-badge")?.textContent?.trim()).toBe("AI 审阅");
   expect(container?.querySelector('[data-testid="mail-drafts-new-btn"]')?.className).toContain("btn-secondary");
 
@@ -4436,4 +4439,138 @@ test("prioritizes HITL review tabs, expands key disclosures, closes more menu on
   for (let i = 1; i < headingLevels.length; i += 1) {
     expect(headingLevels[i] - headingLevels[i - 1]).toBeLessThanOrEqual(1);
   }
+});
+
+test("unifies recall approvals, sent_unverified drafts, and personal exceptions in 异常/撤回 tab", async () => {
+  const recallPending = {
+    approval_request_id: "req_recall-tab-fixture",
+    status: "pending" as const,
+    actionable: true,
+    binding_current: true,
+    expired: false,
+    created_at: "2026-12-30T09:00:00+08:00",
+    expires_at: "2099-01-01T00:00:00Z",
+    preview_hash: `sha256:${"b".repeat(64)}`,
+    email_id: 208,
+    server_mid: "mid-208",
+    preview: {
+      email_id: 208,
+      server_mid: "mid-208",
+      subject: "需要撤回的季度简报",
+      to: ["ops@example.com"],
+      cc: [],
+      sent_at: "2026-12-30T08:50:00+08:00",
+    },
+  };
+  const recallApproved = { ...recallPending, status: "approved" as const, actionable: false };
+  const recallRevoked = { ...recallPending, status: "revoked" as const, actionable: false };
+  const unverifiedDraft = draftWithStatus("dr_exc_unv", "sent_unverified", "AI 待核验邮件", "2026-12-30T08:00:00+08:00");
+  const unverifiedPersonal: HumanComposeSession = {
+    schema_version: 1,
+    compose_id: "cmp_exc_unv",
+    version: 1,
+    status: "sent_unverified",
+    from: { name: "我", email: "me@example.com" },
+    to: ["bob@example.com"],
+    cc: [],
+    bcc: [],
+    subject: "个人待核验邮件",
+    html_body: "<p>待核验</p>",
+    text_body: "待核验",
+    content_hash: "hash-p",
+    intent: { mode: "new", reply_scope: "sender", source: null },
+    attachments: [],
+    active_send_id: null,
+    last_send_id: null,
+    sent_api_mid: null,
+    sent_rfc_message_id: null,
+    last_error_code: null,
+    last_error_at: null,
+    created_at: "2026-12-30T07:00:00+08:00",
+    updated_at: "2026-12-30T07:30:00+08:00",
+    sent_at: "2026-12-30T07:30:00+08:00",
+    discarded_at: null,
+  };
+
+  let recallState: MailRecallApprovalRequest = recallPending;
+  const mailRecallApprovalRequests = vi.fn(async () => ({ data: [recallState] }));
+  const mailRecallApprovalRequest = vi.fn(async () => recallState);
+  const approveMailRecallRequest = vi.fn(async () => {
+    recallState = recallApproved;
+    return recallState;
+  });
+  const revokeMailRecallApprovals = vi.fn(async () => {
+    recallState = recallRevoked;
+    return { email_id: 208, revoked: 1 };
+  });
+
+  const api = createApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary(unverifiedDraft)], next_after: null }),
+    mailDraft: vi.fn().mockResolvedValue(unverifiedDraft),
+    humanComposeSessions: vi.fn().mockResolvedValue({ items: [unverifiedPersonal] }),
+    resolveUnverifiedMailDraft: vi.fn(),
+    mailRecallApprovalRequests,
+    mailRecallApprovalRequest,
+    approveMailRecallRequest,
+    rejectMailRecallRequest: vi.fn(),
+    revokeMailRecallApprovals,
+  });
+
+  await mount(api);
+  const excTab = container?.querySelector<HTMLButtonElement>("#mail-drafts-tab-exceptions");
+  expect(excTab).not.toBeNull();
+  expect(excTab?.getAttribute("data-count")).toBe("3");
+
+  await act(async () => {
+    excTab?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(container?.querySelectorAll('[data-testid="mail-recall-select"]')).toHaveLength(1);
+  expect(container?.textContent).toContain("需要撤回的季度简报");
+  expect(container?.textContent).toContain("AI 待核验邮件");
+  expect(container?.textContent).toContain("个人待核验邮件");
+  expect(container?.querySelector('[data-testid="mail-recall-embedded-view"]')).not.toBeNull();
+
+  // Heading hierarchy stays valid: h1 -> h2
+  const headingLevels = Array.from(container?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? []).map((el) => Number(el.tagName[1]));
+  for (let i = 1; i < headingLevels.length; i += 1) {
+    expect(headingLevels[i] - headingLevels[i - 1]).toBeLessThanOrEqual(1);
+  }
+
+  // Approve then revoke embedded recall request
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('[data-testid="recall-approve"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(approveMailRecallRequest).toHaveBeenCalledWith("req_recall-tab-fixture", recallPending.preview_hash);
+  expect(container?.querySelector('[data-testid="recall-revoke"]')).not.toBeNull();
+
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>('[data-testid="recall-revoke"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(revokeMailRecallApprovals).toHaveBeenCalledWith(208);
+
+  // Switch to sent_unverified AI draft inside exceptions tab: secondary buttons are promoted outside <details>
+  const draftCard = container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-select"]');
+  await act(async () => {
+    draftCard?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const markFailedBtn = container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-resolve-failed-btn"]');
+  const dismissBtn = container?.querySelector<HTMLButtonElement>('[data-testid="mail-draft-resolve-dismiss-btn"]');
+  expect(markFailedBtn).not.toBeNull();
+  expect(dismissBtn).not.toBeNull();
+  expect(markFailedBtn?.closest("details")).toBeNull();
+  expect(dismissBtn?.closest("details")).toBeNull();
+
+  await act(async () => {
+    markFailedBtn?.click();
+  });
+  expect(container?.querySelector('[data-testid="mail-draft-resolve-confirm"]')).not.toBeNull();
 });

@@ -27,6 +27,8 @@ type RemotePendingAction = ActionItem & {
   subject?: string;
 };
 
+const DAILY_CAPACITY_TARGET = 5;
+
 export function TodayPlanDrawer({
   isOpen,
   busy = false,
@@ -212,6 +214,22 @@ export function TodayPlanDrawer({
     ).length;
     const totalTodayWork = todayCards.length;
     const followUpAndPlannedCount = Math.max(0, totalTodayWork - overdueCount - dueTodayCount);
+    const todayActionCount = mustDo.length + planned.length;
+    const nonActionTodayCount = todayCards.filter(
+      (card) => !card.actions.some((action) => action.status === "pending"),
+    ).length;
+    const healthTone: "healthy" | "near-limit" | "overloaded" =
+      totalTodayWork > DAILY_CAPACITY_TARGET
+        ? "overloaded"
+        : totalTodayWork >= DAILY_CAPACITY_TARGET - 1
+          ? "near-limit"
+          : "healthy";
+    const healthLabel =
+      healthTone === "overloaded"
+        ? "已超载"
+        : healthTone === "near-limit"
+          ? "接近上限"
+          : "容量健康";
 
     return {
       mustDoToday: mustDo,
@@ -219,11 +237,16 @@ export function TodayPlanDrawer({
       candidates: available,
       capacity: {
         totalTodayWork,
+        target: DAILY_CAPACITY_TARGET,
         overdueCount,
         dueTodayCount,
         followUpAndPlannedCount,
-        loadPct: Math.min(100, Math.round((totalTodayWork / 8) * 100)),
-        overloaded: totalTodayWork >= 8,
+        todayActionCount,
+        nonActionTodayCount,
+        healthTone,
+        healthLabel,
+        loadPct: Math.min(100, Math.round((totalTodayWork / DAILY_CAPACITY_TARGET) * 100)),
+        overloaded: totalTodayWork > DAILY_CAPACITY_TARGET,
       },
       candidateBuckets: [
         { key: "upcoming", label: "近期临期（3 天内）", items: upcomingBucket },
@@ -295,11 +318,27 @@ export function TodayPlanDrawer({
           className={`today-plan-capacity${capacity.overloaded ? " today-plan-capacity--overloaded" : ""}`}
         >
           <div className="today-plan-capacity__row">
-            <strong>今日已承载 {capacity.totalTodayWork} 件工作</strong>
-            <span className="today-muted">
+            <div className="today-plan-capacity__lead">
+              <strong data-tabular="true">今日已承载 {capacity.totalTodayWork}/{capacity.target} 件工作</strong>
+              <span
+                className={`today-plan-capacity__health today-plan-capacity__health--${capacity.healthTone}`}
+                data-testid="today-plan-health"
+              >
+                {capacity.healthLabel}
+              </span>
+            </div>
+            <span className="today-muted" data-tabular="true">
               逾期 {capacity.overdueCount} · 今日截止 {capacity.dueTodayCount} · 持续跟进/已安排 {capacity.followUpAndPlannedCount}
             </span>
           </div>
+          {(capacity.todayActionCount !== capacity.totalTodayWork || capacity.nonActionTodayCount > 0) && (
+            <p className="today-plan-capacity__reconcile" data-testid="today-plan-reconcile-note">
+              下方列表共含 {capacity.todayActionCount} 条待办动作
+              {capacity.nonActionTodayCount > 0
+                ? `；另有 ${capacity.nonActionTodayCount} 项无待办的邮件/跟进事项`
+                : ""}
+            </p>
+          )}
           <div className="today-plan-capacity__track" aria-hidden="true">
             <div
               className="today-plan-capacity__fill"
@@ -409,6 +448,11 @@ export function TodayPlanDrawer({
             )}
           </section>
         </div>
+
+        <footer className="today-plan-drawer__footer">
+          <span><kbd>Esc</kbd> 关闭</span>
+          <span><kbd>Tab</kbd> 切换焦点</span>
+        </footer>
       </div>
     </div>
   );

@@ -904,6 +904,8 @@ export type MailRecallApprovalRequest = {
   mboxa?: string;
   preview_hash: string;
   expires_at: string;
+  created_at?: string;
+  approved_at?: string;
   binding_current: boolean;
   expired: boolean;
   actionable: boolean;

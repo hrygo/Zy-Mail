@@ -74,7 +74,7 @@ export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
             className={`sync-toast__action-btn sync-toast__action-btn--${toast.type}`}
             onClick={toast.onAction ?? onOpenJobs}
           >
-            {toast.actionLabel ?? "查看日志"}
+            {toast.actionLabel ?? "前往账户与同步"}
           </button>
           <button
             type="button"

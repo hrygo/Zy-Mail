@@ -267,10 +267,6 @@ test("opens a nested mail view and restores the mounted timeline without refetch
   const anchorHeader = container.querySelector<HTMLButtonElement>("button[aria-controls='thread-message-body-812']");
   expect(timeline).toBeDefined();
   expect(anchorHeader).toBeDefined();
-  await act(async () => {
-    anchorHeader?.click();
-    await Promise.resolve();
-  });
   expect(anchorHeader?.getAttribute("aria-expanded")).toBe("true");
   if (timeline) timeline.scrollTop = 137;
   const attachment = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("附件 2"));
@@ -386,15 +382,19 @@ test("targets the same newest message as the timeline even when API order is uns
       { ...threadResponse.emails[0], id: 999, subject: "补录旧信", date: "2026-08-01T12:00:00+08:00" },
     ],
   };
-  const fetchMock = vi.fn().mockResolvedValue(response(latestThread));
+  const fetchMock = vi.fn().mockImplementation((url: string) => (
+    String(url).endsWith("/thread") ? Promise.resolve(response(latestThread)) : Promise.resolve(response(mailResponse))
+  ));
   await renderThread(fetchMock, { onOpenHumanCompose });
   expect(container.querySelector(".thread-message__subject")?.textContent).toBe("最新来信");
   const topbar = container.querySelector(".thread-detail__topbar")!;
   const replyAll = Array.from(topbar.querySelectorAll("button")).find((button) => button.textContent?.includes("回复全部"));
   expect(replyAll?.title).toContain("最新来信");
+  const callsBeforeReply = fetchMock.mock.calls.length;
   await act(async () => replyAll?.click());
   expect(onOpenHumanCompose).toHaveBeenCalledWith({ mode: "reply", sourceEmailId: 20, replyScope: "all" });
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/thread"))).toHaveLength(1);
+  expect(fetchMock).toHaveBeenCalledTimes(callsBeforeReply);
 });
 
 test("explains an outbound latest message and follows up its exact source", async () => {

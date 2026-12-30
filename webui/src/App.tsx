@@ -55,7 +55,7 @@ import { MailboxListPanel } from "./components/MailboxListPanel";
 import { ThreadDetail } from "./components/ThreadDetail";
 import { ThreadList } from "./components/ThreadList";
 import { MailDetail } from "./components/MailDetail";
-import { MailBatchBar, type MailBatchAction } from "./components/MailBatchBar";
+import { MailBatchBar, type MailBatchAction, type MailBatchActionOptions } from "./components/MailBatchBar";
 import { MailSelectionBar, type MailSelectionPreset } from "./components/MailSelectionBar";
 import { useMailboxHotkeys } from "./hooks/useMailboxHotkeys";
 import {
@@ -2540,9 +2540,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     });
   }, [activeMailList]);
 
-  const handleBatchAction = async (action: MailBatchAction) => {
+  const handleBatchAction = async (action: MailBatchAction, options?: MailBatchActionOptions) => {
     const ids = [...selectedMailIds].filter((id) => Number.isSafeInteger(id) && id > 0);
     if (ids.length === 0 || batchBusy) return;
+    if (action === "snoozed" && !options?.snoozedUntil) return;
     const idSet = new Set(ids);
     setBatchBusy(true);
     try {
@@ -2563,7 +2564,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const res = await fetch("/api/emails/triage", {
         method: "PATCH",
         headers: { "content-type": "application/json", "x-zymail-ui": "1" },
-        body: JSON.stringify({ email_ids: ids, state: action }),
+        body: JSON.stringify({
+          email_ids: ids,
+          state: action,
+          ...(action === "snoozed" ? { snoozed_until: options?.snoozedUntil } : {}),
+        }),
       });
       const result = await res.json().catch(() => null);
       if (!res.ok || !result?.success) {
@@ -2576,14 +2581,28 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         (activeTriage !== "spam" && action === "spam")
         || (activeTriage === "spam" && action !== "spam")
       );
-      if (action === "spam" || (activeTriage === "open" && action !== "open")) {
+      if (action === "spam" || action === "snoozed" || (activeTriage === "open" && action !== "open")) {
         for (const id of ids) sessionReadPinnedMailIdsRef.current.delete(id);
       }
       setMails((prev) => prev.map((item) => (
-        idSet.has(item.id) ? { ...item, triage_state: action, ...(markRead ? { is_read: 1 } : {}) } : item
+        idSet.has(item.id)
+          ? {
+            ...item,
+            triage_state: action,
+            ...(action === "snoozed" ? { snoozed_until: options?.snoozedUntil ?? null } : { snoozed_until: null }),
+            ...(markRead ? { is_read: 1 } : {}),
+          }
+          : item
       )));
       setSearchResults((prev) => prev.map((item) => (
-        idSet.has(item.id) ? { ...item, triage_state: action, ...(markRead ? { is_read: 1 } : {}) } : item
+        idSet.has(item.id)
+          ? {
+            ...item,
+            triage_state: action,
+            ...(action === "snoozed" ? { snoozed_until: options?.snoozedUntil ?? null } : { snoozed_until: null }),
+            ...(markRead ? { is_read: 1 } : {}),
+          }
+          : item
       )));
       handleClearBatchSelection();
       if (
@@ -2601,6 +2620,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       }
       if (action === "spam" || (activeTriage === "spam" && action === "open")) {
         showSpamUndoToast(ids, action);
+      } else if (action === "snoozed") {
+        setSyncMsg(`已批量推迟 ${ids.length} 封邮件（${options?.snoozeLabel || "稍后提醒"}）`);
       }
       if (activeViewRef.current === "today") {
         setTodayVersion((v) => v + 1);
@@ -2673,7 +2694,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       showSelectionControls={false}
       onToggleSelectAllPage={handleToggleSelectAllPage}
       onClearSelection={handleClearBatchSelection}
-      onBatchAction={(action) => void handleBatchAction(action)}
+      onBatchAction={(action, options) => void handleBatchAction(action, options)}
     />
   ) : null;
 
@@ -3189,15 +3210,16 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         onDismissNavigationError={() => setNavigationError(null)}
         unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
         unverifiedTarget={workAlerts.unverifiedTarget}
-        onNavigateUnverifiedDeliveries={(target) => void requestNavigation(() => {
+        onNavigateUnverifiedDeliveries={() => void requestNavigation(() => {
           draftsNavigationRef.current = {
-            filter: target || "personal",
+            filter: "exceptions",
             page: 1,
             limit: 30,
             selectedId: null,
             selectedPersonalId: null,
             activeTab: "review",
             approvalRequestId: null,
+            selectedRecallRequestId: null,
           };
           setDraftsInstance((current) => current + 1);
           void refreshDashboard();

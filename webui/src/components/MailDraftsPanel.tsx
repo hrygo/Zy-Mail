@@ -17,6 +17,7 @@ import { ConfirmModal } from "./ConfirmModal";
 import { parseContactString } from "./ContactHeader";
 import { CountText, PageHeaderPortal, SubToolbar } from "./ui";
 import { fetchMailDetail, type MailDetailLoader } from "./ThreadTimeline";
+import { MailRecallApprovalView } from "./MailRecallApprovalView";
 import { createWorkspaceApi, type WorkspaceApi, WorkspaceApiError } from "../workspace/api";
 import type {
   AttachmentCandidate,
@@ -35,6 +36,7 @@ import type {
   MailDraftStatus,
   MailDraftSummary,
   MailDraftUnverifiedResolution,
+  MailRecallApprovalRequest,
   OriginalEmailSummary,
 } from "../workspace/types";
 import type { HumanComposeLaunch } from "./ComposeMailView";
@@ -55,6 +57,11 @@ export type MailDraftsApi = Pick<
       | "approveMailDraftApprovalRequest"
       | "rejectMailDraftApprovalRequest"
       | "revokeMailDraftApprovals"
+      | "mailRecallApprovalRequests"
+      | "mailRecallApprovalRequest"
+      | "approveMailRecallRequest"
+      | "rejectMailRecallRequest"
+      | "revokeMailRecallApprovals"
       | "verifyMailDraft"
       | "resolveUnverifiedMailDraft"
       | "emailByMid"
@@ -101,10 +108,12 @@ type EditorState = {
   attachments: string;
 };
 
-type FilterCategory = "awaiting" | "personal" | "draft" | "done";
+type FilterCategory = "awaiting" | "personal" | "draft" | "done" | "exceptions";
 
 function normalizeFilterCategory(value: unknown): FilterCategory | null {
-  return value === "personal" || value === "awaiting" || value === "draft" || value === "done" ? value : null;
+  return value === "personal" || value === "awaiting" || value === "draft" || value === "done" || value === "exceptions"
+    ? value
+    : null;
 }
 
 function filterForDraftStatus(status: MailDraftStatus): FilterCategory {
@@ -125,6 +134,7 @@ export type MailDraftsNavigationState = Readonly<{
   selectedPersonalId: string | null;
   activeTab: DetailTab;
   approvalRequestId: string | null;
+  selectedRecallRequestId?: string | null;
 }>;
 
 const DRAFT_FILTERS: Array<{ value: FilterCategory; label: string }> = [
@@ -132,7 +142,32 @@ const DRAFT_FILTERS: Array<{ value: FilterCategory; label: string }> = [
   { value: "draft", label: "未完成" },
   { value: "done", label: "已发送" },
   { value: "personal", label: "我写的" },
+  { value: "exceptions", label: "异常/撤回" },
 ];
+
+type ExceptionListItem =
+  | { kind: "recall"; id: string; sortPriority: number; updatedAt: string; request: MailRecallApprovalRequest }
+  | { kind: "draft"; id: string; sortPriority: number; updatedAt: string; draft: MailDraftSummary }
+  | { kind: "personal"; id: string; sortPriority: number; updatedAt: string; session: HumanComposeSession };
+
+const RECALL_STATUS_LABELS: Record<MailRecallApprovalRequest["status"] | "changed", string> = {
+  pending: "待批准",
+  approved: "已批准",
+  rejected: "已拒绝",
+  revoked: "已取消批准",
+  expired: "已过期",
+  consumed: "批准已使用",
+  changed: "目标已变更",
+};
+
+function effectiveRecallStatus(request: MailRecallApprovalRequest, now = Date.now()): MailRecallApprovalRequest["status"] | "changed" {
+  if (request.status === "pending" || request.status === "approved") {
+    const expiry = Date.parse(request.expires_at);
+    if (request.expired || !Number.isFinite(expiry) || now >= expiry) return "expired";
+    if (!request.binding_current || !request.preview) return "changed";
+  }
+  return request.status;
+}
 
 const STATUS_LABELS: Record<MailDraftStatus, string> = {
   draft: "未完成",
@@ -1324,6 +1359,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       selectedPersonalId: initialState?.selectedPersonalId ?? null,
       activeTab: initialState?.activeTab ?? "review",
       approvalRequestId: initialState?.approvalRequestId ?? link?.requestId ?? null,
+      selectedRecallRequestId: initialState?.selectedRecallRequestId ?? null,
       restored: Boolean(initialState),
       linked: Boolean(link),
     };
@@ -1332,6 +1368,16 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   const [humanSessions, setHumanSessions] = useState<HumanComposeSession[]>([]);
   const [humanSessionsLoading, setHumanSessionsLoading] = useState(Boolean(api.humanComposeSessions));
   const [humanSessionsError, setHumanSessionsError] = useState<string | null>(null);
+  const [recallRequests, setRecallRequests] = useState<MailRecallApprovalRequest[]>([]);
+  const [recallLoading, setRecallLoading] = useState(Boolean(api.mailRecallApprovalRequests));
+  const [recallError, setRecallError] = useState<string | null>(null);
+  const recallListGenerationRef = useRef(0);
+  const [selectedRecallRequestId, setSelectedRecallRequestId] = useState<string | null>(
+    entryState.selectedRecallRequestId ?? null,
+  );
+  const [selectedExceptionKind, setSelectedExceptionKind] = useState<"recall" | "draft" | "personal" | null>(
+    entryState.selectedRecallRequestId ? "recall" : entryState.selectedPersonalId ? "personal" : entryState.selectedId ? "draft" : null,
+  );
   const [listError, setListError] = useState<string | null>(null);
   const humanListGenerationRef = useRef(0);
   const [cleanupTargets, setCleanupTargets] = useState<HumanComposeSession[] | null>(null);
@@ -1438,9 +1484,37 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     }
   }, [api]);
 
+  const loadRecallRequests = useCallback(async () => {
+    if (!api.mailRecallApprovalRequests) {
+      setRecallRequests([]);
+      setRecallLoading(false);
+      setRecallError(null);
+      return;
+    }
+    const generation = ++recallListGenerationRef.current;
+    setRecallLoading(true);
+    setRecallError(null);
+    try {
+      const result = await api.mailRecallApprovalRequests();
+      if (generation === recallListGenerationRef.current) {
+        setRecallRequests(Array.isArray(result?.data) ? result.data : []);
+      }
+    } catch (caught) {
+      if (generation === recallListGenerationRef.current) {
+        setRecallError(safeErrorMessage(caught, "无法加载撤回审批列表，请重试。"));
+      }
+    } finally {
+      if (generation === recallListGenerationRef.current) setRecallLoading(false);
+    }
+  }, [api]);
+
   useEffect(() => {
     void loadHumanSessions();
   }, [loadHumanSessions]);
+
+  useEffect(() => {
+    void loadRecallRequests();
+  }, [loadRecallRequests]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [panelBusy, setBusy] = useState(false);
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -1699,8 +1773,9 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     onStateChangeRef.current?.({
       filter, page, limit, selectedId, selectedPersonalId, activeTab,
       approvalRequestId: selectedApprovalRequestId,
+      ...(selectedRecallRequestId ? { selectedRecallRequestId } : {}),
     });
-  }, [filter, page, limit, selectedId, selectedPersonalId, activeTab, selectedApprovalRequestId]);
+  }, [filter, page, limit, selectedId, selectedPersonalId, activeTab, selectedApprovalRequestId, selectedRecallRequestId]);
 
   const approvalApi = useMemo(() => {
     if (!api.mailDraftApprovalRequests || !api.mailDraftApprovalRequest || !api.approveMailDraftApprovalRequest
@@ -1822,7 +1897,8 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   const handleRefreshAll = useCallback(() => {
     void loadList();
     void loadHumanSessions();
-  }, [loadList, loadHumanSessions]);
+    void loadRecallRequests();
+  }, [loadList, loadHumanSessions, loadRecallRequests]);
 
   useEffect(() => {
     void loadList();
@@ -2622,6 +2698,90 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   );
   const personalCount = humanSessions.length;
 
+  const exceptionItems = useMemo<ExceptionListItem[]>(() => {
+    const now = Date.now();
+    const items: ExceptionListItem[] = [];
+    for (const request of recallRequests) {
+      const status = effectiveRecallStatus(request, now);
+      const sortPriority = status === "pending" ? 0 : status === "approved" ? 1 : 4;
+      items.push({
+        kind: "recall",
+        id: request.approval_request_id,
+        sortPriority,
+        updatedAt: request.approved_at || request.created_at || "",
+        request,
+      });
+    }
+    for (const draftItem of activeSummaries) {
+      if (draftItem.status === "sent_unverified") {
+        items.push({
+          kind: "draft",
+          id: draftItem.draft_id,
+          sortPriority: 1,
+          updatedAt: draftItem.updated_at || "",
+          draft: draftItem,
+        });
+      } else if (draftItem.status === "failed") {
+        items.push({
+          kind: "draft",
+          id: draftItem.draft_id,
+          sortPriority: 2,
+          updatedAt: draftItem.updated_at || "",
+          draft: draftItem,
+        });
+      }
+    }
+    for (const session of humanSessions) {
+      if (session.status === "sent_unverified") {
+        items.push({
+          kind: "personal",
+          id: session.compose_id,
+          sortPriority: 1,
+          updatedAt: session.updated_at || "",
+          session,
+        });
+      } else if (session.status === "failed") {
+        items.push({
+          kind: "personal",
+          id: session.compose_id,
+          sortPriority: 2,
+          updatedAt: session.updated_at || "",
+          session,
+        });
+      }
+    }
+    return items.sort((a, b) => a.sortPriority - b.sortPriority || b.updatedAt.localeCompare(a.updatedAt));
+  }, [recallRequests, activeSummaries, humanSessions]);
+
+  const pendingRecallCount = useMemo(() => {
+    const now = Date.now();
+    return recallRequests.filter((request) => effectiveRecallStatus(request, now) === "pending").length;
+  }, [recallRequests]);
+
+  const exceptionsCount = useMemo(() => {
+    const unverifiedOrFailedDrafts = activeSummaries.filter((item) => item.status === "sent_unverified" || item.status === "failed").length;
+    const unverifiedOrFailedPersonal = humanSessions.filter((session) => session.status === "sent_unverified" || session.status === "failed").length;
+    return pendingRecallCount + unverifiedOrFailedDrafts + unverifiedOrFailedPersonal;
+  }, [pendingRecallCount, activeSummaries, humanSessions]);
+
+  const selectedRecallRequest = useMemo(() => (
+    selectedRecallRequestId
+      ? recallRequests.find((item) => item.approval_request_id === selectedRecallRequestId) || null
+      : null
+  ), [recallRequests, selectedRecallRequestId]);
+
+  const recallReviewApi = useMemo(() => {
+    if (!api.mailRecallApprovalRequest || !api.approveMailRecallRequest || !api.rejectMailRecallRequest) {
+      return undefined;
+    }
+    return {
+      mailRecallApprovalRequest: api.mailRecallApprovalRequest,
+      approveMailRecallRequest: api.approveMailRecallRequest,
+      rejectMailRecallRequest: api.rejectMailRecallRequest,
+      ...(api.revokeMailRecallApprovals ? { revokeMailRecallApprovals: api.revokeMailRecallApprovals } : {}),
+    };
+  }, [api]);
+
   const linkedTabResolvedRef = useRef(!entryState.linked);
   useEffect(() => {
     if (linkedTabResolvedRef.current || listLoading || listError) return;
@@ -2636,17 +2796,23 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   }, [activeSummaries, entryState.selectedId, filter, listError, listLoading]);
 
   useEffect(() => {
-    if (listLoading || humanSessionsLoading || userSwitchedFilterRef.current || initialTabDeterminedRef.current) return;
+    if (listLoading || humanSessionsLoading || recallLoading || userSwitchedFilterRef.current || initialTabDeterminedRef.current) return;
     if (awaitingCount > 0) {
       initialTabDeterminedRef.current = true;
+    } else if (pendingRecallCount > 0) {
+      initialTabDeterminedRef.current = true;
+      setFilter("exceptions");
     } else if (personalCount > 0) {
       initialTabDeterminedRef.current = true;
       setFilter("personal");
     } else if (regularDraftCount > 0) {
       initialTabDeterminedRef.current = true;
       setFilter("draft");
+    } else if (exceptionsCount > 0) {
+      initialTabDeterminedRef.current = true;
+      setFilter("exceptions");
     }
-  }, [listLoading, humanSessionsLoading, awaitingCount, personalCount, regularDraftCount]);
+  }, [listLoading, humanSessionsLoading, recallLoading, awaitingCount, pendingRecallCount, exceptionsCount, personalCount, regularDraftCount]);
 
   const filteredSummaries = useMemo(() => {
     let list = activeSummaries;
@@ -2662,15 +2828,27 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
 
   const filteredHumanSessions = humanSessions;
 
-  const total = filter === "personal" ? filteredHumanSessions.length : filteredSummaries.length;
+  const total = filter === "personal"
+    ? filteredHumanSessions.length
+    : filter === "exceptions"
+      ? exceptionItems.length
+      : filteredSummaries.length;
   const pageCount = Math.max(1, Math.ceil(total / limit));
   const validPage = Math.min(Math.max(1, page), pageCount);
 
   useEffect(() => {
-    const loading = filter === "personal" ? humanSessionsLoading : listLoading;
-    const failed = filter === "personal" ? humanSessionsError : listError;
+    const loading = filter === "personal"
+      ? humanSessionsLoading
+      : filter === "exceptions"
+        ? (listLoading || humanSessionsLoading || recallLoading)
+        : listLoading;
+    const failed = filter === "personal"
+      ? humanSessionsError
+      : filter === "exceptions"
+        ? (listError && humanSessionsError && recallError ? recallError : null)
+        : listError;
     if (!loading && !failed && page !== validPage) setPage(validPage);
-  }, [filter, humanSessionsLoading, listLoading, humanSessionsError, listError, page, validPage]);
+  }, [filter, humanSessionsLoading, listLoading, recallLoading, humanSessionsError, listError, recallError, page, validPage]);
 
   const paginatedSummaries = useMemo(() => {
     const start = (validPage - 1) * limit;
@@ -2681,6 +2859,30 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     const start = (validPage - 1) * limit;
     return filteredHumanSessions.slice(start, start + limit);
   }, [filteredHumanSessions, validPage, limit]);
+
+  const paginatedExceptions = useMemo(() => {
+    const start = (validPage - 1) * limit;
+    return exceptionItems.slice(start, start + limit);
+  }, [exceptionItems, validPage, limit]);
+
+  useEffect(() => {
+    if (filter !== "exceptions") return;
+    if (exceptionItems.length === 0) return;
+    const hasCurrent =
+      (selectedExceptionKind === "recall" && Boolean(selectedRecallRequestId) && exceptionItems.some((i) => i.kind === "recall" && i.id === selectedRecallRequestId))
+      || (selectedExceptionKind === "draft" && Boolean(selectedId) && exceptionItems.some((i) => i.kind === "draft" && i.id === selectedId))
+      || (selectedExceptionKind === "personal" && Boolean(selectedPersonalId) && exceptionItems.some((i) => i.kind === "personal" && i.id === selectedPersonalId));
+    if (hasCurrent) return;
+    const first = exceptionItems[0];
+    setSelectedExceptionKind(first.kind);
+    if (first.kind === "recall") {
+      setSelectedRecallRequestId(first.id);
+    } else if (first.kind === "draft") {
+      setSelectedId(first.id);
+    } else {
+      setSelectedPersonalId(first.id);
+    }
+  }, [filter, exceptionItems, selectedExceptionKind, selectedRecallRequestId, selectedId, selectedPersonalId]);
 
   const restorePersonalSelectionRef = useRef(entryState.restored);
   useEffect(() => {
@@ -2704,7 +2906,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   // keep the current open draft so the outcome message stays visible.
   useEffect(() => {
     // Empty loading data must never overwrite a saved selection or a deep link.
-    if (listLoading || listError || filter === "personal") return;
+    if (listLoading || listError || filter === "personal" || filter === "exceptions") return;
     const filterChanged = prevFilterRef.current !== filter;
     prevFilterRef.current = filter;
     const restoring = restoreProposalSelectionRef.current;
@@ -2784,12 +2986,14 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
         if (filter === "personal" && selectedPersonalDraft && !personalEditor && !busy) {
           event.preventDefault();
           startPersonalEdit();
-        } else if (filter !== "personal" && canEdit && !editor && !busy) {
+        } else if (filter !== "personal" && filter !== "exceptions" && canEdit && !editor && !busy) {
           event.preventDefault();
           startEdit();
         }
         return;
       }
+
+      if (filter === "exceptions") return;
 
       if (filter === "personal") {
         if (paginatedHumanSessions.length === 0) return;
@@ -2904,7 +3108,14 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     }
   })();
 
-  const hasOpenDetail = Boolean(filter === "personal" ? selectedPersonalId || personalEditor : selectedId || editor);
+  const showPersonalDetail = filter === "personal" || (filter === "exceptions" && selectedExceptionKind === "personal");
+  const hasOpenDetail = Boolean(
+    filter === "exceptions"
+      ? (selectedExceptionKind === "recall" ? selectedRecallRequestId : selectedExceptionKind === "personal" ? selectedPersonalId || personalEditor : selectedId || editor)
+      : showPersonalDetail
+        ? selectedPersonalId || personalEditor
+        : selectedId || editor,
+  );
 
   return (
     <section
@@ -2927,20 +3138,36 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       ? "已投递的历史邮件记录"
                       : filter === "personal"
                         ? "由你亲自起草的本地草稿"
-                        : "AI 助手起草的邮件须由你审阅后方可发送"
+                        : filter === "exceptions"
+                          ? "统一处理撤回审批请求、投递待核验与发送失败记录"
+                          : "AI 助手起草的邮件须由你审阅后方可发送"
                   }
                 >
-                  {filter === "done" ? "已投递" : filter === "personal" ? "个人草稿" : "AI 审阅"}
+                  {filter === "done"
+                    ? "已投递"
+                    : filter === "personal"
+                      ? "个人草稿"
+                      : filter === "exceptions"
+                        ? "异常与撤回"
+                        : "AI 审阅"}
                 </span>
                 <span className="mail-drafts-count ui-header-pill" role="status">
-                  {(filter === "personal" ? humanSessionsLoading && humanSessions.length === 0 : listLoading && activeSummaries.length === 0)
+                  {(filter === "personal"
+                    ? humanSessionsLoading && humanSessions.length === 0
+                    : filter === "exceptions"
+                      ? (listLoading || humanSessionsLoading || recallLoading) && exceptionItems.length === 0
+                      : listLoading && activeSummaries.length === 0)
                     ? "读取中…"
-                    : (filter === "personal" ? humanSessionsError && humanSessions.length === 0 : listError && activeSummaries.length === 0)
+                    : (filter === "personal"
+                      ? humanSessionsError && humanSessions.length === 0
+                      : filter === "exceptions"
+                        ? recallError && exceptionItems.length === 0 && !listLoading && !humanSessionsLoading
+                        : listError && activeSummaries.length === 0)
                       ? "未加载"
                       : (
                         <CountText
                           value={total}
-                          unit={filter === "done" ? "email" : "draft"}
+                          unit={filter === "done" || filter === "exceptions" ? "email" : "draft"}
                           scope={filter === "personal" ? "loaded" : "matching-query"}
                         />
                       )}
@@ -3012,7 +3239,9 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       ? awaitingCount
                       : value === "draft"
                         ? regularDraftCount
-                        : doneCount;
+                        : value === "exceptions"
+                          ? exceptionsCount
+                          : doneCount;
                   return (
                     <button
                       key={value}
@@ -3024,7 +3253,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
                       data-count={tabCount > 0 ? String(tabCount) : undefined}
                       tabIndex={filter === value ? 0 : -1}
-                      className={`mail-drafts-filter-chip${value === "personal" ? " mail-drafts-filter-chip--personal" : ""} ${filter === value ? "active" : ""}`}
+                      className={`mail-drafts-filter-chip${value === "personal" ? " mail-drafts-filter-chip--personal" : ""}${value === "exceptions" ? " mail-drafts-filter-chip--exceptions" : ""} ${filter === value ? "active" : ""}`}
                       onClick={() => handleFilterChange(value)}
                     >
                       {label}
@@ -3047,19 +3276,155 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           id="mail-drafts-results"
           role="tabpanel"
           aria-labelledby={`mail-drafts-tab-${filter}`}
-          aria-busy={filter === "personal" ? humanSessionsLoading : listLoading}
+          aria-busy={filter === "personal" ? humanSessionsLoading : filter === "exceptions" ? (listLoading || humanSessionsLoading || recallLoading) : listLoading}
         >
-          {(filter === "personal" ? humanSessionsError : listError) && (
+          {(filter === "personal" ? humanSessionsError : filter === "exceptions" ? recallError : listError) && (
             <div className="mail-drafts-load-error" role="alert">
-              <strong>{filter === "personal" ? "我的草稿加载失败" : "邮件列表加载失败"}</strong>
-              <span>{filter === "personal" ? humanSessionsError : listError}</span>
+              <strong>{filter === "personal" ? "我的草稿加载失败" : filter === "exceptions" ? "撤回审批列表加载失败" : "邮件列表加载失败"}</strong>
+              <span>{filter === "personal" ? humanSessionsError : filter === "exceptions" ? recallError : listError}</span>
               <button className="btn btn-secondary btn-sm" type="button" onClick={() => {
                 if (filter === "personal") void loadHumanSessions();
+                else if (filter === "exceptions") void loadRecallRequests();
                 else void loadList();
               }}>重新加载</button>
             </div>
           )}
-          {filter === "personal" ? (
+          {filter === "exceptions" ? (
+            (listLoading || humanSessionsLoading || recallLoading) && exceptionItems.length === 0 ? (
+              <p className="mail-draft-muted-box" role="status">正在读取撤回与异常记录…</p>
+            ) : exceptionItems.length === 0 ? (
+              <div className="mail-draft-empty-state">
+                <p className="mail-draft-muted-box">暂无待审批撤回或投递异常记录。</p>
+              </div>
+            ) : (
+              <div className="mail-drafts-list-items">
+                {paginatedExceptions.map((entry) => {
+                  if (entry.kind === "recall") {
+                    const req = entry.request;
+                    const effStatus = effectiveRecallStatus(req);
+                    const badgeClass = effStatus === "pending"
+                      ? "awaiting_confirmation"
+                      : effStatus === "approved" || effStatus === "consumed"
+                        ? "sent"
+                        : effStatus === "expired" || effStatus === "changed"
+                          ? "failed"
+                          : "draft";
+                    const active = selectedExceptionKind === "recall" && selectedRecallRequestId === req.approval_request_id;
+                    return (
+                      <button
+                        key={`recall:${req.approval_request_id}`}
+                        type="button"
+                        data-testid="mail-recall-select"
+                        className={`mail-draft-item ${active ? "active" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => requestNavigation(() => {
+                          setSelectedExceptionKind("recall");
+                          setSelectedRecallRequestId(req.approval_request_id);
+                        })}
+                      >
+                        <div className="mail-draft-item-top">
+                          <strong className="mail-draft-item-subject">{req.preview?.subject || "邮件撤回申请"}</strong>
+                          <span className={`mail-draft-status mail-draft-status--${badgeClass}`}>
+                            {RECALL_STATUS_LABELS[effStatus]}
+                          </span>
+                        </div>
+                        <div className="mail-draft-item-meta">
+                          <span className="mail-draft-item-sub">
+                            {req.preview?.to?.length ? `收件人：${req.preview.to.slice(0, 2).join(", ")}${req.preview.to.length > 2 ? " 等" : ""}` : `邮件 #${req.email_id}`}
+                          </span>
+                          <span className="mail-draft-item-date">{formatDate(entry.updatedAt || req.created_at)}</span>
+                        </div>
+                        <div className="mail-draft-item-signals">
+                          <span className="mail-draft-actor-chip mail-draft-actor-chip--agent">
+                            <UiIcon name="shield-alert" size={11} /> AI 撤回申请
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  }
+                  if (entry.kind === "draft") {
+                    const item = entry.draft;
+                    const active = selectedExceptionKind === "draft" && item.draft_id === selectedId;
+                    return (
+                      <button
+                        key={`draft:${item.draft_id}`}
+                        type="button"
+                        data-testid="mail-draft-select"
+                        className={`mail-draft-item ${active ? "active" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSelectedExceptionKind("draft");
+                          selectDraft(item.draft_id);
+                        }}
+                      >
+                        <div className="mail-draft-item-top">
+                          <strong className="mail-draft-item-subject">{item.subject || "未命名草稿"}</strong>
+                          <span className={`mail-draft-status mail-draft-status--${item.status}`}>
+                            {item.status === "sent_unverified" ? "投递待核验" : "发送失败"}
+                          </span>
+                        </div>
+                        <div className="mail-draft-item-meta">
+                          <span className="mail-draft-item-sub">
+                            {item.to.length > 0 ? `收件人：${item.to.slice(0, 2).join(", ")}${item.to.length > 2 ? " 等" : ""}` : "未指定收件人"}
+                          </span>
+                          <span className="mail-draft-item-date">{formatDate(item.updated_at)}</span>
+                        </div>
+                        <div className="mail-draft-item-signals">
+                          <span className="mail-draft-actor-chip mail-draft-actor-chip--agent">
+                            <UiIcon name="bot" size={11} /> AI 草稿
+                          </span>
+                          {item.status === "sent_unverified" && (
+                            <span className="mail-draft-item-warning" data-testid="mail-draft-item-unverified">
+                              <UiIcon name="alert-triangle" size={12} /> 已发出，请确认
+                            </span>
+                          )}
+                          {item.status === "failed" && (
+                            <span
+                              className="mail-draft-item-warning mail-draft-item-warning--danger"
+                              data-testid="mail-draft-item-failed"
+                            >
+                              <UiIcon name="x-circle" size={12} /> 发送失败 · 可编辑重试
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  }
+                  const session = entry.session;
+                  const active = selectedExceptionKind === "personal" && session.compose_id === selectedPersonalId;
+                  return (
+                    <button
+                      key={`personal:${session.compose_id}`}
+                      type="button"
+                      data-testid="mail-draft-personal-select"
+                      className={`mail-draft-item ${active ? "active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => requestNavigation(() => {
+                        setSelectedExceptionKind("personal");
+                        setSelectedPersonalId(session.compose_id);
+                      })}
+                    >
+                      <div className="mail-draft-item-top">
+                        <strong className="mail-draft-item-subject">{session.subject || "（未填写主题）"}</strong>
+                        <span className={`mail-draft-status mail-draft-status--${session.status}`}>
+                          {session.status === "sent_unverified" ? "投递待核验" : "发送失败"}
+                        </span>
+                      </div>
+                      <div className="mail-draft-item-meta">
+                        <span className="mail-draft-item-sub">
+                          {session.to?.length ? `收件人：${session.to.slice(0, 2).join(", ")}${session.to.length > 2 ? " 等" : ""}` : "未填写收件人"}
+                        </span>
+                        <span className="mail-draft-item-date">{formatDate(session.updated_at)}</span>
+                      </div>
+                      <div className="mail-draft-item-signals">
+                        <span className="mail-draft-mode-chip">个人直写</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          ) : filter === "personal" ? (
             <>
               {api.discardHumanCompose && ephemeralDrafts.length > 0 && (
                 <div className="mail-drafts-ephemeral-banner" data-testid="mail-draft-ephemeral-banner">
@@ -3327,7 +3692,25 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
 
       {/* Right Detail Pane (1fr) */}
       <section className="mail-draft-detail" aria-label="草稿详情">
-        {filter === "personal" ? (
+        {filter === "exceptions" && selectedExceptionKind === "recall" ? (
+          selectedRecallRequestId ? (
+            <MailRecallApprovalView
+              key={selectedRecallRequestId}
+              requestId={selectedRecallRequestId}
+              embedded
+              api={recallReviewApi}
+              initialDetail={selectedRecallRequest}
+              onStatusChanged={() => {
+                void loadRecallRequests();
+                onDashboardUpdate?.();
+              }}
+            />
+          ) : (
+            <div className="mail-draft-empty">
+              <p className="mail-draft-muted">从左侧选择一条撤回申请或投递异常记录。</p>
+            </div>
+          )
+        ) : showPersonalDetail ? (
           personalEditor ? (
             <form className="mail-draft-editor" onSubmit={handleSavePersonalEdit} noValidate aria-busy={personalSaving}>
               <header className="mail-draft-detail-toolbar">
@@ -4376,29 +4759,26 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                               </button>
                             )}
                             {api.resolveUnverifiedMailDraft && (
-                              <details className="mail-draft-meta-disclosure mail-draft-warning-more">
-                                <summary>其他处理方式</summary>
-                                <div className="mail-draft-review-warning-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    data-testid="mail-draft-resolve-failed-btn"
-                                    onClick={() => setPendingUnverifiedResolution("mark_failed")}
-                                    disabled={busy}
-                                  >
-                                    {RESOLUTION_LABELS.mark_failed.label}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    data-testid="mail-draft-resolve-dismiss-btn"
-                                    onClick={() => setPendingUnverifiedResolution("dismiss")}
-                                    disabled={busy}
-                                  >
-                                    {RESOLUTION_LABELS.dismiss.label}
-                                  </button>
-                                </div>
-                              </details>
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  data-testid="mail-draft-resolve-failed-btn"
+                                  onClick={() => setPendingUnverifiedResolution("mark_failed")}
+                                  disabled={busy}
+                                >
+                                  {RESOLUTION_LABELS.mark_failed.label}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  data-testid="mail-draft-resolve-dismiss-btn"
+                                  onClick={() => setPendingUnverifiedResolution("dismiss")}
+                                  disabled={busy}
+                                >
+                                  {RESOLUTION_LABELS.dismiss.label}
+                                </button>
+                              </>
                             )}
                           </div>
                         )}

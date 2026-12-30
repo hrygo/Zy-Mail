@@ -189,6 +189,23 @@
   min-width: 0;
 }
 
+.zm-desktop-queue-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px var(--space-2);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-full);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .zm-desktop-card-title {
   margin: 0 0 var(--space-1);
   font-size: var(--font-md);

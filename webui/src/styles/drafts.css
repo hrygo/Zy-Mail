@@ -109,6 +109,10 @@
   border-left: var(--border-width) solid var(--border-divider);
 }
 
+.mail-drafts-filter-chip--exceptions {
+  flex: 1.15 0 auto;
+}
+
 .mail-drafts-role-badge {
   display: inline-flex;
   align-items: center;
@@ -998,6 +1002,8 @@ details.mail-draft-tech-details {
 }
 
 details.mail-draft-tech-details > summary {
+  justify-content: flex-start;
+  gap: 2px;
   padding: var(--space-1) 0 0;
   border-bottom: 0;
   color: var(--text-muted);

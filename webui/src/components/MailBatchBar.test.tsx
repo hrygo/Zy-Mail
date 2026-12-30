@@ -78,3 +78,66 @@ test("uses primary 移出垃圾 action in spam view", async () => {
   });
   expect(onBatchAction).toHaveBeenCalledWith("open");
 });
+
+test("opens snooze menu in normal view and emits snoozed batch action with options", async () => {
+  const onBatchAction = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailBatchBar
+        selectedCount={2}
+        pageCount={10}
+        allPageSelected={false}
+        onToggleSelectAllPage={vi.fn()}
+        onClearSelection={vi.fn()}
+        onBatchAction={onBatchAction}
+      />,
+    );
+  });
+
+  const snoozeTrigger = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("推迟"));
+  expect(snoozeTrigger).toBeDefined();
+  await act(async () => {
+    snoozeTrigger?.click();
+  });
+
+  const tomorrowBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    .find((btn) => btn.textContent?.includes("明天上午"));
+  expect(tomorrowBtn).toBeDefined();
+  await act(async () => {
+    tomorrowBtn?.click();
+  });
+
+  expect(onBatchAction).toHaveBeenCalledWith("snoozed", {
+    snoozedUntil: expect.any(String),
+    snoozeLabel: "明天上午提醒",
+  });
+});
+
+test("hides snooze menu in spam view", async () => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailBatchBar
+        selectedCount={2}
+        pageCount={10}
+        allPageSelected={false}
+        isSpamView
+        onToggleSelectAllPage={vi.fn()}
+        onClearSelection={vi.fn()}
+        onBatchAction={vi.fn()}
+      />,
+    );
+  });
+
+  const snoozeTrigger = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("推迟"));
+  expect(snoozeTrigger).toBeUndefined();
+});

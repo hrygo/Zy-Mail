@@ -679,14 +679,28 @@ export function setEmailsReadState(db, ids, isRead = 1) {
   return { ids: normalizedIds, is_read: readVal, count: normalizedIds.length };
 }
 
-/** Persist a batch local WebUI triage decision (`open` | `handled` | `spam`) atomically. */
-export function setEmailsTriageState(db, ids, state) {
-  if (!["open", "handled", "spam"].includes(state)) {
+/** Persist a batch local WebUI triage decision (`open` | `handled` | `snoozed` | `spam`) atomically. */
+export function setEmailsTriageState(db, ids, state, { snoozedUntil = null } = {}) {
+  if (!["open", "handled", "snoozed", "spam"].includes(state)) {
     const err = new Error(`Invalid batch triage state: ${state}`);
     err.statusCode = 400;
     err.code = "INVALID_STATE";
     throw err;
   }
+  const snoozeValue = snoozedUntil === undefined || snoozedUntil === "" ? null : snoozedUntil;
+  if (state === "snoozed" && !snoozeValue) {
+    const err = new Error("snoozed_until is required when state is snoozed");
+    err.statusCode = 400;
+    err.code = "INVALID_PARAMS";
+    throw err;
+  }
+  if (snoozeValue !== null && !isValidExplicitTimestamp(snoozeValue)) {
+    const err = new Error("snoozed_until must be an ISO-8601 timestamp with an explicit timezone (Z or ±HH:MM)");
+    err.statusCode = 400;
+    err.code = "INVALID_SNOOZE_UNTIL";
+    throw err;
+  }
+  const effectiveSnooze = state === "snoozed" ? snoozeValue : null;
   const { normalizedIds, placeholders } = validateBulkEmailIds(db, ids);
 
   db.transaction(() => {
@@ -710,15 +724,15 @@ export function setEmailsTriageState(db, ids, state) {
     db.prepare(`
       WITH requested(email_id, restored_from_spam) AS (VALUES ${requestedRows})
       INSERT INTO email_triage (email_id, state, snoozed_until, restored_from_spam, version, created_at, updated_at)
-      SELECT email_id, ?, NULL, restored_from_spam, 1, datetime('now'), datetime('now')
+      SELECT email_id, ?, ?, restored_from_spam, 1, datetime('now'), datetime('now')
       FROM requested WHERE true
       ON CONFLICT(email_id) DO UPDATE SET
         state = excluded.state,
-        snoozed_until = NULL,
+        snoozed_until = excluded.snoozed_until,
         restored_from_spam = excluded.restored_from_spam,
         version = email_triage.version + 1,
         updated_at = excluded.updated_at
-    `).run(...requestedValues, state);
+    `).run(...requestedValues, state, effectiveSnooze);
 
     if (state === "handled" || state === "spam") {
       db.prepare(`
@@ -750,7 +764,12 @@ export function setEmailsTriageState(db, ids, state) {
     bumpDataVersionSafe(db);
   })();
 
-  return { ids: normalizedIds, state, count: normalizedIds.length };
+  return {
+    ids: normalizedIds,
+    state,
+    ...(state === "snoozed" ? { snoozed_until: effectiveSnooze } : {}),
+    count: normalizedIds.length,
+  };
 }
 
 function findReportFileLocation(dateStr, { obsidianOut = paths.obsidianOut, obsidianArchive = paths.obsidianArchive } = {}) {

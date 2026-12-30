@@ -415,7 +415,7 @@ export async function mailRoutes(app, {
     if (!requireSameOriginMutation(request, reply)) return;
     const body = request.body || {};
     try {
-      const result = setEmailsTriageState(db, body.email_ids, body.state);
+      const result = setEmailsTriageState(db, body.email_ids, body.state, { snoozedUntil: body.snoozed_until });
       return { success: true, ...result };
     } catch (err) {
       return reply.code(err.statusCode || 500).send({
