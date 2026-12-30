@@ -170,4 +170,48 @@ describe("CommandPalette", () => {
     });
     expect(props.onOpenSettings).toHaveBeenCalledWith("rules", { rulesTab: "protected" });
   });
+
+  it("shows live inline matching emails, exposes ⇧⌘R on sync outbound, and opens selected email", async () => {
+    vi.useFakeTimers();
+    try {
+      const searchEmails = vi.fn().mockResolvedValue([
+        {
+          id: 42,
+          subject: "合规审计进度确认",
+          from_name: "李敏",
+          from_addr: "limin@example.com",
+          date: "2026-12-30T10:00:00+08:00",
+          direction: "inbound",
+        },
+      ]);
+      const onSelectEmail = vi.fn();
+      const props = createProps({ searchEmails, onSelectEmail });
+      await renderPalette(props);
+
+      expect(container!.querySelector('[data-command-id="action-sync-outbound"]')?.textContent).toContain("⇧⌘R");
+
+      const input = container!.querySelector<HTMLInputElement>('[data-testid="command-palette-input"]')!;
+      await act(async () => {
+        setInputValue(input, "合规");
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(220);
+        await Promise.resolve();
+      });
+
+      expect(searchEmails).toHaveBeenCalledTimes(1);
+      const emailItem = container!.querySelector<HTMLButtonElement>('[data-command-id="email-42"]');
+      expect(emailItem).not.toBeNull();
+      expect(emailItem?.textContent).toContain("合规审计进度确认");
+      expect(emailItem?.textContent).toContain("李敏");
+
+      await act(async () => {
+        emailItem?.click();
+      });
+      expect(onSelectEmail).toHaveBeenCalledWith(42);
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

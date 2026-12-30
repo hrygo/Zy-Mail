@@ -24,6 +24,7 @@ interface HeaderProps {
   onOpenStatus?: () => void;
   onOpenUpdate?: React.MouseEventHandler<HTMLButtonElement>;
   onOpenOnboarding?: () => void;
+  onOpenCommandPalette?: () => void;
   syncRunning: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
   updateBadge?: HeaderUpdateBadge | null;
@@ -39,11 +40,13 @@ interface HeaderProps {
 export function Header({
   embedMode = "web",
   health = null,
+  error = null,
   dashboard,
   onSync,
   onOpenJobs,
   onOpenStatus,
   onOpenOnboarding,
+  onOpenCommandPalette,
   syncRunning,
   activeJobType = null,
   search,
@@ -203,6 +206,23 @@ export function Header({
         aria-hidden="true"
       />
 
+      {search && (
+        <div className="zymail-header__search-slot">
+          <GlobalMailSearch
+            {...search}
+            onOpenCommandPalette={search.onOpenCommandPalette ?? onOpenCommandPalette}
+            compact
+          />
+        </div>
+      )}
+
+      <div
+        className="zymail-header__drag-spacer zymail-header__drag-spacer--trailing"
+        data-window-drag={isDesktop ? "true" : undefined}
+        data-tauri-drag-region={isDesktop ? "" : undefined}
+        aria-hidden="true"
+      />
+
       <div className="zymail-header__right">
         {health?.sessionState === "needs_action" && (
           <button
@@ -217,11 +237,6 @@ export function Header({
             <span>Coremail 待重登</span>
           </button>
         )}
-        {search && (
-          <div className="zymail-header__search-slot">
-            <GlobalMailSearch {...search} compact />
-          </div>
-        )}
 
         <div className="zymail-header__actions">
           <div className="zymail-header__sync-compact zymail-header__sync-popover-wrap" ref={syncMenuRef}>
@@ -233,6 +248,9 @@ export function Header({
               title={syncTitle}
               aria-label="同步收件"
             >
+              {health && health.sessionState !== "needs_action" && !syncRunning && !error && (
+                <span className="zymail-header__sync-dot" data-testid="header-sync-healthy-dot" aria-hidden="true" />
+              )}
               <svg className={syncRunning ? "spin-icon" : undefined} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {syncRunning ? (
                   <path d="M21 12a9 9 0 1 1-6.219-8.56" />

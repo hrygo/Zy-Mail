@@ -3788,3 +3788,25 @@ test("shows upfront single-line protected-recipient precheck bar and clears when
   });
   expect(container?.querySelector("[data-testid='compose-protected-precheck']")).toBeNull();
 });
+
+test("renders empty dashed dropzone, attachment preview trigger, and pre-send follow-up toggle", async () => {
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue({ ...session, attachments: [] }),
+  });
+  await mount(api, session.compose_id);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const dropzone = container?.querySelector<HTMLButtonElement>("[data-testid='compose-empty-dropzone']");
+  expect(dropzone?.textContent).toContain("拖拽文件至此，或点击添加附件");
+
+  const toggle = container?.querySelector<HTMLInputElement>("[data-testid='compose-follow-up-toggle'] input[type='checkbox']");
+  expect(toggle).not.toBeNull();
+  expect(toggle?.checked).toBe(false);
+  await act(async () => {
+    toggle?.click();
+  });
+  expect(toggle?.checked).toBe(true);
+});

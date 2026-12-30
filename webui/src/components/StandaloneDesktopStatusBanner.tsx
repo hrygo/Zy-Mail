@@ -689,12 +689,12 @@ export function StandaloneDesktopStatusBanner({
           <div className="zm-desktop-steps" aria-label="登录步骤">
             <span className={`zm-desktop-step ${loginWindowOpened || authFlowStage !== "idle" ? "zm-desktop-step--done" : "zm-desktop-step--active"}`}>
               <span className="zm-desktop-step-num">{loginWindowOpened || authFlowStage !== "idle" ? "✓" : "1"}</span>
-              打开窗口并登录
+              配置与登录
             </span>
             <span className="zm-desktop-step-arrow" aria-hidden="true">→</span>
-            <span className={`zm-desktop-step ${authFlowStage === "starting" ? "zm-desktop-step--done" : loginWindowOpened ? "zm-desktop-step--waiting" : ""}`}>
+            <span className={`zm-desktop-step ${authFlowStage === "starting" || snapshot.phase === "ready" ? "zm-desktop-step--done" : loginWindowOpened ? "zm-desktop-step--waiting" : ""}`}>
               <span className="zm-desktop-step-num">
-                {authFlowStage === "starting" ? (
+                {authFlowStage === "starting" || snapshot.phase === "ready" ? (
                   "✓"
                 ) : loginWindowOpened && authFlowStage === "waiting" ? (
                   <svg className="zm-desktop-spin" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true">
@@ -704,7 +704,12 @@ export function StandaloneDesktopStatusBanner({
                   "2"
                 )}
               </span>
-              {loginWindowOpened && authFlowStage === "waiting" ? "自动检测中…" : "自动关窗并启动"}
+              {loginWindowOpened && authFlowStage === "waiting" ? "自动检测中…" : "自动检测并启动"}
+            </span>
+            <span className="zm-desktop-step-arrow" aria-hidden="true">→</span>
+            <span className={`zm-desktop-step ${snapshot.phase === "ready" ? "zm-desktop-step--done" : authFlowStage === "starting" ? "zm-desktop-step--active" : ""}`}>
+              <span className="zm-desktop-step-num">{snapshot.phase === "ready" ? "✓" : "3"}</span>
+              本地就绪
             </span>
           </div>
 

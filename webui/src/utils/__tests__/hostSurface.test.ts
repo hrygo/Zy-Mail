@@ -14,6 +14,8 @@ import {
   loadRuntimeSurface,
   normalizeRuntimeSurface,
   openCoremailLoginWebview,
+  quickLookLocalFile,
+  readDroppedAttachment,
   resetRuntimeSurfaceCacheForTests,
   revealDownloadedFile,
   retryDesktopIntegration,
@@ -21,6 +23,7 @@ import {
   setDesktopBadgeMode,
   setDesktopDndUntil,
   setDesktopNotificationPrivacyMode,
+  subscribeDesktopFileDrag,
   subscribeDownloadFinished,
   subscribeTrayCommand,
   syncDesktopBadge,
@@ -406,5 +409,53 @@ describe("hostSurface", () => {
     expect(isTauriBootstrapOrigin(loc("https:", "tauri.localhost"))).toBe(true);
     expect(isTauriBootstrapOrigin(loc("tauri:", "localhost"))).toBe(true);
     expect(isTauriBootstrapOrigin(loc("http:", "127.0.0.1"))).toBe(false);
+  });
+
+  it("bridges dropped attachments, Quick Look, and drag events only on standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "read_dropped_attachment") {
+        return { name: "note.txt", mimeType: "text/plain", base64Data: "aGk=", localPath: "/tmp/note.txt" };
+      }
+      return undefined;
+    });
+    const listeners = new Map<string, (e: { payload?: unknown }) => void>();
+    const listen = vi.fn(async (name: string, cb: (e: { payload?: unknown }) => void) => {
+      listeners.set(name, cb);
+      return vi.fn();
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      core: { invoke: invokeMock },
+      event: { listen },
+    };
+
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    expect(await readDroppedAttachment("tok", 0, browserSurface)).toBeNull();
+    expect(await quickLookLocalFile("/tmp/note.txt", browserSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: { tray: true, autostart: true, nativeNotifications: true, diagnosticExport: true },
+    });
+    expect(await readDroppedAttachment("tok", 0, standaloneSurface)).toEqual({
+      name: "note.txt",
+      mimeType: "text/plain",
+      base64Data: "aGk=",
+      localPath: "/tmp/note.txt",
+    });
+    await quickLookLocalFile("/tmp/note.txt", standaloneSurface);
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "read_dropped_attachment", { token: "tok", index: 0 });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "quick_look_file", { path: "/tmp/note.txt" });
+
+    const onDragState = vi.fn();
+    const onDrop = vi.fn();
+    const stop = subscribeDesktopFileDrag({ onDragState, onDrop }, standaloneSurface);
+    await Promise.resolve();
+    listeners.get("desktop-file-drag")?.({ payload: { state: "enter" } });
+    listeners.get("desktop-file-drop")?.({ payload: { token: "tok", files: [{ name: "note.txt", size: 2 }] } });
+    expect(onDragState).toHaveBeenCalledWith("enter");
+    expect(onDrop).toHaveBeenCalledWith({ token: "tok", files: [{ name: "note.txt", size: 2 }] });
+    stop();
   });
 });

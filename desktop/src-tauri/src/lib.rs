@@ -501,6 +501,7 @@ pub fn run() {
         .manage(tray::DesktopCountersState::default())
         .manage(tray::TrayVisualState::default())
         .manage(downloads::DownloadTracker::default())
+        .manage(commands::DroppedFilesState::default())
         .manage(InteractiveAuthGate::default())
         .manage(AuthWindowWatchState::default())
         .manage(deep_link::DeepLinkState::default())
@@ -538,6 +539,8 @@ pub fn run() {
             commands::sync_desktop_badge,
             commands::dismiss_native_notifications,
             commands::reveal_downloaded_file,
+            commands::read_dropped_attachment,
+            commands::quick_look_file,
             commands::export_sanitized_diagnostics,
         ])
         .setup(move |app| {
@@ -770,6 +773,37 @@ pub fn run() {
                     }
                     WindowEvent::Focused(focused) => {
                         window_state::apply_platform_focus(window, *focused);
+                    }
+                    WindowEvent::DragDrop(drag_event) => {
+                        use tauri::{DragDropEvent, Emitter};
+                        match drag_event {
+                            DragDropEvent::Enter { .. } => {
+                                let _ = window.emit(
+                                    "desktop-file-drag",
+                                    serde_json::json!({ "state": "enter" }),
+                                );
+                            }
+                            DragDropEvent::Leave => {
+                                let _ = window.emit(
+                                    "desktop-file-drag",
+                                    serde_json::json!({ "state": "leave" }),
+                                );
+                            }
+                            DragDropEvent::Drop { paths, .. } => {
+                                let _ = window.emit(
+                                    "desktop-file-drag",
+                                    serde_json::json!({ "state": "drop" }),
+                                );
+                                let dropped = window.app_handle().state::<commands::DroppedFilesState>();
+                                if let Some((token, files)) = dropped.register_drop(paths) {
+                                    let _ = window.emit(
+                                        "desktop-file-drop",
+                                        serde_json::json!({ "token": token, "files": files }),
+                                    );
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                     _ => {}
                 }

@@ -14,6 +14,7 @@ export type UiIconName =
   | "clipboard"
   | "clock"
   | "construction"
+  | "eye"
   | "file-text"
   | "filter"
   | "folder"
@@ -461,6 +462,13 @@ function renderPaths(name: UiIconName) {
         <>
           <line x1="7" y1="17" x2="17" y2="7" />
           <polyline points="7 7 17 7 17 17" />
+        </>
+      );
+    case "eye":
+      return (
+        <>
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
         </>
       );
     default:

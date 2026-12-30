@@ -1914,6 +1914,31 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   white-space: nowrap;
 }
 
+.global-mail-search__cmdk-btn {
+  cursor: pointer;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast);
+}
+
+.global-mail-search__cmdk-btn:hover {
+  background: var(--surface-default);
+  color: var(--text-primary);
+  border-color: var(--control-border-hover);
+}
+
+.global-mail-search__cmdk-btn:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+
+.zymail-header__sync-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-emerald);
+  flex-shrink: 0;
+}
+
 .global-mail-search__dirty-actions {
   display: flex;
   align-items: center;
@@ -2018,7 +2043,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   user-select: none;
   -webkit-user-select: none;
   padding: var(--space-1);
-  border: var(--border-width) solid var(--native-popover-border);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
   -webkit-backdrop-filter: blur(14px);
@@ -2079,17 +2104,17 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 
 .zymail-header__search-slot {
   display: flex;
-  min-width: 120px;
-  flex: 0 1 var(--layout-search-slot-compact-basis);
+  min-width: 140px;
+  flex: 0 1 320px;
   max-width: var(--layout-search-max-width);
-  justify-content: flex-end;
+  justify-content: center;
   transition: flex-basis var(--transition-fast);
 }
 
 .zymail-header__search-slot:has(.global-mail-search--expanded),
 .zymail-header__search-slot:has(.global-mail-search:focus-within) {
   flex: 0 1 var(--layout-search-expanded-width);
-  min-width: 140px;
+  min-width: 160px;
   max-width: var(--layout-search-expanded-width);
 }
 
@@ -2124,13 +2149,13 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
     display: none;
   }
 
-  /* Hide only the idle ⌘K hint; keep the submit Enter button visible when editing */
-  .global-mail-search__control > .global-mail-search__shortcut {
+  /* Hide only the static ⌘K hint; keep the clickable ⌘K button and submit Enter button visible */
+  .global-mail-search__control > .global-mail-search__shortcut:not(.global-mail-search__cmdk-btn) {
     display: none;
   }
 
   .zymail-header__search-slot {
-    flex-basis: var(--layout-search-slot-compact-basis);
+    flex-basis: clamp(240px, 26vw, 320px);
   }
 }
 
@@ -2241,7 +2266,7 @@ html[data-embed="desktop"] .zymail-header {
   height: var(--native-toolbar-height);
   padding: 0 var(--space-3);
   border: 0;
-  border-bottom: var(--border-width) solid var(--border-divider);
+  border-bottom: var(--hairline-width) solid var(--border-divider);
   box-shadow: var(--shadow-none);
   background: var(--native-toolbar-surface);
 }
@@ -2441,7 +2466,7 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   right: 0;
   min-width: max(220px, max-content);
   padding: var(--space-1);
-  border: var(--border-width) solid var(--border-card);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--native-popover-bg);
   -webkit-backdrop-filter: blur(14px);

@@ -18,8 +18,10 @@ import { createWorkspaceApi, newWorkspaceRequestId, WorkspaceApi, WorkspaceApiEr
 import { upsertWaitingSituation, type TrackProgressApiSubset } from "../workspace/track-progress";
 import type { MatchedOpenSituation, ProtectedRecipientsSnapshot } from "../types";
 import { ComposeParticipantPicker } from "./ComposeParticipantPicker";
+import { ImageLightbox } from "./ImageLightbox";
 import { normalizeRecipient, RecipientPicker, splitDraft, type RecipientField } from "./RecipientPicker";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
+import { quickLookLocalFile, readDroppedAttachment, subscribeDesktopFileDrag } from "../utils/hostSurface";
 import type {
   ContactCandidate,
   EmailTemplateSummary,
@@ -532,16 +534,30 @@ export function ComposeMailView({
   const exitInFlight = useRef(false);
   const [sendResult, setSendResult] = useState<HumanComposeSendResult | null>(null);
   const [trackFormOpen, setTrackFormOpen] = useState(false);
+  const [followUpAfterSend, setFollowUpAfterSend] = useState(false);
+  const [previewLightbox, setPreviewLightbox] = useState<{ src: string; alt: string } | null>(null);
+  const [attachmentPreviewMeta, setAttachmentPreviewMeta] = useState<Map<string, { objectUrl?: string; localPath?: string }>>(() => new Map());
+  const attachmentPreviewMetaRef = useRef<Map<string, { objectUrl?: string; localPath?: string }>>(new Map());
+  attachmentPreviewMetaRef.current = attachmentPreviewMeta;
+  const followUpAfterSendRef = useRef(false);
+  followUpAfterSendRef.current = followUpAfterSend;
   const [trackSubmitting, setTrackSubmitting] = useState(false);
   const [trackResult, setTrackResult] = useState<{ mode: "created" | "updated"; hasThreadBinding: boolean } | null>(null);
   const [trackMatchedSituation, setTrackMatchedSituation] = useState<MatchedOpenSituation | null>(null);
   const [trackError, setTrackError] = useState<string | null>(null);
   useEffect(() => {
     setTrackFormOpen(false);
+    setFollowUpAfterSend(false);
     setTrackResult(null);
     setTrackMatchedSituation(null);
     setTrackError(null);
+    setPreviewLightbox(null);
   }, [session?.compose_id]);
+  useEffect(() => () => {
+    for (const meta of attachmentPreviewMetaRef.current.values()) {
+      if (meta.objectUrl) URL.revokeObjectURL(meta.objectUrl);
+    }
+  }, []);
   const [protectedConfirm, setProtectedConfirm] = useState(false);
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [protectedCount, setProtectedCount] = useState(0);
@@ -2454,7 +2470,7 @@ export function ComposeMailView({
     appliedComposeId.current = next.compose_id;
   }, [applySession, notifySessionChange]);
 
-  const uploadFiles = useCallback(async (files: File[]) => {
+  const uploadFiles = useCallback(async (files: File[], localPaths?: ReadonlyArray<string | undefined>) => {
     if (!session || !isEditableStatus(session.status) || files.length === 0) return;
     if (attachmentInFlight.current) {
       setGeneralError("正在处理附件，请稍后再试");
@@ -2481,9 +2497,26 @@ export function ComposeMailView({
         }, editSeq.current, { requestId: newWorkspaceRequestId() });
       }
       let version = composeVersion(current);
-      for (const file of files) {
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        const prevIds = new Set(current.attachments.map((att) => att.attachment_id));
         current = await api.uploadHumanComposeAttachment(current.compose_id, file, version);
         version = current.version;
+        const added = current.attachments.find((att) => !prevIds.has(att.attachment_id));
+        if (added) {
+          const isImage = file.type.startsWith("image/") || /\.(?:png|jpe?g|gif|webp)$/i.test(file.name);
+          const objectUrl = isImage && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(file)
+            : undefined;
+          const localPath = localPaths?.[i];
+          if (objectUrl || localPath) {
+            setAttachmentPreviewMeta((prev) => {
+              const next = new Map(prev);
+              next.set(added.attachment_id, { objectUrl, localPath });
+              return next;
+            });
+          }
+        }
         applyAttachmentSession(current);
       }
     } catch (error: unknown) {
@@ -2493,6 +2526,59 @@ export function ComposeMailView({
       setAttachmentBusy(false);
     }
   }, [api, applyAttachmentSession, composeVersion, ensureSession, session]);
+
+  useEffect(() => {
+    if (!editable) return undefined;
+    return subscribeDesktopFileDrag({
+      onDragState: (state) => {
+        if (state === "enter") {
+          setIsDraggingOver(true);
+        } else {
+          dragCounter.current = 0;
+          setIsDraggingOver(false);
+        }
+      },
+      onDrop: (payload) => {
+        dragCounter.current = 0;
+        setIsDraggingOver(false);
+        void (async () => {
+          const files: File[] = [];
+          const localPaths: string[] = [];
+          for (let i = 0; i < payload.files.length; i += 1) {
+            const loaded = await readDroppedAttachment(payload.token, i);
+            if (!loaded) continue;
+            const binary = window.atob(loaded.base64Data);
+            const bytes = new Uint8Array(binary.length);
+            for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
+            files.push(new File([bytes], loaded.name, { type: loaded.mimeType || "application/octet-stream" }));
+            localPaths.push(loaded.localPath);
+          }
+          if (files.length > 0) {
+            await uploadFiles(files, localPaths);
+          }
+        })();
+      },
+    });
+  }, [editable, uploadFiles]);
+
+  const handlePreviewAttachment = useCallback((attachment: HumanComposeSession["attachments"][number]) => {
+    const meta = attachmentPreviewMetaRef.current.get(attachment.attachment_id);
+    if (meta?.objectUrl) {
+      setPreviewLightbox({ src: meta.objectUrl, alt: attachment.filename });
+      return;
+    }
+    if (meta?.localPath) {
+      void quickLookLocalFile(meta.localPath).then((res) => {
+        if (res === null) {
+          setGeneralError("当前环境不支持快速预览该本地附件");
+        }
+      }).catch(() => {
+        setGeneralError("快速预览失败，请确认本地文件仍存在");
+      });
+      return;
+    }
+    setGeneralError("此附件暂不支持应用内预览（可预览图片或原生拖入的本地文件）");
+  }, []);
 
   const handleAttachmentChange = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files || []);
@@ -2600,6 +2686,14 @@ export function ComposeMailView({
       if (conflictLock.current) throw new Error("请先处理草稿版本冲突，再移除附件");
       const current = sessionRef.current || session;
       const next = await api.removeHumanComposeAttachment(current.compose_id, attachmentId, composeVersion(current));
+      setAttachmentPreviewMeta((prev) => {
+        const existing = prev.get(attachmentId);
+        if (!existing) return prev;
+        if (existing.objectUrl) URL.revokeObjectURL(existing.objectUrl);
+        const updated = new Map(prev);
+        updated.delete(attachmentId);
+        return updated;
+      });
       applyAttachmentSession(next);
     } catch (error: unknown) {
       setGeneralError(errorMessage(error, "附件移除失败"));
@@ -2614,6 +2708,9 @@ export function ComposeMailView({
     applySession(result.session);
     if (result.session.status === "sent_verified" || result.session.status === "sent_unverified") {
       releaseDraftPointer(result.session.compose_id);
+    }
+    if (result.session.status === "sent_verified" && followUpAfterSendRef.current) {
+      setTrackFormOpen(true);
     }
     if (result.session.status === "sent_verified" || result.session.status === "failed" || result.status === "failed_before_accept") {
       formRef.current?.scrollTo?.({ top: 0, behavior: "smooth" });
@@ -4872,11 +4969,24 @@ export function ComposeMailView({
             </div>
           </div>
 
+          {editable && session.attachments.length === 0 && (
+            <button
+              type="button"
+              className="compose-empty-dropzone"
+              data-testid="compose-empty-dropzone"
+              disabled={attachmentBusy}
+              onClick={() => attachmentInputRef.current?.click()}
+            >
+              <UiIcon name="paperclip" size={14} />
+              <span>拖拽文件至此，或点击添加附件</span>
+            </button>
+          )}
+
           {session.attachments.length > 0 && (
             <section className="compose-attachments" aria-label="附件列表">
               <div className="compose-attachments__meta-bar">
                 <span>已添加 {session.attachments.length} 个附件 · 共 {formatBytes(totalAttachmentBytes)}</span>
-                <span className="compose-attachments__hint">支持拖拽或直接粘贴文件添加</span>
+                <span className="compose-attachments__hint">支持拖拽、粘贴或按空格预览附件</span>
               </div>
               {totalAttachmentBytes > 30 * 1024 * 1024 && (
                 <div className="compose-attachment-warning" role="status">
@@ -4890,13 +5000,35 @@ export function ComposeMailView({
               )}
               <div className="compose-attachments__list">
                 {session.attachments.map((attachment) => (
-                  <div className={`compose-attachment-pill ${attachmentTypeClass(attachment.filename)}`} key={attachment.attachment_id}>
+                  <div
+                    className={`compose-attachment-pill ${attachmentTypeClass(attachment.filename)}`}
+                    key={attachment.attachment_id}
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === " ") {
+                        event.preventDefault();
+                        handlePreviewAttachment(attachment);
+                      }
+                    }}
+                  >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                       <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
                       <polyline points="14 2 14 8 20 8" />
                     </svg>
                     <span className="compose-attachment-pill__name" title={attachment.filename}>{attachment.filename}</span>
                     <span className="compose-attachment-pill__size">{formatBytes(attachment.size)}</span>
+                    <button
+                      className="compose-attachment-pill__preview"
+                      type="button"
+                      aria-label={`预览 ${attachment.filename}`}
+                      title="快速预览（空格）"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handlePreviewAttachment(attachment);
+                      }}
+                    >
+                      <UiIcon name="eye" size={12} />
+                    </button>
                     <button
                       className="compose-attachment-pill__remove"
                       type="button"
@@ -4910,6 +5042,13 @@ export function ComposeMailView({
                 ))}
               </div>
             </section>
+          )}
+          {previewLightbox && (
+            <ImageLightbox
+              src={previewLightbox.src}
+              alt={previewLightbox.alt}
+              onClose={() => setPreviewLightbox(null)}
+            />
           )}
 
           {protectedConfirm && (
@@ -4963,6 +5102,17 @@ export function ComposeMailView({
                     <button className="btn btn-secondary btn-sm" type="button" onClick={() => onViewSent(session)} disabled={locked}>查看已发送</button>
                   )}
                 </>
+              )}
+              {isEditableStatus(session.status) && (
+                <label className="compose-follow-up-toggle" data-testid="compose-follow-up-toggle">
+                  <input
+                    type="checkbox"
+                    checked={followUpAfterSend}
+                    onChange={(event) => setFollowUpAfterSend(event.target.checked)}
+                    disabled={locked}
+                  />
+                  <span>发后等待回复</span>
+                </label>
               )}
               {isEditableStatus(session.status) && !(generalError && generalError === sendHint) && (
                 <p id="compose-send-hint" className="compose-send-hint">{sendHint}</p>

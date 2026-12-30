@@ -20,10 +20,213 @@ use crate::keychain::OsKeyringBackend;
 use crate::sidecar::resolve_bundled_sidecar_paths;
 use crate::state_machine::{DesktopPhase, DesktopRuntimeManager, DesktopRuntimeSnapshot};
 use crate::tray::DesktopCounters;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
+
+const MAX_DROPPED_FILES_PER_BATCH: usize = 20;
+const MAX_DROPPED_FILE_BYTES: u64 = 30 * 1024 * 1024;
+const DROPPED_BATCH_TTL: Duration = Duration::from_secs(60);
+const MAX_ALLOWED_PREVIEW_PATHS: usize = 256;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedFileMeta {
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedAttachmentPayload {
+    pub name: String,
+    pub mime_type: String,
+    pub base64_data: String,
+    pub local_path: String,
+}
+
+struct DroppedBatch {
+    created_at: Instant,
+    files: Vec<PathBuf>,
+}
+
+/// Ephemeral registry for OS drag-drop attachment batches and Quick Look paths.
+/// Only canonical regular files handed over by the OS window drag event enter
+/// this map; page JavaScript never supplies arbitrary paths to read back.
+#[derive(Default)]
+pub struct DroppedFilesState {
+    inner: Mutex<DroppedFilesInner>,
+}
+
+#[derive(Default)]
+struct DroppedFilesInner {
+    batches: HashMap<String, DroppedBatch>,
+    allowed_preview_paths: HashSet<PathBuf>,
+}
+
+impl DroppedFilesState {
+    pub fn register_drop(&self, paths: &[PathBuf]) -> Option<(String, Vec<DroppedFileMeta>)> {
+        let now = Instant::now();
+        let mut accepted = Vec::new();
+        let mut metas = Vec::new();
+        for raw in paths.iter().take(MAX_DROPPED_FILES_PER_BATCH) {
+            let Ok(canonical) = std::fs::canonicalize(raw) else {
+                continue;
+            };
+            let Ok(meta) = std::fs::metadata(&canonical) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let name = canonical
+                .file_name()
+                .map(|v| v.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "attachment".to_string());
+            metas.push(DroppedFileMeta {
+                name,
+                size: meta.len(),
+            });
+            accepted.push(canonical);
+        }
+        if accepted.is_empty() {
+            return None;
+        }
+        let mut token_bytes = [0u8; 16];
+        let _ = getrandom::getrandom(&mut token_bytes);
+        let token = token_bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .batches
+            .retain(|_, batch| now.duration_since(batch.created_at) < DROPPED_BATCH_TTL);
+        for path in &accepted {
+            if guard.allowed_preview_paths.len() >= MAX_ALLOWED_PREVIEW_PATHS {
+                if let Some(first) = guard.allowed_preview_paths.iter().next().cloned() {
+                    guard.allowed_preview_paths.remove(&first);
+                }
+            }
+            guard.allowed_preview_paths.insert(path.clone());
+        }
+        guard.batches.insert(
+            token.clone(),
+            DroppedBatch {
+                created_at: now,
+                files: accepted,
+            },
+        );
+        Some((token, metas))
+    }
+
+    pub fn is_allowed_preview_path(&self, canonical: &Path) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .allowed_preview_paths
+            .contains(canonical)
+    }
+
+    pub fn read_file(&self, token: &str, index: usize) -> Result<DroppedAttachmentPayload, String> {
+        let now = Instant::now();
+        let target = {
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard
+                .batches
+                .retain(|_, batch| now.duration_since(batch.created_at) < DROPPED_BATCH_TTL);
+            let batch = guard
+                .batches
+                .get(token)
+                .ok_or_else(|| "DROPPED_BATCH_EXPIRED".to_string())?;
+            batch
+                .files
+                .get(index)
+                .cloned()
+                .ok_or_else(|| "DROPPED_FILE_INDEX_OUT_OF_RANGE".to_string())?
+        };
+        let meta = std::fs::metadata(&target).map_err(|_| "DROPPED_FILE_UNAVAILABLE".to_string())?;
+        if !meta.is_file() {
+            return Err("DROPPED_FILE_NOT_REGULAR".to_string());
+        }
+        if meta.len() > MAX_DROPPED_FILE_BYTES {
+            return Err("DROPPED_FILE_TOO_LARGE".to_string());
+        }
+        let bytes = std::fs::read(&target).map_err(|_| "DROPPED_FILE_READ_FAILED".to_string())?;
+        let name = target
+            .file_name()
+            .map(|v| v.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "attachment".to_string());
+        let mime_type = guess_mime_from_name(&name).to_string();
+        Ok(DroppedAttachmentPayload {
+            name,
+            mime_type,
+            base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            local_path: target.to_string_lossy().into_owned(),
+        })
+    }
+}
+
+fn guess_mime_from_name(name: &str) -> &'static str {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|v| v.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("pdf") => "application/pdf",
+        Some("txt" | "md" | "log" | "csv") => "text/plain",
+        Some("json") => "application/json",
+        Some("doc") => "application/msword",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("xls") => "application/vnd.ms-excel",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        Some("ppt") => "application/vnd.ms-powerpoint",
+        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        Some("zip") => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+fn validate_quick_look_path(
+    target: &Path,
+    allowed_roots: &[PathBuf],
+    dropped: &DroppedFilesState,
+) -> Result<PathBuf, String> {
+    if has_parent_directory_component(target) {
+        return Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string());
+    }
+    let canonical_target =
+        std::fs::canonicalize(target).map_err(|_| "QUICK_LOOK_FILE_NOT_FOUND".to_string())?;
+    if !canonical_target.is_file() {
+        return Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string());
+    }
+    if dropped.is_allowed_preview_path(&canonical_target) {
+        return Ok(canonical_target);
+    }
+    for root in allowed_roots {
+        if let Ok(canonical_root) = std::fs::canonicalize(root) {
+            if canonical_target != canonical_root && canonical_target.starts_with(&canonical_root) {
+                return Ok(canonical_target);
+            }
+        }
+    }
+    Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -406,6 +609,51 @@ pub fn reveal_downloaded_file(app: AppHandle, path: String) -> Result<(), String
 }
 
 #[tauri::command]
+pub fn read_dropped_attachment(
+    token: String,
+    index: usize,
+    dropped: State<'_, DroppedFilesState>,
+) -> Result<DroppedAttachmentPayload, String> {
+    dropped.read_file(&token, index)
+}
+
+#[tauri::command]
+pub fn quick_look_file(
+    app: AppHandle,
+    path: String,
+    runtime: State<'_, DesktopRuntimeManager>,
+    dropped: State<'_, DroppedFilesState>,
+) -> Result<(), String> {
+    let mut allowed_roots = Vec::new();
+    if let Ok(downloads) = app.path().download_dir() {
+        allowed_roots.push(downloads);
+    }
+    if let Ok(snapshot) = runtime.snapshot() {
+        let data_dir = PathBuf::from(snapshot.data_dir);
+        allowed_roots.push(data_dir.join("attachments"));
+        allowed_roots.push(data_dir.join("compose-attachments"));
+    }
+    let canonical = validate_quick_look_path(Path::new(&path), &allowed_roots, dropped.inner())?;
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/qlmanage")
+            .arg("-p")
+            .arg(&canonical)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| "QUICK_LOOK_FAILED".to_string())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        tauri_plugin_opener::open_path(&canonical, None::<&str>)
+            .map_err(|_| "QUICK_LOOK_FAILED".to_string())
+    }
+}
+
+#[tauri::command]
 pub fn export_sanitized_diagnostics() -> Result<String, String> {
     crate::diagnostics::export_sanitized_diagnostics()
 }
@@ -623,6 +871,54 @@ mod tests {
         assert_eq!(
             validate_path_within_dir(&file, &downloads).unwrap(),
             std::fs::canonicalize(&file).unwrap()
+        );
+    }
+
+    #[test]
+    fn dropped_files_state_tracks_batch_reads_and_rejects_bad_index_or_token() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("brief.txt");
+        std::fs::write(&file, "hello").unwrap();
+
+        let state = DroppedFilesState::default();
+        let (token, metas) = state.register_drop(std::slice::from_ref(&file)).expect("drop registered");
+        assert_eq!(metas.len(), 1);
+        assert_eq!(metas[0].name, "brief.txt");
+        assert_eq!(metas[0].size, 5);
+
+        let payload = state.read_file(&token, 0).expect("read dropped file");
+        assert_eq!(payload.name, "brief.txt");
+        assert_eq!(payload.mime_type, "text/plain");
+        assert_eq!(payload.base64_data, "aGVsbG8=");
+
+        assert_eq!(state.read_file(&token, 1).unwrap_err(), "DROPPED_FILE_INDEX_OUT_OF_RANGE");
+        assert_eq!(state.read_file("missing", 0).unwrap_err(), "DROPPED_BATCH_EXPIRED");
+        assert!(state.is_allowed_preview_path(&std::fs::canonicalize(&file).unwrap()));
+    }
+
+    #[test]
+    fn validate_quick_look_path_rejects_traversal_and_unapproved_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("Downloads");
+        let outside = root.path().join("secret.txt");
+        let inside = downloads.join("doc.pdf");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(&outside, "secret").unwrap();
+        std::fs::write(&inside, "pdf").unwrap();
+
+        let state = DroppedFilesState::default();
+        assert_eq!(
+            validate_quick_look_path(&outside, std::slice::from_ref(&downloads), &state),
+            Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string())
+        );
+        let traversal = downloads.join("..").join("secret.txt");
+        assert_eq!(
+            validate_quick_look_path(&traversal, std::slice::from_ref(&downloads), &state),
+            Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string())
+        );
+        assert_eq!(
+            validate_quick_look_path(&inside, &[downloads], &state).unwrap(),
+            std::fs::canonicalize(&inside).unwrap()
         );
     }
 }

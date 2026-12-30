@@ -473,7 +473,7 @@
   min-width: 240px;
   max-width: min(320px, calc(100vw - var(--space-6)));
   padding: var(--space-3);
-  border: var(--border-width) solid var(--native-popover-border);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--native-popover-bg);
   -webkit-backdrop-filter: blur(14px);

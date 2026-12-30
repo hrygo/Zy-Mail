@@ -1223,11 +1223,48 @@ test("hosts revision history inside SideDrawer and keeps it mutually exclusive w
   expect(container?.querySelectorAll("[data-testid='side-drawer-backdrop']")).toHaveLength(1);
   expect(container?.querySelector(".zy-side-drawer__title")?.textContent).toBe("修订历史");
   expect(container?.querySelector(".workspace-knowledge-history__header")).toBeNull();
+  expect(container?.querySelector('[data-testid="knowledge-category-rail"]')).not.toBeNull();
 
-  // Switching to source drawer closes history drawer cleanly (mutual exclusion)
+  // Opening source drawer alongside history renders the dual side-by-side drawer
   await click("查看来源");
   await flush();
   expect(container?.querySelectorAll("[data-testid='side-drawer-backdrop']")).toHaveLength(1);
+  expect(container?.querySelector(".zy-side-drawer__title")?.textContent).toBe("修订历史与引用来源");
+  expect(container?.querySelector('[data-testid="knowledge-dual-drawer"]')).not.toBeNull();
+  expect(container?.querySelector(".workspace-knowledge-history")).not.toBeNull();
+  expect(container?.querySelector('[data-testid="knowledge-source-lines"] .knowledge-source__lineno')?.textContent).toBe("1");
+
+  // Closing history keeps source drawer open standalone
+  const closeHistoryBtn = container?.querySelector<HTMLButtonElement>('[data-testid="knowledge-dual-drawer"] button[aria-label="关闭历史"]');
+  await act(async () => { closeHistoryBtn?.click(); });
+  await flush();
   expect(container?.querySelector(".zy-side-drawer__title")?.textContent).toBe("引用来源");
   expect(container?.querySelector(".workspace-knowledge-history")).toBeNull();
+});
+
+test("allows restoring revision 1 when it is not the current revision", async () => {
+  const entry = summaryOf("kn_restore_v1", "恢复初始版本测试", { revision_id: "rev_2" });
+  await mount({
+    knowledgeSearch: vi.fn().mockResolvedValue(searchResult([entry])),
+    knowledgeRead: vi.fn().mockImplementation(async (body: { items: Array<Record<string, unknown>> }) => {
+      const item = body.items[0];
+      if (item.view === "history") {
+        return readResult([{
+          view: "history",
+          entry_id: entry.entry_id,
+          next_cursor: null,
+          revisions: [
+            { revision_id: "rev_2", revision_no: 2, action: "revise", created_at: "2026-09-02T00:00:00.000Z", created_by: "user", title: "v2" },
+            { revision_id: "rev_1", revision_no: 1, action: "create", created_at: "2026-09-01T00:00:00.000Z", created_by: "user", title: "v1" },
+          ],
+        }]);
+      }
+      return readResult([documentItem(entry)]);
+    }),
+  });
+  await flush();
+  await click("修订历史");
+  await flush();
+  expect(container?.querySelector('button[aria-label="恢复第 1 版"]')).not.toBeNull();
+  expect(container?.querySelector('button[aria-label="恢复第 2 版"]')).toBeNull();
 });

@@ -205,10 +205,16 @@ export function initEmbedMode(): EmbedMode {
       } else {
         delete root.dataset.windowsBuild;
       }
+      if (platform === "macos") {
+        root.dataset.vibrancy = "true";
+      } else {
+        delete root.dataset.vibrancy;
+      }
       bindDesktopWindowBridge(platform);
     } else {
       delete root.dataset.desktopPlatform;
       delete root.dataset.windowsBuild;
+      delete root.dataset.vibrancy;
       delete root.dataset.windowMaximized;
       delete root.dataset.windowFullscreen;
       delete root.dataset.windowFocused;

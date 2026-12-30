@@ -3169,6 +3169,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onOpenStatus={openSystemStatus}
               onOpenUpdate={openSoftwareUpdate}
               onOpenOnboarding={embedMode === "desktop" ? undefined : () => setOnboardingState("manual")}
+              onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
               syncRunning={syncRunning}
               activeJobType={activeJobType}
               updateBadge={updateBadge}
@@ -3658,6 +3659,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         onSubmitSearch={(query, record) => {
           void requestNavigation(() => submitGlobalSearch(query, record ? record.filters.direction : "all", record));
         }}
+        searchEmails={(q, signal) => workspaceApi.mailSearch({ keyword: q, page: 1, limit: 5, sort: "relevance" }, signal).then((res) => (Array.isArray(res.results) ? res.results.slice(0, 5) : []))}
+        onSelectEmail={(emailId) => void requestNavigation(() => {
+          setView("mail");
+          setSelection({ kind: "mail", emailId, initialTab: "body" });
+        })}
         onNewCompose={() => openHumanComposeRef.current({ mode: "new" })}
         onOpenPlanToday={() => void requestNavigation(() => {
           setView("today");

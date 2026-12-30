@@ -45,6 +45,8 @@ pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "allow-sync-desktop-badge",
     "allow-dismiss-native-notifications",
     "allow-reveal-downloaded-file",
+    "allow-read-dropped-attachment",
+    "allow-quick-look-file",
     "allow-export-sanitized-diagnostics",
     "allow-get-cli-wrapper-status",
     "allow-install-cli-wrapper",

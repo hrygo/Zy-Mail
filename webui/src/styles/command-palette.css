@@ -5,7 +5,7 @@ dialog.command-palette {
   max-height: min(480px, calc(100vh - var(--space-16)));
   padding: 0;
   margin: min(12vh, 96px) auto auto;
-  border: var(--border-width) solid var(--native-dialog-border);
+  border: 0;
   border-radius: var(--radius-xl);
   background: var(--native-dialog-bg);
   color: var(--text-primary);
@@ -172,6 +172,27 @@ dialog.command-palette::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.command-palette__item-copy {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.command-palette__item-meta {
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-palette__matching-status {
+  padding: var(--space-1) var(--space-2-5);
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
 }
 
 .command-palette__item-badge {

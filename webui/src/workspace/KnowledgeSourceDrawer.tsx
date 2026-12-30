@@ -285,23 +285,51 @@ export function KnowledgeSourceDrawer({
                   </button>
                 </div>
                 {/* Plain text on purpose for security. Excerpt is visually highlighted if found. */}
-                <pre className="knowledge-source__pre">
+                <div className="knowledge-source__pre knowledge-source__lines" data-testid="knowledge-source-lines">
                   {(() => {
-                    const excerpt = citation?.excerpt?.trim();
-                    if (!excerpt || !source.text.includes(excerpt)) {
-                      return source.text;
+                    const text = source.text;
+                    const excerpt = citation?.excerpt?.trim() || "";
+                    const ranges: Array<[number, number]> = [];
+                    if (excerpt) {
+                      let from = 0;
+                      while (from < text.length) {
+                        const hit = text.indexOf(excerpt, from);
+                        if (hit === -1) break;
+                        ranges.push([hit, hit + excerpt.length]);
+                        from = hit + excerpt.length;
+                      }
                     }
-                    const parts = source.text.split(excerpt);
-                    return parts.map((part, index) => (
-                      <React.Fragment key={index}>
-                        {part}
-                        {index < parts.length - 1 && (
-                          <mark className="knowledge-source__highlight">{excerpt}</mark>
-                        )}
-                      </React.Fragment>
-                    ));
+                    const lines = text.split("\n");
+                    let offset = 0;
+                    return lines.map((line, lineIdx) => {
+                      const lineStart = offset;
+                      const lineEnd = lineStart + line.length;
+                      offset = lineEnd + 1;
+                      const nodes: React.ReactNode[] = [];
+                      let cursor = lineStart;
+                      for (let r = 0; r < ranges.length; r += 1) {
+                        const [rs, re] = ranges[r];
+                        if (re <= lineStart || rs >= lineEnd) continue;
+                        const hs = Math.max(rs, lineStart);
+                        const he = Math.min(re, lineEnd);
+                        if (hs > cursor) nodes.push(text.slice(cursor, hs));
+                        nodes.push(
+                          <mark key={`${lineIdx}-${r}`} className="knowledge-source__highlight">
+                            {text.slice(hs, he)}
+                          </mark>,
+                        );
+                        cursor = he;
+                      }
+                      if (cursor < lineEnd) nodes.push(text.slice(cursor, lineEnd));
+                      return (
+                        <div className="knowledge-source__line" key={lineIdx}>
+                          <span className="knowledge-source__lineno" aria-hidden="true">{lineIdx + 1}</span>
+                          <span className="knowledge-source__line-text">{nodes.length > 0 ? nodes : "\u00a0"}</span>
+                        </div>
+                      );
+                    });
                   })()}
-                </pre>
+                </div>
               </section>
             )
             : !loading && source.verification !== "missing" && (

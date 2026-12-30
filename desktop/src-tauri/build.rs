@@ -127,6 +127,8 @@ fn main() {
             "sync_desktop_badge",
             "dismiss_native_notifications",
             "reveal_downloaded_file",
+            "read_dropped_attachment",
+            "quick_look_file",
             "export_sanitized_diagnostics",
         ]),
     ))

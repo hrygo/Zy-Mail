@@ -457,6 +457,7 @@ describe("Header", () => {
       expect(spacer?.getAttribute("data-window-drag")).toBe("true");
       expect(spacer?.hasAttribute("data-tauri-drag-region")).toBe(true);
       expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+      expect(container.querySelector(".zymail-header__drag-spacer--trailing")).not.toBeNull();
 
       const caret = container.querySelector<HTMLButtonElement>(".zymail-header__sync-compact-caret");
       await act(async () => {
@@ -474,6 +475,42 @@ describe("Header", () => {
     } finally {
       delete document.documentElement.dataset.desktopPlatform;
     }
+  });
+
+  it("centers the search slot with a clickable ⌘K button and renders healthy sync dot", async () => {
+    const onOpenCommandPalette = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={{ sessionState: "healthy" }}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenCommandPalette={onOpenCommandPalette}
+          syncRunning={false}
+          search={{
+            value: "",
+            recentQueries: [],
+            onChange: () => {},
+            onSubmit: () => {},
+          }}
+        />
+      );
+    });
+
+    const header = container.querySelector("header")!;
+    expect(header.querySelector(".zymail-header__right .zymail-header__search-slot")).toBeNull();
+    expect(header.querySelector(".zymail-header__search-slot")).not.toBeNull();
+    expect(header.querySelector('[data-testid="header-sync-healthy-dot"]')).not.toBeNull();
+
+    const cmdkBtn = header.querySelector<HTMLButtonElement>(".global-mail-search__cmdk-btn");
+    expect(cmdkBtn?.textContent).toBe("⌘K");
+    await act(async () => { cmdkBtn?.click(); });
+    expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
   });
 
   it("supports ArrowDown/ArrowUp cycling and Escape focus restoration on the sync menu", async () => {
