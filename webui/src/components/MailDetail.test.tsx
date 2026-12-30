@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MailDetail } from "./MailDetail";
 import { IMAGE_PREVIEW_RESTORE_FOCUS_MESSAGE_TYPE } from "../image-preview";
 
@@ -74,11 +74,27 @@ function dispatchPreviewMessage(source: MessageEventSource | null, src: string):
   });
 }
 
+function clearBodyThemeStorage(): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem?.("zymail_body_theme");
+      localStorage.clear?.();
+    }
+  } catch {
+    // Ignore when Node/runtime disables localStorage without --localstorage-file
+  }
+}
+
+beforeEach(() => {
+  clearBodyThemeStorage();
+});
+
 afterEach(async () => {
   if (root) await act(() => root?.unmount());
   container?.remove();
   root = undefined;
   container = undefined;
+  clearBodyThemeStorage();
   vi.unstubAllGlobals();
 });
 
