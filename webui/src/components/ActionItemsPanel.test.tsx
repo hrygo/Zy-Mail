@@ -14,9 +14,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-test("filters, confirms, and completes linked action items locally", async () => {
+test("filters, completes directly with undo toast, and keeps delete behind overflow menu", async () => {
   const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
-    if (options?.method === "POST") return Promise.resolve({ ok: true, json: async () => ({ actionItem: { id: 1, status: "done" }, feishu: "not_attempted", warning: null }) });
+    if (options?.method === "POST") return Promise.resolve({ ok: true, json: async () => ({ actionItem: { id: 1, status: "done", version: 5 }, feishu: "not_attempted", warning: null }) });
+    if (options?.method === "PATCH") return Promise.resolve({ ok: true, json: async () => ({ actionItem: { id: 1, status: "pending", version: 6 } }) });
     if (url.includes("/api/emails/7")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ id: 7, subject: "Budget mail", from_name: "Alice", date: "2026-08-09", body_text: "Please approve the Q3 budget." }) });
     return Promise.resolve({ ok: true, json: async () => ({ items: [{ id: 1, version: 4, description: "Approve budget", deadline: "2026-08-10", priority: "high", status: "pending", feishu_linked: true, email_id: 7, subject: "Budget mail", from_name: "Alice", date: "2026-08-09" }] }) });
   });
@@ -44,29 +45,34 @@ test("filters, confirms, and completes linked action items locally", async () =>
   await act(async () => openInboxBtn?.click());
   expect(onSelectMailById).toHaveBeenCalledWith(7);
 
-  const deleteButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "删除行动项“Approve budget”");
-  expect(deleteButton).toBeDefined();
-  expect(deleteButton?.className).toBe("btn btn-icon btn-ghost action-item__delete-button");
-  const completeButton = Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "将行动项“Approve budget”标记为已完成");
-  expect(completeButton).toBeDefined();
-  expect(completeButton?.textContent).toContain("标记完成");
-  expect(completeButton?.getAttribute("aria-label")).toBe("将行动项“Approve budget”标记为已完成");
-  expect(completeButton?.className).toBe("btn btn-sm btn-secondary action-item__complete-button");
+  // Delete is folded into the overflow menu
+  expect(container.querySelector('button[aria-label="删除行动项“Approve budget”"]')).toBeNull();
+  await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="action-item-more-1"]')?.click());
+  const deleteButton = container.querySelector<HTMLButtonElement>('button[aria-label="删除行动项“Approve budget”"]');
+  expect(deleteButton).not.toBeNull();
+  await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="action-item-more-1"]')?.click());
+
+  const completeButton = container.querySelector<HTMLButtonElement>('button[aria-label="将行动项“Approve budget”标记为已完成"]');
+  expect(completeButton).not.toBeNull();
+  expect(completeButton?.className).toContain("action-item__complete-button");
   await act(async () => {
     completeButton?.click();
     await Promise.resolve();
-  });
-  expect(container.textContent).toContain("飞书任务不会自动联动");
-  const confirmButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("确认完成"));
-  expect(confirmButton).toBeDefined();
-  await act(async () => {
-    confirmButton?.click();
-    await Promise.resolve();
     await Promise.resolve();
   });
-  expect(container.textContent).toContain("行动项已完成");
   const postCall = fetchMock.mock.calls.find(([, options]) => options?.method === "POST");
   expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ version: 4 });
+  const undoToast = container.querySelector('[data-testid="action-items-undo-toast"]');
+  expect(undoToast).not.toBeNull();
+  expect(undoToast?.textContent).toContain("飞书任务不会自动联动");
+  // Clicking undo restores the item to pending with updated version
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="action-items-undo-btn"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const undoPatchCall = fetchMock.mock.calls.find(([, options]) => options?.method === "PATCH");
+  expect(JSON.parse(String(undoPatchCall?.[1]?.body))).toEqual({ status: "pending", version: 5 });
 });
 
 test("review filter requests handled-source pending actions and keeps completion per item", async () => {
@@ -91,6 +97,7 @@ test("review filter requests handled-source pending actions and keeps completion
   await act(async () => { plan?.click(); await Promise.resolve(); });
   const planCall = fetchMock.mock.calls.find(([url, options]) => String(url).endsWith("/9") && options?.method === "PATCH");
   expect(JSON.parse(String(planCall?.[1]?.body))).toMatchObject({ version: 0, planned_for: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+  await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="action-item-more-9"]')?.click());
   const skip = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("跳过 / 不需要"));
   await act(async () => skip?.click());
   const confirm = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("确认跳过"));
@@ -105,6 +112,7 @@ test('ordinary pending items can be skipped and a version conflict refreshes wit
     :{ok:true,status:200,json:async()=>({items:[{id:15,version:3,email_id:7,description:'无需再跟进',status:'pending'}]})});
   vi.stubGlobal('fetch',fetchMock);container=document.createElement('div');document.body.append(container);root=createRoot(container);
   await act(async()=>{root?.render(<ActionItemsPanel/>);await Promise.resolve();});
+  await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="action-item-more-15"]')?.click());
   const skip=Array.from(container.querySelectorAll('button')).find(b=>b.textContent?.includes('跳过 / 不需要'));
   expect(skip).toBeDefined();await act(async()=>skip?.click());
   await act(async()=>{Array.from(container!.querySelectorAll('button')).find(b=>b.textContent?.includes('确认跳过'))?.click();await Promise.resolve();});
@@ -262,6 +270,7 @@ test("sends version in DELETE body, handles 409 warning, and styles errors disti
   });
 
   const openDelete = async () => {
+    await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="action-item-more-42"]')?.click());
     const deleteBtn = container!.querySelector<HTMLButtonElement>('button[aria-label="删除行动项“整理纪要”"]');
     await act(async () => deleteBtn?.click());
     const confirmBtn = Array.from(container!.querySelectorAll("button")).find((b) => b.textContent?.trim() === "删除");
@@ -374,10 +383,14 @@ test("preview reads text_body, formats JSON to_list, hides open-inbox on 404, an
   });
   expect(Array.from(document.querySelectorAll("button")).some((b) => b.textContent?.includes("在收件箱中打开"))).toBe(false);
 
-  // Non-Feishu completion confirm omits pending/done enums
+  // Non-Feishu direct completion shows undo toast without raw pending/done enums
   const completeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="将行动项“回复预算确认”标记为已完成"]');
-  await act(async () => completeBtn?.click());
-  expect(container.textContent).toContain("可在“已完成”筛选中查看或重开");
+  await act(async () => {
+    completeBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector('[data-testid="action-items-undo-toast"]')).not.toBeNull();
   expect(container.textContent).not.toContain("pending");
   expect(container.textContent).not.toContain("done");
 });
@@ -410,4 +423,67 @@ test("empty filtered state provides a reset button that clears active filters", 
     await Promise.resolve();
   });
   expect(container.textContent).toContain("全部可见");
+});
+
+test("groups pending actions by time horizon, supports bulk plan today, and handles J/K/E/T shortcuts", async () => {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const fetchMock = vi.fn(async (_url: string, options?: RequestInit) => {
+    if (options?.method === "POST") return { ok: true, status: 200, json: async () => ({ actionItem: { id: 1, status: "done", version: 2 } }) };
+    if (options?.method === "PATCH") return { ok: true, status: 200, json: async () => ({ actionItem: { status: "pending", version: 2 } }) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [
+          { id: 1, version: 1, description: "逾期任务", deadline: "2020-01-01", priority: "high", status: "pending" },
+          { id: 2, version: 1, description: "今日任务", deadline: today, priority: "normal", status: "pending" },
+          { id: 3, version: 1, description: "后续任务", deadline: "2099-01-01", priority: "normal", status: "pending" },
+        ],
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const groupHeaders = Array.from(container.querySelectorAll(".action-items-group__title")).map((el) => el.textContent?.trim());
+  expect(groupHeaders).toEqual(["已逾期", "今日到期", "后续跟进"]);
+
+  // J focuses first item, E completes directly
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
+  });
+  expect(container.querySelector(".action-item-card--focused")?.textContent).toContain("逾期任务");
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/1/complete") && init?.method === "POST")).toBe(true);
+
+  // Bulk selection toggle reveals bulk bar & checkboxes
+  expect(container.querySelector(".action-items-bulk-bar")).toBeNull();
+  await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="action-items-bulk-toggle"]')?.click());
+  expect(container.querySelector(".action-items-bulk-bar")).not.toBeNull();
+  const selectThird = container.querySelector<HTMLInputElement>('input[aria-label="选择行动项“后续任务”"]');
+  await act(async () => selectThird?.click());
+  const bulkPlanBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "批量安排今天");
+  await act(async () => {
+    bulkPlanBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/3") && init?.method === "PATCH" && String(init.body).includes(today))).toBe(true);
 });

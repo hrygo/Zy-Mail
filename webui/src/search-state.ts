@@ -195,9 +195,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function isGlobalSearchShortcut(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "target">): boolean {
-  return event.key.toLowerCase() === "k"
-    && (event.metaKey || event.ctrlKey)
-    && !event.altKey
-    && !event.shiftKey
-    && !isEditableTarget(event.target);
+  const withModifier = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+  if (!withModifier) return false;
+  if (event.key === "/") {
+    return true;
+  }
+  return event.key.toLowerCase() === "k" && !isEditableTarget(event.target);
 }

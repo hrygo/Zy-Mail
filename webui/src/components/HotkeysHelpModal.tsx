@@ -41,7 +41,7 @@ const HOTKEY_SECTIONS: ReadonlyArray<{
       { keys: ["r"], description: "回复发件人（今日视图与邮件列表通用）" },
       { keys: ["a"], description: "回复全部收件人" },
       { keys: ["f"], description: "转发当前邮件" },
-      { keys: ["/", "⌘K"], description: "聚焦全局邮件搜索（Windows/Linux 支持 Ctrl+K）" },
+      { keys: ["/", "⌘/"], description: "聚焦全局邮件搜索（Windows/Linux 支持 Ctrl+/，非编辑态亦兼容 ⌘K）" },
       { keys: ["?"], description: "打开或关闭快捷键说明" },
     ],
   },

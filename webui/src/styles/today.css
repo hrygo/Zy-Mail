@@ -33,6 +33,7 @@
 .today-inspector {
   min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--native-pane-bg);
@@ -42,9 +43,39 @@
 }
 
 .today-overview {
-  padding: 0 var(--shell-padding) 84px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: visible;
   container-type: inline-size;
   container-name: overview;
+}
+
+.today-overview__header {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: var(--layer-popover);
+  display: flex;
+  flex-direction: column;
+  background: var(--native-chrome-bg);
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.today-list-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-2) var(--space-3);
+  background: var(--surface-default);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.today-page:not(.today-page--detail) .today-list-scroll {
+  padding: var(--space-2) var(--shell-padding) var(--space-6);
 }
 
 .today-inspector {
@@ -52,6 +83,7 @@
   container-name: inspector mail-detail;
 }
 
+.today-inspector:has(> .today-work-detail),
 .today-inspector:has(> .today-work-detail--inline-mail),
 .today-inspector:has(> .today-reader) {
   display: flex;
@@ -65,7 +97,7 @@
 }
 
 .today-page--detail .today-overview {
-  padding: 0 var(--space-3) 84px;
+  padding: 0;
 }
 
 .today-page p {
@@ -211,10 +243,16 @@ html[data-embed="desktop"] .today-page--detail .today-workspace-body {
 }
 
 html[data-embed="desktop"] .today-overview,
+html[data-embed="desktop"] .today-overview__header,
+html[data-embed="desktop"] .today-list-scroll,
 html[data-embed="desktop"] .today-inspector {
   border: 0;
   border-radius: 0;
   box-shadow: none;
+}
+
+html[data-embed="desktop"] .today-overview__header {
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
 }
 
 html[data-embed="desktop"] .today-page--detail .today-overview {
@@ -321,12 +359,17 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-cockpit {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1-5);
-  margin: var(--space-2-5) 0 var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--radius-lg);
-  background: var(--surface-subtle);
-  border: var(--border-width) solid var(--border-divider);
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-2-5);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--border-subtle);
+  border-radius: 0;
+  background: var(--native-chrome-bg);
+}
+
+.today-cockpit:last-child {
+  border-bottom: 0;
 }
 
 .today-cockpit__briefing,
@@ -839,8 +882,10 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   left: 0;
   right: auto;
   z-index: var(--layer-popover);
-  width: min(340px, calc(100vw - var(--space-6)));
+  width: min(340px, calc(100cqi - var(--space-4)));
+  max-width: calc(100vw - var(--space-6));
   max-height: 300px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--bg-surface);
@@ -1011,18 +1056,15 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 /* Filter & Search Toolbar */
 .today-filter-strip,
 .today-filter-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: var(--layer-raised);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--layout-today-subtoolbar-height);
+  min-height: 36px;
   gap: var(--space-2);
-  padding: var(--space-1-5) 0;
-  margin-bottom: var(--space-3);
+  padding: var(--space-1-5) var(--space-2-5);
+  margin-bottom: 0;
   background: var(--shell-surface);
-  border-bottom: var(--border-width) solid var(--shell-divider);
+  border-bottom: 0;
   flex-wrap: nowrap;
 }
 
@@ -1036,7 +1078,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   padding-block: calc(var(--space-1) / 2);
   flex-wrap: wrap;
   overflow-x: visible;
-  scrollbar-width: none;
   min-width: 0;
 }
 
@@ -1046,10 +1087,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   gap: var(--space-2);
   flex-shrink: 0;
   margin-left: auto;
-}
-
-.today-filter-chips::-webkit-scrollbar {
-  display: none;
 }
 
 .today-filter-chip {
@@ -1076,20 +1113,60 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
-@media (max-width: 1320px) {
+@container overview (max-width: 380px) {
   .today-filter-chip {
+    flex: 1 1 auto;
+    min-width: fit-content;
     gap: 3px;
     padding: 0 var(--space-1-5);
   }
-}
 
-@media (max-width: 1080px) {
   .today-filter-chip__count--zero {
     display: none;
   }
+}
 
-  .today-filter-chip {
-    padding: 0 var(--space-1-5);
+@container overview (max-width: 559px) {
+  .today-cockpit .today-report-pill {
+    min-height: 26px;
+    padding: 3px var(--space-2);
+  }
+
+  .today-cockpit .today-progress-summary {
+    padding: 3px var(--space-1-5);
+  }
+}
+
+@container overview (min-width: 560px) {
+  .today-cockpit {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--shell-padding);
+  }
+
+  .today-cockpit__briefing,
+  .today-cockpit__progress {
+    width: auto;
+  }
+
+  .today-cockpit .today-inline-progress-wrap {
+    width: auto;
+  }
+
+  .today-cockpit .today-progress-summary {
+    width: auto;
+  }
+
+  .today-cockpit .today-done-popover {
+    left: auto;
+    right: 0;
+  }
+
+  .today-filter-strip,
+  .today-filter-toolbar {
+    padding: var(--space-1-5) var(--shell-padding);
   }
 }
 
@@ -1210,6 +1287,26 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
 .today-overview-inner > .today-sections:first-child {
   padding-top: var(--shell-padding);
+}
+
+.today-page--detail .today-overview-inner > .today-sections:first-child {
+  padding-top: var(--space-1);
+}
+
+.today-page--detail .today-sections {
+  gap: var(--space-3);
+}
+
+.today-page--detail .today-section-heading {
+  margin-bottom: var(--space-1-5);
+}
+
+.today-page--detail .today-work-row {
+  padding: var(--space-2) var(--space-2-5);
+}
+
+.today-page--detail .today-empty-strip {
+  min-height: 30px;
 }
 
 .today-section {
@@ -1681,6 +1778,130 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   overflow-wrap: anywhere;
 }
 
+.today-cockpit__alerts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.today-section-heading--with-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.today-section-heading__left {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.today-filter-chips--inline {
+  width: auto;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  padding-block: 0;
+}
+
+.today-inline-filters {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
+
+.today-collapsible-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast);
+}
+
+.today-collapsible-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--control-border);
+}
+
+.today-collapsible-row__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.today-collapsible-row__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: var(--button-height-xs);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--native-control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-default);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.today-upcoming-priority-pill {
+  font-size: var(--font-2xs);
+  padding: 1px var(--space-1-5);
+}
+
+.today-hotkey-hints {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.today-hotkey-hints__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.today-hotkey-hints kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-medium);
+}
+
 /* Collapsible P1 Group */
 .today-p1-group {
   margin-top: var(--space-3);
@@ -2118,12 +2339,26 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
 /* Detail Inspector — aligned with Inbox/Outbox .mail-detail padding, surface & dividers */
 .today-work-detail {
-  display: block;
-  padding: var(--mail-detail-padding-y) var(--mail-detail-padding-x) 84px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
   background: var(--color-transparent);
   border: 0;
   border-radius: 0;
   box-shadow: none;
+}
+
+.today-work-detail__body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--mail-detail-padding-y) var(--mail-detail-padding-x) var(--space-6);
 }
 
 .today-work-detail.today-work-detail--inline-mail {
@@ -2149,17 +2384,16 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-detail-heading {
-  position: sticky;
-  top: 0;
-  z-index: var(--layer-raised);
+  flex: 0 0 auto;
+  position: static;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin: calc(var(--mail-detail-padding-y) * -1) calc(var(--mail-detail-padding-x) * -1) var(--space-3);
+  margin: 0;
   padding: var(--space-2) var(--mail-detail-padding-x);
-  background: var(--shell-surface);
-  border-bottom: var(--border-width) solid var(--shell-divider);
+  background: var(--native-chrome-bg);
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
 }
 
 .today-eyebrow {
@@ -2267,7 +2501,15 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-inline-mail-reader:not(.today-inline-mail-reader--flush) > .mail-detail--embedded {
-  padding: var(--mail-detail-padding-y) 0 0 !important;
+  padding: var(--mail-detail-padding-y) 0 0;
+}
+
+.today-inline-mail-reader:not(.today-inline-mail-reader--flush) .mail-detail__content {
+  overflow: visible;
+}
+
+.today-inline-mail-reader:not(.today-inline-mail-reader--flush) .mail-detail__iframe {
+  min-height: 380px;
 }
 
 .today-inline-mail-reader--flush {
@@ -2278,15 +2520,35 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .today-inline-mail-reader--flush > .mail-detail--embedded {
+  padding: 0;
   flex: 1;
   height: 100%;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header {
+  padding: var(--native-chrome-padding-y) var(--native-chrome-padding-x) var(--space-2);
+  background: var(--native-chrome-bg);
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
+}
+
+.today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__meta-strip {
+  padding: 0 var(--mail-detail-padding-x);
+}
+
+.today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__body-tools {
+  padding: 0 var(--mail-detail-padding-x);
+}
+
+.today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__tab-panel {
+  padding: var(--space-3) var(--mail-detail-padding-x);
 }
 
 /* Action Cards in Detail */
@@ -2624,6 +2886,11 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   overscroll-behavior: contain;
 }
 
+.today-reader > .mail-detail,
+.today-reader > .thread-detail {
+  overflow: hidden;
+}
+
 .today-reader > .mail-detail {
   border: 0 !important;
   border-radius: 0 !important;
@@ -2784,6 +3051,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
 .today-plan-drawer__body {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
@@ -2878,6 +3146,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
@@ -3115,6 +3384,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 2px;
@@ -4206,14 +4476,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   }
 }
 
-@container today-page (max-width: 979px) {
-  .today-done-popover {
-    left: 0;
-    right: auto;
-    max-width: min(340px, calc(100vw - 32px));
-  }
-}
-
 @container today-page (max-width: 920px) {
   .today-plan-btn,
   .today-split-toggle {
@@ -4367,9 +4629,17 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .today-chip-text-short {
     display: inline;
   }
+  .today-row-body {
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .today-row-leading {
+    margin-top: 1px;
+  }
   .today-row-heading {
-    flex-wrap: wrap;
-    row-gap: 2px;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: var(--space-1-5);
   }
   .today-row-title-text {
     display: -webkit-box;
@@ -4521,6 +4791,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   flex-direction: column;
   gap: var(--space-2);
   max-height: min(280px, 42dvh);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1) 0;

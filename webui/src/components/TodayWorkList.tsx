@@ -185,6 +185,7 @@ export function TodayWorkList({
       Boolean(firstPending && firstPending.status === "pending");
 
     const canReply = Boolean(card.mail || card.email_ids.length > 0) && Boolean(onReplyCard || onSelectCard);
+    const isWaitingFollowUp = Boolean(card.situation?.waiting_on) && (reason === "waiting" || reason === "follow_up");
 
     return (
       <div
@@ -322,7 +323,35 @@ export function TodayWorkList({
                 onSelectSnooze={(untilIso, lbl) => onSnoozeCard(card, untilIso, lbl)}
               />
             )}
-            {canReply && (
+            {isWaitingFollowUp ? (
+              <>
+                <button
+                  type="button"
+                  className="today-pill-btn"
+                  disabled={busy !== null}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectCard?.(card);
+                  }}
+                >
+                  查看往来
+                </button>
+                {canReply && (
+                  <button
+                    type="button"
+                    className="today-pill-btn today-pill-btn--primary"
+                    disabled={busy !== null}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onReplyCard) onReplyCard(card);
+                      else onSelectCard?.(card);
+                    }}
+                  >
+                    发信催办
+                  </button>
+                )}
+              </>
+            ) : canReply && (
               <button
                 type="button"
                 className="today-pill-btn today-pill-btn--primary"
@@ -480,13 +509,15 @@ export function TodayWorkList({
             <div className="today-p1-group">
               <button
                 type="button"
-                className="today-p1-toggle"
+                className="today-p1-toggle today-collapsible-row"
                 aria-expanded={isP1Open}
                 onClick={() => setP1Expanded(!isP1Open)}
               >
-                <span>今日未读重要来信（P1）</span>
-                <span className="today-section-count">{p1Items.length}</span>
-                <span className="today-p1-toggle__hint">{isP1Open ? "收起" : "展开查看"}</span>
+                <span className="today-collapsible-row__title">
+                  <span>今日未读重要来信（P1）</span>
+                  <span className="today-section-count">{p1Items.length} 封</span>
+                </span>
+                <span className="today-collapsible-row__action">{isP1Open ? "收起 ▴" : "展开查看 ▾"}</span>
               </button>
               {isP1Open && (
                 <div className="today-work-rows today-p1-rows">

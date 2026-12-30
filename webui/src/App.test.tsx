@@ -137,8 +137,17 @@ function updateDialog() {
   return dialog!;
 }
 
-function updateEntry(scope: ParentNode) {
-  const button = scope.querySelector<HTMLButtonElement>(".brand-banner-silver button#software-update-trigger");
+async function updateEntry(scope: ParentNode) {
+  let button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
+  if (!button) {
+    const moreToggle = scope.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    if (moreToggle) {
+      await act(async () => {
+        moreToggle.click();
+      });
+    }
+    button = scope.querySelector<HTMLButtonElement>("button#software-update-trigger");
+  }
   expect(button).not.toBeNull();
   return button!;
 }
@@ -170,7 +179,7 @@ test("announces an available version once and keeps the version entry after choo
   await act(async () => root?.render(<App initialView="mail" />));
 
   const pulse = () => container!.querySelector(".version-update-trigger__pulse");
-  const opener = updateEntry(container);
+  const opener = await updateEntry(container);
   expect(opener.getAttribute("aria-label")).toContain("有新版本 v1.19.0");
   expect(pulse()).not.toBeNull();
   const firstPulse = pulse();
@@ -203,7 +212,7 @@ test("announces an available version once and keeps the version entry after choo
   expect(pulse()).toBeNull();
   await act(async () => opener.click());
   await act(async () => updateButton(updateDialog(), "稍后处理").click());
-  expect(updateEntry(container)).toBe(opener);
+  expect(await updateEntry(container)).toBe(opener);
   expect(opener.getAttribute("aria-label")).toContain("有新版本 v1.19.0");
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(pulse()).toBeNull();
@@ -212,12 +221,12 @@ test("announces an available version once and keeps the version entry after choo
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="mail" />));
   expect(pulse()).toBeNull();
-  expect(updateEntry(container).getAttribute("aria-label")).toContain("有新版本 v1.19.0");
+  expect((await updateEntry(container)).getAttribute("aria-label")).toContain("有新版本 v1.19.0");
   version = "1.20.0";
   candidateId = "b".repeat(64);
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(pulse()).not.toBeNull();
-  expect(updateEntry(container).getAttribute("aria-label")).toContain("有新版本 v1.20.0");
+  expect((await updateEntry(container)).getAttribute("aria-label")).toContain("有新版本 v1.20.0");
 });
 
 test("keeps update progress across service restart and protects a compose window from reload", async () => {
@@ -286,7 +295,7 @@ test("keeps update progress across service restart and protects a compose window
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="compose" />));
 
-  const opener = updateEntry(container);
+  const opener = await updateEntry(container);
   await act(async () => opener.click());
   const details = updateDialog();
   await act(async () => updateButton(details, "开始更新").click());
@@ -375,7 +384,7 @@ test("aligns header and modal presentation for known non-login update handoffs s
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="mail" />));
 
-  const opener = updateEntry(container);
+  const opener = await updateEntry(container);
   expect(opener.dataset.updateState).toBe("resumable");
   expect(opener.getAttribute("aria-label")).toContain("待继续 v1.19.0");
   expect(opener.getAttribute("aria-label")).not.toContain("需协助");
@@ -430,7 +439,7 @@ test("keeps the version entry idle when the page already matches the installed v
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="mail" />));
 
-  const opener = updateEntry(container);
+  const opener = await updateEntry(container);
   expect(opener.getAttribute("aria-label")).toBe(`软件更新，当前版本 ${APP_VERSION}`);
   await act(async () => opener.click());
   expect(updateDialog().textContent).toContain("当前渠道暂无可用更新");
@@ -491,7 +500,7 @@ test("follows the first server check and submits only after confirmation in the 
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="mail" />));
 
-  const opener = updateEntry(container);
+  const opener = await updateEntry(container);
   const focused = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')!;
   focused.focus();
   await act(async () => vi.advanceTimersByTimeAsync(30_000));
@@ -540,7 +549,8 @@ test("requires a fresh result after the update request rejects a changed candida
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="mail" />));
 
-  await act(async () => updateEntry(container!).click());
+  const opener = await updateEntry(container!);
+  await act(async () => opener.click());
   const dialog = updateDialog();
   await act(async () => updateButton(dialog, "开始更新").click());
   await act(async () => window.dispatchEvent(new Event("focus")));
@@ -596,7 +606,8 @@ test("follows a concurrent update reported by a manual check through a disconnec
   document.body.append(container);
   root = createRoot(container);
   await act(async () => root?.render(<App initialView="mail" />));
-  await act(async () => updateEntry(container!).click());
+  const opener = await updateEntry(container!);
+  await act(async () => opener.click());
   const dialog = updateDialog();
   await act(async () => updateButton(dialog, "检查更新").click());
   expect(dialog.textContent).toContain("正在更新软件");
@@ -1355,7 +1366,10 @@ test("keeps single-mail detail mounted after a local read commit", async () => {
 
   expect(detailRequests).toBe(1);
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/emails/1/read")).toBe(true);
-  expect(container.textContent).toContain("标为未读");
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>(".mail-detail__overflow-trigger")?.click();
+  });
+  expect(container.querySelector(".mail-detail__overflow-menu")?.textContent).toContain("标为未读");
 });
 
 test("supports compact thread and direct-mail back navigation", async () => {
@@ -3352,6 +3366,12 @@ test("supports persistent selection bar presets and modifier-click row range sel
     await Promise.resolve();
   });
 
+  expect(container.querySelector(".mail-selection-bar")).toBeNull();
+  const bulkToggle = container.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]');
+  expect(bulkToggle).not.toBeNull();
+  await act(async () => {
+    bulkToggle?.click();
+  });
   const selectionBar = container.querySelector(".mail-selection-bar");
   expect(selectionBar).not.toBeNull();
   expect(container.querySelector(".mail-batch-bar")).toBeNull();
@@ -4056,6 +4076,9 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   expect(lastSpamReq).not.toContain("level=P0");
   expect(window.location.search).toContain("triage=spam");
 
+  // Selection bar is hidden by default until bulk-select mode is toggled on
+  expect(container.querySelector(".mail-selection-bar")).toBeNull();
+  await act(async () => { container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.click(); await flush(); });
   // Selection menu hides 选择待处理
   await act(async () => { container!.querySelector<HTMLButtonElement>(".mail-selection-bar__trigger")?.click(); await flush(); });
   expect(container.querySelector(".mail-selection-bar__menu")?.textContent).not.toContain("选择待处理");

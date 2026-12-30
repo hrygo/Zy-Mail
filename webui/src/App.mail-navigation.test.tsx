@@ -188,11 +188,11 @@ test("rejected browser-history navigation restores the editor URL", async () => 
 test("explicit new mail starts a fresh editor, including repeated new actions", async () => {
   await mount();
   expect(container.querySelector<HTMLElement>('[data-testid="navigation-compose"]')?.dataset.fresh).toBe("false");
-  await act(() => sidebar("写邮件").click());
+  await act(() => sidebar("新建一封").click());
   const firstNew = container.querySelector<HTMLElement>('[data-testid="navigation-compose"]')!;
   expect(firstNew.dataset.fresh).toBe("true");
   const firstInstance = firstNew.dataset.instance;
-  await act(() => sidebar("写邮件").click());
+  await act(() => sidebar("新建一封").click());
   expect(container.querySelector<HTMLElement>('[data-testid="navigation-compose"]')?.dataset.instance).not.toBe(firstInstance);
 });
 
@@ -217,7 +217,7 @@ test("draft list state survives compose and repeated new mail keeps the original
   await mount("mail-drafts");
   await clickTestId("draft-snapshot");
   await clickTestId("resume-reply");
-  await act(() => sidebar("写邮件").click());
+  await act(() => sidebar("新建一封").click());
   await clickTestId("compose-exit");
   const restored = JSON.parse(container.querySelector<HTMLElement>('[data-testid="navigation-drafts"]')!.dataset.state!);
   expect(restored).toMatchObject({ filter: "personal", page: 2, selectedPersonalId: "hc_reply_exact" });
@@ -311,9 +311,15 @@ test("opens history samples without marking read and restores automatic read on 
   expect(window.location.search).toContain("history_sample=1");
   expect(localStorage.getItem(NAVIGATION_STORAGE_KEY)).toBeNull();
 
-  await act(() => container.querySelector<HTMLButtonElement>('[title="点击标为已读"]')!.click());
+  await act(() => container.querySelector<HTMLButtonElement>(".mail-detail__overflow-trigger")!.click());
+  const markReadBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".mail-detail__overflow-menu button"))
+    .find((btn) => btn.textContent?.includes("标为已读"));
+  await act(() => markReadBtn!.click());
   expect(isRead).toBe(1);
-  await act(() => container.querySelector<HTMLButtonElement>('[title="点击标为未读"]')!.click());
+  await act(() => container.querySelector<HTMLButtonElement>(".mail-detail__overflow-trigger")!.click());
+  const markUnreadBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".mail-detail__overflow-menu button"))
+    .find((btn) => btn.textContent?.includes("标为未读"));
+  await act(() => markUnreadBtn!.click());
   expect(isRead).toBe(0);
 
   await act(async () => {

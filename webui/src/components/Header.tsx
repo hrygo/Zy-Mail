@@ -37,6 +37,7 @@ interface HeaderProps {
 
 export function Header({
   embedMode = "web",
+  health = null,
   dashboard,
   onSync,
   onOpenJobs,
@@ -156,6 +157,19 @@ export function Header({
       </div>
 
       <div className="zymail-header__right">
+        {health?.sessionState === "needs_action" && (
+          <button
+            type="button"
+            className="btn btn-xs zymail-header__session-alert"
+            onClick={onOpenStatus}
+            disabled={!onOpenStatus}
+            title="邮箱会话已过期，点击查看状态并重新登录"
+            aria-label="Coremail 待重登，点击查看状态"
+          >
+            <span className="zymail-header__session-alert-dot" aria-hidden="true" />
+            <span>Coremail 待重登</span>
+          </button>
+        )}
         {search && (
           <div className="zymail-header__search-slot">
             <GlobalMailSearch {...search} compact />

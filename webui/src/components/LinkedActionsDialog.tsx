@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionItem } from "../types";
 import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
-import "../styles/today.css";
 
 /** Explicitly resolve pending actions before handling their source email. */
 export function LinkedActionsDialog({

@@ -648,6 +648,7 @@ export function TodayWorkDetail({
           )}
         </div>
       </header>
+      <div className="today-work-detail__body">
       <h2 className="today-detail-title">{card.title}</h2>
       <p className="today-detail-reason">
         {focusReasonLabels[primaryFocusReason(card)]}
@@ -1549,6 +1550,7 @@ export function TodayWorkDetail({
           )}
         </details>
       )}
+      </div>
     </section>
   );
 }

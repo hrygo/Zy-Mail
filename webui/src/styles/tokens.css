@@ -525,7 +525,6 @@
   --gradient-agent-action: linear-gradient(135deg, var(--color-indigo-600) 0%, var(--color-indigo-700) 100%);
   --gradient-brand-icon: linear-gradient(135deg, var(--color-blue-500) 0%, var(--color-blue-600) 35%, var(--color-blue-700) 70%, var(--color-blue-900) 100%);
   --gradient-jobs-status-current: linear-gradient(135deg, var(--color-blue-50), var(--bg-surface));
-  --gradient-surface-fade: linear-gradient(180deg, var(--color-slate-50) 0%, var(--color-slate-100) 100%);
   --gradient-skeleton-sheen: linear-gradient(90deg, var(--color-white) 0%, var(--color-slate-100) 50%, var(--color-white) 100%);
   --gradient-search-skeleton-sheen: linear-gradient(90deg, var(--color-slate-50) 0%, var(--color-slate-100) 50%, var(--color-slate-50) 100%);
   --gradient-thread-tab-hero: linear-gradient(180deg, var(--surface-thread-highlight) 0%, var(--color-blue-50) 100%);
@@ -716,4 +715,11 @@
   --shadow-desktop-switch-thumb: 0 1px 3px rgba(15, 23, 42, 0.22);
   --shadow-desktop-btn-primary: 0 1px 2px rgba(29, 78, 216, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   --shadow-desktop-logo: 0 8px 20px -8px rgba(15, 23, 42, 0.18);
+
+  /* Shared Scrollbar Tokens (light surface & dark viewer/email surfaces) */
+  --scrollbar-thumb: var(--color-slate-300);
+  --scrollbar-thumb-hover: var(--color-slate-400);
+  --scrollbar-track: var(--color-transparent);
+  --scrollbar-dark-thumb: rgba(148, 163, 184, 0.42);
+  --scrollbar-dark-thumb-hover: rgba(148, 163, 184, 0.64);
 }

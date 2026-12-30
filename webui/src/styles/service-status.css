@@ -10,7 +10,9 @@
   min-height: 0;
   background: var(--surface-app);
   color: var(--text-primary);
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* ── Topbar Portal Leading & Inline Fallback Header ─────────────────────── */

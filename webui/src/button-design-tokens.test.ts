@@ -105,8 +105,8 @@ describe("Shared button design tokens", () => {
     expect(imageLightboxSource).not.toMatch(/const controlStyle|style=\{controlStyle\}|width:\s*34/);
   });
 
-  it("uses the shared small secondary button geometry for task completion", () => {
-    expect(actionItemsPanelSource).toContain('className="btn btn-sm btn-secondary action-item__complete-button"');
+  it("uses the shared icon-ghost button tokens for the task completion checkbox", () => {
+    expect(actionItemsPanelSource).toContain('className="btn btn-icon btn-ghost action-item__complete-button action-item-card__checkbox"');
     const localGeometry = indexCss.match(/\.action-item__complete-button\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(localGeometry).not.toMatch(/(?:height|min-height|padding|font-size|font-weight|border-radius)\s*:/);
   });
@@ -213,7 +213,7 @@ describe("Shared button design tokens", () => {
     expect(fieldFocusWithin).toContain("box-shadow: var(--focus-ring)");
     expect(readCssRule(indexCss, ".action-items-filter-toggle")).toContain("min-height: var(--control-md)");
     expect(readCssRule(indexCss, ".action-items-status-option input:focus-visible + span")).toContain("outline: 2px solid var(--focus-color)");
-    expect(actionItemsPanelSource).toContain('className="btn btn-icon btn-ghost action-item__delete-button"');
+    expect(actionItemsPanelSource).toContain('className="action-item-card__more-item action-item-card__more-item--danger action-item__delete-button"');
     expect(actionItemsPanelSource).toContain('aria-label={`删除行动项“${item.description || item.task}”`}');
 
     const coarseStart = indexCss.indexOf("@media (pointer: coarse)");

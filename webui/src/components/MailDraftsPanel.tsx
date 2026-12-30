@@ -241,6 +241,35 @@ function getApprovalTimeRemaining(
   return { expired: false, label: `还剩 ${Math.max(1, minutes)} 分钟可确认` };
 }
 
+type AgentApprovalSummaryMeta = {
+  pendingCount: number;
+  approvedCount: number;
+  nextExpiresAt: string | null;
+  hasInvalidPending: boolean;
+  totalCount: number;
+};
+
+const EMPTY_APPROVAL_SUMMARY: AgentApprovalSummaryMeta = {
+  pendingCount: 0,
+  approvedCount: 0,
+  nextExpiresAt: null,
+  hasInvalidPending: false,
+  totalCount: 0,
+};
+
+function formatApprovalRemainingShort(expiresAt: string | null, now = Date.now()): string | null {
+  if (!expiresAt) return null;
+  const target = Date.parse(expiresAt);
+  if (!Number.isFinite(target)) return null;
+  const diffMs = target - now;
+  if (diffMs <= 0) return "已超时";
+  const hours = Math.floor(diffMs / (1000 * 60 * 60));
+  const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  if (hours >= 24) return `剩 ${Math.floor(hours / 24)}d`;
+  if (hours > 0) return `剩 ${hours}h`;
+  return `剩 ${Math.max(1, minutes)}m`;
+}
+
 function sortDraftSummaries(summaries: MailDraftSummary[]): MailDraftSummary[] {
   return [...summaries].sort((left, right) => {
     const priorityOf = (status: MailDraftStatus) => (status === "awaiting_confirmation" ? 0 : status === "sent_unverified" ? 1 : 2);
@@ -714,8 +743,10 @@ function AgentApprovalSection({
   api,
   draftId,
   initialRequestId,
+  expanded = true,
   onDetailChange,
   onRequestChange,
+  onSummaryChange,
   externalBusy = false,
   tryBeginOperation,
   finishOperation,
@@ -724,8 +755,10 @@ function AgentApprovalSection({
   api: AgentApprovalApi;
   draftId: string;
   initialRequestId: string | null;
+  expanded?: boolean;
   onDetailChange?: (hasDetail: boolean) => void;
   onRequestChange?: (requestId: string) => void;
+  onSummaryChange?: (summary: AgentApprovalSummaryMeta) => void;
   externalBusy?: boolean;
   tryBeginOperation: () => boolean;
   finishOperation: () => void;
@@ -770,6 +803,23 @@ function AgentApprovalSection({
   useEffect(() => {
     onDetailChange?.(Boolean(detail && !detailLoading));
   }, [detail, detailLoading, onDetailChange]);
+
+  useEffect(() => {
+    if (!onSummaryChange) return;
+    const pending = requests.filter((item) => item.status === "pending");
+    const validPending = pending.filter((item) => !item.expired && item.binding_current);
+    const nextExpiresAt = validPending
+      .map((item) => item.expires_at)
+      .filter((value): value is string => Boolean(value))
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+    onSummaryChange({
+      pendingCount: pending.length,
+      approvedCount: requests.filter((item) => item.status === "approved").length,
+      nextExpiresAt,
+      hasInvalidPending: pending.some((item) => item.expired || !item.binding_current),
+      totalCount: requests.length,
+    });
+  }, [requests, onSummaryChange]);
 
   const loadRequests = useCallback(async () => {
     const generation = ++listGenerationRef.current;
@@ -891,9 +941,13 @@ function AgentApprovalSection({
     }
   };
 
+  if (!expanded) {
+    return null;
+  }
+
   if (unavailable) {
     return (
-      <div className="mail-draft-agent-approval" data-testid="mail-draft-agent-approval">
+      <div id="mail-draft-agent-approval-panel" className="mail-draft-agent-approval" data-testid="mail-draft-agent-approval">
         <DraftNotices error={null} message="当前版本暂不支持查看发送请求，请更新应用后再试。" />
       </div>
     );
@@ -901,7 +955,7 @@ function AgentApprovalSection({
 
   if (loading && requests.length === 0) {
     return (
-      <div className="mail-draft-agent-approval" data-testid="mail-draft-agent-approval">
+      <div id="mail-draft-agent-approval-panel" className="mail-draft-agent-approval" data-testid="mail-draft-agent-approval">
         <p className="mail-draft-muted">正在加载发送请求…</p>
       </div>
     );
@@ -911,7 +965,7 @@ function AgentApprovalSection({
     return null;
   }
 
-  const revocable = !readOnly && requests.some((item) => item.status === "pending" || item.status === "approved");
+  const revocable = !readOnly && requests.some((item) => item.status === "approved");
   const forceRequired = detail?.force_required === true;
   const pendingRequests = requests.filter((item) => item.status === "pending");
   const historyRequests = requests.filter((item) => item.status !== "pending");
@@ -957,6 +1011,7 @@ function AgentApprovalSection({
 
   return (
     <section
+      id="mail-draft-agent-approval-panel"
       className="mail-draft-agent-approval mail-draft-action-card"
       data-testid="mail-draft-agent-approval"
       aria-labelledby="mail-draft-agent-approval-title"
@@ -1213,6 +1268,10 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
   const [delivery, setDelivery] = useState<MailDraftDeliveryResponse | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [approvalDetailActive, setApprovalDetailActive] = useState(false);
+  const [approvalDrawerOpen, setApprovalDrawerOpen] = useState(
+    Boolean(entryState.approvalRequestId && entryState.selectedId),
+  );
+  const [approvalSummary, setApprovalSummary] = useState<AgentApprovalSummaryMeta>(EMPTY_APPROVAL_SUMMARY);
   const [bodyExpanded, setBodyExpanded] = useState(false);
   const previewSectionRef = useRef<HTMLElement | null>(null);
   const reviewWarningRef = useRef<HTMLElement | null>(null);
@@ -1221,6 +1280,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
 
   useEffect(() => {
     setApprovalDetailActive(false);
+    setApprovalSummary(EMPTY_APPROVAL_SUMMARY);
     setBodyExpanded(false);
     setInspectedRevision(null);
     setCopiedRecipients(false);
@@ -1523,8 +1583,11 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     if (approvalDraftIdRef.current !== selectedId) {
       approvalDraftIdRef.current = selectedId;
       setApprovalRequestId(null);
+      setApprovalDrawerOpen(false);
+    } else if (approvalRequestId) {
+      setApprovalDrawerOpen(true);
     }
-  }, [selectedId]);
+  }, [selectedId, approvalRequestId]);
 
   useEffect(() => {
     onStateChangeRef.current?.({
@@ -2587,6 +2650,14 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
         }
       }
 
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "Enter") {
+        if (filter !== "personal" && canPreview && !editor && !busy && !preview) {
+          event.preventDefault();
+          void handlePreview();
+        }
+        return;
+      }
+
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         if (preview && approvalToken && !busy && (!preview.force_required || forceConfirmed)) {
           event.preventDefault();
@@ -2597,6 +2668,12 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
 
       if (isEditing || event.metaKey || event.ctrlKey || event.altKey || target?.closest('[role="tablist"]')) return;
 
+      if (event.key === "Escape" && approvalDrawerOpen) {
+        event.preventDefault();
+        setApprovalDrawerOpen(false);
+        return;
+      }
+
       if (event.key === "e") {
         if (filter === "personal" && selectedPersonalDraft && !personalEditor && !busy) {
           event.preventDefault();
@@ -2604,14 +2681,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
         } else if (filter !== "personal" && canEdit && !editor && !busy) {
           event.preventDefault();
           startEdit();
-        }
-        return;
-      }
-
-      if (event.key === "p") {
-        if (filter !== "personal" && canPreview && !editor && !busy) {
-          event.preventDefault();
-          void handlePreview();
         }
         return;
       }
@@ -2697,18 +2766,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
     description: string;
     hint?: string;
   } | null = (() => {
-    if (!draft) return null;
-    if (preview && approvalToken) {
-      return {
-        tone: "confirm",
-        icon: "shield-check",
-        title: "确认发送这封邮件？",
-        description: "核对收件人与内容后，点击下方「确认发送」立即发出（无法撤回）。",
-        hint: preview.approval_expires_at
-          ? `确认有效期至 ${formatBeijingDateTime(preview.approval_expires_at)}，过期需重新准备。`
-          : undefined,
-      };
-    }
+    if (!draft || hasPreviewConfirmation) return null;
     switch (draft.status) {
       case "sent":
         return {
@@ -2735,19 +2793,8 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           description: "邮件尚未发出，可直接重试或先编辑内容。",
         };
       case "awaiting_confirmation":
-        return {
-          tone: "attention",
-          icon: "hourglass",
-          title: "这封邮件还没发出",
-          description: "AI 助手已起草完成，请核对下方收件人、原邮件与正文，无误后点底部「准备发送」放行。",
-        };
       default:
-        return {
-          tone: "neutral",
-          icon: "pen",
-          title: "这封邮件还没准备好",
-          description: "可继续编辑内容，完成后点下方「准备发送」。",
-        };
+        return null;
     }
   })();
 
@@ -4029,6 +4076,38 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     <UiIcon name="bot" size={11} /> AI 助手起草
                   </span>
                 )}
+                {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
+                  const expiryText = approvalSummary.pendingCount > 0
+                    ? approvalSummary.hasInvalidPending
+                      ? "请求已失效"
+                      : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
+                    : null;
+                  return (
+                    <>
+                      {expiryText && (
+                        <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
+                          <UiIcon name="clock" size={11} /> {expiryText}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className={`btn btn-xs mail-draft-approval-toggle${approvalDrawerOpen ? " mail-draft-approval-toggle--active" : ""}`}
+                        data-testid="mail-draft-approval-toggle"
+                        aria-expanded={approvalDrawerOpen}
+                        aria-controls="mail-draft-agent-approval-panel"
+                        onClick={() => setApprovalDrawerOpen((prev) => !prev)}
+                        disabled={busy}
+                      >
+                        <UiIcon name="shield-check" size={12} />
+                        <span>
+                          {approvalSummary.pendingCount > 0
+                            ? `审批详情（${approvalSummary.pendingCount}）`
+                            : "审批详情"}
+                        </span>
+                      </button>
+                    </>
+                  );
+                })()}
                 <div className="mail-draft-tabs-nav mail-draft-view-tabs" role="tablist" aria-label="草稿详情">
                   <button
                     type="button"
@@ -4330,8 +4409,10 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       api={approvalApi}
                       draftId={draft.draft_id}
                       initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
+                      expanded={approvalDrawerOpen}
                       onDetailChange={setApprovalDetailActive}
                       onRequestChange={setApprovalRequestId}
+                      onSummaryChange={setApprovalSummary}
                       externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
                       tryBeginOperation={tryBeginApprovalOperation}
                       finishOperation={finishApprovalOperation}
@@ -4672,7 +4753,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     </span>
                   ) : draft.status === "awaiting_confirmation" ? (
                     <span className="mail-draft-dock-status-text mail-draft-dock-status-text--pending">
-                      <UiIcon name="hourglass" size={14} /> 这封邮件还没发出，核对后点右侧「准备发送」
+                      <UiIcon name="hourglass" size={14} /> 尚未发出 · 核对后点右侧「准备发送」
                     </span>
                   ) : draft.status === "sending" ? (
                     <span className="mail-draft-dock-status-text mail-draft-dock-status-text--busy">
@@ -4746,10 +4827,11 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     className="btn btn-primary btn-md mail-draft-dock-btn-preview"
                     onClick={handlePreview}
                     disabled={busy}
-                    title="快捷键：p"
+                    title="快捷键：⌘⇧↵ / Ctrl+Shift+Enter"
                   >
                     <UiIcon name="shield-check" size={14} />
                     {busy ? "处理中…" : "准备发送"}
+                    {!busy && <kbd className="mail-draft-kbd">⌘⇧↵</kbd>}
                   </button>
                 ) : draft.status === "sent_unverified" && (api.verifyMailDraft || api.resolveUnverifiedMailDraft) ? (
                   <>

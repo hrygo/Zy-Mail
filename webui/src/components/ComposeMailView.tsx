@@ -575,6 +575,8 @@ export function ComposeMailView({
   const selectedEmailTemplateIdRef = useRef(selectedEmailTemplateId);
   selectedEmailTemplateIdRef.current = selectedEmailTemplateId;
   const [zenMode, setZenMode] = useState(false);
+  const [subjectTagsOpen, setSubjectTagsOpen] = useState(false);
+  const [moreFormatsOpen, setMoreFormatsOpen] = useState(false);
   const [attachmentGuardOpen, setAttachmentGuardOpen] = useState(false);
   const [attachmentGuardBypassed, setAttachmentGuardBypassed] = useState(false);
   const [undoCountdown, setUndoCountdown] = useState<number | null>(null);
@@ -599,6 +601,10 @@ export function ComposeMailView({
   const snippetsBtnRef = useRef<HTMLButtonElement | null>(null);
   const shortcutsPanelRef = useRef<HTMLDivElement | null>(null);
   const shortcutsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const subjectTagsRef = useRef<HTMLDivElement | null>(null);
+  const subjectTagsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreFormatsRef = useRef<HTMLDivElement | null>(null);
+  const moreFormatsBtnRef = useRef<HTMLButtonElement | null>(null);
   const mountedRef = useRef(false);
   const recipientDraftSequence = useRef(0);
   const lastHtmlRef = useRef("");
@@ -2343,6 +2349,7 @@ export function ComposeMailView({
       }
       return prev ? `${tag} ${prev}` : `${tag} `;
     });
+    setSubjectTagsOpen(false);
     markDirty();
     const subjectInput = formRef.current?.querySelector("#compose-subject") as HTMLInputElement | null;
     subjectInput?.focus();
@@ -2660,15 +2667,18 @@ export function ComposeMailView({
     }
     if (mergedRecipients.to.length === 0) {
       setGeneralError("发送前至少需要一个收件人");
+      formRef.current?.querySelector<HTMLInputElement>('[data-testid="recipient-picker-to"] input')?.focus();
       return;
     }
     if (!latest.subject.trim()) {
       setGeneralError("发送前必须填写主题");
+      subjectInputRef.current?.focus();
       return;
     }
     const sanitizedHtml = sanitizeEmailHtml(latest.htmlBody);
     if (!hasVisibleBodyContent(sanitizedHtml) && !current.text_body.trim()) {
       setGeneralError("发送前正文不能为空");
+      editorRef.current?.focus();
       return;
     }
 
@@ -3185,17 +3195,30 @@ export function ComposeMailView({
         shortcutsOpen &&
         shortcutsPanelRef.current &&
         !shortcutsPanelRef.current.contains(target) &&
-        shortcutsBtnRef.current &&
-        !shortcutsBtnRef.current.contains(target)
+        !(shortcutsBtnRef.current && shortcutsBtnRef.current.contains(target))
       ) {
         setShortcutsOpen(false);
+      }
+      if (
+        subjectTagsOpen &&
+        subjectTagsRef.current &&
+        !subjectTagsRef.current.contains(target)
+      ) {
+        setSubjectTagsOpen(false);
+      }
+      if (
+        moreFormatsOpen &&
+        moreFormatsRef.current &&
+        !moreFormatsRef.current.contains(target)
+      ) {
+        setMoreFormatsOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
     };
-  }, [closeEmailTemplates, closeLinkPopover, draftsOpen, emailTemplatesOpen, linkPopoverOpen, shortcutsOpen, snippetsOpen]);
+  }, [closeEmailTemplates, closeLinkPopover, draftsOpen, emailTemplatesOpen, linkPopoverOpen, moreFormatsOpen, shortcutsOpen, snippetsOpen, subjectTagsOpen]);
 
   const handleFormKeyDown = useCallback((event: React.KeyboardEvent) => {
     if (undoCountdown !== null) {
@@ -3247,7 +3270,19 @@ export function ComposeMailView({
       if (shortcutsOpen) {
         event.preventDefault();
         setShortcutsOpen(false);
-        requestAnimationFrame(() => shortcutsBtnRef.current?.focus());
+        requestAnimationFrame(() => (shortcutsBtnRef.current || moreFormatsBtnRef.current)?.focus());
+        return;
+      }
+      if (subjectTagsOpen) {
+        event.preventDefault();
+        setSubjectTagsOpen(false);
+        requestAnimationFrame(() => subjectTagsBtnRef.current?.focus());
+        return;
+      }
+      if (moreFormatsOpen) {
+        event.preventDefault();
+        setMoreFormatsOpen(false);
+        requestAnimationFrame(() => moreFormatsBtnRef.current?.focus());
         return;
       }
       if (slashMenuOpen) {
@@ -3350,6 +3385,7 @@ export function ComposeMailView({
     htmlBody,
     insertTodayDate,
     linkPopoverOpen,
+    moreFormatsOpen,
     openLinkPopover,
     pendingRecipients.hasInvalid,
     protectedConfirm,
@@ -3362,6 +3398,7 @@ export function ComposeMailView({
     slashMenuOpen,
     snippetsOpen,
     subject,
+    subjectTagsOpen,
     trackFormOpen,
     undoCountdown,
     zenMode,
@@ -4109,18 +4146,35 @@ export function ComposeMailView({
                     )}
                   </div>
                   {editable && intent.mode === "new" && (
-                    <div className="compose-subject-tags" aria-label="快捷主题标签">
-                      {SUBJECT_QUICK_TAGS.map((tag) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          className="compose-subject-tag-chip"
-                          onClick={() => insertSubjectTag(tag)}
-                          title={`插入主题前缀 ${tag}`}
-                        >
-                          {tag}
-                        </button>
-                      ))}
+                    <div ref={subjectTagsRef} className="compose-subject-tags-wrap">
+                      <button
+                        ref={subjectTagsBtnRef}
+                        type="button"
+                        className={`btn btn-secondary btn-xs compose-subject-tag-trigger${subjectTagsOpen ? " compose-toolbar__button--active" : ""}`}
+                        data-testid="compose-subject-tag-trigger"
+                        aria-label="主题前缀"
+                        aria-haspopup="menu"
+                        aria-expanded={subjectTagsOpen}
+                        onClick={() => setSubjectTagsOpen((prev) => !prev)}
+                      >
+                        <span>前缀 ▾</span>
+                      </button>
+                      {subjectTagsOpen && (
+                        <div className="compose-subject-tags-popover" role="menu" aria-label="快捷主题标签">
+                          {SUBJECT_QUICK_TAGS.map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              role="menuitem"
+                              className="compose-subject-tag-chip"
+                              onClick={() => insertSubjectTag(tag)}
+                              title={`插入主题前缀 ${tag}`}
+                            >
+                              {tag}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -4153,43 +4207,6 @@ export function ComposeMailView({
           )}
 
           <div className="compose-editor-wrap" onClick={handleEditorWrapClick}>
-            {editable && (
-              <div className="compose-document-bar" aria-label="正文版式设置">
-                <div className="compose-document-bar__identity">
-                  <span className="compose-document-bar__icon" aria-hidden="true">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="3" width="18" height="18" rx="1.5" />
-                      <path d="M7 8h10M7 12h7M7 16h5" />
-                    </svg>
-                  </span>
-                  <div className="compose-document-bar__copy">
-                    <span className="compose-document-bar__label">正文版式</span>
-                    <span className="compose-document-bar__value">
-                      {appliedEmailTemplate ? appliedEmailTemplate.name : "保留当前正文格式"}
-                    </span>
-                  </div>
-                  {appliedEmailTemplate && (
-                    <span className="compose-document-bar__applied">已应用</span>
-                  )}
-                </div>
-                <button
-                  ref={emailTemplateButtonRef}
-                  className="compose-document-bar__action"
-                  type="button"
-                  aria-label="办公邮件模板"
-                  aria-expanded={emailTemplatesOpen}
-                  aria-haspopup="dialog"
-                  title="选择正文版式或导入 Markdown"
-                  onClick={toggleEmailTemplates}
-                  disabled={!editable || emailTemplateBusy}
-                >
-                  <span>{appliedEmailTemplate ? "更换版式" : "选择模板"}</span>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m9 18 6-6-6-6" />
-                  </svg>
-                </button>
-              </div>
-            )}
             {!emailTemplatesOpen && emailTemplateMessage && (
               <p className="compose-document-bar__note" role="status">{emailTemplateMessage}</p>
             )}
@@ -4285,22 +4302,6 @@ export function ComposeMailView({
                       <line x1="4" y1="21" x2="20" y2="21" />
                     </svg>
                   </button>
-                  <button
-                    className={`btn btn-secondary btn-icon compose-toolbar__button ${activeFormats.strikeThrough ? "compose-toolbar__button--active" : ""}`}
-                    type="button"
-                    aria-label="删除线"
-                    aria-pressed={Boolean(activeFormats.strikeThrough)}
-                    title="删除线 (⌘⇧X)"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runEditorCommand("strikeThrough")}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M16 4H9a3 3 0 0 0-2.83 4" />
-                      <path d="M14 12a4 4 0 0 1 0 8H6" />
-                      <line x1="4" y1="12" x2="20" y2="12" />
-                    </svg>
-                  </button>
                 </div>
 
                 <div className="compose-toolbar__divider" />
@@ -4317,33 +4318,6 @@ export function ComposeMailView({
                     disabled={!editable}
                   >
                     <span>H2</span>
-                  </button>
-                  <button
-                    className={`btn btn-secondary btn-icon compose-toolbar__button compose-toolbar__button--text ${activeFormats.h3 ? "compose-toolbar__button--active" : ""}`}
-                    type="button"
-                    aria-label="三级标题"
-                    aria-pressed={Boolean(activeFormats.h3)}
-                    title="三级标题 (H3)"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => setBlockFormat(activeFormats.h3 ? "p" : "h3")}
-                    disabled={!editable}
-                  >
-                    <span>H3</span>
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-icon compose-toolbar__button"
-                    type="button"
-                    aria-label="分割线"
-                    title="插入分割线"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runEditorCommand("insertHorizontalRule")}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <line x1="3" y1="12" x2="21" y2="12" />
-                      <line x1="8" y1="6" x2="16" y2="6" strokeWidth="1.5" />
-                      <line x1="8" y1="18" x2="16" y2="18" strokeWidth="1.5" />
-                    </svg>
                   </button>
                   <button
                     className={`btn btn-secondary btn-icon compose-toolbar__button ${activeFormats.insertUnorderedList ? "compose-toolbar__button--active" : ""}`}
@@ -4365,25 +4339,6 @@ export function ComposeMailView({
                     </svg>
                   </button>
                   <button
-                    className={`btn btn-secondary btn-icon compose-toolbar__button ${activeFormats.insertOrderedList ? "compose-toolbar__button--active" : ""}`}
-                    type="button"
-                    aria-label="编号列表"
-                    aria-pressed={Boolean(activeFormats.insertOrderedList)}
-                    title="编号列表"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runEditorCommand("insertOrderedList")}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <line x1="10" y1="6" x2="21" y2="6" />
-                      <line x1="10" y1="12" x2="21" y2="12" />
-                      <line x1="10" y1="18" x2="21" y2="18" />
-                      <path d="M4 6h1v4" />
-                      <path d="M4 10h2" />
-                      <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
-                    </svg>
-                  </button>
-                  <button
                     className="btn btn-secondary btn-icon compose-toolbar__button"
                     type="button"
                     aria-label="引用块"
@@ -4395,55 +4350,6 @@ export function ComposeMailView({
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z" />
                       <path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z" />
-                    </svg>
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-icon compose-toolbar__button"
-                    type="button"
-                    aria-label="高光提示块"
-                    title="插入高光提示块 (/callout)"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={insertCalloutBlock}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="10" />
-                      <line x1="12" y1="16" x2="12" y2="12" />
-                      <line x1="12" y1="8" x2="12.01" y2="8" />
-                    </svg>
-                  </button>
-                </div>
-
-                <div className="compose-toolbar__divider" />
-
-                <div className="compose-toolbar__group">
-                  <button
-                    className="btn btn-secondary btn-icon compose-toolbar__button"
-                    type="button"
-                    aria-label="代码块"
-                    title="插入代码块 (```+空格 或 /code)"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={insertCodeBlock}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="3" y="3" width="18" height="18" rx="2" />
-                      <polyline points="9 9 7 12 9 15" />
-                      <polyline points="15 9 17 12 15 15" />
-                    </svg>
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-icon compose-toolbar__button"
-                    type="button"
-                    aria-label="行内代码"
-                    title="行内代码"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={toggleInlineCode}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <polyline points="16 18 22 12 16 6" />
-                      <polyline points="8 6 2 12 8 18" />
                     </svg>
                   </button>
                   <button
@@ -4462,25 +4368,165 @@ export function ComposeMailView({
                       <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
                     </svg>
                   </button>
-                  <button
-                    className="btn btn-secondary btn-icon compose-toolbar__button"
-                    type="button"
-                    aria-label="清除格式"
-                    title="清除格式"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runEditorCommand("removeFormat")}
-                    disabled={!editable}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
-                      <path d="M22 21H7" />
-                      <path d="m5 11 9 9" />
-                    </svg>
-                  </button>
+                  <div ref={moreFormatsRef} className="compose-toolbar-more-wrap">
+                    <button
+                      ref={moreFormatsBtnRef}
+                      className={`btn btn-secondary btn-icon compose-toolbar__button${moreFormatsOpen ? " compose-toolbar__button--active" : ""}`}
+                      type="button"
+                      data-testid="compose-toolbar-more"
+                      aria-label="更多格式选项"
+                      aria-haspopup="menu"
+                      aria-expanded={moreFormatsOpen}
+                      title="更多格式与快捷键"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setMoreFormatsOpen((prev) => !prev)}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="19" cy="12" r="1.8" />
+                      </svg>
+                    </button>
+                    {moreFormatsOpen && (
+                      <div className="compose-toolbar-more-popover" role="menu" aria-label="更多格式选项">
+                        <button
+                          className={`compose-toolbar-more-item${activeFormats.strikeThrough ? " compose-toolbar__button--active" : ""}`}
+                          type="button"
+                          role="menuitem"
+                          aria-label="删除线"
+                          aria-pressed={Boolean(activeFormats.strikeThrough)}
+                          title="删除线 (⌘⇧X)"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { runEditorCommand("strikeThrough"); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          删除线
+                        </button>
+                        <button
+                          className={`compose-toolbar-more-item${activeFormats.h3 ? " compose-toolbar__button--active" : ""}`}
+                          type="button"
+                          role="menuitem"
+                          aria-label="三级标题"
+                          aria-pressed={Boolean(activeFormats.h3)}
+                          title="三级标题 (H3)"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { setBlockFormat(activeFormats.h3 ? "p" : "h3"); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          三级标题 (H3)
+                        </button>
+                        <button
+                          className="compose-toolbar-more-item"
+                          type="button"
+                          role="menuitem"
+                          aria-label="分割线"
+                          title="插入分割线"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { runEditorCommand("insertHorizontalRule"); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          分割线
+                        </button>
+                        <button
+                          className={`compose-toolbar-more-item${activeFormats.insertOrderedList ? " compose-toolbar__button--active" : ""}`}
+                          type="button"
+                          role="menuitem"
+                          aria-label="编号列表"
+                          aria-pressed={Boolean(activeFormats.insertOrderedList)}
+                          title="编号列表"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { runEditorCommand("insertOrderedList"); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          编号列表
+                        </button>
+                        <button
+                          className="compose-toolbar-more-item"
+                          type="button"
+                          role="menuitem"
+                          aria-label="高光提示块"
+                          title="插入高光提示块 (/callout)"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { insertCalloutBlock(); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          高光提示块
+                        </button>
+                        <button
+                          className="compose-toolbar-more-item"
+                          type="button"
+                          role="menuitem"
+                          aria-label="代码块"
+                          title="插入代码块 (```+空格 或 /code)"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { insertCodeBlock(); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          代码块
+                        </button>
+                        <button
+                          className="compose-toolbar-more-item"
+                          type="button"
+                          role="menuitem"
+                          aria-label="行内代码"
+                          title="行内代码"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { toggleInlineCode(); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          行内代码
+                        </button>
+                        <button
+                          className="compose-toolbar-more-item"
+                          type="button"
+                          role="menuitem"
+                          aria-label="清除格式"
+                          title="清除格式"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => { runEditorCommand("removeFormat"); setMoreFormatsOpen(false); }}
+                          disabled={!editable}
+                        >
+                          清除格式
+                        </button>
+                        <button
+                          ref={shortcutsBtnRef}
+                          className={`compose-toolbar-more-item${shortcutsOpen ? " compose-toolbar__button--active" : ""}`}
+                          type="button"
+                          role="menuitem"
+                          aria-label="快捷键提示"
+                          aria-haspopup="dialog"
+                          aria-expanded={shortcutsOpen}
+                          title="常用快捷键"
+                          onClick={() => { setMoreFormatsOpen(false); setShortcutsOpen((prev) => !prev); }}
+                        >
+                          快捷键提示
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="compose-toolbar__group compose-toolbar__group--right">
                   <div className="compose-toolbar__divider" />
+                  {editable && (
+                    <button
+                      ref={emailTemplateButtonRef}
+                      className={`btn btn-secondary btn-sm compose-toolbar__template-btn${appliedEmailTemplate ? " compose-toolbar__template-btn--applied" : ""}${emailTemplatesOpen ? " compose-toolbar__button--active" : ""}`}
+                      type="button"
+                      aria-label="办公邮件模板"
+                      aria-expanded={emailTemplatesOpen}
+                      aria-haspopup="dialog"
+                      title={appliedEmailTemplate ? `已应用版式：${appliedEmailTemplate.name}（点击更换）` : "选择正文版式或导入 Markdown"}
+                      onClick={toggleEmailTemplates}
+                      disabled={!editable || emailTemplateBusy}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18" rx="1.5" />
+                        <path d="M7 8h10M7 12h7M7 16h5" />
+                      </svg>
+                      <span>{appliedEmailTemplate ? `版式：${appliedEmailTemplate.name}` : "模板 ▾"}</span>
+                    </button>
+                  )}
                   <button
                     ref={snippetsBtnRef}
                     className={`btn btn-secondary btn-sm compose-toolbar__snippets-btn ${snippetsOpen ? "compose-toolbar__button--active" : ""}`}
@@ -4504,22 +4550,6 @@ export function ComposeMailView({
                     <span>添加附件</span>
                     <input ref={attachmentInputRef} data-testid="compose-attachment-input" type="file" multiple hidden onChange={(event) => void handleAttachmentChange(event)} disabled={!editable || attachmentBusy} />
                   </label>
-                  <button
-                    ref={shortcutsBtnRef}
-                    className={`btn btn-secondary btn-icon compose-toolbar__button ${shortcutsOpen ? "compose-toolbar__button--active" : ""}`}
-                    type="button"
-                    aria-label="快捷键提示"
-                    aria-haspopup="dialog"
-                    aria-expanded={shortcutsOpen}
-                    title="常用快捷键"
-                    onClick={() => setShortcutsOpen((prev) => !prev)}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                      <line x1="12" y1="17" x2="12.01" y2="17" />
-                    </svg>
-                  </button>
                   <button
                     className={`btn btn-secondary btn-icon compose-toolbar__button ${zenMode ? "compose-toolbar__button--active" : ""}`}
                     type="button"

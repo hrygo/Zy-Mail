@@ -490,6 +490,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-4) var(--shell-padding) 0;
@@ -886,6 +887,32 @@
 .compose-input--subject::placeholder {
   color: var(--text-muted);
   font-weight: var(--weight-regular);
+}
+
+.compose-subject-tags-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.compose-subject-tag-trigger {
+  white-space: nowrap;
+}
+
+.compose-subject-tags-popover {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--layer-popover);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 210px;
+  max-width: 280px;
+  padding: var(--space-2);
+  background: var(--bg-card);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
 }
 
 .compose-subject-tags {
@@ -1565,6 +1592,7 @@
 .compose-editor {
   flex: 1 1 auto;
   min-height: 160px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-4) 0;
@@ -2301,6 +2329,83 @@
   font-weight: var(--weight-bold);
   font-family: var(--font-mono, monospace);
   letter-spacing: var(--tracking-tight);
+}
+
+.compose-toolbar-more-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.compose-toolbar-more-popover {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  z-index: var(--layer-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 152px;
+  padding: var(--space-1);
+  background: var(--bg-card);
+  border: var(--border-width) solid var(--border-card);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.compose-toolbar-more-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-transparent);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.compose-toolbar-more-item:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.compose-toolbar-more-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.compose-toolbar-more-item:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.compose-toolbar__template-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.compose-toolbar__template-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compose-toolbar__template-btn--applied {
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
 }
 
 .compose-toolbar__snippets-btn {

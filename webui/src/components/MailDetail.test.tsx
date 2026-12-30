@@ -1,11 +1,39 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MailDetail } from "./MailDetail";
 import { IMAGE_PREVIEW_RESTORE_FOCUS_MESSAGE_TYPE } from "../image-preview";
 
 let container: HTMLDivElement | undefined;
 let root: ReturnType<typeof createRoot> | undefined;
+
+async function openOverflowMenu(scope: ParentNode): Promise<HTMLElement> {
+  const existing = scope.querySelector<HTMLElement>(".mail-detail__overflow-menu");
+  if (existing) return existing;
+  const trigger = scope.querySelector<HTMLButtonElement>(".mail-detail__overflow-trigger");
+  expect(trigger, "overflow menu trigger").not.toBeNull();
+  await act(async () => {
+    trigger!.click();
+    await Promise.resolve();
+  });
+  const menu = scope.querySelector<HTMLElement>(".mail-detail__overflow-menu");
+  expect(menu, "overflow menu").not.toBeNull();
+  return menu!;
+}
+
+async function openComposeSplitMenu(scope: ParentNode): Promise<HTMLElement> {
+  const existing = scope.querySelector<HTMLElement>(".mail-compose-split__menu");
+  if (existing) return existing;
+  const toggle = scope.querySelector<HTMLButtonElement>(".mail-compose-split__toggle");
+  expect(toggle, "compose split toggle").not.toBeNull();
+  await act(async () => {
+    toggle!.click();
+    await Promise.resolve();
+  });
+  const menu = scope.querySelector<HTMLElement>(".mail-compose-split__menu");
+  expect(menu, "compose split menu").not.toBeNull();
+  return menu!;
+}
 
 async function renderHtmlMail(htmlBody = '<img src="/api/images/7" alt="架构图">'): Promise<HTMLIFrameElement> {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
@@ -46,11 +74,27 @@ function dispatchPreviewMessage(source: MessageEventSource | null, src: string):
   });
 }
 
+function clearBodyThemeStorage(): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem?.("zymail_body_theme");
+      localStorage.clear?.();
+    }
+  } catch {
+    // Ignore when Node/runtime disables localStorage without --localstorage-file
+  }
+}
+
+beforeEach(() => {
+  clearBodyThemeStorage();
+});
+
 afterEach(async () => {
   if (root) await act(() => root?.unmount());
   container?.remove();
   root = undefined;
   container = undefined;
+  clearBodyThemeStorage();
   vi.unstubAllGlobals();
 });
 
@@ -162,7 +206,8 @@ test("marks an inbound mail locally after it is opened", async () => {
     body: JSON.stringify({ is_read: 1 }),
   }));
   expect(onReadChange).toHaveBeenCalledWith(7, true);
-  expect(container.textContent).toContain("标为未读");
+  const menu = await openOverflowMenu(container);
+  expect(menu.textContent).toContain("标为未读");
 });
 
 test.each([
@@ -186,14 +231,21 @@ test.each([
   root = createRoot(container);
 
   await act(async () => {
-    root?.render(<MailDetail id={7} />);
+    root?.render(<MailDetail id={7} onOpenHumanCompose={vi.fn()} />);
     await Promise.resolve();
     await Promise.resolve();
   });
 
   const buttonLabels = Array.from(container.querySelectorAll("button"), (button) => button.textContent);
   expect(buttonLabels.some((label) => /标为已读|标为未读|标记已处理|标记未处理|标为垃圾|移出垃圾/.test(label || ""))).toBe(false);
-  expect(buttonLabels.some((label) => label?.includes("转发"))).toBe(true);
+  const overflowMenu = await openOverflowMenu(container);
+  expect(overflowMenu.textContent).not.toMatch(/标为已读|标为未读|标记已处理|标记未处理|标为垃圾|移出垃圾/);
+  const splitMain = container.querySelector<HTMLButtonElement>(".mail-compose-split__main");
+  const splitToggle = container.querySelector<HTMLButtonElement>(".mail-compose-split__toggle");
+  expect(splitMain).not.toBeNull();
+  expect(splitToggle).not.toBeNull();
+  const splitMenu = await openComposeSplitMenu(container);
+  expect(splitMenu.textContent).toContain("转发");
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/emails/7/read")).toBe(false);
 });
 
@@ -304,7 +356,8 @@ test("rolls back an inbound mail read toggle when local persistence fails", asyn
   });
 
   expect(fetchMock.mock.calls.some(([url]) => url === "/api/emails/7/read")).toBe(false);
-  const readButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("标为未读"));
+  const menu = await openOverflowMenu(container);
+  const readButton = Array.from(menu.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("标为未读"));
   expect(readButton).toBeDefined();
   await act(async () => {
     readButton?.click();
@@ -313,7 +366,8 @@ test("rolls back an inbound mail read toggle when local persistence fails", asyn
   });
   expect(onReadChange).not.toHaveBeenCalled();
   expect(container.textContent).toContain("本地数据库暂不可用");
-  expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent?.includes("标为未读"))).toBe(true);
+  const menuAfterRollback = await openOverflowMenu(container);
+  expect(Array.from(menuAfterRollback.querySelectorAll("button")).some((button) => button.textContent?.includes("标为未读"))).toBe(true);
 });
 
 test("keeps the nested return control stable and callable", async () => {
@@ -701,9 +755,11 @@ test("keeps dark-mode contrasts readable for templated emails without bordering 
   expect(lightSrcDoc).toContain("display: table; max-width: 100%;");
   expect(lightSrcDoc).toContain('[data-mail-block="signature"] table');
 
-  const darkButton = container?.querySelector<HTMLButtonElement>('button[aria-label="暗色卡片"]');
-  expect(darkButton).not.toBeNull();
-  act(() => {
+  const overflowMenu = await openOverflowMenu(container!);
+  const darkButton = Array.from(overflowMenu.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("切换暗色正文阅读"));
+  expect(darkButton).toBeDefined();
+  await act(async () => {
     darkButton?.click();
   });
   const srcdoc = iframe.getAttribute("srcdoc") || "";
@@ -721,7 +777,11 @@ test("adds space above a legacy signature in either reading theme", async () => 
   const spacing = 'div[data-mail-block="signature"]:not([style]):not(:empty) { margin-top: 24px; }';
   expect(iframe.srcdoc).toContain(spacing);
 
-  act(() => container?.querySelector<HTMLButtonElement>('button[aria-label="暗色卡片"]')?.click());
+  const overflowMenu = await openOverflowMenu(container!);
+  const darkButton = Array.from(overflowMenu.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("切换暗色正文阅读"));
+  expect(darkButton).toBeDefined();
+  await act(async () => darkButton?.click());
   expect(iframe.srcdoc).toContain(spacing);
 });
 
@@ -948,12 +1008,12 @@ test("renders reply and forward buttons and opens the human compose flow", async
     await Promise.resolve();
   });
 
-  const buttons = Array.from(container.querySelectorAll("button"));
-  const replyBtn = buttons.find((btn) => btn.textContent?.includes("回复"));
-  const forwardBtn = buttons.find((btn) => btn.textContent?.includes("转发"));
+  const replyBtn = container.querySelector<HTMLButtonElement>(".mail-compose-split__main");
+  const splitToggle = container.querySelector<HTMLButtonElement>(".mail-compose-split__toggle");
 
-  expect(replyBtn).toBeDefined();
-  expect(forwardBtn).toBeDefined();
+  expect(replyBtn).not.toBeNull();
+  expect(replyBtn?.textContent).toContain("回复");
+  expect(splitToggle).not.toBeNull();
   expect(container.querySelector(".mail-detail__inline-composer")).toBeNull();
 
   // Click reply -> the app-level human compose navigator receives only the source ID.
@@ -965,16 +1025,20 @@ test("renders reply and forward buttons and opens the human compose flow", async
 
   expect(onOpenHumanCompose).toHaveBeenCalledWith({ mode: "reply", sourceEmailId: 7, replyScope: "sender" });
 
-  const replyAllBtn = buttons.find((btn) => btn.textContent?.includes("回复全部"));
+  const splitMenu = await openComposeSplitMenu(container);
+  const replyAllBtn = Array.from(splitMenu.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("回复全部"));
+  expect(replyAllBtn).toBeDefined();
   await act(async () => replyAllBtn?.click());
   expect(onOpenHumanCompose).toHaveBeenCalledWith({ mode: "reply", sourceEmailId: 7, replyScope: "all" });
 
-  // Click forward button -> the same human compose navigator receives a forward intent.
+  // Re-open split menu and click forward -> the same human compose navigator receives a forward intent.
+  const splitMenuForForward = await openComposeSplitMenu(container);
+  const forwardBtn = Array.from(splitMenuForForward.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("转发"));
+  expect(forwardBtn).toBeDefined();
   await act(async () => {
-    const updatedForwardBtn = Array.from(container!.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("转发")
-    );
-    updatedForwardBtn?.click();
+    forwardBtn?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -1264,12 +1328,17 @@ test("disables reply, forward, agent prompt, and renders security banner for spa
   expect(banner).not.toBeNull();
   expect(banner?.textContent).toContain("安全拦截：此邮件已被识别或标记为垃圾邮件");
 
-  // Reply and Forward buttons disabled
+  // Reply primary button and split dropdown toggle (reply-all/forward) are both disabled
   const buttons = Array.from(container.querySelectorAll("button"));
-  const replyBtn = buttons.find((b) => b.textContent?.includes("回复"));
-  const forwardBtn = buttons.find((b) => b.textContent?.includes("转发"));
+  const replyBtn = container.querySelector<HTMLButtonElement>(".mail-compose-split__main");
+  const splitToggle = container.querySelector<HTMLButtonElement>(".mail-compose-split__toggle");
+  expect(replyBtn?.textContent).toContain("回复");
   expect(replyBtn?.disabled).toBe(true);
-  expect(forwardBtn?.disabled).toBe(true);
+  expect(splitToggle?.disabled).toBe(true);
+  await act(async () => {
+    splitToggle?.click();
+  });
+  expect(container.querySelector(".mail-compose-split__menu")).toBeNull();
 
   // Agent prompt disabled
   expect(container.textContent).toContain("垃圾邮件已禁用 Agent 提示词");
@@ -1334,11 +1403,15 @@ test("identifies algorithmic spam intent and disables dangerous operations even 
   const banner = container.querySelector(".mail-detail__spam-banner");
   expect(banner).not.toBeNull();
 
-  const buttons = Array.from(container.querySelectorAll("button"));
-  const replyBtn = buttons.find((b) => b.textContent?.includes("回复"));
-  const forwardBtn = buttons.find((b) => b.textContent?.includes("转发"));
+  const replyBtn = container.querySelector<HTMLButtonElement>(".mail-compose-split__main");
+  const splitToggle = container.querySelector<HTMLButtonElement>(".mail-compose-split__toggle");
+  expect(replyBtn?.textContent).toContain("回复");
   expect(replyBtn?.disabled).toBe(true);
-  expect(forwardBtn?.disabled).toBe(true);
+  expect(splitToggle?.disabled).toBe(true);
+  await act(async () => {
+    splitToggle?.click();
+  });
+  expect(container.querySelector(".mail-compose-split__menu")).toBeNull();
 });
 
 test("blocks attachment downloading, archiving, and preview for spam mail", async () => {
@@ -1472,7 +1545,8 @@ test("silently refreshes on version change without flashing loading state or abo
   });
 
   expect(container.textContent).toContain("Unread stable mail");
-  expect(container.textContent).toContain("标为未读");
+  const overflowMenu = await openOverflowMenu(container);
+  expect(overflowMenu.textContent).toContain("标为未读");
   expect(readSignals).toHaveLength(1);
   expect(readSignals[0].aborted).toBe(false);
 
@@ -1551,7 +1625,8 @@ test("keeps manual mark-as-unread state across subsequent silent version refresh
     await Promise.resolve();
   });
   expect(serverReadState).toBe(1);
-  const markUnreadBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("标为未读"));
+  const initialMenu = await openOverflowMenu(container);
+  const markUnreadBtn = Array.from(initialMenu.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("标为未读"));
   expect(markUnreadBtn).toBeDefined();
 
   // 2. Manually click "标为未读"
@@ -1561,7 +1636,8 @@ test("keeps manual mark-as-unread state across subsequent silent version refresh
     await Promise.resolve();
   });
   expect(serverReadState).toBe(0);
-  expect(container.textContent).toContain("标为已读");
+  const menuAfterUnread = await openOverflowMenu(container);
+  expect(menuAfterUnread.textContent).toContain("标为已读");
 
   // 3. Subsequent silent refresh returns is_read: 0 -> must stay unread (NOT revert to read)
   await act(async () => {
@@ -1569,13 +1645,14 @@ test("keeps manual mark-as-unread state across subsequent silent version refresh
     await Promise.resolve();
     await Promise.resolve();
   });
-  const readButtonsAfterRefresh = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).map((b) => b.textContent?.trim());
+  const menuAfterRefresh = await openOverflowMenu(container);
+  const readButtonsAfterRefresh = Array.from(menuAfterRefresh.querySelectorAll<HTMLButtonElement>("button")).map((b) => b.textContent?.trim());
   expect(readButtonsAfterRefresh.some((text) => text?.includes("标为已读"))).toBe(true);
   expect(readButtonsAfterRefresh.some((text) => text?.includes("标为未读"))).toBe(false);
 
   // 4. Failed toggle shows error toast and auto-clears after 5s
   failNextRead = true;
-  const markReadBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("标为已读"));
+  const markReadBtn = Array.from(menuAfterRefresh.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("标为已读"));
   await act(async () => {
     markReadBtn?.click();
     await Promise.resolve();
@@ -1648,7 +1725,8 @@ test("does not auto-read an initially-read mail after manually marking unread, a
   expect(patchCalls).toBe(0);
 
   // 2. Manually mark as unread
-  const markUnreadBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("标为未读"));
+  const initialMenu = await openOverflowMenu(container);
+  const markUnreadBtn = Array.from(initialMenu.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("标为未读"));
   expect(markUnreadBtn).toBeDefined();
   await act(async () => {
     markUnreadBtn?.click();
@@ -1896,4 +1974,29 @@ test("hardens algorithmic spam detail: hides handle, locks priority, restores sp
   });
   const patchCall = fetchMock.mock.calls.find(([url, init]) => url === "/api/emails/21/triage" && init?.method === "PATCH");
   expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ state: "open" });
+});
+
+test("injects slim themed scrollbar styles into html body iframe in light and dark modes without fixed 380px minHeight", async () => {
+  const iframe = await renderHtmlMail("<p>正文内容</p>");
+  const contentWrapper = container?.querySelector(".mail-detail__content");
+  expect(contentWrapper?.classList.contains("mail-detail__content--iframe")).toBe(true);
+  expect(iframe.classList.contains("mail-detail__iframe")).toBe(true);
+  expect(iframe.style.minHeight).toBe("");
+
+  const lightSrcDoc = iframe.getAttribute("srcdoc") || "";
+  expect(lightSrcDoc).toContain("color-scheme: light;");
+  expect(lightSrcDoc).toContain("scrollbar-width: thin;");
+  expect(lightSrcDoc).toContain("scrollbar-color: #cbd5e1 transparent;");
+  expect(lightSrcDoc).toContain("@supports not (scrollbar-color: auto)");
+
+  const overflowMenu = await openOverflowMenu(container!);
+  const darkBtn = Array.from(overflowMenu.querySelectorAll<HTMLButtonElement>("button"))
+    .find((btn) => btn.textContent?.includes("切换暗色正文阅读"));
+  expect(darkBtn).toBeDefined();
+  await act(async () => darkBtn?.click());
+  const darkSrcDoc = iframe.getAttribute("srcdoc") || "";
+  expect(darkSrcDoc).toContain("color-scheme: dark;");
+  expect(darkSrcDoc).toContain("scrollbar-width: thin;");
+  expect(darkSrcDoc).toContain("scrollbar-color: rgba(148, 163, 184, 0.42) transparent;");
+  expect(darkSrcDoc).toContain("@supports not (scrollbar-color: auto)");
 });
