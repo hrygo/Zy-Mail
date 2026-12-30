@@ -662,11 +662,14 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 .sidebar-nav__item--secondary {
   min-height: var(--control-sm);
   margin-bottom: var(--space-0-5);
-  padding: var(--space-1-5) var(--space-2);
   border-left: 0;
   border-radius: var(--radius-sm);
   font-size: var(--font-sm);
   color: var(--text-secondary);
+}
+
+.sidebar-nav__item--secondary:not(.sidebar-nav__item--collapsed) {
+  padding: var(--space-1-5) var(--space-2);
 }
 
 .sidebar-nav__item--secondary:last-of-type {
@@ -685,7 +688,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   font-weight: var(--weight-semibold);
 }
 
-.sidebar-nav__item--secondary .sidebar-nav__item-content {
+.sidebar-nav__item--secondary:not(.sidebar-nav__item--collapsed) .sidebar-nav__item-content {
   flex: 1;
   gap: var(--space-1-5);
 }
