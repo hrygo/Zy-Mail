@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatFullChineseDateTime } from "../thread-view";
-import { createWorkspaceApi, WorkspaceApiError } from "../workspace/api";
+import { createWorkspaceApi, type WorkspaceApi, WorkspaceApiError } from "../workspace/api";
 import type { MailRecallApprovalRequest } from "../workspace/types";
 import { UiIcon, type UiIconName } from "./ui/SvgIcon";
 
@@ -91,15 +91,38 @@ function readError(error: unknown) {
   return "无法读取撤回批准请求。";
 }
 
-export function MailRecallApprovalView({ requestId }: { requestId: string }) {
-  const api = useMemo(() => createWorkspaceApi(), []);
+export type MailRecallApprovalViewProps = {
+  requestId: string;
+  embedded?: boolean;
+  api?: Pick<WorkspaceApi, "mailRecallApprovalRequest" | "approveMailRecallRequest" | "rejectMailRecallRequest">
+    & Partial<Pick<WorkspaceApi, "revokeMailRecallApprovals">>;
+  initialDetail?: MailRecallApprovalRequest | null;
+  onStatusChanged?: (updated: MailRecallApprovalRequest) => void;
+};
+
+export function MailRecallApprovalView({
+  requestId,
+  embedded = false,
+  api: providedApi,
+  initialDetail = null,
+  onStatusChanged,
+}: MailRecallApprovalViewProps) {
+  const defaultApi = useMemo(() => createWorkspaceApi(), []);
+  const api = providedApi ?? defaultApi;
   const validRequest = REQUEST_KEY.test(requestId);
-  const [detail, setDetail] = useState<MailRecallApprovalRequest | null>(null);
+  const [detail, setDetail] = useState<MailRecallApprovalRequest | null>(() => (
+    initialDetail && initialDetail.approval_request_id === requestId ? initialDetail : null
+  ));
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now);
   const pendingAction = useRef(false);
+
+  useEffect(() => {
+    setDetail(initialDetail && initialDetail.approval_request_id === requestId ? initialDetail : null);
+    setError(null);
+  }, [requestId]);
 
   useEffect(() => {
     if (!validRequest) return;
@@ -144,9 +167,32 @@ export function MailRecallApprovalView({ requestId }: { requestId: string }) {
       }
       setNow(Date.now());
       setDetail(result);
+      onStatusChanged?.(result);
     } catch {
       setDetail(null);
       setError("无法确认这次操作的结果。请先重新读取批准请求。");
+    } finally {
+      pendingAction.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function submitRevoke() {
+    if (!detail || !api.revokeMailRecallApprovals || pendingAction.current) return;
+    pendingAction.current = true;
+    setBusy(true);
+    try {
+      await api.revokeMailRecallApprovals(detail.email_id);
+      const refreshed = await api.mailRecallApprovalRequest(requestId);
+      if (refreshed.approval_request_id !== requestId) {
+        throw new Error("Mismatched approval identity");
+      }
+      setNow(Date.now());
+      setDetail(refreshed);
+      onStatusChanged?.(refreshed);
+    } catch {
+      setDetail(null);
+      setError("无法确认取消批准的结果。请先重新读取批准请求。");
     } finally {
       pendingAction.current = false;
       setBusy(false);
@@ -159,11 +205,11 @@ export function MailRecallApprovalView({ requestId }: { requestId: string }) {
   const remainingTtl = detail && (status === "pending" || status === "approved")
     ? formatRecallRemainingTtl(detail.expires_at, now)
     : null;
-  return (
-    <main className="mail-recall-review-shell">
-      <header className="mail-recall-review-heading">
-        <h1>邮件撤回批准</h1>
-        <a href="/" className="btn btn-secondary btn-sm">返回工作台</a>
+  const content = (
+    <>
+      <header className={`mail-recall-review-heading${embedded ? " mail-recall-review-heading--embedded" : ""}`}>
+        {embedded ? <h2>邮件撤回批准</h2> : <h1>邮件撤回批准</h1>}
+        {!embedded && <a href="/" className="btn btn-secondary btn-sm">返回工作台</a>}
       </header>
       <section className="mail-draft-agent-approval" aria-label="撤回申请">
         {!validRequest ? (
@@ -233,9 +279,23 @@ export function MailRecallApprovalView({ requestId }: { requestId: string }) {
                 </p>
               </>
             )}
+            {status === "approved" && api.revokeMailRecallApprovals && (
+              <div className="mail-draft-confirm-actions">
+                <button type="button" className="btn btn-secondary btn-md" data-testid="recall-revoke"
+                  disabled={busy} onClick={() => void submitRevoke()}>取消批准</button>
+              </div>
+            )}
           </>
         )}
       </section>
-    </main>
+    </>
   );
+  if (embedded) {
+    return (
+      <div className="mail-recall-review-embedded" data-testid="mail-recall-embedded-view">
+        {content}
+      </div>
+    );
+  }
+  return <main className="mail-recall-review-shell">{content}</main>;
 }

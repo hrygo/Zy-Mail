@@ -116,6 +116,12 @@ function senderInitial(name: string): string {
   return trimmed ? trimmed.charAt(0).toUpperCase() : "?";
 }
 
+function latestIdFor(list: ThreadMail[] | undefined): number | null {
+  if (!list || list.length === 0) return null;
+  const sorted = [...list].sort(compareThreadMailNewestFirst);
+  return sorted[0]?.id ?? null;
+}
+
 export function ThreadTimeline({
   data,
   focusId,
@@ -127,7 +133,10 @@ export function ThreadTimeline({
   markRead,
   onReadChange,
 }: ThreadTimelineProps) {
-  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => {
+    const id = latestIdFor(data.emails);
+    return id !== null ? new Set([id]) : new Set();
+  });
   const [bodyStates, setBodyStates] = useState<Map<number, MailBodyState>>(() => new Map());
   const messageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const bodyControllers = useRef<Map<number, AbortController>>(new Map());
@@ -242,13 +251,17 @@ export function ThreadTimeline({
       initialStates.set(initialMailDetail.email.id, { status: "ready", detail: initialMailDetail });
     }
     setBodyStates(initialStates);
-    setExpandedIds(new Set());
+    const latestId = latestIdFor(emailsRef.current);
+    setExpandedIds(latestId !== null ? new Set([latestId]) : new Set());
+    if (latestId !== null && loaderRef.current && initialMailDetail?.email.id !== latestId) {
+      loadMailBody(latestId);
+    }
 
     return () => {
       bodyControllers.current.forEach((controller) => controller.abort());
       bodyControllers.current.clear();
     };
-  }, [data.thread_id, messageIdentity, focusId, initialMailDetail?.email.id]);
+  }, [data.thread_id, messageIdentity, focusId, initialMailDetail?.email.id, loadMailBody]);
 
   const scrollToMessage = (id: number) => {
     const reduceMotion = typeof window.matchMedia === "function"

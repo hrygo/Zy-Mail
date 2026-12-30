@@ -12,6 +12,7 @@ import {
 export interface TodaySnoozeMenuProps {
   disabled?: boolean;
   label?: string;
+  ariaLabel?: string;
   compact?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -21,6 +22,7 @@ export interface TodaySnoozeMenuProps {
 export function TodaySnoozeMenu({
   disabled = false,
   label = "推迟",
+  ariaLabel,
   compact = false,
   defaultOpen = false,
   onOpenChange,
@@ -217,6 +219,7 @@ export function TodaySnoozeMenu({
         type="button"
         className={compact ? "today-pill-btn" : "btn btn-sm btn-secondary today-btn-snooze"}
         disabled={disabled}
+        aria-label={ariaLabel}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {

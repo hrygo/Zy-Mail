@@ -615,7 +615,8 @@ describe("WebUI mail query service", () => {
       ],
     );
 
-    assert.throws(() => setEmailsTriageState(db, [40], "snoozed"), /Invalid batch triage state/);
+    assert.throws(() => setEmailsTriageState(db, [40], "archived"), /Invalid batch triage state/);
+    assert.throws(() => setEmailsTriageState(db, [40], "snoozed"), /snoozed_until is required/);
     assert.throws(() => setEmailsTriageState(db, [], "spam"), /non-empty array/);
     assert.throws(() => setEmailsTriageState(db, [40, 999999], "spam"), /Email not found/);
 

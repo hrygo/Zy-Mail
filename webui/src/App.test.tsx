@@ -3245,11 +3245,12 @@ test("supports multi-select checkboxes and batch handled triage bar in mail list
   expect(bar?.textContent).toContain("已选 2 封");
 
   const actionButtons = Array.from(bar?.querySelectorAll(".mail-batch-bar__actions button") ?? []);
-  expect(actionButtons.map((b) => b.textContent?.trim())).toEqual(["已读", "未读", "已处理", "垃圾"]);
+  expect(actionButtons.map((b) => b.textContent?.trim())).toEqual(["已读", "未读", "已处理", "推迟", "垃圾"]);
   expect(actionButtons.map((b) => b.getAttribute("aria-label"))).toEqual([
     "标为已读",
     "标为未读",
     "标为已处理",
+    "推迟邮件",
     "标为垃圾邮件",
   ]);
 

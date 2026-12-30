@@ -63,7 +63,8 @@ describe("StandaloneDesktopStatusBanner", () => {
     });
 
     expect(container.querySelector('[data-testid="legacy-cli-migration-banner"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="desktop-banner-queue-badge"]')?.textContent).toBe("+1");
 
     const confirmBtn = container.querySelector('[data-testid="legacy-migration-confirm"]') as HTMLButtonElement;
     await act(async () => {
@@ -72,7 +73,9 @@ describe("StandaloneDesktopStatusBanner", () => {
 
     expect(invokeMock).toHaveBeenCalledWith("confirm_legacy_cli_takeover", { confirm: true });
     expect(container.querySelector('[data-testid="legacy-cli-migration-banner"]')).toBeNull();
-    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="standalone-native-login-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="desktop-banner-queue-badge"]')?.textContent).toBe("+1");
 
     await act(async () => root.unmount());
   });
@@ -849,6 +852,78 @@ describe("StandaloneDesktopStatusBanner", () => {
     expect(container.querySelector('[data-testid="desktop-integration-status-banner"]')).toBeNull();
     expect(container.querySelector('[data-testid="desktop-integration-ready-banner"]')?.textContent)
       .toContain("完整重启后加载新版本");
+
+    await act(async () => root.unmount());
+  });
+
+  it("arbitrates integration issue above keychain warning and cascades once ready", async () => {
+    const readySnap: DesktopRuntimeSnapshot = {
+      phase: "ready",
+      dataDir: "/Users/test/.coremail-local",
+      holder: "coremail-standalone",
+      webuiPort: 18423,
+      webuiOrigin: null,
+      canonicalAccountEmail: "alice@example.com",
+      keychainDegraded: true,
+      keychainRotated: false,
+      legacyService: null,
+      lastError: null,
+    };
+    const conflicted = {
+      schemaVersion: 1,
+      appVersion: "2.3.0",
+      status: "attention" as const,
+      checkedAtEpochSeconds: 1,
+      cli: {
+        status: "attention",
+        state: "conflict",
+        wrapperPath: "/Users/test/.local/bin/zy-mail",
+        inPath: true,
+        pathIntegration: "not_run",
+        code: "CLI_WRAPPER_CONFLICT",
+      },
+      skills: { status: "unchanged", code: "SKILL_ALREADY_CURRENT", hosts: [], unchanged: ["codex"], skippedHosts: [] },
+      dshPlugin: { status: "unchanged", code: "DSH_PLUGIN_CURRENT", profiles: ["desktop"], hostActivation: "unverified" },
+      hostActivation: "unverified",
+    };
+    const resolved = {
+      ...conflicted,
+      status: "ready" as const,
+      cli: { ...conflicted.cli, status: "ready", state: "installed", pathIntegration: "updated", code: undefined },
+    };
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_runtime_status") return readySnap;
+      if (cmd === "get_desktop_integration_status") return conflicted;
+      if (cmd === "retry_desktop_integration") return resolved;
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<StandaloneDesktopStatusBanner surfaceOverride={standaloneSurface} />);
+    });
+
+    expect(container.querySelectorAll(".zm-desktop-card")).toHaveLength(1);
+    expect(container.querySelector('[data-testid="desktop-integration-status-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="desktop-banner-queue-badge"]')?.textContent).toBe("+1");
+
+    await act(async () => {
+      (container.querySelector('[data-testid="desktop-integration-retry-btn"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelectorAll(".zm-desktop-card")).toHaveLength(1);
+    expect(container.querySelector('[data-testid="desktop-integration-ready-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).toBeNull();
+
+    await act(async () => {
+      (container.querySelector('[data-testid="desktop-integration-dismiss-btn"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelectorAll(".zm-desktop-card")).toHaveLength(1);
+    expect(container.querySelector('[data-testid="keychain-degraded-banner"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="desktop-banner-queue-badge"]')).toBeNull();
 
     await act(async () => root.unmount());
   });

@@ -157,3 +157,55 @@ test.each([
   expect(element.querySelector(`.mail-recall-review-status--${tone}`)).not.toBeNull();
   expect(element.querySelector("[data-testid=recall-approve], [data-testid=recall-reject]")).toBeNull();
 });
+
+test("supports embedded mode with h2 heading, no return link, and revoke action when approved", async () => {
+  const { MailRecallApprovalView } = await import("./MailRecallApprovalView");
+  const approved = { ...pending, status: "approved" as const, actionable: false };
+  const revoked = { ...pending, status: "revoked" as const, actionable: false };
+  const onStatusChanged = vi.fn();
+  const api = {
+    mailRecallApprovalRequest: vi.fn()
+      .mockResolvedValueOnce(approved)
+      .mockResolvedValueOnce(revoked),
+    approveMailRecallRequest: vi.fn(),
+    rejectMailRecallRequest: vi.fn(),
+    revokeMailRecallApprovals: vi.fn().mockResolvedValue({ email_id: 108, revoked: 1 }),
+  };
+
+  const element = document.createElement("div");
+  container = element;
+  document.body.append(element);
+  root = createRoot(element);
+  await act(async () => {
+    root?.render(
+      <MailRecallApprovalView
+        requestId={requestId}
+        embedded
+        api={api}
+        initialDetail={approved}
+        onStatusChanged={onStatusChanged}
+      />,
+    );
+    await Promise.resolve();
+  });
+
+  expect(element.querySelector('[data-testid="mail-recall-embedded-view"]')).not.toBeNull();
+  expect(element.querySelector("main")).toBeNull();
+  expect(element.querySelector("h1")).toBeNull();
+  expect(element.querySelector("h2")?.textContent).toBe("邮件撤回批准");
+  expect(element.textContent).not.toContain("返回工作台");
+
+  const revokeBtn = element.querySelector<HTMLButtonElement>('[data-testid="recall-revoke"]');
+  expect(revokeBtn).not.toBeNull();
+  await act(async () => {
+    revokeBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(api.revokeMailRecallApprovals).toHaveBeenCalledWith(108);
+  expect(api.mailRecallApprovalRequest).toHaveBeenCalledTimes(2);
+  expect(onStatusChanged).toHaveBeenCalledWith(revoked);
+  expect(element.textContent).toContain("已取消批准");
+  expect(element.querySelector('[data-testid="recall-revoke"]')).toBeNull();
+});

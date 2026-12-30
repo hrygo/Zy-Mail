@@ -86,7 +86,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-test("groups the correspondence rail, focuses the anchor, and keeps all bodies collapsed by default", async () => {
+test("groups the correspondence rail, focuses the anchor, and expands only the latest message by default", async () => {
   const scrollIntoView = vi.fn();
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, writable: true, value: scrollIntoView });
   const onOpenMail = vi.fn();
@@ -104,9 +104,10 @@ test("groups the correspondence rail, focuses the anchor, and keeps all bodies c
   expect(container.textContent).toContain("最新");
   expect(container.querySelector(".thread-message__sender")?.textContent).toBe("Carol");
   expect(container.querySelector("#thread-message-body-1")?.hasAttribute("hidden")).toBe(true);
-  expect(container.querySelector("#thread-message-body-3")?.hasAttribute("hidden")).toBe(true);
+  expect(container.querySelector("#thread-message-body-3")?.hasAttribute("hidden")).toBe(false);
   expect(container.querySelector("#thread-message-body-1")?.parentElement?.className).toContain("thread-message__expansion--collapsed");
-  expect(container.querySelector("#thread-message-body-3")?.parentElement?.className).toContain("thread-message__expansion--collapsed");
+  expect(container.querySelector("#thread-message-body-3")?.parentElement?.className).toContain("thread-message__expansion--expanded");
+  expect(container.querySelector("#thread-message-body-3")?.textContent).toContain("Third full body");
   expect(scrollIntoView).toHaveBeenCalled();
 
   const messageThreeHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Carol"));
@@ -114,8 +115,7 @@ test("groups the correspondence rail, focuses the anchor, and keeps all bodies c
     messageThreeHeader?.click();
     await Promise.resolve();
   });
-  expect(container.querySelector("#thread-message-body-3")?.hasAttribute("hidden")).toBe(false);
-  expect(container.querySelector("#thread-message-body-3")?.textContent).toContain("Third full body");
+  expect(container.querySelector("#thread-message-body-3")?.hasAttribute("hidden")).toBe(true);
 
   const expandAll = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("全部展开"));
   await act(async () => {
@@ -135,7 +135,7 @@ test("groups the correspondence rail, focuses the anchor, and keeps all bodies c
   expect(Array.from(container.querySelectorAll(".thread-message__expansion")).every((element) => element.classList.contains("thread-message__expansion--collapsed"))).toBe(true);
 });
 
-test("marks an unread inbound message locally after its body loads", async () => {
+test("marks an unread latest inbound message locally when it auto-expands and loads", async () => {
   const unreadData: ThreadData = {
     ...data,
     count: 1,
@@ -170,12 +170,6 @@ test("marks an unread inbound message locally after its body loads", async () =>
       />,
     );
     await Promise.resolve();
-  });
-
-  const header = container.querySelector<HTMLButtonElement>("button[aria-controls='thread-message-body-3']");
-  await act(async () => {
-    header?.click();
-    await Promise.resolve();
     await Promise.resolve();
   });
 
@@ -196,8 +190,10 @@ test("locates the actual latest mail without resetting an already expanded earli
     await Promise.resolve();
   });
 
+  const messageThreeHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Carol"));
   const messageOneHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Alice"));
   await act(async () => {
+    messageThreeHeader?.click();
     messageOneHeader?.click();
     await Promise.resolve();
   });
@@ -326,7 +322,7 @@ test("uses a timeline-specific panel class so the parent owns scrolling", async 
   expect(panel?.classList.contains("thread-detail")).toBe(false);
 });
 
-test("loads rich HTML for an expanded message and keeps the plain body while loading", async () => {
+test("loads rich HTML automatically for the latest message and keeps the plain body while loading", async () => {
   const detail = deferred<unknown>();
   const loadMailDetail = vi.fn().mockReturnValue(detail.promise);
   container = document.createElement("div");
@@ -342,12 +338,6 @@ test("loads rich HTML for an expanded message and keeps the plain body while loa
         loadMailDetail={loadMailDetail}
       />,
     );
-    await Promise.resolve();
-  });
-
-  const messageHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Carol"));
-  await act(async () => {
-    messageHeader?.click();
     await Promise.resolve();
   });
 
@@ -387,12 +377,6 @@ test("loads an expanded history message and offers retry after a detail failure"
 
   await act(async () => {
     root.render(<ThreadTimeline data={data} focusId={3} onOpenMail={vi.fn()} loadMailDetail={loadMailDetail} />);
-    await Promise.resolve();
-  });
-
-  const messageHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Carol"));
-  await act(async () => {
-    messageHeader?.click();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -434,20 +418,8 @@ test("ignores a stale rich-body response after the timeline changes", async () =
     await Promise.resolve();
   });
 
-  const messageHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Carol"));
-  await act(async () => {
-    messageHeader?.click();
-    await Promise.resolve();
-  });
-
   await act(async () => {
     root?.render(<ThreadTimeline data={nextData} focusId={3} onOpenMail={vi.fn()} loadMailDetail={loadMailDetail} />);
-    await Promise.resolve();
-  });
-
-  const nextMessageHeader = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-controls]")).find((button) => button.textContent?.includes("Carol"));
-  await act(async () => {
-    nextMessageHeader?.click();
     await Promise.resolve();
   });
 

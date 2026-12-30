@@ -9595,10 +9595,44 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .mail-batch-bar__actions {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
   width: 100%;
+}
+
+.mail-batch-bar__snooze {
+  flex: 1 1 auto;
+  min-width: max-content;
+  display: flex;
+}
+
+.mail-batch-bar__snooze .today-snooze-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.mail-batch-bar__snooze .today-pill-btn {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--button-height-xs);
+  height: var(--button-height-xs);
+  padding: 0 var(--space-1);
+  justify-content: center;
+  gap: 2px;
+  border: var(--border-width) solid var(--floating-island-border);
+  border-radius: var(--radius-sm);
+  background: var(--floating-island-btn-bg);
+  color: var(--floating-island-fg);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.mail-batch-bar__snooze .today-pill-btn:hover:not(:disabled) {
+  border-color: var(--floating-island-border);
+  background: var(--floating-island-btn-hover-bg);
+  color: var(--floating-island-fg);
 }
 
 @container mailbox-list (max-width: 310px) {
@@ -9626,36 +9660,35 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 @container mailbox-list (max-width: 265px) {
   .mail-batch-bar__actions {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-.mail-batch-bar__actions .btn {
-  min-width: 0;
-  width: 100%;
+.mail-batch-bar__actions > .btn {
+  flex: 1 1 auto;
+  min-width: max-content;
   justify-content: center;
-  padding: 0 4px;
-  gap: 3px;
+  padding: 0 var(--space-1);
+  gap: 2px;
   font-size: var(--font-xs);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.mail-batch-bar__actions .btn-secondary {
+.mail-batch-bar__actions > .btn-secondary {
   border-color: var(--floating-island-border);
   background: var(--floating-island-btn-bg);
   color: var(--floating-island-fg);
   box-shadow: none;
 }
 
-.mail-batch-bar__actions .btn-secondary:hover:not(:disabled) {
+.mail-batch-bar__actions > .btn-secondary:hover:not(:disabled) {
   border-color: var(--floating-island-border);
   background: var(--floating-island-btn-hover-bg);
   color: var(--floating-island-fg);
 }
 
-.mail-batch-bar__actions .btn:focus-visible,
+.mail-batch-bar__actions > .btn:focus-visible,
 .mail-batch-bar__control:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -9828,6 +9861,24 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 .mail-recall-review-shell > * {
   max-width: 680px;
   margin-inline: auto;
+}
+
+.mail-recall-review-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  max-width: 720px;
+}
+
+.mail-recall-review-heading--embedded {
+  margin-bottom: 0;
+}
+
+.mail-recall-review-heading--embedded h2 {
+  margin: 0;
+  font-size: var(--font-lg);
+  color: var(--text-primary);
 }
 
 .mail-recall-review-heading {

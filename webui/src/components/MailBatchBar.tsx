@@ -1,7 +1,13 @@
 import React from "react";
 import { UiIcon } from "./ui/SvgIcon";
+import { TodaySnoozeMenu } from "./TodaySnoozeMenu";
 
-export type MailBatchAction = "read" | "unread" | "handled" | "spam" | "open";
+export type MailBatchAction = "read" | "unread" | "handled" | "snoozed" | "spam" | "open";
+
+export type MailBatchActionOptions = {
+  snoozedUntil?: string;
+  snoozeLabel?: string;
+};
 
 interface MailBatchBarProps {
   selectedCount: number;
@@ -12,7 +18,7 @@ interface MailBatchBarProps {
   showSelectionControls?: boolean;
   onToggleSelectAllPage: () => void;
   onClearSelection: () => void;
-  onBatchAction: (action: MailBatchAction) => void;
+  onBatchAction: (action: MailBatchAction, options?: MailBatchActionOptions) => void;
 }
 
 export function MailBatchBar({
@@ -104,6 +110,16 @@ export function MailBatchBar({
               <UiIcon name="check-circle" size={12} />
               <span>已处理</span>
             </button>
+            <div className="mail-batch-bar__snooze">
+              <TodaySnoozeMenu
+                compact
+                disabled={busy}
+                label="推迟"
+                ariaLabel="推迟邮件"
+                onSelectSnooze={(untilIso, labelText) =>
+                  onBatchAction("snoozed", { snoozedUntil: untilIso, snoozeLabel: labelText })}
+              />
+            </div>
             <button
               type="button"
               className="btn btn-secondary btn-xs"

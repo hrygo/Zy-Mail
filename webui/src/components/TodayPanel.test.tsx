@@ -1310,7 +1310,9 @@ describe("Today restore latch", () => {
 
     // Plan Today drawer renders capacity gauge
     await click("规划今天");
-    expect(container.querySelector(".today-plan-capacity")?.textContent).toContain("今日已承载 1 件工作");
+    expect(container.querySelector(".today-plan-capacity")?.textContent).toContain("今日已承载 1/5 件工作");
+    expect(container.querySelector('[data-testid="today-plan-health"]')?.textContent).toBe("容量健康");
+    expect(container.querySelector(".today-plan-drawer__footer")?.textContent).toContain("Esc");
     const closePlan = container.querySelector('[aria-label="关闭规划面板"]') as HTMLButtonElement;
     await act(async () => closePlan.click());
 
@@ -2236,8 +2238,10 @@ describe("Today restore latch", () => {
 
     await click("规划今天");
     const capText = container.querySelector(".today-plan-capacity")?.textContent || "";
-    expect(capText).toContain("今日已承载 3 件工作");
+    expect(capText).toContain("今日已承载 3/5 件工作");
     expect(capText).toContain("逾期 1 · 今日截止 1 · 持续跟进/已安排 1");
+    expect(container.querySelector('[data-testid="today-plan-health"]')?.textContent).toBe("容量健康");
+    expect(container.querySelector(".today-plan-drawer__footer")?.textContent).toContain("Esc");
 
     const reportTab = Array.from(container.querySelectorAll<HTMLButtonElement>(".today-drawer-tab")).find((b) =>
       b.textContent?.includes("晨报重点"),
@@ -2251,6 +2255,72 @@ describe("Today restore latch", () => {
     expect(planTab).toBeDefined();
     await act(async () => planTab!.click());
     expect(container.querySelector(".today-plan-drawer")).not.toBeNull();
+  });
+
+  it("shows near-limit/overloaded health states and card-vs-action reconciliation note in TodayPlanDrawer", async () => {
+    const mkCard = (i: number, actionCount: number, reason: "overdue" | "due_today" = "due_today"): FocusCard => ({
+      key: `card:${i}`,
+      title: `工作 ${i}`,
+      section: "today",
+      reasons: [reason],
+      situation: null,
+      actions: Array.from({ length: actionCount }, (_, k) => ({
+        id: i * 10 + k,
+        version: 1,
+        email_id: i,
+        description: `待办 ${i}-${k}`,
+        status: "pending",
+        priority: "normal",
+        deadline: getCstTodayDateStr(),
+        planned_for: null,
+        snoozed_until: null,
+        situation_id: null,
+      })),
+      email_ids: [i],
+      thread_ids: [],
+    });
+
+    // 4 cards (near limit), 5 actions + 1 card with 0 actions
+    const nearCards = [mkCard(1, 2, "overdue"), mkCard(2, 2), mkCard(3, 1), mkCard(4, 0)];
+    stub((url) => {
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "today") {
+        return response(feed("today", nearCards));
+      }
+      if (url.pathname === "/api/daily-reports") return response({ items: [] });
+      if (url.pathname === "/api/daily-schedule/status") return response({ status: "disabled", has_plan_hint: false, expired: false, provider: null, verified_at: null, mailbox_hint: "a***@example.com" });
+      return undefined;
+    });
+    await render();
+    await click("规划今天");
+    expect(container.querySelector(".today-plan-capacity")?.textContent).toContain("今日已承载 4/5 件工作");
+    expect(container.querySelector('[data-testid="today-plan-health"]')?.textContent).toBe("接近上限");
+    const note = container.querySelector('[data-testid="today-plan-reconcile-note"]')?.textContent ?? "";
+    expect(note).toContain("5 条待办动作");
+    expect(note).toContain("1 项无待办的邮件/跟进事项");
+    await act(async () => {
+      (container.querySelector('[aria-label="关闭规划面板"]') as HTMLButtonElement).click();
+    });
+
+    // 6 cards (overloaded)
+    const overloadedCards = [mkCard(1, 1, "overdue"), mkCard(2, 1), mkCard(3, 1), mkCard(4, 1), mkCard(5, 1), mkCard(6, 1)];
+    stub((url) => {
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "today") {
+        return response(feed("today", overloadedCards));
+      }
+      if (url.pathname === "/api/daily-reports") return response({ items: [] });
+      if (url.pathname === "/api/daily-schedule/status") return response({ status: "disabled", has_plan_hint: false, expired: false, provider: null, verified_at: null, mailbox_hint: "a***@example.com" });
+      return undefined;
+    });
+    await act(async () => root.unmount());
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await render();
+    await click("规划今天");
+    expect(container.querySelector(".today-plan-capacity")?.textContent).toContain("今日已承载 6/5 件工作");
+    expect(container.querySelector('[data-testid="today-plan-health"]')?.textContent).toBe("已超载");
+    expect(container.querySelector(".today-plan-capacity--overloaded")).not.toBeNull();
   });
 
   it("TD-002: separates overdue items into 今日必办（自动纳入） instead of duplicating in 待选工作", async () => {

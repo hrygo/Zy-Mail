@@ -46,7 +46,7 @@ describe("SyncToast", () => {
     });
 
     expect(container.textContent).toContain("已启动收件增量同步");
-    const viewLogButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("查看日志"));
+    const viewLogButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("前往账户与同步"));
     expect(viewLogButton).toBeDefined();
 
     await act(async () => {

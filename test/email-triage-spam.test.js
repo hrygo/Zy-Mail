@@ -114,3 +114,48 @@ test("algorithm-classified intent=spam email is automatically isolated from inbo
 
   db.close();
 });
+
+test("batch triage snoozed persists snoozed_until, preserves read state, clears on transition, and validates timestamps", async () => {
+  const { setEmailsTriageState } = await import("../src/adapters/sidecar/services/email-query.js");
+  const db = createDatabase(":memory:");
+  runMigrations(db, { appVersion: "1.15.21" });
+
+  db.prepare(`
+    INSERT INTO emails (id, message_id, subject, from_addr, to_addr, date, text_body, direction, is_read)
+    VALUES
+      (3001, 'mid-3001', 'Snooze A', 'a@example.com', 'user@example.com', '2026-12-30T09:00:00+08:00', 'Body A', 'inbound', 0),
+      (3002, 'mid-3002', 'Snooze B', 'b@example.com', 'user@example.com', '2026-12-30T09:30:00+08:00', 'Body B', 'inbound', 0)
+  `).run();
+
+  assert.throws(
+    () => setEmailsTriageState(db, [3001, 3002], "snoozed"),
+    (err) => err?.code === "INVALID_PARAMS",
+  );
+  assert.throws(
+    () => setEmailsTriageState(db, [3001, 3002], "snoozed", { snoozedUntil: "2026-12-31T09:00:00" }),
+    (err) => err?.code === "INVALID_SNOOZE_UNTIL",
+  );
+
+  const until = "2026-12-31T09:00:00+08:00";
+  const snoozed = setEmailsTriageState(db, [3001, 3002], "snoozed", { snoozedUntil: until });
+  assert.deepEqual(snoozed, { ids: [3001, 3002], state: "snoozed", snoozed_until: until, count: 2 });
+
+  const row1 = db.prepare("SELECT is_read FROM emails WHERE id = 3001").get();
+  const triage1 = db.prepare("SELECT state, snoozed_until FROM email_triage WHERE email_id = 3001").get();
+  assert.equal(row1.is_read, 0);
+  assert.equal(triage1.state, "snoozed");
+  assert.equal(triage1.snoozed_until, until);
+
+  setEmailsTriageState(db, [3001], "open");
+  const reopened = db.prepare("SELECT state, snoozed_until FROM email_triage WHERE email_id = 3001").get();
+  assert.equal(reopened.state, "open");
+  assert.equal(reopened.snoozed_until, null);
+
+  setEmailsTriageState(db, [3002], "handled");
+  const handled = db.prepare("SELECT state, snoozed_until FROM email_triage WHERE email_id = 3002").get();
+  assert.equal(handled.state, "handled");
+  assert.equal(handled.snoozed_until, null);
+  assert.equal(db.prepare("SELECT is_read FROM emails WHERE id = 3002").get().is_read, 1);
+
+  db.close();
+});

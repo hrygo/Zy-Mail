@@ -612,6 +612,12 @@ test("loads and renders the complete chronological thread lazily", async () => {
         ],
       }) });
     }
+    if (url === "/api/emails/8") {
+      return Promise.resolve({ ok: true, json: async () => ({
+        email: { id: 8, subject: "Reply", from_name: "Me", from_addr: "me@example.com", date: "2026-08-09T10:00:00+08:00", text_body: "Reply body", to_list: '["alice@example.com"]' },
+        actions: [], attachments: [], threadMails: [],
+      }) });
+    }
     return Promise.resolve({ ok: true, json: async () => ({
       email: { id: 7, subject: "First", from_name: "Alice", from_addr: "alice@example.com", date: "2026-08-09T09:00:00+08:00", text_body: "First body", to_list: '["me@example.com"]' },
       actions: [], attachments: [], threadMails: [],

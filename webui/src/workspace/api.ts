@@ -369,6 +369,8 @@ export function createWorkspaceApi(fetchImpl: typeof fetch = fetch) {
         {},
         signal,
       ),
+    mailRecallApprovalRequests: (signal?: AbortSignal) =>
+      get<{ data: MailRecallApprovalRequest[] }>("/api/mail-recall-approvals", signal),
     mailRecallApprovalRequest: (requestId: string, signal?: AbortSignal) =>
       get<MailRecallApprovalRequest>(`/api/mail-recall-approvals/${encodeURIComponent(requestId)}`, signal),
     approveMailRecallRequest: (requestId: string, previewHash: string) =>
@@ -379,6 +381,12 @@ export function createWorkspaceApi(fetchImpl: typeof fetch = fetch) {
       ),
     rejectMailRecallRequest: (requestId: string) =>
       mutate<MailRecallApprovalRequest>(`/api/mail-recall-approvals/${encodeURIComponent(requestId)}/reject`, "POST", {}),
+    revokeMailRecallApprovals: (emailId: number, reason?: string) =>
+      mutate<{ email_id: number; revoked: number }>(
+        "/api/mail-recall-approvals/revoke",
+        "POST",
+        { email_id: emailId, ...(reason === undefined ? {} : { reason }) },
+      ),
     revokeMailDraftApprovals: (draftId: string, reason?: string, signal?: AbortSignal) =>
       mutate<MailDraftApprovalRevokeResponse>(
         `/api/mail-drafts/${encodeURIComponent(draftId)}/approval-requests/revoke`,
