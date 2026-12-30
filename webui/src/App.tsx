@@ -15,6 +15,7 @@ import {
   MailSearchResponse,
   SystemStatus,
   ThreadSummary,
+  TodayWorkSummary,
   WorkspaceSelection,
   isSpamEmail,
 } from "./types";
@@ -22,15 +23,24 @@ import { Header, type HeaderUpdateBadge } from "./components/Header";
 import { HeaderSlotContext } from "./components/HeaderSlotContext";
 import { UnifiedBannerSlot } from "./components/UnifiedBannerSlot";
 import {
+  fetchDesktopPreferences,
   fetchDesktopRuntimeStatus,
   getCachedRuntimeSurface,
   hasTauriBridge,
+  loadRuntimeSurface,
   openCoremailLoginWebview,
+  setDesktopAppearanceMode,
   subscribeTrayCommand,
   revealDownloadedFile,
   subscribeDownloadFinished,
   type RuntimeSurfaceInfo,
 } from "./utils/hostSurface";
+import {
+  applyAppearanceMode,
+  readStoredAppearanceMode,
+  subscribeAppearanceChanges,
+  type AppearanceMode,
+} from "./utils/appearance";
 import { presentDownloadFinished } from "./utils/downloadFeedback";
 import {
   getEmbedMode,
@@ -66,6 +76,7 @@ import { ONBOARDING_STORAGE_KEY } from "./onboarding-state";
 import { TodayPanel, type TodayViewState } from "./components/TodayPanel";
 import { getCstTodayDateStr } from "./components/today-presentation";
 import { MailRecallApprovalView } from "./components/MailRecallApprovalView";
+import { CommandPalette } from "./components/CommandPalette";
 import type { MailDraftsNavigationState } from "./components/MailDraftsPanel";
 import type { HumanComposeLaunch } from "./components/ComposeMailView";
 
@@ -98,6 +109,8 @@ const MailDraftsPanel = lazyWithPreload(() => import("./components/MailDraftsPan
 const ComposeMailView = lazyWithPreload(() => import("./components/ComposeMailView").then((m) => ({ default: m.ComposeMailView })));
 const SearchView = lazyWithPreload(() => import("./components/SearchView").then((m) => ({ default: m.SearchView })));
 const KnowledgeWorkbench = lazyWithPreload(() => import("./workspace/KnowledgeWorkbench").then((m) => ({ default: m.KnowledgeWorkbench })));
+const SettingsPanel = lazyWithPreload(() => import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+import type { SettingsSection } from "./components/SettingsPanel";
 
 export function preloadLazyViews(): Promise<unknown> {
   return Promise.all([
@@ -112,6 +125,7 @@ export function preloadLazyViews(): Promise<unknown> {
     ComposeMailView.preload(),
     SearchView.preload(),
     KnowledgeWorkbench.preload(),
+    SettingsPanel.preload(),
   ]);
 }
 import { InitialAppView, PrimaryAppView, resolveWorkspaceEntry } from "./workspace/state";
@@ -440,9 +454,49 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [syncRunning, setSyncRunning] = useState<boolean>(false);
   const syncLockRef = useRef<boolean>(false);
   const requestSyncRef = useRef<(type: "fetch" | "fetchSent") => void>(() => {});
+  const openSettingsRef = useRef<(section?: SettingsSection) => void>(() => {});
+  const openHumanComposeRef = useRef<(launch: HumanComposeLaunch) => void>(() => {});
+  const handleToggleSidebarRef = useRef<() => void>(() => {});
+  const focusGlobalSearchRef = useRef<() => void>(() => {});
+  const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6) => void>(() => {});
+  const openUpdateFromMenuRef = useRef<() => void>(() => {});
+  const openPlanTodayRef = useRef<() => void>(() => {});
+  const openDailyReportRef = useRef<() => void>(() => {});
+  const menuMailActionRef = useRef<(action: "mail_reply" | "mail_reply_all" | "mail_forward" | "mail_mark_handled" | "mail_snooze") => void>(() => {});
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const settingsReturnRef = useRef<{ view: Exclude<AppView, "settings">; folder: "inbound" | "outbound"; label: string }>({
+    view: "today",
+    folder: "inbound",
+    label: "返回今日",
+  });
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
   const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
+  const [workAlerts, setWorkAlerts] = useState<{
+    unverifiedDeliveriesCount: number;
+    unverifiedTarget: "personal" | "done" | "draft" | null;
+    failedJobsCount: number;
+  }>({
+    unverifiedDeliveriesCount: 0,
+    unverifiedTarget: null,
+    failedJobsCount: 0,
+  });
+  const applyWorkAlerts = useCallback((summary: TodayWorkSummary | null | undefined) => {
+    const nextUnverified = Math.max(0, Number(summary?.unverified_deliveries_count ?? 0));
+    const nextTarget = summary?.unverified_target ?? null;
+    const nextFailed = Math.max(0, Number(summary?.failed_jobs_count ?? 0));
+    setWorkAlerts((prev) =>
+      prev.unverifiedDeliveriesCount === nextUnverified &&
+      prev.unverifiedTarget === nextTarget &&
+      prev.failedJobsCount === nextFailed
+        ? prev
+        : {
+            unverifiedDeliveriesCount: nextUnverified,
+            unverifiedTarget: nextTarget,
+            failedJobsCount: nextFailed,
+          },
+    );
+  }, []);
   const setSyncMsg = useCallback((message: string | null) => {
     if (!message) return;
     const isError = /失败|无法|未找到|不可用|错误/.test(message);
@@ -507,6 +561,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [latestReportDate, setLatestReportDate] = useState<string | null>();
   const [todayReportRequested, setTodayReportRequested] = useState(false);
   const consumeTodayReportRequest = useCallback(() => setTodayReportRequested(false), []);
+  const [todayPlanRequested, setTodayPlanRequested] = useState(false);
+  const consumeTodayPlanRequest = useCallback(() => setTodayPlanRequested(false), []);
+  const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(() => readStoredAppearanceMode());
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [composeLaunch, setComposeLaunch] = useState<HumanComposeLaunch>({ mode: "new" });
   const [composeId, setComposeId] = useState<string | null>(null);
   const [composeInstance, setComposeInstance] = useState(0);
@@ -874,6 +932,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       .finally(() => {
         if (dashboardController.current === controller) dashboardController.current = null;
       });
+    fetch("/api/today/work-summary", { signal: controller.signal, cache: "no-store", credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || typeof data !== "object" || controller.signal.aborted || generation !== dashboardRequestGeneration.current) return;
+        if ("pending_actions_total" in data || "unverified_deliveries_count" in data || "failed_jobs_count" in data) {
+          applyWorkAlerts(data as TodayWorkSummary);
+        }
+      })
+      .catch(() => {});
   };
   refreshDashboardRef.current = refreshDashboard;
 
@@ -1200,9 +1267,131 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     };
   }, []);
 
-  useEffect(() => subscribeTrayCommand((event) => {
-    if (event.action === "sync_inbox") requestSyncRef.current("fetch");
+  useEffect(() => subscribeAppearanceChanges(({ mode }) => {
+    setAppearanceMode(mode);
   }), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadRuntimeSurface()
+      .then(async (surface) => {
+        if (cancelled || surface.surface !== "standalone-desktop") return;
+        const prefs = await fetchDesktopPreferences(surface);
+        if (cancelled || !prefs?.appearance_mode) return;
+        applyAppearanceMode(prefs.appearance_mode);
+        setAppearanceMode(prefs.appearance_mode);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAppearanceModeChange = useCallback((mode: AppearanceMode) => {
+    applyAppearanceMode(mode);
+    setAppearanceMode(mode);
+    const cached = getCachedRuntimeSurface();
+    if (cached?.surface === "standalone-desktop") {
+      void setDesktopAppearanceMode(mode, cached).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => subscribeTrayCommand((event) => {
+    switch (event.action) {
+      case "sync_inbox":
+        requestSyncRef.current("fetch");
+        break;
+      case "sync_outbound":
+        requestSyncRef.current("fetchSent");
+        break;
+      case "print_current":
+        if (typeof window !== "undefined" && typeof window.print === "function") {
+          window.print();
+        }
+        break;
+      case "new_compose":
+        openHumanComposeRef.current({ mode: "new" });
+        break;
+      case "open_settings":
+        openSettingsRef.current();
+        break;
+      case "open_update":
+        openUpdateFromMenuRef.current();
+        break;
+      case "open_plan_today":
+        openPlanTodayRef.current();
+        break;
+      case "open_daily_report":
+        openDailyReportRef.current();
+        break;
+      case "open_onboarding":
+        setOnboardingState("manual");
+        break;
+      case "open_hotkeys":
+        setIsHotkeysOpen(true);
+        break;
+      case "toggle_sidebar":
+        handleToggleSidebarRef.current();
+        break;
+      case "toggle_split":
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("zymail:menu-action", { detail: { action: "toggle_split" } }));
+        }
+        break;
+      case "mail_reply":
+      case "mail_reply_all":
+      case "mail_forward":
+      case "mail_mark_handled":
+      case "mail_snooze":
+        menuMailActionRef.current(event.action);
+        break;
+      case "focus_search":
+        setIsCommandPaletteOpen(true);
+        break;
+      case "navigate:today":
+        navigateSlotRef.current(1);
+        break;
+      case "navigate:inbox":
+        navigateSlotRef.current(2);
+        break;
+      case "navigate:outbound":
+        navigateSlotRef.current(3);
+        break;
+      case "navigate:drafts":
+        navigateSlotRef.current(4);
+        break;
+      case "navigate:actions":
+        navigateSlotRef.current(5);
+        break;
+      case "navigate:knowledge":
+        navigateSlotRef.current(6);
+        break;
+      default:
+        break;
+    }
+  }), []);
+
+  useEffect(() => {
+    const preventFileNavigationDragOver = (event: DragEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.dataTransfer?.types?.includes("Files")) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "none";
+      }
+    };
+    const preventFileNavigationDrop = (event: DragEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.dataTransfer?.types?.includes("Files")) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("dragover", preventFileNavigationDragOver);
+    window.addEventListener("drop", preventFileNavigationDrop);
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigationDragOver);
+      window.removeEventListener("drop", preventFileNavigationDrop);
+    };
+  }, []);
 
   useEffect(() => subscribeDownloadFinished((event) => {
     presentDownloadFinished(event, {
@@ -1800,6 +1989,30 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
   };
 
+  const handleSetMailSpamState = async (mail: Mail, state: "spam" | "open") => {
+    try {
+      const res = await fetch(`/api/emails/${mail.id}/triage`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-zymail-ui": "1" },
+        body: JSON.stringify({
+          state,
+          version: mail.triage_version ?? 0,
+        }),
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 409) {
+          fetchMailbox(viewRef.current, { preserveRows: true });
+        }
+        setSyncMsg(result?.message || (state === "spam" ? "移至垃圾邮件失败" : "移出垃圾邮件失败"));
+        return;
+      }
+      handleEmailTriageChange(mail.id, state);
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : (state === "spam" ? "移至垃圾邮件失败" : "移出垃圾邮件失败"));
+    }
+  };
+
   const handleClearFilters = () => {
     invalidateMailbox();
     clearWorkspaceSelection();
@@ -1886,7 +2099,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const labels: Partial<Record<AppView, string>> = {
         compose: "返回写邮件", "mail-drafts": "返回草稿箱", today: "返回今日", actions: "返回行动项",
         jobs: "返回同步与状态", "knowledge-workbench": "返回知识工作台",
-        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置", "service-status": "返回同步与状态",
+        "priority-rules": "返回优先级规则", "protected-recipients": "返回收件人设置",
+        "service-status": "返回同步与状态", settings: "返回偏好设置",
       };
       setSearchOrigin({
         ...viewRef.current,
@@ -2443,6 +2657,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   useMailboxHotkeys({
     disabled: Boolean(updateOpener || isOnboardingOpen),
     helpOpen: isHotkeysOpen,
+    commandPaletteOpen: isCommandPaletteOpen,
     mailboxActive: view === "mail" || view === "search",
     onMoveSelection: (delta) => {
       if (view === "search") {
@@ -2537,8 +2752,35 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     onFocusSearch: () => {
       focusGlobalSearch(view === "mail" ? viewRef.current.folder : undefined);
     },
+    onOpenCommandPalette: () => {
+      setIsCommandPaletteOpen((open) => !open);
+    },
     onToggleHelp: () => {
       setIsHotkeysOpen((open) => !open);
+    },
+    onNewCompose: () => {
+      openHumanComposeRef.current({ mode: "new" });
+    },
+    onOpenSettings: () => {
+      openSettingsRef.current();
+    },
+    onToggleSidebar: () => {
+      handleToggleSidebarRef.current();
+    },
+    onSyncInbox: embedMode === "desktop" ? () => requestSyncRef.current("fetch") : undefined,
+    onNavigateSlot: (slot) => {
+      navigateSlotRef.current(slot);
+    },
+    onEscapeTopLevel: () => {
+      if (view === "settings") {
+        void requestNavigation(() => {
+          const target = settingsReturnRef.current;
+          if (target.view === "mail") setFolder(target.folder);
+          setView(target.view);
+        });
+        return true;
+      }
+      return false;
     },
   });
 
@@ -2645,6 +2887,103 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const openSystemStatus = () => void requestNavigation(() => setView("service-status"));
+  const openSettings = (section?: SettingsSection) => void requestNavigation(() => {
+    if (view !== "settings") {
+      const returnLabels: Partial<Record<AppView, string>> = {
+        today: "返回今日",
+        compose: "返回写邮件",
+        "mail-drafts": "返回草稿箱",
+        actions: "返回行动项",
+        search: "返回搜索",
+        jobs: "返回同步与状态",
+        "service-status": "返回同步与状态",
+        "knowledge-workbench": "返回知识工作台",
+        "priority-rules": "返回优先级规则",
+        "protected-recipients": "返回收件人保护",
+      };
+      settingsReturnRef.current = {
+        view,
+        folder,
+        label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : "返回收件箱"),
+      };
+    }
+    if (section) setSettingsSection(section);
+    else if (view !== "settings") setSettingsSection("general");
+    setView("settings");
+  });
+  const returnFromSettings = () => void requestNavigation(() => {
+    const target = settingsReturnRef.current;
+    if (target.view === "mail") setFolder(target.folder);
+    setView(target.view);
+  });
+  const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6) => void requestNavigation(() => {
+    switch (slot) {
+      case 1:
+        setView("today");
+        break;
+      case 2:
+        handleFolderChange("inbound");
+        break;
+      case 3:
+        handleFolderChange("outbound");
+        break;
+      case 4:
+        void refreshDashboard();
+        setView("mail-drafts");
+        break;
+      case 5:
+        openActions();
+        break;
+      case 6:
+        navigateWorkspace();
+        break;
+    }
+  });
+  openSettingsRef.current = openSettings;
+  openHumanComposeRef.current = (launch) => void requestNavigation(() => openHumanCompose(launch));
+  handleToggleSidebarRef.current = handleToggleSidebar;
+  focusGlobalSearchRef.current = () => focusGlobalSearch(view === "mail" ? viewRef.current.folder : undefined);
+  navigateSlotRef.current = navigateSlot;
+  openUpdateFromMenuRef.current = () => {
+    openSettings("shortcuts");
+    void refreshUpdateStatus();
+  };
+  openPlanTodayRef.current = () => {
+    void requestNavigation(() => {
+      setView("today");
+      setTodayPlanRequested(true);
+    });
+  };
+  openDailyReportRef.current = () => {
+    void requestNavigation(() => {
+      setView("today");
+      setTodayReportRequested(true);
+    });
+  };
+  menuMailActionRef.current = (action) => {
+    const currentView = activeViewRef.current;
+    if (currentView === "today") {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("zymail:menu-action", { detail: { action } }));
+      }
+      return;
+    }
+    if (currentView !== "mail" && currentView !== "search") return;
+    if (!activeHotkeyMail || isSpamEmail(activeHotkeyMail) || (currentView === "mail" && triageFilter === "spam")) {
+      return;
+    }
+    if (action === "mail_reply") {
+      openHumanCompose({ mode: "reply", sourceEmailId: activeHotkeyMail.id, replyScope: "sender" });
+    } else if (action === "mail_reply_all") {
+      openHumanCompose({ mode: "reply", sourceEmailId: activeHotkeyMail.id, replyScope: "all" });
+    } else if (action === "mail_forward") {
+      openHumanCompose({ mode: "forward", sourceEmailId: activeHotkeyMail.id });
+    } else if (action === "mail_mark_handled") {
+      const nextState = activeHotkeyMail.triage_state === "handled" ? "open" : "handled";
+      if (currentView === "search") void handleSearchTriageRequest(activeHotkeyMail, nextState);
+      else void handleToggleMailTriage(activeHotkeyMail, nextState);
+    }
+  };
   const openSoftwareUpdate: React.MouseEventHandler<HTMLButtonElement> = (event) => {
     setUpdateOpener(event.currentTarget);
     void refreshUpdateStatus();
@@ -2706,6 +3045,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             folder={folder}
             triageFilter={triageFilter}
             dashboard={dashboard}
+            unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
             health={health}
             systemOverall={systemOverall}
             error={error}
@@ -2715,6 +3055,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             disableCollapse={compactViewport}
             onSync={requestSync}
             onOpenStatus={openSystemStatus}
+            onOpenSettings={() => openSettings()}
             onNavigateHome={() => void requestNavigation(() => setView("today"))}
             onOpenUpdate={openSoftwareUpdate}
             updateBadge={updateBadge}
@@ -2748,7 +3089,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
               onOpenStatus={openSystemStatus}
               onOpenUpdate={openSoftwareUpdate}
-              onOpenOnboarding={() => setOnboardingState("manual")}
+              onOpenOnboarding={embedMode === "desktop" ? undefined : () => setOnboardingState("manual")}
               syncRunning={syncRunning}
               activeJobType={activeJobType}
               updateBadge={updateBadge}
@@ -2788,6 +3129,24 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       <UnifiedBannerSlot
         navigationError={navigationError}
         onDismissNavigationError={() => setNavigationError(null)}
+        unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
+        unverifiedTarget={workAlerts.unverifiedTarget}
+        onNavigateUnverifiedDeliveries={(target) => void requestNavigation(() => {
+          draftsNavigationRef.current = {
+            filter: target || "personal",
+            page: 1,
+            limit: 30,
+            selectedId: null,
+            selectedPersonalId: null,
+            activeTab: "review",
+            approvalRequestId: null,
+          };
+          setDraftsInstance((current) => current + 1);
+          void refreshDashboard();
+          setView("mail-drafts");
+        })}
+        failedJobsCount={workAlerts.failedJobsCount}
+        onOpenFailedJobs={openSystemStatus}
         sentLookup={sentLookup}
         showSentLookup={view === "mail" && folder === "outbound"}
         syncRunning={syncRunning}
@@ -2801,6 +3160,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
           <main
             id="main-content"
+            aria-label="工作区"
             tabIndex={-1}
             className={`workspace-grid ${effectiveSidebarCollapsed ? "workspace-grid--sidebar-collapsed" : ""} ${view !== "mail" ? "workspace-grid--single-content" : ""}`}
           >
@@ -2811,7 +3171,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               version={todayVersion}
               todayReportRequested={todayReportRequested}
               onLatestReportDate={setLatestReportDate}
+              onWorkSummaryChange={applyWorkAlerts}
               onTodayReportOpened={consumeTodayReportRequest}
+              todayPlanRequested={todayPlanRequested}
+              onTodayPlanOpened={consumeTodayPlanRequest}
               initialViewState={todayNavigationRef.current ?? undefined}
               onViewStateChange={(state) => { todayNavigationRef.current = state; }}
               onOpenActions={openActions}
@@ -2984,6 +3347,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 sourceEmailId={actionSourceEmailId}
                 onClearSource={() => setActionSourceEmailId(null)}
                 onSelectMailById={handleActionSourceSelect}
+                onOpenHumanCompose={openHumanCompose}
                 onCompleted={() => {
                   refreshDashboardAndMailbox();
                   if (selectionRef.current !== null) setDetailVersion((value) => value + 1);
@@ -3002,6 +3366,29 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 syncRunning={syncRunning}
                 activeJobType={activeJobType}
                 initialSection={view === "jobs" ? "activity" : undefined}
+              />
+            </Suspense>
+          </div>
+        ) : view === "settings" ? (
+          <div className="workspace-single-pane">
+            <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
+              <SettingsPanel
+                initialSection={settingsSection}
+                returnLabel={settingsReturnRef.current.label}
+                onBack={returnFromSettings}
+                onLogin={handleLoginInstruction}
+                onRetrySync={requestSync}
+                onOpenJobs={() => void requestNavigation(() => setView("jobs"))}
+                onStatusChange={(next) => setSystemOverall(next.overall)}
+                onHistoryApplied={refreshForExternalDataChange}
+                onNavigationGuardChange={registerNavigationGuard}
+                onOpenUpdate={openSoftwareUpdate}
+                onOpenOnboarding={() => setOnboardingState("manual")}
+                syncRunning={syncRunning}
+                activeJobType={activeJobType}
+                updateBadge={updateBadge}
+                appearanceMode={appearanceMode}
+                onAppearanceModeChange={handleAppearanceModeChange}
               />
             </Suspense>
           </div>
@@ -3048,8 +3435,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 {listMode === "thread" ? (
                   <ThreadList
                     threads={threads}
+                    isSpamView={folder === "inbound" && triageFilter === "spam"}
                     selectedAnchorId={selection?.kind === "thread" ? selection.anchorEmailId : undefined}
                     onSelect={selectThread}
+                    onReplyLatest={(thread, scope) => openHumanCompose({ mode: "reply", sourceEmailId: thread.anchor_email_id, replyScope: scope })}
+                    onForwardLatest={(thread) => openHumanCompose({ mode: "forward", sourceEmailId: thread.anchor_email_id })}
                   />
                 ) : (
                   <MailList
@@ -3062,6 +3452,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     onToggleSelect={folder === "outbound" ? undefined : handleToggleMailSelect}
                     onToggleRead={folder === "outbound" ? undefined : handleToggleMailRead}
                     onToggleTriage={folder === "outbound" ? undefined : handleToggleMailTriage}
+                    onReply={(mail, scope) => openHumanCompose({ mode: "reply", sourceEmailId: mail.id, replyScope: scope })}
+                    onForward={(mail) => openHumanCompose({ mode: "forward", sourceEmailId: mail.id })}
+                    onMoveToSpam={folder === "outbound" ? undefined : (mail) => void handleSetMailSpamState(mail, "spam")}
+                    onRestoreFromSpam={folder === "outbound" ? undefined : (mail) => void handleSetMailSpamState(mail, "open")}
                   />
                 )}
               </MailboxListPanel>
@@ -3193,6 +3587,68 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           />
         </Suspense>
       )}
+
+      <CommandPalette
+        open={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        recentQueries={recentSearches}
+        appearanceMode={appearanceMode}
+        onSubmitSearch={(query, record) => {
+          void requestNavigation(() => submitGlobalSearch(query, record ? record.filters.direction : "all", record));
+        }}
+        onNewCompose={() => openHumanComposeRef.current({ mode: "new" })}
+        onOpenPlanToday={() => void requestNavigation(() => {
+          setView("today");
+          setTodayPlanRequested(true);
+        })}
+        onOpenDailyReport={() => void requestNavigation(() => {
+          setView("today");
+          setTodayReportRequested(true);
+        })}
+        onSyncInbox={() => requestSyncRef.current("fetch")}
+        onSyncOutbound={() => requestSyncRef.current("fetchSent")}
+        onOpenSettings={() => openSettingsRef.current()}
+        onToggleSidebar={() => handleToggleSidebarRef.current()}
+        onOpenHotkeys={() => setIsHotkeysOpen(true)}
+        onNavigateView={(target) => void requestNavigation(() => {
+          switch (target) {
+            case "today":
+              setView("today");
+              break;
+            case "inbox":
+              handleFolderChange("inbound");
+              break;
+            case "outbound":
+              handleFolderChange("outbound");
+              break;
+            case "drafts":
+              void refreshDashboard();
+              setView("mail-drafts");
+              break;
+            case "actions":
+              openActions();
+              break;
+            case "knowledge":
+              navigateWorkspace();
+              break;
+            case "spam":
+              setFolder("inbound");
+              setTriageFilter("spam");
+              setView("mail");
+              break;
+            case "status":
+              setView("service-status");
+              break;
+            case "rules":
+              setView("priority-rules");
+              break;
+            case "protected":
+              setView("protected-recipients");
+              break;
+          }
+        })}
+        onChangeAppearance={handleAppearanceModeChange}
+      />
 
     </div>
   );

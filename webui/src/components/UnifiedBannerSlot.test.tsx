@@ -222,4 +222,58 @@ describe("UnifiedBannerSlot", () => {
     });
     expect(onReject).toHaveBeenCalledWith(SAMPLE_SUGGESTIONS[1]);
   });
+
+  it("arbitrates unverified deliveries and failed jobs above sentLookup/suggestions with queue count", async () => {
+    const onNavigateUnverified = vi.fn();
+    const onOpenFailedJobs = vi.fn();
+    await act(async () => {
+      root.render(
+        <UnifiedBannerSlot
+          {...makeProps({
+            unverifiedDeliveriesCount: 2,
+            unverifiedTarget: "done",
+            onNavigateUnverifiedDeliveries: onNavigateUnverified,
+            failedJobsCount: 1,
+            onOpenFailedJobs,
+            suggestions: SAMPLE_SUGGESTIONS,
+          })}
+        />,
+      );
+    });
+
+    const unverifiedBanner = container.querySelector('[data-testid="unverified-deliveries-banner"]');
+    expect(unverifiedBanner).not.toBeNull();
+    expect(unverifiedBanner?.textContent).toContain("投递待核验/失败 2 封");
+    expect(unverifiedBanner?.textContent).toContain("绝不自动重发");
+    expect(container.querySelector('[data-testid="failed-jobs-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="banner-queue-badge"]')?.textContent).toBe("+2");
+
+    const verifyBtn = Array.from(unverifiedBanner?.querySelectorAll("button") ?? []).find((b) =>
+      b.textContent?.includes("前往核验"),
+    );
+    await act(async () => verifyBtn?.click());
+    expect(onNavigateUnverified).toHaveBeenCalledWith("done");
+
+    await act(async () => {
+      root.render(
+        <UnifiedBannerSlot
+          {...makeProps({
+            unverifiedDeliveriesCount: 0,
+            failedJobsCount: 3,
+            onOpenFailedJobs,
+            suggestions: SAMPLE_SUGGESTIONS,
+          })}
+        />,
+      );
+    });
+
+    const failedBanner = container.querySelector('[data-testid="failed-jobs-banner"]');
+    expect(failedBanner?.textContent).toContain("同步任务异常 3 次");
+    expect(container.querySelector('[data-testid="banner-queue-badge"]')?.textContent).toBe("+1");
+    const statusBtn = Array.from(failedBanner?.querySelectorAll("button") ?? []).find((b) =>
+      b.textContent?.includes("查看状态"),
+    );
+    await act(async () => statusBtn?.click());
+    expect(onOpenFailedJobs).toHaveBeenCalledTimes(1);
+  });
 });

@@ -14,7 +14,7 @@ use crate::cli_installer;
 use crate::cli_migration::{MigrationOutcome, OsLegacyServiceController, TakeoverDecision};
 use crate::desktop_integration::{self, DesktopIntegrationStatus};
 use crate::desktop_preferences::{
-    BadgeMode, DesktopPreferences, DesktopPreferencesState, NotificationPrivacyMode,
+    AppearanceMode, BadgeMode, DesktopPreferences, DesktopPreferencesState, NotificationPrivacyMode,
 };
 use crate::keychain::OsKeyringBackend;
 use crate::sidecar::resolve_bundled_sidecar_paths;
@@ -271,6 +271,26 @@ pub fn set_notification_privacy_mode(
     let updated = guard.clone();
     drop(guard);
     state.persist(&updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_appearance_mode(
+    app: AppHandle,
+    mode: AppearanceMode,
+    state: State<'_, DesktopPreferencesState>,
+) -> Result<DesktopPreferences, String> {
+    let mut guard = state
+        .inner
+        .lock()
+        .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+    guard.appearance_mode = mode;
+    let updated = guard.clone();
+    drop(guard);
+    state.persist(&updated);
+    if let Some(window) = app.get_webview_window("main") {
+        crate::window_state::apply_appearance_mode(&window, mode);
+    }
     Ok(updated)
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { UiIcon } from "./ui/SvgIcon";
 import {
   computeDateMorningIso,
@@ -28,10 +28,96 @@ export function TodaySnoozeMenu({
 }: TodaySnoozeMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [customDate, setCustomDate] = useState(() => getCstTodayDateStr());
+  const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined);
+  const dateInputId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const onSelectSnoozeRef = useRef(onSelectSnooze);
   onSelectSnoozeRef.current = onSelectSnooze;
+
+  const updateMenuPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    const wrap = wrapRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setMenuStyle(undefined);
+      return;
+    }
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const gap = 6;
+    const margin = 12;
+    const menuWidth = menuRef.current?.offsetWidth || 248;
+    const menuHeight = menuRef.current?.offsetHeight || 220;
+
+    let left = rect.right - menuWidth;
+    if (left + menuWidth > vw - margin) left = vw - menuWidth - margin;
+    if (left < margin) left = margin;
+
+    let top = rect.bottom + gap;
+    if (top + menuHeight > vh - margin && rect.top - gap - menuHeight >= margin) {
+      top = rect.top - gap - menuHeight;
+    } else if (top + menuHeight > vh - margin) {
+      top = Math.max(margin, vh - menuHeight - margin);
+    }
+
+    // Measure the effective containing-block origin because ancestors such as
+    // .today-row-quick-actions apply transform: translateY(-50%), turning them
+    // into the containing block for position: fixed descendants.
+    let offsetLeft = 0;
+    let offsetTop = 0;
+    if (wrap) {
+      const probe = document.createElement("div");
+      probe.setAttribute("data-snooze-origin-probe", "1");
+      probe.style.position = "fixed";
+      probe.style.left = "0px";
+      probe.style.top = "0px";
+      probe.style.width = "0px";
+      probe.style.height = "0px";
+      probe.style.visibility = "hidden";
+      probe.style.pointerEvents = "none";
+      wrap.appendChild(probe);
+      const originRect = probe.getBoundingClientRect();
+      offsetLeft = originRect.left;
+      offsetTop = originRect.top;
+      probe.remove();
+    }
+
+    const relTop = `${Math.round(top - offsetTop)}px`;
+    const relLeft = `${Math.round(left - offsetLeft)}px`;
+    setMenuStyle((prev) => (
+      prev
+      && prev.position === "fixed"
+      && prev.top === relTop
+      && prev.left === relLeft
+      && prev.right === "auto"
+        ? prev
+        : {
+          position: "fixed",
+          top: relTop,
+          left: relLeft,
+          right: "auto",
+        }
+    ));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuStyle(undefined);
+      return undefined;
+    }
+    updateMenuPosition();
+    const raf = window.requestAnimationFrame(updateMenuPosition);
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+    };
+  }, [open, updateMenuPosition]);
 
   useEffect(() => {
     setOpen(defaultOpen);
@@ -46,6 +132,7 @@ export function TodaySnoozeMenu({
       }
     };
     const handleEsc = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       const inInput =
@@ -143,7 +230,13 @@ export function TodaySnoozeMenu({
         <UiIcon name="chevron-down" size={12} />
       </button>
       {open && (
-        <div className="today-snooze-menu" role="menu" aria-label="选择提醒时间">
+        <div
+          ref={menuRef}
+          className="today-snooze-menu"
+          role="menu"
+          aria-label="选择提醒时间"
+          style={menuStyle}
+        >
           <button
             type="button"
             role="menuitem"
@@ -184,12 +277,12 @@ export function TodaySnoozeMenu({
             </span>
           </button>
           <div className="today-snooze-custom">
-            <label className="today-snooze-custom__label" htmlFor="today-snooze-date-input">
+            <label className="today-snooze-custom__label" htmlFor={dateInputId}>
               自选日期
             </label>
             <div className="today-snooze-custom__row">
               <input
-                id="today-snooze-date-input"
+                id={dateInputId}
                 type="date"
                 value={customDate}
                 min={getCstTodayDateStr()}

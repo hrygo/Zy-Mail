@@ -27,6 +27,8 @@ import { MailComposeActions } from "./MailComposeActions";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
+import { formatPriorityLabel, normalizePriorityCode } from "../utils/priority-labels";
+import { getResolvedAppearanceTheme, subscribeAppearanceChanges } from "../utils/appearance";
 
 export interface MailDetailTodaySlot {
   headerClose?: React.ReactNode;
@@ -53,6 +55,55 @@ interface MailDetailProps {
   autoMarkRead?: boolean;
   embeddedInToday?: boolean;
   todaySlot?: MailDetailTodaySlot;
+  highlightQuery?: string;
+}
+
+const MAX_HIGHLIGHT_TOKENS = 8;
+const MAX_HIGHLIGHT_MATCHES = 200;
+
+export function extractHighlightTokens(query?: string): string[] {
+  if (!query) return [];
+  const unique = new Set<string>();
+  for (const part of query.trim().split(/\s+/)) {
+    const cleaned = part.trim();
+    if (cleaned.length > 0) unique.add(cleaned);
+  }
+  return Array.from(unique)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MAX_HIGHLIGHT_TOKENS);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderHighlightedText(text: string, tokens: string[]): React.ReactNode {
+  if (!text || tokens.length === 0) return text;
+  const pattern = new RegExp(`(${tokens.map(escapeRegExp).join("|")})`, "gi");
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let matchCount = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match[0].length === 0) {
+      pattern.lastIndex += 1;
+      continue;
+    }
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    nodes.push(
+      <mark key={`${match.index}-${matchCount}`} className="mail-detail__search-highlight">
+        {match[0]}
+      </mark>,
+    );
+    lastIndex = match.index + match[0].length;
+    matchCount += 1;
+    if (matchCount >= MAX_HIGHLIGHT_MATCHES) break;
+  }
+  if (nodes.length === 0) return text;
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  return nodes;
 }
 
 type PromptBuildResult =
@@ -270,7 +321,9 @@ export function MailDetail({
   autoMarkRead = true,
   embeddedInToday = false,
   todaySlot,
+  highlightQuery,
 }: MailDetailProps) {
+  const highlightTokens = useMemo(() => extractHighlightTokens(highlightQuery), [highlightQuery]);
   const priorityReasonId = useId();
   const [data, setData] = useState<MailDetailData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -287,8 +340,16 @@ export function MailDetail({
 
   const [bodyTheme, setBodyTheme] = useState<"light" | "dark">(() => {
     const stored = typeof localStorage !== "undefined" ? localStorage.getItem("zymail_body_theme") : null;
-    return stored === "dark" ? "dark" : "light";
+    if (stored === "dark" || stored === "light") return stored;
+    return getResolvedAppearanceTheme();
   });
+
+  useEffect(() => subscribeAppearanceChanges(({ resolved }) => {
+    const stored = typeof localStorage !== "undefined" ? localStorage.getItem("zymail_body_theme") : null;
+    if (stored !== "dark" && stored !== "light") {
+      setBodyTheme(resolved);
+    }
+  }), []);
 
   const [triageMessage, setTriageMessage] = useState<string | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
@@ -303,6 +364,7 @@ export function MailDetail({
   const [trackProgressOpen, setTrackProgressOpen] = useState(false);
   const [trackSubmitting, setTrackSubmitting] = useState(false);
   const [matchedSituation, setMatchedSituation] = useState<MatchedOpenSituation | null>(null);
+  const [dailyInsightExpanded, setDailyInsightExpanded] = useState(false);
   const readRequestControllerRef = useRef<AbortController | null>(null);
   const readMutationGeneration = useRef(0);
   const autoReadIdRef = useRef<number | null>(null);
@@ -367,6 +429,7 @@ export function MailDetail({
     setMoreMenuOpen(false);
     setTrackProgressOpen(false);
     setMatchedSituation(null);
+    setDailyInsightExpanded(false);
   }, [id]);
 
   useEffect(() => {
@@ -820,6 +883,7 @@ export function MailDetail({
     table:not([role="presentation"]) > tfoot > tr > th,
     table:not([role="presentation"]) > tr > th { background: #f1f5f9; color: #0f172a; font-weight: 700; word-break: keep-all; }
     blockquote { border-left: 3px solid #2563eb; margin: 8px 0; padding: 4px 0 4px 12px; color: #334155; background: #f8fafc; border-radius: 0 4px 4px 0; }
+    mark.zymail-search-highlight { background: #fef3c7; color: #78350f; border-radius: 2px; padding: 0 1px; }
   `
     : `
     html { color-scheme: dark; }
@@ -838,8 +902,8 @@ export function MailDetail({
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Micro Hei", "Segoe UI", Roboto, sans-serif;
-      color: #f8fafc;
-      background: #0f172a;
+      color: #f5f5f7;
+      background: #151517;
       padding: 14px 16px 20px;
       margin: 0;
       line-height: 1.72;
@@ -848,7 +912,7 @@ export function MailDetail({
       font-size: 14px;
     }
     a, pre, code { overflow-wrap: break-word; word-break: break-word; }
-    a { color: #38bdf8; text-decoration: underline; font-weight: 500; }
+    a { color: #6ca6ff; text-decoration: underline; font-weight: 500; }
     ${RESPONSIVE_EMAIL_IMAGE_CSS}
     ${imagePreviewCss}
     ${spamIframeCss}
@@ -942,6 +1006,7 @@ export function MailDetail({
     table:not([role="presentation"]) > tfoot > tr > th,
     table:not([role="presentation"]) > tr > th { background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 700; word-break: keep-all; }
     blockquote { border-left: 3px solid #38bdf8; margin: 8px 0; padding: 4px 0 4px 12px; color: #cbd5e1; background: rgba(255, 255, 255, 0.05); border-radius: 0 4px 4px 0; }
+    mark.zymail-search-highlight { background: #593f12; color: #fde68a; border-radius: 2px; padding: 0 1px; }
     
     /* Smart Dark Mode Contrast Correction for Inline Dark Styles */
     [style*="color: black"], [style*="color: #000"], [style*="color:#000"],
@@ -1261,9 +1326,54 @@ export function MailDetail({
         });
       }
 
+      function highlightSearchTerms() {
+        var tokens = ${JSON.stringify(highlightTokens).replace(/</g, "\\u003c")};
+        if (!tokens || !tokens.length || !document.body || !document.createTreeWalker) return;
+        if (document.body.dataset.zymailHighlighted === "true") return;
+        document.body.dataset.zymailHighlighted = "true";
+        var escaped = tokens.map(function(t) { return String(t).replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&"); });
+        var regex;
+        try { regex = new RegExp("(" + escaped.join("|") + ")", "gi"); } catch (e) { return; }
+        var skipTags = { SCRIPT: 1, STYLE: 1, MARK: 1, BUTTON: 1, TEXTAREA: 1 };
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+          acceptNode: function(node) {
+            if (!node.nodeValue || !node.parentElement) return NodeFilter.FILTER_REJECT;
+            if (skipTags[node.parentElement.tagName]) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        var textNodes = [];
+        var current;
+        while ((current = walker.nextNode())) textNodes.push(current);
+        var matchCount = 0;
+        for (var i = 0; i < textNodes.length && matchCount < ${MAX_HIGHLIGHT_MATCHES}; i += 1) {
+          var node = textNodes[i];
+          var text = node.nodeValue || "";
+          regex.lastIndex = 0;
+          var match = regex.exec(text);
+          if (!match) continue;
+          var frag = document.createDocumentFragment();
+          var lastIndex = 0;
+          while (match && matchCount < ${MAX_HIGHLIGHT_MATCHES}) {
+            if (match[0].length === 0) { regex.lastIndex += 1; match = regex.exec(text); continue; }
+            if (match.index > lastIndex) frag.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            var mark = document.createElement("mark");
+            mark.className = "zymail-search-highlight";
+            mark.appendChild(document.createTextNode(match[0]));
+            frag.appendChild(mark);
+            lastIndex = match.index + match[0].length;
+            matchCount += 1;
+            match = regex.exec(text);
+          }
+          if (lastIndex < text.length) frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+          if (node.parentNode) node.parentNode.replaceChild(frag, node);
+        }
+      }
+
       function handleContentRefresh() {
         processImages();
         wrapWideTables();
+        highlightSearchTerms();
       }
 
       handleContentRefresh();
@@ -1411,7 +1521,7 @@ export function MailDetail({
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.message || "覆盖分类失败");
-      showTriageMessage(`分类已纠错为: ${level}`, 3000);
+      showTriageMessage(`优先级已调整为：${formatPriorityLabel(level)}`, 3000);
       onClassificationChange?.(id, level);
       reloadDetail();
     } catch (err) {
@@ -1455,9 +1565,10 @@ export function MailDetail({
         />
       )}
 
-      {/* Subject & Meta Top Block: Two-Tier Layout (ISS-043) */}
+      {/* Subject & Meta Top Block: Crisp 2-Row Header (Row 1: subject + actions, Row 2: ContactHeader) */}
       <div className="mail-detail__subject-row">
         <div className="mail-detail__native-header">
+        <div className="mail-detail__header-top">
         {/* Tier 1: Badges & Subject */}
         <div className="mail-detail__subject-tier">
           <div className="mail-detail__priority-badges">
@@ -1474,11 +1585,11 @@ export function MailDetail({
                 aria-expanded={isSpam ? undefined : showOverrideMenu}
                 aria-describedby={!isSpam && showsClassificationReason ? priorityReasonId : undefined}
                 title={isSpam
-                  ? "垃圾邮件固定为 P2，请先移出垃圾后再调整优先级"
-                  : `分类纠错与覆盖（当前分类：${(email.level?.trim() || "P2").toUpperCase()}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
-                className={`mail-detail__priority-btn badge-${(email.level?.trim() || "p2").toLowerCase()}`}
+                  ? "垃圾邮件固定为常规级，请先移出垃圾后再调整优先级"
+                  : `调整优先级（当前：${formatPriorityLabel(email.level)}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
+                className={`mail-detail__priority-btn badge-${normalizePriorityCode(email.level).toLowerCase()}`}
               >
-                <span>{(email.level?.trim() || "P2").toUpperCase()}</span>
+                <span>{formatPriorityLabel(email.level)}</span>
                 {!isSpam && isManualClassification && (
                   <span aria-hidden="true" className="mail-detail__priority-manual-mark">✎</span>
                 )}
@@ -1488,7 +1599,7 @@ export function MailDetail({
               </button>
               {!isSpam && showsClassificationReason && (
                 <span id={priorityReasonId} className="mail-detail__priority-reason sr-only">
-                  <strong>{isManualClassification ? `手动判级 ${(email.level?.trim() || "P2").toUpperCase()}` : "自动判级依据"}</strong>
+                  <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
                   {hasClassificationReason && <span>：{classificationReason}</span>}
                 </span>
               )}
@@ -1502,7 +1613,7 @@ export function MailDetail({
                 >
                   {showsClassificationReason && (
                     <div role="presentation" className="mail-detail__priority-reason-menu">
-                      <strong>{isManualClassification ? `手动判级 ${(email.level?.trim() || "P2").toUpperCase()}` : "自动判级依据"}</strong>
+                      <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
                       {hasClassificationReason && <span>{classificationReason}</span>}
                     </div>
                   )}
@@ -1521,7 +1632,7 @@ export function MailDetail({
                       cursor: "pointer",
                     }}
                   >
-                    改判为 P0
+                    改判为 紧急
                   </button>
                   <button
                     type="button"
@@ -1538,7 +1649,7 @@ export function MailDetail({
                       cursor: "pointer",
                     }}
                   >
-                    改判为 P1
+                    改判为 重要
                   </button>
                   <button
                     type="button"
@@ -1555,7 +1666,7 @@ export function MailDetail({
                       cursor: "pointer",
                     }}
                   >
-                    改判为 P2
+                    改判为 常规
                   </button>
                   {isManualClassification && (
                     <button
@@ -1623,7 +1734,7 @@ export function MailDetail({
           </div>
 
           <h2 className="mail-detail__subject-title">
-            {email.subject || "(无主题)"}
+            {renderHighlightedText(email.subject || "(无主题)", highlightTokens)}
           </h2>
           {embeddedInToday && todaySlot?.headerClose && (
             <div className="mail-detail__embedded-close">{todaySlot.headerClose}</div>
@@ -1806,6 +1917,7 @@ export function MailDetail({
           </div>
         </div>
         </div>
+        </div>
 
         <div className="mail-detail__meta-strip">
         {!embeddedInToday && email.direction === "outbound" && trackProgressOpen && (
@@ -1933,26 +2045,45 @@ export function MailDetail({
         />
 
         {data.latest_daily_insight && (
-          <div className="mail-detail__daily-insight" role="note" aria-label="晨报研判">
+          <div
+            className={`mail-detail__daily-insight${dailyInsightExpanded ? "" : " mail-detail__daily-insight--collapsed"}`}
+            role="note"
+            aria-label="晨报研判"
+          >
             <div className="mail-detail__daily-insight-head">
               <span className="mail-detail__daily-insight-badge">
                 <UiIcon name="sparkles" size={12} />
                 <span>晨报研判 · {data.latest_daily_insight.report_date}</span>
               </span>
-              {onOpenDailyReport && (
+              {!dailyInsightExpanded && (
+                <span className="mail-detail__daily-insight-preview">
+                  {data.latest_daily_insight.interpretation || (data.latest_daily_insight.risk ? `风险提示：${data.latest_daily_insight.risk}` : "点击展开查看摘要")}
+                </span>
+              )}
+              <div className="mail-detail__daily-insight-actions">
                 <button
                   type="button"
-                  className="mail-detail__daily-insight-link"
-                  onClick={() => onOpenDailyReport(data.latest_daily_insight!.run_id)}
+                  className="mail-detail__daily-insight-toggle"
+                  aria-expanded={dailyInsightExpanded}
+                  onClick={() => setDailyInsightExpanded((prev) => !prev)}
                 >
-                  查看完整晨报 →
+                  {dailyInsightExpanded ? "收起" : "展开"}
                 </button>
-              )}
+                {onOpenDailyReport && (
+                  <button
+                    type="button"
+                    className="mail-detail__daily-insight-link"
+                    onClick={() => onOpenDailyReport(data.latest_daily_insight!.run_id)}
+                  >
+                    {dailyInsightExpanded ? "查看完整晨报 →" : "完整晨报 →"}
+                  </button>
+                )}
+              </div>
             </div>
-            {data.latest_daily_insight.interpretation && (
+            {dailyInsightExpanded && data.latest_daily_insight.interpretation && (
               <p className="mail-detail__daily-insight-text">{data.latest_daily_insight.interpretation}</p>
             )}
-            {data.latest_daily_insight.risk && (
+            {dailyInsightExpanded && data.latest_daily_insight.risk && (
               <p className="mail-detail__daily-insight-risk">
                 <UiIcon name="alert-triangle" size={12} />
                 <span>风险提示：{data.latest_daily_insight.risk}</span>
@@ -1977,35 +2108,43 @@ export function MailDetail({
             邮件正文
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "actions"}
-            onClick={() => setActiveTab("actions")}
-            className={`mail-detail__tab ${activeTab === "actions" ? "mail-detail__tab--active" : ""}`}
-          >
-            行动项 ({actions.length})
-          </button>
+          {(actions.length > 0 || activeTab === "actions") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "actions"}
+              onClick={() => setActiveTab("actions")}
+              className={`mail-detail__tab ${activeTab === "actions" ? "mail-detail__tab--active" : ""}`}
+            >
+              行动项 ({actions.length})
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "attachments"}
-            onClick={() => setActiveTab("attachments")}
-            className={`mail-detail__tab ${activeTab === "attachments" ? "mail-detail__tab--active" : ""}`}
-          >
-            附件 ({attachments.length})
-          </button>
+          {(attachments.length > 0 || activeTab === "attachments") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "attachments"}
+              onClick={() => setActiveTab("attachments")}
+              className={`mail-detail__tab ${activeTab === "attachments" ? "mail-detail__tab--active" : ""}`}
+            >
+              附件 ({attachments.length})
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "thread"}
-            onClick={() => setActiveTab("thread")}
-            className={`mail-detail__tab ${activeTab === "thread" ? "mail-detail__tab--active" : ""}`}
-          >
-            会话线程 ({threadData?.count ?? threadMails.length + 1})
-          </button>
+          {(!threadData || threadData.count > 1 || threadMails.length > 0 || activeTab === "thread") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "thread"}
+              onClick={() => setActiveTab("thread")}
+              className={`mail-detail__tab ${activeTab === "thread" ? "mail-detail__tab--active" : ""}`}
+            >
+              {threadData || threadMails.length > 0
+                ? `会话线程 (${threadData?.count ?? threadMails.length + 1})`
+                : "会话线程"}
+            </button>
+          )}
         </div>
 
         {/* Stable Right Tools (pure white canvas by default; dark toggle moved into More menu) */}
@@ -2059,7 +2198,7 @@ export function MailDetail({
                   transition: "background 0.2s ease, color 0.2s ease, border-color 0.2s ease",
                 }}
               >
-                {email.text_body || "(无正文内容)"}
+                {renderHighlightedText(email.text_body || "(无正文内容)", highlightTokens)}
               </pre>
             )}
           </div>

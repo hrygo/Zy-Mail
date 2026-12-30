@@ -357,8 +357,12 @@ describe("Header", () => {
       compactTrigger?.click();
     });
 
-    const items = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"));
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"));
     expect(items).toHaveLength(3);
+    const portalMenu = document.body.querySelector(".zymail-header__sync-menu");
+    expect(portalMenu?.parentElement).toBe(document.body);
+    expect(container.querySelector(".zymail-header__sync-menu")).toBeNull();
+    expect(container.querySelector(".zymail-header__btn--onboarding")).toBeNull();
 
     await act(async () => {
       items[0]?.click();
@@ -444,5 +448,97 @@ describe("Header", () => {
       sessionAlert?.click();
     });
     expect(onOpenStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a dedicated drag spacer in desktop mode and retains fetchSent inside the compact sync menu", async () => {
+    const onSync = vi.fn();
+    document.documentElement.dataset.desktopPlatform = "windows";
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root?.render(
+          <Header
+            health={null}
+            error={null}
+            dashboard={null}
+            onSync={onSync}
+            onOpenJobs={() => {}}
+            syncRunning={false}
+            embedMode="desktop"
+          />
+        );
+      });
+
+      const spacer = container.querySelector(".zymail-header__drag-spacer");
+      expect(spacer).not.toBeNull();
+      expect(spacer?.getAttribute("data-window-drag")).toBe("true");
+      expect(spacer?.hasAttribute("data-tauri-drag-region")).toBe(true);
+      expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+
+      const caret = container.querySelector<HTMLButtonElement>(".zymail-header__sync-compact-caret");
+      await act(async () => {
+        caret?.click();
+      });
+
+      const sentBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item"))
+        .find((btn) => btn.textContent?.includes("同步发件箱"));
+      expect(sentBtn).not.toBeUndefined();
+
+      await act(async () => {
+        sentBtn?.click();
+      });
+      expect(onSync).toHaveBeenCalledWith("fetchSent");
+    } finally {
+      delete document.documentElement.dataset.desktopPlatform;
+    }
+  });
+
+  it("supports ArrowDown/ArrowUp cycling and Escape focus restoration on the sync menu", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Header
+          health={null}
+          error={null}
+          dashboard={null}
+          onSync={() => {}}
+          onOpenStatus={() => {}}
+          syncRunning={false}
+        />,
+      );
+    });
+
+    const caret = container.querySelector<HTMLButtonElement>(".zymail-header__sync-compact-caret")!;
+    caret.focus();
+    await act(async () => {
+      caret.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    expect(items.length).toBeGreaterThanOrEqual(2);
+    expect(document.activeElement).toBe(items[0]);
+
+    await act(async () => {
+      items[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(items[1]);
+
+    await act(async () => {
+      items[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(items[0]);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.body.querySelector(".zymail-header__sync-menu")).toBeNull();
+    expect(document.activeElement).toBe(caret);
   });
 });

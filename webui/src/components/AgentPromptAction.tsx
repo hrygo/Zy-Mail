@@ -67,22 +67,13 @@ export function AgentPromptAction({
         type="button"
         onClick={() => void copyPrompt()}
         aria-label={label}
-        className="btn btn-sm"
+        className={`btn btn-sm agent-prompt-action__btn${isSuccess ? " agent-prompt-action__btn--copied" : ""}`}
         style={{
-          position: "relative",
           height: controlHeight,
           minHeight: controlHeight,
-          padding: compact ? "0 var(--space-2)" : "0 var(--space-3)",
+          padding: compact ? "0 var(--space-2)" : "0 var(--space-2-5)",
           borderRadius: compact ? "var(--radius-sm)" : "var(--radius-md)",
-          border: `var(--border-width, 1px) solid ${isSuccess ? "var(--action-agent-copied-border)" : "var(--action-agent-border)"}`,
-          background: isSuccess ? "var(--status-success-fg)" : "var(--gradient-agent-action)",
-          color: "var(--action-primary-fg)",
           fontSize,
-          lineHeight: "var(--leading-none)",
-          fontWeight: "var(--weight-semibold)",
-          cursor: "pointer",
-          boxShadow: "var(--shadow-agent-action)",
-          whiteSpace: "nowrap",
         }}
       >
         <span

@@ -429,11 +429,11 @@ describe("TodayWorkList Component", () => {
     });
     expect(onReplyCard).toHaveBeenCalledWith(p0MailCard);
 
-    // P1 card starts collapsed under "今日未读重要来信（P1）"
-    expect(container.textContent).toContain("今日未读重要来信（P1）");
+    // P1 card starts collapsed under "今日未读重要来信"
+    expect(container.textContent).toContain("今日未读重要来信");
     expect(container.textContent).not.toContain("今日未读 P1 周报");
     const p1Toggle = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("今日未读重要来信（P1）"),
+      b.textContent?.includes("今日未读重要来信"),
     );
     await act(async () => {
       p1Toggle?.click();
@@ -521,5 +521,109 @@ describe("TodayWorkList Component", () => {
     const readRow = container.querySelector<HTMLElement>('[data-card-key="mail:702"]');
     expect(unreadRow?.classList.contains("today-work-row--unread")).toBe(true);
     expect(readRow?.classList.contains("today-work-row--unread")).toBe(false);
+  });
+
+  it("renders circular sender initial avatar and semantic data-reason on mail rows", async () => {
+    const mailCard: FocusCard = {
+      ...mockFeed.items[0],
+      key: "mail:801",
+      title: "重要审批通知",
+      reasons: ["direct_mail"],
+      actions: [],
+      situation: null,
+      mail: {
+        id: 801,
+        subject: "重要审批通知",
+        from_addr: "alice@example.com",
+        from_name: "李敏",
+        date: "2026-09-08T09:00:00+08:00",
+        snippet: "请确认",
+        is_read: 0,
+        has_attachment: 0,
+        thread_id: "th_801",
+      },
+    };
+    const mailFeed: TodayFocusFeed = {
+      ...mockFeed,
+      total: 1,
+      action_count: 0,
+      items: [mailCard],
+    };
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<TodayWorkList feed={mailFeed} section="review" />);
+    });
+
+    const row = container.querySelector<HTMLElement>('[data-card-key="mail:801"]')!;
+    expect(row.getAttribute("data-reason")).toBe("direct_mail");
+    const avatar = row.querySelector<HTMLElement>(".today-card-avatar");
+    expect(avatar).not.toBeNull();
+    expect(avatar?.querySelector(".today-card-avatar__initial")?.textContent).toBe("李");
+    expect(avatar?.querySelector("svg")).toBeNull();
+    expect(avatar?.querySelector(".today-unread-dot")).not.toBeNull();
+  });
+
+  it("opens RowContextMenu on right-click with card actions and allows Shift+right-click passthrough", async () => {
+    const onSelectCard = vi.fn();
+    const onCompleteAction = vi.fn();
+    const onSnoozeCard = vi.fn();
+    const onSnoozeOpenChange = vi.fn();
+    const singleActionFeed: TodayFocusFeed = {
+      ...mockFeed,
+      items: [
+        {
+          ...mockFeed.items[0],
+          key: "action:901",
+          title: "整理季度汇报提纲",
+          situation: null,
+          actions: [mockFeed.items[0].actions[0]],
+        },
+      ],
+    };
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <TodayWorkList
+          feed={singleActionFeed}
+          section="today"
+          onSelectCard={onSelectCard}
+          onCompleteAction={onCompleteAction}
+          onSnoozeCard={onSnoozeCard}
+          onSnoozeOpenChange={onSnoozeOpenChange}
+        />,
+      );
+    });
+
+    const row = container.querySelector<HTMLElement>('[data-card-key="action:901"]')!;
+    const shiftEvent = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, shiftKey: true, clientX: 80, clientY: 90 });
+    await act(async () => {
+      row.dispatchEvent(shiftEvent);
+    });
+    expect(shiftEvent.defaultPrevented).toBe(false);
+    expect(document.querySelector('[data-testid="row-context-menu"]')).toBeNull();
+
+    const normalEvent = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 140 });
+    await act(async () => {
+      row.dispatchEvent(normalEvent);
+    });
+    expect(normalEvent.defaultPrevented).toBe(true);
+    const menu = document.querySelector<HTMLElement>('[data-testid="row-context-menu"]');
+    expect(menu).not.toBeNull();
+    const labels = Array.from(menu!.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent?.trim());
+    expect(labels).toContain("查看详情");
+    expect(labels).toContain("完成此待办");
+    expect(labels).toContain("推迟提醒…");
+    expect(labels).toContain("复制标题");
+
+    await act(async () => {
+      menu!.querySelector<HTMLButtonElement>('[data-menu-item="snooze"]')!.click();
+    });
+    expect(onSnoozeOpenChange).toHaveBeenCalledWith("action:901");
   });
 });

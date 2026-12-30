@@ -897,5 +897,67 @@ describe("TodayWorkDetail Component", () => {
     const nextDropdown = container.querySelector<HTMLDetailsElement>(".today-more-dropdown");
     expect(nextDropdown?.open).toBe(false);
   });
+
+  it("shows an inline + 新增待办 toggle in the 下一步 section for non-mail cards with actions", async () => {
+    const onCreateAction = vi.fn().mockResolvedValue(undefined);
+    const cardWithAction: FocusCard = {
+      key: "sit:inline-add",
+      section: "today",
+      title: "季度评审准备",
+      reasons: ["due_today"],
+      email_ids: [88],
+      thread_ids: [],
+      situation: {
+        situation_id: "sit-88",
+        version: 1,
+        title: "季度评审准备",
+        status: "active",
+        priority: "P1",
+        waiting_on: null,
+        deadline_at: "2026-12-30T18:00:00+08:00",
+        next_follow_up_at: null,
+        email_ids: [88],
+        thread_ids: [],
+        reviewed_inbound_id: 88,
+        latest_inbound_id: 88,
+      },
+      mail: null,
+      actions: [
+        {
+          id: 501,
+          version: 1,
+          email_id: 88,
+          description: "整理会议纪要",
+          status: "pending",
+          priority: "normal",
+          deadline: "2026-12-30T18:00:00+08:00",
+          planned_for: "2026-12-30",
+          snoozed_until: null,
+          situation_id: "sit-88",
+        },
+      ],
+    };
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <TodayWorkDetail
+          card={cardWithAction}
+          onCompleteAction={vi.fn()}
+          onCreateAction={onCreateAction}
+        />,
+      );
+    });
+
+    const addBtn = container.querySelector<HTMLButtonElement>('[data-testid="today-detail-inline-add-action"]');
+    expect(addBtn?.textContent).toContain("+ 新增待办");
+    await act(async () => {
+      addBtn?.click();
+    });
+    expect(addBtn?.textContent).toContain("收起");
+    expect(container.querySelector("input, textarea")).not.toBeNull();
+  });
 });
 

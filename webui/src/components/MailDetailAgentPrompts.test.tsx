@@ -193,7 +193,9 @@ test("does not expose attachment actions when the email has no attachments", asy
     json: async () => ({ ...detailResponse, attachments: [] }),
   } as Response);
   await renderMailDetail();
-  await click(button("附件 (0)"));
+  const emptyAttachmentsTab = Array.from(container.querySelectorAll("button"))
+    .find((el) => el.textContent?.trim() === "附件 (0)");
+  expect(emptyAttachmentsTab).toBeUndefined();
 
   expect(buttons("交给 Agent")).toHaveLength(1);
 });

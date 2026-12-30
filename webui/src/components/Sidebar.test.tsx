@@ -47,7 +47,8 @@ describe("Sidebar", () => {
     const compose = nav?.querySelector('[data-testid="sidebar-compose"]');
 
     expect(compose).not.toBeNull();
-    expect(compose?.className).toContain("btn-primary");
+    expect(compose?.className).toContain("btn-secondary");
+    expect(compose?.className).not.toContain("btn-primary");
     expect(buttons.findIndex((button) => button.dataset.testid === "sidebar-compose")).toBeLessThan(
       buttons.findIndex((button) => button.textContent?.includes("今日")),
     );
@@ -60,7 +61,7 @@ describe("Sidebar", () => {
     const compose = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-compose"]');
 
     expect(compose?.getAttribute("aria-label")).toBe("写邮件");
-    expect(compose?.getAttribute("title")).toBe("写邮件");
+    expect(compose?.getAttribute("title")).toBe("写邮件 (⌘N)");
   });
 
   it("shows unread indicator only when there are unread emails in collapsed mode", async () => {
@@ -184,6 +185,7 @@ describe("Sidebar", () => {
     expect(divider).not.toBeNull();
     expect(moreContainer).not.toBeNull();
     expect(toggleButton).not.toBeNull();
+    expect(toggleButton?.getAttribute("aria-label")).toContain("管理与支持");
     expect(toggleButton?.textContent).toContain("管理与支持");
 
     // Because triageFilter is spam, drawer is automatically open
@@ -700,5 +702,252 @@ describe("Sidebar", () => {
     expect(compose?.className).toContain("btn-secondary");
     expect(compose?.textContent).toContain("新建一封");
     expect(container.querySelector(".sidebar-nav__topbar .brand-banner-silver")).toBeNull();
+  });
+
+  it("shows amber unverified delivery dot on Drafts and avoids conflicting sidebar-nav__header class on topbar", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={{ total: 10, unreadTotal: 0, awaitingDraftsCount: 1 }}
+          unverifiedDeliveriesCount={2}
+          isCollapsed={false}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const topbar = container.querySelector(".sidebar-nav__topbar");
+    expect(topbar).not.toBeNull();
+    expect(topbar?.classList.contains("sidebar-nav__header")).toBe(false);
+    expect(container.querySelector(".sidebar-nav__collapse")?.getAttribute("title")).toContain("⌘\\");
+
+    const dot = container.querySelector(".sidebar-nav__unverified-dot");
+    expect(dot).not.toBeNull();
+    const draftsBtn = dot?.closest("button");
+    expect(draftsBtn?.getAttribute("aria-label")).toBe("草稿箱，1 封待确认，2 封投递待核验");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={{ total: 10, unreadTotal: 0, awaitingDraftsCount: 0 }}
+          unverifiedDeliveriesCount={1}
+          isCollapsed={true}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const collapsedDot = container.querySelector(".sidebar-nav__unverified-dot--collapsed");
+    expect(collapsedDot).not.toBeNull();
+    expect(collapsedDot?.closest("button")?.getAttribute("aria-label")).toBe("草稿箱，1 封投递待核验");
+  });
+
+  it("renders settings gear trigger in expanded and collapsed footer without altering the 4 secondary items", async () => {
+    const onOpenSettings = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="settings"
+          folder="inbound"
+          dashboard={null}
+          isCollapsed={false}
+          onOpenSettings={onOpenSettings}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+
+    const settingsBtn = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+    expect(settingsBtn).not.toBeNull();
+    expect(settingsBtn?.getAttribute("aria-current")).toBe("page");
+    expect(settingsBtn?.getAttribute("title")).toBe("偏好设置 (⌘,)");
+    await act(async () => {
+      settingsBtn?.click();
+    });
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]')?.click();
+    });
+    expect(container.querySelectorAll(".sidebar-nav__item--secondary")).toHaveLength(4);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          view="today"
+          folder="inbound"
+          dashboard={null}
+          isCollapsed={true}
+          onOpenSettings={onOpenSettings}
+          onToggleCollapse={vi.fn()}
+          onNavigateToday={vi.fn()}
+          onNavigateMail={vi.fn()}
+          onNavigateCompose={vi.fn()}
+          onNavigateMailDrafts={vi.fn()}
+          onNavigateActions={vi.fn()}
+          onNavigatePriorityRules={vi.fn()}
+          onNavigateProtectedRecipients={vi.fn()}
+          onNavigateJobs={vi.fn()}
+          onNavigateWorkspace={vi.fn()}
+        />,
+      );
+    });
+    const collapsedBtn = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]');
+    expect(collapsedBtn?.classList.contains("sidebar-hub__settings-trigger--collapsed")).toBe(true);
+    expect(collapsedBtn?.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("shows direct session relogin CTA only when expanded and session needs_action", async () => {
+    const onOpenStatus = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    const baseProps = {
+      view: "today" as const,
+      folder: "inbound" as const,
+      dashboard: null,
+      onOpenStatus,
+      onNavigateToday: vi.fn(),
+      onNavigateMail: vi.fn(),
+      onNavigateCompose: vi.fn(),
+      onNavigateMailDrafts: vi.fn(),
+      onNavigateActions: vi.fn(),
+      onNavigatePriorityRules: vi.fn(),
+      onNavigateProtectedRecipients: vi.fn(),
+      onNavigateJobs: vi.fn(),
+      onNavigateWorkspace: vi.fn(),
+    };
+
+    await act(async () => {
+      root?.render(<Sidebar {...baseProps} health={{ sessionState: "needs_action" }} />);
+    });
+    const reloginBtn = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-session-relogin"]');
+    expect(reloginBtn).not.toBeNull();
+    expect(reloginBtn?.textContent).toContain("会话待重登 · 点击重新登录");
+    await act(async () => {
+      reloginBtn?.click();
+    });
+    expect(onOpenStatus).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root?.render(<Sidebar {...baseProps} health={{ sessionState: "healthy" }} />);
+    });
+    expect(container.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+
+    await act(async () => {
+      root?.render(<Sidebar {...baseProps} health={{ sessionState: "needs_action" }} isCollapsed={true} />);
+    });
+    expect(container.querySelector('[data-testid="sidebar-session-relogin"]')).toBeNull();
+  });
+
+  it("shows direct sync status labels in the expanded footer toggle", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    const baseProps = {
+      view: "today" as const,
+      folder: "inbound" as const,
+      dashboard: null,
+      onOpenStatus: vi.fn(),
+      onNavigateToday: vi.fn(),
+      onNavigateMail: vi.fn(),
+      onNavigateCompose: vi.fn(),
+      onNavigateMailDrafts: vi.fn(),
+      onNavigateActions: vi.fn(),
+      onNavigatePriorityRules: vi.fn(),
+      onNavigateProtectedRecipients: vi.fn(),
+      onNavigateJobs: vi.fn(),
+      onNavigateWorkspace: vi.fn(),
+    };
+
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60_000).toISOString();
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          health={{
+            sessionState: "healthy",
+            sync: { inbound: { last_success_at: twoMinutesAgo, failed: false } },
+          }}
+        />,
+      );
+    });
+    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-more-toggle"]');
+    expect(toggle?.textContent).toContain("已同步 · 2 分钟前");
+    expect(toggle?.getAttribute("aria-label")).toContain("管理与支持");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          syncRunning={true}
+          health={{ sessionState: "healthy" }}
+        />,
+      );
+    });
+    expect(toggle?.textContent).toContain("同步中…");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          health={{
+            sessionState: "healthy",
+            sync: { inbound: { failed: true } },
+          }}
+        />,
+      );
+    });
+    expect(toggle?.textContent).toContain("同步异常");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps}
+          health={{ sessionState: "needs_action" }}
+        />,
+      );
+    });
+    expect(toggle?.textContent).toContain("会话待重登");
   });
 });

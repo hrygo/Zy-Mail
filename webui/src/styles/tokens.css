@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark;
   /* Typography Scale (CJK-friendly desktop density; 4 reliable cross-OS weights) */
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Micro Hei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -167,8 +168,8 @@
   --text-disabled: var(--color-slate-400);
 
   --accent-blue: var(--color-blue-600);
-  --accent-emerald: var(--color-emerald-600);
-  --accent-amber: var(--color-amber-600);
+  --accent-emerald: var(--color-emerald-700);
+  --accent-amber: var(--color-amber-700);
   --accent-rose: var(--color-rose-600);
   --accent-sky: var(--color-sky-500);
   --accent-indigo: var(--color-indigo-600);
@@ -199,10 +200,10 @@
   --body-paper-text: var(--color-slate-900);
   --body-paper-border: var(--color-slate-300);
   --body-paper-link: var(--color-blue-700);
-  --body-dark-bg: var(--color-slate-900);
-  --body-dark-text: var(--color-slate-50);
+  --body-dark-bg: #151517;
+  --body-dark-text: #f5f5f7;
   --body-dark-border: rgba(255, 255, 255, 0.15);
-  --body-dark-link: #38bdf8;
+  --body-dark-link: #6ca6ff;
 
   --space-0: 0;
   --space-0-5: 2px;
@@ -394,7 +395,7 @@
   --status-success-hover-fg: var(--color-emerald-900);
   --status-success-hover-border: var(--color-emerald-300);
   --status-warning-bg: var(--color-amber-50);
-  --status-warning-fg: var(--color-amber-700);
+  --status-warning-fg: var(--color-amber-800);
   --status-warning-border: var(--color-amber-200);
   --status-warning-hover-bg: var(--color-amber-100);
   --status-warning-hover-fg: var(--color-amber-900);
@@ -492,37 +493,39 @@
   --button-icon-size: 30px;
   --button-target-coarse: 44px;
 
-  /* Action colors: gradient stops are tested at both endpoints */
+  /* Action colors: pinned high-contrast fills keep white text >= 5.17:1 in both Light and Dark themes */
   --action-primary-fg: var(--color-white);
-  --action-primary-bg: linear-gradient(180deg, var(--color-blue-600) 0%, var(--color-blue-700) 100%);
-  --action-primary-hover-bg: linear-gradient(180deg, var(--color-blue-700) 0%, var(--color-blue-800) 100%);
-  --action-primary-pressed-bg: var(--color-blue-800);
-  --action-primary-border: var(--color-blue-700);
-  --action-primary-hover-border: var(--color-blue-800);
-  --action-primary-pressed-border: var(--color-blue-800);
+  --action-primary-bg: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  --action-primary-hover-bg: linear-gradient(180deg, #1d4ed8 0%, #1e40af 100%);
+  --action-primary-pressed-bg: #1d4ed8;
+  --action-primary-border: #1d4ed8;
+  --action-primary-hover-border: #1e40af;
+  --action-primary-pressed-border: #1e40af;
   --action-primary-divider: rgba(255, 255, 255, 0.3);
 
   --action-danger-fg: var(--color-white);
-  --action-danger-bg: var(--color-rose-700);
-  --action-danger-hover-bg: var(--color-rose-800);
-  --action-danger-pressed-bg: var(--color-rose-800);
-  --action-danger-border: var(--color-rose-700);
-  --action-danger-hover-border: var(--color-rose-800);
-  --action-danger-pressed-border: var(--color-rose-800);
+  --action-danger-bg: #be123c;
+  --action-danger-hover-bg: #9f1239;
+  --action-danger-pressed-bg: #9f1239;
+  --action-danger-border: #be123c;
+  --action-danger-hover-border: #9f1239;
+  --action-danger-pressed-border: #9f1239;
 
   --action-disabled-fg: var(--color-slate-700);
   --action-disabled-bg: var(--color-slate-200);
   --action-disabled-border: var(--color-slate-400);
-  --toast-success-bg: var(--status-success-fg);
+  --toast-success-bg: #047857;
   --toast-danger-bg: var(--action-danger-bg);
-  --action-agent-fg: var(--color-white);
-  --action-agent-border: var(--color-indigo-800);
-  --action-agent-copied-bg: var(--status-success-fg);
-  --action-agent-copied-border: var(--status-success-fg);
+  --action-agent-fg: #4338ca;
+  --action-agent-bg: #eef2ff;
+  --action-agent-hover-bg: #e0e7ff;
+  --action-agent-border: #c7d2fe;
+  --action-agent-copied-fg: var(--color-white);
+  --action-agent-copied-bg: #047857;
+  --action-agent-copied-border: #047857;
 
   /* Deliberate gradients with centralized color stops */
   --gradient-workspace-app: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-slate-200) 100%);
-  --gradient-agent-action: linear-gradient(135deg, var(--color-indigo-600) 0%, var(--color-indigo-700) 100%);
   --gradient-brand-icon: linear-gradient(135deg, var(--color-blue-500) 0%, var(--color-blue-600) 35%, var(--color-blue-700) 70%, var(--color-blue-900) 100%);
   --gradient-jobs-status-current: linear-gradient(135deg, var(--color-blue-50), var(--bg-surface));
   --gradient-skeleton-sheen: linear-gradient(90deg, var(--color-white) 0%, var(--color-slate-100) 50%, var(--color-white) 100%);
@@ -691,7 +694,17 @@
   --shadow-native-dialog: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.06);
   --native-drawer-bg: var(--surface-default);
   --native-drawer-border: var(--border-hairline);
+  --native-drawer-scrim: rgba(15, 23, 42, 0.16);
   --shadow-native-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.14), -2px 0 8px -2px rgba(15, 23, 42, 0.06);
+
+  /* Floating Dark-Glass Batch Island */
+  --floating-island-bg: #18181b;
+  --floating-island-fg: #f8fafc;
+  --floating-island-muted: #cbd5e1;
+  --floating-island-border: rgba(255, 255, 255, 0.14);
+  --floating-island-btn-bg: rgba(255, 255, 255, 0.1);
+  --floating-island-btn-hover-bg: rgba(255, 255, 255, 0.18);
+  --shadow-floating-island: 0 12px 28px -6px rgba(15, 23, 42, 0.36), 0 4px 10px -2px rgba(15, 23, 42, 0.22);
 
   /* ==========================================================================
      Standalone Desktop Bridge & First-Login Native Sheet Tokens
@@ -722,4 +735,482 @@
   --scrollbar-track: var(--color-transparent);
   --scrollbar-dark-thumb: rgba(148, 163, 184, 0.42);
   --scrollbar-dark-thumb-hover: rgba(148, 163, 184, 0.64);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-slate-50: #262629;
+  --color-slate-100: #1e1e22;
+  --color-slate-200: #323238;
+  --color-slate-300: #45454e;
+  --color-slate-400: #6b7280;
+  --color-slate-500: #9ca3af;
+  --color-slate-600: #c7cbd1;
+  --color-slate-700: #d1d5db;
+  --color-slate-800: #e5e7eb;
+  --color-slate-900: #f5f5f7;
+  --color-slate-950: #ffffff;
+
+  --color-blue-50: #172540;
+  --color-blue-100: #1d3257;
+  --color-blue-200: #28467a;
+  --color-blue-300: #3b63a8;
+  --color-blue-400: #6ca6ff;
+  --color-blue-500: #6ca6ff;
+  --color-blue-600: #6ca6ff;
+  --color-blue-700: #82b7ff;
+  --color-blue-800: #a8cdff;
+  --color-blue-900: #dbeafe;
+
+  --color-emerald-50: #0f2922;
+  --color-emerald-100: #14382e;
+  --color-emerald-200: #1b4d3e;
+  --color-emerald-300: #266a55;
+  --color-emerald-600: #34d399;
+  --color-emerald-700: #34d399;
+  --color-emerald-800: #6ee7b7;
+  --color-emerald-900: #a7f3d0;
+
+  --color-amber-50: #2e210b;
+  --color-amber-100: #3d2c0f;
+  --color-amber-200: #593f12;
+  --color-amber-300: #785418;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fbbf24;
+  --color-amber-900: #fde68a;
+
+  --color-rose-50: #32161c;
+  --color-rose-100: #3b1721;
+  --color-rose-200: #632833;
+  --color-rose-300: #883546;
+  --color-rose-600: #f87171;
+  --color-rose-700: #fda4af;
+  --color-rose-800: #fecdd3;
+
+  --color-sky-50: #132c44;
+  --color-sky-100: #132c44;
+  --color-sky-200: #1f456b;
+  --color-sky-700: #7dd3fc;
+
+  --color-indigo-50: #1e2042;
+  --color-indigo-100: #262954;
+  --color-indigo-200: #393e7a;
+  --color-indigo-600: #a5b4fc;
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+  --color-indigo-900: #e0e7ff;
+
+  --color-violet-50: #261b3d;
+  --color-violet-200: #463270;
+  --color-violet-600: #c4b5fd;
+  --color-violet-700: #c4b5fd;
+
+  --color-purple-50: #2a1b3d;
+  --color-purple-100: #2a1b3d;
+  --color-purple-200: #4c3070;
+  --color-purple-700: #d8b4fe;
+  --color-purple-800: #e9d5ff;
+
+  --color-teal-50: #112b29;
+  --color-teal-200: #1f4f4b;
+  --color-teal-700: #5eead4;
+
+  --surface-app: #151517;
+  --surface-default: #1e1e22;
+  --surface-subtle: #262629;
+  --surface-hover: #2f2f34;
+  --surface-sidebar-bg: #1c1c1f;
+  --surface-sidebar-item-hover: rgba(255, 255, 255, 0.06);
+  --surface-sidebar-item-active: rgba(255, 255, 255, 0.11);
+  --surface-sidebar-hub-open: rgba(38, 38, 41, 0.96);
+  --surface-thread-highlight: #1a2233;
+  --surface-thread-category: #1e2038;
+  --surface-today-item-hover: #27272c;
+  --surface-segmented-hover: rgba(255, 255, 255, 0.08);
+  --surface-sync-toast: rgba(30, 30, 34, 0.95);
+  --surface-sync-toast-running: rgba(23, 37, 64, 0.96);
+  --surface-sync-toast-success: rgba(15, 41, 34, 0.96);
+  --surface-sync-toast-danger: rgba(50, 22, 28, 0.96);
+  --surface-mail-draft-thread-anchor: rgba(108, 166, 255, 0.14);
+
+  --filter-chip-active-bg: #2563eb;
+  --filter-chip-active-hover-bg: #1d4ed8;
+  --filter-chip-active-fg: #ffffff;
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #c7cbd1;
+  --text-muted: #9ca3af;
+  --text-placeholder: #9ca3af;
+  --text-disabled: #6b7280;
+
+  --link-color: #6ca6ff;
+  --focus-color: #6ca6ff;
+  --accent-blue: #6ca6ff;
+  --accent-emerald: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-rose: #f87171;
+  --accent-indigo: #a5b4fc;
+
+  --status-info-bg: #172540;
+  --status-info-fg: #82b7ff;
+  --status-info-border: #253b63;
+  --status-info-hover-bg: #1f3357;
+  --status-info-hover-fg: #a8cdff;
+  --status-info-hover-border: #3b63a8;
+  --status-success-bg: #0f2922;
+  --status-success-fg: #34d399;
+  --status-success-border: #1b4d3e;
+  --status-success-hover-bg: #163b31;
+  --status-success-hover-fg: #6ee7b7;
+  --status-success-hover-border: #266a55;
+  --status-warning-bg: #2e210b;
+  --status-warning-fg: #fbbf24;
+  --status-warning-border: #593f12;
+  --status-warning-hover-bg: #3d2c0f;
+  --status-warning-hover-fg: #fcd34d;
+  --status-warning-hover-border: #785418;
+  --status-danger-bg: #32161c;
+  --status-danger-fg: #fca5a5;
+  --status-danger-border: #632833;
+  --status-danger-hover-bg: #451d25;
+  --status-danger-hover-fg: #fecaca;
+  --status-danger-hover-border: #883546;
+  --status-attention-bg: #32161c;
+  --status-attention-fg: #fca5a5;
+  --status-attention-border: #632833;
+  --status-neutral-bg: #262629;
+  --status-neutral-fg: #c7cbd1;
+  --status-neutral-border: #3f3f46;
+
+  --border-card: #323238;
+  --border-subtle: #2a2a30;
+  --border-hairline: rgba(255, 255, 255, 0.12);
+  --border-divider: rgba(255, 255, 255, 0.08);
+  --control-border: #4b5563;
+  --control-border-muted: #45454e;
+  --control-border-hover: #6b7280;
+
+  --native-toolbar-surface: rgba(28, 28, 31, 0.88);
+  --native-toolbar-divider: rgba(255, 255, 255, 0.1);
+  --native-toolbar-search-bg: rgba(255, 255, 255, 0.07);
+  --native-toolbar-search-hover-bg: rgba(255, 255, 255, 0.11);
+  --native-toolbar-search-border: rgba(255, 255, 255, 0.1);
+  --native-toolbar-kbd-bg: rgba(255, 255, 255, 0.1);
+  --native-toolbar-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  --native-toolbar-group-bg: rgba(255, 255, 255, 0.06);
+  --native-toolbar-group-border: rgba(255, 255, 255, 0.09);
+  --native-toolbar-ghost-hover-bg: rgba(255, 255, 255, 0.08);
+  --native-toolbar-ghost-active-bg: rgba(255, 255, 255, 0.14);
+
+  --native-popover-bg: rgba(34, 34, 38, 0.96);
+  --native-dialog-bg: #1e1e22;
+  --native-dialog-scrim: rgba(0, 0, 0, 0.56);
+  --native-drawer-bg: #1e1e22;
+  --native-drawer-scrim: rgba(0, 0, 0, 0.36);
+  --overlay-scrim: rgba(0, 0, 0, 0.62);
+  --search-filter-backdrop-scrim: rgba(0, 0, 0, 0.56);
+
+  --native-segmented-track-bg: #18181b;
+  --native-segmented-thumb-bg: #3f3f46;
+  --native-segmented-thumb-border: rgba(255, 255, 255, 0.16);
+
+  --action-disabled-fg: #9ca3af;
+  --action-disabled-bg: #262629;
+  --action-disabled-border: #3f3f46;
+
+  --action-agent-fg: #a5b4fc;
+  --action-agent-bg: #23243b;
+  --action-agent-hover-bg: #2d2f4f;
+  --action-agent-border: #434778;
+  --action-agent-copied-fg: var(--color-white);
+  --action-agent-copied-bg: #047857;
+  --action-agent-copied-border: #047857;
+
+  --desktop-card-surface: rgba(30, 30, 34, 0.94);
+  --desktop-input-bg: rgba(255, 255, 255, 0.06);
+  --desktop-input-hover-bg: rgba(255, 255, 255, 0.09);
+  --desktop-meta-bg: rgba(255, 255, 255, 0.05);
+  --desktop-step-bg: rgba(255, 255, 255, 0.06);
+  --desktop-switch-track-off: #45454e;
+  --desktop-switch-track-on: #2563eb;
+
+  --brand-icon-surface: #262629;
+  --brand-version-bg: rgba(255, 255, 255, 0.08);
+  --brand-version-border: rgba(255, 255, 255, 0.12);
+  --compose-dropzone-overlay-bg: rgba(21, 21, 23, 0.92);
+
+  --win-caption-hover-bg: rgba(255, 255, 255, 0.08);
+  --win-caption-active-bg: rgba(255, 255, 255, 0.14);
+  --window-border-active: rgba(255, 255, 255, 0.16);
+  --window-border-inactive: rgba(255, 255, 255, 0.08);
+
+  --scrollbar-thumb: rgba(156, 163, 175, 0.36);
+  --scrollbar-thumb-hover: rgba(156, 163, 175, 0.56);
+
+  --gradient-skeleton-sheen: linear-gradient(90deg, #1e1e22 0%, #2b2b31 50%, #1e1e22 100%);
+  --gradient-search-skeleton-sheen: linear-gradient(90deg, #262629 0%, #323238 50%, #262629 100%);
+  --gradient-workspace-app: linear-gradient(135deg, #151517 0%, #1c1c20 100%);
+  --gradient-desktop-surface: radial-gradient(640px 380px at 50% 0%, rgba(108, 166, 255, 0.12), transparent 68%), var(--surface-app);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.34), 0 4px 12px -4px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 8px -1px rgba(0, 0, 0, 0.38), 0 2px 4px -2px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 10px 18px -3px rgba(0, 0, 0, 0.45), 0 4px 8px -4px rgba(0, 0, 0, 0.32);
+  --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-panel: 0 8px 24px -8px rgba(0, 0, 0, 0.44), 0 2px 6px -2px rgba(0, 0, 0, 0.28);
+  --shadow-modal: 0 20px 32px -5px rgba(0, 0, 0, 0.56), 0 8px 12px -6px rgba(0, 0, 0, 0.38);
+  --shadow-native-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.56), 0 2px 8px -2px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-native-dialog: 0 24px 52px -12px rgba(0, 0, 0, 0.68), 0 8px 18px -6px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-native-drawer: -12px 0 36px -8px rgba(0, 0, 0, 0.56), -2px 0 8px -2px rgba(0, 0, 0, 0.36);
+  --shadow-native-control: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-today-item: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-today-item-hover: 0 4px 12px rgba(0, 0, 0, 0.38);
+
+  --floating-island-bg: #27272a;
+  --floating-island-border: rgba(255, 255, 255, 0.16);
+  --shadow-floating-island: 0 14px 32px -6px rgba(0, 0, 0, 0.62), 0 4px 12px -2px rgba(0, 0, 0, 0.42);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --color-slate-50: #262629;
+    --color-slate-100: #1e1e22;
+    --color-slate-200: #323238;
+    --color-slate-300: #45454e;
+    --color-slate-400: #6b7280;
+    --color-slate-500: #9ca3af;
+    --color-slate-600: #c7cbd1;
+    --color-slate-700: #d1d5db;
+    --color-slate-800: #e5e7eb;
+    --color-slate-900: #f5f5f7;
+    --color-slate-950: #ffffff;
+
+    --color-blue-50: #172540;
+    --color-blue-100: #1d3257;
+    --color-blue-200: #28467a;
+    --color-blue-300: #3b63a8;
+    --color-blue-400: #6ca6ff;
+    --color-blue-500: #6ca6ff;
+    --color-blue-600: #6ca6ff;
+    --color-blue-700: #82b7ff;
+    --color-blue-800: #a8cdff;
+    --color-blue-900: #dbeafe;
+
+    --color-emerald-50: #0f2922;
+    --color-emerald-100: #14382e;
+    --color-emerald-200: #1b4d3e;
+    --color-emerald-300: #266a55;
+    --color-emerald-600: #34d399;
+    --color-emerald-700: #34d399;
+    --color-emerald-800: #6ee7b7;
+    --color-emerald-900: #a7f3d0;
+
+    --color-amber-50: #2e210b;
+    --color-amber-100: #3d2c0f;
+    --color-amber-200: #593f12;
+    --color-amber-300: #785418;
+    --color-amber-600: #fbbf24;
+    --color-amber-700: #fbbf24;
+    --color-amber-800: #fbbf24;
+    --color-amber-900: #fde68a;
+
+    --color-rose-50: #32161c;
+    --color-rose-100: #3b1721;
+    --color-rose-200: #632833;
+    --color-rose-300: #883546;
+    --color-rose-600: #f87171;
+    --color-rose-700: #fda4af;
+    --color-rose-800: #fecdd3;
+
+    --color-sky-50: #132c44;
+    --color-sky-100: #132c44;
+    --color-sky-200: #1f456b;
+    --color-sky-700: #7dd3fc;
+
+    --color-indigo-50: #1e2042;
+    --color-indigo-100: #262954;
+    --color-indigo-200: #393e7a;
+    --color-indigo-600: #a5b4fc;
+    --color-indigo-700: #a5b4fc;
+    --color-indigo-800: #c7d2fe;
+    --color-indigo-900: #e0e7ff;
+
+    --color-violet-50: #261b3d;
+    --color-violet-200: #463270;
+    --color-violet-600: #c4b5fd;
+    --color-violet-700: #c4b5fd;
+
+    --color-purple-50: #2a1b3d;
+    --color-purple-100: #2a1b3d;
+    --color-purple-200: #4c3070;
+    --color-purple-700: #d8b4fe;
+    --color-purple-800: #e9d5ff;
+
+    --color-teal-50: #112b29;
+    --color-teal-200: #1f4f4b;
+    --color-teal-700: #5eead4;
+
+    --surface-app: #151517;
+    --surface-default: #1e1e22;
+    --surface-subtle: #262629;
+    --surface-hover: #2f2f34;
+    --surface-sidebar-bg: #1c1c1f;
+    --surface-sidebar-item-hover: rgba(255, 255, 255, 0.06);
+    --surface-sidebar-item-active: rgba(255, 255, 255, 0.11);
+    --surface-sidebar-hub-open: rgba(38, 38, 41, 0.96);
+    --surface-thread-highlight: #1a2233;
+    --surface-thread-category: #1e2038;
+    --surface-today-item-hover: #27272c;
+    --surface-segmented-hover: rgba(255, 255, 255, 0.08);
+    --surface-sync-toast: rgba(30, 30, 34, 0.95);
+    --surface-sync-toast-running: rgba(23, 37, 64, 0.96);
+    --surface-sync-toast-success: rgba(15, 41, 34, 0.96);
+    --surface-sync-toast-danger: rgba(50, 22, 28, 0.96);
+    --surface-mail-draft-thread-anchor: rgba(108, 166, 255, 0.14);
+
+    --filter-chip-active-bg: #2563eb;
+    --filter-chip-active-hover-bg: #1d4ed8;
+    --filter-chip-active-fg: #ffffff;
+
+    --text-primary: #f5f5f7;
+    --text-secondary: #c7cbd1;
+    --text-muted: #9ca3af;
+    --text-placeholder: #9ca3af;
+    --text-disabled: #6b7280;
+
+    --link-color: #6ca6ff;
+    --focus-color: #6ca6ff;
+    --accent-blue: #6ca6ff;
+    --accent-emerald: #34d399;
+    --accent-amber: #fbbf24;
+    --accent-rose: #f87171;
+    --accent-indigo: #a5b4fc;
+
+    --status-info-bg: #172540;
+    --status-info-fg: #82b7ff;
+    --status-info-border: #253b63;
+    --status-info-hover-bg: #1f3357;
+    --status-info-hover-fg: #a8cdff;
+    --status-info-hover-border: #3b63a8;
+    --status-success-bg: #0f2922;
+    --status-success-fg: #34d399;
+    --status-success-border: #1b4d3e;
+    --status-success-hover-bg: #163b31;
+    --status-success-hover-fg: #6ee7b7;
+    --status-success-hover-border: #266a55;
+    --status-warning-bg: #2e210b;
+    --status-warning-fg: #fbbf24;
+    --status-warning-border: #593f12;
+    --status-warning-hover-bg: #3d2c0f;
+    --status-warning-hover-fg: #fcd34d;
+    --status-warning-hover-border: #785418;
+    --status-danger-bg: #32161c;
+    --status-danger-fg: #fca5a5;
+    --status-danger-border: #632833;
+    --status-danger-hover-bg: #451d25;
+    --status-danger-hover-fg: #fecaca;
+    --status-danger-hover-border: #883546;
+    --status-attention-bg: #32161c;
+    --status-attention-fg: #fca5a5;
+    --status-attention-border: #632833;
+    --status-neutral-bg: #262629;
+    --status-neutral-fg: #c7cbd1;
+    --status-neutral-border: #3f3f46;
+
+    --border-card: #323238;
+    --border-subtle: #2a2a30;
+    --border-hairline: rgba(255, 255, 255, 0.12);
+    --border-divider: rgba(255, 255, 255, 0.08);
+    --control-border: #4b5563;
+    --control-border-muted: #45454e;
+    --control-border-hover: #6b7280;
+
+    --native-toolbar-surface: rgba(28, 28, 31, 0.88);
+    --native-toolbar-divider: rgba(255, 255, 255, 0.1);
+    --native-toolbar-search-bg: rgba(255, 255, 255, 0.07);
+    --native-toolbar-search-hover-bg: rgba(255, 255, 255, 0.11);
+    --native-toolbar-search-border: rgba(255, 255, 255, 0.1);
+    --native-toolbar-kbd-bg: rgba(255, 255, 255, 0.1);
+    --native-toolbar-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+    --native-toolbar-group-bg: rgba(255, 255, 255, 0.06);
+    --native-toolbar-group-border: rgba(255, 255, 255, 0.09);
+    --native-toolbar-ghost-hover-bg: rgba(255, 255, 255, 0.08);
+    --native-toolbar-ghost-active-bg: rgba(255, 255, 255, 0.14);
+
+    --native-popover-bg: rgba(34, 34, 38, 0.96);
+    --native-dialog-bg: #1e1e22;
+    --native-dialog-scrim: rgba(0, 0, 0, 0.56);
+    --native-drawer-bg: #1e1e22;
+    --native-drawer-scrim: rgba(0, 0, 0, 0.36);
+    --overlay-scrim: rgba(0, 0, 0, 0.62);
+    --search-filter-backdrop-scrim: rgba(0, 0, 0, 0.56);
+
+    --native-segmented-track-bg: #18181b;
+    --native-segmented-thumb-bg: #3f3f46;
+    --native-segmented-thumb-border: rgba(255, 255, 255, 0.16);
+
+    --action-disabled-fg: #9ca3af;
+    --action-disabled-bg: #262629;
+    --action-disabled-border: #3f3f46;
+
+    --action-agent-fg: #a5b4fc;
+    --action-agent-bg: #23243b;
+    --action-agent-hover-bg: #2d2f4f;
+    --action-agent-border: #434778;
+    --action-agent-copied-fg: var(--color-white);
+    --action-agent-copied-bg: #047857;
+    --action-agent-copied-border: #047857;
+
+    --desktop-card-surface: rgba(30, 30, 34, 0.94);
+    --desktop-input-bg: rgba(255, 255, 255, 0.06);
+    --desktop-input-hover-bg: rgba(255, 255, 255, 0.09);
+    --desktop-meta-bg: rgba(255, 255, 255, 0.05);
+    --desktop-step-bg: rgba(255, 255, 255, 0.06);
+    --desktop-switch-track-off: #45454e;
+    --desktop-switch-track-on: #2563eb;
+
+    --brand-icon-surface: #262629;
+    --brand-version-bg: rgba(255, 255, 255, 0.08);
+    --brand-version-border: rgba(255, 255, 255, 0.12);
+    --compose-dropzone-overlay-bg: rgba(21, 21, 23, 0.92);
+
+    --win-caption-hover-bg: rgba(255, 255, 255, 0.08);
+    --win-caption-active-bg: rgba(255, 255, 255, 0.14);
+    --window-border-active: rgba(255, 255, 255, 0.16);
+    --window-border-inactive: rgba(255, 255, 255, 0.08);
+
+    --scrollbar-thumb: rgba(156, 163, 175, 0.36);
+    --scrollbar-thumb-hover: rgba(156, 163, 175, 0.56);
+
+    --gradient-skeleton-sheen: linear-gradient(90deg, #1e1e22 0%, #2b2b31 50%, #1e1e22 100%);
+    --gradient-search-skeleton-sheen: linear-gradient(90deg, #262629 0%, #323238 50%, #262629 100%);
+    --gradient-workspace-app: linear-gradient(135deg, #151517 0%, #1c1c20 100%);
+    --gradient-desktop-surface: radial-gradient(640px 380px at 50% 0%, rgba(108, 166, 255, 0.12), transparent 68%), var(--surface-app);
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.34), 0 4px 12px -4px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 8px -1px rgba(0, 0, 0, 0.38), 0 2px 4px -2px rgba(0, 0, 0, 0.28);
+    --shadow-lg: 0 10px 18px -3px rgba(0, 0, 0, 0.45), 0 4px 8px -4px rgba(0, 0, 0, 0.32);
+    --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.24);
+    --shadow-panel: 0 8px 24px -8px rgba(0, 0, 0, 0.44), 0 2px 6px -2px rgba(0, 0, 0, 0.28);
+    --shadow-modal: 0 20px 32px -5px rgba(0, 0, 0, 0.56), 0 8px 12px -6px rgba(0, 0, 0, 0.38);
+    --shadow-native-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.56), 0 2px 8px -2px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-native-dialog: 0 24px 52px -12px rgba(0, 0, 0, 0.68), 0 8px 18px -6px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-native-drawer: -12px 0 36px -8px rgba(0, 0, 0, 0.56), -2px 0 8px -2px rgba(0, 0, 0, 0.36);
+    --shadow-native-control: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --shadow-today-item: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-today-item-hover: 0 4px 12px rgba(0, 0, 0, 0.38);
+
+    --floating-island-bg: #27272a;
+    --floating-island-border: rgba(255, 255, 255, 0.16);
+    --shadow-floating-island: 0 14px 32px -6px rgba(0, 0, 0, 0.62), 0 4px 12px -2px rgba(0, 0, 0, 0.42);
+  }
 }

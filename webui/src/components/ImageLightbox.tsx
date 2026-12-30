@@ -224,34 +224,51 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         onClose();
         return;
       }
 
-      if (!event.ctrlKey && !event.metaKey && !event.altKey && !imageError) {
-        if (event.key === "+" || event.key === "=") {
-          event.preventDefault();
-          zoom(1);
-          return;
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key === " ") {
+          const target = event.target instanceof HTMLElement ? event.target : null;
+          const insideControl = Boolean(target?.closest("button, a, input, select, textarea"));
+          if (!insideControl || target === closeRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            onClose();
+            return;
+          }
         }
-        if (event.key === "-") {
-          event.preventDefault();
-          zoom(-1);
-          return;
-        }
-        if (event.key === "0") {
-          event.preventDefault();
-          fit();
-          return;
+        if (!imageError) {
+          if (event.key === "+" || event.key === "=") {
+            event.preventDefault();
+            zoom(1);
+            return;
+          }
+          if (event.key === "-") {
+            event.preventDefault();
+            zoom(-1);
+            return;
+          }
+          if (event.key === "0") {
+            event.preventDefault();
+            fit();
+            return;
+          }
         }
       }
 
       if (event.key !== "Tab") return;
       trapFocusInContainer(dialogRef.current, event);
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [fit, imageError, onClose, zoom]);
 
   useEffect(() => {

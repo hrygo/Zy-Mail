@@ -22,6 +22,8 @@ export function ConfirmModal({
 }: ConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   // Move focus into the dialog on open and hand it back to the opener on close.
   useEffect(() => {
@@ -33,11 +35,28 @@ export function ConfirmModal({
     };
   }, [isOpen]);
 
+  // Capture Escape so it always cancels this dialog without leaking to underlying drawers.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleCaptureKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229 || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      onCancelRef.current();
+    };
+    document.addEventListener("keydown", handleCaptureKeyDown, true);
+    return () => document.removeEventListener("keydown", handleCaptureKeyDown, true);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopImmediatePropagation();
       onCancel();
       return;
     }

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { UiIcon } from "./ui/SvgIcon";
+import { RowContextMenu, type RowContextMenuItem } from "./ui/RowContextMenu";
 import { TodaySnoozeMenu } from "./TodaySnoozeMenu";
 import type {
   FocusAction,
@@ -89,7 +90,7 @@ function resolveReasonText(card: FocusCard, asOf?: string): { full: string; comp
   }
   if ((reason === "direct_mail" || reason === "today_p1") && card.mail?.date) {
     const age = formatRelativeMailAge(card.mail.date, asOf);
-    const prefix = reason === "today_p1" ? "P1" : "P0";
+    const prefix = reason === "today_p1" ? "重要" : "紧急";
     return {
       full: age ? `${prefix} · ${age}` : focusReasonLabels[reason],
       compact: age || focusReasonCompactLabels[reason],
@@ -99,6 +100,15 @@ function resolveReasonText(card: FocusCard, asOf?: string): { full: string; comp
     full: focusReasonLabels[reason],
     compact: focusReasonCompactLabels[reason],
   };
+}
+
+function hashSenderIndex(seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash << 5) - hash + seed.charCodeAt(i);
+    hash |= 0;
+  }
+  return Math.abs(hash) % 8;
 }
 
 export function TodayWorkList({
@@ -126,6 +136,11 @@ export function TodayWorkList({
   const [p1Expanded, setP1Expanded] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    card: FocusCard;
+    anchorPoint: { x: number; y: number };
+    triggerEl: HTMLElement | null;
+  } | null>(null);
 
   const complete = async (action: FocusAction) => {
     if (busy !== null) return;
@@ -152,6 +167,92 @@ export function TodayWorkList({
       setBusy(null);
     }
   };
+
+  const contextMenuItems = useMemo<RowContextMenuItem[]>(() => {
+    if (!contextMenu) return [];
+    const targetCard = contextMenu.card;
+    const reason = primaryFocusReason(targetCard);
+    const pendingActions = targetCard.actions.filter((a) => a.status === "pending");
+    const singleAction = targetCard.actions.length === 1 ? targetCard.actions[0] : null;
+    const firstPending = pendingActions[0] || targetCard.actions[0] || null;
+    const canPlanToday =
+      Boolean(onPlanCardToday) &&
+      (section === "upcoming" || section === "tracking") &&
+      Boolean(firstPending && firstPending.status === "pending");
+    const canReply = Boolean(targetCard.mail || targetCard.email_ids.length > 0) && Boolean(onReplyCard || onSelectCard);
+    const isWaitingFollowUp = Boolean(targetCard.situation?.waiting_on) && (reason === "waiting" || reason === "follow_up");
+    const isBusy = busy !== null;
+
+    const menuItems: RowContextMenuItem[] = [
+      {
+        id: "open-detail",
+        label: "查看详情",
+        icon: "mail-open",
+        onSelect: () => onSelectCard?.(targetCard),
+      },
+    ];
+
+    if (singleAction && singleAction.status !== "done" && onCompleteAction) {
+      menuItems.push({
+        id: "complete-action",
+        label: "完成此待办",
+        icon: "check-circle",
+        disabled: isBusy,
+        onSelect: () => void complete(singleAction),
+      });
+    }
+    if (targetCard.mail && onTriageMail) {
+      menuItems.push({
+        id: "mark-handled",
+        label: "标记已处理",
+        icon: "check-square",
+        disabled: isBusy,
+        onSelect: () => void triage(targetCard.mail!.id, "handled"),
+      });
+    }
+    if (canPlanToday && firstPending && onPlanCardToday) {
+      menuItems.push({
+        id: "plan-today",
+        label: "加入今天",
+        icon: "calendar",
+        disabled: isBusy,
+        onSelect: () => void onPlanCardToday(firstPending.id, firstPending.version),
+      });
+    }
+    if ((targetCard.mail || singleAction) && onSnoozeCard && onSnoozeOpenChange) {
+      menuItems.push({
+        id: "snooze",
+        label: "推迟提醒…",
+        icon: "clock",
+        disabled: isBusy,
+        onSelect: () => onSnoozeOpenChange(targetCard.key),
+      });
+    }
+    if (canReply) {
+      menuItems.push({
+        id: "reply",
+        label: isWaitingFollowUp ? "发信催办" : "起草回复",
+        icon: "reply",
+        disabled: isBusy,
+        onSelect: () => {
+          if (onReplyCard) onReplyCard(targetCard);
+          else onSelectCard?.(targetCard);
+        },
+      });
+    }
+    menuItems.push({
+      id: "copy-title",
+      label: "复制标题",
+      icon: "clipboard",
+      dividerBefore: true,
+      onSelect: () => {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(targetCard.title || "").catch(() => {});
+        }
+      },
+    });
+    return menuItems;
+  }, [busy, contextMenu, onCompleteAction, onPlanCardToday, onReplyCard, onSelectCard, onSnoozeCard, onSnoozeOpenChange, onTriageMail, section]);
 
   const renderCardRow = (card: FocusCard) => {
     const reason = primaryFocusReason(card);
@@ -186,12 +287,28 @@ export function TodayWorkList({
 
     const canReply = Boolean(card.mail || card.email_ids.length > 0) && Boolean(onReplyCard || onSelectCard);
     const isWaitingFollowUp = Boolean(card.situation?.waiting_on) && (reason === "waiting" || reason === "follow_up");
+    const avatarSeed = card.mail ? (card.mail.from_addr || card.mail.from_name || card.key) : "";
+    const senderInitial = (originName.trim().charAt(0) || "邮").toUpperCase();
 
     return (
       <div
         className={`today-work-row${selected ? " today-work-row--selected" : ""}${card.mail?.is_read === 0 ? " today-work-row--unread" : ""}`}
         key={card.key}
         data-card-key={card.key}
+        data-reason={reason}
+        onContextMenu={(event) => {
+          if (event.shiftKey) return;
+          const target = event.target as HTMLElement | null;
+          if (target?.closest("input, textarea, select")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const triggerEl = event.currentTarget.querySelector<HTMLElement>(".today-row-select");
+          setContextMenu({
+            card,
+            anchorPoint: { x: event.clientX, y: event.clientY },
+            triggerEl,
+          });
+        }}
       >
         <div className="today-row-body">
           <div className="today-row-leading">
@@ -230,11 +347,11 @@ export function TodayWorkList({
               </button>
             ) : card.mail ? (
               <span
-                className={`today-card-type-icon today-card-type-icon--mail${card.mail.is_read === 0 ? " today-card-type-icon--unread" : ""}`}
+                className={`today-card-type-icon today-card-type-icon--mail today-card-avatar today-card-avatar--${hashSenderIndex(avatarSeed)}${card.mail.is_read === 0 ? " today-card-type-icon--unread" : ""}`}
                 aria-hidden="true"
-                title={card.mail.is_read === 0 ? "未读邮件" : "已读邮件"}
+                title={card.mail.is_read === 0 ? `未读来信 · ${originName}` : `已读来信 · ${originName}`}
               >
-                <UiIcon name={card.mail.is_read === 0 ? "mail" : "mail-open"} size={13} />
+                <span className="today-card-avatar__initial">{senderInitial}</span>
                 {card.mail.is_read === 0 && (
                   <span className="today-unread-dot" aria-hidden="true" />
                 )}
@@ -514,7 +631,7 @@ export function TodayWorkList({
                 onClick={() => setP1Expanded(!isP1Open)}
               >
                 <span className="today-collapsible-row__title">
-                  <span>今日未读重要来信（P1）</span>
+                  <span>今日未读重要来信</span>
                   <span className="today-section-count">{p1Items.length} 封</span>
                 </span>
                 <span className="today-collapsible-row__action">{isP1Open ? "收起 ▴" : "展开查看 ▾"}</span>
@@ -538,6 +655,14 @@ export function TodayWorkList({
           {loadingMore ? "加载中…" : "加载更多"}
         </button>
       )}
+      <RowContextMenu
+        open={Boolean(contextMenu)}
+        anchorPoint={contextMenu?.anchorPoint ?? null}
+        items={contextMenuItems}
+        ariaLabel="工作项操作菜单"
+        onClose={() => setContextMenu(null)}
+        restoreFocusTo={contextMenu?.triggerEl}
+      />
     </div>
   );
 }

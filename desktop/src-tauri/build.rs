@@ -122,6 +122,7 @@ fn main() {
             "set_onboarding_completed",
             "set_badge_mode",
             "set_notification_privacy_mode",
+            "set_appearance_mode",
             "set_dnd_until",
             "sync_desktop_badge",
             "dismiss_native_notifications",

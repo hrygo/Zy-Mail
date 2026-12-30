@@ -572,3 +572,49 @@ test("UI-19: hides duplicate timeline compose actions and expand/collapse/locate
   expect(actionLabels).toEqual(["查看完整邮件", "附件 2", "行动项 1"]);
   expect(container.querySelector(".thread-detail__topbar")?.textContent).toContain("回复最新");
 });
+
+test("renders bottom quick-reply bar on non-spam threads and launches compose with initialBodyText", async () => {
+  const onOpenHumanCompose = vi.fn();
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/thread")) return Promise.resolve(response(threadResponse));
+    if (url.includes("/api/emails/812")) return Promise.resolve(response(mailResponse));
+    return Promise.resolve(response(null, false, "not found"));
+  });
+
+  await renderThread(fetchMock, { onOpenHumanCompose });
+
+  const form = container.querySelector<HTMLFormElement>('[data-testid="thread-quick-reply"]');
+  expect(form).not.toBeNull();
+  const input = form!.querySelector<HTMLInputElement>("input")!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, "收到，明天上午同步进展。");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const replyAllBtn = Array.from(form!.querySelectorAll("button")).find((b) => b.textContent?.trim() === "回复全部");
+  await act(async () => {
+    replyAllBtn?.click();
+  });
+  expect(onOpenHumanCompose).toHaveBeenCalledWith({
+    mode: "reply",
+    sourceEmailId: 812,
+    replyScope: "all",
+    initialBodyText: "收到，明天上午同步进展。",
+  });
+  expect(input.value).toBe("");
+});
+
+test("hides bottom quick-reply bar when thread contains spam", async () => {
+  const spamThread = {
+    ...threadResponse,
+    emails: [{ ...threadResponse.emails[0], id: 912, triage_state: "spam" as const }],
+  };
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/thread")) return Promise.resolve(response(spamThread));
+    return Promise.resolve(response(mailResponse));
+  });
+
+  await renderThread(fetchMock, { onOpenHumanCompose: vi.fn() });
+  expect(container.querySelector('[data-testid="thread-quick-reply"]')).toBeNull();
+});

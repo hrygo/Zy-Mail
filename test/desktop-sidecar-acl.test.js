@@ -23,6 +23,7 @@ const PRIVILEGED_COMMANDS = [
   "allow-set-tray-enabled",
   "allow-set-autostart-enabled",
   "allow-set-badge-mode",
+  "allow-set-appearance-mode",
   "allow-set-dnd-until",
   "allow-set-notifications-enabled",
   "allow-set-notification-privacy-mode",

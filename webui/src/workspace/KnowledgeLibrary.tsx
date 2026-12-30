@@ -770,7 +770,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
               ariaLabel="知识条目"
               items={displayItems}
               selectedId={selectedId}
-              onSelect={(item) => { setSelectedId(item.id); setOpenCitation(null); }}
+              onSelect={(item) => { setSelectedId(item.id); setOpenCitation(null); setShowHistory(false); }}
               renderItem={(item) => (
                 <div className="knowledge-item-card">
                   <div className="knowledge-item-card__header">
@@ -876,7 +876,13 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 <button
                   type="button"
                   className="knowledge-detail-btn knowledge-detail-btn--history"
-                  onClick={() => setShowHistory((shown) => !shown)}
+                  onClick={() => {
+                    setShowHistory((shown) => {
+                      const next = !shown;
+                      if (next) setOpenCitation(null);
+                      return next;
+                    });
+                  }}
                   disabled={detailLoading}
                 >
                   {showHistory ? "隐藏历史" : "修订历史"}
@@ -995,7 +1001,10 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                         <button
                           type="button"
                           className="workspace-analysis-sources__open"
-                          onClick={() => setOpenCitation(citation)}
+                          onClick={() => {
+                            setShowHistory(false);
+                            setOpenCitation(citation);
+                          }}
                         >
                           查看来源
                         </button>
@@ -1013,17 +1022,6 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
 
             {!detailLoading && !detailError && !document_ && (
               <WorkspaceState kind="empty" title="选择左侧的一条知识查看详情" />
-            )}
-
-            {showHistory && selectedId && (
-              <KnowledgeHistory
-                api={api}
-                entryId={selectedId}
-                refreshToken={historyToken}
-                currentSummary={document_?.summary ?? null}
-                currentDocument={document_?.document ?? null}
-                onRestore={(revision) => { setPending({ kind: "restore", revision, reason: "" }); setActionReason(""); }}
-              />
             )}
           </WorkspaceDetail>
         </div>
@@ -1152,14 +1150,35 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       )}
 
       <SideDrawer
-        open={Boolean(openCitation)}
+        open={showHistory && Boolean(selectedId) && !openCitation}
+        title="修订历史"
+        subtitle={heading}
+        onClose={() => setShowHistory(false)}
+        closeLabel="关闭历史"
+        width="wide"
+      >
+        {showHistory && selectedId && !openCitation && (
+          <KnowledgeHistory
+            api={api}
+            entryId={selectedId}
+            refreshToken={historyToken}
+            currentSummary={document_?.summary ?? null}
+            currentDocument={document_?.document ?? null}
+            embeddedInDrawer
+            onRestore={(revision) => { setPending({ kind: "restore", revision, reason: "" }); setActionReason(""); }}
+          />
+        )}
+      </SideDrawer>
+
+      <SideDrawer
+        open={Boolean(openCitation) && !showHistory}
         title="引用来源"
         subtitle={heading}
         onClose={() => setOpenCitation(null)}
         closeLabel="关闭来源"
         width="wide"
       >
-        {openCitation && (
+        {openCitation && !showHistory && (
           <KnowledgeSourceDrawer
             api={api}
             citation={openCitation}

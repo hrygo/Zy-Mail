@@ -17,6 +17,7 @@ type TauriCurrentWindow = {
 
 let cachedEmbedMode: EmbedMode | null = null;
 let desktopWindowBridgeBound = false;
+let desktopWindowBridgeCleanup: (() => void) | null = null;
 
 export function getTauriCurrentWindow(): TauriCurrentWindow | null {
   if (typeof window === "undefined") return null;
@@ -73,6 +74,18 @@ function syncWindowsBuildAttribute(): void {
     });
 }
 
+function nudgeWebviewRepaint(root: HTMLElement): void {
+  const schedule = typeof requestAnimationFrame === "function"
+    ? requestAnimationFrame
+    : (cb: FrameRequestCallback) => window.setTimeout(() => cb(0), 0);
+  schedule(() => {
+    root.dataset.repaintTick = root.dataset.repaintTick === "1" ? "0" : "1";
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("zymail:window-focus-repaint"));
+    }
+  });
+}
+
 function bindDesktopWindowBridge(platform: DesktopPlatform): void {
   if (desktopWindowBridgeBound || typeof document === "undefined" || !document.documentElement) {
     return;
@@ -110,9 +123,36 @@ function bindDesktopWindowBridge(platform: DesktopPlatform): void {
   }
   if (win.onFocusChanged) {
     void win.onFocusChanged((event) => {
-      root.dataset.windowFocused = event?.payload ? "true" : "false";
+      const focused = Boolean(event?.payload);
+      root.dataset.windowFocused = focused ? "true" : "false";
+      if (focused && platform === "macos") {
+        nudgeWebviewRepaint(root);
+      }
     }).catch(() => {});
   }
+
+  // Fallback window focus/blur and visibilitychange hooks keep unfocused dimming
+  // accurate and nudge WKWebView to flush its CoreAnimation layer after occlusion.
+  const handleWindowFocus = () => {
+    root.dataset.windowFocused = "true";
+    if (platform === "macos") nudgeWebviewRepaint(root);
+  };
+  const handleWindowBlur = () => {
+    root.dataset.windowFocused = "false";
+  };
+  const handleVisibilityChange = () => {
+    if (platform === "macos" && document.visibilityState === "visible") {
+      nudgeWebviewRepaint(root);
+    }
+  };
+  window.addEventListener("focus", handleWindowFocus);
+  window.addEventListener("blur", handleWindowBlur);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  desktopWindowBridgeCleanup = () => {
+    window.removeEventListener("focus", handleWindowFocus);
+    window.removeEventListener("blur", handleWindowBlur);
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  };
 
   // On Windows, window starts hidden (visible: false) to eliminate first-frame white flash.
   if (platform === "windows" && win.show && typeof requestAnimationFrame === "function") {
@@ -145,6 +185,10 @@ export function getEmbedMode(): EmbedMode {
 export function resetEmbedModeCacheForTests(): void {
   cachedEmbedMode = null;
   desktopWindowBridgeBound = false;
+  if (desktopWindowBridgeCleanup) {
+    desktopWindowBridgeCleanup();
+    desktopWindowBridgeCleanup = null;
+  }
 }
 
 export function initEmbedMode(): EmbedMode {

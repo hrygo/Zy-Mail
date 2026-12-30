@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { AppearanceMode } from "./appearance";
 
 export type HostSurfaceKind = "standalone-desktop" | "browser-cli";
 
@@ -253,6 +254,7 @@ export interface DesktopPreferences {
   onboarding_completed: boolean;
   badge_mode?: DesktopBadgeMode;
   notification_privacy_mode?: DesktopNotificationPrivacyMode;
+  appearance_mode?: AppearanceMode;
   dnd_until_epoch_ms?: number | null;
   window_bounds?: DesktopWindowBounds | null;
 }
@@ -404,6 +406,17 @@ export async function setDesktopNotificationPrivacyMode(
   );
 }
 
+export async function setDesktopAppearanceMode(
+  mode: AppearanceMode,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopPreferences | null> {
+  return invokeDesktopCommand<DesktopPreferences>(
+    "set_appearance_mode",
+    { mode },
+    surfaceOverride,
+  );
+}
+
 export async function setDesktopDndUntil(
   epochMs: number | null,
   surfaceOverride?: RuntimeSurfaceInfo | null,
@@ -494,9 +507,35 @@ export interface AuthWindowStateEvent {
   snapshot?: DesktopRuntimeSnapshot | null;
 }
 
+export type TrayCommandAction =
+  | "sync_inbox"
+  | "sync_outbound"
+  | "print_current"
+  | "new_compose"
+  | "open_settings"
+  | "open_update"
+  | "open_plan_today"
+  | "open_daily_report"
+  | "open_onboarding"
+  | "open_hotkeys"
+  | "toggle_sidebar"
+  | "toggle_split"
+  | "focus_search"
+  | "mail_reply"
+  | "mail_reply_all"
+  | "mail_forward"
+  | "mail_mark_handled"
+  | "mail_snooze"
+  | "navigate:today"
+  | "navigate:inbox"
+  | "navigate:outbound"
+  | "navigate:drafts"
+  | "navigate:actions"
+  | "navigate:knowledge";
+
 export interface TrayCommandEvent {
   schemaVersion: number;
-  action: "sync_inbox";
+  action: TrayCommandAction;
 }
 
 export interface DownloadFinishedEvent {

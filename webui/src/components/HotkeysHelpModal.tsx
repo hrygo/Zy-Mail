@@ -6,13 +6,25 @@ interface HotkeysHelpModalProps {
   onClose: () => void;
 }
 
-const HOTKEY_SECTIONS: ReadonlyArray<{
+export const HOTKEY_SECTIONS: ReadonlyArray<{
   title: string;
   items: ReadonlyArray<{
     keys: readonly string[];
     description: string;
   }>;
 }> = [
+  {
+    title: "应用与视图切换",
+    items: [
+      { keys: ["⌘N"], description: "新建邮件（Windows/Linux 支持 Ctrl+N）" },
+      { keys: ["⌘,"], description: "打开偏好设置（Windows/Linux 支持 Ctrl+,）" },
+      { keys: ["⌘\\"], description: "折叠 / 展开左侧导航栏（Windows/Linux 支持 Ctrl+\\）" },
+      { keys: ["⌘⇧L"], description: "在今日视图切换分栏预览（桌面端菜单）" },
+      { keys: ["⌘R"], description: "桌面端立即同步收件箱（浏览器保持原生刷新）" },
+      { keys: ["⌘P"], description: "打印当前邮件或视图（桌面端菜单）" },
+      { keys: ["⌘1", "⌘6"], description: "依次切换今日 / 收件箱 / 发件箱 / 草稿箱 / 行动项 / 知识" },
+    ],
+  },
   {
     title: "今日工作台分诊",
     items: [
@@ -41,7 +53,11 @@ const HOTKEY_SECTIONS: ReadonlyArray<{
       { keys: ["r"], description: "回复发件人（今日视图与邮件列表通用）" },
       { keys: ["a"], description: "回复全部收件人" },
       { keys: ["f"], description: "转发当前邮件" },
-      { keys: ["/", "⌘/"], description: "聚焦全局邮件搜索（Windows/Linux 支持 Ctrl+/，非编辑态亦兼容 ⌘K）" },
+      { keys: ["⌘↵"], description: "发送邮件，或在会话底部快捷回复栏提交回复（Windows/Linux 支持 Ctrl+↵）" },
+      { keys: ["右键"], description: "在今日、会话与邮件列表打开行级快捷菜单（Shift+右键 保留浏览器原生菜单）" },
+      { keys: ["Space"], description: "在邮件正文图片上打开或关闭大图预览" },
+      { keys: ["⌘K"], description: "打开全局命令面板（搜邮件 / 切视图 / 调操作）" },
+      { keys: ["/", "⌘/"], description: "聚焦全局邮件搜索（Windows/Linux 支持 Ctrl+/）" },
       { keys: ["?"], description: "打开或关闭快捷键说明" },
     ],
   },
@@ -79,9 +95,11 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
       }}
       onClick={onClose}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape" || event.key === "?") {
           event.preventDefault();
           event.stopPropagation();
+          event.nativeEvent.stopImmediatePropagation();
           onClose();
           return;
         }

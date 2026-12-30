@@ -4,6 +4,7 @@ import { App } from "./App";
 import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
 import { initEmbedMode } from "./embed-mode";
 import { installLocalSessionRecovery } from "./local-session";
+import { initAppearanceMode } from "./utils/appearance";
 import { isTauriBootstrapOrigin } from "./utils/hostSurface";
 import "./styles/tokens.css";
 import "./index.css";
@@ -114,6 +115,7 @@ const tauriBootstrapOrigin = isTauriBootstrapOrigin();
 // nonce exchange, and a request rejected because the resident service restarted is retried once
 // with a fresh session instead of failing until the user reloads the page.
 initEmbedMode();
+initAppearanceMode();
 installLocalSessionRecovery();
 
 createRoot(document.getElementById("root")!).render(

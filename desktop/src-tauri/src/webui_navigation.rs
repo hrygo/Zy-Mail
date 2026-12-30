@@ -40,6 +40,7 @@ pub const WEBUI_REMOTE_PERMISSIONS: &[&str] = &[
     "allow-set-onboarding-completed",
     "allow-set-badge-mode",
     "allow-set-notification-privacy-mode",
+    "allow-set-appearance-mode",
     "allow-set-dnd-until",
     "allow-sync-desktop-badge",
     "allow-dismiss-native-notifications",

@@ -524,7 +524,7 @@ test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit
   const filterTrigger = container.querySelector<HTMLButtonElement>(".mailbox-filter-more-btn button, button[aria-haspopup='true']");
   if (filterTrigger) {
     await act(async () => filterTrigger.click());
-    expect(container.textContent).toContain("P2 普通");
+    expect(container.textContent).toContain("常规");
   }
 });
 
@@ -582,4 +582,41 @@ test("isolates spam view filters, keeps triage=spam on all chip, and renders ded
   expect(onTriageChange).not.toHaveBeenCalled();
   expect(onLevelChange).toHaveBeenCalledWith("all");
   expect(onReadStatusChange).toHaveBeenCalledWith("all");
+});
+
+test("uses human-readable 紧急 and 重要 quick-filter labels instead of P0/P1 codes", async () => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailboxListPanel
+        folder="inbound"
+        mode="mail"
+        onModeChange={vi.fn()}
+        levelFilter="all"
+        onLevelChange={vi.fn()}
+        onOpenGlobalSearch={vi.fn()}
+        page={1}
+        pageCount={1}
+        total={2}
+        limit={30}
+        onPageChange={vi.fn()}
+        onLimitChange={vi.fn()}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onClearFilters={vi.fn()}
+        hasRows
+      >
+        <div>rows</div>
+      </MailboxListPanel>,
+    );
+  });
+
+  const p0Chip = container.querySelector('[data-filter-chip="P0"]');
+  const p1Chip = container.querySelector('[data-filter-chip="P1"]');
+  expect(p0Chip?.textContent?.trim()).toBe("紧急");
+  expect(p1Chip?.textContent?.trim()).toBe("重要");
 });

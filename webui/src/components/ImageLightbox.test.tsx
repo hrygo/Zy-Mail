@@ -522,3 +522,39 @@ test("drags a zoomed image within its overflow bounds and resets on fit", () => 
   expect(imageOffset()).toEqual({ x: 0, y: 0 });
   expect(previewImage.style.cursor).toBe("zoom-in");
 });
+
+test("captures Escape so lower listeners do not run and closes on Space outside zoom controls", () => {
+  const onClose = vi.fn();
+  const lowerListener = vi.fn();
+  document.addEventListener("keydown", lowerListener);
+  try {
+    renderLightbox(onClose);
+    loadImage(800, 600);
+
+    // Space on zoom button should NOT close the lightbox
+    const zoomIn = button("放大图片");
+    zoomIn.focus();
+    act(() => {
+      zoomIn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Space on close button / viewport SHOULD close the lightbox
+    const closeBtn = button("关闭图片预览");
+    closeBtn.focus();
+    act(() => {
+      closeBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Escape is captured and does not leak to lower document bubble listeners
+    lowerListener.mockClear();
+    act(() => {
+      dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(lowerListener).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener("keydown", lowerListener);
+  }
+});

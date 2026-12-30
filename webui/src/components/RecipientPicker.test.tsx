@@ -748,3 +748,34 @@ test("CM-004: localizes source label 'local' to '本机联系人' and respects s
   vi.useRealTimers();
 });
 
+test("renders amber shield chip for protected recipients", async () => {
+  const api = {
+    contacts: vi.fn().mockResolvedValue({ schema_version: 1, query: "", candidates: [], total: 0, request_id: "req_prot" }),
+  };
+  const protectedSet = new Set(["vip@example.com"]);
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(() => {
+    root?.render(
+      <RecipientPicker
+        field="to"
+        label="收件人"
+        values={["vip@example.com", "peer@example.com"]}
+        protectedRecipients={protectedSet}
+        api={api}
+        onChange={vi.fn()}
+      />,
+    );
+  });
+
+  const chips = Array.from(container.querySelectorAll("[data-testid='recipient-chip']"));
+  expect(chips).toHaveLength(2);
+  expect(chips[0].classList.contains("compose-recipient-chip--protected")).toBe(true);
+  expect(chips[0].getAttribute("data-protected")).toBe("true");
+  expect(chips[0].querySelector(".compose-recipient-chip__shield")).not.toBeNull();
+  expect(chips[0].getAttribute("title")).toContain("受保护收件人");
+  expect(chips[1].classList.contains("compose-recipient-chip--protected")).toBe(false);
+  expect(chips[1].getAttribute("data-protected")).toBeNull();
+});
+

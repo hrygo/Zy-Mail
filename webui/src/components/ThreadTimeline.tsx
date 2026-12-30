@@ -333,10 +333,13 @@ export function ThreadTimeline({
           const isLatest = latestMail?.id === mail.id;
           const isCurrent = mail.id === focusId;
           const isMessageSpam = isSpamEmail(mail) || (bodyState?.detail?.email ? isSpamEmail(bodyState.detail.email) : false);
+          const isHistoricalReadCollapsed = !expanded && !isLatest && !isCurrent && mail.is_read !== 0;
+          const summarySnippet = mail.text_body ? collapsedSummary(mail.text_body) : "";
           return (
             <li className="thread-message-row" key={mail.id}>
               <div
-                className={`thread-message ${inbound ? "thread-message__node--inbound" : "thread-message__node--outbound"} ${isCurrent ? "thread-message--current" : ""} ${expanded ? "thread-message--expanded" : ""}`}
+                className={`thread-message ${inbound ? "thread-message__node--inbound" : "thread-message__node--outbound"} ${isCurrent ? "thread-message--current" : ""} ${expanded ? "thread-message--expanded" : ""} ${isHistoricalReadCollapsed ? "thread-message--compact" : ""}`}
+                data-compact={isHistoricalReadCollapsed ? "true" : "false"}
                 ref={(element) => {
                   if (element) messageRefs.current.set(mail.id, element);
                   else messageRefs.current.delete(mail.id);
@@ -357,16 +360,19 @@ export function ThreadTimeline({
                     <span className="thread-message__subject">
                       {mail.subject || "(无主题)"}
                     </span>
+                    {isHistoricalReadCollapsed && summarySnippet && (
+                      <span className="thread-message__inline-summary">{summarySnippet}</span>
+                    )}
                   </span>
                   <span className="thread-message__meta">
                     {isCurrent && <span className="thread-message__current">当前邮件</span>}
                     {isLatest && <span className="thread-message__latest">最新</span>}
                     <span className={`thread-message__direction ${inbound ? "thread-message__direction--inbound" : "thread-message__direction--outbound"}`}>{direction}</span>
                     {inbound && mail.is_read === 0 && (
-                      <span style={{ color: "var(--link-color)", fontWeight: "var(--weight-bold)" }}>未读</span>
+                      <span className="thread-message__unread-flag">未读</span>
                     )}
                     {isMessageSpam && (
-                      <span style={{ color: "var(--status-danger-fg)", fontWeight: "var(--weight-bold)", fontSize: "var(--font-xs)", display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      <span className="thread-message__spam-flag">
                         <UiIcon name="ban" size={11} /> 垃圾邮件
                       </span>
                     )}
@@ -388,25 +394,13 @@ export function ThreadTimeline({
                     </svg>
                   </span>
                 </button>
-                {!expanded && mail.text_body && (
-                  <div className="thread-message__summary" aria-hidden="true">{collapsedSummary(mail.text_body)}</div>
+                {!expanded && !isHistoricalReadCollapsed && summarySnippet && (
+                  <div className="thread-message__summary" aria-hidden="true">{summarySnippet}</div>
                 )}
                 <div className={`thread-message__expansion ${expanded ? "thread-message__expansion--expanded" : "thread-message__expansion--collapsed"}`}>
                   <div id={bodyId} className="thread-message__body" hidden={!expanded}>
                     {isMessageSpam && (
-                      <div
-                        role="alert"
-                        style={{
-                          padding: "6px 10px",
-                          borderRadius: "var(--radius-sm)",
-                          background: "var(--status-danger-bg)",
-                          border: "1px solid var(--status-danger-border)",
-                          color: "var(--status-danger-fg)",
-                          fontSize: "var(--font-sm)",
-                          fontWeight: "var(--weight-semibold)",
-                          marginBottom: 8,
-                        }}
-                      >
+                      <div className="thread-message__spam-alert" role="alert">
                         <UiIcon name="shield-alert" size={14} /> 安全拦截：此邮件已被识别或标记为垃圾邮件，已禁用正文链接与图片预览。
                       </div>
                     )}

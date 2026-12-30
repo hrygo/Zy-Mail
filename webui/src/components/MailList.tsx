@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { isSpamEmail, Mail } from "../types";
 import { PriorityBadge } from "./Badge";
 import { cleanSnippet, formatThreadTimestamp } from "../thread-view";
+import { RowContextMenu, type RowContextMenuItem } from "./ui/RowContextMenu";
 import { UiIcon } from "./ui/SvgIcon";
 
 interface MailListProps {
@@ -16,6 +17,10 @@ interface MailListProps {
   onToggleRead?: (mail: Mail, isRead: boolean) => void;
   onToggleTriage?: (mail: Mail, state: "open" | "handled") => void;
   onOpenAttachmentMatch?: (mail: Mail) => void;
+  onReply?: (mail: Mail, scope: "sender" | "all") => void;
+  onForward?: (mail: Mail) => void;
+  onMoveToSpam?: (mail: Mail) => void;
+  onRestoreFromSpam?: (mail: Mail) => void;
 }
 
 function parseAddressList(value: string | string[] | undefined): string[] {
@@ -58,8 +63,136 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
   onToggleRead,
   onToggleTriage,
   onOpenAttachmentMatch,
+  onReply,
+  onForward,
+  onMoveToSpam,
+  onRestoreFromSpam,
 }: MailListProps) {
+  const [contextMenu, setContextMenu] = useState<{
+    mail: Mail;
+    x: number;
+    y: number;
+    triggerEl: HTMLElement | null;
+  } | null>(null);
+
+  const contextMenuItems = useMemo<RowContextMenuItem[]>(() => {
+    if (!contextMenu) return [];
+    const targetMail = contextMenu.mail;
+    const isOutbound = folder === "outbound" || (folder === "all" && targetMail.direction === "outbound");
+    const targetIsSpam = isSpamView || isSpamEmail(targetMail);
+    const items: RowContextMenuItem[] = [];
+
+    const copySubject = () => {
+      const text = targetMail.subject || "(无主题)";
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(text).catch(() => {});
+      }
+    };
+
+    if (targetIsSpam) {
+      if (onRestoreFromSpam) {
+        items.push({
+          id: "restore-spam",
+          label: "移出垃圾邮件",
+          icon: "reply",
+          onSelect: () => onRestoreFromSpam(targetMail),
+        });
+      }
+      if (!isOutbound && onToggleRead) {
+        items.push({
+          id: "toggle-read",
+          label: targetMail.is_read === 0 ? "标为已读" : "标为未读",
+          icon: targetMail.is_read === 0 ? "mail-open" : "mail",
+          onSelect: () => onToggleRead(targetMail, targetMail.is_read === 0),
+        });
+      }
+      items.push({
+        id: "copy-subject",
+        label: "复制主题",
+        icon: "clipboard",
+        dividerBefore: items.length > 0,
+        onSelect: copySubject,
+      });
+      return items;
+    }
+
+    if (onReply) {
+      items.push(
+        {
+          id: "reply",
+          label: "回复",
+          icon: "reply",
+          onSelect: () => onReply(targetMail, "sender"),
+        },
+        {
+          id: "reply-all",
+          label: "回复全部",
+          icon: "reply-all",
+          onSelect: () => onReply(targetMail, "all"),
+        },
+      );
+    }
+    if (onForward) {
+      items.push({
+        id: "forward",
+        label: "转发",
+        icon: "forward",
+        onSelect: () => onForward(targetMail),
+      });
+    }
+
+    let addedStateGroup = false;
+    const ensureStateDivider = () => {
+      if (!addedStateGroup && items.length > 0) {
+        addedStateGroup = true;
+        return true;
+      }
+      addedStateGroup = true;
+      return false;
+    };
+
+    if (!isOutbound && onToggleRead) {
+      items.push({
+        id: "toggle-read",
+        label: targetMail.is_read === 0 ? "标为已读" : "标为未读",
+        icon: targetMail.is_read === 0 ? "mail-open" : "mail",
+        dividerBefore: ensureStateDivider(),
+        onSelect: () => onToggleRead(targetMail, targetMail.is_read === 0),
+      });
+    }
+    if (!isOutbound && onToggleTriage) {
+      const handled = targetMail.triage_state === "handled";
+      items.push({
+        id: "toggle-triage",
+        label: handled ? "恢复待处理" : "标为已处理",
+        icon: "check-circle",
+        dividerBefore: ensureStateDivider(),
+        onSelect: () => onToggleTriage(targetMail, handled ? "open" : "handled"),
+      });
+    }
+    if (!isOutbound && onMoveToSpam) {
+      items.push({
+        id: "move-spam",
+        label: "移至垃圾邮件",
+        icon: "ban",
+        danger: true,
+        dividerBefore: ensureStateDivider(),
+        onSelect: () => onMoveToSpam(targetMail),
+      });
+    }
+
+    items.push({
+      id: "copy-subject",
+      label: "复制主题",
+      icon: "clipboard",
+      dividerBefore: items.length > 0,
+      onSelect: copySubject,
+    });
+    return items;
+  }, [contextMenu, folder, isSpamView, onForward, onMoveToSpam, onReply, onRestoreFromSpam, onToggleRead, onToggleTriage]);
+
   return (
+    <>
     <ul className="mail-list" role="list" aria-label={ariaLabel}>
       {mails.map((mail) => {
         const isSelected = selectedId === mail.id;
@@ -131,6 +264,18 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
             key={mail.id}
             className={rowClassName}
             aria-current={isSelected ? "true" : undefined}
+            onContextMenu={(event) => {
+              if (event.shiftKey) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const triggerEl = event.currentTarget.querySelector<HTMLElement>(".mail-row__select");
+              setContextMenu({
+                mail,
+                x: event.clientX,
+                y: event.clientY,
+                triggerEl,
+              });
+            }}
           >
             {hasSelectControl && (
               <label
@@ -278,5 +423,14 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
         );
       })}
     </ul>
+    <RowContextMenu
+      open={contextMenu !== null}
+      anchorPoint={contextMenu ? { x: contextMenu.x, y: contextMenu.y } : null}
+      ariaLabel={contextMenu ? `邮件操作：${contextMenu.mail.subject || "(无主题)"}` : "邮件操作"}
+      items={contextMenuItems}
+      restoreFocusTo={contextMenu?.triggerEl}
+      onClose={() => setContextMenu(null)}
+    />
+    </>
   );
 }

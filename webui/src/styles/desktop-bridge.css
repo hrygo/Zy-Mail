@@ -126,7 +126,7 @@
 }
 
 .zm-desktop-card--info {
-  border-left: 3px solid var(--color-blue-600);
+  border-left: 3px solid var(--status-info-fg);
 }
 
 .zm-desktop-card--warn {
@@ -169,7 +169,8 @@
 
 .zm-desktop-card-icon--warn {
   color: var(--status-warning-fg);
-  background: var(--color-amber-100);
+  background: var(--status-warning-bg);
+  border: var(--border-width) solid var(--status-warning-border);
 }
 
 .zm-desktop-card-icon--error {
@@ -222,7 +223,7 @@
   height: var(--space-1);
   width: 100%;
   border-radius: var(--radius-full);
-  background: var(--color-slate-200);
+  background: var(--border-card);
   overflow: hidden;
 }
 
@@ -278,19 +279,19 @@
   justify-content: center;
   font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
-  background: var(--color-slate-200);
+  background: var(--border-card);
   color: var(--text-secondary);
 }
 
 .zm-desktop-step--active .zm-desktop-step-num,
 .zm-desktop-step--waiting .zm-desktop-step-num {
-  background: var(--color-blue-600);
-  color: var(--color-white);
+  background: var(--filter-chip-active-bg);
+  color: var(--filter-chip-active-fg);
 }
 
 .zm-desktop-step--done .zm-desktop-step-num {
-  background: var(--color-emerald-600);
-  color: var(--color-white);
+  background: var(--status-success-fg);
+  color: var(--surface-default);
 }
 
 .zm-desktop-hint {
@@ -497,18 +498,18 @@
 
 .zm-desktop-btn-primary {
   border: 0;
-  background: var(--color-blue-600);
-  color: var(--color-white);
+  background: var(--action-primary-bg);
+  color: var(--action-primary-fg);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-desktop-btn-primary);
 }
 
 .zm-desktop-btn-primary:hover:not(:disabled) {
-  background: var(--color-blue-700);
+  background: var(--action-primary-hover-bg);
 }
 
 .zm-desktop-btn-primary:active:not(:disabled) {
-  background: var(--color-blue-800);
+  background: var(--action-primary-pressed-bg);
   transform: scale(0.985);
 }
 
@@ -575,7 +576,8 @@
   margin: var(--space-2) 0 0;
   padding: var(--space-2-5);
   border-radius: var(--radius-md);
-  background: var(--color-slate-100);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
   overflow-x: auto;
   font-size: var(--font-xs);
   line-height: var(--leading-normal);

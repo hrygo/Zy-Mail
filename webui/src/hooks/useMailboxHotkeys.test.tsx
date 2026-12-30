@@ -195,4 +195,113 @@ describe("useMailboxHotkeys", () => {
     window.dispatchEvent(noHandlerEvent);
     expect(noHandlerEvent.defaultPrevented).toBe(false);
   });
+
+  test("handles Cmd/Ctrl global app shortcuts, IME composition guard, and top-level Escape", () => {
+    const handlers = createHandlers({
+      mailboxActive: false,
+      onNewCompose: vi.fn(),
+      onOpenSettings: vi.fn(),
+      onToggleSidebar: vi.fn(),
+      onSyncInbox: vi.fn(),
+      onNavigateSlot: vi.fn(),
+      onEscapeTopLevel: vi.fn(() => true),
+    });
+    renderHarness(handlers);
+
+    const fire = (key: string, init: KeyboardEventInit = {}) =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+
+    // IME composition (keyCode 229) must be ignored
+    const imeEvent = new KeyboardEvent("keydown", { key: "n", metaKey: true, bubbles: true, cancelable: true });
+    Object.defineProperty(imeEvent, "keyCode", { value: 229 });
+    window.dispatchEvent(imeEvent);
+    expect(handlers.onNewCompose).not.toHaveBeenCalled();
+
+    fire("n", { metaKey: true });
+    fire(",", { metaKey: true });
+    fire("\\", { metaKey: true });
+    fire("r", { metaKey: true });
+    fire("1", { metaKey: true });
+    fire("6", { ctrlKey: true });
+    fire("Escape");
+
+    expect(handlers.onNewCompose).toHaveBeenCalledTimes(1);
+    expect(handlers.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleSidebar).toHaveBeenCalledTimes(1);
+    expect(handlers.onSyncInbox).toHaveBeenCalledTimes(1);
+    expect(handlers.onNavigateSlot).toHaveBeenNthCalledWith(1, 1);
+    expect(handlers.onNavigateSlot).toHaveBeenNthCalledWith(2, 6);
+    expect(handlers.onEscapeTopLevel).toHaveBeenCalledTimes(1);
+
+    // Inside editable input, Cmd+N and Cmd+1..6 stay native while Cmd+, and Cmd+\ still work
+    const input = container!.querySelector<HTMLInputElement>('[data-testid="text-input"]')!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onNewCompose).toHaveBeenCalledTimes(1);
+    expect(handlers.onNavigateSlot).toHaveBeenCalledTimes(2);
+    expect(handlers.onOpenSettings).toHaveBeenCalledTimes(2);
+
+    // Without onSyncInbox (browser mode), Cmd+R stays native
+    act(() => {
+      root?.render(<Harness {...handlers} onSyncInbox={undefined} />);
+    });
+    const reloadEvent = new KeyboardEvent("keydown", { key: "r", metaKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(reloadEvent);
+    expect(reloadEvent.defaultPrevented).toBe(false);
+  });
+
+  test("routes Cmd/Ctrl+K to command palette when provided while keeping Cmd/Ctrl+/ on global search", () => {
+    const handlers = createHandlers({
+      onOpenCommandPalette: vi.fn(),
+    });
+    renderHarness(handlers);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true, cancelable: true }));
+
+    expect(handlers.onOpenCommandPalette).toHaveBeenCalledTimes(1);
+    expect(handlers.onFocusSearch).toHaveBeenCalledTimes(1);
+
+    const input = container!.querySelector<HTMLInputElement>('[data-testid="text-input"]')!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onOpenCommandPalette).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root?.render(<Harness {...handlers} commandPaletteOpen />);
+    });
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    expect(handlers.onOpenCommandPalette).toHaveBeenCalledTimes(2);
+
+    // Background shortcuts must stay blocked while command palette is open or inside native <dialog open>
+    const bgHandlers = createHandlers({
+      commandPaletteOpen: true,
+      onOpenCommandPalette: vi.fn(),
+      onOpenSettings: vi.fn(),
+      onToggleSidebar: vi.fn(),
+      onSyncInbox: vi.fn(),
+    });
+    act(() => {
+      root?.render(<Harness {...bgHandlers} />);
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    expect(bgHandlers.onOpenSettings).not.toHaveBeenCalled();
+    expect(bgHandlers.onToggleHelp).not.toHaveBeenCalled();
+    expect(bgHandlers.onMoveSelection).not.toHaveBeenCalled();
+
+    const nativeDialog = document.createElement("dialog");
+    nativeDialog.setAttribute("open", "");
+    const nativeDialogBtn = document.createElement("button");
+    nativeDialog.appendChild(nativeDialogBtn);
+    container!.appendChild(nativeDialog);
+    act(() => {
+      root?.render(<Harness {...bgHandlers} commandPaletteOpen={false} />);
+    });
+    nativeDialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
+    nativeDialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    expect(bgHandlers.onOpenSettings).not.toHaveBeenCalled();
+    expect(bgHandlers.onMoveSelection).not.toHaveBeenCalled();
+  });
 });

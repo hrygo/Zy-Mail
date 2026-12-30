@@ -1778,6 +1778,96 @@ test("a draft-only deep link opens the draft review list without auto-approving"
   }
 });
 
+test("renders lock header and 4-check horizontal safety preflight strip accurately across states", async () => {
+  const request = approvalRequest({
+    content_hash: "sha256:9f2c8b1e4a7d6c5f3b0a1d2e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5eb81a",
+    force_required: true,
+    preview: {
+      to: ["vip@example.com"],
+      cc: [],
+      bcc: [],
+      subject: "合同评审确认",
+      html: "<p>请审阅。</p>",
+      attachments: [{ filename: "plan.pdf", media_type: "application/pdf", size: 1024 }],
+      mode: "reply",
+      reply_to: "1:mid-1",
+      reply_target_resolved: true,
+    },
+  });
+  const api = approvalPanelApi({}, request);
+  await mount(api);
+
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
+    await Promise.resolve();
+  });
+
+  const lockbar = container?.querySelector("[data-testid='mail-draft-approval-lockbar']");
+  expect(lockbar?.textContent).toContain("sha256:9f2c8b1e…b81a");
+  expect(lockbar?.textContent).not.toContain("sha256:sha256:");
+  expect(lockbar?.textContent).not.toContain("剩 剩");
+
+  const items = () => Array.from(container?.querySelectorAll("[data-testid='mail-draft-approval-preflight'] li") || []);
+  expect(items()).toHaveLength(4);
+  expect(items().map((el) => [el.getAttribute("data-check-id"), el.getAttribute("data-check-state")])).toEqual([
+    ["binding", "pass"],
+    ["recipients", "warn"],
+    ["thread", "pass"],
+    ["validity", "pass"],
+  ]);
+  expect(items()[3].textContent).toContain("1 个附件已锁定");
+
+  const force = container?.querySelector<HTMLInputElement>("[data-testid='mail-draft-agent-approval-force']");
+  await act(async () => {
+    force?.click();
+    await Promise.resolve();
+  });
+  expect(items()[1].getAttribute("data-check-state")).toBe("pass");
+  expect(container?.textContent).toContain("仅授予本次修订发送许可，不会立即发出");
+});
+
+test("marks binding and reply-target failures in the approval preflight strip", async () => {
+  const request = approvalRequest({
+    binding_current: false,
+    actionable: false,
+    expired: true,
+    preview: {
+      to: ["peer@example.com"],
+      cc: [],
+      bcc: [],
+      subject: "未定位回复",
+      html: "<p>测试。</p>",
+      attachments: [],
+      mode: "reply",
+      reply_to: "1:missing",
+      reply_target_resolved: false,
+    },
+  });
+  const api = approvalPanelApi({}, request, approvalSummary({ binding_current: false, actionable: false, expired: true }));
+  await mount(api);
+
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>("[data-testid='mail-draft-approval-toggle']")?.click();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>(`[data-testid='mail-draft-approval-open-${APPROVAL_REQUEST_ID}']`)?.click();
+    await Promise.resolve();
+  });
+
+  const items = Array.from(container?.querySelectorAll("[data-testid='mail-draft-approval-preflight'] li") || []);
+  expect(items.map((el) => [el.getAttribute("data-check-id"), el.getAttribute("data-check-state")])).toEqual([
+    ["binding", "fail"],
+    ["recipients", "pass"],
+    ["thread", "fail"],
+    ["validity", "fail"],
+  ]);
+});
+
 test("renders agent proposal chip in awaiting_confirmation draft list items", async () => {
   const awaitingDraft = draftWithStatus("dr_awaiting", "awaiting_confirmation", "待确认草稿", "2026-09-06T12:00:00+08:00");
   const api = createApi({

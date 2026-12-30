@@ -487,3 +487,79 @@ test("groups pending actions by time horizon, supports bulk plan today, and hand
   });
   expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/3") && init?.method === "PATCH" && String(init.body).includes(today))).toBe(true);
 });
+
+test("offers 回复原信 in evidence drawer for non-spam mails, hides for spam, and supports ⌘Z undo with pause-on-hover bar", async () => {
+  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "POST") return { ok: true, status: 200, json: async () => ({ actionItem: { id: 1, status: "done", version: 5 } }) };
+    if (options?.method === "PATCH") return { ok: true, status: 200, json: async () => ({ actionItem: { id: 1, status: "pending", version: 6 } }) };
+    if (url.includes("/api/emails/7")) {
+      return { ok: true, status: 200, json: async () => ({ id: 7, subject: "Normal mail", from_name: "Alice", level: "P0", date: "2026-08-09", body_text: "Need reply." }) };
+    }
+    if (url.includes("/api/emails/8")) {
+      return { ok: true, status: 200, json: async () => ({ id: 8, subject: "Spam mail", from_name: "Spammer", triage_state: "spam", date: "2026-08-09", body_text: "Ignored." }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [
+          { id: 1, version: 4, description: "Reply normal", priority: "high", status: "pending", email_id: 7, subject: "Normal mail" },
+          { id: 2, version: 1, description: "Check spam", priority: "normal", status: "pending", email_id: 8, subject: "Spam mail" },
+        ],
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const onOpenHumanCompose = vi.fn();
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<ActionItemsPanel onSelectMailById={vi.fn()} onOpenHumanCompose={onOpenHumanCompose} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Non-spam mail shows 回复原信
+  const normalSource = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Normal mail"));
+  await act(async () => {
+    normalSource?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const replyBtn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === "回复原信");
+  expect(replyBtn).toBeDefined();
+  await act(async () => replyBtn?.click());
+  expect(onOpenHumanCompose).toHaveBeenCalledWith({ mode: "reply", sourceEmailId: 7, replyScope: "sender" });
+
+  // Spam mail hides 回复原信
+  const spamSource = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Spam mail"));
+  await act(async () => {
+    spamSource?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(Array.from(document.querySelectorAll("button")).some((b) => b.textContent?.trim() === "回复原信")).toBe(false);
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')?.click());
+
+  // Complete item, verify countdown bar pauses on hover, and undo via Meta+Z
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('button[aria-label="将行动项“Reply normal”标记为已完成"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const toast = container.querySelector('[data-testid="action-items-undo-toast"]')!;
+  expect(toast.querySelector(".action-items-undo-toast__progress")).not.toBeNull();
+  await act(async () => {
+    toast.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  expect(toast.classList.contains("action-items-undo-toast--paused")).toBe(true);
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const undoPatch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+  expect(JSON.parse(String(undoPatch?.[1]?.body))).toEqual({ status: "pending", version: 5 });
+});

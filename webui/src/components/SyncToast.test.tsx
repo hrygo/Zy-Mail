@@ -106,5 +106,6 @@ describe("SyncToast", () => {
     const toastEl = container.querySelector(".sync-toast");
     expect(toastEl?.getAttribute("role")).toBe("alert");
     expect(toastEl?.getAttribute("aria-live")).toBe("assertive");
+    expect(toastEl?.querySelectorAll("[style]")).toHaveLength(0);
   });
 });

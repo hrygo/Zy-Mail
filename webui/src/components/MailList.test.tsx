@@ -257,3 +257,113 @@ test("exposes full sender address and hides P2 badge in spam view, and shows spa
   });
   expect(container.querySelector(".mail-row__spam-badge")?.textContent).toContain("垃圾邮件");
 });
+
+test("opens RowContextMenu on right-click with full actions for normal mail, allows Shift+right-click, and restricts spam mail", async () => {
+  const onReply = vi.fn();
+  const onForward = vi.fn();
+  const onToggleRead = vi.fn();
+  const onToggleTriage = vi.fn();
+  const onMoveToSpam = vi.fn();
+  const onRestoreFromSpam = vi.fn();
+
+  const normalMail: Mail = {
+    id: 401,
+    subject: "评审确认",
+    from_name: "林伟",
+    from_addr: "linwei@example.com",
+    direction: "inbound",
+    date: "2026-12-30T10:00:00+08:00",
+    is_read: 0,
+    triage_state: "open",
+  };
+  const spamMail: Mail = {
+    id: 402,
+    subject: "可疑链接",
+    from_name: "Unknown",
+    from_addr: "sender@example.com",
+    direction: "inbound",
+    date: "2026-12-30T10:05:00+08:00",
+    triage_state: "spam",
+    is_read: 1,
+  };
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <MailList
+        folder="inbound"
+        mails={[normalMail]}
+        onSelect={vi.fn()}
+        onReply={onReply}
+        onForward={onForward}
+        onToggleRead={onToggleRead}
+        onToggleTriage={onToggleTriage}
+        onMoveToSpam={onMoveToSpam}
+        onRestoreFromSpam={onRestoreFromSpam}
+      />,
+    );
+  });
+
+  const row = container.querySelector<HTMLLIElement>("li.mail-row")!;
+  const shiftEvent = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, shiftKey: true, clientX: 80, clientY: 80 });
+  await act(async () => {
+    row.dispatchEvent(shiftEvent);
+  });
+  expect(shiftEvent.defaultPrevented).toBe(false);
+  expect(document.body.querySelector('[data-testid="row-context-menu"]')).toBeNull();
+
+  const openEvent = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 140 });
+  await act(async () => {
+    row.dispatchEvent(openEvent);
+  });
+  expect(openEvent.defaultPrevented).toBe(true);
+
+  const menu = document.body.querySelector<HTMLElement>('[data-testid="row-context-menu"]');
+  expect(menu).not.toBeNull();
+  expect(menu?.textContent).toContain("回复");
+  expect(menu?.textContent).toContain("回复全部");
+  expect(menu?.textContent).toContain("转发");
+  expect(menu?.textContent).toContain("标为已读");
+  expect(menu?.textContent).toContain("标为已处理");
+  expect(menu?.textContent).toContain("移至垃圾邮件");
+
+  await act(async () => {
+    menu?.querySelector<HTMLButtonElement>('[data-menu-item="reply-all"]')?.click();
+  });
+  expect(onReply).toHaveBeenCalledWith(normalMail, "all");
+
+  await act(async () => {
+    root?.render(
+      <MailList
+        folder="inbound"
+        isSpamView
+        mails={[spamMail]}
+        onSelect={vi.fn()}
+        onReply={onReply}
+        onForward={onForward}
+        onToggleRead={onToggleRead}
+        onToggleTriage={onToggleTriage}
+        onMoveToSpam={onMoveToSpam}
+        onRestoreFromSpam={onRestoreFromSpam}
+      />,
+    );
+  });
+
+  const spamRow = container.querySelector<HTMLLIElement>("li.mail-row")!;
+  await act(async () => {
+    spamRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }));
+  });
+  const spamMenu = document.body.querySelector<HTMLElement>('[data-testid="row-context-menu"]');
+  expect(spamMenu?.textContent).not.toContain("回复");
+  expect(spamMenu?.textContent).not.toContain("转发");
+  expect(spamMenu?.textContent).toContain("移出垃圾邮件");
+  expect(spamMenu?.textContent).toContain("复制主题");
+
+  await act(async () => {
+    spamMenu?.querySelector<HTMLButtonElement>('[data-menu-item="restore-spam"]')?.click();
+  });
+  expect(onRestoreFromSpam).toHaveBeenCalledWith(spamMail);
+});

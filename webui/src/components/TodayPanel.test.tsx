@@ -199,7 +199,7 @@ describe("Today daily workspace", () => {
       });
     });
     await render();
-    await click("晨间日报");
+    await click("晨报");
     await click("定时设置");
     expect(container.textContent).toContain("复制设置消息");
     await click("返回晨报");
@@ -408,25 +408,35 @@ describe("Today daily workspace", () => {
         next_offset: offset + size < 25 ? offset + size : null,
       });
     });
-    await render();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root.render(<TodayPanel version={1} />));
     expect(container.textContent).not.toContain("工作 25");
     await click("加载更多");
     expect(container.textContent).toContain("工作 25");
-    await click("刷新");
+    await act(async () => root.render(<TodayPanel version={2} />));
     expect(container.textContent).toContain("工作 25");
   });
-  it("keeps previous content on refresh failure and reports the failure", async () => {
+  it("keeps previous content silently on version refresh failure without wiping the feed", async () => {
     let failed = false;
     stub((url) =>
       failed && url.pathname === "/api/today/focus"
         ? response({ message: "网络暂不可用" }, 500)
         : undefined,
     );
-    await render();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root.render(<TodayPanel version={1} />));
     failed = true;
-    await click("刷新");
+    await act(async () => {
+      root.render(<TodayPanel version={2} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(container.textContent).toContain(task.title);
-    expect(container.textContent).toContain("网络暂不可用");
+    expect(container.textContent).not.toContain("无法加载");
   });
   it("undoes mail disposition with the returned version rather than overwriting newer edits", async () => {
     let handled = false;
@@ -487,11 +497,12 @@ describe("Today daily workspace", () => {
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ state: "handled", version: 3 });
     expect(JSON.parse(String(call?.[1]?.body))).not.toHaveProperty("complete_actions");
     expect(container.textContent).toContain("还有 1 项关联待办未完成");
-    expect(container.textContent).toContain("全部未完成待办 1");
+    expect(container.textContent).toContain("今日聚焦 1/");
+    expect(container.textContent).not.toContain("全部未完成待办");
     await click("查看待办");
     expect(onOpenActions).toHaveBeenCalledWith(102);
   });
-  it("surfaces on-demand attention strip alerts and triggers navigation callbacks", async () => {
+  it("promotes work-summary alerts via onWorkSummaryChange without duplicating alerts inside Today subnav", async () => {
     stub((url) => {
       if (url.pathname === "/api/today/work-summary") {
         return response({
@@ -500,6 +511,7 @@ describe("Today daily workspace", () => {
           handled_mails_today: 0,
           awaiting_drafts_count: 2,
           unverified_deliveries_count: 1,
+          unverified_target: "done",
           failed_jobs_count: 1,
           session_needs_action: true,
           session_message: "邮箱会话需重新认证",
@@ -508,33 +520,45 @@ describe("Today daily workspace", () => {
       }
       return undefined;
     });
-    const onOpenStatus = vi.fn();
-    const onNavigateMailDrafts = vi.fn();
+    const onWorkSummaryChange = vi.fn();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
     await act(async () =>
       root.render(
         <TodayPanel
-          onOpenStatus={onOpenStatus}
-          onNavigateMailDrafts={onNavigateMailDrafts}
+          onWorkSummaryChange={onWorkSummaryChange}
         />,
       ),
     );
 
-    const alerts = container.querySelector(".today-cockpit__alerts");
-    expect(alerts).not.toBeNull();
-    expect(alerts?.textContent).toContain("待审批草稿 2 封");
-    // Latest report is displayed inline inside the command bar rather than consuming strip height
-    expect(container.querySelector(".today-report-pill")?.textContent).toContain("今日日报 已就绪");
-    expect(alerts?.textContent).not.toContain("今日日报 已就绪");
-
-    const draftBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("待审批草稿 2 封"),
+    expect(container.querySelector(".today-cockpit__alerts")).toBeNull();
+    expect(container.querySelector(".today-briefing-btn")?.getAttribute("title")).toContain("今日日报 已就绪");
+    expect(onWorkSummaryChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        awaiting_drafts_count: 2,
+        unverified_deliveries_count: 1,
+        unverified_target: "done",
+        failed_jobs_count: 1,
+      }),
     );
-    await act(async () => draftBtn?.click());
-    expect(onNavigateMailDrafts).toHaveBeenCalledTimes(1);
-    expect(onOpenStatus).not.toHaveBeenCalled();
+
+    const summaryCallsBefore = vi
+      .mocked(fetch)
+      .mock.calls.filter(([u]) => String(u).includes("/api/today/work-summary")).length;
+    const nextCallback = vi.fn();
+    await act(async () =>
+      root!.render(
+        <TodayPanel
+          onWorkSummaryChange={nextCallback}
+          onLatestReportDate={vi.fn()}
+        />,
+      ),
+    );
+    const summaryCallsAfter = vi
+      .mocked(fetch)
+      .mock.calls.filter(([u]) => String(u).includes("/api/today/work-summary")).length;
+    expect(summaryCallsAfter).toBe(summaryCallsBefore);
   });
 
   it("opens TodayPlanDrawer via '规划今天' and plans an action for today", async () => {
@@ -615,8 +639,11 @@ describe("Today daily workspace", () => {
     });
     expect(slashEvent.defaultPrevented).toBe(false);
 
-    // Click category chip '紧急/逾期'
-    const urgentChip = Array.from(container.querySelectorAll("button")).find((b) =>
+    // Open funnel filter popover, then click category '紧急/逾期'
+    const filterBtn = container.querySelector(".zy-filter-popover__trigger") as HTMLButtonElement;
+    expect(filterBtn).not.toBeNull();
+    await act(async () => filterBtn.click());
+    const urgentChip = Array.from(document.querySelectorAll("button")).find((b) =>
       b.getAttribute("aria-label")?.startsWith("紧急/逾期"),
     );
     expect(urgentChip).toBeDefined();
@@ -624,9 +651,10 @@ describe("Today daily workspace", () => {
 
     expect(container.textContent).toContain("确认验收范围");
     expect(container.textContent).not.toContain("验收材料更新");
+    expect(container.querySelector(".today-active-filter-chip")?.textContent).toContain("紧急/逾期");
 
     // Click category chip '待办'
-    const actionChip = Array.from(container.querySelectorAll("button")).find((b) =>
+    const actionChip = Array.from(document.querySelectorAll("button")).find((b) =>
       b.getAttribute("aria-label")?.startsWith("待办"),
     );
     expect(actionChip).toBeDefined();
@@ -636,7 +664,7 @@ describe("Today daily workspace", () => {
     expect(container.textContent).not.toContain("验收材料更新");
 
     // Click category chip '待我回复'
-    const replyChip = Array.from(container.querySelectorAll("button")).find((b) =>
+    const replyChip = Array.from(document.querySelectorAll("button")).find((b) =>
       b.getAttribute("aria-label")?.startsWith("待我回复"),
     );
     expect(replyChip).toBeDefined();
@@ -852,23 +880,21 @@ describe("Today restore latch", () => {
       return undefined;
     });
 
-    const onNavigateMailDrafts = vi.fn();
+    const onWorkSummaryChange = vi.fn();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
     await act(async () =>
-      root.render(<TodayPanel onNavigateMailDrafts={onNavigateMailDrafts} />),
+      root.render(<TodayPanel onWorkSummaryChange={onWorkSummaryChange} />),
     );
 
-    // 1. Attention strip forwards exact target filter
-    const verifyChip = Array.from(container.querySelectorAll(".today-attention-chip")).find((b) =>
-      b.textContent?.includes("投递待核验/失败"),
-    ) as HTMLButtonElement;
-    await act(async () => verifyChip.click());
-    expect(onNavigateMailDrafts).toHaveBeenCalledWith("done");
+    // 1. work-summary propagates exact unverified_target to parent banner slot
+    expect(onWorkSummaryChange).toHaveBeenCalledWith(
+      expect.objectContaining({ unverified_deliveries_count: 2, unverified_target: "done" }),
+    );
 
-    // 2. Clickable daily report preview
-    const reportBtn = container.querySelector(".today-report-pill--clickable") as HTMLButtonElement;
+    // 2. Clickable daily report button
+    const reportBtn = container.querySelector(".today-briefing-btn") as HTMLButtonElement;
     expect(reportBtn).not.toBeNull();
     await act(async () => reportBtn.click());
     await act(async () => {
@@ -1046,7 +1072,7 @@ describe("Today restore latch", () => {
 
     // Select a card and open the report preview modal
     await click("验收材料更新");
-    const reportBtn = container.querySelector(".today-report-pill--clickable") as HTMLButtonElement;
+    const reportBtn = container.querySelector(".today-briefing-btn") as HTMLButtonElement;
     await act(async () => reportBtn.click());
     await act(async () => {
       await Promise.resolve();
@@ -1069,20 +1095,14 @@ describe("Today restore latch", () => {
     expect(container.querySelector('[aria-label="最新日报预览"]')).toBeNull();
     expect(container.querySelector(".today-inspector")).not.toBeNull();
 
-    // Refresh on waiting tab reloads focus, work-summary, and waiting-candidates
+    // Switching to waiting tab reloads waiting-candidates without duplicate header refresh button
+    expect(container.querySelector("button.today-refresh-btn")).toBeNull();
     await click("等待中");
-    const summaryBefore = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/work-summary")).length;
-    const candidatesBefore = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/waiting-candidates")).length;
-    const refreshBtn = container.querySelector("button.today-refresh-btn") as HTMLButtonElement;
     await act(async () => {
-      refreshBtn.click();
       await Promise.resolve();
       await Promise.resolve();
     });
-    const summaryAfter = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/work-summary")).length;
-    const candidatesAfter = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/waiting-candidates")).length;
-    expect(summaryAfter).toBeGreaterThan(summaryBefore);
-    expect(candidatesAfter).toBeGreaterThan(candidatesBefore);
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/api/today/waiting-candidates"))).toBe(true);
   });
 
   it("supports auto-advance on snooze/skip/complete, keyboard snooze presets (1/2/3), and z/Cmd+Z undo", async () => {
@@ -1266,12 +1286,18 @@ describe("Today restore latch", () => {
     });
 
     await render();
-    // Mini progress bar + popover breakdown
-    expect(container.querySelector(".today-mini-progress-track")).not.toBeNull();
+    // Mini progress ring + portal popover breakdown
+    expect(container.querySelector(".today-progress-ring")).not.toBeNull();
     const progressBtn = container.querySelector(".today-progress-summary") as HTMLButtonElement;
     await act(async () => progressBtn.click());
-    expect(container.querySelector(".today-done-popover")?.textContent).toContain("已完成待办 2");
-    expect(container.querySelector(".today-done-popover")?.textContent).toContain("已处理邮件 1");
+    const popover = document.querySelector(".today-done-popover");
+    expect(popover?.textContent).toContain("已完成待办 2");
+    expect(popover?.textContent).toContain("已处理邮件 1");
+    expect(popover?.textContent).toContain("待办池 4 项");
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
 
     // Pinned split toggle selects first item immediately and persists preference
     const splitBtn = container.querySelector(".today-split-toggle") as HTMLButtonElement;
@@ -1288,16 +1314,18 @@ describe("Today restore latch", () => {
     const closePlan = container.querySelector('[aria-label="关闭规划面板"]') as HTMLButtonElement;
     await act(async () => closePlan.click());
 
-    // Waiting tab omits '待我回复' filter chip
+    // Waiting tab funnel filter omits '待我回复'
     await click("等待中");
-    const waitingLabels = Array.from(container.querySelectorAll(".today-filter-chip")).map((el) =>
+    const filterBtn = container.querySelector(".zy-filter-popover__trigger") as HTMLButtonElement;
+    await act(async () => filterBtn.click());
+    const waitingLabels = Array.from(document.querySelectorAll(".today-filter-chip")).map((el) =>
       el.getAttribute("aria-label"),
     );
     expect(waitingLabels.some((label) => label?.startsWith("待我回复"))).toBe(false);
 
-    // Tracking tab with 0 items hides filter toolbar
+    // Tracking tab with 0 items hides filter button
     await click("持续跟踪");
-    expect(container.querySelector(".today-filter-toolbar")).toBeNull();
+    expect(container.querySelector(".zy-filter-popover__trigger")).toBeNull();
   });
 
   it("merges empty today and review sections into a single calm empty card when no work exists", async () => {
@@ -1355,10 +1383,10 @@ describe("Today restore latch", () => {
     await render();
     await click(mail.title);
 
-    // Open progress popover -> 'e' must NOT triage selected item
+    // Open portal progress popover -> 'e' must NOT triage selected item
     const progressBtn = container.querySelector(".today-progress-summary") as HTMLButtonElement;
     await act(async () => progressBtn.click());
-    expect(container.querySelector('[aria-label="今日已闭环事项"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="今日已闭环事项"]')).not.toBeNull();
 
     const triageCallsBefore = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/triage")).length;
     await act(async () => {
@@ -1371,7 +1399,7 @@ describe("Today restore latch", () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
-    expect(container.querySelector('[aria-label="今日已闭环事项"]')).toBeNull();
+    expect(document.querySelector('[aria-label="今日已闭环事项"]')).toBeNull();
 
     await click("处理并完成待办…");
     expect(container.textContent).toContain("核对合同条款");
@@ -1685,9 +1713,9 @@ describe("Today restore latch", () => {
     });
 
     await render();
-    const pillBefore = container.querySelector(".today-report-pill--unread") as HTMLButtonElement;
+    const pillBefore = container.querySelector(".today-briefing-btn--unread") as HTMLButtonElement;
     expect(pillBefore).not.toBeNull();
-    expect(pillBefore.textContent).toContain("1 条重点");
+    expect(pillBefore.getAttribute("aria-label")).toContain("1 条未读重点");
 
     await act(async () => pillBefore.click());
     await act(async () => {
@@ -1702,7 +1730,7 @@ describe("Today restore latch", () => {
     expect(reviewCalls).toEqual(["/api/daily-reports/2026-11-28-001/review"]);
     expect(container.querySelector('[aria-label="晨报工作台"]')).not.toBeNull();
     expect(container.querySelector(".today-daily-report-drawer")?.textContent).toContain("发布窗口关联");
-    expect(container.querySelector(".today-report-pill")?.textContent).toContain("余 1 项");
+    expect(container.querySelector(".today-briefing-btn")?.getAttribute("title")).toContain("余 1 项");
 
     const openMoreMenu = async () => {
       const trigger = container.querySelector(".today-report-more-trigger") as HTMLButtonElement;
@@ -1765,7 +1793,7 @@ describe("Today restore latch", () => {
 
     // Close drawer, open latest report via pill -> must show latest (2026-11-28), not stale B
     await click("关闭");
-    const pillAfter = container.querySelector(".today-report-pill") as HTMLButtonElement;
+    const pillAfter = container.querySelector(".today-briefing-btn") as HTMLButtonElement;
     await act(async () => pillAfter.click());
     await act(async () => {
       await Promise.resolve();
@@ -1919,12 +1947,12 @@ describe("Today restore latch", () => {
     // Zero-inbox hides redundant visible '今天要做' header
     expect(container.querySelector("header.today-section-heading")).toBeNull();
 
-    // Command bar pill must NOT show stale historical date or unread indicator
-    const pill = container.querySelector(".today-report-pill--stale") as HTMLButtonElement;
+    // Command bar briefing button must NOT show stale historical date or unread indicator
+    const pill = container.querySelector(".today-briefing-btn") as HTMLButtonElement;
     expect(pill).not.toBeNull();
-    expect(pill.textContent).toContain("今日暂未生成晨报");
-    expect(pill.textContent).not.toContain("2026-11-27");
-    expect(container.querySelector(".today-report-pill--unread")).toBeNull();
+    expect(pill.getAttribute("title")).toContain("查看晨间日报和定时设置");
+    expect(pill.getAttribute("title")).not.toContain("2026-11-27");
+    expect(container.querySelector(".today-briefing-btn--unread")).toBeNull();
 
     // Opening drawer renders today-missing empty card instead of auto-showing historical report
     await act(async () => pill.click());
@@ -1986,7 +2014,10 @@ describe("Today restore latch", () => {
 
     await render();
 
-    const radioGroup = container.querySelector(".today-filter-chips") as HTMLElement;
+    const filterTrigger = container.querySelector(".zy-filter-popover__trigger") as HTMLButtonElement;
+    expect(filterTrigger).not.toBeNull();
+    await act(async () => filterTrigger.click());
+    const radioGroup = document.querySelector(".today-filter-chips") as HTMLElement;
     expect(radioGroup).not.toBeNull();
     const radios = Array.from(radioGroup.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     expect(radios.length).toBe(4);
@@ -1996,7 +2027,7 @@ describe("Today restore latch", () => {
     await act(async () => {
       radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
-    const nextRadios = Array.from(container.querySelectorAll<HTMLButtonElement>('.today-filter-chips [role="radio"]'));
+    const nextRadios = Array.from(document.querySelectorAll<HTMLButtonElement>('.today-filter-chips [role="radio"]'));
     expect(nextRadios[1].getAttribute("aria-checked")).toBe("true");
     const emptyBox = container.querySelector(".today-filter-empty");
     expect(emptyBox).not.toBeNull();
@@ -2005,16 +2036,16 @@ describe("Today restore latch", () => {
     // Clicking recovery CTA returns to '全部' and restores the visible card
     const resetBtn = emptyBox?.querySelector("button") as HTMLButtonElement;
     await act(async () => resetBtn.click());
-    const restoredRadios = Array.from(container.querySelectorAll<HTMLButtonElement>('.today-filter-chips [role="radio"]'));
+    const restoredRadios = Array.from(document.querySelectorAll<HTMLButtonElement>('.today-filter-chips [role="radio"]'));
     expect(restoredRadios[0].getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector(".today-filter-empty")).toBeNull();
     expect(container.textContent).toContain("提交季度总结");
 
     // Modifier keys should not hijack browser shortcuts on radiogroup
     await act(async () => {
-      radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+      restoredRadios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
     });
-    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(restoredRadios[0].getAttribute("aria-checked")).toBe("true");
 
     // Tablist supports roving tabIndex and ArrowRight switching
     const tablist = container.querySelector('[role="tablist"]') as HTMLElement;
@@ -2109,7 +2140,7 @@ describe("Today restore latch", () => {
     expect(container.querySelector(".today-plan-drawer")).toBeNull();
   });
 
-  it("renders structured today-cockpit with briefing and progress separated from filter strip", async () => {
+  it("renders single-row today-subnav with funnel FilterPopover and keeps header progress/briefing uncluttered", async () => {
     const reviewCard = {
       key: "mail:501",
       section: "review",
@@ -2142,20 +2173,84 @@ describe("Today restore latch", () => {
     await render();
 
     const header = container.querySelector(".today-overview__header");
+    const subnav = header?.querySelector(".today-subnav");
     const scrollArea = container.querySelector(".today-list-scroll");
-    const cockpit = container.querySelector(".today-cockpit");
-    const filterChips = container.querySelector(".today-filter-chips");
     expect(header).not.toBeNull();
+    expect(subnav).not.toBeNull();
     expect(scrollArea).not.toBeNull();
-    expect(header?.contains(cockpit)).toBe(true);
-    expect(filterChips).not.toBeNull();
-    expect(scrollArea?.contains(cockpit)).toBe(false);
-    expect(scrollArea?.contains(filterChips)).toBe(true);
-    expect(cockpit).not.toBeNull();
-    expect(cockpit?.querySelector(".today-cockpit__briefing .today-report-pill")).not.toBeNull();
-    expect(cockpit?.querySelector(".today-cockpit__progress .today-progress-summary")).not.toBeNull();
-    expect(filterChips?.querySelector(".today-report-pill")).toBeNull();
-    expect(filterChips?.querySelector(".today-progress-summary")).toBeNull();
+    expect(subnav?.querySelector('[role="tablist"]')).not.toBeNull();
+    expect(subnav?.querySelector(".zy-filter-popover__trigger")).not.toBeNull();
+    expect(scrollArea?.querySelector(".today-filter-chips")).toBeNull();
+    expect(container.querySelector(".today-cockpit")).toBeNull();
+    expect(container.querySelector(".today-progress-ring")).not.toBeNull();
+    expect(container.querySelector(".today-briefing-btn")).not.toBeNull();
+  });
+
+  it("Sprint 1: closes plan drawer arithmetic with follow_up cards, switches linked A+B drawers, and reflects auto-split state", async () => {
+    const overdueCard: FocusCard = {
+      key: "action:911",
+      title: "逾期事项",
+      section: "today",
+      reasons: ["overdue"],
+      situation: null,
+      actions: [{ id: 911, version: 1, email_id: 211, description: "逾期事项", status: "pending", priority: "high", deadline: "2020-01-01", planned_for: null, snoozed_until: null, situation_id: null }],
+      email_ids: [211],
+      thread_ids: [],
+    };
+    const dueCard: FocusCard = {
+      key: "action:912",
+      title: "今日截止事项",
+      section: "today",
+      reasons: ["due_today"],
+      situation: null,
+      actions: [{ id: 912, version: 1, email_id: 212, description: "今日截止事项", status: "pending", priority: "normal", deadline: getCstTodayDateStr(), planned_for: null, snoozed_until: null, situation_id: null }],
+      email_ids: [212],
+      thread_ids: [],
+    };
+    const followUpCard: FocusCard = {
+      key: "action:913",
+      title: "持续跟进事项",
+      section: "today",
+      reasons: ["follow_up"],
+      situation: null,
+      actions: [{ id: 913, version: 1, email_id: 213, description: "持续跟进事项", status: "pending", priority: "normal", deadline: null, planned_for: getCstTodayDateStr(), snoozed_until: null, situation_id: null }],
+      email_ids: [213],
+      thread_ids: [],
+    };
+    stub((url) => {
+      if (url.pathname === "/api/today/focus" && url.searchParams.get("section") === "today") {
+        return response(feed("today", [overdueCard, dueCard, followUpCard]));
+      }
+      if (url.pathname === "/api/daily-reports") return response({ items: [] });
+      if (url.pathname === "/api/daily-schedule/status") return response({ status: "disabled", has_plan_hint: false, expired: false, provider: null, verified_at: null, mailbox_hint: "a***@example.com" });
+      return undefined;
+    });
+    await render();
+
+    await click("逾期事项");
+    const splitBtn = container.querySelector(".today-split-toggle") as HTMLButtonElement;
+    expect(splitBtn.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => splitBtn.click());
+    expect(splitBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector(".today-inspector")).toBeNull();
+
+    await click("规划今天");
+    const capText = container.querySelector(".today-plan-capacity")?.textContent || "";
+    expect(capText).toContain("今日已承载 3 件工作");
+    expect(capText).toContain("逾期 1 · 今日截止 1 · 持续跟进/已安排 1");
+
+    const reportTab = Array.from(container.querySelectorAll<HTMLButtonElement>(".today-drawer-tab")).find((b) =>
+      b.textContent?.includes("晨报重点"),
+    );
+    expect(reportTab).toBeDefined();
+    await act(async () => reportTab!.click());
+    expect(container.querySelector(".today-daily-report-drawer")).not.toBeNull();
+    const planTab = Array.from(container.querySelectorAll<HTMLButtonElement>(".today-drawer-tab")).find((b) =>
+      b.textContent?.includes("规划今天"),
+    );
+    expect(planTab).toBeDefined();
+    await act(async () => planTab!.click());
+    expect(container.querySelector(".today-plan-drawer")).not.toBeNull();
   });
 
   it("TD-002: separates overdue items into 今日必办（自动纳入） instead of duplicating in 待选工作", async () => {

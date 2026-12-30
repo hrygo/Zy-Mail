@@ -9,6 +9,8 @@ export interface TodayPlanDrawerProps {
   todayCards: FocusCard[];
   upcomingCards: FocusCard[];
   trackingCards: FocusCard[];
+  reportUnhandledCount?: number;
+  onSwitchToReport?: () => void;
   onClose: () => void;
   onPlanAction: (actionId: number, version: number) => Promise<void> | void;
   onUnplanAction: (actionId: number, version: number) => Promise<void> | void;
@@ -31,6 +33,8 @@ export function TodayPlanDrawer({
   todayCards,
   upcomingCards,
   trackingCards,
+  reportUnhandledCount = 0,
+  onSwitchToReport,
   onClose,
   onPlanAction,
   onUnplanAction,
@@ -135,8 +139,8 @@ export function TodayPlanDrawer({
             isToday: isPlannedToday || isMustDo,
             sourceLabel,
           };
-          if (isPlannedToday) planned.push(entry);
-          else if (isMustDo) mustDo.push(entry);
+          if (isMustDo) mustDo.push(entry);
+          else if (isPlannedToday) planned.push(entry);
           else available.push(entry);
         }
       }
@@ -175,8 +179,8 @@ export function TodayPlanDrawer({
         isToday: isPlannedToday || isMustDo,
         sourceLabel: "全部待办",
       };
-      if (isPlannedToday) planned.push(entry);
-      else if (isMustDo) mustDo.push(entry);
+      if (isMustDo) mustDo.push(entry);
+      else if (isPlannedToday) planned.push(entry);
       else available.push(entry);
     }
 
@@ -206,13 +210,8 @@ export function TodayPlanDrawer({
     const dueTodayCount = todayCards.filter(
       (card) => !card.reasons.includes("overdue") && card.reasons.includes("due_today"),
     ).length;
-    const plannedOnlyCount = todayCards.filter(
-      (card) =>
-        !card.reasons.includes("overdue") &&
-        !card.reasons.includes("due_today") &&
-        card.reasons.includes("planned"),
-    ).length;
     const totalTodayWork = todayCards.length;
+    const followUpAndPlannedCount = Math.max(0, totalTodayWork - overdueCount - dueTodayCount);
 
     return {
       mustDoToday: mustDo,
@@ -222,7 +221,7 @@ export function TodayPlanDrawer({
         totalTodayWork,
         overdueCount,
         dueTodayCount,
-        plannedCount: plannedOnlyCount,
+        followUpAndPlannedCount,
         loadPct: Math.min(100, Math.round((totalTodayWork / 8) * 100)),
         overloaded: totalTodayWork >= 8,
       },
@@ -251,6 +250,31 @@ export function TodayPlanDrawer({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
+        {onSwitchToReport && (
+          <nav className="today-drawer-tabs" role="tablist" aria-label="晨报与规划切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={false}
+              className="today-drawer-tab"
+              onClick={onSwitchToReport}
+            >
+              <span>晨报重点</span>
+              {reportUnhandledCount > 0 && (
+                <span className="today-drawer-tab__count">{reportUnhandledCount}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={true}
+              className="today-drawer-tab today-drawer-tab--active"
+            >
+              <span>规划今天</span>
+            </button>
+          </nav>
+        )}
+
         <header className="today-plan-drawer__header">
           <div>
             <h2>规划今天</h2>
@@ -273,7 +297,7 @@ export function TodayPlanDrawer({
           <div className="today-plan-capacity__row">
             <strong>今日已承载 {capacity.totalTodayWork} 件工作</strong>
             <span className="today-muted">
-              逾期 {capacity.overdueCount} · 今日截止 {capacity.dueTodayCount} · 已安排 {capacity.plannedCount}
+              逾期 {capacity.overdueCount} · 今日截止 {capacity.dueTodayCount} · 持续跟进/已安排 {capacity.followUpAndPlannedCount}
             </span>
           </div>
           <div className="today-plan-capacity__track" aria-hidden="true">

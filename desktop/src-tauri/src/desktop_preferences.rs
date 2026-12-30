@@ -25,6 +25,25 @@ pub enum NotificationPrivacyMode {
     Minimal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AppearanceMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl AppearanceMode {
+    pub fn to_tauri_theme(self) -> Option<tauri::Theme> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(tauri::Theme::Light),
+            Self::Dark => Some(tauri::Theme::Dark),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowBounds {
     pub x: i32,
@@ -50,6 +69,8 @@ pub struct DesktopPreferences {
     pub badge_mode: BadgeMode,
     #[serde(default)]
     pub notification_privacy_mode: NotificationPrivacyMode,
+    #[serde(default)]
+    pub appearance_mode: AppearanceMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dnd_until_epoch_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +86,7 @@ impl Default for DesktopPreferences {
             onboarding_completed: false,
             badge_mode: BadgeMode::PriorityAndApprovals,
             notification_privacy_mode: NotificationPrivacyMode::Summary,
+            appearance_mode: AppearanceMode::System,
             dnd_until_epoch_ms: None,
             window_bounds: None,
         }
@@ -149,6 +171,13 @@ impl DesktopPreferencesState {
             .and_then(|guard| guard.window_bounds)
     }
 
+    pub fn appearance_mode(&self) -> AppearanceMode {
+        self.inner
+            .lock()
+            .map(|guard| guard.appearance_mode)
+            .unwrap_or(AppearanceMode::System)
+    }
+
     pub fn set_window_bounds(&self, bounds: WindowBounds) {
         let updated = self.inner.lock().ok().map(|mut guard| {
             guard.window_bounds = Some(bounds);
@@ -193,6 +222,7 @@ mod tests {
             onboarding_completed: true,
             badge_mode: BadgeMode::AllUnread,
             notification_privacy_mode: NotificationPrivacyMode::Minimal,
+            appearance_mode: AppearanceMode::Dark,
             dnd_until_epoch_ms: Some(2_000_000_000_000),
             window_bounds: Some(WindowBounds {
                 x: 120,
@@ -215,6 +245,14 @@ mod tests {
         assert!(inner.onboarding_completed);
         assert_eq!(inner.badge_mode, BadgeMode::AllUnread);
         assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Minimal);
+        assert_eq!(inner.appearance_mode, AppearanceMode::Dark);
+    }
+
+    #[test]
+    fn appearance_mode_maps_to_expected_tauri_theme() {
+        assert_eq!(AppearanceMode::System.to_tauri_theme(), None);
+        assert_eq!(AppearanceMode::Light.to_tauri_theme(), Some(tauri::Theme::Light));
+        assert_eq!(AppearanceMode::Dark.to_tauri_theme(), Some(tauri::Theme::Dark));
     }
 
     #[test]
@@ -230,6 +268,7 @@ mod tests {
         assert!(!inner.onboarding_completed);
         assert_eq!(inner.badge_mode, BadgeMode::PriorityAndApprovals);
         assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Summary);
+        assert_eq!(inner.appearance_mode, AppearanceMode::System);
         assert!(inner.window_bounds.is_none());
     }
 }

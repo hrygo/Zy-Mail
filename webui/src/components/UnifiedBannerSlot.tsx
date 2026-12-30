@@ -8,6 +8,11 @@ import { UiIcon } from "./ui/SvgIcon";
 export interface UnifiedBannerSlotProps {
   navigationError: string | null;
   onDismissNavigationError: () => void;
+  unverifiedDeliveriesCount?: number;
+  unverifiedTarget?: "personal" | "done" | "draft" | null;
+  onNavigateUnverifiedDeliveries?: (target?: "personal" | "done" | "draft") => void;
+  failedJobsCount?: number;
+  onOpenFailedJobs?: () => void;
   sentLookup: { session: HumanComposeSession; loading: boolean } | null;
   showSentLookup: boolean;
   syncRunning: boolean;
@@ -23,12 +28,19 @@ export interface UnifiedBannerSlotProps {
  * Single-slot banner arbitration above the main workspace:
  * P1: StandaloneDesktopStatusBanner (runtime/login/migration)
  * P2: navigationError
+ * P2.5a: unverifiedDeliveriesCount (sent_unverified / failed deliveries)
+ * P2.5b: failedJobsCount (sync job failures)
  * P3: sentLookup (outbound view only)
  * P4: aggregated classification suggestions (opens SideDrawer for details)
  */
 export function UnifiedBannerSlot({
   navigationError,
   onDismissNavigationError,
+  unverifiedDeliveriesCount = 0,
+  unverifiedTarget = null,
+  onNavigateUnverifiedDeliveries,
+  failedJobsCount = 0,
+  onOpenFailedJobs,
   sentLookup,
   showSentLookup,
   syncRunning,
@@ -42,16 +54,23 @@ export function UnifiedBannerSlot({
   const [desktopBannerActive, setDesktopBannerActive] = useState(false);
   const [suggestionsDrawerOpen, setSuggestionsDrawerOpen] = useState(false);
 
+  const normalizedUnverified = Math.max(0, Number(unverifiedDeliveriesCount) || 0);
+  const normalizedFailedJobs = Math.max(0, Number(failedJobsCount) || 0);
+
   const hasP2 = Boolean(navigationError);
+  const hasP2_5a = normalizedUnverified > 0;
+  const hasP2_5b = normalizedFailedJobs > 0;
   const hasP3 = showSentLookup && Boolean(sentLookup);
   const hasP4 = suggestions.length > 0;
 
-  const activeCount = [desktopBannerActive, hasP2, hasP3, hasP4].filter(Boolean).length;
+  const activeCount = [desktopBannerActive, hasP2, hasP2_5a, hasP2_5b, hasP3, hasP4].filter(Boolean).length;
   const queuedCount = Math.max(0, activeCount - 1);
 
   const showP2 = !desktopBannerActive && hasP2;
-  const showP3 = !desktopBannerActive && !showP2 && hasP3;
-  const showP4 = !desktopBannerActive && !showP2 && !showP3 && hasP4;
+  const showP2_5a = !desktopBannerActive && !showP2 && hasP2_5a;
+  const showP2_5b = !desktopBannerActive && !showP2 && !showP2_5a && hasP2_5b;
+  const showP3 = !desktopBannerActive && !showP2 && !showP2_5a && !showP2_5b && hasP3;
+  const showP4 = !desktopBannerActive && !showP2 && !showP2_5a && !showP2_5b && !showP3 && hasP4;
 
   const queueBadge = queuedCount > 0 ? (
     <span
@@ -78,6 +97,57 @@ export function UnifiedBannerSlot({
             <button type="button" className="btn btn-ghost btn-sm" onClick={onDismissNavigationError}>
               关闭提示
             </button>
+          </div>
+        </section>
+      )}
+
+      {showP2_5a && (
+        <section
+          className="zy-unified-banner zy-unified-banner--warning"
+          role="status"
+          data-testid="unverified-deliveries-banner"
+        >
+          <span className="zy-unified-banner__message">
+            <UiIcon name="clock" size={14} />
+            <strong>投递待核验/失败 {normalizedUnverified} 封</strong>
+            <span>· 结果待核对，绝不自动重发</span>
+          </span>
+          <div className="zy-unified-banner__actions">
+            {queueBadge}
+            {onNavigateUnverifiedDeliveries && (
+              <button
+                type="button"
+                className="btn btn-xs btn-tint-amber"
+                onClick={() => onNavigateUnverifiedDeliveries(unverifiedTarget || "personal")}
+              >
+                前往核验 →
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {showP2_5b && (
+        <section
+          className="zy-unified-banner zy-unified-banner--danger"
+          role="status"
+          data-testid="failed-jobs-banner"
+        >
+          <span className="zy-unified-banner__message">
+            <UiIcon name="alert-triangle" size={14} />
+            <strong>同步任务异常 {normalizedFailedJobs} 次</strong>
+          </span>
+          <div className="zy-unified-banner__actions">
+            {queueBadge}
+            {onOpenFailedJobs && (
+              <button
+                type="button"
+                className="btn btn-xs btn-secondary"
+                onClick={onOpenFailedJobs}
+              >
+                查看状态 →
+              </button>
+            )}
           </div>
         </section>
       )}

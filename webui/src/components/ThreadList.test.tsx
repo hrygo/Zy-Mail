@@ -85,3 +85,64 @@ test("renders thread information layers, selected state, and conditional signals
   await act(async () => rows[0].click());
   expect(onSelect).toHaveBeenCalledWith(firstThread);
 });
+
+test("opens RowContextMenu on right-click with thread actions, allows Shift+right-click, and hides reply/forward in spam view", async () => {
+  const onSelect = vi.fn();
+  const onReplyLatest = vi.fn();
+  const onForwardLatest = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(
+      <ThreadList
+        threads={[firstThread]}
+        onSelect={onSelect}
+        onReplyLatest={onReplyLatest}
+        onForwardLatest={onForwardLatest}
+      />,
+    );
+  });
+
+  const item = container.querySelector<HTMLLIElement>('ul[role="list"] li')!;
+  const shiftEvt = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, shiftKey: true, clientX: 50, clientY: 60 });
+  await act(async () => {
+    item.dispatchEvent(shiftEvt);
+  });
+  expect(shiftEvt.defaultPrevented).toBe(false);
+  expect(document.querySelector('[data-testid="row-context-menu"]')).toBeNull();
+
+  const normalEvt = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 120 });
+  await act(async () => {
+    item.dispatchEvent(normalEvt);
+  });
+  expect(normalEvt.defaultPrevented).toBe(true);
+  const menu = document.querySelector<HTMLElement>('[data-testid="row-context-menu"]')!;
+  const normalLabels = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent?.trim());
+  expect(normalLabels).toEqual(["打开会话", "回复最新邮件", "回复全部", "转发最新邮件", "复制主题"]);
+
+  await act(async () => {
+    menu.querySelector<HTMLButtonElement>('[data-menu-item="reply-latest"]')!.click();
+  });
+  expect(onReplyLatest).toHaveBeenCalledWith(firstThread, "sender");
+
+  await act(async () => {
+    root?.render(
+      <ThreadList
+        threads={[firstThread]}
+        isSpamView
+        onSelect={onSelect}
+        onReplyLatest={onReplyLatest}
+        onForwardLatest={onForwardLatest}
+      />,
+    );
+  });
+  const spamItem = container.querySelector<HTMLLIElement>('ul[role="list"] li')!;
+  await act(async () => {
+    spamItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 120 }));
+  });
+  const spamMenu = document.querySelector<HTMLElement>('[data-testid="row-context-menu"]')!;
+  const spamLabels = Array.from(spamMenu.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent?.trim());
+  expect(spamLabels).toEqual(["打开隔离会话", "复制主题"]);
+});

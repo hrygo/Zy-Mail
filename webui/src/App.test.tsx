@@ -1692,7 +1692,7 @@ test("list refresh failure preserves rows and retry uses the current URL", async
     mountedContainer.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
   });
   await act(async () => {
-    const sendButton = Array.from(mountedContainer.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
+    const sendButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
     sendButton?.click();
     await Promise.resolve();
     await Promise.resolve();
@@ -1950,7 +1950,7 @@ test("refreshes the workspace once when a launched sync reaches a terminal statu
   await act(async () => {
     container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
   });
-  const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
+  const sendButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(sendButton).toBeDefined();
   await act(async () => {
     sendButton?.click();
@@ -2034,7 +2034,7 @@ async function startRealtimeSync() {
   await act(async () => {
     container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
   });
-  const syncButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
+  const syncButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(syncButton).toBeDefined();
   await act(async () => syncButton?.click());
   expect(jobPolls).toHaveLength(1);
@@ -2122,7 +2122,7 @@ test("keeps header renders stable when background statistics do not change the d
     await act(async () => {
       container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
     });
-    expect(container?.querySelector(".zymail-header__metric-value--inbound")?.textContent).toBe("2");
+    expect(document.body.querySelector(".zymail-header__metric-value--inbound")?.textContent).toBe("2");
   } finally {
     header.mockRestore();
   }
@@ -2206,7 +2206,7 @@ test("terminal sync refresh uses the latest folder instead of the polling closur
   await act(async () => {
     container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
   });
-  const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
+  const sendButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(sendButton).toBeDefined();
   await act(async () => {
     sendButton?.click();
@@ -2307,7 +2307,7 @@ test("terminal sync refresh uses the latest mode, filters, page, limit, and keyw
   await act(async () => {
     container?.querySelector<HTMLButtonElement>('button[aria-label="更多同步选项"]')?.click();
   });
-  const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
+  const sendButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".zymail-header__sync-menu-item")).find((button) => button.textContent?.includes("同步发件"));
   expect(sendButton).toBeDefined();
   await act(async () => {
     sendButton?.click();

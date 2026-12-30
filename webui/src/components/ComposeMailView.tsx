@@ -16,7 +16,7 @@ import {
 } from "../compose-draft-backup";
 import { createWorkspaceApi, newWorkspaceRequestId, WorkspaceApi, WorkspaceApiError } from "../workspace/api";
 import { upsertWaitingSituation, type TrackProgressApiSubset } from "../workspace/track-progress";
-import type { MatchedOpenSituation } from "../types";
+import type { MatchedOpenSituation, ProtectedRecipientsSnapshot } from "../types";
 import { ComposeParticipantPicker } from "./ComposeParticipantPicker";
 import { normalizeRecipient, RecipientPicker, splitDraft, type RecipientField } from "./RecipientPicker";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
@@ -56,7 +56,9 @@ export type ComposeMailApi = Pick<
   | "attachSituationThread"
   | "situationMatch"
   | "situations"
->>;
+>> & {
+  protectedRecipients?: () => Promise<ProtectedRecipientsSnapshot>;
+};
 
 type RecipientLists = Record<RecipientField, string[]>;
 type SaveState = "idle" | "saving" | "saved" | "failed" | "conflict";
@@ -79,7 +81,21 @@ export type HumanComposeLaunch = {
   sourceEmailId?: number;
   replyScope?: HumanComposeReplyScope;
   includeAttachments?: boolean;
+  initialBodyText?: string;
 };
+
+function plainTextToHtmlParagraphs(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+  return escaped
+    .split(/\r?\n/)
+    .map((line) => (line.length > 0 ? `<p>${line}</p>` : "<p><br></p>"))
+    .join("");
+}
 
 const defaultApi = createWorkspaceApi();
 const COMPOSE_STORAGE_KEY = "zymail.compose_id";
@@ -529,6 +545,42 @@ export function ComposeMailView({
   const [protectedConfirm, setProtectedConfirm] = useState(false);
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [protectedCount, setProtectedCount] = useState(0);
+  const [protectedRecipientSet, setProtectedRecipientSet] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        let snapshot: ProtectedRecipientsSnapshot | null = null;
+        if (api.protectedRecipients) {
+          snapshot = await api.protectedRecipients();
+        } else {
+          const response = await fetch("/api/protected-recipients", {
+            headers: { "x-zymail-ui": "1" },
+            signal: controller.signal,
+          });
+          if (!response.ok) return;
+          snapshot = await response.json() as ProtectedRecipientsSnapshot;
+        }
+        if (!active || !snapshot || !snapshot.available || snapshot.status === "unavailable" || !Array.isArray(snapshot.recipients)) {
+          return;
+        }
+        const normalized = new Set<string>();
+        for (const raw of snapshot.recipients) {
+          const addr = normalizeRecipient(String(raw || ""));
+          if (addr) normalized.add(addr);
+        }
+        setProtectedRecipientSet(normalized);
+      } catch {
+        // Silent best-effort precheck; authoritative protection check still runs on Send.
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [api]);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const attachmentInFlight = useRef(false);
@@ -751,7 +803,7 @@ export function ComposeMailView({
   }, [notifySessionChange]);
 
   useEffect(() => {
-    const key = composeId || (launch ? `launch:${launch.mode}:${launch.sourceEmailId ?? ""}:${launch.replyScope || ""}:${launch.includeAttachments ?? ""}` : "latest");
+    const key = composeId || (launch ? `launch:${launch.mode}:${launch.sourceEmailId ?? ""}:${launch.replyScope || ""}:${launch.includeAttachments ?? ""}:${launch.initialBodyText ?? ""}` : "latest");
     let disposed = false;
     setLoading(true);
     setGeneralError(null);
@@ -821,8 +873,21 @@ export function ComposeMailView({
       // A safety copy that is newer than what the server holds is the only thing standing between
       // the user and lost text; offer it instead of silently dropping it.
       const backup = readDraftBackup(resolved.compose_id);
-      if (backup && backupIsNewer(backup, resolved)) setBackupOffer(backup);
+      const hasNewerBackup = Boolean(backup && backupIsNewer(backup, resolved));
+      if (hasNewerBackup && backup) setBackupOffer(backup);
       else if (backup) clearDraftBackup(resolved.compose_id);
+      const quickReplyText = !next && resolved.intent?.mode === "reply" ? (launch?.initialBodyText?.trim() ?? "") : "";
+      if (quickReplyText && !hasNewerBackup) {
+        const combined = sanitizeEmailHtml(`${plainTextToHtmlParagraphs(quickReplyText)}${sanitizeEmailHtml(resolved.html_body)}`);
+        setHtmlBody(combined);
+        lastHtmlRef.current = combined;
+        if (editorRef.current) editorRef.current.innerHTML = combined;
+        editSeq.current += 1;
+        userTouchedRef.current = true;
+        if (pendingSince.current === null) pendingSince.current = Date.now();
+        setDirty(true);
+        setSaveState("idle");
+      }
       setLoading(false);
       if (resolved.intent?.mode === "reply") {
         requestAnimationFrame(() => {
@@ -839,7 +904,7 @@ export function ComposeMailView({
     return () => {
       disposed = true;
     };
-  }, [api, applySession, composeId, launch?.mode, launch?.fresh, launch?.sourceEmailId, launch?.replyScope, launch?.includeAttachments]);
+  }, [api, applySession, composeId, launch?.mode, launch?.fresh, launch?.sourceEmailId, launch?.replyScope, launch?.includeAttachments, launch?.initialBodyText]);
 
   const markDirty = useCallback(() => {
     editSeq.current += 1;
@@ -3098,6 +3163,23 @@ export function ComposeMailView({
   const totalAttachmentBytes = useMemo(() => {
     return session?.attachments.reduce((acc, att) => acc + (att.size || 0), 0) || 0;
   }, [session?.attachments]);
+  const matchedProtectedRecipients = useMemo(() => {
+    if (protectedRecipientSet.size === 0) return [];
+    const seen = new Set<string>();
+    const matched: string[] = [];
+    for (const raw of [...recipients.to, ...recipients.cc, ...recipients.bcc]) {
+      const addr = normalizeRecipient(raw) || raw.trim().toLowerCase();
+      if (!addr || seen.has(addr) || !protectedRecipientSet.has(addr)) continue;
+      seen.add(addr);
+      matched.push(addr);
+    }
+    return matched;
+  }, [protectedRecipientSet, recipients.to, recipients.cc, recipients.bcc]);
+  const protectedPreviewText = useMemo(() => {
+    if (matchedProtectedRecipients.length === 0) return "";
+    const labels = matchedProtectedRecipients.slice(0, 2).map((addr) => pickedContacts[addr]?.name?.trim() || addr);
+    return matchedProtectedRecipients.length > 2 ? `${labels.join("、")} 等` : labels.join("、");
+  }, [matchedProtectedRecipients, pickedContacts]);
   const hasComposeContent = recipients.to.length > 0 || recipients.cc.length > 0 || recipients.bcc.length > 0
     || hasPendingRecipient || subject.trim().length > 0 || htmlBody.trim().length > 0 || (session?.attachments.length || 0) > 0;
 
@@ -3994,6 +4076,7 @@ export function ComposeMailView({
                   values={recipients.to}
                   existingRecipients={recipients}
                   contactLabels={pickedContacts}
+                  protectedRecipients={protectedRecipientSet}
                   disabled={!editable}
                   api={api}
                   onChange={(values) => updateRecipientList("to", values)}
@@ -4043,6 +4126,7 @@ export function ComposeMailView({
                     values={recipients.cc}
                     existingRecipients={recipients}
                     contactLabels={pickedContacts}
+                    protectedRecipients={protectedRecipientSet}
                     disabled={!editable}
                     api={api}
                     onChange={(values) => updateRecipientList("cc", values)}
@@ -4080,6 +4164,7 @@ export function ComposeMailView({
                     values={recipients.bcc}
                     existingRecipients={recipients}
                     contactLabels={pickedContacts}
+                    protectedRecipients={protectedRecipientSet}
                     disabled={!editable}
                     api={api}
                     onChange={(values) => updateRecipientList("bcc", values)}
@@ -4107,6 +4192,19 @@ export function ComposeMailView({
             )}
 
             {/* Subject */}
+            {editable && matchedProtectedRecipients.length > 0 && !protectedConfirm && (
+              <div
+                className="compose-protected-precheck"
+                role="status"
+                aria-live="polite"
+                data-testid="compose-protected-precheck"
+              >
+                <UiIcon name="shield-alert" size={14} className="compose-protected-precheck__icon" />
+                <span className="compose-protected-precheck__text">
+                  已命中 {matchedProtectedRecipients.length} 位受保护收件人（{protectedPreviewText}），发送前将进行二次确认。
+                </span>
+              </div>
+            )}
             <div className="compose-field compose-field--subject">
               <label className="compose-field__label" htmlFor="compose-subject">主题</label>
               <div className="compose-field__control">

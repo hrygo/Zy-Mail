@@ -107,7 +107,7 @@ describe("mail search state", () => {
         cc: "Carol",
       },
     }).filters)).toEqual([
-      { key: "level", label: "优先级 P1" },
+      { key: "level", label: "优先级 重要" },
       { key: "readStatus", label: "未读" },
       { key: "triageState", label: "待处理" },
       { key: "includeSpam", label: "包含垃圾邮件" },
