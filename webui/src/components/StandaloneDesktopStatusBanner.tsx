@@ -679,7 +679,7 @@ export function StandaloneDesktopStatusBanner({
               </h4>
               <p className="zm-desktop-card-text">
                 {isReturningUser
-                  ? "您的本地历史邮件已保留。完成重新登录后将自动关闭登录窗口并恢复工作台。"
+                  ? "您的本地历史邮件已保留，仍可只读浏览。完成重新登录后将自动关闭登录窗口并恢复同步。"
                   : "独立桌面版不依赖外部浏览器。首次使用会先在本机保存公开默认邮箱配置（仅 Webmail 地址与账号校验，不含组织策略），随后打开登录窗口。"}
               </p>
             </div>
@@ -689,7 +689,7 @@ export function StandaloneDesktopStatusBanner({
           <div className="zm-desktop-steps" aria-label="登录步骤">
             <span className={`zm-desktop-step ${loginWindowOpened || authFlowStage !== "idle" ? "zm-desktop-step--done" : "zm-desktop-step--active"}`}>
               <span className="zm-desktop-step-num">{loginWindowOpened || authFlowStage !== "idle" ? "✓" : "1"}</span>
-              配置与登录
+              邮箱配置
             </span>
             <span className="zm-desktop-step-arrow" aria-hidden="true">→</span>
             <span className={`zm-desktop-step ${authFlowStage === "starting" || snapshot.phase === "ready" ? "zm-desktop-step--done" : loginWindowOpened ? "zm-desktop-step--waiting" : ""}`}>
@@ -704,7 +704,7 @@ export function StandaloneDesktopStatusBanner({
                   "2"
                 )}
               </span>
-              {loginWindowOpened && authFlowStage === "waiting" ? "自动检测中…" : "自动检测并启动"}
+              {loginWindowOpened && authFlowStage === "waiting" ? "自动检测中…" : "原生窗口登录"}
             </span>
             <span className="zm-desktop-step-arrow" aria-hidden="true">→</span>
             <span className={`zm-desktop-step ${snapshot.phase === "ready" ? "zm-desktop-step--done" : authFlowStage === "starting" ? "zm-desktop-step--active" : ""}`}>
@@ -815,6 +815,10 @@ export function StandaloneDesktopStatusBanner({
               </button>
             </div>
           </form>
+
+          <p className="zm-desktop-keychain-note" data-testid="native-login-keychain-note">
+            会话凭据仅保存在系统钥匙串（macOS Keychain），不落盘明文。
+          </p>
 
           {feedback && (
             <p className="zm-desktop-feedback" data-testid="native-login-feedback">

@@ -1692,6 +1692,171 @@ export function ComposeMailView({
     updateActiveFormats();
   }, [editable, markDirty, updateActiveFormats]);
 
+  const insertTimelineTable = useCallback(() => {
+    if (!editable) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+
+    const table = document.createElement("table");
+    table.className = "compose-timeline-table";
+    table.setAttribute(
+      "style",
+      "width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; color: #172B4D;",
+    );
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const label of ["里程碑", "责任人", "目标时间", "状态"]) {
+      const th = document.createElement("th");
+      th.setAttribute(
+        "style",
+        "border: 1px solid #CBD5E1; background-color: #F8FAFC; padding: 6px 10px; text-align: left; font-weight: 600;",
+      );
+      th.textContent = label;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    const rows = [
+      ["方案确认", "待定", "本周", "进行中"],
+      ["上线交付", "待定", "下周", "待启动"],
+    ];
+    for (const cells of rows) {
+      const tr = document.createElement("tr");
+      for (const value of cells) {
+        const td = document.createElement("td");
+        td.setAttribute(
+          "style",
+          "border: 1px solid #CBD5E1; padding: 6px 10px; text-align: left;",
+        );
+        td.textContent = value;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+
+    const selection = window.getSelection();
+    const range = selection && selection.rangeCount > 0 && editor.contains(selection.anchorNode)
+      ? selection.getRangeAt(0)
+      : null;
+    if (range) {
+      range.deleteContents();
+      range.insertNode(table);
+      const caret = document.createRange();
+      caret.setStartAfter(table);
+      caret.collapse(true);
+      selection?.removeAllRanges();
+      selection?.addRange(caret);
+    } else {
+      editor.appendChild(table);
+    }
+
+    const sanitized = sanitizeEmailHtml(editor.innerHTML);
+    lastHtmlRef.current = sanitized;
+    setHtmlBody(sanitized);
+    markDirty();
+    updateActiveFormats();
+  }, [editable, markDirty, updateActiveFormats]);
+
+  const insertSourceActions = useCallback(() => {
+    if (!editable) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    const currentSelection = typeof window !== "undefined" ? window.getSelection() : null;
+    const savedRange = currentSelection && currentSelection.rangeCount > 0 && editor.contains(currentSelection.anchorNode)
+      ? currentSelection.getRangeAt(0).cloneRange()
+      : null;
+
+    const appendChecklist = (heading: string, lines: string[]) => {
+      const liveEditor = editorRef.current;
+      if (!liveEditor) return;
+      liveEditor.focus();
+      const wrapper = document.createElement("div");
+      wrapper.className = "compose-source-actions";
+      const strong = document.createElement("strong");
+      strong.textContent = heading;
+      wrapper.appendChild(strong);
+      const ul = document.createElement("ul");
+      for (const line of lines) {
+        const li = document.createElement("li");
+        li.textContent = line;
+        ul.appendChild(li);
+      }
+      wrapper.appendChild(ul);
+
+      const sel = window.getSelection();
+      if (savedRange && liveEditor.contains(savedRange.commonAncestorContainer)) {
+        savedRange.deleteContents();
+        savedRange.insertNode(wrapper);
+        const caret = document.createRange();
+        caret.setStartAfter(wrapper);
+        caret.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(caret);
+      } else {
+        liveEditor.appendChild(wrapper);
+      }
+
+      const sanitized = sanitizeEmailHtml(liveEditor.innerHTML);
+      lastHtmlRef.current = sanitized;
+      setHtmlBody(sanitized);
+      markDirty();
+      updateActiveFormats();
+    };
+
+    const fallbackLines = [
+      "事项 1（责任人 · 截止时间）",
+      "事项 2（责任人 · 截止时间）",
+    ];
+    const sourceEmailId = Number.isSafeInteger(launch?.sourceEmailId) && Number(launch?.sourceEmailId) > 0
+      ? Number(launch?.sourceEmailId)
+      : undefined;
+
+    if (!sourceEmailId || typeof fetch !== "function") {
+      appendChecklist("待办事项确认：", fallbackLines);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/emails/${sourceEmailId}`);
+        if (!res.ok) {
+          appendChecklist("待办事项确认：", fallbackLines);
+          return;
+        }
+        const data = await res.json() as {
+          actions?: Array<{
+            task?: string;
+            description?: string;
+            status?: string;
+            assignee?: string;
+            due_date?: string;
+            deadline?: string;
+          }>;
+        };
+        const openActions = Array.isArray(data?.actions)
+          ? data.actions.filter((item) => item && item.status !== "done" && item.status !== "skipped" && item.status !== "dismissed")
+          : [];
+        if (openActions.length === 0) {
+          appendChecklist("待办事项确认：", fallbackLines);
+          return;
+        }
+        const lines = openActions.map((item) => {
+          const title = (item.task || item.description || "未命名待办").trim();
+          const meta = [item.assignee?.trim(), (item.due_date || item.deadline)?.trim()].filter(Boolean).join(" · ");
+          return meta ? `${title}（${meta}）` : title;
+        });
+        appendChecklist("关联待办事项：", lines);
+      } catch {
+        appendChecklist("待办事项确认：", fallbackLines);
+      }
+    })();
+  }, [editable, launch?.sourceEmailId, markDirty, updateActiveFormats]);
+
   const executeSlashCommand = useCallback((cmd: SlashCommand) => {
     if (typeof window !== "undefined") {
       const sel = window.getSelection();
@@ -1822,6 +1987,22 @@ export function ComposeMailView({
       action: () => attachmentInputRef.current?.click(),
     },
     {
+      id: "timeline-table",
+      title: "插入时间线表格",
+      keywords: ["timeline", "table", "milestone", "shijianxian", "biaoge", "时间线", "表格", "里程碑", "责任人"],
+      description: "插入里程碑与责任人时间线表格",
+      icon: <UiIcon name="calendar" size={14} />,
+      action: insertTimelineTable,
+    },
+    {
+      id: "quote-source-actions",
+      title: "引用原邮件待办",
+      keywords: ["actions", "todo", "quote", "daiban", "yinyong", "待办", "引用", "原邮件"],
+      description: "带入原邮件未完成待办清单",
+      icon: <UiIcon name="check-square" size={14} />,
+      action: insertSourceActions,
+    },
+    {
       id: "date",
       title: "插入今日日期",
       keywords: ["date", "today", "riqi", "jinri", "日期", "今天"],
@@ -1830,7 +2011,7 @@ export function ComposeMailView({
       badge: "⌘⇧D",
       action: insertTodayDate,
     },
-  ], [insertCalloutBlock, insertCodeBlock, insertTodayDate, openLinkPopover, runEditorCommand, toggleInlineCode]);
+  ], [insertCalloutBlock, insertCodeBlock, insertSourceActions, insertTimelineTable, insertTodayDate, openLinkPopover, runEditorCommand, toggleInlineCode]);
 
   const filteredSlashCommands = useMemo(() => {
     const q = slashQuery.trim().toLowerCase();
@@ -5041,6 +5222,11 @@ export function ComposeMailView({
                   </div>
                 ))}
               </div>
+              {editable && (
+                <div className="compose-attachments__drop-hint" data-testid="compose-drop-hint">
+                  拖入文件添加附件 · 选中附件按空格 Quick Look 预览
+                </div>
+              )}
             </section>
           )}
           {previewLightbox && (

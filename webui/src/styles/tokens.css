@@ -159,7 +159,7 @@
   --color-surface-hover: var(--surface-hover);
   --border-card: var(--color-slate-200);
   --border-subtle: var(--color-slate-100);
-  --border-hairline: rgba(15, 23, 42, 0.11);
+  --border-hairline: rgba(15, 23, 42, 0.08);
   --border-divider: rgba(15, 23, 42, 0.08);
   --text-primary: var(--color-slate-900);
   --text-secondary: var(--color-slate-700);
@@ -455,6 +455,9 @@
   --surface-app: var(--color-slate-100);
   --surface-default: var(--color-white);
   --surface-subtle: var(--color-slate-50);
+  --surface-list: #f9fafb;
+  --surface-canvas: #ffffff;
+  --surface-elevated: #ffffff;
   --surface-sidebar-bg: var(--color-slate-50);
   --surface-sidebar-item-hover: rgba(15, 23, 42, 0.055);
   --surface-sidebar-item-active: rgba(15, 23, 42, 0.09);
@@ -686,12 +689,12 @@
   --native-popover-bg: rgba(255, 255, 255, 0.96);
   --native-popover-border: var(--border-hairline);
   --native-popover-blur: 14px;
-  --shadow-native-popover: 0 10px 30px -6px rgba(15, 23, 42, 0.14), 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.05);
+  --shadow-native-popover: 0 10px 30px -6px rgba(15, 23, 42, 0.14), 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 0 0 0.5px rgba(15, 23, 42, 0.08);
   --native-dialog-bg: var(--surface-default);
   --native-dialog-border: var(--border-hairline);
   --native-dialog-scrim: rgba(15, 23, 42, 0.36);
   --native-dialog-blur: 6px;
-  --shadow-native-dialog: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-native-dialog: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(15, 23, 42, 0.1), 0 0 0 0.5px rgba(15, 23, 42, 0.08);
   --native-drawer-bg: var(--surface-default);
   --native-drawer-border: var(--border-hairline);
   --native-drawer-scrim: rgba(15, 23, 42, 0.16);
@@ -824,6 +827,9 @@
   --surface-app: #151517;
   --surface-default: #151517;
   --surface-subtle: #202024;
+  --surface-list: #19191b;
+  --surface-canvas: #151517;
+  --surface-elevated: #262629;
   --surface-hover: #2f2f34;
   --surface-sidebar-bg: #18181b;
   --surface-sidebar-vibrant-bg: rgba(24, 24, 27, 0.72);
@@ -890,7 +896,7 @@
 
   --border-card: #323238;
   --border-subtle: #2a2a30;
-  --border-hairline: rgba(255, 255, 255, 0.12);
+  --border-hairline: rgba(255, 255, 255, 0.1);
   --border-divider: rgba(255, 255, 255, 0.08);
   --control-border: #4b5563;
   --control-border-muted: #45454e;
@@ -965,8 +971,8 @@
   --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.24);
   --shadow-panel: 0 8px 24px -8px rgba(0, 0, 0, 0.44), 0 2px 6px -2px rgba(0, 0, 0, 0.28);
   --shadow-modal: 0 20px 32px -5px rgba(0, 0, 0, 0.56), 0 8px 12px -6px rgba(0, 0, 0, 0.38);
-  --shadow-native-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.56), 0 2px 8px -2px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --shadow-native-dialog: 0 24px 52px -12px rgba(0, 0, 0, 0.68), 0 8px 18px -6px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-native-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.56), 0 2px 8px -2px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  --shadow-native-dialog: 0 24px 52px -12px rgba(0, 0, 0, 0.68), 0 8px 18px -6px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
   --shadow-native-drawer: -12px 0 36px -8px rgba(0, 0, 0, 0.56), -2px 0 8px -2px rgba(0, 0, 0, 0.36);
   --shadow-native-control: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-today-item: 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -1061,6 +1067,9 @@
     --surface-app: #151517;
     --surface-default: #151517;
     --surface-subtle: #202024;
+    --surface-list: #19191b;
+    --surface-canvas: #151517;
+    --surface-elevated: #262629;
     --surface-hover: #2f2f34;
     --surface-sidebar-bg: #18181b;
     --surface-sidebar-vibrant-bg: rgba(24, 24, 27, 0.72);
@@ -1127,7 +1136,7 @@
 
     --border-card: #323238;
     --border-subtle: #2a2a30;
-    --border-hairline: rgba(255, 255, 255, 0.12);
+    --border-hairline: rgba(255, 255, 255, 0.1);
     --border-divider: rgba(255, 255, 255, 0.08);
     --control-border: #4b5563;
     --control-border-muted: #45454e;
@@ -1202,8 +1211,8 @@
     --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.24);
     --shadow-panel: 0 8px 24px -8px rgba(0, 0, 0, 0.44), 0 2px 6px -2px rgba(0, 0, 0, 0.28);
     --shadow-modal: 0 20px 32px -5px rgba(0, 0, 0, 0.56), 0 8px 12px -6px rgba(0, 0, 0, 0.38);
-    --shadow-native-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.56), 0 2px 8px -2px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.08);
-    --shadow-native-dialog: 0 24px 52px -12px rgba(0, 0, 0, 0.68), 0 8px 18px -6px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-native-popover: 0 12px 32px -6px rgba(0, 0, 0, 0.56), 0 2px 8px -2px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+    --shadow-native-dialog: 0 24px 52px -12px rgba(0, 0, 0, 0.68), 0 8px 18px -6px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
     --shadow-native-drawer: -12px 0 36px -8px rgba(0, 0, 0, 0.56), -2px 0 8px -2px rgba(0, 0, 0, 0.36);
     --shadow-native-control: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --shadow-today-item: 0 1px 2px rgba(0, 0, 0, 0.28);

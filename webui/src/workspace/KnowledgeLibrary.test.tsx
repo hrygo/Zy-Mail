@@ -1265,6 +1265,8 @@ test("allows restoring revision 1 when it is not the current revision", async ()
   await flush();
   await click("修订历史");
   await flush();
-  expect(container?.querySelector('button[aria-label="恢复第 1 版"]')).not.toBeNull();
+  expect(container?.querySelector('[data-testid="knowledge-history-restore-notice"]')?.textContent).toBe("恢复历史版本将生成新版本，不直接覆写");
+  const restoreV1 = container?.querySelector('button[aria-label="恢复第 1 版"]');
+  expect(restoreV1?.textContent).toBe("恢复为新版本");
   expect(container?.querySelector('button[aria-label="恢复第 2 版"]')).toBeNull();
 });

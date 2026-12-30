@@ -698,6 +698,11 @@
   white-space: nowrap;
 }
 
+.zy-unified-banner__sub {
+  font-weight: var(--weight-regular);
+  opacity: 0.9;
+}
+
 .zy-unified-banner__actions {
   display: inline-flex;
   align-items: center;
@@ -791,4 +796,23 @@
 .zy-row-context-menu__item--danger:focus-visible {
   background: var(--status-danger-bg);
   color: var(--status-danger-fg);
+}
+
+/* Forced-colors / high-contrast accessibility boundaries for borderless overlays */
+@media (forced-colors: active) {
+  .zymail-header__sync-menu,
+  .zy-filter-popover__panel,
+  .side-drawer__panel,
+  .app-modal,
+  .mail-batch-bar,
+  .compose-slash-menu,
+  .sync-toast,
+  .zm-desktop-card {
+    border: 1px solid CanvasText;
+  }
+
+  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }

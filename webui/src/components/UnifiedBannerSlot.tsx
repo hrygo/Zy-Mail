@@ -7,10 +7,10 @@ import { UiIcon } from "./ui/SvgIcon";
 import { formatPriorityLabel } from "../utils/priority-labels";
 
 export interface UnifiedBannerSlotProps {
+  sessionExpired?: boolean;
+  onSessionRelogin?: () => void;
   navigationError: string | null;
   onDismissNavigationError: () => void;
-  sessionNeedsAction?: boolean;
-  onOpenSessionStatus?: () => void;
   unverifiedDeliveriesCount?: number;
   unverifiedTarget?: "personal" | "done" | "draft" | null;
   onNavigateUnverifiedDeliveries?: (target?: "personal" | "done" | "draft") => void;
@@ -31,17 +31,17 @@ export interface UnifiedBannerSlotProps {
  * Single-slot banner arbitration above the main workspace:
  * P1: StandaloneDesktopStatusBanner (runtime/login/migration)
  * P2: navigationError
- * P2.2: sessionNeedsAction (Coremail session expired, offline cached read-only mode)
+ * P2.2: sessionExpired (Coremail session expired, local cache still read-only)
  * P2.5a: unverifiedDeliveriesCount (sent_unverified / failed deliveries)
  * P2.5b: failedJobsCount (sync job failures)
  * P3: sentLookup (outbound view only)
  * P4: aggregated classification suggestions (opens SideDrawer for details)
  */
 export function UnifiedBannerSlot({
+  sessionExpired = false,
+  onSessionRelogin,
   navigationError,
   onDismissNavigationError,
-  sessionNeedsAction = false,
-  onOpenSessionStatus,
   unverifiedDeliveriesCount = 0,
   unverifiedTarget = null,
   onNavigateUnverifiedDeliveries,
@@ -64,7 +64,7 @@ export function UnifiedBannerSlot({
   const normalizedFailedJobs = Math.max(0, Number(failedJobsCount) || 0);
 
   const hasP2 = Boolean(navigationError);
-  const hasP2_2 = Boolean(sessionNeedsAction);
+  const hasP2_2 = Boolean(sessionExpired);
   const hasP2_5a = normalizedUnverified > 0;
   const hasP2_5b = normalizedFailedJobs > 0;
   const hasP3 = showSentLookup && Boolean(sentLookup);
@@ -116,19 +116,20 @@ export function UnifiedBannerSlot({
           data-testid="session-expired-banner"
         >
           <span className="zy-unified-banner__message">
-            <UiIcon name="clock" size={14} />
-            <strong>Coremail 会话已过期</strong>
-            <span>· 当前可离线只读浏览已缓存邮件</span>
+            <UiIcon name="alert-triangle" size={14} />
+            <strong>Coremail 会话已过期 · 点击重新登录</strong>
+            <span className="zy-unified-banner__sub">本地缓存仍可只读浏览</span>
           </span>
           <div className="zy-unified-banner__actions">
             {queueBadge}
-            {onOpenSessionStatus && (
+            {onSessionRelogin && (
               <button
                 type="button"
                 className="btn btn-xs btn-tint-amber"
-                onClick={onOpenSessionStatus}
+                data-testid="session-expired-relogin-btn"
+                onClick={onSessionRelogin}
               >
-                前往重新登录 →
+                重新登录
               </button>
             )}
           </div>

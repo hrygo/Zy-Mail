@@ -3207,10 +3207,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           </div>
 
       <UnifiedBannerSlot
+        sessionExpired={health?.sessionState === "needs_action"}
+        onSessionRelogin={handleLoginInstruction}
         navigationError={navigationError}
         onDismissNavigationError={() => setNavigationError(null)}
-        sessionNeedsAction={health?.sessionState === "needs_action"}
-        onOpenSessionStatus={openSystemStatus}
         unverifiedDeliveriesCount={workAlerts.unverifiedDeliveriesCount}
         unverifiedTarget={workAlerts.unverifiedTarget}
         onNavigateUnverifiedDeliveries={() => void requestNavigation(() => {
@@ -3669,6 +3669,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           setSelection({ kind: "mail", emailId, initialTab: "body" });
         })}
         onNewCompose={() => openHumanComposeRef.current({ mode: "new" })}
+        onQuickReplyCurrent={
+          activeHotkeyMail && !isSpamEmail(activeHotkeyMail) && !(view === "mail" && triageFilter === "spam")
+            ? () => openHumanComposeRef.current({
+                mode: "reply",
+                sourceEmailId: activeHotkeyMail.id,
+                replyScope: "sender",
+              })
+            : undefined
+        }
         onOpenPlanToday={() => void requestNavigation(() => {
           setView("today");
           setTodayPlanRequested(true);
@@ -3682,6 +3691,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         onOpenSettings={(section, options) => openSettingsRef.current(section, options)}
         onToggleSidebar={() => handleToggleSidebarRef.current()}
         onOpenHotkeys={() => setIsHotkeysOpen(true)}
+        onOpenOnboarding={() => setOnboardingState("manual")}
         onNavigateView={(target) => void requestNavigation(() => {
           switch (target) {
             case "today":

@@ -280,25 +280,50 @@ describe("UnifiedBannerSlot", () => {
     expect(onOpenFailedJobs).toHaveBeenCalledTimes(1);
   });
 
-  it("renders session expired amber banner at P2.2 between navigation error and unverified deliveries", async () => {
-    const onOpenSessionStatus = vi.fn();
+  it("renders session expired amber banner at P2.2 above unverified deliveries and suggestions", async () => {
+    const onSessionRelogin = vi.fn();
     await act(async () => {
       root.render(
         <UnifiedBannerSlot
           {...makeProps({
-            sessionNeedsAction: true,
-            onOpenSessionStatus,
+            sessionExpired: true,
+            onSessionRelogin,
             unverifiedDeliveriesCount: 2,
+            suggestions: SAMPLE_SUGGESTIONS,
           })}
         />,
       );
     });
-    const sessionBanner = container.querySelector('[data-testid="session-expired-banner"]');
-    expect(sessionBanner).not.toBeNull();
-    expect(sessionBanner?.textContent).toContain("离线只读浏览已缓存邮件");
+
+    const banner = container.querySelector('[data-testid="session-expired-banner"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain("Coremail 会话已过期 · 点击重新登录");
+    expect(banner?.textContent).toContain("本地缓存仍可只读浏览");
     expect(container.querySelector('[data-testid="unverified-deliveries-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="banner-queue-badge"]')?.textContent).toBe("+2");
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="session-expired-relogin-btn"]')?.click();
+    });
+    expect(onSessionRelogin).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps dismissible navigationError at P2 above sessionExpired with +1 queue badge", async () => {
+    const onSessionRelogin = vi.fn();
+    await act(async () => {
+      root.render(
+        <UnifiedBannerSlot
+          {...makeProps({
+            navigationError: "导航失败",
+            sessionExpired: true,
+            onSessionRelogin,
+          })}
+        />,
+      );
+    });
+
+    expect(container.querySelector('[data-testid="navigation-error"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="session-expired-banner"]')).toBeNull();
     expect(container.querySelector('[data-testid="banner-queue-badge"]')?.textContent).toBe("+1");
-    await act(async () => sessionBanner?.querySelector("button")?.click());
-    expect(onOpenSessionStatus).toHaveBeenCalledTimes(1);
   });
 });

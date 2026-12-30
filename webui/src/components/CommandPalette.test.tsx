@@ -214,4 +214,32 @@ describe("CommandPalette", () => {
       vi.useRealTimers();
     }
   });
+
+  it("renders quick reply (R) only when an active mail handler is provided and exposes onboarding guide", async () => {
+    const propsWithoutReply = createProps({ onOpenOnboarding: vi.fn() });
+    await renderPalette(propsWithoutReply);
+    expect(container!.querySelector('[data-command-id="action-quick-reply"]')).toBeNull();
+    const onboardingOption = container!.querySelector<HTMLButtonElement>('[data-command-id="action-onboarding"]');
+    expect(onboardingOption?.textContent).toContain("打开上手指南");
+    await act(async () => {
+      onboardingOption?.click();
+    });
+    expect(propsWithoutReply.onOpenOnboarding).toHaveBeenCalledTimes(1);
+    expect(propsWithoutReply.onClose).toHaveBeenCalledTimes(1);
+
+    await act(async () => root?.unmount());
+    container?.remove();
+
+    const onQuickReplyCurrent = vi.fn();
+    const propsWithReply = createProps({ onQuickReplyCurrent });
+    await renderPalette(propsWithReply);
+    const replyOption = container!.querySelector<HTMLButtonElement>('[data-command-id="action-quick-reply"]');
+    expect(replyOption?.textContent).toContain("快速回复当前邮件");
+    expect(replyOption?.textContent).toContain("R");
+    await act(async () => {
+      replyOption?.click();
+    });
+    expect(onQuickReplyCurrent).toHaveBeenCalledTimes(1);
+    expect(propsWithReply.onClose).toHaveBeenCalledTimes(1);
+  });
 });

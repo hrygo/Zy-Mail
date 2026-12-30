@@ -617,6 +617,15 @@ pub fn read_dropped_attachment(
     dropped.read_file(&token, index)
 }
 
+fn quick_look_data_roots(data_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        data_dir.join("data").join("attachments"),
+        data_dir.join("data").join("downloads"),
+        data_dir.join("attachments"),
+        data_dir.join("compose-attachments"),
+    ]
+}
+
 #[tauri::command]
 pub fn quick_look_file(
     app: AppHandle,
@@ -630,8 +639,7 @@ pub fn quick_look_file(
     }
     if let Ok(snapshot) = runtime.snapshot() {
         let data_dir = PathBuf::from(snapshot.data_dir);
-        allowed_roots.push(data_dir.join("attachments"));
-        allowed_roots.push(data_dir.join("compose-attachments"));
+        allowed_roots.extend(quick_look_data_roots(&data_dir));
     }
     let canonical = validate_quick_look_path(Path::new(&path), &allowed_roots, dropped.inner())?;
     #[cfg(target_os = "macos")]
@@ -919,6 +927,39 @@ mod tests {
         assert_eq!(
             validate_quick_look_path(&inside, &[downloads], &state).unwrap(),
             std::fs::canonicalize(&inside).unwrap()
+        );
+    }
+
+    #[test]
+    fn quick_look_data_roots_cover_canonical_attachments_and_downloads() {
+        let root = tempfile::tempdir().unwrap();
+        let attachments_file = root.path().join("data").join("attachments").join("a.pdf");
+        let downloads_file = root.path().join("data").join("downloads").join("b.txt");
+        let outside_file = root.path().join("outside.txt");
+        std::fs::create_dir_all(attachments_file.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(downloads_file.parent().unwrap()).unwrap();
+        std::fs::write(&attachments_file, "pdf").unwrap();
+        std::fs::write(&downloads_file, "txt").unwrap();
+        std::fs::write(&outside_file, "secret").unwrap();
+
+        let roots = quick_look_data_roots(root.path());
+        let state = DroppedFilesState::default();
+        assert_eq!(
+            validate_quick_look_path(&attachments_file, &roots, &state).unwrap(),
+            std::fs::canonicalize(&attachments_file).unwrap()
+        );
+        assert_eq!(
+            validate_quick_look_path(&downloads_file, &roots, &state).unwrap(),
+            std::fs::canonicalize(&downloads_file).unwrap()
+        );
+        assert_eq!(
+            validate_quick_look_path(&outside_file, &roots, &state),
+            Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string())
+        );
+        let traversal = root.path().join("data").join("attachments").join("..").join("..").join("outside.txt");
+        assert_eq!(
+            validate_quick_look_path(&traversal, &roots, &state),
+            Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string())
         );
     }
 }

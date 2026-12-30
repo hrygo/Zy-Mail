@@ -16,6 +16,7 @@ export interface CommandPaletteProps {
   searchEmails?: (query: string, signal: AbortSignal) => Promise<Mail[]>;
   onSelectEmail?: (emailId: number) => void;
   onNewCompose: () => void;
+  onQuickReplyCurrent?: () => void;
   onOpenPlanToday: () => void;
   onOpenDailyReport: () => void;
   onSyncInbox: () => void;
@@ -26,6 +27,7 @@ export interface CommandPaletteProps {
   ) => void;
   onToggleSidebar: () => void;
   onOpenHotkeys: () => void;
+  onOpenOnboarding?: () => void;
   onNavigateView: (target:
     | "today"
     | "inbox"
@@ -67,6 +69,7 @@ export function CommandPalette({
   searchEmails,
   onSelectEmail,
   onNewCompose,
+  onQuickReplyCurrent,
   onOpenPlanToday,
   onOpenDailyReport,
   onSyncInbox,
@@ -74,6 +77,7 @@ export function CommandPalette({
   onOpenSettings,
   onToggleSidebar,
   onOpenHotkeys,
+  onOpenOnboarding,
   onNavigateView,
   onChangeAppearance,
 }: CommandPaletteProps) {
@@ -100,6 +104,17 @@ export function CommandPalette({
       shortcut: "⌘N",
       run: onNewCompose,
     },
+    ...(onQuickReplyCurrent
+      ? [{
+          id: "action-quick-reply",
+          group: "快捷操作" as const,
+          label: "快速回复当前邮件",
+          keywords: "reply quick mail 回复 快速回复",
+          icon: "mail" as const,
+          shortcut: "R",
+          run: onQuickReplyCurrent,
+        }]
+      : []),
     {
       id: "action-plan-today",
       group: "快捷操作",
@@ -201,6 +216,16 @@ export function CommandPalette({
       shortcut: "?",
       run: onOpenHotkeys,
     },
+    ...(onOpenOnboarding
+      ? [{
+          id: "action-onboarding",
+          group: "快捷操作" as const,
+          label: "打开上手指南",
+          keywords: "onboarding guide tutorial help 指南 新手 引导",
+          icon: "sparkles" as const,
+          run: onOpenOnboarding,
+        }]
+      : []),
     {
       id: "view-today",
       group: "前往视图",
@@ -295,8 +320,10 @@ export function CommandPalette({
     onChangeAppearance,
     onNavigateView,
     onNewCompose,
+    onQuickReplyCurrent,
     onOpenDailyReport,
     onOpenHotkeys,
+    onOpenOnboarding,
     onOpenPlanToday,
     onOpenSettings,
     onSyncInbox,
