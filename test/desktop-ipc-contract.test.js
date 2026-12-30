@@ -315,17 +315,23 @@ describe("zy-mail:// desktop registration", () => {
 });
 
 describe("desktop main-window webview capability presets", () => {
-  it("leaves HTML5 drag/drop to the attachment dropzones on every platform", () => {
+  it("enables native drag-drop attachment bridge while keeping the HTML5 drop fallback", () => {
     const config = JSON.parse(src("desktop/src-tauri/tauri.conf.json"));
     const main = config.app.windows.find((window) => window.label === "main");
     assert.ok(main);
     assert.equal(main.create, false);
-    assert.equal(main.dragDropEnabled, false, "Tauri's native file-drop interception must not swallow the WebUI's HTML5 drop events");
+    assert.equal(main.dragDropEnabled, true, "Tauri native file-drop enables OS drag/drop attachment reading and Quick Look");
+
+    const commands = src("desktop/src-tauri/src/commands.rs");
+    assert.match(commands, /pub struct DroppedFilesState/);
+    assert.match(commands, /pub fn read_dropped_attachment\(/);
+    assert.match(commands, /pub fn quick_look_file\(/);
 
     const compose = src("webui/src/components/ComposeMailView.tsx");
+    assert.match(compose, /subscribeDesktopFileDrag/);
+    assert.match(compose, /readDroppedAttachment/);
     assert.match(compose, /onDrop=\{handleDrop\}/);
     assert.match(compose, /event\.dataTransfer\.files/);
-    assert.doesNotMatch(compose, /onDragDropEvent|tauri:\/\/drag/, "the WebUI expects browser drag/drop, not Tauri's native drop events");
   });
 
   it("keeps shell navigations local and sends external/new-window links to the system handler", () => {

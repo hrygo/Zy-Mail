@@ -29,6 +29,8 @@ const PRIVILEGED_COMMANDS = [
   "allow-set-notification-privacy-mode",
   "allow-set-onboarding-completed",
   "allow-reveal-downloaded-file",
+  "allow-read-dropped-attachment",
+  "allow-quick-look-file",
   "allow-sync-desktop-badge",
   "allow-export-sanitized-diagnostics",
   "allow-get-cli-wrapper-status",
