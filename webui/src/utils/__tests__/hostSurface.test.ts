@@ -237,11 +237,19 @@ describe("hostSurface", () => {
     await Promise.resolve();
     handlers[0]?.({ payload: { schemaVersion: 1, action: "sync_inbox" } });
     handlers[0]?.({ payload: { schemaVersion: 1, action: "open_settings" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "open_plan_today" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "open_daily_report" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "open_onboarding" } });
+    handlers[0]?.({ payload: { schemaVersion: 1, action: "open_hotkeys" } });
     handlers[0]?.({ payload: { schemaVersion: 1, action: "navigate:drafts" } });
     handlers[0]?.({ payload: { schemaVersion: 2, action: "sync_inbox" } });
     expect(received).toEqual([
       { schemaVersion: 1, action: "sync_inbox" },
       { schemaVersion: 1, action: "open_settings" },
+      { schemaVersion: 1, action: "open_plan_today" },
+      { schemaVersion: 1, action: "open_daily_report" },
+      { schemaVersion: 1, action: "open_onboarding" },
+      { schemaVersion: 1, action: "open_hotkeys" },
       { schemaVersion: 1, action: "navigate:drafts" },
     ]);
     stop();

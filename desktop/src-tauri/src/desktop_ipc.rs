@@ -1,9 +1,10 @@
 //! `desktop-ipc-v1` request handling for the local control server.
 //!
-//! The wire contract is `contracts/desktop-ipc-v1.schema.json`. Requests only
-//! negotiate capabilities or ask for narrow user-visible navigation actions:
-//! focusing the main window and opening the protected draft review page. The
-//! payload never carries mail bodies, credentials, approvals or send commands.
+//! The wire contract is `contracts/desktop-ipc-v1.schema.json`. It covers
+//! capability negotiation, read-only status/unread overview, and narrow
+//! user-visible control requests (`sync_request`, `login_request`,
+//! `draft_open_review`, `focus_window`, `cancel`). The payload never carries
+//! mail bodies, credentials, approvals or send commands.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -18,10 +19,23 @@ pub const DESKTOP_IPC_MAX_TIMEOUT_MS: u64 = 30_000;
 
 pub const CAP_FOCUS_WINDOW: &str = "focus_window";
 pub const CAP_DRAFT_OPEN_REVIEW: &str = "draft_open_review";
+pub const CAP_STATUS_QUERY: &str = "status_query";
+pub const CAP_UNREAD_OVERVIEW: &str = "unread_overview";
+pub const CAP_SYNC_REQUEST: &str = "sync_request";
+pub const CAP_LOGIN_REQUEST: &str = "login_request";
+pub const CAP_CANCEL: &str = "cancel";
 
-/// Capabilities the shell actually grants. Everything else in the contract is
-/// deliberately not advertised so callers fall back to their deep link.
-const SUPPORTED_CAPABILITIES: [&str; 2] = [CAP_FOCUS_WINDOW, CAP_DRAFT_OPEN_REVIEW];
+/// Capabilities the shell grants (full 7/7 `desktop-ipc-v1` surface).
+/// `focus_window` and `draft_open_review` stay first to preserve negotiation order.
+const SUPPORTED_CAPABILITIES: [&str; 7] = [
+    CAP_FOCUS_WINDOW,
+    CAP_DRAFT_OPEN_REVIEW,
+    CAP_STATUS_QUERY,
+    CAP_UNREAD_OVERVIEW,
+    CAP_SYNC_REQUEST,
+    CAP_LOGIN_REQUEST,
+    CAP_CANCEL,
+];
 
 const ACTIONS: [&str; 8] = [
     "negotiate",
@@ -69,11 +83,52 @@ const PRINCIPAL_KEYS: [&str; 3] = ["kind", "instance_id", "pid"];
 const MAX_IDEMPOTENCY_ENTRIES: usize = 256;
 const MAX_MESSAGE_CHARS: usize = 512;
 
-/// The only side effects the shell executes on behalf of `desktop-ipc-v1`.
+/// Bounded commands executed on behalf of `desktop-ipc-v1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DesktopIpcCommand {
+    StatusQuery { principal_kind: String },
+    UnreadOverview,
+    SyncRequest,
+    LoginRequest,
     FocusWindow,
     OpenDraftReview { draft_id: String },
+    Cancel { target_request_id: String },
+}
+
+/// Schema-shaped result payload returned by a `DesktopIpcHandler`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopIpcOutcome {
+    Status {
+        phase: String,
+        ready: bool,
+        authenticated: bool,
+        holder: Option<String>,
+        app_version: String,
+        capabilities: Vec<String>,
+        needs_user_action: bool,
+    },
+    UnreadOverview {
+        unread_total: u32,
+        inbox_unread: u32,
+        stale: bool,
+        captured_at: String,
+    },
+    SyncAccepted {
+        deduplicated: bool,
+        job_id: Option<String>,
+    },
+    LoginAccepted {
+        opened: bool,
+        needs_user_action: bool,
+    },
+    DraftReviewOpened {
+        draft_id: String,
+    },
+    WindowFocused,
+    CancelResult {
+        cancelled: bool,
+        target_request_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,10 +156,10 @@ impl DesktopIpcFailure {
     }
 }
 
-/// Executes an already validated command. Implementations must stay limited to
-/// focusing the window and navigating to the protected review page.
+/// Executes an already validated command. Implementations must never carry mail
+/// bodies, credentials, approvals or send commands.
 pub trait DesktopIpcHandler: Send + Sync {
-    fn execute(&self, command: DesktopIpcCommand) -> Result<(), DesktopIpcFailure>;
+    fn execute(&self, command: DesktopIpcCommand) -> Result<DesktopIpcOutcome, DesktopIpcFailure>;
 }
 
 struct CachedOutcome {
@@ -192,12 +247,43 @@ impl DesktopIpcService {
             }
         }
 
-        let command = match &request.params {
-            Some(RequestParams::DraftOpenReview { draft_id }) => {
-                DesktopIpcCommand::OpenDraftReview {
-                    draft_id: draft_id.clone(),
+        let command = match request.action.as_str() {
+            "status_query" => DesktopIpcCommand::StatusQuery {
+                principal_kind: request.principal_kind.clone(),
+            },
+            "unread_overview" => DesktopIpcCommand::UnreadOverview,
+            "sync_request" => DesktopIpcCommand::SyncRequest,
+            "login_request" => DesktopIpcCommand::LoginRequest,
+            "draft_open_review" => match &request.params {
+                Some(RequestParams::DraftOpenReview { draft_id }) => {
+                    DesktopIpcCommand::OpenDraftReview {
+                        draft_id: draft_id.clone(),
+                    }
                 }
-            }
+                _ => {
+                    return error_response(
+                        &echo,
+                        "INVALID_REQUEST",
+                        "draft_open_review requires params.draft_id",
+                        false,
+                        started,
+                    );
+                }
+            },
+            "cancel" => match &request.params {
+                Some(RequestParams::Cancel { target_request_id }) => DesktopIpcCommand::Cancel {
+                    target_request_id: target_request_id.clone(),
+                },
+                _ => {
+                    return error_response(
+                        &echo,
+                        "INVALID_REQUEST",
+                        "cancel requires params.target_request_id",
+                        false,
+                        started,
+                    );
+                }
+            },
             _ => DesktopIpcCommand::FocusWindow,
         };
         let Some(handler) = self.handler.clone() else {
@@ -211,17 +297,8 @@ impl DesktopIpcService {
         };
 
         match run_with_timeout(handler, command, request.timeout_ms) {
-            Ok(Ok(())) => {
-                let result = match &request.params {
-                    Some(RequestParams::DraftOpenReview { draft_id }) => json!({
-                        "opened": true,
-                        "draft_id": draft_id,
-                        "read_only": true,
-                        "auto_approve": false,
-                        "auto_send": false,
-                    }),
-                    _ => json!({ "focused": true }),
-                };
+            Ok(Ok(outcome)) => {
+                let result = outcome_to_value(outcome);
                 if let Some(key) = request.idempotency_key.as_deref() {
                     self.store(key, fingerprint, result.clone(), now_ms);
                 }
@@ -285,11 +362,106 @@ enum Replay {
     Miss,
 }
 
+fn outcome_to_value(outcome: DesktopIpcOutcome) -> Value {
+    match outcome {
+        DesktopIpcOutcome::Status {
+            phase,
+            ready,
+            authenticated,
+            holder,
+            app_version,
+            capabilities,
+            needs_user_action,
+        } => json!({
+            "phase": phase,
+            "ready": ready,
+            "authenticated": authenticated,
+            "holder": holder,
+            "app_version": app_version,
+            "capabilities": capabilities,
+            "needs_user_action": needs_user_action,
+        }),
+        DesktopIpcOutcome::UnreadOverview {
+            unread_total,
+            inbox_unread,
+            stale,
+            captured_at,
+        } => json!({
+            "read_only": true,
+            "unread_total": unread_total,
+            "inbox_unread": inbox_unread,
+            "stale": stale,
+            "captured_at": captured_at,
+        }),
+        DesktopIpcOutcome::SyncAccepted {
+            deduplicated,
+            job_id,
+        } => {
+            let mut value = json!({
+                "accepted": true,
+                "deduplicated": deduplicated,
+            });
+            if let Some(id) = job_id {
+                value["job_id"] = json!(id);
+            }
+            value
+        }
+        DesktopIpcOutcome::LoginAccepted {
+            opened,
+            needs_user_action,
+        } => json!({
+            "accepted": true,
+            "opened": opened,
+            "needs_user_action": needs_user_action,
+        }),
+        DesktopIpcOutcome::DraftReviewOpened { draft_id } => json!({
+            "opened": true,
+            "draft_id": draft_id,
+            "read_only": true,
+            "auto_approve": false,
+            "auto_send": false,
+        }),
+        DesktopIpcOutcome::WindowFocused => json!({ "focused": true }),
+        DesktopIpcOutcome::CancelResult {
+            cancelled,
+            target_request_id,
+        } => json!({
+            "cancelled": cancelled,
+            "target_request_id": target_request_id,
+        }),
+    }
+}
+
+/// Formats a Unix epoch timestamp in milliseconds as UTC `YYYY-MM-DDTHH:MM:SS.mmmZ`
+/// matching `contracts/desktop-ipc-v1.schema.json` `#/$defs/timestamp`.
+pub fn format_epoch_ms_rfc3339(epoch_ms: u64) -> String {
+    let total_secs = epoch_ms / 1000;
+    let millis = epoch_ms % 1000;
+    let secs_of_day = total_secs % 86_400;
+    let days = (total_secs / 86_400) as i64;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    let h = secs_of_day / 3_600;
+    let min = (secs_of_day % 3_600) / 60;
+    let s = secs_of_day % 60;
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{min:02}:{s:02}.{millis:03}Z")
+}
+
 fn run_with_timeout(
     handler: Arc<dyn DesktopIpcHandler>,
     command: DesktopIpcCommand,
     timeout_ms: u64,
-) -> Result<Result<(), DesktopIpcFailure>, ()> {
+) -> Result<Result<DesktopIpcOutcome, DesktopIpcFailure>, ()> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("desktop-ipc-handler".to_string())
@@ -623,7 +795,17 @@ fn granted_capabilities(principal_kind: &str, requested: &[String]) -> Vec<&'sta
         .iter()
         .copied()
         .filter(|capability| requested.iter().any(|token| token == capability))
-        .filter(|capability| principal_kind != "forge" || *capability == CAP_FOCUS_WINDOW)
+        .filter(|capability| principal_kind != "forge" || FORGE_ACTIONS.contains(capability))
+        .collect()
+}
+
+/// Returns all supported capabilities granted to a calling principal kind.
+pub fn granted_capabilities_for_principal(principal_kind: &str) -> Vec<String> {
+    SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|capability| principal_kind != "forge" || FORGE_ACTIONS.contains(capability))
+        .map(str::to_string)
         .collect()
 }
 
@@ -675,26 +857,60 @@ mod tests {
     }
 
     impl DesktopIpcHandler for RecordingHandler {
-        fn execute(&self, command: DesktopIpcCommand) -> Result<(), DesktopIpcFailure> {
+        fn execute(&self, command: DesktopIpcCommand) -> Result<DesktopIpcOutcome, DesktopIpcFailure> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            self.commands.lock().unwrap().push(command);
-            Ok(())
+            self.commands.lock().unwrap().push(command.clone());
+            Ok(match command {
+                DesktopIpcCommand::StatusQuery { principal_kind } => DesktopIpcOutcome::Status {
+                    phase: "ready".to_string(),
+                    ready: true,
+                    authenticated: true,
+                    holder: Some("coremail-standalone".to_string()),
+                    app_version: "2.2.5".to_string(),
+                    capabilities: granted_capabilities_for_principal(&principal_kind),
+                    needs_user_action: false,
+                },
+                DesktopIpcCommand::UnreadOverview => DesktopIpcOutcome::UnreadOverview {
+                    unread_total: 4,
+                    inbox_unread: 4,
+                    stale: false,
+                    captured_at: format_epoch_ms_rfc3339(1_700_000_000_123),
+                },
+                DesktopIpcCommand::SyncRequest => DesktopIpcOutcome::SyncAccepted {
+                    deduplicated: false,
+                    job_id: None,
+                },
+                DesktopIpcCommand::LoginRequest => DesktopIpcOutcome::LoginAccepted {
+                    opened: true,
+                    needs_user_action: true,
+                },
+                DesktopIpcCommand::OpenDraftReview { draft_id } => {
+                    DesktopIpcOutcome::DraftReviewOpened { draft_id }
+                }
+                DesktopIpcCommand::FocusWindow => DesktopIpcOutcome::WindowFocused,
+                DesktopIpcCommand::Cancel { target_request_id } => {
+                    DesktopIpcOutcome::CancelResult {
+                        cancelled: false,
+                        target_request_id,
+                    }
+                }
+            })
         }
     }
 
     struct SlowHandler;
 
     impl DesktopIpcHandler for SlowHandler {
-        fn execute(&self, _command: DesktopIpcCommand) -> Result<(), DesktopIpcFailure> {
+        fn execute(&self, _command: DesktopIpcCommand) -> Result<DesktopIpcOutcome, DesktopIpcFailure> {
             std::thread::sleep(Duration::from_millis(300));
-            Ok(())
+            Ok(DesktopIpcOutcome::WindowFocused)
         }
     }
 
     struct NotReadyHandler;
 
     impl DesktopIpcHandler for NotReadyHandler {
-        fn execute(&self, _command: DesktopIpcCommand) -> Result<(), DesktopIpcFailure> {
+        fn execute(&self, _command: DesktopIpcCommand) -> Result<DesktopIpcOutcome, DesktopIpcFailure> {
             Err(DesktopIpcFailure::not_ready("Main window is not available"))
         }
     }
@@ -714,13 +930,13 @@ mod tests {
     }
 
     #[test]
-    fn negotiate_returns_only_supported_capabilities() {
+    fn negotiate_returns_full_supported_capabilities_in_order() {
         let service = service_with(RecordingHandler::new());
         let body = service.handle_request_json(
             &request(
                 "negotiate",
                 "dsh-mail",
-                r#","capabilities":["sync_request","focus_window","draft_open_review","cancel"]"#,
+                r#","capabilities":["status_query","unread_overview","sync_request","login_request","draft_open_review","focus_window","cancel"]"#,
             ),
             1_000,
         );
@@ -730,34 +946,48 @@ mod tests {
         assert_eq!(response["result"]["idempotency_window_ms"], 600_000);
         assert_eq!(
             response["result"]["capabilities"],
-            json!(["focus_window", "draft_open_review"])
+            json!([
+                "focus_window",
+                "draft_open_review",
+                "status_query",
+                "unread_overview",
+                "sync_request",
+                "login_request",
+                "cancel"
+            ])
         );
     }
 
     #[test]
-    fn forge_negotiation_grants_only_focus_window_and_rejects_draft_open() {
+    fn forge_negotiation_grants_only_read_and_focus_capabilities() {
         let handler = RecordingHandler::new();
         let service = service_with(handler.clone());
         let negotiated = parse_body(&service.handle_request_json(
             &request(
                 "negotiate",
                 "forge",
-                r#","capabilities":["focus_window","draft_open_review"]"#,
+                r#","capabilities":["status_query","unread_overview","sync_request","login_request","draft_open_review","focus_window","cancel"]"#,
             ),
             1_000,
         ));
-        assert_eq!(negotiated["result"]["capabilities"], json!(["focus_window"]));
+        assert_eq!(
+            negotiated["result"]["capabilities"],
+            json!(["focus_window", "status_query", "unread_overview"])
+        );
 
-        let rejected = parse_body(&service.handle_request_json(
-            &request(
-                "draft_open_review",
-                "forge",
-                r#","idempotency_key":"idem-forge-0001","params":{"draft_id":"dr_abc"}"#,
-            ),
-            1_000,
-        ));
-        assert_eq!(rejected["ok"], false);
-        assert_eq!(rejected["error"]["code"], "ACTION_NOT_ALLOWED");
+        for (action, extra) in [
+            ("draft_open_review", r#","idempotency_key":"idem-forge-0001","params":{"draft_id":"dr_abc"}"#),
+            ("sync_request", r#","idempotency_key":"idem-forge-0002""#),
+            ("login_request", r#","idempotency_key":"idem-forge-0003""#),
+            ("cancel", r#","idempotency_key":"idem-forge-0004","params":{"target_request_id":"req_1"}"#),
+        ] {
+            let rejected = parse_body(&service.handle_request_json(
+                &request(action, "forge", extra),
+                1_000,
+            ));
+            assert_eq!(rejected["ok"], false, "forge must not invoke {action}");
+            assert_eq!(rejected["error"]["code"], "ACTION_NOT_ALLOWED");
+        }
         assert!(handler.commands().is_empty());
     }
 
@@ -888,19 +1118,86 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_action_returns_a_stable_capability_error() {
+    fn handles_status_unread_sync_login_and_cancel_without_leaking_secrets() {
         let handler = RecordingHandler::new();
         let service = service_with(handler.clone());
-        let response = parse_body(&service.handle_request_json(
+
+        let status = parse_body(&service.handle_request_json(
+            &request("status_query", "forge", ""),
+            1_000,
+        ));
+        assert_eq!(status["ok"], true);
+        assert_eq!(status["result"]["phase"], "ready");
+        assert_eq!(status["result"]["ready"], true);
+        assert_eq!(
+            status["result"]["capabilities"],
+            json!(["focus_window", "status_query", "unread_overview"])
+        );
+
+        let unread = parse_body(&service.handle_request_json(
+            &request("unread_overview", "dsh-mail", ""),
+            1_000,
+        ));
+        assert_eq!(unread["ok"], true);
+        assert_eq!(unread["result"]["read_only"], true);
+        assert_eq!(unread["result"]["unread_total"], 4);
+        assert_eq!(unread["result"]["captured_at"], "2023-11-14T22:13:20.123Z");
+
+        let sync_raw = request(
+            "sync_request",
+            "dsh-mail",
+            r#","idempotency_key":"idem-sync-0001""#,
+        );
+        let sync1 = parse_body(&service.handle_request_json(&sync_raw, 1_000));
+        let sync2 = parse_body(&service.handle_request_json(&sync_raw, 2_000));
+        assert_eq!(sync1["ok"], true);
+        assert_eq!(sync1["result"], json!({"accepted": true, "deduplicated": false}));
+        assert_eq!(sync2["result"], json!({"accepted": true, "deduplicated": false}));
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 3);
+
+        let login = parse_body(&service.handle_request_json(
             &request(
-                "sync_request",
+                "login_request",
                 "dsh-mail",
-                r#","idempotency_key":"idem-sync-0001""#,
+                r#","idempotency_key":"idem-login-0001""#,
             ),
             1_000,
         ));
-        assert_eq!(response["error"]["code"], "UNSUPPORTED_CAPABILITY");
-        assert!(handler.commands().is_empty());
+        assert_eq!(login["ok"], true);
+        assert_eq!(
+            login["result"],
+            json!({"accepted": true, "opened": true, "needs_user_action": true})
+        );
+
+        let cancel = parse_body(&service.handle_request_json(
+            &request(
+                "cancel",
+                "dsh-mail",
+                r#","idempotency_key":"idem-cancel-0001","params":{"target_request_id":"req_9"}"#,
+            ),
+            1_000,
+        ));
+        assert_eq!(cancel["ok"], true);
+        assert_eq!(
+            cancel["result"],
+            json!({"cancelled": false, "target_request_id": "req_9"})
+        );
+
+        for resp in [&status, &unread, &sync1, &login, &cancel] {
+            let raw = resp.to_string();
+            for forbidden in ["html_body", "text_body", "sid", "cookie", "token"] {
+                assert!(!raw.contains(forbidden), "response leaked {forbidden}");
+            }
+        }
+    }
+
+    #[test]
+    fn formats_epoch_ms_as_utc_rfc3339() {
+        assert_eq!(format_epoch_ms_rfc3339(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(
+            format_epoch_ms_rfc3339(1_700_000_000_123),
+            "2023-11-14T22:13:20.123Z"
+        );
     }
 
     #[test]

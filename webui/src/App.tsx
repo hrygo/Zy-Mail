@@ -460,6 +460,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const focusGlobalSearchRef = useRef<() => void>(() => {});
   const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6) => void>(() => {});
   const openUpdateFromMenuRef = useRef<() => void>(() => {});
+  const openPlanTodayRef = useRef<() => void>(() => {});
+  const openDailyReportRef = useRef<() => void>(() => {});
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const settingsReturnRef = useRef<{ view: Exclude<AppView, "settings">; folder: "inbound" | "outbound"; label: string }>({
     view: "today",
@@ -1309,6 +1311,18 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         break;
       case "open_update":
         openUpdateFromMenuRef.current();
+        break;
+      case "open_plan_today":
+        openPlanTodayRef.current();
+        break;
+      case "open_daily_report":
+        openDailyReportRef.current();
+        break;
+      case "open_onboarding":
+        setOnboardingState("manual");
+        break;
+      case "open_hotkeys":
+        setIsHotkeysOpen(true);
         break;
       case "toggle_sidebar":
         handleToggleSidebarRef.current();
@@ -2915,6 +2929,18 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   openUpdateFromMenuRef.current = () => {
     openSettings("shortcuts");
     void refreshUpdateStatus();
+  };
+  openPlanTodayRef.current = () => {
+    void requestNavigation(() => {
+      setView("today");
+      setTodayPlanRequested(true);
+    });
+  };
+  openDailyReportRef.current = () => {
+    void requestNavigation(() => {
+      setView("today");
+      setTodayReportRequested(true);
+    });
   };
   const openSoftwareUpdate: React.MouseEventHandler<HTMLButtonElement> = (event) => {
     setUpdateOpener(event.currentTarget);

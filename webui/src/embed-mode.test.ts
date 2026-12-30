@@ -85,4 +85,49 @@ describe("embed-mode", () => {
       delete document.documentElement.dataset.desktopPlatform;
     }
   });
+
+  it("syncs data-window-focused and dispatches focus repaint nudge on macOS focus regain", async () => {
+    const origUa = navigator.userAgent;
+    let focusCb: ((event: { payload: boolean }) => void) | undefined;
+    const repaintListener = vi.fn();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)",
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      window: {
+        getCurrentWindow: () => ({
+          isFocused: async () => true,
+          onFocusChanged: async (cb: (event: { payload: boolean }) => void) => {
+            focusCb = cb;
+            return () => {};
+          },
+        }),
+      },
+    };
+    window.addEventListener("zymail:window-focus-repaint", repaintListener);
+    try {
+      window.history.replaceState({}, "", "/?embed=desktop");
+      initEmbedMode();
+      await Promise.resolve();
+      expect(document.documentElement.dataset.windowFocused).toBe("true");
+      focusCb?.({ payload: false });
+      expect(document.documentElement.dataset.windowFocused).toBe("false");
+      expect(repaintListener).not.toHaveBeenCalled();
+      focusCb?.({ payload: true });
+      expect(document.documentElement.dataset.windowFocused).toBe("true");
+      expect(repaintListener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("zymail:window-focus-repaint", repaintListener);
+      delete (window as unknown as Record<string, unknown>).__TAURI__;
+      delete document.documentElement.dataset.desktopPlatform;
+      delete document.documentElement.dataset.windowFocused;
+      delete document.documentElement.dataset.repaintTick;
+      Object.defineProperty(navigator, "userAgent", { configurable: true, value: origUa });
+    }
+  });
 });

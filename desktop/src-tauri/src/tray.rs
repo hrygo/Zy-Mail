@@ -29,6 +29,7 @@ pub struct DesktopCounters {
     pub unread_priority: u32,
     pub unread_total: u32,
     pub awaiting_approvals: u32,
+    pub captured_at_ms: Option<u64>,
 }
 
 /// Latest bounded counters supplied by the WebUI or background event consumer.
@@ -51,6 +52,7 @@ impl DesktopCountersState {
         counters.unread_priority = unread_priority;
         counters.unread_total = unread_total;
         counters.awaiting_approvals = awaiting_approvals;
+        counters.captured_at_ms = Some(now_epoch_ms());
         *counters
     }
 
@@ -551,6 +553,7 @@ mod tests {
                 unread_priority: 1,
                 unread_total: 3,
                 awaiting_approvals: 1,
+                ..DesktopCounters::default()
             },
             false,
             true,

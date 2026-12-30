@@ -42,9 +42,8 @@ pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// Native `desktop-ipc-v1` handler: the only two side effects a local caller
-/// can request are focusing the main window and opening the protected draft
-/// review page. Approval and sending never happen here.
+/// Native `desktop-ipc-v1` handler implementing all 7 capabilities safely.
+/// Approval, credential export, and send commands never happen here.
 struct TauriDesktopIpcHandler {
     app: tauri::AppHandle,
 }
@@ -55,11 +54,102 @@ impl TauriDesktopIpcHandler {
     }
 }
 
+fn phase_to_ipc_string(phase: DesktopPhase) -> &'static str {
+    match phase {
+        DesktopPhase::Initializing => "initializing",
+        DesktopPhase::NeedsLegacyMigration => "needs_legacy_migration",
+        DesktopPhase::LegacyTakeoverFailed => "error",
+        DesktopPhase::NeedsLogin => "needs_login",
+        DesktopPhase::StartingSidecar => "starting_sidecar",
+        DesktopPhase::Ready => "ready",
+        DesktopPhase::AttachedToExisting => "attached_to_existing",
+        DesktopPhase::Error => "error",
+    }
+}
+
 impl desktop_ipc::DesktopIpcHandler for TauriDesktopIpcHandler {
     fn execute(
         &self,
         command: desktop_ipc::DesktopIpcCommand,
-    ) -> Result<(), desktop_ipc::DesktopIpcFailure> {
+    ) -> Result<desktop_ipc::DesktopIpcOutcome, desktop_ipc::DesktopIpcFailure> {
+        match command {
+            desktop_ipc::DesktopIpcCommand::StatusQuery { principal_kind } => {
+                let snap = self
+                    .app
+                    .state::<DesktopRuntimeManager>()
+                    .snapshot()
+                    .map_err(|_| {
+                        desktop_ipc::DesktopIpcFailure::internal(
+                            "Could not read desktop runtime state",
+                        )
+                    })?;
+                let ready = snap.phase.is_webui_ready();
+                let authenticated =
+                    ready || matches!(snap.phase, DesktopPhase::StartingSidecar);
+                let needs_user_action = matches!(
+                    snap.phase,
+                    DesktopPhase::NeedsLegacyMigration
+                        | DesktopPhase::LegacyTakeoverFailed
+                        | DesktopPhase::NeedsLogin
+                        | DesktopPhase::Error
+                );
+                return Ok(desktop_ipc::DesktopIpcOutcome::Status {
+                    phase: phase_to_ipc_string(snap.phase).to_string(),
+                    ready,
+                    authenticated,
+                    holder: snap.holder,
+                    app_version: self.app.package_info().version.to_string(),
+                    capabilities: desktop_ipc::granted_capabilities_for_principal(
+                        &principal_kind,
+                    ),
+                    needs_user_action,
+                });
+            }
+            desktop_ipc::DesktopIpcCommand::UnreadOverview => {
+                let counters = self
+                    .app
+                    .state::<tray::DesktopCountersState>()
+                    .snapshot();
+                let stale = counters.captured_at_ms.is_none();
+                let captured_at = desktop_ipc::format_epoch_ms_rfc3339(
+                    counters
+                        .captured_at_ms
+                        .unwrap_or_else(ipc_server::now_epoch_ms),
+                );
+                return Ok(desktop_ipc::DesktopIpcOutcome::UnreadOverview {
+                    unread_total: counters.unread_total,
+                    inbox_unread: counters.unread_total,
+                    stale,
+                    captured_at,
+                });
+            }
+            desktop_ipc::DesktopIpcCommand::Cancel { target_request_id } => {
+                return Ok(desktop_ipc::DesktopIpcOutcome::CancelResult {
+                    cancelled: false,
+                    target_request_id,
+                });
+            }
+            desktop_ipc::DesktopIpcCommand::SyncRequest => {
+                let snap = self
+                    .app
+                    .state::<DesktopRuntimeManager>()
+                    .snapshot()
+                    .map_err(|_| {
+                        desktop_ipc::DesktopIpcFailure::internal(
+                            "Could not read desktop runtime state",
+                        )
+                    })?;
+                if !snap.phase.is_webui_ready() {
+                    return Err(desktop_ipc::DesktopIpcFailure::not_ready(
+                        "Desktop WebUI is not ready to sync",
+                    ));
+                }
+            }
+            desktop_ipc::DesktopIpcCommand::LoginRequest
+            | desktop_ipc::DesktopIpcCommand::FocusWindow
+            | desktop_ipc::DesktopIpcCommand::OpenDraftReview { .. } => {}
+        }
+
         if self.app.get_webview_window("main").is_none() {
             return Err(desktop_ipc::DesktopIpcFailure::not_ready(
                 "Main window is not available",
@@ -87,9 +177,24 @@ impl desktop_ipc::DesktopIpcHandler for TauriDesktopIpcHandler {
 fn apply_desktop_ipc_command(
     app: &tauri::AppHandle,
     command: desktop_ipc::DesktopIpcCommand,
-) -> Result<(), desktop_ipc::DesktopIpcFailure> {
+) -> Result<desktop_ipc::DesktopIpcOutcome, desktop_ipc::DesktopIpcFailure> {
     let now_ms = ipc_server::now_epoch_ms();
     match command {
+        desktop_ipc::DesktopIpcCommand::SyncRequest => {
+            tray::emit_tray_command(app, "sync_inbox");
+            Ok(desktop_ipc::DesktopIpcOutcome::SyncAccepted {
+                deduplicated: false,
+                job_id: None,
+            })
+        }
+        desktop_ipc::DesktopIpcCommand::LoginRequest => {
+            focus_main_window(app);
+            deep_link::handle_incoming_url(app, "zy-mail://auth/login");
+            Ok(desktop_ipc::DesktopIpcOutcome::LoginAccepted {
+                opened: true,
+                needs_user_action: true,
+            })
+        }
         desktop_ipc::DesktopIpcCommand::FocusWindow => {
             let keys = desktop_events::suppress_for_desktop_ipc(
                 app,
@@ -100,6 +205,7 @@ fn apply_desktop_ipc_command(
             );
             focus_main_window(app);
             dismiss_desktop_ipc_notifications(app, keys);
+            Ok(desktop_ipc::DesktopIpcOutcome::WindowFocused)
         }
         desktop_ipc::DesktopIpcCommand::OpenDraftReview { draft_id } => {
             let keys = desktop_events::suppress_for_desktop_ipc(
@@ -114,9 +220,16 @@ fn apply_desktop_ipc_command(
             let link = format!("zy-mail://draft/{draft_id}/approve");
             deep_link::handle_incoming_url(app, &link);
             dismiss_desktop_ipc_notifications(app, keys);
+            Ok(desktop_ipc::DesktopIpcOutcome::DraftReviewOpened { draft_id })
+        }
+        desktop_ipc::DesktopIpcCommand::StatusQuery { .. }
+        | desktop_ipc::DesktopIpcCommand::UnreadOverview
+        | desktop_ipc::DesktopIpcCommand::Cancel { .. } => {
+            Err(desktop_ipc::DesktopIpcFailure::internal(
+                "Unexpected read-only desktop IPC action on main thread",
+            ))
         }
     }
-    Ok(())
 }
 
 fn dismiss_desktop_ipc_notifications(app: &tauri::AppHandle, keys: Vec<String>) {
@@ -145,6 +258,10 @@ pub(crate) fn menu_command_for_id(id: &str) -> Option<&'static str> {
         "menu_view_drafts" => Some("navigate:drafts"),
         "menu_view_actions" => Some("navigate:actions"),
         "menu_view_knowledge" => Some("navigate:knowledge"),
+        "menu_plan_today" => Some("open_plan_today"),
+        "menu_daily_report" => Some("open_daily_report"),
+        "menu_onboarding" => Some("open_onboarding"),
+        "menu_hotkeys" => Some("open_hotkeys"),
         _ => None,
     }
 }
@@ -260,6 +377,9 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
                 .accelerator("CmdOrCtrl+K")
                 .build(app)?,
         )
+        .separator()
+        .item(&MenuItemBuilder::with_id("menu_plan_today", "规划今天").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_daily_report", "今日晨报").build(app)?)
         .build()?;
 
     let window_show =
@@ -275,12 +395,20 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::close_window(app, Some("关闭窗口"))?)
         .build()?;
 
+    let help_menu = SubmenuBuilder::new(app, "帮助")
+        .item(&MenuItemBuilder::with_id("menu_onboarding", "上手指南").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu_hotkeys", "快捷键说明").build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("menu_export_diagnostics", "导出脱敏诊断信息…").build(app)?)
+        .build()?;
+
     let menu = MenuBuilder::new(app)
         .item(&app_menu)
         .item(&file_menu)
         .item(&edit_menu)
         .item(&view_menu)
         .item(&window_menu)
+        .item(&help_menu)
         .build()?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
@@ -288,6 +416,22 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         match id {
             "menu_show" => focus_main_window(app),
             "menu_install_cli" => tray::handle_desktop_integration_menu_retry(app),
+            "menu_export_diagnostics" => {
+                tauri::async_runtime::spawn(async move {
+                    match diagnostics::export_sanitized_diagnostics() {
+                        Ok(path) => {
+                            if let Err(err) =
+                                tauri_plugin_opener::reveal_item_in_dir(std::path::Path::new(&path))
+                            {
+                                tracing::warn!(error = %err, "Failed to reveal exported diagnostics");
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(error = %err, "Failed to export sanitized diagnostics");
+                        }
+                    }
+                });
+            }
             _ => {
                 if let Some(action) = menu_command_for_id(id) {
                     focus_main_window(app);
@@ -647,6 +791,11 @@ mod tests {
             ("menu_view_drafts", Some("navigate:drafts")),
             ("menu_view_actions", Some("navigate:actions")),
             ("menu_view_knowledge", Some("navigate:knowledge")),
+            ("menu_plan_today", Some("open_plan_today")),
+            ("menu_daily_report", Some("open_daily_report")),
+            ("menu_onboarding", Some("open_onboarding")),
+            ("menu_hotkeys", Some("open_hotkeys")),
+            ("menu_export_diagnostics", None),
             ("menu_show", None),
             ("menu_unknown", None),
         ];
