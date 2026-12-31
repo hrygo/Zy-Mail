@@ -57,7 +57,31 @@ vi.mock("./MailDetail", () => ({
     </div>
   ),
 }));
-vi.mock("./ThreadDetail", () => ({ ThreadDetail: () => <div>完整会话</div> }));
+vi.mock("./ThreadDetail", () => ({
+  ThreadDetail: ({
+    anchorEmailId,
+    onTriageChange,
+    onTriageChanges,
+  }: {
+    anchorEmailId: number;
+    onTriageChange?: (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => void;
+    onTriageChanges?: (emailIds: number[], state: "open" | "handled" | "snoozed" | "spam") => void;
+  }) => (
+    <div>
+      完整会话 {anchorEmailId}
+      {onTriageChange && (
+        <button type="button" data-testid="mock-thread-mark-spam" onClick={() => onTriageChange(anchorEmailId, "spam")}>
+          模拟会话标垃圾
+        </button>
+      )}
+      {onTriageChanges && (
+        <button type="button" data-testid="mock-thread-restore-spam" onClick={() => onTriageChanges([anchorEmailId, anchorEmailId + 1], "open")}>
+          模拟会话批量移出垃圾
+        </button>
+      )}
+    </div>
+  ),
+}));
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const task: FocusCard = {
@@ -1870,8 +1894,27 @@ describe("Today restore latch", () => {
     expect(focusCallsAfter).toBeGreaterThan(focusCallsBefore);
 
     const markSpamBtn = container.querySelector('[data-testid="mock-mark-spam"]') as HTMLButtonElement;
+    const focusBeforeSpam = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/focus")).length;
     await act(async () => markSpamBtn.click());
     expect(onEmailTriageChange).toHaveBeenCalledWith(102, "spam");
+    // When onEmailTriageChange is supplied, TodayPanel delegates refresh to the parent version bump (no duplicate local fetch)
+    const focusAfterSpam = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/focus")).length;
+    expect(focusAfterSpam).toBe(focusBeforeSpam);
+
+    // Standalone TodayPanel (without onEmailTriageChange) falls back to local refresh + work-summary
+    await act(async () => root.unmount());
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root.render(<TodayPanel />));
+    await click(unreadMailCard.title);
+    const standaloneFocusBefore = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/focus")).length;
+    const standaloneSummaryBefore = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/work-summary")).length;
+    await act(async () => (container.querySelector('[data-testid="mock-mark-spam"]') as HTMLButtonElement).click());
+    const standaloneFocusAfter = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/focus")).length;
+    const standaloneSummaryAfter = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/work-summary")).length;
+    expect(standaloneFocusAfter).toBeGreaterThan(standaloneFocusBefore);
+    expect(standaloneSummaryAfter).toBeGreaterThan(standaloneSummaryBefore);
   });
 
   it("falls back to a neutral missing-today state instead of displaying a historical daily report as today's", async () => {

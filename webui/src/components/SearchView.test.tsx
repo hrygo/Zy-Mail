@@ -648,6 +648,24 @@ describe("SearchView", () => {
     const outboundCheckbox = container?.querySelector<HTMLInputElement>('input[name="includeSpam"]');
     expect(outboundCheckbox?.disabled).toBe(true);
     expect(outboundCheckbox?.checked).toBe(false);
+    expect(outboundCheckbox?.getAttribute("aria-describedby")).toBe("search-include-spam-hint");
+    expect(container?.querySelector("#search-include-spam-hint")?.textContent).toBe("发件范围不含垃圾邮件");
+    expect(outboundCheckbox?.closest("label")?.className).toContain("search-view__filter-checkbox--disabled");
+    // Outbound drawer disables the spam triage option so impossible outbound+spam cannot be submitted
+    const outboundSpamOption = container?.querySelector<HTMLOptionElement>('select[name="triageState"] option[value="spam"]');
+    expect(outboundSpamOption?.disabled).toBe(true);
+    // Applying filters while outbound has stale includeSpam=true strips it cleanly
+    const applyOutboundBtn = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "应用筛选");
+    await act(async () => { applyOutboundBtn?.click(); });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "outbound", includeSpam: false }),
+    );
+    // Clicking "改搜全部邮件" from outbound with stale includeSpam=true must NOT resurrect includeSpam
+    const broadenFromOutbound = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "改搜全部邮件");
+    await act(async () => { broadenFromOutbound?.click(); });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "all", includeSpam: false }),
+    );
 
     // Non-all triageState overrides includeSpam on the server; UI must still reflect exclusion, suppress chip, disable checkbox, and offer spam rescue
     await act(async () => root?.unmount());
@@ -664,12 +682,54 @@ describe("SearchView", () => {
     expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：全部邮件（不含垃圾邮件）");
     expect(container?.textContent).not.toContain("包含垃圾邮件");
     expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).not.toBeNull();
+    // Removing 待处理 chip must NOT resurrect hidden legacy includeSpam=true
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="移除待处理"]')?.click();
+    });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ triageState: "all", includeSpam: false }),
+    );
     await act(async () => {
       container?.querySelector<HTMLButtonElement>(".search-view__add-filter-btn")?.click();
     });
     const triageCheckbox = container?.querySelector<HTMLInputElement>('input[name="includeSpam"]');
     expect(triageCheckbox?.disabled).toBe(true);
     expect(triageCheckbox?.checked).toBe(false);
+    expect(container?.querySelector("#search-include-spam-hint")?.textContent).toBe("仅处置状态为全部时可用");
+    // Switching triageState from open back to all inside drawer keeps includeSpam unchecked (no resurrection)
+    const triageSelect = container?.querySelector<HTMLSelectElement>('select[name="triageState"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "all");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(triageCheckbox?.disabled).toBe(false);
+    expect(triageCheckbox?.checked).toBe(false);
+    // Checking includeSpam, switching to open, and switching back to all keeps includeSpam cleared
+    await act(async () => {
+      triageCheckbox?.click();
+    });
+    expect(triageCheckbox?.checked).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "open");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(triageCheckbox?.disabled).toBe(true);
+    expect(triageCheckbox?.checked).toBe(false);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "all");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(triageCheckbox?.checked).toBe(false);
+    // Selecting spam under direction=all coerces to inbound + triageState=spam + includeSpam=false on apply
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "spam");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const applySpamBtn = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "应用筛选");
+    await act(async () => { applySpamBtn?.click(); });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
+    );
 
     // Spam empty state with a keyword and stale includeSpam=true: "改搜全部邮件" resets both triageState and includeSpam
     await act(async () => root?.unmount());

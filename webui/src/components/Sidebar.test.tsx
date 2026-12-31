@@ -264,6 +264,42 @@ describe("Sidebar", () => {
     expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
     expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("false");
 
+    // Dedicated regression for collapsedWhileSpamActive reset on leaving spam:
+    // collapse while ON spam (do NOT re-expand), leave spam, then re-enter spam -> must auto-reveal
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.click();
+    });
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("false");
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "open",
+            onNavigateSpam,
+          })}
+        />,
+      );
+    });
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "spam",
+            onNavigateSpam,
+          })}
+        />,
+      );
+    });
+    expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("true");
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("false");
+
     // Collapsed sidebar keeps a quiet disclosure toggle so narrow viewports retain a clickable spam entry
     await act(async () => {
       root?.render(
@@ -298,6 +334,8 @@ describe("Sidebar", () => {
     await act(async () => {
       collapsedToggle?.click();
     });
+    expect(collapsedToggle?.getAttribute("aria-label")).toBe("收起更多导航");
+    expect(collapsedToggle?.getAttribute("title")).toBe("收起更多");
     const collapsedIdleSpam = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
     expect(collapsedIdleSpam).not.toBeNull();
     expect(collapsedIdleSpam?.className).toContain("sidebar-nav__item--muted");
@@ -353,12 +391,22 @@ describe("Sidebar", () => {
     const fallbackSpy = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
       throw new Error("storage blocked");
     });
+    const setItemSpy = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new Error("storage quota exceeded");
+    });
     try {
       await renderSidebar();
-      expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("false");
+      const toggle = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]');
+      expect(toggle?.getAttribute("aria-expanded")).toBe("false");
       expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+      await act(async () => {
+        toggle?.click();
+      });
+      expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+      expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
     } finally {
       fallbackSpy.mockRestore();
+      setItemSpy.mockRestore();
     }
   });
 

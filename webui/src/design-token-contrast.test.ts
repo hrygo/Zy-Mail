@@ -183,6 +183,36 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
         }
       }
     }
+    // Resting secondary action button borders use status-*-fg tokens (WCAG 1.4.11 >= 3:1)
+    for (const [border, surface] of [
+      ["--status-info-fg", "--surface-sync-toast-running"],
+      ["--status-success-fg", "--surface-sync-toast-success"],
+      ["--status-danger-fg", "--surface-sync-toast-danger"],
+    ] as const) {
+      const lightBg = compositeSurface(surface, "--surface-default", tokenValues);
+      expect(
+        contrastRatio(resolveTokenColors(border, new Set(), tokenValues)[0], lightBg),
+        `[light] ${border} border on ${surface}`,
+      ).toBeGreaterThanOrEqual(3.0);
+      const darkBg = compositeSurface(surface, "--surface-default", darkTokenValues);
+      expect(
+        contrastRatio(resolveTokenColors(border, new Set(), darkTokenValues)[0], darkBg),
+        `[dark] ${border} border on ${surface}`,
+      ).toBeGreaterThanOrEqual(3.0);
+    }
+    // Muted sidebar disclosure & item tokens
+    expectContrastAtLeast("--text-muted", "--surface-sidebar-bg", 4.5, tokenValues, "[light] ");
+    expectContrastAtLeast("--text-muted", "--surface-sidebar-bg", 4.5, darkTokenValues, "[dark] ");
+    const lightSidebarHover = compositeSurface("--surface-sidebar-item-hover", "--surface-sidebar-bg", tokenValues);
+    expect(
+      contrastRatio(resolveTokenColors("--text-secondary", new Set(), tokenValues)[0], lightSidebarHover),
+      "[light] --text-secondary on sidebar hover",
+    ).toBeGreaterThanOrEqual(4.5);
+    const darkSidebarHover = compositeSurface("--surface-sidebar-item-hover", "--surface-sidebar-bg", darkTokenValues);
+    expect(
+      contrastRatio(resolveTokenColors("--text-secondary", new Set(), darkTokenValues)[0], darkSidebarHover),
+      "[dark] --text-secondary on sidebar hover",
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps dark-mode core text, status badges, floating islands and actions at 4.5:1", () => {

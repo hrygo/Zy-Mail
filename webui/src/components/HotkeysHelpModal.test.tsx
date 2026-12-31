@@ -34,6 +34,11 @@ describe("HotkeysHelpModal", () => {
       "列表浏览与批量操作",
       "回复与全局导航",
     ]);
+    expect(container.textContent).toContain("依次切换主视图（今日 / 收件箱 / 发件箱 / 草稿箱 / 行动项 / 知识）");
+    expect(container.textContent).toContain("直达垃圾邮件");
+    expect(container.textContent).toContain("⌘1");
+    expect(container.textContent).toContain("⌘6");
+    expect(container.textContent).toContain("⌘7");
   });
 
   it("closes on Escape and restores focus to trigger button", async () => {

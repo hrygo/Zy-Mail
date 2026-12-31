@@ -17,6 +17,7 @@ export interface ThreadDetailProps {
   onReadChange?: (emailId: number, isRead: boolean) => void;
   onReadChanges?: (changes: Array<{ emailId: number; isRead: boolean }>) => void;
   onTriageChange?: (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => void;
+  onTriageChanges?: (emailIds: number[], state: "open" | "handled" | "snoozed" | "spam") => void;
   onClassificationChange?: (emailId: number, level: "P0" | "P1" | "P2" | null) => void;
   onOpenHumanCompose?: (launch: HumanComposeLaunch) => void;
   onOpenActions?: (sourceEmailId: number) => void;
@@ -93,6 +94,7 @@ export function ThreadDetail({
   onReadChange,
   onReadChanges,
   onTriageChange,
+  onTriageChanges,
   onClassificationChange,
   onOpenHumanCompose,
   onOpenActions,
@@ -334,7 +336,11 @@ export function ThreadDetail({
           emails: (prev.emails || []).map((m) => (idSet.has(m.id) ? { ...m, triage_state: "open" } : m)),
         };
       });
-      ids.forEach((id) => onTriageChange?.(id, "open"));
+      if (onTriageChanges) {
+        onTriageChanges(ids, "open");
+      } else {
+        ids.forEach((id) => onTriageChange?.(id, "open"));
+      }
     } catch (caught) {
       setSpamRestoreError(caught instanceof Error ? caught.message : "移出垃圾邮件失败，请重试");
     } finally {

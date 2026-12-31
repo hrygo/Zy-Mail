@@ -5544,6 +5544,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .sync-toast__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1-5);
   flex-shrink: 0;
@@ -5587,7 +5588,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast--success .sync-toast__action-btn--secondary {
-  border-color: var(--status-success-hover-border);
+  border-color: var(--status-success-fg);
   color: var(--status-success-fg);
 }
 
@@ -5597,7 +5598,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast--running .sync-toast__action-btn--secondary {
-  border-color: var(--status-info-hover-border);
+  border-color: var(--status-info-fg);
   color: var(--status-info-fg);
 }
 
@@ -5607,13 +5608,22 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast--error .sync-toast__action-btn--secondary {
-  border-color: var(--status-danger-hover-border);
+  border-color: var(--status-danger-fg);
   color: var(--status-danger-fg);
 }
 
 .sync-toast--error .sync-toast__action-btn--secondary:hover {
   background: var(--status-danger-hover-bg);
   color: var(--status-danger-hover-fg);
+}
+
+.sync-toast:has(.sync-toast__action-btn--secondary) {
+  flex-wrap: wrap;
+  row-gap: var(--space-1-5);
+}
+
+.sync-toast:has(.sync-toast__action-btn--secondary) .sync-toast__lead {
+  flex: 1 1 160px;
 }
 
 .sync-toast__title {
@@ -9296,6 +9306,15 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   .action-items-filter-toggle,
   .action-items-select-field,
   .action-items-select {
+    min-height: var(--button-target-coarse);
+  }
+
+  .sync-toast__action-btn {
+    min-height: var(--button-target-coarse);
+  }
+
+  .sync-toast__close {
+    min-width: var(--button-target-coarse);
     min-height: var(--button-target-coarse);
   }
 }

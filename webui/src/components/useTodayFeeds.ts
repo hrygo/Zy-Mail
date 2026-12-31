@@ -141,7 +141,12 @@ export function useTodayFeeds(
           controller.signal.aborted
         )
           return;
-        if (isSilentRefresh) return;
+        if (isSilentRefresh) {
+          if (current.current[section].loading) {
+            update({ feed: prior, loading: false, error: current.current[section].error });
+          }
+          return;
+        }
         const message =
           (error as { code?: string })?.code === "TODAY_SNAPSHOT_CHANGED"
             ? "工作列表已有变化，请刷新后继续查看"

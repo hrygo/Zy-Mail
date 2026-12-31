@@ -136,6 +136,7 @@ import {
   isMailSearchContextEffective,
   normalizeMailSearchFilters,
   recordRecentMailSearch,
+  sanitizeEffectiveMailSearchFilters,
   toMailSearchQuery,
 } from "./search-state";
 import { createWorkspaceApi } from "./workspace/api";
@@ -254,12 +255,12 @@ function projectHealth({ sessionState, systemOverall, sync }: HealthResponse): H
 }
 
 function projectDashboard(dashboard: Dashboard): Dashboard {
-  const { total, unreadTotal, spamCount, spamUnread, awaitingDraftsCount, todayFocusCount, todayOverdueCount } = dashboard;
+  const { total, unreadTotal, awaitingDraftsCount, todayFocusCount, todayOverdueCount } = dashboard;
   const byDirection = ["inbound", "outbound"].flatMap((direction) => {
     const row = dashboard.byDirection?.find((item) => item.direction === direction);
     return row ? [{ direction, cnt: row.cnt, unread_cnt: row.unread_cnt }] : [];
   });
-  return { total, unreadTotal, spamCount, spamUnread, awaitingDraftsCount, todayFocusCount, todayOverdueCount, byDirection };
+  return { total, unreadTotal, awaitingDraftsCount, todayFocusCount, todayOverdueCount, byDirection };
 }
 
 function isSameDisplayState(a: unknown, b: unknown): boolean {
@@ -482,6 +483,48 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [activeJobType, setActiveJobType] = useState<"fetch" | "fetchSent" | null>(null);
   const [syncToast, setSyncToast] = useState<SyncToastInfo | null>(null);
+  const toastSeqRef = useRef(0);
+  const toastDismissTimerRef = useRef<number | null>(null);
+  const toastAutoDismissRef = useRef<{ id: string; remainingMs: number; startedAt: number | null } | null>(null);
+  const clearToastAutoDismiss = useCallback(() => {
+    if (toastDismissTimerRef.current !== null) {
+      window.clearTimeout(toastDismissTimerRef.current);
+      toastDismissTimerRef.current = null;
+    }
+    toastAutoDismissRef.current = null;
+  }, []);
+  const startToastDismissTimer = useCallback((id: string, durationMs: number) => {
+    if (toastDismissTimerRef.current !== null) {
+      window.clearTimeout(toastDismissTimerRef.current);
+    }
+    toastAutoDismissRef.current = { id, remainingMs: durationMs, startedAt: Date.now() };
+    toastDismissTimerRef.current = window.setTimeout(() => {
+      toastDismissTimerRef.current = null;
+      toastAutoDismissRef.current = null;
+      setSyncToast((current) => (current?.id === id ? null : current));
+    }, durationMs);
+  }, []);
+  const scheduleToastAutoDismiss = useCallback((id: string, durationMs: number) => {
+    clearToastAutoDismiss();
+    startToastDismissTimer(id, durationMs);
+  }, [clearToastAutoDismiss, startToastDismissTimer]);
+  const pauseToastAutoDismiss = useCallback(() => {
+    const state = toastAutoDismissRef.current;
+    if (!state || state.startedAt === null) return;
+    if (toastDismissTimerRef.current !== null) {
+      window.clearTimeout(toastDismissTimerRef.current);
+      toastDismissTimerRef.current = null;
+    }
+    const elapsed = Math.max(0, Date.now() - state.startedAt);
+    state.remainingMs = Math.max(0, state.remainingMs - elapsed);
+    state.startedAt = null;
+  }, []);
+  const resumeToastAutoDismiss = useCallback(() => {
+    const state = toastAutoDismissRef.current;
+    if (!state || state.startedAt !== null) return;
+    startToastDismissTimer(state.id, Math.max(250, state.remainingMs));
+  }, [startToastDismissTimer]);
+  useEffect(() => () => clearToastAutoDismiss(), [clearToastAutoDismiss]);
   const [workAlerts, setWorkAlerts] = useState<{
     unverifiedDeliveriesCount: number;
     unverifiedTarget: "personal" | "done" | "draft" | null;
@@ -510,13 +553,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const setSyncMsg = useCallback((message: string | null) => {
     if (!message) return;
     const isError = /失败|无法|未找到|不可用|错误/.test(message);
+    clearToastAutoDismiss();
     setSyncToast({
-      id: `notice-${Date.now()}`,
+      id: `notice-${++toastSeqRef.current}-${Date.now()}`,
       message,
       detail: isError ? "请检查状态或稍后重试" : "操作反馈",
       type: isError ? "error" : "success",
     });
-  }, []);
+  }, [clearToastAutoDismiss]);
   const pendingComposeSentToastRef = useRef(false);
   const [updateOpener, setUpdateOpener] = useState<HTMLButtonElement | null>(null);
   const [updateStatus, setUpdateStatus] = useState<WorkbenchUpdateStatus | null>();
@@ -605,8 +649,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [searchDraftFilters, setSearchDraftFilters] = useState<MailSearchFilters>(DEFAULT_MAIL_SEARCH_FILTERS);
   const [recentSearches, setRecentSearches] = useState<MailSearchRecord[]>([]);
   const [searchContext, setSearchContext] = useState<MailSearchContext>(() => createEmptyMailSearchContext());
+  const searchTriageStateRef = useRef(searchContext.filters.triageState);
+  searchTriageStateRef.current = searchContext.filters.triageState;
   const [searchOrigin, setSearchOrigin] = useState<SearchOriginSnapshot | null>(null);
   const [searchResults, setSearchResults] = useState<Mail[]>([]);
+  const searchResultsRef = useRef(searchResults);
+  searchResultsRef.current = searchResults;
+  const mailsRef = useRef(mails);
+  mailsRef.current = mails;
   const [searchTotal, setSearchTotal] = useState(0);
   const [searchPageCount, setSearchPageCount] = useState(1);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -1073,8 +1123,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     setSyncMsg(null);
     setSyncRunning(true);
     setActiveJobType(type);
+    clearToastAutoDismiss();
     setSyncToast({
-      id: String(Date.now()),
+      id: `sync-start-${++toastSeqRef.current}-${Date.now()}`,
       message: `已启动${type === "fetch" ? "收件" : "发件"}增量同步`,
       type: "running",
       syncKind: type,
@@ -1149,8 +1200,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             if (!isSuccess) {
               setSyncMsg(outcomeMessage);
             }
+            const syncToastId = `sync-${++toastSeqRef.current}-${Date.now()}`;
             setSyncToast({
-              id: String(Date.now()),
+              id: syncToastId,
               message: outcomeMessage,
               type: isSuccess ? "success" : "error",
               syncKind: jobType || "fetch",
@@ -1159,9 +1211,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             if (!request.mailboxRefreshed) refreshForExternalDataChangeRef.current();
 
             if (isSuccess) {
-              setTimeout(() => {
-                setSyncToast((current) => (current?.type === "success" ? null : current));
-              }, 4000);
+              scheduleToastAutoDismiss(syncToastId, 4000);
+            } else {
+              clearToastAutoDismiss();
             }
           }
         })
@@ -1802,6 +1854,19 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const handleNavigateSpam = () => {
+    if (
+      view === "mail"
+      && folder === "inbound"
+      && triageFilter === "spam"
+      && levelFilter === "all"
+      && readStatusFilter === "all"
+      && sortFilter === "latest"
+      && page === 1
+    ) {
+      setSelectedMailIds(new Set());
+      clearWorkspaceSelection();
+      return;
+    }
     setView("mail");
     setFolder("inbound");
     setTriageFilter("spam");
@@ -1881,7 +1946,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     const uniqueIds = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))];
     if (uniqueIds.length === 0) return;
     const revertState: "open" | "spam" = nextState === "spam" ? "open" : "spam";
-    const toastId = `spam-${nextState}-${Date.now()}`;
+    const toastId = `spam-${nextState}-${++toastSeqRef.current}-${Date.now()}`;
     setSyncToast({
       id: toastId,
       type: "success",
@@ -1891,6 +1956,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       detail: nextState === "spam" ? "已更新本地识别模型" : "已恢复至收件箱并更新本地识别模型",
       actionLabel: "撤销",
       onAction: () => {
+        clearToastAutoDismiss();
         setSyncToast(null);
         void fetch("/api/emails/triage", {
           method: "PATCH",
@@ -1920,34 +1986,44 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             onSecondaryAction: () => {
               void navigateSlotRef.current(7).then((navigated) => {
                 if (navigated) {
-                  setSyncToast((current) => (current?.id === toastId ? null : current));
+                  setSyncToast((current) => {
+                    if (current?.id !== toastId) return current;
+                    clearToastAutoDismiss();
+                    return null;
+                  });
                 }
               });
             },
           }
         : {}),
     });
-    window.setTimeout(() => {
-      setSyncToast((current) => (current?.id === toastId ? null : current));
-    }, 6000);
-  }, []);
+    scheduleToastAutoDismiss(toastId, 6000);
+  }, [clearToastAutoDismiss, scheduleToastAutoDismiss]);
 
-  const handleEmailTriageChange = (
-    emailId: number,
+  const handleEmailTriageChanges = (
+    emailIds: number[],
     state: "open" | "handled" | "snoozed" | "spam",
-    options?: { fromDetail?: boolean },
+    options?: { fromDetail?: boolean; wasSpam?: boolean },
   ) => {
+    const uniqueIds = [...new Set(emailIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (uniqueIds.length === 0) return;
+    const idSet = new Set(uniqueIds);
     const activeTriage = viewRef.current.triageFilter;
     const leavingCurrentList = activeViewRef.current === "mail" && (
       (activeTriage !== "spam" && state === "spam")
       || (activeTriage === "spam" && state !== "spam")
     );
+    const knownWasSpam = Boolean(options?.wasSpam)
+      || (activeViewRef.current === "search"
+        && searchResultsRef.current.some((m) => idSet.has(m.id) && m.triage_state === "spam"))
+      || (activeViewRef.current === "mail"
+        && mailsRef.current.some((m) => idSet.has(m.id) && m.triage_state === "spam"));
     if (state === "spam" || (activeTriage === "open" && state !== "open")) {
-      sessionReadPinnedMailIdsRef.current.delete(emailId);
+      for (const id of uniqueIds) sessionReadPinnedMailIdsRef.current.delete(id);
     }
     setMails((prev) =>
       prev.map((m) =>
-        m.id === emailId
+        idSet.has(m.id)
           ? { ...m, triage_state: state, ...(state === "handled" || state === "spam" ? { is_read: 1 } : {}) }
           : m,
       ),
@@ -1955,27 +2031,40 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     if (leavingCurrentList) {
       const current = selectionRef.current;
       if (
-        (current?.kind === "mail" && current.emailId === emailId)
+        (current?.kind === "mail" && idSet.has(current.emailId))
         || current?.kind === "thread"
       ) {
         clearWorkspaceSelection();
       }
     } else if (!options?.fromDetail) {
       const current = selectionRef.current;
-      const matchesMailSelection = (current?.kind === "mail" && current.emailId === emailId)
+      const matchesMailSelection = (current?.kind === "mail" && idSet.has(current.emailId))
         || current?.kind === "thread";
-      const matchesSearchSelection = activeViewRef.current === "search" && searchSelectedEmailIdRef.current === emailId;
+      const matchesSearchSelection = activeViewRef.current === "search"
+        && searchSelectedEmailIdRef.current !== null
+        && idSet.has(searchSelectedEmailIdRef.current);
       if (matchesMailSelection || matchesSearchSelection) {
         setDetailVersion((v) => v + 1);
       }
     }
-    if (state === "spam" || (activeViewRef.current === "mail" && activeTriage === "spam" && state === "open")) {
-      showSpamUndoToast([emailId], state);
+    const inSpamView = activeViewRef.current === "search"
+      ? searchTriageStateRef.current === "spam"
+      : activeViewRef.current === "mail" && activeTriage === "spam";
+    if (state === "spam" || ((inSpamView || knownWasSpam) && state === "open")) {
+      showSpamUndoToast(uniqueIds, state);
     }
     if (activeViewRef.current === "today") {
       setTodayVersion((v) => v + 1);
     }
     refreshDashboardAndMailbox();
+  };
+
+  const handleEmailTriageChange = (
+    emailId: number,
+    state: "open" | "handled" | "snoozed" | "spam",
+    options?: { fromDetail?: boolean; wasSpam?: boolean },
+  ) => {
+    handleEmailTriageChanges([emailId], state, options);
   };
 
   const handleEmailClassificationChange = (emailId: number, level: "P0" | "P1" | "P2" | null) => {
@@ -2132,7 +2221,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const sanitizeSearchFiltersForScope = (
     filters: MailSearchFilters,
     nextScope: MailSearchFilters["direction"],
-  ): MailSearchFilters => normalizeMailSearchFilters({
+  ): MailSearchFilters => sanitizeEffectiveMailSearchFilters({
     ...filters,
     direction: nextScope,
     ...(nextScope === "outbound"
@@ -2175,7 +2264,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       query: nextQuery,
       keywordMode: recentRecord?.keywordMode || searchDraftKeywordMode,
       filters: recentRecord
-        ? normalizeMailSearchFilters({ ...baseFilters, direction: nextScope })
+        ? sanitizeEffectiveMailSearchFilters({ ...baseFilters, direction: nextScope })
         : sanitizeSearchFiltersForScope(baseFilters, nextScope),
       pageSize: searchContext.pageSize,
       sort: recentRecord?.sort || (nextQuery.trim() ? "relevance" : "latest"),
@@ -2211,7 +2300,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const applySearchFilters = (nextFilters: MailSearchFilters) => {
-    const normalized = normalizeMailSearchFilters(nextFilters);
+    const normalized = sanitizeEffectiveMailSearchFilters(nextFilters);
     setSearchDraftScope(normalized.direction);
     setSearchDraftFilters(normalized);
     setSearchContext((current) => createEmptyMailSearchContext({
@@ -2229,14 +2318,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const useRecentSearch = (record: MailSearchRecord) => {
+    const sanitizedFilters = sanitizeEffectiveMailSearchFilters(record.filters);
     setSearchDraft(record.query);
     setSearchDraftKeywordMode(record.keywordMode);
-    setSearchDraftScope(record.filters.direction);
-    setSearchDraftFilters(record.filters);
+    setSearchDraftScope(sanitizedFilters.direction);
+    setSearchDraftFilters(sanitizedFilters);
     setSearchContext(createEmptyMailSearchContext({
       query: record.query,
       keywordMode: record.keywordMode,
-      filters: record.filters,
+      filters: sanitizedFilters,
       pageSize: searchContext.pageSize,
       sort: record.sort,
     }));
@@ -2334,8 +2424,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     state: "open" | "handled" | "snoozed" | "spam",
     options?: { fromDetail?: boolean },
   ) => {
+    const wasSpam = searchResultsRef.current.some((m) => m.id === emailId && m.triage_state === "spam");
     setSearchResults((current) => current.map((mail) => mail.id === emailId ? { ...mail, triage_state: state, ...(state === "handled" || state === "spam" ? { is_read: 1 } : {}) } : mail));
-    handleEmailTriageChange(emailId, state, options);
+    handleEmailTriageChange(emailId, state, { ...options, wasSpam });
+    if (state === "spam" || wasSpam || searchTriageStateRef.current !== "all") {
+      setSearchRetryVersion((value) => value + 1);
+    }
   };
 
   const handleSearchTriageRequest = async (mail: Mail, state: "open" | "handled") => {
@@ -2651,7 +2745,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       ) {
         setDetailVersion((v) => v + 1);
       }
-      if (action === "spam" || (activeTriage === "spam" && action === "open")) {
+      const inSpamView = activeViewRef.current === "search"
+        ? searchTriageStateRef.current === "spam"
+        : activeTriage === "spam";
+      const anyWasSpam = action === "open"
+        && activeMailList.some((item) => idSet.has(item.id) && item.triage_state === "spam");
+      if (action === "spam" || ((inSpamView || anyWasSpam) && action === "open")) {
         showSpamUndoToast(ids, action);
       } else if (action === "snoozed") {
         setSyncMsg(`已批量推迟 ${ids.length} 封邮件（${options?.snoozeLabel || "稍后提醒"}）`);
@@ -2860,7 +2959,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const maybeShowComposeSentToast = () => {
     if (!pendingComposeSentToastRef.current) return;
     pendingComposeSentToastRef.current = false;
-    const toastId = `compose-sent-${Date.now()}`;
+    const toastId = `compose-sent-${++toastSeqRef.current}-${Date.now()}`;
     setSyncToast({
       id: toastId,
       type: "success",
@@ -2868,6 +2967,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       detail: "已存入发件箱，可点击右侧按钮查看",
       actionLabel: "查看发件箱",
       onAction: () => {
+        clearToastAutoDismiss();
         setSyncToast(null);
         void requestNavigation(() => {
           invalidateMailbox();
@@ -2879,9 +2979,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         });
       },
     });
-    window.setTimeout(() => {
-      setSyncToast((current) => (current?.id === toastId ? null : current));
-    }, 6000);
+    scheduleToastAutoDismiss(toastId, 6000);
   };
 
   const closeHumanCompose = () => {
@@ -3329,6 +3427,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onEmailReadChange={handleEmailReadChange}
               onEmailReadChanges={handleEmailReadChanges}
               onEmailTriageChange={(emailId, state) => handleEmailTriageChange(emailId, state, { fromDetail: true })}
+              onEmailTriageChanges={(ids, state) => handleEmailTriageChanges(ids, state, { fromDetail: true })}
               syncRunning={syncRunning}
             />
           </div>
@@ -3574,6 +3673,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                   onReadChange={handleEmailReadChange}
                   onReadChanges={handleEmailReadChanges}
                   onTriageChange={(emailId, state) => handleEmailTriageChange(emailId, state, { fromDetail: true })}
+                  onTriageChanges={(ids, state) => handleEmailTriageChanges(ids, state, { fromDetail: true })}
                   onClassificationChange={handleEmailClassificationChange}
                   onOpenHumanCompose={openHumanCompose}
                   onOpenActions={openActions}
@@ -3636,8 +3736,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
       <SyncToast
         toast={syncToast}
-        onClose={() => setSyncToast(null)}
+        onClose={() => {
+          clearToastAutoDismiss();
+          setSyncToast(null);
+        }}
         onOpenJobs={openSyncActivity}
+        onPauseAutoDismiss={pauseToastAutoDismiss}
+        onResumeAutoDismiss={resumeToastAutoDismiss}
       />
 
 

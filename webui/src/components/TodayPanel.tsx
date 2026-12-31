@@ -41,6 +41,7 @@ interface TodayPanelProps {
   onEmailReadChange?: (emailId: number, isRead: boolean) => void;
   onEmailReadChanges?: (changes: Array<{ emailId: number; isRead: boolean }>) => void;
   onEmailTriageChange?: (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => void;
+  onEmailTriageChanges?: (emailIds: number[], state: "open" | "handled" | "snoozed" | "spam") => void;
   syncRunning?: boolean;
   initialViewState?: TodayViewState;
   onViewStateChange?: (state: TodayViewState) => void;
@@ -246,11 +247,27 @@ export function TodayPanel({
   onEmailReadChange,
   onEmailReadChanges,
   onEmailTriageChange,
+  onEmailTriageChanges,
   initialViewState,
   onViewStateChange,
 }: TodayPanelProps) {
   const handleDetailTriageChange = (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => {
-    onEmailTriageChange?.(emailId, state);
+    if (onEmailTriageChange) {
+      onEmailTriageChange(emailId, state);
+      return;
+    }
+    void refresh();
+    void loadWorkSummary().catch(() => {});
+  };
+  const handleDetailTriageChanges = (emailIds: number[], state: "open" | "handled" | "snoozed" | "spam") => {
+    if (onEmailTriageChanges) {
+      onEmailTriageChanges(emailIds, state);
+      return;
+    }
+    if (onEmailTriageChange) {
+      emailIds.forEach((emailId) => onEmailTriageChange(emailId, state));
+      return;
+    }
     void refresh();
     void loadWorkSummary().catch(() => {});
   };
@@ -2083,6 +2100,7 @@ export function TodayPanel({
                   onReadChange={handleLocalReadChange}
                   onReadChanges={handleLocalReadChanges}
                   onTriageChange={handleDetailTriageChange}
+                  onTriageChanges={handleDetailTriageChanges}
                   onClassificationChange={() => {
                     void refresh();
                     void loadWorkSummary().catch(() => {});

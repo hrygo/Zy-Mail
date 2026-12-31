@@ -16,9 +16,17 @@ interface SyncToastProps {
   toast: SyncToastInfo | null;
   onClose: () => void;
   onOpenJobs: () => void;
+  onPauseAutoDismiss?: () => void;
+  onResumeAutoDismiss?: () => void;
 }
 
-export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
+export function SyncToast({
+  toast,
+  onClose,
+  onOpenJobs,
+  onPauseAutoDismiss,
+  onResumeAutoDismiss,
+}: SyncToastProps) {
   if (!toast) return null;
 
   const isRunning = toast.type === "running";
@@ -29,15 +37,26 @@ export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
     : isSuccess
     ? "已成功同步并更新数据列表"
     : "请查看详细日志排查原因");
+  const closeAriaLabel = toast.syncKind ? "关闭同步提示" : "关闭提示";
 
   return (
     <div className="sync-toast-container">
       <div
         className={`sync-toast sync-toast--${toast.type}`}
-        role={isError ? "alert" : "status"}
-        aria-live={isError ? "assertive" : "polite"}
+        onMouseEnter={onPauseAutoDismiss}
+        onMouseLeave={onResumeAutoDismiss}
+        onFocus={onPauseAutoDismiss}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            onResumeAutoDismiss?.();
+          }
+        }}
       >
-        <div className="sync-toast__lead">
+        <div
+          className="sync-toast__lead"
+          role={isError ? "alert" : "status"}
+          aria-live={isError ? "assertive" : "polite"}
+        >
           {isRunning ? (
             <svg
               className="spin-icon sync-toast__spinner"
@@ -92,7 +111,7 @@ export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
             type="button"
             className="sync-toast__close"
             onClick={onClose}
-            aria-label="关闭同步提示"
+            aria-label={closeAriaLabel}
             title="关闭提示"
           >
             ✕
