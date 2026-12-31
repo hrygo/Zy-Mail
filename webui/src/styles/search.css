@@ -541,12 +541,23 @@ html[data-embed="desktop"][data-desktop-platform="windows"] .zymail-header__drag
   border-radius: var(--radius-sm);
 }
 
+.sidebar-nav__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sidebar-nav__list-item:last-child .sidebar-nav__item {
+  margin-bottom: 0;
+}
+
 .sidebar-nav__item {
   display: flex;
   width: 100%;
   min-height: var(--control-md);
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
   margin-bottom: var(--space-1);
   padding: var(--space-1-5) var(--space-2-5);
   border: var(--border-width) solid var(--color-transparent);
@@ -659,40 +670,6 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   background-color: var(--color-slate-200);
 }
 
-.sidebar-nav__item--secondary {
-  min-height: var(--control-sm);
-  margin-bottom: var(--space-0-5);
-  border-left: 0;
-  border-radius: var(--radius-sm);
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
-.sidebar-nav__item--secondary:not(.sidebar-nav__item--collapsed) {
-  padding: var(--space-1-5) var(--space-2);
-}
-
-.sidebar-nav__item--secondary:last-of-type {
-  margin-bottom: 0;
-}
-
-.sidebar-nav__item--secondary:hover:not(.sidebar-nav__item--active) {
-  background: var(--surface-sidebar-item-hover);
-  color: var(--text-primary);
-}
-
-.sidebar-nav__item--secondary.sidebar-nav__item--active {
-  border-left-color: var(--color-transparent);
-  background: var(--status-info-bg);
-  color: var(--status-info-fg);
-  font-weight: var(--weight-semibold);
-}
-
-.sidebar-nav__item--secondary:not(.sidebar-nav__item--collapsed) .sidebar-nav__item-content {
-  flex: 1;
-  gap: var(--space-1-5);
-}
-
 .sidebar-nav__badge {
   flex-shrink: 0;
   margin-left: auto;
@@ -705,11 +682,6 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   color: var(--text-muted);
   line-height: var(--leading-tight);
   white-space: nowrap;
-}
-
-.sidebar-nav__badge--spam {
-  background: var(--color-slate-100);
-  color: var(--text-muted);
 }
 
 .sidebar-nav__badge--unread {
@@ -2494,6 +2466,16 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-nav__item--acti
   background: var(--surface-hover);
   border-color: var(--border-subtle);
   color: var(--text-secondary);
+}
+
+@media (forced-colors: active) {
+  .sidebar-nav__item--active {
+    border-color: Highlight;
+  }
+
+  .sidebar-nav__item--active::before {
+    background: Highlight;
+  }
 }
 
 html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {

@@ -453,7 +453,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const openHumanComposeRef = useRef<(launch: HumanComposeLaunch) => void>(() => {});
   const handleToggleSidebarRef = useRef<() => void>(() => {});
   const focusGlobalSearchRef = useRef<() => void>(() => {});
-  const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6) => void>(() => {});
+  const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6 | 7) => void>(() => {});
   const openUpdateFromMenuRef = useRef<() => void>(() => {});
   const openPlanTodayRef = useRef<() => void>(() => {});
   const openDailyReportRef = useRef<() => void>(() => {});
@@ -1390,6 +1390,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         break;
       case "navigate:knowledge":
         navigateSlotRef.current(6);
+        break;
+      case "navigate:spam":
+        navigateSlotRef.current(7);
         break;
       default:
         break;
@@ -2998,7 +3001,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
     setView(target.view);
   });
-  const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6) => void requestNavigation(() => {
+  const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6 | 7) => void requestNavigation(() => {
     switch (slot) {
       case 1:
         setView("today");
@@ -3018,6 +3021,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         break;
       case 6:
         navigateWorkspace();
+        break;
+      case 7:
+        handleNavigateSpam();
         break;
     }
   });
@@ -3714,9 +3720,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               navigateWorkspace();
               break;
             case "spam":
-              setFolder("inbound");
-              setTriageFilter("spam");
-              setView("mail");
+              handleNavigateSpam();
               break;
           }
         })}

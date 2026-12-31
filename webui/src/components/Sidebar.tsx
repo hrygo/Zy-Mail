@@ -177,8 +177,179 @@ export function Sidebar({
     if (event.detail > 0) event.currentTarget.blur();
   };
 
-  const getItemClassName = (active: boolean, isSecondary = false) =>
-    `sidebar-nav__item${isSecondary ? " sidebar-nav__item--secondary" : ""}${active ? " sidebar-nav__item--active" : ""}${isCollapsed ? " sidebar-nav__item--collapsed" : ""}`;
+  const getItemClassName = (active: boolean) =>
+    `sidebar-nav__item${active ? " sidebar-nav__item--active" : ""}${isCollapsed ? " sidebar-nav__item--collapsed" : ""}`;
+
+  const navItems: Array<{
+    id: string;
+    label: string;
+    active: boolean;
+    onClick: () => void;
+    testId?: string;
+    expandedAriaLabel?: string;
+    expandedTitle?: string;
+    collapsedLabel: string;
+    collapsedTitle: string;
+    icon: React.ReactNode;
+    expandedBadge?: React.ReactNode;
+    collapsedIndicator?: React.ReactNode;
+  }> = [
+    {
+      id: "today",
+      label: "今日",
+      active: view === "today",
+      onClick: onNavigateToday,
+      collapsedLabel: `今日工作台${todayFocusCount > 0 ? ` (${todayFocusCount})` : ""}`,
+      collapsedTitle: `今日工作台${todayFocusCount > 0 ? ` (${todayFocusCount})` : ""}`,
+      icon: (
+        <>
+          <rect x="3" y="4" width="18" height="18" rx="3" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+          <circle cx="12" cy="15" r="2" fill="currentColor" />
+        </>
+      ),
+      expandedBadge: todayFocusCount > 0 ? (
+        <span className={`sidebar-nav__badge${todayOverdueCount > 0 ? " sidebar-nav__badge--alert" : ""}`}>
+          {todayFocusCount}
+        </span>
+      ) : null,
+      collapsedIndicator: todayFocusCount > 0 ? (
+        <span
+          className={`sidebar-nav__unread-indicator ${todayOverdueCount > 0 ? "sidebar-nav__unread-indicator--drafts" : "sidebar-nav__unread-indicator--inbound"}`}
+          aria-hidden="true"
+          title={`今日待关注 ${todayFocusCount} 项`}
+        />
+      ) : null,
+    },
+    {
+      id: "inbox",
+      label: "收件箱",
+      active: isInboxActive,
+      onClick: () => onNavigateMail("inbound"),
+      collapsedLabel: `收件箱${inboundUnread > 0 ? ` (${inboundUnread} 未读)` : ""}`,
+      collapsedTitle: `收件箱${inboundUnread > 0 ? ` (${inboundUnread} 未读)` : ""}`,
+      icon: (
+        <>
+          <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+          <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+        </>
+      ),
+      expandedBadge: inboundUnread > 0 ? (
+        <span className="sidebar-nav__badge sidebar-nav__badge--unread">{inboundUnread}</span>
+      ) : null,
+      collapsedIndicator: inboundUnread > 0 ? (
+        <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--inbound" aria-hidden="true" title={`未读 ${inboundUnread} 封`} />
+      ) : null,
+    },
+    {
+      id: "outbound",
+      label: "发件箱",
+      active: view === "mail" && folder === "outbound",
+      onClick: () => onNavigateMail("outbound"),
+      collapsedLabel: `发件箱${outboundUnread > 0 ? ` (${outboundUnread} 未读)` : ""}`,
+      collapsedTitle: `发件箱${outboundUnread > 0 ? ` (${outboundUnread} 未读)` : ""}`,
+      icon: (
+        <>
+          <line x1="22" y1="2" x2="11" y2="13" />
+          <polygon points="22 2 15 22 11 13 2 9 22 2" />
+        </>
+      ),
+      collapsedIndicator: outboundUnread > 0 ? (
+        <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读 ${outboundUnread} 封`} />
+      ) : null,
+    },
+    {
+      id: "drafts",
+      label: "草稿箱",
+      active: view === "mail-drafts",
+      onClick: onNavigateMailDrafts,
+      expandedAriaLabel: draftsLabel,
+      expandedTitle: draftsLabel,
+      collapsedLabel: draftsLabel,
+      collapsedTitle: draftsLabel,
+      icon: (
+        <>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="9" y1="13" x2="15" y2="13" />
+          <line x1="9" y1="17" x2="13" y2="17" />
+        </>
+      ),
+      expandedBadge: awaitingDrafts > 0 || unverifiedDeliveries > 0 ? (
+        <span className="sidebar-nav__drafts-indicators">
+          {unverifiedDeliveries > 0 && (
+            <span
+              className="sidebar-nav__unverified-dot"
+              aria-hidden="true"
+              title={`含 ${unverifiedDeliveries} 封投递待核验/失败草稿`}
+            />
+          )}
+          {awaitingDrafts > 0 && (
+            <span className="sidebar-nav__badge sidebar-nav__badge--awaiting" title={`${awaitingDrafts} 封草稿待审查放行`}>{awaitingDrafts} 待确认</span>
+          )}
+        </span>
+      ) : null,
+      collapsedIndicator: awaitingDrafts > 0 || unverifiedDeliveries > 0 ? (
+        <span
+          className={awaitingDrafts > 0 ? "sidebar-nav__unread-indicator sidebar-nav__unread-indicator--drafts" : "sidebar-nav__unverified-dot sidebar-nav__unverified-dot--collapsed"}
+          aria-hidden="true"
+          title={draftsLabel}
+        />
+      ) : null,
+    },
+    {
+      id: "actions",
+      label: "行动项",
+      active: view === "actions",
+      onClick: onNavigateActions,
+      collapsedLabel: "行动项",
+      collapsedTitle: "行动项",
+      icon: (
+        <>
+          <path d="m9 11 3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </>
+      ),
+    },
+    {
+      id: "knowledge",
+      label: "知识",
+      active: view === "knowledge-workbench",
+      onClick: onNavigateWorkspace,
+      collapsedLabel: "知识",
+      collapsedTitle: "知识",
+      icon: (
+        <>
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+        </>
+      ),
+    },
+    {
+      id: "spam",
+      label: "垃圾邮件",
+      active: isSpamActive,
+      onClick: () => onNavigateSpam?.(),
+      testId: "sidebar-spam-item",
+      collapsedLabel: `垃圾邮件${spamTotal > 0 ? `（${spamTotal} 封）` : ""}`,
+      collapsedTitle: `垃圾邮件${spamTotal > 0 ? ` (${spamTotal})` : ""}`,
+      icon: (
+        <>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <line x1="9.5" y1="9.5" x2="14.5" y2="14.5" />
+          <line x1="14.5" y1="9.5" x2="9.5" y2="14.5" />
+        </>
+      ),
+      expandedBadge: spamTotal > 0 ? (
+        <span className="sidebar-nav__badge">{spamTotal}</span>
+      ) : null,
+      collapsedIndicator: spamUnread > 0 ? (
+        <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读垃圾邮件 ${spamUnread} 封`} />
+      ) : null,
+    },
+  ];
 
   const isDesktop = embedMode === "desktop";
   const desktopPlatform = isDesktop ? resolveDesktopPlatform() : "other";
@@ -318,205 +489,34 @@ export function Sidebar({
           </>
         )}
 
-        {/* === Single continuous flat destination list (6 items, no section headers) === */}
-
-        {/* Today */}
-        <button
-          type="button"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateToday();
-          }}
-          className={getItemClassName(view === "today")}
-          aria-current={view === "today" ? "page" : undefined}
-          title={isCollapsed ? `今日工作台${todayFocusCount > 0 ? ` (${todayFocusCount})` : ""}` : undefined}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="3" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-              <circle cx="12" cy="15" r="2" fill="currentColor" />
-            </svg>
-            {!isCollapsed && <span>今日</span>}
-            {isCollapsed && todayFocusCount > 0 && (
-              <span
-                className={`sidebar-nav__unread-indicator ${todayOverdueCount > 0 ? "sidebar-nav__unread-indicator--drafts" : "sidebar-nav__unread-indicator--inbound"}`}
-                aria-hidden="true"
-                title={`今日待关注 ${todayFocusCount} 项`}
-              />
-            )}
-            {!isCollapsed && todayFocusCount > 0 && (
-              <span className={`sidebar-nav__badge${todayOverdueCount > 0 ? " sidebar-nav__badge--alert" : ""}`}>
-                {todayFocusCount}
-              </span>
-            )}
-          </div>
-        </button>
-
-        {/* Mail Inbound */}
-        <button
-          type="button"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateMail("inbound");
-          }}
-          className={getItemClassName(isInboxActive)}
-          aria-current={isInboxActive ? "page" : undefined}
-          title={isCollapsed ? `收件箱${inboundUnread > 0 ? ` (${inboundUnread} 未读)` : ""}` : undefined}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M22 12h-6l-2 3h-4l-2-3H2" />
-              <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-            </svg>
-            {!isCollapsed && <span>收件箱</span>}
-            {isCollapsed && inboundUnread > 0 && (
-              <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--inbound" aria-hidden="true" title={`未读 ${inboundUnread} 封`} />
-            )}
-            {!isCollapsed && inboundUnread > 0 && (
-              <span className="sidebar-nav__badge sidebar-nav__badge--unread">{inboundUnread}</span>
-            )}
-          </div>
-        </button>
-
-        {/* Mail Outbound */}
-        <button
-          type="button"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateMail("outbound");
-          }}
-          className={getItemClassName(view === "mail" && folder === "outbound")}
-          aria-current={view === "mail" && folder === "outbound" ? "page" : undefined}
-          title={isCollapsed ? `发件箱${outboundUnread > 0 ? ` (${outboundUnread} 未读)` : ""}` : undefined}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
-            {!isCollapsed && <span>发件箱</span>}
-            {isCollapsed && outboundUnread > 0 && (
-              <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读 ${outboundUnread} 封`} />
-            )}
-          </div>
-        </button>
-
-        {/* Mail drafts */}
-        <button
-          type="button"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateMailDrafts();
-          }}
-          className={getItemClassName(view === "mail-drafts")}
-          aria-current={view === "mail-drafts" ? "page" : undefined}
-          title={draftsLabel}
-          aria-label={draftsLabel}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="9" y1="13" x2="15" y2="13" />
-              <line x1="9" y1="17" x2="13" y2="17" />
-            </svg>
-            {!isCollapsed && <span>草稿箱</span>}
-            {isCollapsed && (awaitingDrafts > 0 || unverifiedDeliveries > 0) && (
-              <span
-                className={awaitingDrafts > 0 ? "sidebar-nav__unread-indicator sidebar-nav__unread-indicator--drafts" : "sidebar-nav__unverified-dot sidebar-nav__unverified-dot--collapsed"}
-                aria-hidden="true"
-                title={draftsLabel}
-              />
-            )}
-            {!isCollapsed && (awaitingDrafts > 0 || unverifiedDeliveries > 0) && (
-              <span className="sidebar-nav__drafts-indicators">
-                {unverifiedDeliveries > 0 && (
-                  <span
-                    className="sidebar-nav__unverified-dot"
-                    aria-hidden="true"
-                    title={`含 ${unverifiedDeliveries} 封投递待核验/失败草稿`}
-                  />
-                )}
-                {awaitingDrafts > 0 && (
-                  <span className="sidebar-nav__badge sidebar-nav__badge--awaiting" title={`${awaitingDrafts} 封草稿待审查放行`}>{awaitingDrafts} 待确认</span>
-                )}
-              </span>
-            )}
-          </div>
-        </button>
-
-        {/* Action items */}
-        <button
-          type="button"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateActions();
-          }}
-          className={getItemClassName(view === "actions")}
-          aria-current={view === "actions" ? "page" : undefined}
-          title={isCollapsed ? "行动项" : undefined}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m9 11 3 3L22 4" />
-              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-            </svg>
-            {!isCollapsed && <span>行动项</span>}
-          </div>
-        </button>
-
-        {/* Knowledge workbench */}
-        <button
-          type="button"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateWorkspace();
-          }}
-          className={getItemClassName(view === "knowledge-workbench")}
-          aria-current={view === "knowledge-workbench" ? "page" : undefined}
-          title={isCollapsed ? "知识" : undefined}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-            </svg>
-            {!isCollapsed && <span>知识</span>}
-          </div>
-        </button>
-
-        {/* Quiet hairline-separated mailbox folder (not a settings item) */}
-        <div className="sidebar-destination-divider" aria-hidden="true" />
-        <button
-          type="button"
-          data-testid="sidebar-spam-item"
-          onClick={(event) => {
-            blurOnPointerClick(event);
-            onNavigateSpam?.();
-          }}
-          className={getItemClassName(isSpamActive, true)}
-          aria-current={isSpamActive ? "page" : undefined}
-          aria-label={isCollapsed ? `垃圾邮件${spamTotal > 0 ? `（${spamTotal} 封）` : ""}` : undefined}
-          title={isCollapsed ? `垃圾邮件${spamTotal > 0 ? ` (${spamTotal})` : ""}` : "垃圾邮件"}
-        >
-          <div className="sidebar-nav__item-content">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <line x1="9.5" y1="9.5" x2="14.5" y2="14.5" />
-              <line x1="14.5" y1="9.5" x2="9.5" y2="14.5" />
-            </svg>
-            {!isCollapsed && <span>垃圾邮件</span>}
-            {!isCollapsed && spamTotal > 0 && (
-              <span className="sidebar-nav__badge sidebar-nav__badge--spam">{spamTotal}</span>
-            )}
-            {isCollapsed && spamUnread > 0 && (
-              <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读垃圾邮件 ${spamUnread} 封`} />
-            )}
-          </div>
-        </button>
+        {/* === Single continuous flat destination list (7 items, no section headers) === */}
+        <ul className="sidebar-nav__list">
+          {navItems.map((item) => (
+            <li key={item.id} className="sidebar-nav__list-item">
+              <button
+                type="button"
+                data-testid={item.testId}
+                onClick={(event) => {
+                  blurOnPointerClick(event);
+                  item.onClick();
+                }}
+                className={getItemClassName(item.active)}
+                aria-current={item.active ? "page" : undefined}
+                aria-label={isCollapsed ? item.collapsedLabel : item.expandedAriaLabel}
+                title={isCollapsed ? item.collapsedTitle : item.expandedTitle}
+              >
+                <div className="sidebar-nav__item-content">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {item.icon}
+                  </svg>
+                  {!isCollapsed && <span>{item.label}</span>}
+                  {isCollapsed && item.collapsedIndicator}
+                </div>
+                {!isCollapsed && item.expandedBadge}
+              </button>
+            </li>
+          ))}
+        </ul>
         </div>
       </div>
 
