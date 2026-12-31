@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
-  "target_version": "2.4.2",
+  "target_version": "2.5.0",
   "minimum_source_version": "0.0.0",
-  "source_range": ">=0.0.0 <2.4.2",
+  "source_range": ">=0.0.0 <2.5.0",
   "allow_reinstall": true,
   "allow_downgrade": false,
   "target_schema": {
@@ -19,24 +19,12 @@
     "reinstall",
     "resume"
   ],
-  "catalog_hash": "sha256:b518a571bea919fb2ddc0bbb2c9bb82c9ab5b2ccf79bbc0c7d3c0c11c2abe181",
-  "migration_bundle_hash": "sha256:a8bf00f315a08ac04608c8e52ee3d4b72a496863d9689c26bbfe1ac650c329c1",
+  "catalog_hash": "sha256:661bf5a10b75a0332605e0bbedc2599c2ca12c4f8de74fafdbc23e8b5075ea4d",
+  "migration_bundle_hash": "sha256:cd10068e9a39662a0924d16a184bfae7cc44e653b55f0a24e81ad486c97fef6b",
   "contract": "executable",
   "current_schema": "v2-005-priority-rule-history",
   "workspace_schema": "v2-005-priority-rule-history",
   "direct_upgrades": [
-    {
-      "version": "2.3.0",
-      "revision": "90bc7cf7e2c9eac09e7ad9d3d1b6d815481142d0",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.3.1",
-      "revision": "2f88eeae68ed56c3ffdf3c2d9dcc747b324c1d61",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
     {
       "version": "2.4.0",
       "revision": "e6d6d1f3eb0a44415f1c58afa3fa256ad6d9854e",
@@ -46,6 +34,12 @@
     {
       "version": "2.4.1",
       "revision": "89e2552eedb692e340a2c642a93b8a733b09051d",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.4.2",
+      "revision": "a81a6d8c826771ead9a17bacd29466d326b4a2c9",
       "profile_id": "epoch-2-f9d55734d40ea146",
       "migrated_profile_id": null
     }
@@ -100,5 +94,5 @@
     "historical_fingerprint": "disabled",
     "legacy_files_contract": "disabled"
   },
-  "policy_hash": "sha256:c1872944194301723cf162d907758108bda48075bc24553eaf3269fdb87daa4c"
+  "policy_hash": "sha256:f9263face97a9cf818b12cd2c71015c7b51e90a141699ee9053d03759ee5db39"
 }

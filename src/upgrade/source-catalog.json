@@ -2,30 +2,6 @@
   "schema_version": 1,
   "releases": [
     {
-      "version": "2.3.0",
-      "revision": "90bc7cf7e2c9eac09e7ad9d3d1b6d815481142d0",
-      "tag": "v2.3.0",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "evidence": [
-        "git:90bc7cf7e2c9eac09e7ad9d3d1b6d815481142d0:package.json",
-        "tag:v2.3.0"
-      ],
-      "migrated_fixture_revision": null,
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.3.1",
-      "revision": "2f88eeae68ed56c3ffdf3c2d9dcc747b324c1d61",
-      "tag": "v2.3.1",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "evidence": [
-        "git:2f88eeae68ed56c3ffdf3c2d9dcc747b324c1d61:package.json",
-        "tag:v2.3.1"
-      ],
-      "migrated_fixture_revision": null,
-      "migrated_profile_id": null
-    },
-    {
       "version": "2.4.0",
       "revision": "e6d6d1f3eb0a44415f1c58afa3fa256ad6d9854e",
       "tag": "v2.4.0",
@@ -45,6 +21,18 @@
       "evidence": [
         "git:89e2552eedb692e340a2c642a93b8a733b09051d:package.json",
         "tag:v2.4.1"
+      ],
+      "migrated_fixture_revision": null,
+      "migrated_profile_id": null
+    },
+    {
+      "version": "2.4.2",
+      "revision": "a81a6d8c826771ead9a17bacd29466d326b4a2c9",
+      "tag": "v2.4.2",
+      "profile_id": "epoch-2-f9d55734d40ea146",
+      "evidence": [
+        "git:a81a6d8c826771ead9a17bacd29466d326b4a2c9:package.json",
+        "tag:v2.4.2"
       ],
       "migrated_fixture_revision": null,
       "migrated_profile_id": null
