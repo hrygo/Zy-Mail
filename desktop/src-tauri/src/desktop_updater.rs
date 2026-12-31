@@ -2796,7 +2796,7 @@ mod tests {
         assert!(validate_update_base_url("http://example.com/updates", true).is_err());
         assert!(validate_update_base_url("http://127.0.0.1:8080/updates", true).is_ok());
         assert!(validate_update_base_url("http://127.0.0.1:8080/updates", false).is_err());
-        assert!(validate_update_base_url("https://user:pass@github.com/x", false).is_err());
+        assert!(validate_update_base_url("https://user:pass@example.invalid/x", false).is_err());
         assert!(validate_update_base_url("https://github.com/x?token=1", false).is_err());
     }
 
