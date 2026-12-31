@@ -23,16 +23,21 @@ import { Header, type HeaderUpdateBadge } from "./components/Header";
 import { HeaderSlotContext } from "./components/HeaderSlotContext";
 import { UnifiedBannerSlot } from "./components/UnifiedBannerSlot";
 import {
+  checkDesktopUpdate,
   fetchDesktopPreferences,
   fetchDesktopRuntimeStatus,
+  fetchDesktopUpdateStatus,
   getCachedRuntimeSurface,
   hasTauriBridge,
   loadRuntimeSurface,
   openCoremailLoginWebview,
+  restartToApplyDesktopUpdate,
   setDesktopAppearanceMode,
+  subscribeDesktopUpdateState,
   subscribeTrayCommand,
   revealDownloadedFile,
   subscribeDownloadFinished,
+  type DesktopUpdateSnapshot,
   type RuntimeSurfaceInfo,
 } from "./utils/hostSurface";
 import {
@@ -1348,21 +1353,57 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     setAppearanceMode(mode);
   }), []);
 
+  const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateSnapshot | null>(null);
+
   useEffect(() => {
     let cancelled = false;
+    let stopUpdateEvents: (() => void) | null = null;
     void loadRuntimeSurface()
       .then(async (surface) => {
         if (cancelled || surface.surface !== "standalone-desktop") return;
         const prefs = await fetchDesktopPreferences(surface);
-        if (cancelled || !prefs?.appearance_mode) return;
-        applyAppearanceMode(prefs.appearance_mode);
-        setAppearanceMode(prefs.appearance_mode);
+        if (!cancelled && prefs?.appearance_mode) {
+          applyAppearanceMode(prefs.appearance_mode);
+          setAppearanceMode(prefs.appearance_mode);
+        }
+        const initialUpdate = await fetchDesktopUpdateStatus(surface);
+        if (!cancelled && initialUpdate) {
+          setDesktopUpdateState(initialUpdate);
+        }
+        if (!cancelled) {
+          stopUpdateEvents = subscribeDesktopUpdateState((next) => {
+            setDesktopUpdateState(next);
+          }, surface);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
+      stopUpdateEvents?.();
     };
   }, []);
+
+  const handleCheckDesktopUpdate = useCallback((downloadNow = false) => {
+    const cached = getCachedRuntimeSurface();
+    if (cached?.surface !== "standalone-desktop") return;
+    void checkDesktopUpdate({ downloadNow }, cached)
+      .then((next) => {
+        if (next) setDesktopUpdateState(next);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleRestartToUpdate = useCallback(() => {
+    const cached = getCachedRuntimeSurface();
+    if (cached?.surface !== "standalone-desktop") return;
+    void requestNavigation(async () => {
+      try {
+        await restartToApplyDesktopUpdate(cached);
+      } catch (err) {
+        setSyncMsg(err instanceof Error ? err.message : "重启升级失败，请稍后重试");
+      }
+    });
+  }, [requestNavigation]);
 
   const handleAppearanceModeChange = useCallback((mode: AppearanceMode) => {
     applyAppearanceMode(mode);
@@ -3276,6 +3317,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             onOpenUpdate={openSoftwareUpdate}
             updateBadge={updateBadge}
             updateOpen={Boolean(updateOpener)}
+            desktopUpdateManaged={embedMode === "desktop"}
+            desktopUpdateReadyVersion={
+              embedMode === "desktop" && desktopUpdateState?.readyToRestart
+                ? (desktopUpdateState.targetVersion ?? null)
+                : null
+            }
+            onRestartToUpdate={embedMode === "desktop" ? handleRestartToUpdate : undefined}
             onToggleCollapse={handleToggleSidebar}
             onNavigateToday={() => void requestNavigation(() => setView("today"))}
             onNavigateMail={(nextFolder) => void requestNavigation(() => handleFolderChange(nextFolder))}
@@ -3584,6 +3632,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 onNavigationGuardChange={registerNavigationGuard}
                 onOpenUpdate={openSoftwareUpdate}
                 onOpenOnboarding={() => setOnboardingState("manual")}
+                desktopUpdateState={desktopUpdateState}
+                onCheckDesktopUpdate={handleCheckDesktopUpdate}
+                onRestartToUpdate={handleRestartToUpdate}
                 syncRunning={syncRunning}
                 activeJobType={activeJobType}
                 updateBadge={updateBadge}

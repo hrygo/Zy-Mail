@@ -17,13 +17,17 @@ import {
   quickLookLocalFile,
   readDroppedAttachment,
   resetRuntimeSurfaceCacheForTests,
+  restartToApplyDesktopUpdate,
   revealDownloadedFile,
   retryDesktopIntegration,
   savePublicProductProfile,
+  checkDesktopUpdate,
+  fetchDesktopUpdateStatus,
   setDesktopBadgeMode,
   setDesktopDndUntil,
   setDesktopNotificationPrivacyMode,
   subscribeDesktopFileDrag,
+  subscribeDesktopUpdateState,
   subscribeDownloadFinished,
   subscribeTrayCommand,
   syncDesktopBadge,
@@ -456,6 +460,60 @@ describe("hostSurface", () => {
     listeners.get("desktop-file-drop")?.({ payload: { token: "tok", files: [{ name: "note.txt", size: 2 }] } });
     expect(onDragState).toHaveBeenCalledWith("enter");
     expect(onDrop).toHaveBeenCalledWith({ token: "tok", files: [{ name: "note.txt", size: 2 }] });
+    stop();
+  });
+
+  it("gates desktop silent updater IPC commands and event stream to standalone-desktop", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_update_status" || cmd === "check_desktop_update") {
+        return {
+          schemaVersion: 1,
+          phase: "ready_to_restart",
+          autoUpdateEnabled: true,
+          currentVersion: "2.4.2",
+          targetVersion: "2.4.3",
+          downloadReceivedBytes: 0,
+          readyToRestart: true,
+        };
+      }
+      return null;
+    });
+    const listeners = new Map<string, (e: { payload?: unknown }) => void>();
+    const listen = vi.fn(async (name: string, cb: (e: { payload?: unknown }) => void) => {
+      listeners.set(name, cb);
+      return vi.fn();
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      core: { invoke: invokeMock },
+      event: { listen },
+    };
+
+    const browserSurface = normalizeRuntimeSurface({ surface: "browser-cli" });
+    expect(await fetchDesktopUpdateStatus(browserSurface)).toBeNull();
+    expect(await checkDesktopUpdate({ downloadNow: true }, browserSurface)).toBeNull();
+    expect(await restartToApplyDesktopUpdate(browserSurface)).toBeNull();
+    expect(await updateDesktopPreference("auto_update", false, browserSurface)).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    const standaloneSurface = normalizeRuntimeSurface({
+      surface: "standalone-desktop",
+      holder: "coremail-standalone",
+      desktopCapabilities: { tray: true, autostart: true, nativeNotifications: true, diagnosticExport: true },
+    });
+    await fetchDesktopUpdateStatus(standaloneSurface);
+    await checkDesktopUpdate({ downloadNow: true }, standaloneSurface);
+    await restartToApplyDesktopUpdate(standaloneSurface);
+    await updateDesktopPreference("auto_update", false, standaloneSurface);
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "get_desktop_update_status", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "check_desktop_update", { downloadNow: true });
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "restart_to_apply_desktop_update", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(4, "set_auto_update_enabled", { enabled: false });
+
+    const seen: unknown[] = [];
+    const stop = subscribeDesktopUpdateState((snap) => seen.push(snap.phase), standaloneSurface);
+    await Promise.resolve();
+    listeners.get("desktop-update-state")?.({ payload: { phase: "downloading" } });
+    expect(seen).toEqual(["downloading"]);
     stop();
   });
 });

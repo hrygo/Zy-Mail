@@ -54,11 +54,19 @@ pub struct WindowBounds {
     pub maximized: bool,
 }
 
+fn default_auto_update_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopPreferences {
     pub tray_enabled: bool,
     pub autostart_enabled: bool,
     pub notifications_enabled: bool,
+    /// Automatically check, download, and stage verified desktop updates in the
+    /// background, then apply on next quit or user-initiated restart.
+    #[serde(default = "default_auto_update_enabled")]
+    pub auto_update_enabled: bool,
     /// The in-app onboarding guide is dismissed/completed once. Persisted here
     /// instead of WebView localStorage because the desktop shell serves the
     /// WebUI from a per-launch ephemeral loopback port, which makes the page
@@ -83,6 +91,7 @@ impl Default for DesktopPreferences {
             tray_enabled: true,
             autostart_enabled: false,
             notifications_enabled: true,
+            auto_update_enabled: true,
             onboarding_completed: false,
             badge_mode: BadgeMode::PriorityAndApprovals,
             notification_privacy_mode: NotificationPrivacyMode::Summary,
@@ -133,6 +142,13 @@ impl DesktopPreferencesState {
         self.inner
             .lock()
             .map(|guard| guard.tray_enabled)
+            .unwrap_or(true)
+    }
+
+    pub fn is_auto_update_enabled(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|guard| guard.auto_update_enabled)
             .unwrap_or(true)
     }
 
@@ -219,6 +235,7 @@ mod tests {
             tray_enabled: false,
             autostart_enabled: true,
             notifications_enabled: false,
+            auto_update_enabled: false,
             onboarding_completed: true,
             badge_mode: BadgeMode::AllUnread,
             notification_privacy_mode: NotificationPrivacyMode::Minimal,
@@ -242,6 +259,7 @@ mod tests {
         let inner = reloaded.inner.lock().unwrap();
         assert!(inner.autostart_enabled);
         assert!(!inner.notifications_enabled);
+        assert!(!inner.auto_update_enabled);
         assert!(inner.onboarding_completed);
         assert_eq!(inner.badge_mode, BadgeMode::AllUnread);
         assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Minimal);
@@ -265,6 +283,7 @@ mod tests {
         assert!(!state.is_tray_enabled());
         assert!(!state.is_dnd_active(1_700_000_000_000));
         let inner = state.inner.lock().unwrap();
+        assert!(inner.auto_update_enabled);
         assert!(!inner.onboarding_completed);
         assert_eq!(inner.badge_mode, BadgeMode::PriorityAndApprovals);
         assert_eq!(inner.notification_privacy_mode, NotificationPrivacyMode::Summary);

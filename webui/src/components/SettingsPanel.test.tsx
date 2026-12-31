@@ -350,4 +350,61 @@ describe("SettingsPanel", () => {
     });
     expect(onAppearanceModeChange).toHaveBeenCalledWith("dark");
   });
+
+  it("toggles silent auto-update preference and shows restart button when update is staged", async () => {
+    const prefs = {
+      tray_enabled: true,
+      autostart_enabled: false,
+      notifications_enabled: true,
+      auto_update_enabled: true,
+      onboarding_completed: true,
+    };
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "get_desktop_preferences") return { ...prefs };
+      if (cmd === "set_auto_update_enabled") {
+        prefs.auto_update_enabled = Boolean(args?.enabled);
+        return { ...prefs };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+    const onRestartToUpdate = vi.fn();
+    const onCheckDesktopUpdate = vi.fn();
+
+    const el = await renderSettings({
+      initialSection: "general",
+      surfaceOverride: DESKTOP_SURFACE,
+      desktopUpdateState: {
+        schemaVersion: 1,
+        phase: "ready_to_restart",
+        autoUpdateEnabled: true,
+        currentVersion: "2.4.2",
+        targetVersion: "2.4.3",
+        downloadReceivedBytes: 0,
+        readyToRestart: true,
+      },
+      onRestartToUpdate,
+      onCheckDesktopUpdate,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const toggle = el.querySelector<HTMLInputElement>('[data-testid="standalone-auto-update-toggle"]');
+    expect(toggle).not.toBeNull();
+    expect(toggle?.checked).toBe(true);
+    await act(async () => {
+      toggle?.click();
+      await Promise.resolve();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("set_auto_update_enabled", { enabled: false });
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-shortcuts"]')?.click();
+    });
+    expect(el.querySelector('[data-testid="settings-update-summary"]')?.textContent).toContain("v2.4.3 已下载校验就绪");
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid="settings-restart-update"]')?.click();
+    });
+    expect(onRestartToUpdate).toHaveBeenCalledTimes(1);
+  });
 });

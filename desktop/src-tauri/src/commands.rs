@@ -427,6 +427,62 @@ pub fn set_notifications_enabled(
 }
 
 #[tauri::command]
+pub fn set_auto_update_enabled(
+    app: AppHandle,
+    enabled: bool,
+    state: State<'_, DesktopPreferencesState>,
+    updater: State<'_, crate::desktop_updater::DesktopUpdaterState>,
+) -> Result<DesktopPreferences, String> {
+    let (was_enabled, updated) = {
+        let mut guard = state
+            .inner
+            .lock()
+            .map_err(|_| "desktop preferences lock poisoned".to_string())?;
+        let prev = guard.auto_update_enabled;
+        guard.auto_update_enabled = enabled;
+        (prev, guard.clone())
+    };
+    state.persist(&updated);
+    let snap = updater.update_auto_flag(enabled);
+    use tauri::Emitter;
+    let _ = app.emit_to(
+        "main",
+        crate::desktop_updater::DESKTOP_UPDATE_EVENT,
+        snap,
+    );
+    if !was_enabled && enabled {
+        crate::desktop_updater::spawn_background_check(&app);
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn get_desktop_update_status(
+    state: State<'_, DesktopPreferencesState>,
+    updater: State<'_, crate::desktop_updater::DesktopUpdaterState>,
+) -> crate::desktop_updater::DesktopUpdateSnapshot {
+    updater.snapshot(state.is_auto_update_enabled())
+}
+
+#[tauri::command]
+pub async fn check_desktop_update(
+    app: AppHandle,
+    download_now: Option<bool>,
+) -> crate::desktop_updater::DesktopUpdateSnapshot {
+    let auto_override = if download_now == Some(true) {
+        Some(true)
+    } else {
+        None
+    };
+    crate::desktop_updater::run_check_and_stage(&app, true, auto_override).await
+}
+
+#[tauri::command]
+pub fn restart_to_apply_desktop_update(app: AppHandle) -> Result<(), String> {
+    crate::desktop_updater::trigger_restart_to_apply(&app)
+}
+
+#[tauri::command]
 pub fn set_onboarding_completed(
     enabled: bool,
     state: State<'_, DesktopPreferencesState>,

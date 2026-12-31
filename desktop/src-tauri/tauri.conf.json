@@ -68,6 +68,7 @@
         "installMode": "currentUser",
         "compression": "lzma",
         "displayLanguageSelector": false,
+        "installerHooks": "./windows/updater-hooks.nsi",
         "languages": [
           "SimpChinese",
           "English"
