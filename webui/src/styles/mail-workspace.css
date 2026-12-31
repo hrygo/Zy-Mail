@@ -19,8 +19,7 @@
   overflow: hidden;
 }
 
-.compose-shell__header,
-.mail-draft-detail-toolbar {
+.compose-shell__header {
   gap: var(--mail-workspace-gap);
   padding: var(--shell-header-padding);
   background: var(--native-chrome-bg);
@@ -30,6 +29,9 @@
 }
 
 .mail-drafts-list-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
   padding: 0;
   gap: 0;
   border-bottom: 0;
@@ -37,10 +39,19 @@
 }
 
 .mail-draft-detail-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mail-workspace-gap);
   height: var(--shell-subtoolbar-height);
   min-height: var(--shell-subtoolbar-height);
   padding: 0 var(--space-4);
   box-sizing: border-box;
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
+  background: var(--native-chrome-bg);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .mail-draft-detail-toolbar .btn {
@@ -410,6 +421,17 @@
 }
 
 @media (pointer: coarse) {
+  .mail-draft-detail-toolbar {
+    height: auto;
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
+    padding-block: var(--space-0-5);
+  }
+
+  .mail-draft-detail-toolbar .btn {
+    height: auto;
+    min-height: var(--button-target-coarse);
+  }
+
   .compose-shell .btn,
   .compose-template-import,
   .compose-template-sheet__close,

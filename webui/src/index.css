@@ -7146,16 +7146,6 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   box-sizing: border-box;
 }
 
-.mail-drafts-list-header {
-  flex: 0 0 auto;
-  padding: 0;
-  border-bottom: 0;
-  background: var(--color-transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
 .mail-drafts-title-row {
   display: flex;
   align-items: center;
@@ -7557,21 +7547,6 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   box-shadow: var(--shadow-sm);
   box-sizing: border-box;
   container-type: inline-size;
-}
-
-/* Top Toolbar */
-.mail-draft-detail-toolbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: var(--shell-subtoolbar-height);
-  min-height: var(--shell-subtoolbar-height);
-  padding: 0 var(--space-4);
-  box-sizing: border-box;
-  border-bottom: var(--border-width) solid var(--native-chrome-border);
-  background: var(--native-chrome-bg);
 }
 
 .mail-draft-detail-toolbar-left {

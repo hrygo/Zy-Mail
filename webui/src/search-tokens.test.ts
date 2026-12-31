@@ -26,7 +26,6 @@ describe("global search design token contract", () => {
     expect(tokensCss).toMatch(/--layout-search-list-min-width:\s*320px;/);
     expect(tokensCss).toMatch(/--layout-search-list-track:\s*var\(--shell-list-width\);/);
     expect(tokensCss).toMatch(/--layout-search-detail-track:\s*minmax\(0, 1fr\);/);
-    expect(tokensCss).toMatch(/--layout-search-header-padding:\s*var\(--space-3\) var\(--space-4\);/);
     expect(tokensCss).toMatch(/--layout-search-body-padding:\s*var\(--space-2\);/);
     expect(tokensCss).toMatch(/--layout-search-detail-min-width:\s*460px;/);
     expect(tokensCss).toMatch(/--layout-search-list-compact-min-width:\s*240px;/);

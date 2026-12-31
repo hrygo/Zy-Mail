@@ -297,8 +297,8 @@
 .ui-header-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
+  gap: var(--space-1);
+  height: var(--header-pill-height);
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
   border: var(--border-width) solid var(--border-divider);
@@ -411,11 +411,6 @@
 }
 
 @container sub-toolbar (max-width: 319px) {
-  .zy-subtoolbar {
-    padding: 0 var(--space-2);
-    gap: var(--space-1);
-  }
-
   .zy-subtoolbar .btn,
   .zy-subtoolbar .zy-filter-popover__trigger {
     padding: 0 var(--space-2);
@@ -433,12 +428,6 @@
 
   .zy-subtoolbar .zy-subtoolbar__pill-count {
     display: none;
-  }
-}
-
-@container sub-toolbar (max-width: 259px) {
-  .zy-subtoolbar {
-    padding: 0 var(--space-1-5);
   }
 }
 
@@ -870,6 +859,12 @@
 }
 
 @media (pointer: coarse) {
+  .zy-subtoolbar {
+    height: auto;
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
+    padding-block: var(--space-0-5);
+  }
+
   .zy-subtoolbar .btn,
   .zy-subtoolbar .zy-filter-popover__trigger,
   .zymail-header__view-trailing .btn {

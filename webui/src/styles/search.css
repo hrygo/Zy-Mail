@@ -1044,20 +1044,6 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   white-space: nowrap;
 }
 
-.search-view__result-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  min-height: 22px;
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--border-divider);
-  border-radius: var(--radius-full);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-medium);
-}
-
 .search-view__sort select {
   height: var(--native-action-height);
   min-height: var(--native-action-height);

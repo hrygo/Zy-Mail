@@ -3340,7 +3340,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
                       data-count={tabCount > 0 ? String(tabCount) : undefined}
                       tabIndex={filter === value ? 0 : -1}
-                      className={`mail-drafts-filter-chip${value === "personal" ? " mail-drafts-filter-chip--personal" : ""}${value === "exceptions" ? " mail-drafts-filter-chip--exceptions" : ""} ${filter === value ? "active" : ""}`}
+                      className={`mail-drafts-filter-chip${filter === value ? " active" : ""}`}
                       onClick={() => handleFilterChange(value)}
                     >
                       {label}

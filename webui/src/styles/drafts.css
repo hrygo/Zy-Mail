@@ -49,10 +49,6 @@
   transition: box-shadow var(--native-transition-fast);
 }
 
-.mail-drafts-filter-chip:not(.active)[data-count]::after {
-  display: none;
-}
-
 .mail-drafts-filter-chip[data-count]::after {
   content: attr(data-count);
   display: inline-flex;
@@ -70,13 +66,13 @@
 
 @container sub-toolbar (max-width: 319px) {
   .mail-drafts-filter-chips {
-    gap: 1px;
+    gap: var(--border-width);
     padding: var(--space-0-5);
   }
 
   .mail-drafts-filter-chip {
     flex: 1 0 auto;
-    gap: 2px;
+    gap: var(--space-0-5);
     padding: 0 var(--space-1);
     font-size: var(--font-xs);
   }
@@ -87,13 +83,13 @@
 
   .mail-drafts-filter-chip[data-count]::after {
     min-width: var(--space-3);
-    padding: 0 3px;
+    padding: 0 var(--space-0-5);
   }
 }
 
 @container mailbox-list (max-width: 279px) {
   .mail-drafts-filter-chip {
-    padding: 0 3px;
+    padding: 0 var(--space-0-5);
     font-size: var(--font-xs);
   }
 
@@ -1571,5 +1567,18 @@ details.mail-draft-tech-details[open] > summary {
 
   .mail-draft-action-card .mail-draft-approval-row {
     flex-wrap: wrap;
+  }
+}
+
+@media (pointer: coarse) {
+  .mail-drafts-filter-chips {
+    height: auto;
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
+    padding-block: var(--space-0-5);
+  }
+
+  .mail-drafts-filter-chip {
+    height: auto;
+    min-height: var(--button-target-coarse);
   }
 }

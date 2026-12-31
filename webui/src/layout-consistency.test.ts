@@ -124,13 +124,17 @@ describe("UI/UX layout consistency contract", () => {
     expect(uiCss).toContain("@container workspace-stage (max-width: 750px)");
     expect(uiCss).toContain("@container workspace-stage (min-width: 820px)");
     expect(uiCss).toContain("@container sub-toolbar (max-width: 319px)");
-    expect(uiCss).toContain("@container sub-toolbar (max-width: 259px)");
+    expect(uiCss).toContain("@container mailbox-list (max-width: 279px)");
+    expect(uiCss).not.toContain("@container sub-toolbar (max-width: 259px)");
+    const subToolbar319 = /@container sub-toolbar \(max-width: 319px\)\s*\{([\s\S]*?)\n\}/.exec(uiCss)?.[1] ?? "";
+    expect(subToolbar319).not.toMatch(/^\s*\.zy-subtoolbar\s*\{/m);
   });
 
   it("enforces unified header titles, 40px sub-toolbars, 28px segmented controls, left-aligned canvases, and list typography scale", () => {
     const uiCss = readSrc("styles/ui.css");
     const indexCss = readSrc("index.css");
     const draftsCss = readSrc("styles/drafts.css");
+    const draftsTsx = readSrc("components/MailDraftsPanel.tsx");
     const mailWorkspaceCss = readSrc("styles/mail-workspace.css");
     const searchCss = readSrc("styles/search.css");
     const settingsCss = readSrc("styles/settings.css");
@@ -139,50 +143,81 @@ describe("UI/UX layout consistency contract", () => {
     const protectedRecipientsCss = readSrc("styles/protected-recipients.css");
     const serviceStatusCss = readSrc("styles/service-status.css");
 
-    // Header titles & adoption
+    const expectRuleProps = (css: string, selector: string, props: string[]) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const bodies = [...css.matchAll(new RegExp(`(?:^|[}\\s,])${escaped}\\s*\\{([^}]*)\\}`, "gm"))]
+        .map((match) => match[1])
+        .join("\n");
+      expect(bodies.length, `rule ${selector} should exist`).toBeGreaterThan(0);
+      for (const prop of props) {
+        expect(bodies, `${selector} should declare ${prop}`).toContain(prop);
+      }
+    };
+
+    // Header titles & adoption across all 11 workspace views
     expect(uiCss).toMatch(/\.ui-header-title,[\s\S]*?font-size:\s*var\(--font-md\);/);
-    for (const rel of ["components/SearchView.tsx", "components/ComposeMailView.tsx", "components/SettingsPanel.tsx"]) {
+    for (const rel of PAGE_COMPONENTS) {
       expect(readSrc(rel), `${rel} should mount ui-header-title`).toContain("ui-header-title");
     }
 
-    // Drafts: zero double-border shell + 40px aligned detail toolbar + no stray divider inside segmented track
-    expect(indexCss).toMatch(/\.mail-drafts-list-header\s*\{[^}]*padding:\s*0;[^}]*border-bottom:\s*0;/s);
-    expect(mailWorkspaceCss).toMatch(/\.mail-drafts-list-header\s*\{[^}]*padding:\s*0;[^}]*border-bottom:\s*0;/s);
-    expect(mailWorkspaceCss).toMatch(/\.mail-draft-detail-toolbar\s*\{[^}]*height:\s*var\(--shell-subtoolbar-height\);/s);
-    expect(indexCss).toMatch(/\.mail-draft-detail-toolbar\s*\{[^}]*height:\s*var\(--shell-subtoolbar-height\);/s);
+    // Single-source Drafts chrome in mail-workspace.css (zero duplicates in index.css)
+    expectRuleProps(mailWorkspaceCss, ".mail-drafts-list-header", ["padding: 0;", "border-bottom: 0;"]);
+    expectRuleProps(mailWorkspaceCss, ".mail-draft-detail-toolbar", ["height: var(--shell-subtoolbar-height);"]);
+    expect(indexCss).not.toMatch(/^\.mail-drafts-list-header\s*\{/m);
+    expect(indexCss).not.toMatch(/^\.mail-draft-detail-toolbar\s*\{/m);
     expect(draftsCss).not.toContain(".mail-drafts-filter-chip--personal");
     expect(draftsCss).not.toContain(".mail-drafts-filter-chip--exceptions");
+    expect(draftsTsx).not.toContain("mail-drafts-filter-chip--personal");
+    expect(draftsTsx).not.toContain("mail-drafts-filter-chip--exceptions");
     expect(draftsCss).toContain("@container mailbox-list (max-width: 279px)");
     expect(todayCss).toContain("@container header-bar (max-width: 1160px)");
 
-    // Segmented controls locked to 28px native action height across primary modules
-    expect(draftsCss).toMatch(/\.mail-drafts-filter-chips\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
-    expect(draftsCss).toMatch(/\.mail-draft-view-tabs\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
-    expect(indexCss).toMatch(/\.action-items-status-control\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
-    expect(indexCss).toMatch(/\.mailbox-mode-switch\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
-    expect(settingsCss).toMatch(/\.settings-segmented\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
-    expect(todayCss).toMatch(/\.today-segmented\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+    // Inactive draft tab counts remain visible at desktop widths; hidden only inside narrow container queries
+    expect(draftsCss).not.toMatch(/^\.mail-drafts-filter-chip:not\(\.active\)\[data-count\]::after\s*\{/m);
+    const draftsSubToolbar319 = /@container sub-toolbar \(max-width: 319px\)\s*\{([\s\S]*?)\n\}/.exec(draftsCss)?.[1] ?? "";
+    expect(draftsSubToolbar319).toContain(".mail-drafts-filter-chip:not(.active)[data-count]::after");
 
-    // Search double-border elimination & 40px token bar
-    expect(searchCss).toMatch(/\.search-view__header\s*\{[^}]*padding:\s*0;[^}]*border-bottom:\s*0;/s);
-    expect(searchCss).toMatch(/\.search-view__token-bar\s*\{[^}]*min-height:\s*var\(--shell-subtoolbar-height\);/s);
+    // Coarse-pointer (44px) toolbar & segmented-track height relaxation
+    const uiCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(uiCss)?.[1] ?? "";
+    const mailWorkspaceCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(mailWorkspaceCss)?.[1] ?? "";
+    const draftsCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(draftsCss)?.[1] ?? "";
+    expectRuleProps(uiCoarse, ".zy-subtoolbar", ["height: auto;"]);
+    expectRuleProps(mailWorkspaceCoarse, ".mail-draft-detail-toolbar", ["height: auto;"]);
+    expectRuleProps(draftsCoarse, ".mail-drafts-filter-chips", ["height: auto;"]);
+
+    // Token-only pill & clean overrides (ui.css is single source of truth)
+    expectRuleProps(uiCss, ".ui-header-pill", ["gap: var(--space-1);", "height: var(--header-pill-height);"]);
+    expect(settingsCss).not.toMatch(/^\.settings-version-pill\s*\{/m);
+    expect(searchCss).not.toMatch(/^\.search-view__result-badge\s*\{/m);
+
+    // Segmented controls locked to 28px native action height across primary modules
+    expectRuleProps(draftsCss, ".mail-drafts-filter-chips", ["height: var(--native-action-height);"]);
+    expectRuleProps(draftsCss, ".mail-draft-view-tabs", ["height: var(--native-action-height);"]);
+    expectRuleProps(indexCss, ".action-items-status-control", ["height: var(--native-action-height);"]);
+    expectRuleProps(indexCss, ".mailbox-mode-switch", ["height: var(--native-action-height);"]);
+    expectRuleProps(settingsCss, ".settings-segmented", ["height: var(--native-action-height);"]);
+    expectRuleProps(todayCss, ".today-segmented", ["height: var(--native-action-height);"]);
+
+    // Search double-border elimination & 40px token bar (order-independent)
+    expectRuleProps(searchCss, ".search-view__header", ["padding: 0;", "border-bottom: 0;"]);
+    expectRuleProps(searchCss, ".search-view__token-bar", ["min-height: var(--shell-subtoolbar-height);"]);
 
     // Left-aligned canvases beneath left-aligned toolbars (no wide-screen centering chasm)
-    expect(uiCss).toMatch(/\.archetype-canvas__inner\s*\{[^}]*margin-inline:\s*0;/s);
-    expect(draftsCss).toMatch(/\.mail-draft-detail-body--simple\s*>\s*\.mail-draft-tab-content\s*\{[^}]*margin-inline:\s*0;/s);
-    expect(settingsCss).toMatch(/\.settings-canvas\s*\{[^}]*margin:\s*0;/s);
-    expect(protectedRecipientsCss).toMatch(/\.protected-recipients-canvas\.archetype-canvas\s*\{[^}]*margin:\s*0;/s);
-    expect(serviceStatusCss).toMatch(/\.service-status-container\.archetype-canvas\s*\{[^}]*margin:\s*0;/s);
-    expect(indexCss).toMatch(/\.priority-rules-canvas\.archetype-canvas\s*\{[^}]*margin:\s*0;/s);
+    expectRuleProps(uiCss, ".archetype-canvas__inner", ["margin-inline: 0;"]);
+    expectRuleProps(draftsCss, ".mail-draft-detail-body--simple > .mail-draft-tab-content", ["margin-inline: 0;"]);
+    expectRuleProps(settingsCss, ".settings-canvas", ["margin: 0;"]);
+    expectRuleProps(protectedRecipientsCss, ".protected-recipients-canvas.archetype-canvas", ["margin: 0;"]);
+    expectRuleProps(serviceStatusCss, ".service-status-container.archetype-canvas", ["margin: 0;"]);
+    expectRuleProps(indexCss, ".priority-rules-canvas.archetype-canvas", ["margin: 0;"]);
 
     // Unified list title (13px), Knowledge summary (12px), date (11px), and detail reading body (14px)
-    expect(indexCss).toMatch(/\.mail-row__subject\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
-    expect(draftsCss).toMatch(/\.mail-draft-item-subject\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
-    expect(todayCss).toMatch(/\.today-row-title-text\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
-    expect(indexCss).toMatch(/\.action-item-card__desc\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
-    expect(workbenchCss).toMatch(/\.knowledge-item-card__title\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
-    expect(workbenchCss).toMatch(/\.knowledge-item-card__claim\s*\{[^}]*font-size:\s*var\(--font-sm\);/s);
-    expect(workbenchCss).toMatch(/\.knowledge-item-card__date\s*\{[^}]*font-size:\s*var\(--font-xs\);/s);
-    expect(workbenchCss).toMatch(/\.workspace-markdown,\s*\.workspace-analysis-markdown\s*\{[^}]*font-size:\s*var\(--font-md\);/s);
+    expectRuleProps(indexCss, ".mail-row__subject", ["font-size: var(--font-base);"]);
+    expectRuleProps(draftsCss, ".mail-draft-item-subject", ["font-size: var(--font-base);"]);
+    expectRuleProps(todayCss, ".today-row-title-text", ["font-size: var(--font-base);"]);
+    expectRuleProps(indexCss, ".action-item-card__desc", ["font-size: var(--font-base);"]);
+    expectRuleProps(workbenchCss, ".knowledge-item-card__title", ["font-size: var(--font-base);"]);
+    expectRuleProps(workbenchCss, ".knowledge-item-card__claim", ["font-size: var(--font-sm);"]);
+    expectRuleProps(workbenchCss, ".knowledge-item-card__date", ["font-size: var(--font-xs);"]);
+    expectRuleProps(workbenchCss, ".workspace-markdown,\n.workspace-analysis-markdown", ["font-size: var(--font-md);"]);
   });
 });
