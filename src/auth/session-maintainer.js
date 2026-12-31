@@ -1,9 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { loadSession, refreshSession } from "./browser-session.js";
+import { loadSession, refreshSession, saveSession } from "./browser-session.js";
 import { withBrowserLock } from "./browser-lock.js";
 import { pingSession } from "./session-health.js";
 
 const RETRY_DELAY_MS = 1000;
+const WAKE_RETRY_DELAYS_MS = [1500, 3000, 5000];
+const LOCK_TIMEOUT_MS = 10000;
 
 // The native AuthBroker answers 409 AUTH_INTERACTIVE_REQUIRED when the OS
 // WebView cookie store cannot silently renew the session. That is an explicit
@@ -39,11 +41,16 @@ export async function ensureBackgroundSession({
   load = loadSession,
   ping = pingSession,
   refresh = refreshSession,
+  persist,
   lock = withBrowserLock,
   wait = delay,
   now = () => new Date().toISOString(),
+  wakeRecovery = false,
   signal,
 } = {}) {
+  const persistCookies = persist === undefined
+    ? (load === loadSession ? saveSession : null)
+    : persist;
   let attemptedAt = now();
   let session = load();
   const hasSession = Boolean(session?.sid && session?.cookieString);
@@ -57,14 +64,41 @@ export async function ensureBackgroundSession({
       && saved?.savedAt === session?.savedAt;
   };
 
-  // A short retry can recover a read-only probe without delaying sync by a full heartbeat.
-  const probe = async (session) => {
+  // Persist rolling Set-Cookie renewals returned by healthy Coremail probes.
+  const buildProbeOptions = (targetSession) => {
+    if (typeof persistCookies !== "function") return { signal };
+    return {
+      signal,
+      onCookiesUpdated(updated) {
+        if (!isCurrent()) return;
+        const nextRecord = {
+          ...targetSession,
+          sid: updated.sid || targetSession.sid,
+          cookieString: updated.cookieString,
+        };
+        persistCookies(nextRecord);
+        const reloaded = load();
+        if (reloaded?.sid && reloaded?.cookieString) {
+          session = reloaded;
+        }
+      },
+    };
+  };
+
+  // A short retry recovers transient read-only probe failures. After OS wake,
+  // allow a multi-step backoff while Wi-Fi/VPN reconnects before concluding.
+  const retryDelays = wakeRecovery ? WAKE_RETRY_DELAYS_MS : [RETRY_DELAY_MS];
+  const probe = async (targetSession) => {
     signal?.throwIfAborted();
-    const health = await ping(session, { signal });
+    let health = await ping(targetSession, buildProbeOptions(targetSession));
     signal?.throwIfAborted();
-    if (!isTransientProbeFailure(health) || health.status === 429) return health;
-    await wait(RETRY_DELAY_MS, undefined, { signal });
-    return ping(session, { signal });
+    for (const backoffMs of retryDelays) {
+      if (!isTransientProbeFailure(health) || health.status === 429) return health;
+      await wait(backoffMs, undefined, { signal });
+      health = await ping(targetSession, buildProbeOptions(targetSession));
+      signal?.throwIfAborted();
+    }
+    return health;
   };
 
   if (hasSession) {
@@ -81,7 +115,7 @@ export async function ensureBackgroundSession({
       signal?.throwIfAborted();
       return isCurrent() ? refresh({ interactive: false, timeoutMs: 30000 }) : null;
     }, {
-      timeoutMs: 2000,
+      timeoutMs: LOCK_TIMEOUT_MS,
       label: "webui-session-refresh",
     });
     if (fresh === null) return superseded();

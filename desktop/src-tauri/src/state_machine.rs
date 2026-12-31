@@ -343,6 +343,15 @@ impl DesktopRuntimeManager {
         })
     }
 
+    /// Returns `(port, session_import_token)` for the live primary Sidecar so
+    /// native focus/reopen events can trigger an immediate wake recovery check.
+    pub fn session_wake_target(&self) -> Option<(u16, String)> {
+        let guard = self.inner.lock().ok()?;
+        let resources = guard.resources.as_ref()?;
+        resources.sidecar.as_ref()?;
+        Some((resources.port, resources.session_import_token.clone()))
+    }
+
     /// Bootstrap entry point for the native WebView. The token is
     /// only carried in the native navigation URL and is exchanged by the
     /// sidecar for an HttpOnly host-only cookie; it never enters snapshots.

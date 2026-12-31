@@ -131,7 +131,7 @@ function persistSessionCheck(db, result, nextRunAt) {
 // 早期写法 `runContactsSync=spawnContactsSync()` 会在构造调度器时就 spawn 一次
 // （服务启动即整库重拉全部联系人），而到期时 `runContactsSync()` 拿到的是 Promise，
 // 调用直接抛 TypeError，周期同步因此永远不生效、只剩每轮一条告警。
-export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgroundSession,heartbeatMs=60000,interactiveRequiredBackoffMs=5*60*1000,inboxIntervalMs=120000,sentIntervalMs=300000,contactsEnabled=true,contactsIntervalMs=6*60*60*1000,contactsInitialDelayMs=30*60*1000,contactsRetryDelayMs=30*60*1000,contactsLastSyncMs=readContactsLastSyncMs,contactsNeedsHierarchyBackfill=readContactsNeedHierarchyBackfill,runContactsSync=spawnContactsSync,random=Math.random,clock=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,logger=console}={}){
+export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgroundSession,heartbeatMs=60000,interactiveRequiredBackoffMs=5*60*1000,wakeJumpThresholdMs=30000,inboxIntervalMs=120000,sentIntervalMs=300000,contactsEnabled=true,contactsIntervalMs=6*60*60*1000,contactsInitialDelayMs=30*60*1000,contactsRetryDelayMs=30*60*1000,contactsLastSyncMs=readContactsLastSyncMs,contactsNeedsHierarchyBackfill=readContactsNeedHierarchyBackfill,runContactsSync=spawnContactsSync,random=Math.random,clock=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,logger=console}={}){
   if (!db || !jobManager) throw new Error("sync scheduler requires db and jobManager");
   let stopped = true;
   let timer = null;
@@ -142,11 +142,14 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
   let contactsRun;
   let lifecycle;
   let wakePending = false;
+  let pendingWakeRecovery = false;
+  let scheduledAtMs = null;
+  let scheduledDelayMs = 0;
   // Migration激活把数据库开成只读；此时心跳没有可写的落点，定时同步既刷新不了
   // 会话状态也无法入库。保持停机而不是每轮刷一条失败日志，等 enable-writes 后
   // 由服务重启重新调度。
   const writesBlocked=Boolean(db?.writesBlockedBy);
-  const schedule=(delay=heartbeatMs)=>{if(stopped)return;if(timer)clearTimer(timer);timer=setTimer(tick,delay);timer?.unref?.();};
+  const schedule=(delay=heartbeatMs)=>{if(stopped)return;if(timer)clearTimer(timer);scheduledAtMs=clock();scheduledDelayMs=delay;timer=setTimer(tick,delay);timer?.unref?.();};
   /** 通讯簿首次到期时间：若仍为旧版单段 dept 则在短延迟内自动回填；否则按服务启动 + 初始延迟，近期已同步过则顺延到"上次同步 + 间隔"。 */
   const computeContactsDue=(fromMs)=>{if(!contactsEnabled)return Infinity;if(contactsNeedsHierarchyBackfill(db))return fromMs+Math.min(contactsInitialDelayMs,CONTACTS_HIERARCHY_BACKFILL_DELAY_MS);const base=fromMs+contactsInitialDelayMs;const last=contactsLastSyncMs(db);return Number.isFinite(last)&&last+contactsIntervalMs>base?last+contactsIntervalMs:base;};
   function runContacts(signal) {
@@ -169,10 +172,24 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
 
   async function runTick(signal) {
     let nextHeartbeatMs = heartbeatMs;
+    const tickStartedMs = clock();
+    const wakeJump = scheduledAtMs !== null
+      && Number.isFinite(wakeJumpThresholdMs)
+      && wakeJumpThresholdMs > 0
+      && tickStartedMs - (scheduledAtMs + scheduledDelayMs) >= wakeJumpThresholdMs;
+    const wakeRecovery = pendingWakeRecovery || wakeJump;
+    pendingWakeRecovery = false;
     try {
-      const session = await maintainSession({ signal });
+      const session = await maintainSession({
+        signal,
+        ...(wakeRecovery ? { wakeRecovery: true } : {}),
+      });
       if (signal.aborted) return nextHeartbeatMs;
       const nowMs = clock();
+      if (session.status === "refreshed" || session.status === "initial-refresh") {
+        inboxDue = Math.min(inboxDue, nowMs);
+        sentDue = Math.min(sentDue, nowMs);
+      }
       const authBlocked = AUTH_BLOCKED_SESSION_STATUSES.has(session.status);
       // An interactive-required or refresh-failed hand-off cannot succeed on a
       // one-minute heartbeat; back off so the status stays honest without
@@ -240,6 +257,9 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
     async stop() {
       stopped = true;
       wakePending = false;
+      pendingWakeRecovery = false;
+      scheduledAtMs = null;
+      scheduledDelayMs = 0;
       lifecycle?.abort();
       if (timer) clearTimer(timer);
       timer = null;
@@ -251,6 +271,15 @@ export function createSyncScheduler({db,jobManager,maintainSession=ensureBackgro
       const nowMs = clock();
       inboxDue = Math.min(inboxDue, nowMs);
       sentDue = Math.min(sentDue, nowMs);
+      if (activeTick) {
+        wakePending = true;
+        return;
+      }
+      schedule(0);
+    },
+    wakeForRecovery() {
+      if (stopped) return;
+      pendingWakeRecovery = true;
       if (activeTick) {
         wakePending = true;
         return;

@@ -286,3 +286,39 @@ test("sidecar child jobs inherit the managed session handshake instead of the pl
   clearRuntimeHandshake();
   assert.equal(existsSync(MANAGED_FILE), false);
 });
+
+test("CoremailGateway reuses a newer persisted session before launching refreshSession", async () => {
+  resetSessionFiles();
+  const { CoremailGateway, configureCoremailGatewayDependencies } = await import("../src/infrastructure/coremail/coremail-gateway.js");
+  let refreshCalls = 0;
+  let diskSession = { sid: "fresh-sid", cookieString: "Coremail.sid=fresh-sid" };
+
+  configureCoremailGatewayDependencies({
+    getApiBase: () => "https://example.test/coremail",
+    loadSession: () => diskSession,
+    saveSession: (next) => { diskSession = next; },
+    refreshSession: async () => {
+      refreshCalls++;
+      throw new Error("should not call refreshSession when persisted session is valid");
+    },
+    pingSession: async (candidate) => candidate.sid === "fresh-sid"
+      ? { ok: true, reason: "ok", code: "S_OK", status: 200 }
+      : { ok: false, reason: "api-rejected", code: "FA_INVALID_SESSION", status: 200 },
+    coremailFetch: async () => new Response(JSON.stringify({ code: "S_OK" }), { status: 200 }),
+    htmlToText: (s) => s,
+    findHeader: () => null,
+    normalizeRecipientAddress: (a) => a,
+    resolveSingleMessageThread: async () => null,
+    analyzeReferenceQuotes: () => ({}),
+    authoredSignatureBlocks: () => [],
+    composeReplyContent: (h) => h,
+  });
+
+  const gw = new CoremailGateway();
+  gw.sid = "stale-sid";
+  gw.cookieString = "Coremail.sid=stale-sid";
+  const recovered = await gw._safeRefresh();
+  assert.equal(refreshCalls, 0);
+  assert.equal(recovered.sid, "fresh-sid");
+  assert.equal(gw.sid, "fresh-sid");
+});

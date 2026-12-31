@@ -168,10 +168,20 @@ const COMPONENT_LABELS: Record<string, string> = {
   "coremail.session": "邮箱会话认证",
   "sync.inbound": "收件增量同步",
   "sync.outbound": "发件增量同步",
+  "pipeline.daily": "晨间日报",
+  "search.index": "全文检索索引",
   "workspace.search": "工作区检索索引",
+  "integration.feishu": "飞书通知通道",
   "feishu.bot": "飞书通知通道",
+  "integration.obsidian": "Obsidian 知识写入",
   "obsidian.sync": "Obsidian 知识写入",
+  "knowledge.store": "知识库存储",
+  "knowledge.index": "知识检索索引",
+  "workspace.operations": "工作区操作台账",
+  "automation.agent": "Agent 自动化",
 };
+
+const NON_CORE_STATUS_COMPONENTS = new Set(["automation.agent", "pipeline.daily"]);
 
 const STATE_PRIORITY: Record<StatusComponent["state"], number> = {
   failed: 0,
@@ -502,15 +512,17 @@ export function ServiceStatusPanel({
     const inboundComp = byId.get("sync.inbound");
     const outboundComp = byId.get("sync.outbound");
     const localComp = byId.get("service.local");
-    const searchComp = byId.get("workspace.search");
-    const feishuComp = byId.get("feishu.bot");
-    const obsidianComp = byId.get("obsidian.sync");
+    const searchComp = byId.get("search.index") ?? byId.get("workspace.search");
+    const feishuComp = byId.get("integration.feishu") ?? byId.get("feishu.bot");
+    const obsidianComp = byId.get("integration.obsidian") ?? byId.get("obsidian.sync");
 
     const syncComps = [inboundComp, outboundComp].filter(Boolean) as StatusComponent[];
     const nextExpectedRaw = syncComps.find((c) => c.next_expected_at)?.next_expected_at ?? null;
     const healthyCount = status.components.filter((c) => c.state === "healthy").length;
     const issueCount = status.components.filter(
-      (c) => c.state === "failed" || c.state === "needs_action" || c.state === "stale",
+      (c) =>
+        !NON_CORE_STATUS_COMPONENTS.has(c.id)
+        && (c.state === "failed" || c.state === "needs_action" || c.state === "stale"),
     ).length;
 
     return {

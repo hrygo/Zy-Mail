@@ -19,60 +19,12 @@
     "reinstall",
     "resume"
   ],
-  "catalog_hash": "sha256:29ef9ae5bd5fb91042879248cd0fc9f88a16a456f2c4a3e5b0086cb4c7ab2d13",
-  "migration_bundle_hash": "sha256:cf3133c4fcb23ce13f310920e4dad11c9b1316eb5ec0664b746cb431ae10d1cc",
+  "catalog_hash": "sha256:7dd053fb89e3fa6bb8c359912ce2883818763114beda34cb3ed914da914eecff",
+  "migration_bundle_hash": "sha256:4255b3fb9f30f33e1897221412db3b236046e064ea1299b5cb93ab742d712b54",
   "contract": "executable",
   "current_schema": "v2-005-priority-rule-history",
   "workspace_schema": "v2-005-priority-rule-history",
   "direct_upgrades": [
-    {
-      "version": "2.1.0",
-      "revision": "fc4347721527118600a8753c109bfc852a8b97ec",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.1.1",
-      "revision": "94a112384a8c795a5eb32f22072e475bb809ec7d",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.2.0",
-      "revision": "895342567b2727f20c2a9490815063206a21620a",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.2.1",
-      "revision": "4f6903718d06a9e1eb021df6136294a4969cbe3d",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.2.2",
-      "revision": "6580abf270e93c1244dd06953a4ad7e39b71fe76",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.2.3",
-      "revision": "33d35282bf03f275497840526e30aabea5baafff",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.2.4",
-      "revision": "3a50b90ab8fcfd4565cb3c01ee3c60b2c7bfc24b",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
-    {
-      "version": "2.2.5",
-      "revision": "e0d82c37170e3e209967187fa7bbc70195d3b71a",
-      "profile_id": "epoch-2-f9d55734d40ea146",
-      "migrated_profile_id": null
-    },
     {
       "version": "2.3.0",
       "revision": "90bc7cf7e2c9eac09e7ad9d3d1b6d815481142d0",
@@ -142,5 +94,5 @@
     "historical_fingerprint": "disabled",
     "legacy_files_contract": "disabled"
   },
-  "policy_hash": "sha256:564f6821f04db4062f6c2d4d475052cdc012b24f7d39c98ab2ddc0b01e78774f"
+  "policy_hash": "sha256:31a4b3d8b8b075bf6b4162198bec87567f6d573daa02f6b1cdbaf2e085083865"
 }

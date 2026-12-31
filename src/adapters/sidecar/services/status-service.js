@@ -50,6 +50,85 @@ const SYNC_STALE_GRACE_MS = 5 * 60 * 1000;
 // success is stale even when no next_run_at was ever recorded.
 const SYNC_STALE_FALLBACK_MS = 15 * 60 * 1000;
 const SESSION_FRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const NON_CRITICAL_COMPONENTS = new Set(["automation.agent", "pipeline.daily"]);
+
+function cstDateFromMs(ms) {
+  return Number.isFinite(ms) ? new Date(ms + 8 * 3600000).toISOString().slice(0, 10) : null;
+}
+
+function dateFromDailyRun(runId, fallbackTimestamp) {
+  const match = String(runId ?? "").match(/(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const ms = Date.parse(String(fallbackTimestamp ?? ""));
+  return cstDateFromMs(ms);
+}
+
+function resolveLatestDailyCompletion(db, deployStatePath) {
+  const candidates = [];
+
+  if (workspaceTableExists(db, "daily_reports")) {
+    try {
+      const row = db.prepare(`
+        SELECT run_id, report_date, COALESCE(delivered_at, generated_at, created_at) AS completed_at
+        FROM daily_reports
+        ORDER BY report_date DESC, batch_seq DESC, completed_at DESC
+        LIMIT 1
+      `).get();
+      if (row?.report_date || row?.completed_at) {
+        candidates.push({
+          date: row.report_date || dateFromDailyRun(row.run_id, row.completed_at),
+          completedAt: row.completed_at || null,
+        });
+      }
+    } catch { /* fallback to other sources */ }
+  }
+
+  if (workspaceTableExists(db, "pipeline_runs")) {
+    try {
+      const row = db.prepare(`
+        SELECT run_id, completed_at, created_at
+        FROM pipeline_runs
+        WHERE pipeline = 'daily' AND status = 'completed'
+        ORDER BY COALESCE(completed_at, created_at) DESC
+        LIMIT 1
+      `).get();
+      if (row) {
+        const completedAt = row.completed_at || row.created_at || null;
+        candidates.push({
+          date: dateFromDailyRun(row.run_id, completedAt),
+          completedAt,
+        });
+      }
+    } catch { /* fallback to other sources */ }
+  }
+
+  if (deployStatePath && existsSync(deployStatePath)) {
+    try {
+      const deployData = JSON.parse(readFileSync(deployStatePath, "utf-8"));
+      const legacy = latestDeployCompletion(deployData);
+      if (legacy) {
+        candidates.push({
+          date: legacy.date || cstDateFromMs(Date.parse(String(legacy.completedAt ?? ""))),
+          completedAt: legacy.completedAt || null,
+        });
+      }
+    } catch { /* ignore unreadable legacy state */ }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((left, right) => {
+    if (left.date && right.date && left.date !== right.date) {
+      return right.date.localeCompare(left.date);
+    }
+    const rightMs = Date.parse(String(right.completedAt ?? ""));
+    const leftMs = Date.parse(String(left.completedAt ?? ""));
+    if (Number.isFinite(rightMs) && Number.isFinite(leftMs) && rightMs !== leftMs) {
+      return rightMs - leftMs;
+    }
+    return 0;
+  });
+  return candidates[0];
+}
 
 function isSyncOverdue(row, nowMillis) {
   const nextRun = Date.parse(row?.next_run_at ?? "");
@@ -237,40 +316,38 @@ export function getSystemStatus({ db, now = () => new Date(), deployStatePath = 
     action: ["failed", "stale"].includes(outboundState) ? "retry_outbound" : null,
   });
 
-  // 5. Daily pipeline (combine deploy-state freshness with pipeline_runs)
-  const latestDailyRun = db.prepare(`
-    SELECT run_id, status, created_at, completed_at
-    FROM pipeline_runs
-    WHERE pipeline = 'daily'
-    ORDER BY created_at DESC
-    LIMIT 1
-  `).get();
-  const deployStateExists = existsSync(deployStatePath);
-  let dailyState = "unknown";
-  let dailyMsg = "暂无日报部署记录";
-  let lastDeployedAt = null;
-  let completionDate = null;
-  if (deployStateExists) {
-    try {
-      const deployData = JSON.parse(readFileSync(deployStatePath, "utf-8"));
-      const completion = latestDeployCompletion(deployData);
-      lastDeployedAt = completion?.completedAt || null;
-      completionDate = completion?.date || null;
-      if (completion) {
-        const cstToday = new Date(currentMillis + 8 * 3600000).toISOString().slice(0, 10);
-        const isToday = completion.date === cstToday;
-        dailyState = isToday ? "healthy" : "stale";
-        dailyMsg = completion.date
-          ? (isToday ? `${completion.date} 日报部署完成` : `最近日报部署于 ${completion.date}（非今日）`)
-          : "最近日报部署正常";
-      }
-    } catch { }
+  // 5. Daily pipeline (merge daily_reports, completed pipeline_runs, and legacy deploy-state.json)
+  const latestDailyRun = workspaceTableExists(db, "pipeline_runs")
+    ? db.prepare(`
+        SELECT run_id, status, created_at, completed_at
+        FROM pipeline_runs
+        WHERE pipeline = 'daily'
+        ORDER BY created_at DESC
+        LIMIT 1
+      `).get()
+    : null;
+  const completion = resolveLatestDailyCompletion(db, deployStatePath);
+  const lastDeployedAt = completion?.completedAt || null;
+  const completionDate = completion?.date || null;
+  let dailyState = "not_started";
+  let dailyMsg = "暂无日报运行记录（由外部 Agent 调度）";
+  if (completion) {
+    const cstToday = cstDateFromMs(currentMillis);
+    const isToday = completionDate === cstToday;
+    dailyState = "healthy";
+    dailyMsg = completionDate
+      ? (isToday ? `${completionDate} 日报部署完成` : `最近日报完成于 ${completionDate}（由外部 Agent 调度）`)
+      : "最近日报部署正常";
   }
-  if (latestDailyRun && ["failed", "blocked"].includes(latestDailyRun.status)) {
+  const latestRunIsNewer = Boolean(
+    latestDailyRun
+    && (!lastDeployedAt || Date.parse(String(latestDailyRun.created_at || "")) > Date.parse(String(lastDeployedAt))),
+  );
+  if (latestDailyRun && ["failed", "blocked"].includes(latestDailyRun.status) && latestRunIsNewer) {
     dailyState = "failed";
     dailyMsg = `最近日报运行（${latestDailyRun.run_id}）状态异常：${latestDailyRun.status}`;
-  } else if (latestDailyRun && latestDailyRun.status !== "completed" && (!completionDate || (latestDailyRun.created_at || "") > (lastDeployedAt || ""))) {
-    dailyState = "degraded";
+  } else if (latestDailyRun && latestDailyRun.status !== "completed" && latestRunIsNewer) {
+    dailyState = "unknown";
     dailyMsg = `存在未完成日报运行（${latestDailyRun.run_id}，状态 ${latestDailyRun.status}）`;
   }
   components.push({
@@ -457,10 +534,10 @@ export function getSystemStatus({ db, now = () => new Date(), deployStatePath = 
   });
 
   // Calculate overall status by severity: needs_action > failed > stale > unknown > healthy.
-  // not_started is an intentional first-run state, and automation.agent is externally managed;
-  // neither should make the local service look unhealthy.
+  // not_started is an intentional first-run state; automation.agent and pipeline.daily are
+  // externally scheduled by the user's Agent and must not make local mail sync look stale or unhealthy.
   const criticalComponents = components.filter(
-    (c) => !["disabled", "not_started"].includes(c.state) && c.id !== "automation.agent"
+    (c) => !["disabled", "not_started"].includes(c.state) && !NON_CRITICAL_COMPONENTS.has(c.id)
   );
   let overall = "healthy";
 

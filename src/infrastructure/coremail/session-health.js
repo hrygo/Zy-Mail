@@ -3,7 +3,11 @@
  * implementation of the health side of CoremailGatewayPort; the base URL and
  * fetch implementation are injected by the caller.
  */
-import { coremailJsonEndpoint, isCoremailSessionRejection } from "../../domain/auth/session.js";
+import {
+  coremailJsonEndpoint,
+  isCoremailSessionRejection,
+  mergeSetCookiesIntoHeader,
+} from "../../domain/auth/session.js";
 
 export { coremailJsonEndpoint, isCoremailSessionRejection };
 
@@ -93,6 +97,22 @@ export async function pingSession(session, options = {}) {
     const code = typeof data?.code === "string" ? data.code : null;
     const successful = Number.isInteger(status) && status >= 200 && status < 300;
     if (successful && code === "S_OK") {
+      if (typeof options.onCookiesUpdated === "function") {
+        const setCookies = typeof response?.headers?.getSetCookie === "function"
+          ? response.headers.getSetCookie()
+          : [response?.headers?.get?.("set-cookie")].filter(Boolean);
+        if (setCookies.length > 0) {
+          const merged = mergeSetCookiesIntoHeader(session.cookieString, setCookies);
+          if (merged.changed && merged.cookieString) {
+            try {
+              options.onCookiesUpdated({
+                sid: merged.sid || session.sid,
+                cookieString: merged.cookieString,
+              });
+            } catch { /* cookie persistence failure must not invalidate a live probe */ }
+          }
+        }
+      }
       return result({ ok: true, reason: "ok", code, status });
     }
     if (status === 401 || ((successful || status === 403) && isCoremailSessionRejection(code))) {

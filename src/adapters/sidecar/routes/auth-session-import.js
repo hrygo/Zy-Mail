@@ -29,6 +29,7 @@ export async function authSessionImportRoutes(
     canonicalAccountEmail,
     db = null,
     onSessionImported = null,
+    onSessionWake = null,
     cookieUrlChecker = coremailBrowserCookieUrl,
     persistSessionImpl = persistAndVerifySession,
     selectBrowserAuthImpl = selectBrowserAuth,
@@ -147,5 +148,30 @@ export async function authSessionImportRoutes(
       ok: true,
       account: effectiveAccount || null,
     });
+  });
+
+  app.post("/api/auth/session-wake", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+
+    const hostResult = sessionService?.validateHost?.(request.headers.host);
+    if (!hostResult?.ok) {
+      return reply.code(403).send({
+        code: "INVALID_HOST",
+        message: "Request host is not an actual local listener",
+      });
+    }
+
+    const handshake = getRuntimeHandshake();
+    const expectedToken = sessionImportToken ?? handshake?.sessionImportToken;
+    const providedToken = request.headers["x-coremail-session-import-token"];
+    if (!expectedToken || !constantTimeEqualToken(providedToken, expectedToken)) {
+      return reply.code(401).send({
+        code: "UNAUTHORIZED",
+        message: "Missing or invalid session import token",
+      });
+    }
+
+    onSessionWake?.();
+    return reply.code(200).send({ ok: true });
   });
 }

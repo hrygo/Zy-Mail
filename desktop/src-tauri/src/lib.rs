@@ -29,10 +29,44 @@ use desktop_preferences::DesktopPreferencesState;
 use keychain::OsKeyringBackend;
 use state_machine::{DesktopPhase, DesktopRuntimeManager};
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
+
+const WAKE_SIGNAL_THROTTLE: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct WakeSignalState {
+    last_sent: Mutex<Option<Instant>>,
+}
+
+fn spawn_throttled_session_wake(app: &tauri::AppHandle) {
+    let should_send = {
+        let state = app.state::<WakeSignalState>();
+        let Ok(mut guard) = state.last_sent.lock() else {
+            return;
+        };
+        let now = Instant::now();
+        if guard.is_some_and(|prev| now.duration_since(prev) < WAKE_SIGNAL_THROTTLE) {
+            false
+        } else {
+            *guard = Some(now);
+            true
+        }
+    };
+    if !should_send {
+        return;
+    }
+    let Some((port, token)) = app.state::<DesktopRuntimeManager>().session_wake_target() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let _ = sidecar::post_session_wake(port, &token).await;
+    });
+}
 
 pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -509,7 +543,9 @@ pub fn run() {
         .manage(downloads::DownloadTracker::default())
         .manage(commands::DroppedFilesState::default())
         .manage(InteractiveAuthGate::default())
+        .manage(auth_flow::SilentAuthCircuitBreaker::default())
         .manage(AuthWindowWatchState::default())
+        .manage(WakeSignalState::default())
         .manage(deep_link::DeepLinkState::default())
         .manage(notifications::NotificationEngineState::default())
         .manage(window_state::WindowStateTracker::default())
@@ -779,6 +815,9 @@ pub fn run() {
                     }
                     WindowEvent::Focused(focused) => {
                         window_state::apply_platform_focus(window, *focused);
+                        if *focused {
+                            spawn_throttled_session_wake(window.app_handle());
+                        }
                     }
                     WindowEvent::DragDrop(drag_event) => {
                         use tauri::{DragDropEvent, Emitter};
@@ -829,6 +868,7 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
             focus_main_window(app_handle);
+            spawn_throttled_session_wake(app_handle);
         }
         RunEvent::Exit => {
             app_handle

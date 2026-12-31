@@ -6,15 +6,20 @@
 
 use crate::auth_webview::{
     extract_sid_from_cookies, extract_sid_from_url, filter_and_format_cookies_for_origin,
-    verify_terminal_origin, AuthBrokerError, AuthMode, BrokerAuthRequest, BrokerAuthSuccess,
-    CookieEntry, InteractiveAuthGate, DOM_PROBE_SCRIPT, INTERACTIVE_TIMEOUT,
+    is_authenticated_terminal_url, is_two_factor_or_login_transition_url, verify_terminal_origin,
+    AuthBrokerError, AuthMode, BrokerAuthRequest, BrokerAuthSuccess, CookieEntry,
+    InteractiveAuthGate, DOM_PROBE_SCRIPT, INTERACTIVE_TIMEOUT,
 };
 use crate::diagnostics::redact_sensitive_log_lines;
 use crate::ipc_server::AuthBrokerHandler;
+use crate::keychain::{
+    credential_fingerprint, read_mail_password_from_os_keychain, resolve_mail_credential_target,
+};
 use crate::sidecar::{resolve_bundled_sidecar_paths, SessionImportRequest};
 use crate::state_machine::{DesktopRuntimeManager, DesktopRuntimeSnapshot};
 use crate::webui_navigation::navigate_main_to_webui;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,9 +31,57 @@ pub const SILENT_AUTH_WINDOW_LABEL: &str = "coremail-auth-silent";
 pub const AUTH_STATE_EVENT: &str = "zymail://auth-window-state";
 /// Bound silent renewal so the Node client (30s default timeout) receives a
 /// clean 409 AUTH_INTERACTIVE_REQUIRED instead of aborting mid-flight.
-const SILENT_RENEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const SILENT_RENEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 const SILENT_RENEW_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+const SILENT_AUTOLOGIN_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+const SILENT_SUBMIT_FAIL_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 const MAIN_THREAD_OP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// In-memory circuit breaker preventing repeated silent auto-logins with a
+/// rejected password (which could lock an enterprise mailbox account).
+#[derive(Debug)]
+pub struct SilentAuthCircuitBreaker {
+    salt: [u64; 2],
+    rejected_fingerprint: Mutex<Option<[u64; 2]>>,
+}
+
+impl Default for SilentAuthCircuitBreaker {
+    fn default() -> Self {
+        let mut bytes = [0u8; 16];
+        let _ = getrandom::getrandom(&mut bytes);
+        let s0 = u64::from_le_bytes(bytes[..8].try_into().unwrap_or([0; 8]));
+        let s1 = u64::from_le_bytes(bytes[8..16].try_into().unwrap_or([0; 8]));
+        Self {
+            salt: [s0, s1],
+            rejected_fingerprint: Mutex::new(None),
+        }
+    }
+}
+
+impl SilentAuthCircuitBreaker {
+    pub fn fingerprint(&self, service: &str, account: &str, password: &str) -> [u64; 2] {
+        credential_fingerprint(self.salt, service, account, password)
+    }
+
+    pub fn is_blocked(&self, fingerprint: [u64; 2]) -> bool {
+        self.rejected_fingerprint
+            .lock()
+            .map(|guard| *guard == Some(fingerprint))
+            .unwrap_or(false)
+    }
+
+    pub fn record_rejection(&self, fingerprint: [u64; 2]) {
+        if let Ok(mut guard) = self.rejected_fingerprint.lock() {
+            *guard = Some(fingerprint);
+        }
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut guard) = self.rejected_fingerprint.lock() {
+            *guard = None;
+        }
+    }
+}
 
 /// Payload emitted to the `main` WebView as the native login window advances.
 /// Credentials (`sid`, cookies, local API token) are deliberately absent: the
@@ -301,6 +354,7 @@ pub fn open_coremail_login_webview(
         let deadline = std::time::Instant::now() + INTERACTIVE_TIMEOUT;
         let mut awaiting_email_emitted = false;
         let mut last_trace_key = String::new();
+        let mut last_rejected_sid: Option<String> = None;
         while std::time::Instant::now() < deadline {
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;
             if finished.load(Ordering::SeqCst) {
@@ -327,12 +381,14 @@ pub fn open_coremail_login_webview(
                 continue;
             };
             let origin_ok = verify_terminal_origin(&current_url_str, &trimmed_url).is_ok();
+            let terminal_ok = is_authenticated_terminal_url(&current_url_str, &trimmed_url);
             let now = now_epoch_secs();
             let url_sid = extract_sid_from_url(&current_url_str);
             let cookie_sid = extract_sid_from_cookies(&entries, &trimmed_url, now);
             let trace_key = format!(
-                "origin_ok={} has_url_sid={} has_cookie_sid={} cookie_count={}",
+                "origin_ok={} terminal_ok={} has_url_sid={} has_cookie_sid={} cookie_count={}",
                 origin_ok,
+                terminal_ok,
                 url_sid.is_some(),
                 cookie_sid.is_some(),
                 entries.len()
@@ -345,7 +401,7 @@ pub fn open_coremail_login_webview(
                 append_auth_trace(&format!("auth_poll url={path_only} {trace_key}"));
                 last_trace_key = trace_key;
             }
-            if !origin_ok {
+            if !terminal_ok {
                 continue;
             }
             let Ok(cookie_string) =
@@ -356,6 +412,9 @@ pub fn open_coremail_login_webview(
             let Some(sid) = url_sid.or(cookie_sid) else {
                 continue;
             };
+            if last_rejected_sid.as_deref() == Some(sid.as_str()) {
+                continue;
+            }
 
             let resolved_email = known_email.clone().or_else(|| {
                 watcher_app
@@ -384,24 +443,15 @@ pub fn open_coremail_login_webview(
                 continue;
             };
 
-            // Credentials are captured in memory: close the login window and
-            // release the single-flight gate before the Sidecar boot so the
-            // user sees an instant transition.
+            // Verify the candidate session against Coremail API BEFORE closing
+            // the login window so a half-authenticated 2FA SID never forces the
+            // user to restart sign-in from scratch.
             append_auth_trace("auth_state=detected");
-            // Claim completion exactly once: a manual harvest may already have
-            // taken over while the cookie read was in flight.
-            if finished.swap(true, Ordering::SeqCst) {
-                return;
-            }
-            if let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) {
-                let _ = win.close();
-            }
-            watcher_app.state::<InteractiveAuthGate>().release_flag();
             emit_auth_state(
                 &watcher_app,
                 AuthWindowStateEvent {
                     state: "detected",
-                    message: Some("已自动检测到登录成功，正在保存会话并启动本地引擎…".to_string()),
+                    message: Some("已检测到登录跳转，正在验证会话并启动本地引擎…".to_string()),
                     snapshot: None,
                 },
             );
@@ -411,20 +461,26 @@ pub fn open_coremail_login_webview(
                 Ok(a) => a,
                 Err(err) => {
                     append_auth_trace(&format!("auth_sidecar_paths_error err={err}"));
-                    emit_auth_state(
-                        &watcher_app,
-                        AuthWindowStateEvent {
-                            state: "error",
-                            message: Some(err.to_string()),
-                            snapshot: None,
-                        },
-                    );
+                    if !finished.swap(true, Ordering::SeqCst) {
+                        if let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) {
+                            let _ = win.close();
+                        }
+                        watcher_app.state::<InteractiveAuthGate>().release_flag();
+                        emit_auth_state(
+                            &watcher_app,
+                            AuthWindowStateEvent {
+                                state: "error",
+                                message: Some(err.to_string()),
+                                snapshot: None,
+                            },
+                        );
+                    }
                     return;
                 }
             };
 
             let session_req = SessionImportRequest {
-                sid,
+                sid: sid.clone(),
                 cookie_string,
                 auth: None,
                 final_url: current_url_str,
@@ -442,6 +498,16 @@ pub fn open_coremail_login_webview(
                 .await
             {
                 Ok(snapshot) => {
+                    if finished.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    if let Some(breaker) = watcher_app.try_state::<SilentAuthCircuitBreaker>() {
+                        breaker.clear();
+                    }
+                    if let Some(win) = watcher_app.get_webview_window(AUTH_WINDOW_LABEL) {
+                        let _ = win.close();
+                    }
+                    watcher_app.state::<InteractiveAuthGate>().release_flag();
                     append_auth_trace("auth_state=completed");
                     let _ = runtime_state.record_saved_profile(&email, Some(trimmed_url.clone()));
                     emit_auth_state(
@@ -458,20 +524,33 @@ pub fn open_coremail_login_webview(
                             let _ = main_win.set_focus();
                         }
                     }
+                    return;
                 }
                 Err(err) => {
+                    if watcher_app.get_webview_window(AUTH_WINDOW_LABEL).is_some()
+                        && !finished.load(Ordering::SeqCst)
+                    {
+                        last_rejected_sid = Some(sid);
+                        append_auth_trace(&format!(
+                            "auth_candidate_verify_failed_keep_waiting err={err}"
+                        ));
+                        continue;
+                    }
                     append_auth_trace(&format!("auth_complete_error err={err}"));
-                    emit_auth_state(
-                        &watcher_app,
-                        AuthWindowStateEvent {
-                            state: "error",
-                            message: Some(err.to_string()),
-                            snapshot: None,
-                        },
-                    );
+                    if !finished.swap(true, Ordering::SeqCst) {
+                        watcher_app.state::<InteractiveAuthGate>().release_flag();
+                        emit_auth_state(
+                            &watcher_app,
+                            AuthWindowStateEvent {
+                                state: "error",
+                                message: Some(err.to_string()),
+                                snapshot: None,
+                            },
+                        );
+                    }
+                    return;
                 }
             }
-            return;
         }
 
         // Timed out without completion: clean up the window and release the gate.
@@ -534,6 +613,9 @@ pub async fn complete_native_login(
         .await
         .map_err(|e| e.to_string())?;
     let _ = runtime.record_saved_profile(&saved_email, Some(saved_url));
+    if let Some(breaker) = app.try_state::<SilentAuthCircuitBreaker>() {
+        breaker.clear();
+    }
 
     if let Some(auth_win) = app.get_webview_window(AUTH_WINDOW_LABEL) {
         let _ = auth_win.close();
@@ -594,13 +676,21 @@ pub fn parse_cookie_header(cookie_string: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Decides whether a cookie from the saved session mirror should be seeded
+/// into the OS WebView cookie store. Only missing/expired session-id cookies
+/// are seeded so persistent device-trust, remember-me, and non-HttpOnly
+/// cookies managed by WKWebView/WebView2 are never clobbered.
+pub fn should_seed_cookie(name: &str, existing_valid_names: &HashSet<String>) -> bool {
+    is_coremail_session_cookie_name(name) && !existing_valid_names.contains(name.trim())
+}
+
 /// Seed the OS WebView cookie store from the saved session mirror so silent
 /// renewal can still harvest the HttpOnly `Coremail.sid` after an app restart.
 ///
-/// WKWebView does not persist session-scoped HttpOnly cookies across launches;
-/// without this the AuthBroker answers `409 AUTH_INTERACTIVE_REQUIRED` even
-/// though the saved API session is still valid. Returns the number of cookies
-/// accepted by the WebView. Never logs cookie names or values.
+/// Only seeds missing/expired `Coremail.sid` / `sid` cookies and never
+/// overwrites persistent non-SID cookies (such as 30-day device-trust or
+/// remember-me cookies). Returns the number of cookies accepted by the WebView.
+/// Never logs cookie names or values.
 pub fn seed_cookie_store_from_saved_session(
     win: &tauri::WebviewWindow,
     data_dir: &std::path::Path,
@@ -622,9 +712,25 @@ pub fn seed_cookie_store_from_saved_session(
     let Some(cookie_string) = value.get("cookieString").and_then(|v| v.as_str()) else {
         return 0;
     };
+    let now = now_epoch_secs();
+    let existing_valid_names: HashSet<String> = win
+        .cookies_for_url(parsed_url.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|cookie| {
+            cookie
+                .expires_datetime()
+                .map(|dt| dt.unix_timestamp() > now)
+                .unwrap_or(true)
+        })
+        .map(|cookie| cookie.name().trim().to_string())
+        .collect();
     let secure = parsed_url.scheme() == "https";
     let mut injected = 0;
     for (name, cookie_value) in parse_cookie_header(cookie_string) {
+        if !should_seed_cookie(&name, &existing_valid_names) {
+            continue;
+        }
         let mut cookie = tauri::webview::Cookie::new(name, cookie_value);
         cookie.set_domain(host.to_string());
         cookie.set_path("/");
@@ -731,6 +837,9 @@ pub async fn harvest_native_login_from_auth_window(
         .await
         .map_err(|e| e.to_string())?;
     let _ = runtime.record_saved_profile(&saved_email, Some(saved_url));
+    if let Some(breaker) = app.try_state::<SilentAuthCircuitBreaker>() {
+        breaker.clear();
+    }
 
     app.state::<AuthWindowWatchState>().mark_finished();
     if let Some(auth_win) = app.get_webview_window(AUTH_WINDOW_LABEL) {
@@ -769,7 +878,9 @@ fn evaluate_silent_auth_poll(
     account_hint: Option<String>,
     now_epoch_secs: i64,
 ) -> Option<BrokerAuthSuccess> {
-    verify_terminal_origin(current_url, expected_coremail_url).ok()?;
+    if !is_authenticated_terminal_url(current_url, expected_coremail_url) {
+        return None;
+    }
     let cookie_string =
         filter_and_format_cookies_for_origin(entries, expected_coremail_url, now_epoch_secs)
             .ok()?;
@@ -786,6 +897,57 @@ fn evaluate_silent_auth_poll(
         final_url: current_url.to_string(),
         extracted_account: account_hint,
     })
+}
+
+/// Builds a strictly scoped one-shot IIFE to submit the Coremail login form
+/// inside the hidden silent-renewal WebView. Credentials are JSON-escaped and
+/// never attached to `window`; graphical captcha or SMS verification pages are
+/// left untouched.
+fn build_silent_autologin_script(account: &str, password: &str) -> String {
+    let account_json = serde_json::to_string(account).unwrap_or_else(|_| "\"\"".to_string());
+    let password_json = serde_json::to_string(password).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r##"(() => {{
+  const isVisible = (el) => Boolean(el && el.offsetParent !== null);
+  if (isVisible(document.querySelector(".sms-verify-wrap"))) return;
+  if (isVisible(document.querySelector("input.j-vc-verify-code"))) return;
+  const uid = document.querySelector("#uid");
+  const pwd = document.querySelector("#fakePassword");
+  const submit = document.querySelector("button.j-submit");
+  if (!uid || !pwd || !submit) return;
+  const emit = (el) => {{
+    el.dispatchEvent(new Event("input", {{ bubbles: true }}));
+    el.dispatchEvent(new Event("change", {{ bubbles: true }}));
+  }};
+  uid.value = {account_json};
+  emit(uid);
+  pwd.value = {password_json};
+  emit(pwd);
+  for (const selector of ["input#saveUsername", "input.j-authorize-device"]) {{
+    const box = document.querySelector(selector);
+    if (box && !box.checked) box.click();
+  }}
+  submit.click();
+}})();"##
+    )
+}
+
+const SILENT_TRUST_DEVICE_SCRIPT: &str = r#"(() => {
+  const isVisible = (el) => Boolean(el && el.offsetParent !== null);
+  if (isVisible(document.querySelector(".sms-verify-wrap"))) return;
+  if (isVisible(document.querySelector("input.j-vc-verify-code"))) return;
+  if (isVisible(document.querySelector("input.j-verify-cell-code"))) return;
+  const trust = document.querySelector("input.j-trust");
+  if (trust && isVisible(trust)) trust.click();
+})();"#;
+
+fn eval_silent_window_script(app: &AppHandle, script: String) {
+    let app_clone = app.clone();
+    let _ = run_on_main_thread_blocking(app, MAIN_THREAD_OP_TIMEOUT, move || {
+        if let Some(win) = app_clone.get_webview_window(SILENT_AUTH_WINDOW_LABEL) {
+            let _ = win.eval(&script);
+        }
+    });
 }
 
 /// Ensures the hidden silent-renewal WebView is always closed on exit.
@@ -967,6 +1129,12 @@ impl TauriAuthBrokerHandler {
             app: self.app.clone(),
         };
 
+        let data_dir = crate::ipc_server::resolve_desktop_local_dir();
+        let breaker = self.app.try_state::<SilentAuthCircuitBreaker>();
+        let mut submitted = false;
+        let mut submitted_at: Option<std::time::Instant> = None;
+        let mut submitted_fingerprint: Option<[u64; 2]> = None;
+        let mut trust_clicked = false;
         let deadline = started + SILENT_RENEW_TIMEOUT;
         while std::time::Instant::now() < deadline {
             if auth_gate.is_silent_preempted() {
@@ -998,16 +1166,84 @@ impl TauriAuthBrokerHandler {
                 account_hint.clone(),
                 now,
             ) {
+                if let Some(cb) = breaker.as_ref() {
+                    cb.clear();
+                }
                 append_auth_trace(&format!(
-                    "silent_auth_state=completed elapsed_ms={} cleared={cleared}",
+                    "silent_auth_state=completed submitted={submitted} elapsed_ms={} cleared={cleared}",
                     started.elapsed().as_millis()
                 ));
                 return Ok(success);
             }
+
+            if !submitted
+                && started.elapsed() >= SILENT_AUTOLOGIN_DELAY
+                && verify_terminal_origin(&current_url_str, expected_url_str).is_ok()
+                && !is_two_factor_or_login_transition_url(&current_url_str)
+            {
+                if let Some((service, account)) =
+                    resolve_mail_credential_target(&data_dir, account_hint.as_deref())
+                {
+                    if let Some(password) = read_mail_password_from_os_keychain(&service, &account)
+                    {
+                        let fp = breaker
+                            .as_ref()
+                            .map(|cb| cb.fingerprint(&service, &account, &password));
+                        if fp.is_some_and(|val| breaker.as_ref().is_some_and(|cb| cb.is_blocked(val)))
+                        {
+                            append_auth_trace("silent_auth_skipped reason=credential_circuit_open");
+                        } else {
+                            let script = build_silent_autologin_script(&account, &password);
+                            eval_silent_window_script(&self.app, script);
+                            submitted = true;
+                            submitted_at = Some(std::time::Instant::now());
+                            submitted_fingerprint = fp;
+                            append_auth_trace("silent_auth_autologin_submitted");
+                        }
+                    }
+                }
+            } else if submitted
+                && !trust_clicked
+                && verify_terminal_origin(&current_url_str, expected_url_str).is_ok()
+            {
+                eval_silent_window_script(&self.app, SILENT_TRUST_DEVICE_SCRIPT.to_string());
+                trust_clicked = true;
+            }
+
+            if submitted
+                && submitted_at.is_some_and(|t| t.elapsed() >= SILENT_SUBMIT_FAIL_WAIT)
+                && !is_two_factor_or_login_transition_url(&current_url_str)
+                && !is_authenticated_terminal_url(&current_url_str, expected_url_str)
+            {
+                if let (Some(cb), Some(fp)) = (breaker.as_ref(), submitted_fingerprint) {
+                    cb.record_rejection(fp);
+                    append_auth_trace("silent_auth_credential_circuit_opened");
+                }
+                append_auth_trace(&format!(
+                    "silent_auth_state=interactive_required submitted=true elapsed_ms={} cleared={cleared}",
+                    started.elapsed().as_millis()
+                ));
+                return Err(AuthBrokerError::InteractiveRequired);
+            }
+        }
+
+        if submitted {
+            if let Some((current_url_str, _)) =
+                read_webview_state_sync(&self.app, SILENT_AUTH_WINDOW_LABEL)
+            {
+                if !is_two_factor_or_login_transition_url(&current_url_str)
+                    && !is_authenticated_terminal_url(&current_url_str, expected_url_str)
+                {
+                    if let (Some(cb), Some(fp)) = (breaker.as_ref(), submitted_fingerprint) {
+                        cb.record_rejection(fp);
+                        append_auth_trace("silent_auth_credential_circuit_opened");
+                    }
+                }
+            }
         }
 
         append_auth_trace(&format!(
-            "silent_auth_state=interactive_required elapsed_ms={} cleared={cleared}",
+            "silent_auth_state=interactive_required submitted={submitted} elapsed_ms={} cleared={cleared}",
             started.elapsed().as_millis()
         ));
         Err(AuthBrokerError::InteractiveRequired)
@@ -1210,5 +1446,59 @@ mod tests {
             )
             .is_none()
         );
+
+        // 2FA transition pages must never be accepted even with a fresh SID.
+        assert!(
+            evaluate_silent_auth_poll(
+                "https://email.corp.local/coremail/index.jsp?sid=FRESH_RENEWED_SID#verify",
+                &fresh_entries,
+                expected,
+                Some("OLD_EXPIRED_SID"),
+                None,
+                now,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn seed_cookie_predicate_only_backfills_missing_session_id_cookies() {
+        let mut existing = HashSet::new();
+        existing.insert("Coremail".to_string());
+        assert!(should_seed_cookie("Coremail.sid", &existing));
+        assert!(should_seed_cookie("sid", &existing));
+        assert!(!should_seed_cookie("Coremail", &existing));
+        assert!(!should_seed_cookie("CoremailReferer", &existing));
+
+        existing.insert("Coremail.sid".to_string());
+        assert!(!should_seed_cookie("Coremail.sid", &existing));
+    }
+
+    #[test]
+    fn silent_auth_circuit_breaker_blocks_rejected_secret_until_rotated_or_cleared() {
+        let breaker = SilentAuthCircuitBreaker::default();
+        let old_fp = breaker.fingerprint("svc", "user@example.test", "old-pw");
+        let new_fp = breaker.fingerprint("svc", "user@example.test", "new-pw");
+        assert!(!breaker.is_blocked(old_fp));
+        breaker.record_rejection(old_fp);
+        assert!(breaker.is_blocked(old_fp));
+        assert!(!breaker.is_blocked(new_fp));
+        breaker.clear();
+        assert!(!breaker.is_blocked(old_fp));
+    }
+
+    #[test]
+    fn silent_autologin_script_escapes_credentials_and_avoids_globals() {
+        let script = build_silent_autologin_script(
+            "user\"@example.test",
+            "p'w\"\\`$(alert(1))",
+        );
+        assert!(script.contains(r#"uid.value = "user\"@example.test";"#));
+        assert!(script.contains(r#"pwd.value = "p'w\"\\`$(alert(1))";"#));
+        assert!(!script.contains("window.__"));
+        assert!(script.contains("j-authorize-device"));
+        assert!(script.contains("saveUsername"));
+        assert!(script.contains(".sms-verify-wrap"));
+        assert!(script.contains("input.j-vc-verify-code"));
     }
 }
