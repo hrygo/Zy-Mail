@@ -750,5 +750,6 @@ describe("Sidebar", () => {
     const collapsedPill = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-update-ready-pill"]');
     expect(collapsedPill?.getAttribute("aria-label")).toBe("v2.4.3 已就绪，点击重启升级");
     expect(collapsedPill?.classList.contains("sidebar-update-ready--collapsed")).toBe(true);
+    expect(container!.querySelector('[role="status"]')?.textContent).toContain("v2.4.3 已就绪");
   });
 });

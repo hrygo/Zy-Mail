@@ -13,6 +13,7 @@ import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
 import {
   exportDesktopDiagnostics,
   fetchDesktopIntegrationStatus,
+  hasTauriBridge,
   retryDesktopIntegration,
   useRuntimeSurface,
   type DesktopIntegrationStatus,
@@ -53,6 +54,7 @@ export interface SettingsPanelProps {
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
   onOpenUpdate?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onOpenOnboarding?: () => void;
+  desktopUpdateManaged?: boolean;
   desktopUpdateState?: DesktopUpdateSnapshot | null;
   desktopUpdateRestarting?: boolean;
   onCheckDesktopUpdate?: (downloadNow?: boolean) => void;
@@ -173,6 +175,7 @@ export function SettingsPanel({
   onNavigationGuardChange,
   onOpenUpdate,
   onOpenOnboarding,
+  desktopUpdateManaged,
   desktopUpdateState = null,
   desktopUpdateRestarting = false,
   onCheckDesktopUpdate,
@@ -186,6 +189,7 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const { surfaceInfo, loading: surfaceLoading } = useRuntimeSurface(surfaceOverride);
   const isStandaloneDesktop = !surfaceLoading && surfaceInfo?.surface === "standalone-desktop";
+  const isDesktopUpdateManaged = desktopUpdateManaged ?? (isStandaloneDesktop && hasTauriBridge());
   const isMacDesktop = isStandaloneDesktop && resolveDesktopPlatform() === "macos";
 
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
@@ -371,7 +375,7 @@ export function SettingsPanel({
       <span className="settings-version-pill ui-header-pill" aria-label={`当前版本 ${APP_VERSION}`}>
         {APP_VERSION}
       </span>
-      {!isStandaloneDesktop && onOpenUpdate && (
+      {!isDesktopUpdateManaged && onOpenUpdate && (
         <button
           type="button"
           className="btn btn-sm btn-secondary"
@@ -787,7 +791,7 @@ export function SettingsPanel({
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">{BRAND_DISPLAY_NAME} {APP_VERSION}</span>
                     <span className="settings-info-row__hint" data-testid="settings-update-summary">
-                      {isStandaloneDesktop
+                      {isDesktopUpdateManaged
                         ? (() => {
                             const state = desktopUpdateState;
                             if (!state) return "可在右侧手动检查更新，或前往「通用与桌面」设置自动静默下载。";
@@ -829,7 +833,7 @@ export function SettingsPanel({
                     </span>
                   </div>
                   <div className="settings-pref-actions">
-                    {isStandaloneDesktop ? (
+                    {isDesktopUpdateManaged ? (
                       <>
                         {desktopUpdateState?.phase === "ready_to_restart" && onRestartToUpdate && (
                           <button

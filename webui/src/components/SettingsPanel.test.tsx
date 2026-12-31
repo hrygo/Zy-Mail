@@ -421,7 +421,7 @@ describe("SettingsPanel", () => {
     };
 
     const cases: Array<{
-      state: Record<string, unknown>;
+      state: Record<string, unknown> | null;
       summaryContains: string;
       checkDisabled?: boolean;
       checkHidden?: boolean;
@@ -429,7 +429,12 @@ describe("SettingsPanel", () => {
       releaseLinkHref?: string;
       restartDisabled?: boolean;
       restarting?: boolean;
+      clickRetry?: boolean;
     }> = [
+      {
+        state: null,
+        summaryContains: "可在右侧手动检查更新",
+      },
       {
         state: { ...baseState, phase: "idle", autoUpdateEnabled: true },
         summaryContains: "自动静默检查已就绪",
@@ -455,6 +460,17 @@ describe("SettingsPanel", () => {
       {
         state: { ...baseState, phase: "available", autoUpdateEnabled: false, targetVersion: "2.5.0" },
         summaryContains: "未开启自动静默下载",
+        downloadVisible: true,
+      },
+      {
+        state: {
+          ...baseState,
+          phase: "available",
+          autoUpdateEnabled: true,
+          targetVersion: "2.5.0",
+          errorMessage: "该版本此前自动升级失败已暂停自动重试",
+        },
+        summaryContains: "已暂停自动重试",
         downloadVisible: true,
       },
       {
@@ -492,6 +508,7 @@ describe("SettingsPanel", () => {
       {
         state: { ...baseState, phase: "error", errorMessage: "网络超时" },
         summaryContains: "网络超时",
+        clickRetry: true,
       },
       {
         state: { ...baseState, phase: "ready_to_restart", targetVersion: "2.5.0", readyToRestart: true },
@@ -503,10 +520,16 @@ describe("SettingsPanel", () => {
     ];
 
     for (const c of cases) {
-      document.body.innerHTML = "";
+      if (root) {
+        await act(() => root?.unmount());
+        root = undefined;
+      }
+      container?.remove();
+      container = undefined;
       const el = await renderSettings({
         initialSection: "shortcuts",
         surfaceOverride: DESKTOP_SURFACE,
+        desktopUpdateManaged: true,
         desktopUpdateState: c.state as never,
         desktopUpdateRestarting: c.restarting,
         onCheckDesktopUpdate,
@@ -520,11 +543,18 @@ describe("SettingsPanel", () => {
       else {
         expect(checkBtn).not.toBeNull();
         expect(checkBtn?.disabled).toBe(Boolean(c.checkDisabled));
+        if (c.clickRetry) {
+          onCheckDesktopUpdate.mockClear();
+          await act(async () => {
+            checkBtn?.click();
+          });
+          expect(onCheckDesktopUpdate).toHaveBeenCalledWith(false);
+        }
       }
       const downloadBtn = el.querySelector<HTMLButtonElement>('[data-testid="settings-download-update"]');
       if (c.downloadVisible) {
         expect(downloadBtn).not.toBeNull();
-        if (c.state.autoUpdateEnabled === false) {
+        if (c.state && c.state.autoUpdateEnabled === false) {
           onCheckDesktopUpdate.mockClear();
           await act(async () => {
             downloadBtn?.click();
@@ -545,5 +575,21 @@ describe("SettingsPanel", () => {
       }
     }
     expect(onOpenUpdate).not.toHaveBeenCalled();
+
+    // Non-Tauri browser accessing a desktop-hosted loopback origin must fall back away from dead native actions.
+    if (root) {
+      await act(() => root?.unmount());
+      root = undefined;
+    }
+    container?.remove();
+    container = undefined;
+    const browserEl = await renderSettings({
+      initialSection: "shortcuts",
+      surfaceOverride: DESKTOP_SURFACE,
+      onCheckDesktopUpdate,
+      onOpenUpdate,
+    });
+    expect(browserEl.querySelector('[data-testid="settings-check-update"]')).toBeNull();
+    expect(browserEl.querySelector('[data-testid="settings-check-update-btn"]')).not.toBeNull();
   });
 });

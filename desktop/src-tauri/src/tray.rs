@@ -508,12 +508,31 @@ fn handle_tray_menu_event(app: &AppHandle, id: &str) {
         "tray_install_cli" => handle_desktop_integration_menu_retry(app),
         "tray_diagnostics" => export_diagnostics_from_tray(),
         "tray_restart_update" => {
-            let webui_ready = app.get_webview_window("main").is_some()
-                && app
-                    .state::<DesktopRuntimeManager>()
-                    .snapshot()
-                    .is_ok_and(|snap| snap.phase.is_webui_ready());
-            if webui_ready {
+            let can_delegate_to_webui = app
+                .get_webview_window("main")
+                .zip(
+                    app.state::<DesktopRuntimeManager>()
+                        .snapshot()
+                        .ok()
+                        .filter(|snap| snap.phase.is_webui_ready())
+                        .and_then(|snap| snap.webui_origin),
+                )
+                .is_some_and(|(window, expected_origin)| {
+                    let Ok(url) = window.url() else {
+                        return false;
+                    };
+                    let Ok(expected) = url::Url::parse(&expected_origin) else {
+                        return false;
+                    };
+                    let same_origin = url.scheme() == expected.scheme()
+                        && url.host_str() == expected.host_str()
+                        && url.port_or_known_default() == expected.port_or_known_default();
+                    let in_recall_approval = url
+                        .query_pairs()
+                        .any(|(key, _)| key == "mail_recall_approval_request_id");
+                    same_origin && !in_recall_approval
+                });
+            if can_delegate_to_webui {
                 crate::focus_main_window(app);
                 emit_tray_command(app, "restart_to_update");
             } else {

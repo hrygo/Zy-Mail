@@ -778,14 +778,14 @@ export function Sidebar({
                   </button>
                 </div>
               )}
-              <span className="sr-only" role="status" aria-live="polite">
-                {desktopUpdateManaged
-                  ? (readyUpdateVersion ? `新版本 ${readyUpdateVersion} 已就绪，可随时点击重启升级` : "")
-                  : (showPulse ? `软件更新，${updateDetail}` : "")}
-              </span>
             </>
           )}
         </div>
+        <span className="sr-only" role="status" aria-live="polite">
+          {desktopUpdateManaged
+            ? (readyUpdateVersion ? `新版本 ${readyUpdateVersion} 已就绪，可随时点击重启升级` : "")
+            : (showPulse ? `软件更新，${updateDetail}` : "")}
+        </span>
       </div>
     </nav>
   );
