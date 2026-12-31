@@ -40,6 +40,7 @@ interface TodayPanelProps {
   onSync?: (type: "fetch" | "fetchSent") => void;
   onEmailReadChange?: (emailId: number, isRead: boolean) => void;
   onEmailReadChanges?: (changes: Array<{ emailId: number; isRead: boolean }>) => void;
+  onEmailTriageChange?: (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => void;
   syncRunning?: boolean;
   initialViewState?: TodayViewState;
   onViewStateChange?: (state: TodayViewState) => void;
@@ -244,9 +245,15 @@ export function TodayPanel({
   onNavigateMailDrafts,
   onEmailReadChange,
   onEmailReadChanges,
+  onEmailTriageChange,
   initialViewState,
   onViewStateChange,
 }: TodayPanelProps) {
+  const handleDetailTriageChange = (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => {
+    onEmailTriageChange?.(emailId, state);
+    void refresh();
+    void loadWorkSummary().catch(() => {});
+  };
   const initialView = useRef(initialViewState).current;
   const [restoringView, setRestoringView] = useState(Boolean(initialView));
   const [activeTab, setActiveTab] = useState<TodayActiveTab>(() => readInitialActiveTab(initialView));
@@ -2056,10 +2063,7 @@ export function TodayPanel({
                   version={version}
                   onSelectMailById={showMail}
                   onReadChange={handleLocalReadChange}
-                  onTriageChange={() => {
-                    void refresh();
-                    void loadWorkSummary().catch(() => {});
-                  }}
+                  onTriageChange={handleDetailTriageChange}
                   onClassificationChange={() => {
                     void refresh();
                     void loadWorkSummary().catch(() => {});
@@ -2078,10 +2082,7 @@ export function TodayPanel({
                   version={version}
                   onReadChange={handleLocalReadChange}
                   onReadChanges={handleLocalReadChanges}
-                  onTriageChange={() => {
-                    void refresh();
-                    void loadWorkSummary().catch(() => {});
-                  }}
+                  onTriageChange={handleDetailTriageChange}
                   onClassificationChange={() => {
                     void refresh();
                     void loadWorkSummary().catch(() => {});
@@ -2125,10 +2126,7 @@ export function TodayPanel({
                   readState={selected.mail?.id === mailId ? selected.mail.is_read : undefined}
                   onSelectMailById={showMail}
                   onReadChange={handleLocalReadChange}
-                  onTriageChange={() => {
-                    void refresh();
-                    void loadWorkSummary().catch(() => {});
-                  }}
+                  onTriageChange={handleDetailTriageChange}
                   onClassificationChange={() => {
                     void refresh();
                     void loadWorkSummary().catch(() => {});

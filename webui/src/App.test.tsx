@@ -4265,6 +4265,32 @@ test("rescuing zero-result outbound search into spam syncs header scope dropdown
   const lastEmailsReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
   expect(lastEmailsReq).toContain("direction=inbound");
   expect(lastEmailsReq).toContain("triage_state=spam");
+
+  // Switching header scope back to outbound clears triageState=spam and exits spam-only mode
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(scopeSelect, "outbound");
+    scopeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+  });
+  const outboundReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
+  expect(outboundReq).toContain("direction=outbound");
+  expect(outboundReq).not.toContain("triage_state=spam");
+  expect(container.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：发件（不含垃圾邮件）");
+
+  // Rescue again into inbound spam, then switch header scope to all -> clears triageState=spam cleanly
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(scopeSelect, "all");
+    scopeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+  });
+  const allReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
+  expect(allReq).toContain("direction=all");
+  expect(allReq).not.toContain("triage_state=spam");
+  expect(container.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：全部邮件（不含垃圾邮件）");
 });
 
 test("UI-02: leaving search view clears draft and committedValue so non-search pages do not stay dirty", async () => {

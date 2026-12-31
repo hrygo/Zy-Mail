@@ -1969,7 +1969,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         setDetailVersion((v) => v + 1);
       }
     }
-    if (state === "spam" || (activeTriage === "spam" && state === "open")) {
+    if (state === "spam" || (activeViewRef.current === "mail" && activeTriage === "spam" && state === "open")) {
       showSpamUndoToast([emailId], state);
     }
     if (activeViewRef.current === "today") {
@@ -2129,6 +2129,19 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     clearWorkspaceSelection();
   };
 
+  const sanitizeSearchFiltersForScope = (
+    filters: MailSearchFilters,
+    nextScope: MailSearchFilters["direction"],
+  ): MailSearchFilters => normalizeMailSearchFilters({
+    ...filters,
+    direction: nextScope,
+    ...(nextScope === "outbound"
+      ? { triageState: filters.triageState === "spam" ? "all" : filters.triageState, includeSpam: false }
+      : filters.triageState === "spam" && nextScope !== "inbound"
+        ? { triageState: "all", includeSpam: false }
+        : {}),
+  });
+
   const submitGlobalSearch = (
     nextQuery: string,
     nextScope: MailSearchContext["filters"]["direction"] = searchDraftScope,
@@ -2161,7 +2174,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     const nextContext = createEmptyMailSearchContext({
       query: nextQuery,
       keywordMode: recentRecord?.keywordMode || searchDraftKeywordMode,
-      filters: normalizeMailSearchFilters({ ...baseFilters, direction: nextScope }),
+      filters: recentRecord
+        ? normalizeMailSearchFilters({ ...baseFilters, direction: nextScope })
+        : sanitizeSearchFiltersForScope(baseFilters, nextScope),
       pageSize: searchContext.pageSize,
       sort: recentRecord?.sort || (nextQuery.trim() ? "relevance" : "latest"),
     });
@@ -2182,7 +2197,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   const handleSearchScopeChange = (nextScope: MailSearchContext["filters"]["direction"]) => {
     setSearchDraftScope(nextScope);
-    setSearchDraftFilters((current) => normalizeMailSearchFilters({ ...current, direction: nextScope }));
+    setSearchDraftFilters((current) => sanitizeSearchFiltersForScope(current, nextScope));
     if (view === "search" && searchDraft.trim() === searchContext.query) {
       submitGlobalSearch(searchContext.query, nextScope);
     }
@@ -3313,6 +3328,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onSync={requestSync}
               onEmailReadChange={handleEmailReadChange}
               onEmailReadChanges={handleEmailReadChanges}
+              onEmailTriageChange={(emailId, state) => handleEmailTriageChange(emailId, state, { fromDetail: true })}
               syncRunning={syncRunning}
             />
           </div>

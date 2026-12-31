@@ -11,6 +11,7 @@ vi.mock("./MailDetail", () => ({
     onOpenHumanCompose,
     onOpenDailyReport,
     onReadChange,
+    onTriageChange,
     onClassificationChange,
     todaySlot,
   }: {
@@ -18,6 +19,7 @@ vi.mock("./MailDetail", () => ({
     onOpenHumanCompose?: (launch: HumanComposeLaunch) => void;
     onOpenDailyReport?: (runId: string) => void;
     onReadChange?: (emailId: number, isRead: boolean) => void;
+    onTriageChange?: (emailId: number, state: "open" | "handled" | "snoozed" | "spam") => void;
     onClassificationChange?: (emailId: number, level: "P0" | "P1" | "P2" | null) => void;
     todaySlot?: {
       headerClose?: React.ReactNode;
@@ -37,6 +39,9 @@ vi.mock("./MailDetail", () => ({
           <button type="button" data-testid="mock-mark-read" onClick={() => onReadChange(id, true)}>模拟标为已读</button>
           <button type="button" data-testid="mock-mark-unread" onClick={() => onReadChange(id, false)}>模拟标为未读</button>
         </>
+      )}
+      {onTriageChange && (
+        <button type="button" data-testid="mock-mark-spam" onClick={() => onTriageChange(id, "spam")}>模拟标为垃圾</button>
       )}
       {onClassificationChange && (
         <button type="button" data-testid="mock-change-level" onClick={() => onClassificationChange(id, "P2")}>模拟改判分类</button>
@@ -1838,10 +1843,11 @@ describe("Today restore latch", () => {
       return undefined;
     });
     const onEmailReadChanges = vi.fn();
+    const onEmailTriageChange = vi.fn();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    await act(async () => root.render(<TodayPanel onEmailReadChanges={onEmailReadChanges} />));
+    await act(async () => root.render(<TodayPanel onEmailReadChanges={onEmailReadChanges} onEmailTriageChange={onEmailTriageChange} />));
 
     const row = () => container.querySelector('[data-card-key="email:102"]');
     expect(row()?.querySelector(".today-unread-dot")).not.toBeNull();
@@ -1862,6 +1868,10 @@ describe("Today restore latch", () => {
     await act(async () => changeLevelBtn.click());
     const focusCallsAfter = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/today/focus")).length;
     expect(focusCallsAfter).toBeGreaterThan(focusCallsBefore);
+
+    const markSpamBtn = container.querySelector('[data-testid="mock-mark-spam"]') as HTMLButtonElement;
+    await act(async () => markSpamBtn.click());
+    expect(onEmailTriageChange).toHaveBeenCalledWith(102, "spam");
   });
 
   it("falls back to a neutral missing-today state instead of displaying a historical daily report as today's", async () => {

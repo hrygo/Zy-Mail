@@ -5582,16 +5582,8 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast__action-btn--secondary {
-  border-color: var(--control-border-muted);
   background: var(--color-transparent);
-  color: var(--text-secondary);
   font-weight: var(--weight-medium);
-}
-
-.sync-toast__action-btn--secondary:hover {
-  border-color: var(--control-border-hover);
-  background: var(--surface-hover);
-  color: var(--text-primary);
 }
 
 .sync-toast--success .sync-toast__action-btn--secondary {
@@ -5600,7 +5592,6 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast--success .sync-toast__action-btn--secondary:hover {
-  border-color: var(--status-success-hover-border);
   background: var(--status-success-hover-bg);
   color: var(--status-success-hover-fg);
 }
@@ -5611,7 +5602,6 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast--running .sync-toast__action-btn--secondary:hover {
-  border-color: var(--status-info-hover-border);
   background: var(--status-info-hover-bg);
   color: var(--status-info-hover-fg);
 }
@@ -5622,7 +5612,6 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .sync-toast--error .sync-toast__action-btn--secondary:hover {
-  border-color: var(--status-danger-hover-border);
   background: var(--status-danger-hover-bg);
   color: var(--status-danger-hover-fg);
 }

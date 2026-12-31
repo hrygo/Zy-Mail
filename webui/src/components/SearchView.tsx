@@ -146,7 +146,7 @@ function scopeDescription(filters: MailSearchFilters): string {
   if (filters.triageState === "spam") {
     return `${scopeLabel(filters.direction)}（仅垃圾邮件）`;
   }
-  const includesSpam = filters.triageState === "all" && filters.includeSpam;
+  const includesSpam = filters.direction !== "outbound" && filters.triageState === "all" && filters.includeSpam;
   return `${scopeLabel(filters.direction)}（${includesSpam ? "含" : "不含"}垃圾邮件）`;
 }
 
@@ -205,7 +205,10 @@ export function SearchView({
   const wasAdvancedOpenRef = useRef(false);
   const hasQuery = context.query.trim().length > 0;
   const hasEffectiveSearch = isMailSearchContextEffective(context);
-  const filterEntries = mailSearchFilterEntries(context.filters);
+  const includeSpamAllowed = context.filters.direction !== "outbound" && context.filters.triageState === "all";
+  const filterEntries = mailSearchFilterEntries(context.filters).filter(
+    (entry) => entry.key !== "includeSpam" || includeSpamAllowed,
+  );
   const hasFilters = filterEntries.length > 0;
   const selectedMail = results.find((mail) => mail.id === selectedEmailId);
   const showList = selectedEmailId === null;
@@ -488,12 +491,13 @@ export function SearchView({
 
   const staleResults = loading && results.length > 0;
   const showSkeleton = loading && results.length === 0;
-  const effectivelyIncludesSpam = context.filters.triageState === "all" && context.filters.includeSpam;
+  const effectivelyIncludesSpam = includeSpamAllowed && context.filters.includeSpam;
   const canSearchSpam = context.filters.triageState !== "spam" && !effectivelyIncludesSpam;
+  const draftIncludeSpamDisabled = filterDraft.triageState !== "all" || filterDraft.direction === "outbound";
   const allDirectionFilters = normalizeMailSearchFilters({
     ...context.filters,
     direction: "all",
-    ...(context.filters.triageState === "spam" ? { triageState: "all" } : {}),
+    ...(context.filters.triageState === "spam" ? { triageState: "all", includeSpam: false } : {}),
   });
   const canBroadenToAllMail = context.filters.direction !== "all"
     && (context.filters.triageState !== "spam" || isMailSearchContextEffective({ ...context, filters: allDirectionFilters }));
@@ -627,7 +631,14 @@ export function SearchView({
                     </label>
                     <label>
                       <span>{FILTER_LABELS.triageState}</span>
-                      <select name="triageState" value={filterDraft.triageState} onChange={(event) => updateDraft({ triageState: event.target.value as MailSearchFilters["triageState"] })}>
+                      <select
+                        name="triageState"
+                        value={filterDraft.triageState}
+                        onChange={(event) => {
+                          const nextTriage = event.target.value as MailSearchFilters["triageState"];
+                          updateDraft(nextTriage === "all" ? { triageState: nextTriage } : { triageState: nextTriage, includeSpam: false });
+                        }}
+                      >
                         <option value="all">全部</option>
                         <option value="open">待处理</option>
                         <option value="handled">已处理</option>
@@ -639,7 +650,8 @@ export function SearchView({
                       <input
                         name="includeSpam"
                         type="checkbox"
-                        checked={filterDraft.includeSpam}
+                        disabled={draftIncludeSpamDisabled}
+                        checked={!draftIncludeSpamDisabled && filterDraft.includeSpam}
                         onChange={(event) => updateDraft({ includeSpam: event.target.checked })}
                       />
                       <span>在结果中包含垃圾邮件</span>
@@ -671,7 +683,10 @@ export function SearchView({
                     <div className="search-view__filter-actions">
                       <button type="button" className="btn btn-secondary btn-sm" onClick={closeAdvancedFilters}>取消</button>
                       <button type="button" className="btn btn-primary btn-sm" onClick={() => {
-                        onFiltersApply(normalizeMailSearchFilters(filterDraft));
+                        onFiltersApply(normalizeMailSearchFilters({
+                          ...filterDraft,
+                          ...(draftIncludeSpamDisabled ? { includeSpam: false } : {}),
+                        }));
                         setAdvancedOpen(false);
                       }}>应用筛选</button>
                     </div>

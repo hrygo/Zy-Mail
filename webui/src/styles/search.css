@@ -2839,6 +2839,12 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   }
 }
 
+@media (pointer: coarse) {
+  .workspace-sidebar-nav .sidebar-nav__secondary-toggle {
+    min-height: var(--button-target-coarse);
+  }
+}
+
 @media (max-width: 480px) {
   .brand-banner-silver,
   .zymail-header > .brand-banner-silver {
