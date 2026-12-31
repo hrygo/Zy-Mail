@@ -478,8 +478,8 @@ pub async fn check_desktop_update(
 }
 
 #[tauri::command]
-pub fn restart_to_apply_desktop_update(app: AppHandle) -> Result<(), String> {
-    crate::desktop_updater::trigger_restart_to_apply(&app)
+pub async fn restart_to_apply_desktop_update(app: AppHandle) -> Result<(), String> {
+    crate::desktop_updater::prepare_restart_to_apply(app).await
 }
 
 #[tauri::command]

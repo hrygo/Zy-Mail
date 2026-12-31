@@ -508,9 +508,24 @@ fn handle_tray_menu_event(app: &AppHandle, id: &str) {
         "tray_install_cli" => handle_desktop_integration_menu_retry(app),
         "tray_diagnostics" => export_diagnostics_from_tray(),
         "tray_restart_update" => {
-            if let Err(error) = crate::desktop_updater::trigger_restart_to_apply(app) {
-                tracing::warn!(%error, "Failed to restart and apply staged update from tray");
+            let webui_ready = app.get_webview_window("main").is_some()
+                && app
+                    .state::<DesktopRuntimeManager>()
+                    .snapshot()
+                    .is_ok_and(|snap| snap.phase.is_webui_ready());
+            if webui_ready {
                 crate::focus_main_window(app);
+                emit_tray_command(app, "restart_to_update");
+            } else {
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        crate::desktop_updater::prepare_restart_to_apply(app_handle.clone()).await
+                    {
+                        tracing::warn!(%error, "Failed to restart and apply staged update from tray");
+                        crate::focus_main_window(&app_handle);
+                    }
+                });
             }
         }
         "tray_quit" => {

@@ -819,7 +819,16 @@ html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondar
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
-.sidebar-update-ready:hover {
+.sidebar-update-ready > svg {
+  flex: 0 0 auto;
+}
+
+.sidebar-update-ready:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.sidebar-update-ready:hover:not(:disabled) {
   background: var(--status-info-hover-bg);
 }
 
@@ -2953,7 +2962,8 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   .sidebar-hub__status-trigger,
   .sidebar-hub__settings-trigger,
   .workspace-sidebar-nav .sidebar-nav__secondary-toggle,
-  .sidebar-nav__secondary-chevron {
+  .sidebar-nav__secondary-chevron,
+  .sidebar-update-ready {
     transition: none;
   }
 

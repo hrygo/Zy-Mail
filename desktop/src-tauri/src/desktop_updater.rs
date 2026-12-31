@@ -3,8 +3,8 @@
 //! Reuses the existing v2.x GitHub Release 8-asset layout (`latest.json` with
 //! schema `zymail-release-latest-v1` + `SHA256SUMS` + native installers):
 //!
-//! 1. Silently checks `latest.json` and `SHA256SUMS` over HTTPS (or loopback
-//!    HTTP when `ZYMAIL_DESKTOP_UPDATE_BASE_URL` is explicitly set for tests).
+//! 1. Silently checks `latest.json` and tag-pinned `SHA256SUMS` over HTTPS
+//!    (loopback HTTP overrides are restricted to `debug_assertions` / `test`).
 //! 2. Cross-verifies schema, version, byte sizes, and SHA-256 manifests.
 //! 3. Streams the platform installer into `<local_dir>/updates/downloads/` and
 //!    stages an extracted `.app` (macOS) or verified `.exe` (Windows) into
@@ -13,10 +13,9 @@
 //!    user clicking "Restart to Update" (relaunch=true) or on `RunEvent::Exit`
 //!    (relaunch=false).
 
-use crate::desktop_events::DesktopEventSubscriptionState;
 use crate::desktop_preferences::DesktopPreferencesState;
 use crate::ipc_server::now_epoch_ms;
-use crate::state_machine::DesktopRuntimeManager;
+use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -24,7 +23,9 @@ use std::fs::{self, File};
 #[cfg(target_os = "windows")]
 use std::io::Read;
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+#[cfg(any(target_os = "macos", test))]
+use std::path::Component;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -38,11 +39,15 @@ pub const LATEST_SCHEMA: &str = "zymail-release-latest-v1";
 pub const CHECKSUM_MANIFEST_NAME: &str = "SHA256SUMS";
 pub const LATEST_METADATA_NAME: &str = "latest.json";
 pub const UPDATER_STATE_FILE: &str = "updater-state.json";
+pub const UPDATER_LOCK_FILE: &str = "updater.lock";
 pub const DEFAULT_GITHUB_REPOSITORY: &str = "hrygo/Zy-Mail";
+pub const EXPECTED_BUNDLE_IDENTIFIER: &str = "com.zymail.desktop";
 
 pub const MAX_AUTO_APPLY_ATTEMPTS: u32 = 2;
 pub const MAX_METADATA_BYTES: usize = 64 * 1024;
 pub const MAX_INSTALLER_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+#[cfg(target_os = "macos")]
+const MAX_APPLY_LOG_BYTES: u64 = 256 * 1024;
 
 const INITIAL_CHECK_DELAY: Duration = Duration::from_secs(20);
 const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
@@ -57,17 +62,18 @@ const NATIVE_ASSET_NAMES: &[&str] = &[
     "Zy-Mail-x64.dmg",
 ];
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const MACOS_APPLY_SCRIPT: &str = r#"set -u
 PID="$1"
 TARGET="$2"
 STAGED="$3"
 BACKUP="$4"
 RELAUNCH="$5"
+MAX_WAIT="${6:-75}"
 
-# Wait for the exiting desktop process to release handles (max 15s).
+# Wait for the exiting desktop process to release handles (default max 15s).
 i=0
-while [ "$i" -lt 75 ]; do
+while [ "$i" -lt "$MAX_WAIT" ]; do
   if ! kill -0 "$PID" 2>/dev/null; then
     break
   fi
@@ -75,15 +81,23 @@ while [ "$i" -lt 75 ]; do
   i=$((i + 1))
 done
 
+if kill -0 "$PID" 2>/dev/null; then
+  echo "updater: parent PID $PID still alive after wait timeout; aborting" >&2
+  exit 13
+fi
+
 rm -rf "$BACKUP"
 if [ -e "$TARGET" ]; then
   if ! mv "$TARGET" "$BACKUP"; then
+    echo "updater: failed to move current app to backup" >&2
     exit 10
   fi
 fi
 
 if ! mv "$STAGED" "$TARGET"; then
+  rm -rf "$TARGET"
   if ! ditto --noqtn "$STAGED" "$TARGET"; then
+    echo "updater: failed to copy staged app into target" >&2
     rm -rf "$TARGET"
     if [ -e "$BACKUP" ]; then
       mv "$BACKUP" "$TARGET" || true
@@ -93,6 +107,7 @@ if ! mv "$STAGED" "$TARGET"; then
 fi
 
 if [ ! -e "$TARGET/Contents/Info.plist" ]; then
+  echo "updater: swapped app missing Contents/Info.plist; rolling back" >&2
   rm -rf "$TARGET"
   if [ -e "$BACKUP" ]; then
     mv "$BACKUP" "$TARGET" || true
@@ -163,6 +178,17 @@ pub struct StagedUpdateRecord {
     pub apply_attempts: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedUpdaterState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged: Option<StagedUpdateRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_sha256: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ValidatedAsset {
     pub version: String,
@@ -177,6 +203,8 @@ pub struct ValidatedAsset {
 struct UpdaterInner {
     snapshot: DesktopUpdateSnapshot,
     staged: Option<StagedUpdateRecord>,
+    blocked_version: Option<String>,
+    blocked_sha256: Option<String>,
 }
 
 pub struct DesktopUpdaterState {
@@ -184,18 +212,11 @@ pub struct DesktopUpdaterState {
     current_version: String,
     inner: Mutex<UpdaterInner>,
     op_lock: Arc<tokio::sync::Mutex<()>>,
+    initialized: AtomicBool,
+    relaunch_on_exit: AtomicBool,
     apply_dispatched: AtomicBool,
     last_background_check: Mutex<Option<Instant>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LatestDocument {
-    schema: String,
-    version: String,
-    tag: String,
-    source_revision: String,
-    checksum_manifest: AssetDigest,
-    assets: Vec<AssetDigest>,
+    last_tray_ready: Mutex<Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -388,15 +409,35 @@ fn validate_update_base_url(raw: &str, allow_loopback_http: bool) -> Result<Stri
 }
 
 fn resolve_endpoints() -> Result<(String, Option<String>), String> {
-    if let Ok(custom) = std::env::var("ZYMAIL_DESKTOP_UPDATE_BASE_URL") {
-        let trimmed = custom.trim();
-        if !trimmed.is_empty() {
-            let base = validate_update_base_url(trimmed, true)?;
-            return Ok((base.clone(), Some(base)));
+    #[cfg(any(debug_assertions, test))]
+    {
+        if let Ok(custom) = std::env::var("ZYMAIL_DESKTOP_UPDATE_BASE_URL") {
+            let trimmed = custom.trim();
+            if !trimmed.is_empty() {
+                let base = validate_update_base_url(trimmed, true)?;
+                return Ok((base.clone(), Some(base)));
+            }
         }
     }
     let latest = format!("https://github.com/{DEFAULT_GITHUB_REPOSITORY}/releases/latest/download");
     Ok((latest, None))
+}
+
+fn extract_latest_tag(latest_raw: &str) -> Result<String, String> {
+    let raw: RawLatestDocument =
+        serde_json::from_str(latest_raw).map_err(|_| "latest.json is not valid JSON".to_string())?;
+    if raw.schema != LATEST_SCHEMA {
+        return Err(format!("unexpected latest.json schema: {}", raw.schema));
+    }
+    let (major, _, _) = parse_stable_semver(&raw.version)?;
+    if major < 2 {
+        return Err("release version must be >= 2.0.0".to_string());
+    }
+    let expected_tag = format!("v{}", raw.version);
+    if raw.tag != expected_tag {
+        return Err(format!("tag mismatch: expected {expected_tag}"));
+    }
+    Ok(raw.tag)
 }
 
 pub fn validate_latest_and_select_asset(
@@ -466,40 +507,30 @@ pub fn validate_latest_and_select_asset(
         }
     }
 
-    let doc = LatestDocument {
-        schema: raw.schema,
-        version: raw.version,
-        tag: raw.tag,
-        source_revision: raw.source_revision,
-        checksum_manifest: raw.checksum_manifest,
-        assets: by_name.values().cloned().collect(),
-    };
     let target_name = asset_name_for_platform(platform);
-    let selected = doc
-        .assets
-        .iter()
-        .find(|item| item.name == target_name)
+    let selected = by_name
+        .remove(target_name)
         .ok_or_else(|| format!("missing platform asset: {target_name}"))?;
 
     let release_url = format!(
         "https://github.com/{DEFAULT_GITHUB_REPOSITORY}/releases/tag/{}",
-        doc.tag
+        raw.tag
     );
     let download_base = match override_download_base {
         Some(base) => base.trim_end_matches('/').to_string(),
         None => format!(
             "https://github.com/{DEFAULT_GITHUB_REPOSITORY}/releases/download/{}",
-            doc.tag
+            raw.tag
         ),
     };
     Ok(ValidatedAsset {
-        version: doc.version,
-        tag: doc.tag,
-        name: selected.name.clone(),
+        version: raw.version,
+        tag: raw.tag,
+        name: selected.name,
         bytes: selected.bytes,
-        sha256: selected.sha256.clone(),
+        sha256: selected.sha256,
         release_url,
-        download_url: format!("{download_base}/{}", selected.name),
+        download_url: format!("{download_base}/{target_name}"),
     })
 }
 
@@ -562,7 +593,16 @@ pub fn classify_macos_bundle_path(exe_path: &Path) -> InstallTargetCheck {
 #[cfg(any(target_os = "windows", test))]
 pub fn classify_windows_install_path(exe_path: &Path) -> InstallTargetCheck {
     let lower = exe_path.to_string_lossy().to_ascii_lowercase();
-    if lower.contains("\\target\\debug\\") || lower.contains("\\target\\release\\") {
+    let segments: Vec<&str> = lower
+        .split(['\\', '/'])
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let is_dev_build = segments.windows(2).any(|w| {
+        w[0] == "target" && matches!(w[1], "debug" | "release")
+    }) || segments.windows(3).any(|w| {
+        w[0] == "target" && matches!(w[2], "debug" | "release")
+    });
+    if is_dev_build {
         return InstallTargetCheck::Unsupported("dev_build");
     }
     let Some(parent) = exe_path.parent() else {
@@ -613,6 +653,26 @@ fn state_file_path(local_dir: &Path) -> PathBuf {
     updates_root_dir(local_dir).join(UPDATER_STATE_FILE)
 }
 
+fn acquire_updater_file_lock(local_dir: &Path) -> Option<File> {
+    let root = updates_root_dir(local_dir);
+    fs::create_dir_all(&root).ok()?;
+    let lock_path = root.join(UPDATER_LOCK_FILE);
+    let file = File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600));
+    }
+    file.lock_exclusive().ok()?;
+    Some(file)
+}
+
 fn write_atomic_private(path: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("无法创建更新目录：{e}"))?;
@@ -633,21 +693,66 @@ fn write_atomic_private(path: &Path, content: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn read_staged_record(local_dir: &Path) -> Option<StagedUpdateRecord> {
-    let raw = fs::read_to_string(state_file_path(local_dir)).ok()?;
-    serde_json::from_str::<StagedUpdateRecord>(&raw).ok()
+fn read_persisted_state(local_dir: &Path) -> PersistedUpdaterState {
+    let Ok(raw) = fs::read_to_string(state_file_path(local_dir)) else {
+        return PersistedUpdaterState::default();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return PersistedUpdaterState::default();
+    };
+    // Backward compatibility: older bare StagedUpdateRecord files carry `targetVersion` at root.
+    if value.get("targetVersion").is_some() && value.get("staged").is_none() {
+        let staged = serde_json::from_value::<StagedUpdateRecord>(value).ok();
+        return PersistedUpdaterState {
+            staged,
+            blocked_version: None,
+            blocked_sha256: None,
+        };
+    }
+    serde_json::from_value::<PersistedUpdaterState>(value).unwrap_or_default()
 }
 
-fn save_staged_record(local_dir: &Path, record: &StagedUpdateRecord) -> Result<(), String> {
-    let json = serde_json::to_vec_pretty(record).map_err(|e| format!("序列化更新状态失败：{e}"))?;
+fn save_persisted_state(local_dir: &Path, state: &PersistedUpdaterState) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(state).map_err(|e| format!("序列化更新状态失败：{e}"))?;
     write_atomic_private(&state_file_path(local_dir), &json)
 }
 
-fn clear_updater_artifacts(local_dir: &Path) {
+fn remove_staged_and_downloads(local_dir: &Path) {
     let root = updates_root_dir(local_dir);
-    let _ = fs::remove_file(root.join(UPDATER_STATE_FILE));
     let _ = fs::remove_dir_all(root.join("staged"));
     let _ = fs::remove_dir_all(root.join("downloads"));
+}
+
+#[cfg(target_os = "macos")]
+fn cleanup_orphan_mounts(local_dir: &Path) {
+    let root = updates_root_dir(local_dir);
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with("mnt-") {
+            continue;
+        }
+        let path = entry.path();
+        if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let _ = Command::new("hdiutil")
+            .args(["detach"])
+            .arg(&path)
+            .args(["-force", "-quiet"])
+            .status();
+        let _ = fs::remove_dir(&path);
+    }
+}
+
+fn clear_updater_artifacts(local_dir: &Path) {
+    #[cfg(target_os = "macos")]
+    cleanup_orphan_mounts(local_dir);
+    let root = updates_root_dir(local_dir);
+    let _ = fs::remove_file(root.join(UPDATER_STATE_FILE));
+    remove_staged_and_downloads(local_dir);
 }
 
 fn cleanup_stale_dirs(local_dir: &Path, keep_version: &str) {
@@ -664,18 +769,101 @@ fn cleanup_stale_dirs(local_dir: &Path, keep_version: &str) {
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn validate_staged_app_bundle(app_path: &Path) -> Result<(), String> {
+fn decode_xml_entities(input: &str) -> String {
+    input
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn extract_plist_xml_string(plist_xml: &str, key: &str) -> Option<String> {
+    let needle = format!("<key>{key}</key>");
+    let start = plist_xml.find(&needle)?;
+    let after_key = plist_xml[start + needle.len()..].trim_start();
+    let rest = after_key.strip_prefix("<string>")?;
+    let end = rest.find("</string>")?;
+    Some(decode_xml_entities(rest[..end].trim()))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn read_info_plist_xml(plist_path: &Path) -> Result<String, String> {
+    let bytes = fs::read(plist_path).map_err(|e| format!("读取 Info.plist 失败：{e}"))?;
+    if bytes.starts_with(b"bplist") {
+        #[cfg(target_os = "macos")]
+        {
+            let output = Command::new("plutil")
+                .args(["-convert", "xml1", "-o", "-"])
+                .arg(plist_path)
+                .output()
+                .map_err(|e| format!("解析二进制 Info.plist 失败：{e}"))?;
+            if !output.status.success() {
+                return Err("plutil 解析 Info.plist 失败".to_string());
+            }
+            return String::from_utf8(output.stdout)
+                .map_err(|_| "Info.plist 编码无效".to_string());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            return Err("当前平台无法解析二进制 Info.plist".to_string());
+        }
+    }
+    String::from_utf8(bytes).map_err(|_| "Info.plist 编码无效".to_string())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn validate_staged_app_bundle(app_path: &Path, expected_version: &str) -> Result<(), String> {
     let canonical_root =
         fs::canonicalize(app_path).map_err(|e| format!("无法解析暂存应用包：{e}"))?;
-    if !canonical_root.join("Contents/Info.plist").is_file()
-        || !canonical_root.join("Contents/MacOS").is_dir()
-    {
-        return Err("暂存的应用包结构不完整".to_string());
+    let plist_path = canonical_root.join("Contents/Info.plist");
+    let plist_meta =
+        fs::symlink_metadata(&plist_path).map_err(|_| "暂存的应用包缺少 Contents/Info.plist".to_string())?;
+    if !plist_meta.is_file() || plist_meta.file_type().is_symlink() {
+        return Err("暂存的应用包 Info.plist 非常规文件".to_string());
     }
+    let macos_dir = canonical_root.join("Contents/MacOS");
+    let macos_meta =
+        fs::symlink_metadata(&macos_dir).map_err(|_| "暂存的应用包缺少 Contents/MacOS".to_string())?;
+    if !macos_meta.is_dir() || macos_meta.file_type().is_symlink() {
+        return Err("暂存的应用包 Contents/MacOS 非目录".to_string());
+    }
+
+    let plist_xml = read_info_plist_xml(&plist_path)?;
+    let bundle_id = extract_plist_xml_string(&plist_xml, "CFBundleIdentifier")
+        .ok_or_else(|| "暂存应用包缺少 CFBundleIdentifier".to_string())?;
+    if bundle_id != EXPECTED_BUNDLE_IDENTIFIER {
+        return Err(format!("暂存应用包标识不匹配：{bundle_id}"));
+    }
+    let bundle_ver = extract_plist_xml_string(&plist_xml, "CFBundleShortVersionString")
+        .ok_or_else(|| "暂存应用包缺少 CFBundleShortVersionString".to_string())?;
+    if bundle_ver != expected_version {
+        return Err(format!(
+            "暂存应用包版本不匹配：expected {expected_version}, got {bundle_ver}"
+        ));
+    }
+    let exec_name = extract_plist_xml_string(&plist_xml, "CFBundleExecutable")
+        .ok_or_else(|| "暂存应用包缺少 CFBundleExecutable".to_string())?;
+    if exec_name.is_empty()
+        || exec_name.contains('/')
+        || exec_name.contains('\\')
+        || exec_name.contains("..")
+    {
+        return Err("暂存应用包可执行文件名无效".to_string());
+    }
+    let exec_path = macos_dir.join(&exec_name);
+    let exec_meta = fs::symlink_metadata(&exec_path)
+        .map_err(|_| "暂存应用包缺少声明的可执行文件".to_string())?;
+    if !exec_meta.is_file() || exec_meta.file_type().is_symlink() {
+        return Err("暂存应用包主可执行文件非常规文件".to_string());
+    }
+
     let mut stack = vec![canonical_root.clone()];
     while let Some(dir) = stack.pop() {
         let entries = fs::read_dir(&dir).map_err(|e| format!("扫描暂存应用包失败：{e}"))?;
-        for entry in entries.flatten() {
+        for entry_res in entries {
+            let entry = entry_res.map_err(|e| format!("读取暂存应用包目录项失败：{e}"))?;
             let path = entry.path();
             let meta = fs::symlink_metadata(&path)
                 .map_err(|e| format!("读取暂存应用包条目失败：{e}"))?;
@@ -683,26 +871,34 @@ fn validate_staged_app_bundle(app_path: &Path) -> Result<(), String> {
                 let link_target = fs::read_link(&path)
                     .map_err(|e| format!("读取暂存应用包符号链接失败：{e}"))?;
                 if link_target.is_absolute() {
-                    if !link_target.starts_with(&canonical_root) {
-                        return Err("暂存应用包包含越界绝对符号链接".to_string());
-                    }
-                } else {
-                    let parent = path.parent().unwrap_or(&canonical_root);
-                    let mut depth: i64 = parent
-                        .strip_prefix(&canonical_root)
-                        .map(|rel| rel.components().count() as i64)
-                        .unwrap_or(0);
-                    for component in link_target.components() {
-                        match component {
-                            Component::ParentDir => {
-                                depth -= 1;
-                                if depth < 0 {
-                                    return Err("暂存应用包包含越界相对符号链接".to_string());
-                                }
-                            }
-                            Component::Normal(_) => depth += 1,
-                            _ => {}
+                    return Err("暂存应用包包含不允许的绝对符号链接".to_string());
+                }
+                let parent = path.parent().unwrap_or(&canonical_root);
+                let mut depth: i64 = parent
+                    .strip_prefix(&canonical_root)
+                    .map(|rel| rel.components().count() as i64)
+                    .unwrap_or(0);
+                for component in link_target.components() {
+                    match component {
+                        Component::RootDir | Component::Prefix(_) => {
+                            return Err("暂存应用包包含越界符号链接".to_string());
                         }
+                        Component::ParentDir => {
+                            depth -= 1;
+                            if depth < 0 {
+                                return Err("暂存应用包包含越界相对符号链接".to_string());
+                            }
+                        }
+                        Component::Normal(_) => depth += 1,
+                        Component::CurDir => {}
+                    }
+                }
+                let joined = parent.join(&link_target);
+                if joined.exists() {
+                    let resolved = fs::canonicalize(&joined)
+                        .map_err(|e| format!("无法解析暂存应用包符号链接目标：{e}"))?;
+                    if !resolved.starts_with(&canonical_root) {
+                        return Err("暂存应用包包含链式越界符号链接".to_string());
                     }
                 }
             } else if meta.is_dir() {
@@ -713,30 +909,99 @@ fn validate_staged_app_bundle(app_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn verify_staged_artifact_on_disk(record: &StagedUpdateRecord) -> bool {
+#[cfg(target_os = "macos")]
+fn read_codesign_team_id(app_path: &Path) -> Option<String> {
+    let output = Command::new("codesign")
+        .args(["-dvv"])
+        .arg(app_path)
+        .output()
+        .ok()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for line in stderr.lines() {
+        if let Some(rest) = line.strip_prefix("TeamIdentifier=") {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() && trimmed != "not set" {
+                return Some(trimmed.to_string());
+            }
+            return None;
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn verify_macos_codesign_continuity(staged_app: &Path) -> Result<(), String> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Ok(());
+    };
+    let InstallTargetCheck::Writable(current_app) = classify_macos_bundle_path(&exe) else {
+        return Ok(());
+    };
+    let Some(expected_team) = read_codesign_team_id(&current_app) else {
+        // Ad-hoc signed local build: allow ad-hoc staged updates.
+        return Ok(());
+    };
+    let verify = Command::new("codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(staged_app)
+        .status()
+        .map_err(|e| format!("校验新版应用签名失败：{e}"))?;
+    if !verify.success() {
+        return Err("暂存应用包代码签名校验未通过".to_string());
+    }
+    let staged_team = read_codesign_team_id(staged_app)
+        .ok_or_else(|| "暂存应用包缺少正式 TeamIdentifier".to_string())?;
+    if staged_team != expected_team {
+        return Err("暂存应用包签名团队与当前应用不一致".to_string());
+    }
+    Ok(())
+}
+
+fn verify_staged_artifact_on_disk(local_dir: &Path, record: &StagedUpdateRecord) -> bool {
+    if parse_stable_semver(&record.target_version).is_err() {
+        return false;
+    }
     let staged_path = Path::new(&record.staged_path);
+    let Ok(meta) = fs::symlink_metadata(staged_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    let expected_dir = updates_root_dir(local_dir)
+        .join("staged")
+        .join(&record.target_version);
+    let (Ok(canon_expected), Ok(canon_staged)) =
+        (fs::canonicalize(&expected_dir), fs::canonicalize(staged_path))
+    else {
+        return false;
+    };
+    if canon_staged.parent() != Some(canon_expected.as_path()) {
+        return false;
+    }
     #[cfg(target_os = "macos")]
     {
-        staged_path.is_dir() && validate_staged_app_bundle(staged_path).is_ok()
+        canon_staged.is_dir()
+            && validate_staged_app_bundle(&canon_staged, &record.target_version).is_ok()
     }
     #[cfg(target_os = "windows")]
     {
-        if !staged_path.is_file() {
+        if !canon_staged.is_file() {
             return false;
         }
         matches!(
-            sha256_file_hex(staged_path),
+            sha256_file_hex(&canon_staged),
             Ok((bytes, digest)) if bytes == record.asset_bytes && digest == record.asset_sha256
         )
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        staged_path.exists()
+        canon_staged.exists()
     }
 }
 
-fn build_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
-    let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+fn build_http_client(timeout: Duration, allow_loopback_http: bool) -> Result<reqwest::Client, String> {
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("too many redirects");
         }
@@ -745,12 +1010,13 @@ fn build_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
             .previous()
             .last()
             .is_some_and(|u| u.scheme() == "https");
-        let is_safe_http = target.scheme() == "http"
-            && target.host_str().is_some_and(is_loopback_host);
-        if prev_was_https && target.scheme() != "https" && !is_safe_http {
+        if prev_was_https && target.scheme() != "https" {
             return attempt.error("refusing HTTPS downgrade redirect");
         }
-        if target.scheme() != "https" && !is_safe_http {
+        let is_allowed_http = allow_loopback_http
+            && target.scheme() == "http"
+            && target.host_str().is_some_and(is_loopback_host);
+        if target.scheme() != "https" && !is_allowed_http {
             return attempt.error("disallowed redirect scheme");
         }
         attempt.follow()
@@ -910,12 +1176,20 @@ fn stage_macos_dmg(local_dir: &Path, dmg_path: &Path, version: &str) -> Result<P
         active: true,
     };
 
-    let apps: Vec<PathBuf> = fs::read_dir(&mount_point)
-        .map_err(|e| format!("读取 DMG 内容失败：{e}"))?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir() && path.extension().and_then(|e| e.to_str()) == Some("app"))
-        .collect();
+    let mut apps = Vec::new();
+    for entry_res in fs::read_dir(&mount_point).map_err(|e| format!("读取 DMG 内容失败：{e}"))?
+    {
+        let entry = entry_res.map_err(|e| format!("读取 DMG 目录项失败：{e}"))?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|e| format!("读取 DMG 条目元信息失败：{e}"))?;
+        if meta.is_dir()
+            && !meta.file_type().is_symlink()
+            && path.extension().and_then(|e| e.to_str()) == Some("app")
+        {
+            apps.push(path);
+        }
+    }
     if apps.len() != 1 {
         return Err(format!("DMG 内应用包数量异常：{}", apps.len()));
     }
@@ -941,7 +1215,9 @@ fn stage_macos_dmg(local_dir: &Path, dmg_path: &Path, version: &str) -> Result<P
         return Err("复制新版应用包到暂存区失败".to_string());
     }
 
-    if let Err(err) = validate_staged_app_bundle(&staging_app) {
+    if let Err(err) = validate_staged_app_bundle(&staging_app, version)
+        .and_then(|()| verify_macos_codesign_continuity(&staging_app))
+    {
         let _ = fs::remove_dir_all(&staging_app);
         return Err(err);
     }
@@ -969,12 +1245,43 @@ fn stage_windows_installer(
 }
 
 #[cfg(any(target_os = "windows", test))]
-pub fn windows_nsis_args(relaunch: bool) -> Vec<&'static str> {
+pub fn windows_nsis_args(relaunch: bool, target_dir: Option<&Path>) -> Vec<String> {
+    let mut args = vec!["/S".to_string(), "/UPDATE".to_string()];
     if relaunch {
-        vec!["/S", "/UPDATE", "/NORESTART", "/RELAUNCH"]
-    } else {
-        vec!["/S", "/UPDATE", "/NORESTART"]
+        args.push("/R".to_string());
     }
+    if let Some(dir) = target_dir {
+        let text = dir.to_string_lossy();
+        if !text.is_empty()
+            && !text.contains('"')
+            && !text.contains('\r')
+            && !text.contains('\n')
+            && !text.contains('\0')
+        {
+            args.push(format!("/D={text}"));
+        }
+    }
+    args
+}
+
+#[cfg(target_os = "macos")]
+fn open_apply_log(local_dir: &Path) -> Option<File> {
+    use std::os::unix::fs::PermissionsExt;
+    let logs_dir = local_dir.join("logs");
+    fs::create_dir_all(&logs_dir).ok()?;
+    let log_path = logs_dir.join("desktop-updater-apply.log");
+    let truncate = fs::metadata(&log_path)
+        .map(|m| m.len() > MAX_APPLY_LOG_BYTES)
+        .unwrap_or(false);
+    let file = File::options()
+        .create(true)
+        .write(true)
+        .append(!truncate)
+        .truncate(truncate)
+        .open(&log_path)
+        .ok()?;
+    let _ = fs::set_permissions(&log_path, fs::Permissions::from_mode(0o600));
+    Some(file)
 }
 
 #[cfg(target_os = "macos")]
@@ -983,7 +1290,9 @@ fn spawn_platform_applier(
     target_path: &Path,
     staged_path: &Path,
     relaunch: bool,
+    local_dir: &Path,
 ) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
     let parent = target_path
         .parent()
         .ok_or_else(|| "应用父目录不可用".to_string())?;
@@ -994,6 +1303,9 @@ fn spawn_platform_applier(
             .map(|v| v.to_string_lossy().into_owned())
             .unwrap_or_else(|| "app".to_string())
     ));
+    let stderr_stdio = open_apply_log(local_dir)
+        .map(std::process::Stdio::from)
+        .unwrap_or_else(std::process::Stdio::null);
     let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c")
         .arg(MACOS_APPLY_SCRIPT)
@@ -1005,7 +1317,17 @@ fn spawn_platform_applier(
         .arg(if relaunch { "1" } else { "0" })
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stderr(stderr_stdio);
+    // Detach into its own session so signals sent to the exiting parent process group
+    // cannot interrupt the swap halfway between moving the old bundle and installing the new one.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     cmd.spawn()
         .map(|_| ())
         .map_err(|e| format!("启动更新替换进程失败：{e}"))
@@ -1013,20 +1335,45 @@ fn spawn_platform_applier(
 
 #[cfg(target_os = "windows")]
 fn spawn_platform_applier(
-    _pid: u32,
-    _target_path: &Path,
+    pid: u32,
+    target_path: &Path,
     staged_path: &Path,
     relaunch: bool,
+    _local_dir: &Path,
 ) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    let mut cmd = Command::new(staged_path);
-    cmd.args(windows_nsis_args(relaunch))
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+    let powershell = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .map(|root| root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("powershell.exe"));
+    let nsis_args = windows_nsis_args(relaunch, Some(target_path)).join(" ");
+    let wait_script = "\
+$p = [int]$env:ZYMAIL_UPDATER_PID; \
+$deadline = [DateTime]::UtcNow.AddSeconds(15); \
+while ([DateTime]::UtcNow -lt $deadline) { \
+  if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break } \
+  Start-Sleep -Milliseconds 200 \
+}; \
+if (Get-Process -Id $p -ErrorAction SilentlyContinue) { exit 13 }; \
+Start-Process -FilePath $env:ZYMAIL_UPDATER_EXE -ArgumentList $env:ZYMAIL_UPDATER_ARGS -WindowStyle Hidden";
+    let mut cmd = Command::new(powershell);
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        wait_script,
+    ])
+    .env("ZYMAIL_UPDATER_PID", pid.to_string())
+    .env("ZYMAIL_UPDATER_EXE", staged_path)
+    .env("ZYMAIL_UPDATER_ARGS", nsis_args)
+    .creation_flags(CREATE_NO_WINDOW)
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
     cmd.spawn()
         .map(|_| ())
         .map_err(|e| format!("启动静默安装包失败：{e}"))
@@ -1038,60 +1385,129 @@ fn spawn_platform_applier(
     _target_path: &Path,
     _staged_path: &Path,
     _relaunch: bool,
+    _local_dir: &Path,
 ) -> Result<(), String> {
     Err("当前平台不支持原生静默升级".to_string())
 }
 
 impl DesktopUpdaterState {
+    /// Purely in-memory construction so secondary single-instance launches never
+    /// touch or delete `updates/` before `tauri-plugin-single-instance` exits.
     pub fn new(local_dir: PathBuf, current_version: String) -> Self {
-        let mut staged = read_staged_record(&local_dir);
-        let mut initial_phase = DesktopUpdatePhase::Idle;
-        let mut target_version = None;
-        let mut release_url = None;
-        let mut staged_at_ms = None;
-
-        if let Some(record) = staged.take() {
-            let is_newer = compare_stable_semver(&record.target_version, &current_version)
-                .is_ok_and(|ord| ord == std::cmp::Ordering::Greater);
-            if !is_newer || record.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS {
-                clear_updater_artifacts(&local_dir);
-            } else if verify_staged_artifact_on_disk(&record) {
-                initial_phase = DesktopUpdatePhase::ReadyToRestart;
-                target_version = Some(record.target_version.clone());
-                release_url = Some(record.release_url.clone());
-                staged_at_ms = Some(record.staged_at_ms);
-                staged = Some(record);
-            } else {
-                clear_updater_artifacts(&local_dir);
-            }
-        }
-
-        let ready_to_restart = initial_phase == DesktopUpdatePhase::ReadyToRestart;
         Self {
             local_dir,
             current_version: current_version.clone(),
             inner: Mutex::new(UpdaterInner {
                 snapshot: DesktopUpdateSnapshot {
                     schema_version: UPDATE_SCHEMA_VERSION,
-                    phase: initial_phase,
+                    phase: DesktopUpdatePhase::Idle,
                     auto_update_enabled: true,
                     current_version,
-                    target_version,
-                    release_url,
-                    staged_at_ms,
+                    target_version: None,
+                    release_url: None,
+                    staged_at_ms: None,
                     last_checked_at_ms: None,
                     download_received_bytes: 0,
                     download_total_bytes: None,
                     unsupported_reason: None,
                     error_message: None,
-                    ready_to_restart,
+                    ready_to_restart: false,
                 },
-                staged,
+                staged: None,
+                blocked_version: None,
+                blocked_sha256: None,
             }),
             op_lock: Arc::new(tokio::sync::Mutex::new(())),
+            initialized: AtomicBool::new(false),
+            relaunch_on_exit: AtomicBool::new(false),
             apply_dispatched: AtomicBool::new(false),
             last_background_check: Mutex::new(None),
+            last_tray_ready: Mutex::new(None),
         }
+    }
+
+    pub fn initialize_from_disk(&self) -> DesktopUpdateSnapshot {
+        if self
+            .initialized
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return self
+                .inner
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .snapshot
+                .clone();
+        }
+        let _file_lock = acquire_updater_file_lock(&self.local_dir);
+        #[cfg(target_os = "macos")]
+        cleanup_orphan_mounts(&self.local_dir);
+
+        let persisted = read_persisted_state(&self.local_dir);
+        let mut next_staged = None;
+        let mut next_blocked_version = persisted.blocked_version.clone();
+        let mut next_blocked_sha256 = persisted.blocked_sha256.clone();
+        let mut initial_phase = DesktopUpdatePhase::Idle;
+        let mut target_version = None;
+        let mut release_url = None;
+        let mut staged_at_ms = None;
+
+        if let Some(record) = persisted.staged {
+            let is_newer = compare_stable_semver(&record.target_version, &self.current_version)
+                .is_ok_and(|ord| ord == std::cmp::Ordering::Greater);
+            if !is_newer {
+                clear_updater_artifacts(&self.local_dir);
+                next_blocked_version = None;
+                next_blocked_sha256 = None;
+            } else if record.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS {
+                remove_staged_and_downloads(&self.local_dir);
+                next_blocked_version = Some(record.target_version.clone());
+                next_blocked_sha256 = Some(record.asset_sha256.clone());
+                let _ = save_persisted_state(
+                    &self.local_dir,
+                    &PersistedUpdaterState {
+                        staged: None,
+                        blocked_version: next_blocked_version.clone(),
+                        blocked_sha256: next_blocked_sha256.clone(),
+                    },
+                );
+            } else if verify_staged_artifact_on_disk(&self.local_dir, &record) {
+                initial_phase = DesktopUpdatePhase::ReadyToRestart;
+                target_version = Some(record.target_version.clone());
+                release_url = Some(record.release_url.clone());
+                staged_at_ms = Some(record.staged_at_ms);
+                next_staged = Some(record);
+            } else {
+                remove_staged_and_downloads(&self.local_dir);
+                let _ = save_persisted_state(
+                    &self.local_dir,
+                    &PersistedUpdaterState {
+                        staged: None,
+                        blocked_version: next_blocked_version.clone(),
+                        blocked_sha256: next_blocked_sha256.clone(),
+                    },
+                );
+            }
+        } else if let Some(bv) = next_blocked_version.as_deref() {
+            let is_newer = compare_stable_semver(bv, &self.current_version)
+                .is_ok_and(|ord| ord == std::cmp::Ordering::Greater);
+            if !is_newer {
+                clear_updater_artifacts(&self.local_dir);
+                next_blocked_version = None;
+                next_blocked_sha256 = None;
+            }
+        }
+
+        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        guard.staged = next_staged;
+        guard.blocked_version = next_blocked_version;
+        guard.blocked_sha256 = next_blocked_sha256;
+        guard.snapshot.phase = initial_phase;
+        guard.snapshot.target_version = target_version;
+        guard.snapshot.release_url = release_url;
+        guard.snapshot.staged_at_ms = staged_at_ms;
+        guard.snapshot.ready_to_restart = initial_phase == DesktopUpdatePhase::ReadyToRestart;
+        guard.snapshot.clone()
     }
 
     pub fn snapshot(&self, auto_update_enabled: bool) -> DesktopUpdateSnapshot {
@@ -1143,24 +1559,139 @@ impl DesktopUpdaterState {
     }
 
     fn mark_apply_attempt(&self) -> Option<StagedUpdateRecord> {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        let record = guard.staged.as_mut()?;
-        if record.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS {
-            return None;
-        }
-        record.apply_attempts = record.apply_attempts.saturating_add(1);
-        let updated = record.clone();
-        guard.snapshot.phase = DesktopUpdatePhase::Applying;
-        guard.snapshot.ready_to_restart = false;
-        drop(guard);
-        let _ = save_staged_record(&self.local_dir, &updated);
+        let _file_lock = acquire_updater_file_lock(&self.local_dir);
+        let (updated, blocked_version, blocked_sha256) = {
+            let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let record = guard.staged.as_mut()?;
+            if record.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS {
+                return None;
+            }
+            record.apply_attempts = record.apply_attempts.saturating_add(1);
+            let updated = record.clone();
+            guard.snapshot.phase = DesktopUpdatePhase::Applying;
+            guard.snapshot.ready_to_restart = false;
+            (
+                updated,
+                guard.blocked_version.clone(),
+                guard.blocked_sha256.clone(),
+            )
+        };
+        let _ = save_persisted_state(
+            &self.local_dir,
+            &PersistedUpdaterState {
+                staged: Some(updated.clone()),
+                blocked_version,
+                blocked_sha256,
+            },
+        );
         Some(updated)
+    }
+
+    fn is_blocked(&self, version: &str, sha256: &str) -> bool {
+        let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        guard.blocked_version.as_deref() == Some(version)
+            && guard.blocked_sha256.as_deref() == Some(sha256)
+    }
+
+    fn clear_blocked(&self) {
+        let _file_lock = acquire_updater_file_lock(&self.local_dir);
+        let staged = {
+            let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            if guard.blocked_version.is_none() && guard.blocked_sha256.is_none() {
+                return;
+            }
+            guard.blocked_version = None;
+            guard.blocked_sha256 = None;
+            guard.staged.clone()
+        };
+        let _ = save_persisted_state(
+            &self.local_dir,
+            &PersistedUpdaterState {
+                staged,
+                blocked_version: None,
+                blocked_sha256: None,
+            },
+        );
+    }
+
+    fn clear_invalid_staged(&self) -> Option<DesktopUpdateSnapshot> {
+        let _file_lock = acquire_updater_file_lock(&self.local_dir);
+        let (snap, blocked_version, blocked_sha256) = {
+            let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            guard.staged.as_ref()?;
+            guard.staged = None;
+            guard.snapshot.phase = DesktopUpdatePhase::Idle;
+            guard.snapshot.ready_to_restart = false;
+            guard.snapshot.target_version = None;
+            guard.snapshot.release_url = None;
+            guard.snapshot.staged_at_ms = None;
+            guard.snapshot.download_received_bytes = 0;
+            guard.snapshot.download_total_bytes = None;
+            (
+                guard.snapshot.clone(),
+                guard.blocked_version.clone(),
+                guard.blocked_sha256.clone(),
+            )
+        };
+        remove_staged_and_downloads(&self.local_dir);
+        let _ = save_persisted_state(
+            &self.local_dir,
+            &PersistedUpdaterState {
+                staged: None,
+                blocked_version,
+                blocked_sha256,
+            },
+        );
+        Some(snap)
+    }
+}
+
+fn restore_fallback_phase(inner: &mut UpdaterInner, manual: bool, err: Option<String>) {
+    inner.snapshot.download_received_bytes = 0;
+    inner.snapshot.download_total_bytes = None;
+    if let Some(staged) = inner.staged.clone() {
+        inner.snapshot.phase = DesktopUpdatePhase::ReadyToRestart;
+        inner.snapshot.target_version = Some(staged.target_version);
+        inner.snapshot.release_url = Some(staged.release_url);
+        inner.snapshot.staged_at_ms = Some(staged.staged_at_ms);
+        inner.snapshot.error_message = if manual { err } else { None };
+    } else if manual {
+        if let Some(msg) = err {
+            inner.snapshot.phase = DesktopUpdatePhase::Error;
+            inner.snapshot.error_message = Some(msg);
+        } else {
+            inner.snapshot.phase = DesktopUpdatePhase::Idle;
+            inner.snapshot.error_message = None;
+        }
+    } else {
+        inner.snapshot.phase = DesktopUpdatePhase::Idle;
+        inner.snapshot.error_message = None;
     }
 }
 
 fn emit_update_state<R: Runtime>(app: &AppHandle<R>, snapshot: &DesktopUpdateSnapshot) {
     let _ = app.emit_to("main", DESKTOP_UPDATE_EVENT, snapshot.clone());
-    crate::tray::refresh_system_tray(app);
+    let next_ready = if snapshot.ready_to_restart {
+        snapshot.target_version.clone()
+    } else {
+        None
+    };
+    let should_refresh_tray = {
+        let updater = app.state::<DesktopUpdaterState>();
+        let mut last = updater
+            .last_tray_ready
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if *last != next_ready {
+            *last = next_ready;
+            true
+        } else {
+            false
+        }
+    };
+    if should_refresh_tray {
+        crate::tray::refresh_system_tray(app);
+    }
 }
 
 pub fn run_check_and_stage<R: Runtime>(
@@ -1178,19 +1709,34 @@ pub fn run_check_and_stage<R: Runtime>(
         let current_version = updater.current_version.clone();
         let op_lock = updater.op_lock.clone();
 
+        if !updater.initialized.load(Ordering::SeqCst) {
+            let init_app = app_handle.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                init_app.state::<DesktopUpdaterState>().initialize_from_disk()
+            })
+            .await;
+        }
+
         let Ok(_permit) = op_lock.try_lock() else {
             return updater.snapshot(auto_enabled);
         };
 
-        // Keep an already-staged newer version intact without re-downloading.
+        // Re-verify an already-staged record; drop immediately if removed/corrupted on disk.
         if let Some(staged) = updater.staged_record() {
             let is_newer = compare_stable_semver(&staged.target_version, &current_version)
                 .is_ok_and(|o| o == std::cmp::Ordering::Greater);
-            if is_newer
-                && staged.apply_attempts < MAX_AUTO_APPLY_ATTEMPTS
-                && verify_staged_artifact_on_disk(&staged)
-                && !manual
-            {
+            let verify_dir = local_dir.clone();
+            let verify_rec = staged.clone();
+            let still_valid = tokio::task::spawn_blocking(move || {
+                verify_staged_artifact_on_disk(&verify_dir, &verify_rec)
+            })
+            .await
+            .unwrap_or(false);
+            if !is_newer || staged.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS || !still_valid {
+                if let Some(cleared) = updater.clear_invalid_staged() {
+                    emit_update_state(&app_handle, &cleared);
+                }
+            } else if !manual {
                 return updater.snapshot(auto_enabled);
             }
         }
@@ -1202,9 +1748,7 @@ pub fn run_check_and_stage<R: Runtime>(
                 inner.snapshot.unsupported_reason = Some(unsupported_reason_message("other").to_string());
                 inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
             });
-            if manual {
-                emit_update_state(&app_handle, &snap);
-            }
+            emit_update_state(&app_handle, &snap);
             return snap;
         };
 
@@ -1215,17 +1759,13 @@ pub fn run_check_and_stage<R: Runtime>(
                 let snap = updater.set_phase_snapshot(|inner| {
                     inner.snapshot.auto_update_enabled = auto_enabled;
                     inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
-                    if manual {
-                        inner.snapshot.phase = DesktopUpdatePhase::Error;
-                        inner.snapshot.error_message = Some(err);
-                    }
+                    restore_fallback_phase(inner, manual, Some(err));
                 });
-                if manual {
-                    emit_update_state(&app_handle, &snap);
-                }
+                emit_update_state(&app_handle, &snap);
                 return snap;
             }
         };
+        let allow_loopback_http = endpoints.1.is_some();
 
         if manual {
             let snap = updater.set_phase_snapshot(|inner| {
@@ -1237,50 +1777,65 @@ pub fn run_check_and_stage<R: Runtime>(
             emit_update_state(&app_handle, &snap);
         }
 
-        let meta_client = match build_http_client(METADATA_TIMEOUT) {
+        let meta_client = match build_http_client(METADATA_TIMEOUT, allow_loopback_http) {
             Ok(c) => c,
             Err(err) => {
                 tracing::warn!(error = %err, "Failed to build update metadata HTTP client");
                 let snap = updater.set_phase_snapshot(|inner| {
                     inner.snapshot.auto_update_enabled = auto_enabled;
-                    if manual {
-                        inner.snapshot.phase = DesktopUpdatePhase::Error;
-                        inner.snapshot.error_message = Some(err);
-                    } else if inner.staged.is_none() {
-                        inner.snapshot.phase = DesktopUpdatePhase::Idle;
-                    }
+                    restore_fallback_phase(inner, manual, Some(err));
                 });
-                if manual {
-                    emit_update_state(&app_handle, &snap);
-                }
+                emit_update_state(&app_handle, &snap);
                 return snap;
             }
         };
 
+        // Fetch latest.json first and pin SHA256SUMS to its release tag to avoid TOCTOU
+        // mismatches when GitHub's floating `/releases/latest/download` alias flips.
         let latest_url = format!("{}/{LATEST_METADATA_NAME}", endpoints.0);
-        let sums_url = format!("{}/{CHECKSUM_MANIFEST_NAME}", endpoints.0);
-        let (latest_res, sums_res) = tokio::join!(
-            fetch_bounded_text(&meta_client, &latest_url),
-            fetch_bounded_text(&meta_client, &sums_url),
-        );
-        let (latest_raw, checksum_raw) = match (latest_res, sums_res) {
-            (Ok(l), Ok(s)) => (l, s),
-            (l, s) => {
-                let msg = l.err().or_else(|| s.err()).unwrap_or_else(|| "网络错误".to_string());
+        let latest_raw = match fetch_bounded_text(&meta_client, &latest_url).await {
+            Ok(raw) => raw,
+            Err(msg) => {
                 tracing::info!(error = %msg, manual, "Desktop update check failed");
                 let snap = updater.set_phase_snapshot(|inner| {
                     inner.snapshot.auto_update_enabled = auto_enabled;
                     inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
-                    if manual {
-                        inner.snapshot.phase = DesktopUpdatePhase::Error;
-                        inner.snapshot.error_message = Some(msg);
-                    } else if inner.staged.is_none() {
-                        inner.snapshot.phase = DesktopUpdatePhase::Idle;
-                    }
+                    restore_fallback_phase(inner, manual, Some(msg));
                 });
-                if manual {
-                    emit_update_state(&app_handle, &snap);
-                }
+                emit_update_state(&app_handle, &snap);
+                return snap;
+            }
+        };
+        let release_tag = match extract_latest_tag(&latest_raw) {
+            Ok(tag) => tag,
+            Err(msg) => {
+                tracing::warn!(error = %msg, "Desktop update latest.json tag rejected");
+                let snap = updater.set_phase_snapshot(|inner| {
+                    inner.snapshot.auto_update_enabled = auto_enabled;
+                    inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
+                    restore_fallback_phase(inner, manual, Some(msg));
+                });
+                emit_update_state(&app_handle, &snap);
+                return snap;
+            }
+        };
+        let sums_url = if endpoints.1.is_some() {
+            format!("{}/{CHECKSUM_MANIFEST_NAME}", endpoints.0)
+        } else {
+            format!(
+                "https://github.com/{DEFAULT_GITHUB_REPOSITORY}/releases/download/{release_tag}/{CHECKSUM_MANIFEST_NAME}"
+            )
+        };
+        let checksum_raw = match fetch_bounded_text(&meta_client, &sums_url).await {
+            Ok(raw) => raw,
+            Err(msg) => {
+                tracing::info!(error = %msg, manual, "Desktop update checksum manifest fetch failed");
+                let snap = updater.set_phase_snapshot(|inner| {
+                    inner.snapshot.auto_update_enabled = auto_enabled;
+                    inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
+                    restore_fallback_phase(inner, manual, Some(msg));
+                });
+                emit_update_state(&app_handle, &snap);
                 return snap;
             }
         };
@@ -1297,16 +1852,9 @@ pub fn run_check_and_stage<R: Runtime>(
                 let snap = updater.set_phase_snapshot(|inner| {
                     inner.snapshot.auto_update_enabled = auto_enabled;
                     inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
-                    if manual {
-                        inner.snapshot.phase = DesktopUpdatePhase::Error;
-                        inner.snapshot.error_message = Some(msg);
-                    } else if inner.staged.is_none() {
-                        inner.snapshot.phase = DesktopUpdatePhase::Idle;
-                    }
+                    restore_fallback_phase(inner, manual, Some(msg));
                 });
-                if manual {
-                    emit_update_state(&app_handle, &snap);
-                }
+                emit_update_state(&app_handle, &snap);
                 return snap;
             }
         };
@@ -1323,18 +1871,17 @@ pub fn run_check_and_stage<R: Runtime>(
                     inner.snapshot.phase = DesktopUpdatePhase::UpToDate;
                     inner.snapshot.target_version = None;
                     inner.snapshot.release_url = None;
+                } else {
+                    restore_fallback_phase(inner, manual, None);
                 }
             });
-            if manual {
-                emit_update_state(&app_handle, &snap);
-            }
+            emit_update_state(&app_handle, &snap);
             return snap;
         }
 
         if let Some(staged) = updater.staged_record() {
             if staged.target_version == asset.version
                 && staged.asset_sha256 == asset.sha256
-                && verify_staged_artifact_on_disk(&staged)
                 && staged.apply_attempts < MAX_AUTO_APPLY_ATTEMPTS
             {
                 let snap = updater.set_phase_snapshot(|inner| {
@@ -1351,6 +1898,40 @@ pub fn run_check_and_stage<R: Runtime>(
             }
         }
 
+        if updater.is_blocked(&asset.version, &asset.sha256) {
+            if auto_download_override == Some(true) {
+                updater.clear_blocked();
+            } else if !manual {
+                return updater.snapshot(auto_enabled);
+            } else {
+                let snap = updater.set_phase_snapshot(|inner| {
+                    inner.snapshot.auto_update_enabled = auto_enabled;
+                    inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
+                    if inner.staged.is_some() {
+                        restore_fallback_phase(
+                            inner,
+                            true,
+                            Some("该版本此前自动升级失败已暂停自动重试，点击后台下载可重新尝试".to_string()),
+                        );
+                    } else {
+                        inner.snapshot.phase = DesktopUpdatePhase::Available;
+                        inner.snapshot.target_version = Some(asset.version.clone());
+                        inner.snapshot.release_url = Some(asset.release_url.clone());
+                        inner.snapshot.download_received_bytes = 0;
+                        inner.snapshot.download_total_bytes = Some(asset.bytes);
+                        inner.snapshot.error_message = Some(
+                            "该版本此前自动升级失败已暂停自动重试，点击后台下载可重新尝试".to_string(),
+                        );
+                    }
+                });
+                emit_update_state(&app_handle, &snap);
+                return snap;
+            }
+        } else {
+            // A newer release supersedes any prior blocked version.
+            updater.clear_blocked();
+        }
+
         if let InstallTargetCheck::Unsupported(reason) = target_check {
             let snap = updater.set_phase_snapshot(|inner| {
                 inner.snapshot.phase = DesktopUpdatePhase::Unsupported;
@@ -1361,42 +1942,37 @@ pub fn run_check_and_stage<R: Runtime>(
                 inner.snapshot.unsupported_reason = Some(unsupported_reason_message(reason).to_string());
                 inner.snapshot.error_message = None;
             });
-            if manual {
-                emit_update_state(&app_handle, &snap);
-            }
+            emit_update_state(&app_handle, &snap);
             return snap;
         }
 
         if !should_download {
             let snap = updater.set_phase_snapshot(|inner| {
-                inner.snapshot.phase = DesktopUpdatePhase::Available;
                 inner.snapshot.auto_update_enabled = auto_enabled;
                 inner.snapshot.last_checked_at_ms = Some(now_epoch_ms());
-                inner.snapshot.target_version = Some(asset.version.clone());
-                inner.snapshot.release_url = Some(asset.release_url.clone());
-                inner.snapshot.download_received_bytes = 0;
-                inner.snapshot.download_total_bytes = Some(asset.bytes);
-                inner.snapshot.error_message = None;
+                if inner.staged.is_none() {
+                    inner.snapshot.phase = DesktopUpdatePhase::Available;
+                    inner.snapshot.target_version = Some(asset.version.clone());
+                    inner.snapshot.release_url = Some(asset.release_url.clone());
+                    inner.snapshot.download_received_bytes = 0;
+                    inner.snapshot.download_total_bytes = Some(asset.bytes);
+                    inner.snapshot.error_message = None;
+                } else {
+                    restore_fallback_phase(inner, manual, None);
+                }
             });
-            if manual {
-                emit_update_state(&app_handle, &snap);
-            }
+            emit_update_state(&app_handle, &snap);
             return snap;
         }
 
-        let dl_client = match build_http_client(DOWNLOAD_TIMEOUT) {
+        let dl_client = match build_http_client(DOWNLOAD_TIMEOUT, allow_loopback_http) {
             Ok(c) => c,
             Err(err) => {
                 let snap = updater.set_phase_snapshot(|inner| {
                     inner.snapshot.auto_update_enabled = auto_enabled;
-                    if manual {
-                        inner.snapshot.phase = DesktopUpdatePhase::Error;
-                        inner.snapshot.error_message = Some(err);
-                    }
+                    restore_fallback_phase(inner, manual, Some(err));
                 });
-                if manual {
-                    emit_update_state(&app_handle, &snap);
-                }
+                emit_update_state(&app_handle, &snap);
                 return snap;
             }
         };
@@ -1410,9 +1986,7 @@ pub fn run_check_and_stage<R: Runtime>(
             inner.snapshot.download_total_bytes = Some(asset.bytes);
             inner.snapshot.error_message = None;
         });
-        if manual {
-            emit_update_state(&app_handle, &start_snap);
-        }
+        emit_update_state(&app_handle, &start_snap);
 
         let part_path = updates_root_dir(&local_dir)
             .join("downloads")
@@ -1423,7 +1997,7 @@ pub fn run_check_and_stage<R: Runtime>(
             let mut guard = updater.inner.lock().unwrap_or_else(|p| p.into_inner());
             guard.snapshot.download_received_bytes = recv;
             guard.snapshot.download_total_bytes = Some(total);
-            let should_emit = if manual {
+            let should_emit = {
                 let mut t = last_emit.lock().unwrap_or_else(|p| p.into_inner());
                 if recv == total || t.elapsed() >= Duration::from_millis(500) {
                     *t = Instant::now();
@@ -1431,8 +2005,6 @@ pub fn run_check_and_stage<R: Runtime>(
                 } else {
                     false
                 }
-            } else {
-                false
             };
             let snap_clone = if should_emit {
                 Some(guard.snapshot.clone())
@@ -1441,7 +2013,7 @@ pub fn run_check_and_stage<R: Runtime>(
             };
             drop(guard);
             if let Some(s) = snap_clone {
-                let _ = app_progress.emit_to("main", DESKTOP_UPDATE_EVENT, s);
+                emit_update_state(&app_progress, &s);
             }
         })
         .await;
@@ -1450,18 +2022,9 @@ pub fn run_check_and_stage<R: Runtime>(
             tracing::warn!(error = %msg, version = %asset.version, "Silent desktop update download failed");
             let snap = updater.set_phase_snapshot(|inner| {
                 inner.snapshot.auto_update_enabled = auto_enabled;
-                inner.snapshot.download_received_bytes = 0;
-                inner.snapshot.download_total_bytes = None;
-                if manual {
-                    inner.snapshot.phase = DesktopUpdatePhase::Error;
-                    inner.snapshot.error_message = Some(msg);
-                } else if inner.staged.is_none() {
-                    inner.snapshot.phase = DesktopUpdatePhase::Idle;
-                }
+                restore_fallback_phase(inner, manual, Some(msg));
             });
-            if manual {
-                emit_update_state(&app_handle, &snap);
-            }
+            emit_update_state(&app_handle, &snap);
             return snap;
         }
 
@@ -1470,9 +2033,7 @@ pub fn run_check_and_stage<R: Runtime>(
             inner.snapshot.download_received_bytes = asset.bytes;
             inner.snapshot.download_total_bytes = Some(asset.bytes);
         });
-        if manual {
-            emit_update_state(&app_handle, &staging_snap);
-        }
+        emit_update_state(&app_handle, &staging_snap);
 
         let stage_local_dir = local_dir.clone();
         let stage_part = part_path.clone();
@@ -1507,16 +2068,9 @@ pub fn run_check_and_stage<R: Runtime>(
                 tracing::warn!(error = %msg, version = %asset.version, "Failed to stage desktop update");
                 let snap = updater.set_phase_snapshot(|inner| {
                     inner.snapshot.auto_update_enabled = auto_enabled;
-                    if manual {
-                        inner.snapshot.phase = DesktopUpdatePhase::Error;
-                        inner.snapshot.error_message = Some(msg);
-                    } else if inner.staged.is_none() {
-                        inner.snapshot.phase = DesktopUpdatePhase::Idle;
-                    }
+                    restore_fallback_phase(inner, manual, Some(msg));
                 });
-                if manual {
-                    emit_update_state(&app_handle, &snap);
-                }
+                emit_update_state(&app_handle, &snap);
                 return snap;
             }
         };
@@ -1533,24 +2087,34 @@ pub fn run_check_and_stage<R: Runtime>(
             staged_at_ms: now,
             apply_attempts: 0,
         };
-        if let Err(msg) = save_staged_record(&local_dir, &record) {
+        let save_res = {
+            let _file_lock = acquire_updater_file_lock(&local_dir);
+            save_persisted_state(
+                &local_dir,
+                &PersistedUpdaterState {
+                    staged: Some(record.clone()),
+                    blocked_version: None,
+                    blocked_sha256: None,
+                },
+            )
+        };
+        if let Err(msg) = save_res {
+            let _ = fs::remove_dir_all(&staged_path);
+            let _ = fs::remove_file(&staged_path);
             tracing::warn!(error = %msg, "Failed to persist staged update record");
             let snap = updater.set_phase_snapshot(|inner| {
                 inner.snapshot.auto_update_enabled = auto_enabled;
-                if manual {
-                    inner.snapshot.phase = DesktopUpdatePhase::Error;
-                    inner.snapshot.error_message = Some(msg);
-                }
+                restore_fallback_phase(inner, manual, Some(msg));
             });
-            if manual {
-                emit_update_state(&app_handle, &snap);
-            }
+            emit_update_state(&app_handle, &snap);
             return snap;
         }
         cleanup_stale_dirs(&local_dir, &asset.version);
 
         let ready_snap = updater.set_phase_snapshot(|inner| {
             inner.staged = Some(record);
+            inner.blocked_version = None;
+            inner.blocked_sha256 = None;
             inner.snapshot.phase = DesktopUpdatePhase::ReadyToRestart;
             inner.snapshot.auto_update_enabled = auto_enabled;
             inner.snapshot.target_version = Some(asset.version);
@@ -1569,52 +2133,50 @@ pub fn run_check_and_stage<R: Runtime>(
     }
 }
 
-pub fn trigger_restart_to_apply<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+/// Validates the staged update off the main thread, marks `relaunch_on_exit`,
+/// emits `Applying`, and calls `app.exit(0)` so `RunEvent::Exit` performs the
+/// single unified Sidecar shutdown + detached applier launch.
+pub async fn prepare_restart_to_apply<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     let updater = app.state::<DesktopUpdaterState>();
     let Some(record) = updater.staged_record() else {
         return Err("没有已就绪的待安装更新".to_string());
     };
-    if !verify_staged_artifact_on_disk(&record) {
-        clear_updater_artifacts(&updater.local_dir);
-        let snap = updater.set_phase_snapshot(|inner| {
-            inner.staged = None;
-            inner.snapshot.phase = DesktopUpdatePhase::Error;
-            inner.snapshot.target_version = None;
-            inner.snapshot.staged_at_ms = None;
-            inner.snapshot.error_message = Some("暂存的更新包已失效，请重新检查更新".to_string());
-        });
-        emit_update_state(app, &snap);
-        return Err("暂存的更新包已失效".to_string());
-    }
-    let target_path = match check_current_install_target() {
-        InstallTargetCheck::Writable(path) => path,
-        InstallTargetCheck::Unsupported(reason) => {
-            return Err(unsupported_reason_message(reason).to_string());
-        }
-    };
-    if updater
-        .apply_dispatched
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Ok(());
-    }
-    let Some(updated_record) = updater.mark_apply_attempt() else {
-        updater.apply_dispatched.store(false, Ordering::SeqCst);
+    if record.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS {
         return Err("该版本已达到自动升级重试上限，请手动下载替换".to_string());
-    };
-
-    let applying_snap = updater.snapshot(app.state::<DesktopPreferencesState>().is_auto_update_enabled());
-    emit_update_state(app, &applying_snap);
-
-    app.state::<DesktopEventSubscriptionState>().stop();
-    app.state::<DesktopRuntimeManager>().shutdown_sync();
-
-    let staged_path = PathBuf::from(&updated_record.staged_path);
-    if let Err(err) = spawn_platform_applier(std::process::id(), &target_path, &staged_path, true) {
-        updater.apply_dispatched.store(false, Ordering::SeqCst);
-        return Err(err);
     }
+    let local_dir = updater.local_dir.clone();
+    let verify_rec = record.clone();
+    let (artifact_ok, target_check) = tokio::task::spawn_blocking(move || {
+        (
+            verify_staged_artifact_on_disk(&local_dir, &verify_rec),
+            check_current_install_target(),
+        )
+    })
+    .await
+    .map_err(|e| format!("校验更新包失败：{e}"))?;
+
+    if !artifact_ok {
+        if let Some(mut snap) = updater.clear_invalid_staged() {
+            snap.phase = DesktopUpdatePhase::Error;
+            snap.error_message = Some("暂存的更新包已失效，请重新检查更新".to_string());
+            emit_update_state(&app, &snap);
+        }
+        return Err("暂存的更新包已失效，请重新检查更新".to_string());
+    }
+    if let InstallTargetCheck::Unsupported(reason) = target_check {
+        return Err(unsupported_reason_message(reason).to_string());
+    }
+
+    updater.relaunch_on_exit.store(true, Ordering::SeqCst);
+    let auto_enabled = app
+        .state::<DesktopPreferencesState>()
+        .is_auto_update_enabled();
+    let applying_snap = updater.set_phase_snapshot(|inner| {
+        inner.snapshot.phase = DesktopUpdatePhase::Applying;
+        inner.snapshot.auto_update_enabled = auto_enabled;
+        inner.snapshot.ready_to_restart = false;
+    });
+    emit_update_state(&app, &applying_snap);
     app.exit(0);
     Ok(())
 }
@@ -1628,11 +2190,20 @@ pub fn apply_staged_on_exit_if_ready<R: Runtime>(app: &AppHandle<R>) {
     if record.apply_attempts >= MAX_AUTO_APPLY_ATTEMPTS {
         return;
     }
-    if updater.ready_version().is_none() {
+    let relaunch = updater.relaunch_on_exit.load(Ordering::SeqCst);
+    let phase = updater
+        .inner
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .snapshot
+        .phase;
+    let eligible = phase == DesktopUpdatePhase::ReadyToRestart
+        || (relaunch && phase == DesktopUpdatePhase::Applying);
+    if !eligible {
         return;
     }
-    if !verify_staged_artifact_on_disk(&record) {
-        clear_updater_artifacts(&updater.local_dir);
+    if !verify_staged_artifact_on_disk(&updater.local_dir, &record) {
+        let _ = updater.clear_invalid_staged();
         return;
     }
     let InstallTargetCheck::Writable(target_path) = check_current_install_target() else {
@@ -1650,12 +2221,19 @@ pub fn apply_staged_on_exit_if_ready<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let staged_path = PathBuf::from(&updated_record.staged_path);
-    if let Err(err) = spawn_platform_applier(std::process::id(), &target_path, &staged_path, false) {
+    if let Err(err) = spawn_platform_applier(
+        std::process::id(),
+        &target_path,
+        &staged_path,
+        relaunch,
+        &updater.local_dir,
+    ) {
         tracing::warn!(error = %err, "Failed to launch silent update applier on exit");
         updater.apply_dispatched.store(false, Ordering::SeqCst);
     } else {
         tracing::info!(
             target_version = %updated_record.target_version,
+            relaunch,
             "Launched silent update applier on app exit"
         );
     }
@@ -1693,6 +2271,21 @@ pub fn spawn_throttled_focus_check<R: Runtime>(app: &AppHandle<R>) {
 pub fn start_background_updater<R: Runtime>(app: &AppHandle<R>) {
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
+        let init_handle = app_handle.clone();
+        let initial_snap = tokio::task::spawn_blocking(move || {
+            init_handle.state::<DesktopUpdaterState>().initialize_from_disk()
+        })
+        .await
+        .ok();
+        if let Some(mut snap) = initial_snap {
+            snap.auto_update_enabled = app_handle
+                .state::<DesktopPreferencesState>()
+                .is_auto_update_enabled();
+            if snap.ready_to_restart {
+                emit_update_state(&app_handle, &snap);
+            }
+        }
+
         tokio::time::sleep(INITIAL_CHECK_DELAY).await;
         loop {
             if app_handle
@@ -1755,8 +2348,76 @@ mod tests {
         (latest.to_string(), checksum_raw, payload_sha)
     }
 
+    fn make_valid_plist(bundle_id: &str, version: &str, executable: &str) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>{bundle_id}</string>
+  <key>CFBundleShortVersionString</key>
+  <string>{version}</string>
+  <key>CFBundleExecutable</key>
+  <string>{executable}</string>
+</dict>
+</plist>"#
+        )
+    }
+
+    fn create_valid_app_bundle(app_path: &Path, version: &str) {
+        fs::create_dir_all(app_path.join("Contents/MacOS")).unwrap();
+        fs::write(
+            app_path.join("Contents/Info.plist"),
+            make_valid_plist(EXPECTED_BUNDLE_IDENTIFIER, version, "zy-mail-desktop"),
+        )
+        .unwrap();
+        fs::write(app_path.join("Contents/MacOS/zy-mail-desktop"), b"bin").unwrap();
+    }
+
+    fn create_matching_platform_artifact(local_dir: &Path, version: &str) -> StagedUpdateRecord {
+        #[cfg(target_os = "macos")]
+        {
+            let staged_app = local_dir
+                .join("updates/staged")
+                .join(version)
+                .join("小原 Mail.app");
+            create_valid_app_bundle(&staged_app, version);
+            StagedUpdateRecord {
+                target_version: version.to_string(),
+                tag: format!("v{version}"),
+                asset_name: "Zy-Mail-aarch64.dmg".to_string(),
+                asset_sha256: "a".repeat(64),
+                asset_bytes: 100,
+                release_url: format!("https://github.com/hrygo/Zy-Mail/releases/tag/v{version}"),
+                staged_path: staged_app.to_string_lossy().into_owned(),
+                staged_at_ms: 12345,
+                apply_attempts: 0,
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let dir = local_dir.join("updates/staged").join(version);
+            fs::create_dir_all(&dir).unwrap();
+            let exe = dir.join("Zy-Mail-x64-setup.exe");
+            let payload = b"fake-installer-payload";
+            fs::write(&exe, payload).unwrap();
+            StagedUpdateRecord {
+                target_version: version.to_string(),
+                tag: format!("v{version}"),
+                asset_name: "Zy-Mail-x64-setup.exe".to_string(),
+                asset_sha256: sha256_hex(payload),
+                asset_bytes: payload.len() as u64,
+                release_url: format!("https://github.com/hrygo/Zy-Mail/releases/tag/v{version}"),
+                staged_path: exe.to_string_lossy().into_owned(),
+                staged_at_ms: 12345,
+                apply_attempts: 0,
+            }
+        }
+    }
+
     #[test]
-    fn validates_semver_and_checksum_manifest() {
+    fn validates_semver_tag_and_checksum_manifest() {
         assert_eq!(compare_stable_semver("2.4.3", "2.4.2").unwrap(), std::cmp::Ordering::Greater);
         assert_eq!(compare_stable_semver("2.10.0", "2.9.9").unwrap(), std::cmp::Ordering::Greater);
         assert_eq!(compare_stable_semver("2.4.2", "2.4.2").unwrap(), std::cmp::Ordering::Equal);
@@ -1764,6 +2425,7 @@ mod tests {
         assert!(parse_stable_semver("2.4.1-beta.1").is_err());
 
         let (latest, sums, sha) = sample_manifest("2.5.0", "Zy-Mail-aarch64.dmg", b"hello-dmg");
+        assert_eq!(extract_latest_tag(&latest).unwrap(), "v2.5.0");
         let asset = validate_latest_and_select_asset(
             &latest,
             &sums,
@@ -1820,24 +2482,86 @@ mod tests {
             classify_windows_install_path(Path::new(r"C:\repo\desktop\src-tauri\target\release\zy-mail-desktop.exe")),
             InstallTargetCheck::Unsupported("dev_build")
         );
+        assert_eq!(
+            classify_windows_install_path(Path::new(r"C:\repo\desktop\src-tauri\target\x86_64-pc-windows-msvc\release\zy-mail-desktop.exe")),
+            InstallTargetCheck::Unsupported("dev_build")
+        );
+        let win_dir = tmp.path().join("install-dir");
+        fs::create_dir_all(&win_dir).unwrap();
+        let win_exe = win_dir.join("zy-mail-desktop.exe");
+        fs::write(&win_exe, b"exe").unwrap();
+        assert_eq!(classify_windows_install_path(&win_exe), InstallTargetCheck::Writable(win_dir));
     }
 
     #[test]
-    fn windows_nsis_args_toggle_relaunch_flag() {
-        assert_eq!(windows_nsis_args(false), vec!["/S", "/UPDATE", "/NORESTART"]);
+    fn windows_nsis_args_use_native_relaunch_and_target_dir() {
+        assert_eq!(windows_nsis_args(false, None), vec!["/S", "/UPDATE"]);
+        assert_eq!(windows_nsis_args(true, None), vec!["/S", "/UPDATE", "/R"]);
         assert_eq!(
-            windows_nsis_args(true),
-            vec!["/S", "/UPDATE", "/NORESTART", "/RELAUNCH"]
+            windows_nsis_args(true, Some(Path::new(r"C:\Users\demo\AppData\Local\Zy-Mail"))),
+            vec!["/S", "/UPDATE", "/R", r"/D=C:\Users\demo\AppData\Local\Zy-Mail"]
+        );
+        assert_eq!(
+            windows_nsis_args(false, Some(Path::new(r"C:\bad\path"))),
+            vec!["/S", "/UPDATE", r"/D=C:\bad\path"]
         );
     }
 
     #[test]
-    fn state_recovers_ready_cleans_older_and_caps_apply_attempts() {
+    fn validates_staged_bundle_identity_and_rejects_symlinks() {
         let tmp = tempfile::tempdir().unwrap();
-        let staged_app = tmp.path().join("updates/staged/2.5.0/Test.app");
-        fs::create_dir_all(staged_app.join("Contents/MacOS")).unwrap();
-        fs::write(staged_app.join("Contents/Info.plist"), b"plist").unwrap();
+        let app = tmp.path().join("小原 Mail.app");
+        create_valid_app_bundle(&app, "2.5.0");
+        assert!(validate_staged_app_bundle(&app, "2.5.0").is_ok());
+        assert!(validate_staged_app_bundle(&app, "2.5.1").is_err());
 
+        fs::write(
+            app.join("Contents/Info.plist"),
+            make_valid_plist("com.evil.other", "2.5.0", "zy-mail-desktop"),
+        )
+        .unwrap();
+        assert!(validate_staged_app_bundle(&app, "2.5.0").is_err());
+
+        fs::write(
+            app.join("Contents/Info.plist"),
+            make_valid_plist(EXPECTED_BUNDLE_IDENTIFIER, "2.5.0", "missing-bin"),
+        )
+        .unwrap();
+        assert!(validate_staged_app_bundle(&app, "2.5.0").is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            create_valid_app_bundle(&app, "2.5.0");
+            let res = app.join("Contents/Resources");
+            fs::create_dir_all(&res).unwrap();
+
+            // Internal relative symlink is allowed.
+            let ok_link = res.join("ok-link");
+            symlink("../MacOS/zy-mail-desktop", &ok_link).unwrap();
+            assert!(validate_staged_app_bundle(&app, "2.5.0").is_ok());
+            fs::remove_file(&ok_link).unwrap();
+
+            // Absolute symlink (even starting with canonical_root + "/../..") must be rejected.
+            let abs_link = res.join("abs-escape");
+            let canon = fs::canonicalize(&app).unwrap();
+            symlink(canon.join("../../../../etc/passwd"), &abs_link).unwrap();
+            assert!(validate_staged_app_bundle(&app, "2.5.0").is_err());
+            fs::remove_file(&abs_link).unwrap();
+
+            // Relative symlink escaping bundle root must be rejected.
+            let rel_link = res.join("rel-escape");
+            symlink("../../../outside", &rel_link).unwrap();
+            assert!(validate_staged_app_bundle(&app, "2.5.0").is_err());
+            fs::remove_file(&rel_link).unwrap();
+        }
+    }
+
+    #[test]
+    fn verify_staged_artifact_enforces_staged_directory_boundary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside_app = tmp.path().join("Outside.app");
+        create_valid_app_bundle(&outside_app, "2.5.0");
         let rec = StagedUpdateRecord {
             target_version: "2.5.0".to_string(),
             tag: "v2.5.0".to_string(),
@@ -1845,14 +2569,35 @@ mod tests {
             asset_sha256: "a".repeat(64),
             asset_bytes: 100,
             release_url: "https://github.com/hrygo/Zy-Mail/releases/tag/v2.5.0".to_string(),
-            staged_path: staged_app.to_string_lossy().into_owned(),
+            staged_path: outside_app.to_string_lossy().into_owned(),
             staged_at_ms: 12345,
             apply_attempts: 0,
         };
-        save_staged_record(tmp.path(), &rec).unwrap();
+        assert!(!verify_staged_artifact_on_disk(tmp.path(), &rec));
+        let good = create_matching_platform_artifact(tmp.path(), "2.5.0");
+        assert!(verify_staged_artifact_on_disk(tmp.path(), &good));
+    }
 
+    #[test]
+    fn state_recovers_ready_persists_block_cleans_upgraded_and_handles_corruption() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rec = create_matching_platform_artifact(tmp.path(), "2.5.0");
+        let staged_path = PathBuf::from(&rec.staged_path);
+        save_persisted_state(
+            tmp.path(),
+            &PersistedUpdaterState {
+                staged: Some(rec.clone()),
+                blocked_version: None,
+                blocked_sha256: None,
+            },
+        )
+        .unwrap();
+
+        // Constructor must be purely in-memory until initialize_from_disk() runs.
         let state = DesktopUpdaterState::new(tmp.path().to_path_buf(), "2.4.2".to_string());
-        let snap = state.snapshot(true);
+        assert_eq!(state.snapshot(true).phase, DesktopUpdatePhase::Idle);
+
+        let snap = state.initialize_from_disk();
         assert_eq!(snap.phase, DesktopUpdatePhase::ReadyToRestart);
         assert!(snap.ready_to_restart);
         assert_eq!(snap.target_version.as_deref(), Some("2.5.0"));
@@ -1861,27 +2606,43 @@ mod tests {
         assert!(state.mark_apply_attempt().is_some());
         assert!(state.mark_apply_attempt().is_none());
 
-        // Reloading after reaching MAX_AUTO_APPLY_ATTEMPTS must clear artifacts.
+        // Reaching MAX_AUTO_APPLY_ATTEMPTS must delete staged artifacts while retaining block metadata.
         let reloaded = DesktopUpdaterState::new(tmp.path().to_path_buf(), "2.4.2".to_string());
-        assert_eq!(reloaded.snapshot(true).phase, DesktopUpdatePhase::Idle);
+        assert_eq!(reloaded.initialize_from_disk().phase, DesktopUpdatePhase::Idle);
+        assert!(!staged_path.exists());
+        assert!(state_file_path(tmp.path()).exists());
+        assert!(reloaded.is_blocked("2.5.0", &rec.asset_sha256));
+
+        // Upgrading to >= target version must clear state file and staged artifacts completely.
+        let rec2 = create_matching_platform_artifact(tmp.path(), "2.5.0");
+        save_persisted_state(
+            tmp.path(),
+            &PersistedUpdaterState {
+                staged: Some(rec2.clone()),
+                blocked_version: Some("2.5.0".to_string()),
+                blocked_sha256: Some(rec2.asset_sha256.clone()),
+            },
+        )
+        .unwrap();
+        let upgraded = DesktopUpdaterState::new(tmp.path().to_path_buf(), "2.5.0".to_string());
+        assert_eq!(upgraded.initialize_from_disk().phase, DesktopUpdatePhase::Idle);
+        assert!(!PathBuf::from(&rec2.staged_path).exists());
         assert!(!state_file_path(tmp.path()).exists());
 
-        // Reloading after upgrading to >= target version must also clean up.
-        fs::create_dir_all(staged_app.join("Contents/MacOS")).unwrap();
-        fs::write(staged_app.join("Contents/Info.plist"), b"plist").unwrap();
-        save_staged_record(tmp.path(), &rec).unwrap();
-        let upgraded = DesktopUpdaterState::new(tmp.path().to_path_buf(), "2.5.0".to_string());
-        assert_eq!(upgraded.snapshot(true).phase, DesktopUpdatePhase::Idle);
-        assert!(!staged_app.exists());
+        // Corrupted updater-state.json recovers cleanly to Idle.
+        fs::create_dir_all(updates_root_dir(tmp.path())).unwrap();
+        fs::write(state_file_path(tmp.path()), b"{not-valid-json").unwrap();
+        let corrupt = DesktopUpdaterState::new(tmp.path().to_path_buf(), "2.4.2".to_string());
+        assert_eq!(corrupt.initialize_from_disk().phase, DesktopUpdatePhase::Idle);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn macos_apply_script_replaces_atomically_and_rolls_back_on_failure() {
+    fn macos_apply_script_handles_spaces_chinese_rollback_and_live_pid_abort() {
         let tmp = tempfile::tempdir().unwrap();
-        let target = tmp.path().join("App.app");
-        let staged = tmp.path().join("Staged.app");
-        let backup = tmp.path().join(".App.app.prev");
+        let target = tmp.path().join("小原 Mail.app");
+        let staged = tmp.path().join("小原 Mail.app.staged");
+        let backup = tmp.path().join(".小原 Mail.app.prev");
 
         fs::create_dir_all(target.join("Contents/MacOS")).unwrap();
         fs::write(target.join("Contents/Info.plist"), b"old").unwrap();
@@ -1904,7 +2665,7 @@ mod tests {
         assert!(!backup.exists());
         assert!(!staged.exists());
 
-        // Now force rollback by supplying a non-existent staged app.
+        // Roll back when staged bundle is missing.
         let missing_staged = tmp.path().join("Missing.app");
         let fail = Command::new("/bin/sh")
             .arg("-c")
@@ -1920,36 +2681,120 @@ mod tests {
         assert!(!fail.success());
         assert_eq!(fs::read(target.join("Contents/Info.plist")).unwrap(), b"new");
         assert!(!backup.exists());
+
+        // Abort with exit code 13 if parent PID stays alive past wait timeout.
+        let mut child = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        let staged2 = tmp.path().join("小原 Mail.app.staged2");
+        fs::create_dir_all(staged2.join("Contents/MacOS")).unwrap();
+        fs::write(staged2.join("Contents/Info.plist"), b"never-applied").unwrap();
+        let alive_abort = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(MACOS_APPLY_SCRIPT)
+            .arg("_")
+            .arg(child.id().to_string())
+            .arg(&target)
+            .arg(&staged2)
+            .arg(&backup)
+            .arg("0")
+            .arg("2")
+            .status()
+            .unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(alive_abort.code(), Some(13));
+        assert_eq!(fs::read(target.join("Contents/Info.plist")).unwrap(), b"new");
+        assert!(staged2.exists());
     }
 
     #[tokio::test]
-    async fn streams_verifies_and_rejects_tampered_payload_from_loopback_server() {
+    async fn enforces_bounded_text_redirect_limits_and_stream_errors() {
         let payload = b"authentic-installer-bytes-0123456789";
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server_payload = payload.to_vec();
 
         let server = tokio::spawn(async move {
-            for _ in 0..2 {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut req_buf = [0u8; 1024];
-                let n = socket.read(&mut req_buf).await.unwrap();
-                let req = String::from_utf8_lossy(&req_buf[..n]);
-                let body = if req.contains("/bad.bin") {
-                    b"tampered!-installer-bytes-0123456789".to_vec()
-                } else {
-                    server_payload.clone()
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
                 };
-                let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                socket.write_all(header.as_bytes()).await.unwrap();
-                socket.write_all(&body).await.unwrap();
+                let mut req_buf = [0u8; 1024];
+                let Ok(n) = socket.read(&mut req_buf).await else {
+                    continue;
+                };
+                let req = String::from_utf8_lossy(&req_buf[..n]);
+                let response = if req.contains("GET /bad.bin ") {
+                    let body = b"tampered!-installer-bytes-0123456789".to_vec();
+                    let mut out = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .into_bytes();
+                    out.extend_from_slice(&body);
+                    out
+                } else if req.contains("GET /good.bin ") {
+                    let mut out = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        server_payload.len()
+                    )
+                    .into_bytes();
+                    out.extend_from_slice(&server_payload);
+                    out
+                } else if req.contains("GET /short.bin ") {
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n12345".to_vec()
+                } else if req.contains("GET /big.bin ") {
+                    let body = vec![b'x'; payload.len() + 4];
+                    let mut out = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .into_bytes();
+                    out.extend_from_slice(&body);
+                    out
+                } else if req.contains("GET /oversize-meta ") {
+                    let body = vec![b'a'; MAX_METADATA_BYTES + 1];
+                    let mut out = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .into_bytes();
+                    out.extend_from_slice(&body);
+                    out
+                } else if req.contains("GET /empty-meta ") {
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+                } else if req.contains("GET /forbidden ") {
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+                } else if req.contains("GET /loop ") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .into_bytes()
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+                };
+                let _ = socket.write_all(&response).await;
             }
         });
 
-        let client = build_http_client(Duration::from_secs(5)).unwrap();
+        let strict_client = build_http_client(Duration::from_secs(5), false).unwrap();
+        assert!(fetch_bounded_text(&strict_client, &format!("http://{addr}/empty-meta"))
+            .await
+            .is_err());
+
+        let client = build_http_client(Duration::from_secs(5), true).unwrap();
+        assert!(fetch_bounded_text(&client, &format!("http://{addr}/oversize-meta"))
+            .await
+            .is_err());
+        assert!(fetch_bounded_text(&client, &format!("http://{addr}/empty-meta"))
+            .await
+            .is_err());
+        assert!(fetch_bounded_text(&client, &format!("http://{addr}/forbidden"))
+            .await
+            .is_err());
+        assert!(fetch_bounded_text(&client, &format!("http://{addr}/loop"))
+            .await
+            .is_err());
+
         let tmp = tempfile::tempdir().unwrap();
         let good_part = tmp.path().join("good.part");
         let good_asset = ValidatedAsset {
@@ -1970,18 +2815,21 @@ mod tests {
         assert_eq!(seen_bytes, payload.len() as u64);
         assert_eq!(fs::read(&good_part).unwrap(), payload);
 
-        let bad_part = tmp.path().join("bad.part");
-        let bad_asset = ValidatedAsset {
-            download_url: format!("http://{addr}/bad.bin"),
-            ..good_asset
-        };
-        assert!(
-            download_and_verify_stream(&client, &bad_asset, &bad_part, |_, _| {})
-                .await
-                .is_err()
-        );
-        assert!(!bad_part.exists());
+        for bad_url in ["/bad.bin", "/short.bin", "/big.bin"] {
+            let bad_part = tmp.path().join("bad.part");
+            let bad_asset = ValidatedAsset {
+                download_url: format!("http://{addr}{bad_url}"),
+                ..good_asset.clone()
+            };
+            assert!(
+                download_and_verify_stream(&client, &bad_asset, &bad_part, |_, _| {})
+                    .await
+                    .is_err(),
+                "expected failure for {bad_url}"
+            );
+            assert!(!bad_part.exists(), "temp file leaked for {bad_url}");
+        }
 
-        server.await.unwrap();
+        server.abort();
     }
 }

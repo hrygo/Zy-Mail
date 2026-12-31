@@ -54,6 +54,7 @@ export interface SettingsPanelProps {
   onOpenUpdate?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onOpenOnboarding?: () => void;
   desktopUpdateState?: DesktopUpdateSnapshot | null;
+  desktopUpdateRestarting?: boolean;
   onCheckDesktopUpdate?: (downloadNow?: boolean) => void;
   onRestartToUpdate?: () => void;
   syncRunning?: boolean;
@@ -173,6 +174,7 @@ export function SettingsPanel({
   onOpenUpdate,
   onOpenOnboarding,
   desktopUpdateState = null,
+  desktopUpdateRestarting = false,
   onCheckDesktopUpdate,
   onRestartToUpdate,
   syncRunning = false,
@@ -369,7 +371,7 @@ export function SettingsPanel({
       <span className="settings-version-pill ui-header-pill" aria-label={`当前版本 ${APP_VERSION}`}>
         {APP_VERSION}
       </span>
-      {onOpenUpdate && (
+      {!isStandaloneDesktop && onOpenUpdate && (
         <button
           type="button"
           className="btn btn-sm btn-secondary"
@@ -788,7 +790,7 @@ export function SettingsPanel({
                       {isStandaloneDesktop
                         ? (() => {
                             const state = desktopUpdateState;
-                            if (!state) return "自动静默检查已就绪，可随时手动检查更新。";
+                            if (!state) return "可在右侧手动检查更新，或前往「通用与桌面」设置自动静默下载。";
                             const target = state.targetVersion ? `v${state.targetVersion}` : "新版本";
                             switch (state.phase) {
                               case "ready_to_restart":
@@ -806,7 +808,11 @@ export function SettingsPanel({
                               case "checking":
                                 return "正在检查新版本…";
                               case "available":
-                                return `发现新版本 ${target}（当前未开启自动静默下载）。`;
+                                return state.errorMessage
+                                  ? `发现新版本 ${target}：${state.errorMessage}`
+                                  : state.autoUpdateEnabled
+                                    ? `发现新版本 ${target}，正在准备后台静默下载…`
+                                    : `发现新版本 ${target}（当前未开启自动静默下载）。`;
                               case "up_to_date":
                                 return "当前已是最新版本。";
                               case "unsupported":
@@ -814,7 +820,9 @@ export function SettingsPanel({
                               case "error":
                                 return state.errorMessage || "检查或下载更新失败，请稍后重试。";
                               default:
-                                return "自动静默检查已就绪，可随时手动检查更新。";
+                                return state.autoUpdateEnabled
+                                  ? "自动静默检查已就绪，可随时手动检查更新。"
+                                  : "已关闭自动静默下载，可随时手动检查更新。";
                             }
                           })()
                         : `${getUpdateSummary(updateBadge)} · 可点击右侧按钮检查版本并查看更新详情。`}
@@ -828,9 +836,10 @@ export function SettingsPanel({
                             type="button"
                             className="btn btn-sm btn-primary"
                             data-testid="settings-restart-update"
+                            disabled={desktopUpdateRestarting}
                             onClick={onRestartToUpdate}
                           >
-                            立即重启升级
+                            {desktopUpdateRestarting ? "正在重启升级…" : "立即重启升级"}
                           </button>
                         )}
                         {desktopUpdateState?.phase === "available" && onCheckDesktopUpdate && (

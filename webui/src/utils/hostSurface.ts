@@ -633,11 +633,16 @@ export async function restartToApplyDesktopUpdate(
 export function subscribeDesktopUpdateState(
   onState: (snapshot: DesktopUpdateSnapshot) => void,
   surfaceOverride?: RuntimeSurfaceInfo | null,
+  options?: { onReady?: () => void },
 ): () => void {
   if (surfaceOverride && surfaceOverride.surface !== "standalone-desktop") {
+    options?.onReady?.();
     return () => {};
   }
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined") {
+    options?.onReady?.();
+    return () => {};
+  }
   const listen = (window as unknown as {
     __TAURI__?: {
       event?: {
@@ -648,7 +653,10 @@ export function subscribeDesktopUpdateState(
       };
     };
   }).__TAURI__?.event?.listen;
-  if (typeof listen !== "function") return () => {};
+  if (typeof listen !== "function") {
+    options?.onReady?.();
+    return () => {};
+  }
   let disposed = false;
   let unlisten: (() => void) | null = null;
   void listen<DesktopUpdateSnapshot>("desktop-update-state", (event) => {
@@ -660,7 +668,10 @@ export function subscribeDesktopUpdateState(
       if (disposed) fn();
       else unlisten = fn;
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      options?.onReady?.();
+    });
   return () => {
     disposed = true;
     unlisten?.();
@@ -700,6 +711,7 @@ export type TrayCommandAction =
   | "new_compose"
   | "open_settings"
   | "open_update"
+  | "restart_to_update"
   | "open_plan_today"
   | "open_daily_report"
   | "open_onboarding"

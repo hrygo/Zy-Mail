@@ -43,6 +43,7 @@ interface SidebarProps {
   updateOpen?: boolean;
   desktopUpdateManaged?: boolean;
   desktopUpdateReadyVersion?: string | null;
+  desktopUpdateRestarting?: boolean;
   onRestartToUpdate?: () => void;
   onNavigateToday: () => void;
   onNavigateMail: (folder: "inbound" | "outbound") => void;
@@ -109,6 +110,7 @@ export function Sidebar({
   updateOpen = false,
   desktopUpdateManaged = false,
   desktopUpdateReadyVersion = null,
+  desktopUpdateRestarting = false,
   onRestartToUpdate,
   onNavigateToday,
   onNavigateMail,
@@ -412,7 +414,7 @@ export function Sidebar({
     }
   }, [attentionId]);
 
-  const showPulse = Boolean(attentionId && pulseCandidate === attentionId);
+  const showPulse = !desktopUpdateManaged && Boolean(attentionId && pulseCandidate === attentionId);
   const hasUpdateAttention = !desktopUpdateManaged && Boolean(
     updateBadge && (updateBadge.kind === "available" || updateBadge.kind === "ready" || updateBadge.kind === "resumable" || updateBadge.kind === "migration" || updateBadge.kind === "needs_support"),
   );
@@ -614,9 +616,18 @@ export function Sidebar({
           <button
             type="button"
             data-testid="sidebar-update-ready-pill"
+            disabled={desktopUpdateRestarting}
             className={`sidebar-update-ready${isCollapsed ? " sidebar-update-ready--collapsed" : ""}`}
-            aria-label={`${readyUpdateVersion} 已就绪，点击重启升级`}
-            title={`${readyUpdateVersion} 已就绪，点击重启升级（下次退出也会自动升级）`}
+            aria-label={
+              desktopUpdateRestarting
+                ? "正在重启并应用更新"
+                : `${readyUpdateVersion} 已就绪，点击重启升级`
+            }
+            title={
+              desktopUpdateRestarting
+                ? "正在重启并应用更新…"
+                : `${readyUpdateVersion} 已就绪，点击重启升级（下次退出也会自动升级）`
+            }
             onClick={(event) => {
               blurOnPointerClick(event);
               onRestartToUpdate();
@@ -627,7 +638,9 @@ export function Sidebar({
               <path d="m5 12 7-7 7 7" />
             </svg>
             {!isCollapsed && (
-              <span className="sidebar-update-ready__label">{readyUpdateVersion} 已就绪 · 重启升级</span>
+              <span className="sidebar-update-ready__label">
+                {desktopUpdateRestarting ? "正在重启升级…" : `${readyUpdateVersion} 已就绪 · 重启升级`}
+              </span>
             )}
           </button>
         )}
@@ -765,7 +778,11 @@ export function Sidebar({
                   </button>
                 </div>
               )}
-              <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
+              <span className="sr-only" role="status" aria-live="polite">
+                {desktopUpdateManaged
+                  ? (readyUpdateVersion ? `新版本 ${readyUpdateVersion} 已就绪，可随时点击重启升级` : "")
+                  : (showPulse ? `软件更新，${updateDetail}` : "")}
+              </span>
             </>
           )}
         </div>

@@ -685,12 +685,13 @@ describe("Sidebar", () => {
       embedMode: "desktop",
       desktopUpdateManaged: true,
       desktopUpdateReadyVersion: null,
-      updateBadge: { kind: "available", version: "2.4.3" },
+      updateBadge: { kind: "available", version: "2.4.3", attentionId: "att-1" },
       onOpenSettings: vi.fn(),
       onRestartToUpdate,
     });
     expect(container!.querySelector('[data-testid="sidebar-update-ready-pill"]')).toBeNull();
     expect(container!.querySelector('[data-testid="sidebar-settings-trigger"] .sidebar-hub__update-dot')).toBeNull();
+    expect(container!.querySelector('[role="status"]')?.textContent?.trim()).toBe("");
 
     await act(async () => {
       root?.render(
@@ -708,10 +709,29 @@ describe("Sidebar", () => {
     const pill = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-update-ready-pill"]');
     expect(pill).not.toBeNull();
     expect(pill?.textContent).toContain("v2.4.3 已就绪 · 重启升级");
+    expect(container!.querySelector('[role="status"]')?.textContent).toContain("v2.4.3 已就绪");
     await act(async () => {
       pill?.click();
     });
     expect(onRestartToUpdate).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            embedMode: "desktop",
+            desktopUpdateManaged: true,
+            desktopUpdateReadyVersion: "2.4.3",
+            desktopUpdateRestarting: true,
+            onOpenSettings: vi.fn(),
+            onRestartToUpdate,
+          })}
+        />,
+      );
+    });
+    const restartingPill = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-update-ready-pill"]');
+    expect(restartingPill?.disabled).toBe(true);
+    expect(restartingPill?.textContent).toContain("正在重启升级");
 
     await act(async () => {
       root?.render(

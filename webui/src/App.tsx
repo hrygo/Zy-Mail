@@ -116,9 +116,9 @@ const SettingsPanel = lazyWithPreload(() => import("./components/SettingsPanel")
 import type { SettingsSection } from "./components/SettingsPanel";
 
 export function preloadLazyViews(): Promise<unknown> {
-  return Promise.all([
+  const isTauriDesktop = typeof window !== "undefined" && "__TAURI__" in window;
+  const tasks: Array<Promise<unknown>> = [
     HotkeysHelpModal.preload(),
-    SoftwareUpdateModal.preload(),
     OnboardingModal.preload(),
     ActionItemsPanel.preload(),
     MailDraftsPanel.preload(),
@@ -126,7 +126,11 @@ export function preloadLazyViews(): Promise<unknown> {
     SearchView.preload(),
     KnowledgeWorkbench.preload(),
     SettingsPanel.preload(),
-  ]);
+  ];
+  if (!isTauriDesktop) {
+    tasks.push(SoftwareUpdateModal.preload());
+  }
+  return Promise.all(tasks);
 }
 import { InitialAppView, PrimaryAppView, resolveWorkspaceEntry } from "./workspace/state";
 import { WorkspaceEntry, WorkspaceSection, type HumanComposeSession, type HumanComposeSendResult } from "./workspace/types";
@@ -1354,6 +1358,36 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }), []);
 
   const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateSnapshot | null>(null);
+  const desktopUpdateStateRef = useRef<DesktopUpdateSnapshot | null>(null);
+  desktopUpdateStateRef.current = desktopUpdateState;
+  const [desktopUpdateRestarting, setDesktopUpdateRestarting] = useState(false);
+  const desktopUpdateRestartingRef = useRef(false);
+  const desktopUpdateCheckingRef = useRef(false);
+  const handleRestartToUpdateRef = useRef<() => void>(() => {});
+
+  const confirmUnsavedGuard = useCallback(async (): Promise<boolean> => {
+    if (navigationPendingRef.current) {
+      setNavigationError("上一步导航尚未完成，请稍候再试。");
+      return false;
+    }
+    const guard = navigationGuardRef.current;
+    if (!guard) {
+      setNavigationError(null);
+      return true;
+    }
+    navigationPendingRef.current = true;
+    const originView = activeViewRef.current;
+    try {
+      if (!await guard() || activeViewRef.current !== originView) return false;
+      setNavigationError(null);
+      return true;
+    } catch {
+      setNavigationError("暂时无法确认草稿是否已保存，请留在当前页面重试。");
+      return false;
+    } finally {
+      navigationPendingRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1361,19 +1395,41 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     void loadRuntimeSurface()
       .then(async (surface) => {
         if (cancelled || surface.surface !== "standalone-desktop") return;
-        const prefs = await fetchDesktopPreferences(surface);
-        if (!cancelled && prefs?.appearance_mode) {
-          applyAppearanceMode(prefs.appearance_mode);
-          setAppearanceMode(prefs.appearance_mode);
+
+        // Keep preference hydration isolated so a failure never blocks updater subscription.
+        try {
+          const prefs = await fetchDesktopPreferences(surface);
+          if (!cancelled && prefs?.appearance_mode) {
+            applyAppearanceMode(prefs.appearance_mode);
+            setAppearanceMode(prefs.appearance_mode);
+          }
+        } catch {
+          // Ignore preference read failures on boot.
         }
-        const initialUpdate = await fetchDesktopUpdateStatus(surface);
-        if (!cancelled && initialUpdate) {
-          setDesktopUpdateState(initialUpdate);
-        }
-        if (!cancelled) {
-          stopUpdateEvents = subscribeDesktopUpdateState((next) => {
-            setDesktopUpdateState(next);
-          }, surface);
+
+        if (cancelled) return;
+        try {
+          let receivedLiveEvent = false;
+          await new Promise<void>((resolve) => {
+            stopUpdateEvents = subscribeDesktopUpdateState(
+              (next) => {
+                receivedLiveEvent = true;
+                if (!cancelled) setDesktopUpdateState(next);
+              },
+              surface,
+              { onReady: resolve },
+            );
+          });
+          if (cancelled) {
+            stopUpdateEvents?.();
+            return;
+          }
+          const initialUpdate = await fetchDesktopUpdateStatus(surface);
+          if (!cancelled && !receivedLiveEvent && initialUpdate) {
+            setDesktopUpdateState(initialUpdate);
+          }
+        } catch {
+          // Ignore updater init failures on boot.
         }
       })
       .catch(() => {});
@@ -1383,27 +1439,63 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     };
   }, []);
 
+  const extractInvokeError = (err: unknown, fallback: string): string => {
+    if (typeof err === "string" && err.trim()) return err.trim();
+    if (err instanceof Error && err.message.trim()) return err.message.trim();
+    return fallback;
+  };
+
   const handleCheckDesktopUpdate = useCallback((downloadNow = false) => {
     const cached = getCachedRuntimeSurface();
-    if (cached?.surface !== "standalone-desktop") return;
+    if (cached?.surface !== "standalone-desktop" || desktopUpdateCheckingRef.current) return;
+    desktopUpdateCheckingRef.current = true;
     void checkDesktopUpdate({ downloadNow }, cached)
       .then((next) => {
         if (next) setDesktopUpdateState(next);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setSyncToast({
+          id: `update-check-error-${Date.now()}`,
+          message: extractInvokeError(err, "检查更新失败，请稍后重试"),
+          detail: "请检查网络或打开更新设置重试",
+          type: "error",
+          actionLabel: "查看更新",
+          onAction: () => openSettingsRef.current("shortcuts"),
+        });
+      })
+      .finally(() => {
+        desktopUpdateCheckingRef.current = false;
+      });
   }, []);
 
   const handleRestartToUpdate = useCallback(() => {
     const cached = getCachedRuntimeSurface();
-    if (cached?.surface !== "standalone-desktop") return;
-    void requestNavigation(async () => {
+    if (cached?.surface !== "standalone-desktop" || desktopUpdateRestartingRef.current) return;
+    desktopUpdateRestartingRef.current = true;
+    void (async () => {
       try {
+        const allowed = await confirmUnsavedGuard();
+        if (!allowed) {
+          desktopUpdateRestartingRef.current = false;
+          return;
+        }
+        setDesktopUpdateRestarting(true);
         await restartToApplyDesktopUpdate(cached);
       } catch (err) {
-        setSyncMsg(err instanceof Error ? err.message : "重启升级失败，请稍后重试");
+        desktopUpdateRestartingRef.current = false;
+        setDesktopUpdateRestarting(false);
+        setSyncToast({
+          id: `update-restart-error-${Date.now()}`,
+          message: extractInvokeError(err, "重启升级失败，请稍后重试"),
+          detail: "请查看更新状态或稍后重试",
+          type: "error",
+          actionLabel: "查看更新",
+          onAction: () => openSettingsRef.current("shortcuts"),
+        });
       }
-    });
-  }, [requestNavigation]);
+    })();
+  }, [confirmUnsavedGuard]);
+  handleRestartToUpdateRef.current = handleRestartToUpdate;
 
   const handleAppearanceModeChange = useCallback((mode: AppearanceMode) => {
     applyAppearanceMode(mode);
@@ -1435,6 +1527,9 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         break;
       case "open_update":
         openUpdateFromMenuRef.current();
+        break;
+      case "restart_to_update":
+        handleRestartToUpdateRef.current();
         break;
       case "open_plan_today":
         openPlanTodayRef.current();
@@ -1688,6 +1783,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, [acceptUpdateStatus, updateLastVerifiedAt]);
 
   const refreshUpdateStatus = useCallback(async () => {
+    if (embedMode === "desktop") return;
     if ((updateStatusRequest.current && !updateStatusRequest.current.signal.aborted) ||
         checkingUpdateRef.current || applyingUpdateRef.current) return;
     const request = new AbortController();
@@ -1718,7 +1814,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     } finally {
       if (updateStatusRequest.current === request) updateStatusRequest.current = null;
     }
-  }, [acceptUpdateStatus]);
+  }, [acceptUpdateStatus, embedMode]);
 
   const reloadWorkbenchPage = useCallback(() => {
     if (view === "compose") return;
@@ -1738,6 +1834,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     : watchingFirstCheck ? UPDATE_CHECK_POLL_MS : UPDATE_STATUS_POLL_MS;
 
   useEffect(() => {
+    if (embedMode === "desktop") return;
     const refreshWhenVisible = () => { if (!document.hidden) void refreshUpdateStatus(); };
     refreshWhenVisible();
     window.addEventListener("focus", refreshWhenVisible);
@@ -1747,7 +1844,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       document.removeEventListener("visibilitychange", refreshWhenVisible);
       updateStatusRequest.current?.abort();
     };
-  }, [refreshUpdateStatus]);
+  }, [embedMode, refreshUpdateStatus]);
 
   useEffect(() => {
     const selectors = ".settings-content-pane, .archetype-canvas";
@@ -1757,10 +1854,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, [view]);
 
   useEffect(() => {
+    if (embedMode === "desktop") return;
     const refreshWhenVisible = () => { if (!document.hidden) void refreshUpdateStatus(); };
     const interval = setInterval(refreshWhenVisible, updateStatusPollMs);
     return () => clearInterval(interval);
-  }, [refreshUpdateStatus, updateStatusPollMs]);
+  }, [embedMode, refreshUpdateStatus, updateStatusPollMs]);
 
   const previousFolder = useRef(folder);
   const previousListMode = useRef(listMode);
@@ -3203,6 +3301,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   navigateSlotRef.current = navigateSlot;
   openUpdateFromMenuRef.current = () => {
     openSettings("shortcuts");
+    if (embedMode === "desktop") {
+      const phase = desktopUpdateStateRef.current?.phase;
+      if (phase !== "ready_to_restart" && phase !== "applying") {
+        handleCheckDesktopUpdate(false);
+      }
+      return;
+    }
     void refreshUpdateStatus();
   };
   openPlanTodayRef.current = () => {
@@ -3314,15 +3419,16 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             onOpenStatus={openSystemStatus}
             onOpenSettings={() => openSettings("general")}
             onNavigateHome={() => void requestNavigation(() => setView("today"))}
-            onOpenUpdate={openSoftwareUpdate}
-            updateBadge={updateBadge}
-            updateOpen={Boolean(updateOpener)}
+            onOpenUpdate={embedMode === "desktop" ? undefined : openSoftwareUpdate}
+            updateBadge={embedMode === "desktop" ? null : updateBadge}
+            updateOpen={embedMode !== "desktop" && Boolean(updateOpener)}
             desktopUpdateManaged={embedMode === "desktop"}
             desktopUpdateReadyVersion={
               embedMode === "desktop" && desktopUpdateState?.readyToRestart
                 ? (desktopUpdateState.targetVersion ?? null)
                 : null
             }
+            desktopUpdateRestarting={desktopUpdateRestarting}
             onRestartToUpdate={embedMode === "desktop" ? handleRestartToUpdate : undefined}
             onToggleCollapse={handleToggleSidebar}
             onNavigateToday={() => void requestNavigation(() => setView("today"))}
@@ -3349,13 +3455,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               onNavigateHome={() => void requestNavigation(() => setView("today"))}
               onOpenJobs={openSyncActivity}
               onOpenStatus={openSystemStatus}
-              onOpenUpdate={openSoftwareUpdate}
+              onOpenUpdate={embedMode === "desktop" ? undefined : openSoftwareUpdate}
               onOpenOnboarding={embedMode === "desktop" ? undefined : () => setOnboardingState("manual")}
               onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
               syncRunning={syncRunning}
               activeJobType={activeJobType}
-              updateBadge={updateBadge}
-              updateOpen={Boolean(updateOpener)}
+              updateBadge={embedMode === "desktop" ? null : updateBadge}
+              updateOpen={embedMode !== "desktop" && Boolean(updateOpener)}
               sidebarCollapsed={effectiveSidebarCollapsed}
               disableSidebarCollapse={compactViewport}
               onToggleSidebar={handleToggleSidebar}
@@ -3630,14 +3736,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 onStatusChange={(next) => setSystemOverall(next.overall)}
                 onHistoryApplied={refreshForExternalDataChange}
                 onNavigationGuardChange={registerNavigationGuard}
-                onOpenUpdate={openSoftwareUpdate}
+                onOpenUpdate={embedMode === "desktop" ? undefined : openSoftwareUpdate}
                 onOpenOnboarding={() => setOnboardingState("manual")}
                 desktopUpdateState={desktopUpdateState}
+                desktopUpdateRestarting={desktopUpdateRestarting}
                 onCheckDesktopUpdate={handleCheckDesktopUpdate}
                 onRestartToUpdate={handleRestartToUpdate}
                 syncRunning={syncRunning}
                 activeJobType={activeJobType}
-                updateBadge={updateBadge}
+                updateBadge={embedMode === "desktop" ? null : updateBadge}
                 appearanceMode={appearanceMode}
                 onAppearanceModeChange={handleAppearanceModeChange}
               />
@@ -3797,7 +3904,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       />
 
 
-      {updateOpener && (
+      {embedMode !== "desktop" && updateOpener && (
         <Suspense fallback={null}>
           <SoftwareUpdateModal
             status={updateStatus}

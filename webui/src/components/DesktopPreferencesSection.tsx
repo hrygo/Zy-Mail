@@ -247,9 +247,17 @@ export function DesktopPreferencesSection({
                 onChange={(e) => {
                   const enabled = e.target.checked;
                   setAutoUpdateEnabled(enabled);
-                  void updateDesktopPreference("auto_update", enabled, surfaceInfo).catch(() => {
-                    setAutoUpdateEnabled(!enabled);
-                  });
+                  void updateDesktopPreference("auto_update", enabled, surfaceInfo)
+                    .then((prefs) => {
+                      if (typeof prefs?.auto_update_enabled === "boolean") {
+                        setAutoUpdateEnabled(prefs.auto_update_enabled);
+                      } else if (prefs === null) {
+                        setAutoUpdateEnabled(!enabled);
+                      }
+                    })
+                    .catch(() => {
+                      setAutoUpdateEnabled(!enabled);
+                    });
                 }}
               />
               <span className="settings-switch__track" aria-hidden="true" />

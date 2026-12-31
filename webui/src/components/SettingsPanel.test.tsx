@@ -406,5 +406,144 @@ describe("SettingsPanel", () => {
       el.querySelector<HTMLButtonElement>('[data-testid="settings-restart-update"]')?.click();
     });
     expect(onRestartToUpdate).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('[data-testid="settings-check-update-btn"]')).toBeNull();
+  });
+
+  it("renders accurate copy and actions across all desktop updater phases and hides legacy header button", async () => {
+    const onCheckDesktopUpdate = vi.fn();
+    const onOpenUpdate = vi.fn();
+    const baseState = {
+      schemaVersion: 1,
+      autoUpdateEnabled: true,
+      currentVersion: "2.4.2",
+      downloadReceivedBytes: 0,
+      readyToRestart: false,
+    };
+
+    const cases: Array<{
+      state: Record<string, unknown>;
+      summaryContains: string;
+      checkDisabled?: boolean;
+      checkHidden?: boolean;
+      downloadVisible?: boolean;
+      releaseLinkHref?: string;
+      restartDisabled?: boolean;
+      restarting?: boolean;
+    }> = [
+      {
+        state: { ...baseState, phase: "idle", autoUpdateEnabled: true },
+        summaryContains: "自动静默检查已就绪",
+      },
+      {
+        state: { ...baseState, phase: "idle", autoUpdateEnabled: false },
+        summaryContains: "已关闭自动静默下载",
+      },
+      {
+        state: { ...baseState, phase: "checking" },
+        summaryContains: "正在检查新版本",
+        checkDisabled: true,
+      },
+      {
+        state: { ...baseState, phase: "up_to_date" },
+        summaryContains: "当前已是最新版本",
+      },
+      {
+        state: { ...baseState, phase: "available", autoUpdateEnabled: true, targetVersion: "2.5.0" },
+        summaryContains: "正在准备后台静默下载",
+        downloadVisible: true,
+      },
+      {
+        state: { ...baseState, phase: "available", autoUpdateEnabled: false, targetVersion: "2.5.0" },
+        summaryContains: "未开启自动静默下载",
+        downloadVisible: true,
+      },
+      {
+        state: {
+          ...baseState,
+          phase: "downloading",
+          targetVersion: "2.5.0",
+          downloadReceivedBytes: 50,
+          downloadTotalBytes: 100,
+        },
+        summaryContains: "50%",
+        checkDisabled: true,
+      },
+      {
+        state: { ...baseState, phase: "staging", targetVersion: "2.5.0" },
+        summaryContains: "正在校验并暂存 v2.5.0",
+        checkDisabled: true,
+      },
+      {
+        state: { ...baseState, phase: "applying", targetVersion: "2.5.0" },
+        summaryContains: "正在关闭工作台并应用 v2.5.0",
+        checkHidden: true,
+      },
+      {
+        state: {
+          ...baseState,
+          phase: "unsupported",
+          targetVersion: "2.5.0",
+          unsupportedReason: "当前运行在只读 DMG 卷中",
+          releaseUrl: "https://github.com/hrygo/Zy-Mail/releases/tag/v2.5.0",
+        },
+        summaryContains: "只读 DMG 卷",
+        releaseLinkHref: "https://github.com/hrygo/Zy-Mail/releases/tag/v2.5.0",
+      },
+      {
+        state: { ...baseState, phase: "error", errorMessage: "网络超时" },
+        summaryContains: "网络超时",
+      },
+      {
+        state: { ...baseState, phase: "ready_to_restart", targetVersion: "2.5.0", readyToRestart: true },
+        summaryContains: "v2.5.0 已下载校验就绪",
+        checkHidden: true,
+        restartDisabled: true,
+        restarting: true,
+      },
+    ];
+
+    for (const c of cases) {
+      document.body.innerHTML = "";
+      const el = await renderSettings({
+        initialSection: "shortcuts",
+        surfaceOverride: DESKTOP_SURFACE,
+        desktopUpdateState: c.state as never,
+        desktopUpdateRestarting: c.restarting,
+        onCheckDesktopUpdate,
+        onRestartToUpdate: vi.fn(),
+        onOpenUpdate,
+      });
+      expect(el.querySelector('[data-testid="settings-check-update-btn"]')).toBeNull();
+      expect(el.querySelector('[data-testid="settings-update-summary"]')?.textContent).toContain(c.summaryContains);
+      const checkBtn = el.querySelector<HTMLButtonElement>('[data-testid="settings-check-update"]');
+      if (c.checkHidden) expect(checkBtn).toBeNull();
+      else {
+        expect(checkBtn).not.toBeNull();
+        expect(checkBtn?.disabled).toBe(Boolean(c.checkDisabled));
+      }
+      const downloadBtn = el.querySelector<HTMLButtonElement>('[data-testid="settings-download-update"]');
+      if (c.downloadVisible) {
+        expect(downloadBtn).not.toBeNull();
+        if (c.state.autoUpdateEnabled === false) {
+          onCheckDesktopUpdate.mockClear();
+          await act(async () => {
+            downloadBtn?.click();
+          });
+          expect(onCheckDesktopUpdate).toHaveBeenCalledWith(true);
+        }
+      } else {
+        expect(downloadBtn).toBeNull();
+      }
+      if (c.releaseLinkHref) {
+        const link = el.querySelector<HTMLAnchorElement>(`a[href="${c.releaseLinkHref}"]`);
+        expect(link).not.toBeNull();
+      }
+      if (c.restartDisabled) {
+        const restartBtn = el.querySelector<HTMLButtonElement>('[data-testid="settings-restart-update"]');
+        expect(restartBtn?.disabled).toBe(true);
+        expect(restartBtn?.textContent).toContain("正在重启升级");
+      }
+    }
+    expect(onOpenUpdate).not.toHaveBeenCalled();
   });
 });

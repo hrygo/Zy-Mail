@@ -479,9 +479,18 @@ describe("hostSurface", () => {
       return null;
     });
     const listeners = new Map<string, (e: { payload?: unknown }) => void>();
+    const unlistenSpy = vi.fn();
+    const delayedUnlisten: { resolve: ((fn: () => void) => void) | null } = { resolve: null };
+    let delayNext = false;
     const listen = vi.fn(async (name: string, cb: (e: { payload?: unknown }) => void) => {
       listeners.set(name, cb);
-      return vi.fn();
+      if (delayNext) {
+        delayNext = false;
+        return new Promise<() => void>((resolve) => {
+          delayedUnlisten.resolve = resolve;
+        });
+      }
+      return unlistenSpy;
     });
     (window as unknown as Record<string, unknown>).__TAURI__ = {
       core: { invoke: invokeMock },
@@ -493,7 +502,12 @@ describe("hostSurface", () => {
     expect(await checkDesktopUpdate({ downloadNow: true }, browserSurface)).toBeNull();
     expect(await restartToApplyDesktopUpdate(browserSurface)).toBeNull();
     expect(await updateDesktopPreference("auto_update", false, browserSurface)).toBeNull();
+    const browserReady = vi.fn();
+    const stopBrowser = subscribeDesktopUpdateState(vi.fn(), browserSurface, { onReady: browserReady });
+    expect(browserReady).toHaveBeenCalledTimes(1);
+    stopBrowser();
     expect(invokeMock).not.toHaveBeenCalled();
+    expect(listen).not.toHaveBeenCalled();
 
     const standaloneSurface = normalizeRuntimeSurface({
       surface: "standalone-desktop",
@@ -502,18 +516,44 @@ describe("hostSurface", () => {
     });
     await fetchDesktopUpdateStatus(standaloneSurface);
     await checkDesktopUpdate({ downloadNow: true }, standaloneSurface);
+    await checkDesktopUpdate(undefined, standaloneSurface);
+    await checkDesktopUpdate({ downloadNow: false }, standaloneSurface);
     await restartToApplyDesktopUpdate(standaloneSurface);
     await updateDesktopPreference("auto_update", false, standaloneSurface);
     expect(invokeMock).toHaveBeenNthCalledWith(1, "get_desktop_update_status", undefined);
     expect(invokeMock).toHaveBeenNthCalledWith(2, "check_desktop_update", { downloadNow: true });
-    expect(invokeMock).toHaveBeenNthCalledWith(3, "restart_to_apply_desktop_update", undefined);
-    expect(invokeMock).toHaveBeenNthCalledWith(4, "set_auto_update_enabled", { enabled: false });
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "check_desktop_update", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(4, "check_desktop_update", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(5, "restart_to_apply_desktop_update", undefined);
+    expect(invokeMock).toHaveBeenNthCalledWith(6, "set_auto_update_enabled", { enabled: false });
 
     const seen: unknown[] = [];
-    const stop = subscribeDesktopUpdateState((snap) => seen.push(snap.phase), standaloneSurface);
-    await Promise.resolve();
+    const onReady = vi.fn();
+    let stop: () => void = () => {};
+    await new Promise<void>((resolve) => {
+      stop = subscribeDesktopUpdateState((snap) => seen.push(snap.phase), standaloneSurface, {
+        onReady: () => {
+          onReady();
+          resolve();
+        },
+      });
+    });
+    expect(onReady).toHaveBeenCalledTimes(1);
     listeners.get("desktop-update-state")?.({ payload: { phase: "downloading" } });
     expect(seen).toEqual(["downloading"]);
     stop();
+    expect(unlistenSpy).toHaveBeenCalledTimes(1);
+
+    // Unsubscribing before `listen()` resolves must immediately dispose the returned handle.
+    delayNext = true;
+    const lateUnlisten = vi.fn();
+    await new Promise<void>((resolve) => {
+      const stopEarly = subscribeDesktopUpdateState(vi.fn(), standaloneSurface, {
+        onReady: resolve,
+      });
+      stopEarly();
+      delayedUnlisten.resolve?.(lateUnlisten);
+    });
+    expect(lateUnlisten).toHaveBeenCalledTimes(1);
   });
 });
