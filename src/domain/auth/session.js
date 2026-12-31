@@ -148,3 +148,71 @@ export function isSessionExpiringSoon(auth, { days = 5, now = Date.now() } = {})
   if (!auth?.expires) return true;
   return (auth.expires - now) < days * 86400000;
 }
+
+/**
+ * Merge HTTP `Set-Cookie` headers into an existing `Cookie:` header string.
+ * Strips attributes (`Path`, `Expires`, `HttpOnly`, etc.), honors explicit
+ * deletions (`Max-Age<=0` or past `Expires`), and reports whether the cookie
+ * header changed along with the latest Coremail session id.
+ *
+ * @param {string} cookieString
+ * @param {string[]|string|null|undefined} setCookieHeaders
+ * @returns {{ cookieString: string, sid: string|null, changed: boolean }}
+ */
+export function mergeSetCookiesIntoHeader(cookieString, setCookieHeaders, { nowMs = Date.now() } = {}) {
+  const jar = new Map();
+  for (const part of String(cookieString ?? "").split(";")) {
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const name = trimmed.slice(0, eq).trim();
+    if (!name) continue;
+    jar.set(name, trimmed.slice(eq + 1).trim());
+  }
+  const initialPairs = Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+  const rawList = Array.isArray(setCookieHeaders)
+    ? setCookieHeaders
+    : (typeof setCookieHeaders === "string" && setCookieHeaders.trim() ? [setCookieHeaders] : []);
+
+  let touched = false;
+  for (const line of rawList) {
+    if (typeof line !== "string" || !line.trim()) continue;
+    const segments = line.split(";").map((segment) => segment.trim()).filter(Boolean);
+    const first = segments[0] || "";
+    const eq = first.indexOf("=");
+    if (eq <= 0) continue;
+    const name = first.slice(0, eq).trim();
+    const value = first.slice(eq + 1).trim();
+    if (!name) continue;
+
+    let deleted = false;
+    for (const attr of segments.slice(1)) {
+      const attrEq = attr.indexOf("=");
+      if (attrEq <= 0) continue;
+      const attrKey = attr.slice(0, attrEq).trim().toLowerCase();
+      const attrVal = attr.slice(attrEq + 1).trim();
+      if (attrKey === "max-age") {
+        const secs = Number(attrVal);
+        if (Number.isFinite(secs) && secs <= 0) deleted = true;
+      } else if (attrKey === "expires") {
+        const expMs = Date.parse(attrVal);
+        if (Number.isFinite(expMs) && expMs <= nowMs) deleted = true;
+      }
+    }
+
+    if (deleted) {
+      if (jar.delete(name)) touched = true;
+    } else if (jar.get(name) !== value) {
+      jar.set(name, value);
+      touched = true;
+    }
+  }
+
+  const merged = Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+  const sid = jar.get("Coremail.sid") || jar.get("sid") || null;
+  return {
+    cookieString: touched ? merged : String(cookieString ?? ""),
+    sid,
+    changed: touched && merged !== initialPairs,
+  };
+}

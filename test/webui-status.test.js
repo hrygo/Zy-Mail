@@ -358,4 +358,79 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       db.close();
     }
   });
+
+  it("keeps overall healthy when daily report is from an earlier day and prefers daily_reports / pipeline_runs", () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const tempRoot = mkdtempSync(join(tmpdir(), "zymail-daily-status-"));
+    const sessionPath = join(tempRoot, "api-session.json");
+    const deployStatePath = join(tempRoot, "deploy-state.json");
+    const now = () => new Date("2026-12-31T04:00:00.000Z");
+
+    writeFileSync(sessionPath, JSON.stringify({
+      sid: "ok-sid",
+      cookieString: "Coremail.sid=ok-sid",
+      savedAt: "2026-12-31T03:59:00.000Z",
+    }));
+    // Stale legacy deploy-state.json from over a month ago
+    writeFileSync(deployStatePath, JSON.stringify({
+      "2026-11-24": { status: "done", completed_at: "2026-11-24T04:30:42.131Z" },
+    }));
+    db.prepare(`
+      INSERT INTO webui_sync_state (kind, last_attempt_at, last_success_at, next_run_at, consecutive_failures)
+      VALUES
+        ('session', '2026-12-31T03:59:00.000Z', '2026-12-31T03:59:00.000Z', '2026-12-31T04:00:00.000Z', 0),
+        ('inbound', '2026-12-31T03:59:00.000Z', '2026-12-31T03:59:00.000Z', '2026-12-31T04:01:00.000Z', 0),
+        ('outbound', '2026-12-31T03:59:00.000Z', '2026-12-31T03:59:00.000Z', '2026-12-31T04:04:00.000Z', 0)
+    `).run();
+    // Mark search index disabled so we assert overall === "healthy" without building FTS
+    db.prepare(`
+      INSERT INTO webui_meta (key, value) VALUES ('search_index_status', 'disabled')
+      ON CONFLICT(key) DO UPDATE SET value = 'disabled'
+    `).run();
+    db.prepare(`
+      INSERT INTO pipeline_runs (run_id, pipeline, start_index, end_index, input_count, status, created_at, completed_at)
+      VALUES ('daily-wf-2026-12-28-abc', 'daily', 0, 5, 5, 'completed', '2026-12-28T00:59:52.791Z', '2026-12-28T01:13:29.295Z')
+    `).run();
+
+    try {
+      const status = getSystemStatus({ db, sessionPath, deployStatePath, now, probeSearch: false });
+      const daily = status.components.find((c) => c.id === "pipeline.daily");
+      assert.equal(daily.state, "healthy");
+      assert.equal(daily.last_success_at, "2026-12-28T01:13:29.295Z");
+      assert.match(daily.message, /2026-12-28/);
+      assert.match(daily.message, /外部 Agent/);
+      // Never polluted by non-today daily report
+      assert.equal(status.overall, "healthy");
+
+      // Even a newer failed daily run does not make overall "failed"
+      db.prepare(`
+        INSERT INTO pipeline_runs (run_id, pipeline, start_index, end_index, input_count, status, created_at, completed_at)
+        VALUES ('daily-wf-2026-12-31-fail', 'daily', 5, 6, 1, 'failed', '2026-12-31T01:00:00.000Z', '2026-12-31T01:01:00.000Z')
+      `).run();
+      const afterFail = getSystemStatus({ db, sessionPath, deployStatePath, now, probeSearch: false });
+      assert.equal(afterFail.components.find((c) => c.id === "pipeline.daily").state, "failed");
+      assert.equal(afterFail.overall, "healthy");
+
+      // A newer daily_reports row takes precedence over pipeline_runs and legacy deploy-state.json
+      db.prepare(`
+        INSERT INTO daily_reports (
+          run_id, report_date, batch_seq, source_kind, report_version, report_hash,
+          title, summary, counts_json, payload_json, delivery_status, generated_at, delivered_at, created_at, updated_at
+        ) VALUES (
+          'daily-wf-2026-12-31-ok', '2026-12-31', 1, 'daily_workflow', 1, 'hash1',
+          '今日日报', '摘要', '{}', '{}', 'delivered', '2026-12-31T02:00:00.000Z', '2026-12-31T02:05:00.000Z',
+          '2026-12-31T02:00:00.000Z', '2026-12-31T02:05:00.000Z'
+        )
+      `).run();
+      const afterReport = getSystemStatus({ db, sessionPath, deployStatePath, now, probeSearch: false });
+      const dailyAfterReport = afterReport.components.find((c) => c.id === "pipeline.daily");
+      assert.equal(dailyAfterReport.state, "healthy");
+      assert.equal(dailyAfterReport.last_success_at, "2026-12-31T02:05:00.000Z");
+      assert.match(dailyAfterReport.message, /2026-12-31 日报部署完成/);
+    } finally {
+      db.close();
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
 });

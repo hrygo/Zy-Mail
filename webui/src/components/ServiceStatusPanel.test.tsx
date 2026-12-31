@@ -610,4 +610,45 @@ describe("ServiceStatusPanel Component", () => {
       Element.prototype.scrollIntoView = originalScrollIntoView;
     }
   });
+
+  it("maps real backend component IDs and excludes pipeline.daily from core issue counts", async () => {
+    const mockStatus: SystemStatus = {
+      overall: "healthy",
+      components: [
+        { id: "service.local", state: "healthy", message: "本地 WebUI 服务与数据库连接正常" },
+        { id: "coremail.session", state: "healthy", message: "Coremail Session 已验证有效" },
+        { id: "sync.inbound", state: "healthy", message: "收件增量同步正常" },
+        { id: "sync.outbound", state: "healthy", message: "发件增量同步正常" },
+        { id: "search.index", state: "healthy", message: "邮件全文索引已就绪" },
+        { id: "integration.feishu", state: "healthy", message: "飞书通知已配置" },
+        { id: "integration.obsidian", state: "healthy", message: "Obsidian Vault 已配置" },
+        { id: "pipeline.daily", state: "failed", message: "最近日报运行状态异常" },
+      ],
+      data_flows: [],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/status") {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatus) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ current: null, history: [] }) });
+      }),
+    );
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<ServiceStatusPanel />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("飞书通知通道：正常");
+    expect(container.textContent).toContain("Obsidian 知识写入：正常");
+    expect(container.textContent).toContain("一切就绪，邮件保持最新");
+    expect(container.querySelector('[data-testid="service-status-overall"]')?.textContent).toContain("运行正常");
+  });
 });

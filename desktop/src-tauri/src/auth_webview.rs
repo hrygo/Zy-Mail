@@ -20,6 +20,9 @@ pub const SILENT_TIMEOUT: Duration = Duration::from_secs(35);
 pub const COREMAIL_AUTH_STORAGE_PREFIX: &str = "Coremail.auth.";
 
 /// Top-frame-only UX helper script (never trusted as sole auth completion signal).
+/// Watches DOM updates after load so Coremail's client-rendered 2FA/login
+/// checkboxes ("trust this device" and "remember username") are checked once
+/// while preserving any subsequent manual toggle by the user.
 pub const DOM_PROBE_SCRIPT: &str = r#"
 (() => {
   if (window !== window.top) return null;
@@ -32,9 +35,28 @@ pub const DOM_PROBE_SCRIPT: &str = r#"
       }
     }
   } catch {}
+  const autoCheck = () => {
+    try {
+      for (const selector of ["input.j-authorize-device", "input#saveUsername"]) {
+        const el = document.querySelector(selector);
+        if (!el || el.dataset.zymailAutoChecked === "1") continue;
+        el.dataset.zymailAutoChecked = "1";
+        if (!el.checked) el.click();
+      }
+    } catch {}
+  };
+  autoCheck();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", autoCheck, { once: true });
+  }
   try {
-    const trust = document.querySelector("input.j-authorize-device");
-    if (trust && !trust.checked) trust.click();
+    if (typeof MutationObserver === "function") {
+      const root = document.documentElement || document.body;
+      if (root) {
+        const observer = new MutationObserver(autoCheck);
+        observer.observe(root, { childList: true, subtree: true });
+      }
+    }
   } catch {}
   return { url: window.location.href, authEntries };
 })();
@@ -133,6 +155,60 @@ pub fn verify_terminal_origin(
         });
     }
     Ok(())
+}
+
+/// Returns true when the URL represents an intermediate login or 2FA verification
+/// page (for example `/coremail/index.jsp?sid=...#verify`), even if `sid=` is
+/// already present in the query string.
+pub fn is_two_factor_or_login_transition_url(url_str: &str) -> bool {
+    let Ok(parsed) = Url::parse(url_str) else {
+        return true;
+    };
+    let path = parsed.path().to_ascii_lowercase();
+    let fragment = parsed.fragment().unwrap_or("").to_ascii_lowercase();
+    if path.contains("/login") || path.contains("/auth/") || path.ends_with("/auth") {
+        return true;
+    }
+    let frag_markers = [
+        "verify",
+        "twofactor",
+        "two-factor",
+        "two_factor",
+        "sms",
+        "2fa",
+        "secondfactor",
+        "otp",
+    ];
+    if frag_markers.iter().any(|marker| fragment.contains(marker)) {
+        return true;
+    }
+    if let Some(query) = parsed.query() {
+        let lower_query = query.to_ascii_lowercase();
+        if lower_query.contains("verify=1") || lower_query.contains("action=login") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true only when `url_str` is on the expected Coremail origin, is not
+/// in a login/2FA transition state, and either sits under a Coremail mail app
+/// path (`/XT5/`, `/XJS/`, `/coremail/s/`) or carries a `sid=` token.
+pub fn is_authenticated_terminal_url(url_str: &str, expected_coremail_url: &str) -> bool {
+    if verify_terminal_origin(url_str, expected_coremail_url).is_err() {
+        return false;
+    }
+    if is_two_factor_or_login_transition_url(url_str) {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(url_str) else {
+        return false;
+    };
+    let path_lower = parsed.path().to_ascii_lowercase();
+    let in_mail_app = path_lower.contains("/xt5/")
+        || path_lower.contains("/xjs/")
+        || path_lower.contains("/coremail/s/");
+    in_mail_app || extract_sid_from_url(url_str).is_some()
 }
 
 /// Extracts `sid=` from the authenticated Coremail URL query or fragment.
@@ -547,5 +623,46 @@ mod tests {
             extract_sid_from_cookies(&cookies, &target, now + 1000),
             None
         );
+    }
+
+    #[test]
+    fn distinguishes_authenticated_terminal_urls_from_two_factor_pages() {
+        let expected = "https://mail.corp.example/coremail/index.jsp";
+        assert!(!is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/index.jsp",
+            expected
+        ));
+        assert!(!is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/index.jsp?sid=HALF123#verify",
+            expected
+        ));
+        assert!(!is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/index.jsp?sid=HALF123#sms",
+            expected
+        ));
+        assert!(!is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/login.jsp?sid=HALF123",
+            expected
+        ));
+        assert!(!is_authenticated_terminal_url(
+            "https://evil.example/coremail/XT5/index.jsp?sid=OK123",
+            expected
+        ));
+        assert!(is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/XT5/index.jsp?sid=OK123",
+            expected
+        ));
+        assert!(is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/XT5/index.jsp#mail.list",
+            expected
+        ));
+        assert!(is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/XJS/index.jsp",
+            expected
+        ));
+        assert!(is_authenticated_terminal_url(
+            "https://mail.corp.example/coremail/index.jsp?sid=FULL123#mail",
+            expected
+        ));
     }
 }

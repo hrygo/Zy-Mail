@@ -428,7 +428,8 @@ export async function buildWebuiServer({
       }
 
       const pathname = new URL(request.raw.url || "/", "http://127.0.0.1").pathname;
-      const isSessionImport = pathname === "/api/auth/session-import" && request.method === "POST";
+      const isSessionImport = (pathname === "/api/auth/session-import" || pathname === "/api/auth/session-wake")
+        && request.method === "POST";
       if (isSessionImport) return;
 
       if (effectiveLocalApiToken) {
@@ -503,6 +504,7 @@ export async function buildWebuiServer({
     canonicalAccountEmail,
     db: appDb,
     onSessionImported: () => syncScheduler?.notifySessionUpdated?.(),
+    onSessionWake: () => syncScheduler?.wakeForRecovery?.(),
   });
   await app.register(eventsRoutes, { realtimeBus, sessionService, strictHost, localApiToken: effectiveLocalApiToken });
   await app.register(statusRoutes, { db: appDb });

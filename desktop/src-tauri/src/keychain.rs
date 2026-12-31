@@ -345,6 +345,190 @@ pub fn resolve_or_create_kek_with_fallback(
     })
 }
 
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if ch == b'\\' && in_double && i + 1 < bytes.len() {
+            i += 2;
+            continue;
+        }
+        if ch == b'"' && !in_single {
+            in_double = !in_double;
+        } else if ch == b'\'' && !in_double {
+            in_single = !in_single;
+        } else if ch == b'#' && !in_single && !in_double {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+fn unquote_toml_string(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        serde_json::from_str::<String>(trimmed)
+            .unwrap_or_else(|_| trimmed[1..trimmed.len() - 1].to_string())
+    } else if trimmed.len() >= 2 && trimmed.starts_with('\'') && trimmed.ends_with('\'') {
+        trimmed[1..trimmed.len() - 1].to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn parse_toml_section_value(content: &str, target_section: &str, target_key: &str) -> Option<String> {
+    let mut current_section = "";
+    for raw_line in content.lines() {
+        let line = strip_toml_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            current_section = line[1..line.len() - 1].trim();
+            continue;
+        }
+        if current_section != target_section {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == target_key {
+            let parsed = unquote_toml_string(value).trim().to_string();
+            return if parsed.is_empty() { None } else { Some(parsed) };
+        }
+    }
+    None
+}
+
+/// Resolves the `(service, account)` used to read the user's mailbox password
+/// from the OS keychain during silent renewal. Returns `None` when
+/// `[credentials].method` is explicitly configured to something other than
+/// `"auto"` or when no account identity is available.
+pub fn resolve_mail_credential_target(
+    data_dir: &Path,
+    account_hint: Option<&str>,
+) -> Option<(String, String)> {
+    let config_raw = std::fs::read_to_string(data_dir.join("config.toml")).unwrap_or_default();
+    if let Some(method) = parse_toml_section_value(&config_raw, "credentials", "method") {
+        if !method.eq_ignore_ascii_case("auto") {
+            return None;
+        }
+    }
+
+    let profile_service = std::fs::read_to_string(crate::onboarding::product_profile_path(data_dir))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| {
+            value
+                .get("credential_service")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_else(|| crate::onboarding::PUBLIC_CREDENTIAL_SERVICE.to_string());
+
+    let account = parse_toml_section_value(&config_raw, "credentials", "account")
+        .or_else(|| parse_toml_section_value(&config_raw, "keychain", "account"))
+        .or_else(|| parse_toml_section_value(&config_raw, "user", "email"))
+        .or_else(|| {
+            account_hint
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })?;
+
+    Some((profile_service, account))
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_keychain_via_security_cli(service: &str, account: &str) -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", service, "-a", account, "-w"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let secret = String::from_utf8(output.stdout).ok()?;
+    let trimmed = secret.trim_end_matches(&['\r', '\n'][..]);
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Reads the mailbox password from the OS keychain without ever logging it or
+/// putting it in argv. On macOS, prefers `/usr/bin/security` so ad-hoc signed
+/// desktop builds reuse the system tool's keychain ACL instead of prompting.
+pub fn read_mail_password_from_os_keychain(service: &str, account: &str) -> Option<String> {
+    if service.trim().is_empty() || account.trim().is_empty() {
+        return None;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(secret) = read_macos_keychain_via_security_cli(service, account) {
+            return Some(secret);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let target = format!("{service}:{account}");
+        if let Some(secret) = keyring::Entry::new_with_target(&target, service, account)
+            .ok()
+            .and_then(|entry| entry.get_password().ok())
+            .filter(|secret| !secret.is_empty())
+        {
+            return Some(secret);
+        }
+    }
+
+    keyring::Entry::new(service, account)
+        .ok()
+        .and_then(|entry| entry.get_password().ok())
+        .filter(|secret| !secret.is_empty())
+}
+
+/// Computes an ephemeral, in-memory salted fingerprint for a credential tuple
+/// so the silent-renewal circuit breaker can avoid retrying the same rejected
+/// password without storing or logging the secret.
+pub fn credential_fingerprint(
+    salt: [u64; 2],
+    service: &str,
+    account: &str,
+    password: &str,
+) -> [u64; 2] {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut h1 = DefaultHasher::new();
+    salt[0].hash(&mut h1);
+    service.hash(&mut h1);
+    0u8.hash(&mut h1);
+    account.hash(&mut h1);
+    0u8.hash(&mut h1);
+    password.hash(&mut h1);
+
+    let mut h2 = DefaultHasher::new();
+    salt[1].hash(&mut h2);
+    password.hash(&mut h2);
+    1u8.hash(&mut h2);
+    account.hash(&mut h2);
+    1u8.hash(&mut h2);
+    service.hash(&mut h2);
+
+    [h1.finish(), h2.finish()]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,5 +696,70 @@ mod tests {
         assert_eq!(resolved.session_key_b64, local.session_key_b64);
         assert_ne!(resolved.session_key_b64, Some(keychain_key));
         assert!(!resolved.degraded_permission_denied);
+    }
+
+    #[test]
+    fn resolves_mail_credential_target_and_respects_non_auto_method() {
+        let dir = tempfile::tempdir().unwrap();
+        let policies = dir.path().join("policies");
+        std::fs::create_dir_all(&policies).unwrap();
+        std::fs::write(
+            policies.join("product-profile.json"),
+            r#"{"credential_service":"mail.example.svc"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("config.toml"),
+            r#"
+[user]
+email = "owner@example.test" # comment
+[credentials]
+method = "auto"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_mail_credential_target(dir.path(), Some("fallback@example.test")),
+            Some(("mail.example.svc".to_string(), "owner@example.test".to_string()))
+        );
+
+        std::fs::write(
+            dir.path().join("config.toml"),
+            r#"
+[user]
+email = "owner@example.test"
+[credentials]
+account = "custom@example.test"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_mail_credential_target(dir.path(), None),
+            Some(("mail.example.svc".to_string(), "custom@example.test".to_string()))
+        );
+
+        std::fs::write(
+            dir.path().join("config.toml"),
+            r#"
+[user]
+email = "owner@example.test"
+[credentials]
+method = "env"
+"#,
+        )
+        .unwrap();
+        assert_eq!(resolve_mail_credential_target(dir.path(), Some("owner@example.test")), None);
+    }
+
+    #[test]
+    fn credential_fingerprint_tracks_secret_and_salt_changes() {
+        let salt = [0x1122_3344_5566_7788, 0x8877_6655_4433_2211];
+        let a = credential_fingerprint(salt, "svc", "user@example.test", "pw-1");
+        let b = credential_fingerprint(salt, "svc", "user@example.test", "pw-1");
+        let c = credential_fingerprint(salt, "svc", "user@example.test", "pw-2");
+        let d = credential_fingerprint([1, 2], "svc", "user@example.test", "pw-1");
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(a, d);
     }
 }

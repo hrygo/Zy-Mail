@@ -275,6 +275,24 @@ pub async fn post_session_import(
     Err(SidecarError::SessionImportFailed(status))
 }
 
+/// Sends a best-effort wake signal to `POST /api/auth/session-wake` so the
+/// sidecar scheduler checks session health immediately after focus/reopen.
+pub async fn post_session_wake(port: u16, session_import_token: &str) -> Result<(), SidecarError> {
+    let addr = format!("{LOOPBACK_IPV4}:{port}");
+    let req = format!(
+        "POST /api/auth/session-wake HTTP/1.1\r\nHost: {addr}\r\nx-coremail-session-import-token: {session_import_token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let fut = async {
+        let mut stream = TcpStream::connect(&addr).await?;
+        stream.write_all(req.as_bytes()).await?;
+        let mut buf = [0u8; 128];
+        let _ = stream.read(&mut buf).await?;
+        Ok::<(), std::io::Error>(())
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(2), fut).await;
+    Ok(())
+}
+
 #[cfg(windows)]
 mod windows_job {
     use std::io;

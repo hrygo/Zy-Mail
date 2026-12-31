@@ -25,6 +25,7 @@ import {
   isHttpAuthFailure,
   looksLikeLoginHtml,
   isSessionExpiringSoon,
+  mergeSetCookiesIntoHeader,
 } from "../../domain/auth/session.js";
 import { parseContentDispositionFilename } from "./content-disposition.js";
 
@@ -169,6 +170,24 @@ export class CoremailGateway {
    * each downstream retry triggers another browser login → another SMS.
    */
   async _refreshAndValidate() {
+    const prevSid = this.sid;
+    const prevCookieString = this.cookieString;
+    const prevAuth = this.auth;
+    // Reuse a newer session already refreshed by another process or heartbeat
+    // before launching another browser renewal.
+    const persisted = loadSession();
+    if (persisted?.sid && persisted?.cookieString && persisted.sid !== prevSid) {
+      this.sid = persisted.sid;
+      this.cookieString = persisted.cookieString;
+      this.auth = persisted.auth;
+      if (await this._validate()) {
+        return persisted;
+      }
+      this.sid = prevSid;
+      this.cookieString = prevCookieString;
+      this.auth = prevAuth;
+    }
+
     const session = await refreshSession();
     this.sid = session.sid;
     this.cookieString = session.cookieString;
@@ -177,6 +196,21 @@ export class CoremailGateway {
       throw new SessionExpiredError("refresh→_validate", 202, this.sid.slice(0, 12));
     }
     return session;
+  }
+
+  /** Merge rolling `Set-Cookie` headers from Coremail responses and persist changes. */
+  _absorbResponseCookies(resp) {
+    const headers = resp?.headers;
+    if (!headers || !this.cookieString) return;
+    const setCookies = typeof headers.getSetCookie === "function"
+      ? headers.getSetCookie()
+      : [headers.get?.("set-cookie")].filter(Boolean);
+    if (!setCookies || setCookies.length === 0) return;
+    const merged = mergeSetCookiesIntoHeader(this.cookieString, setCookies);
+    if (!merged.changed || !merged.cookieString) return;
+    this.cookieString = merged.cookieString;
+    if (merged.sid) this.sid = merged.sid;
+    try { this._save(); } catch { /* best-effort persistence */ }
   }
 
   /** Load persisted session from disk (saved by browser-session module). */
@@ -394,7 +428,10 @@ export class CoremailGateway {
       }
 
       signal?.throwIfAborted();
-      if (!authReason) return data;
+      if (!authReason) {
+        this._absorbResponseCookies(resp);
+        return data;
+      }
       if (signal || attempt === 1) {
         if (!resp.bodyUsed) void resp.body?.cancel?.().catch(() => {});
         throw new SessionExpiredError(context, resp.status, this.sid?.slice(0, 12) ?? "");
@@ -442,6 +479,7 @@ export class CoremailGateway {
       }
     }
 
+    this._absorbResponseCookies(resp);
     return resp;
   }
 

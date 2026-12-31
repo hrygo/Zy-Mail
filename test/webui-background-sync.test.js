@@ -541,3 +541,84 @@ test("readContactsNeedHierarchyBackfill detects legacy single-segment oab_contac
   assert.equal(readContactsNeedHierarchyBackfill(h.db), false, "包含斜杠路径后不再标记为需要回填");
   h.db.close();
 });
+
+test("ensureBackgroundSession retries multiple times on wakeRecovery and persists rolling cookies", async () => {
+  const delays = [];
+  let attempts = 0;
+  let saved = { sid: "sid-1", cookieString: "Coremail.sid=sid-1; Coremail=old", savedAt: "2026-12-31T00:00:00.000Z" };
+  let persisted = null;
+
+  const result = await ensureBackgroundSession({
+    load: () => saved,
+    persist: (record) => {
+      persisted = record;
+      saved = { ...record, savedAt: "2026-12-31T00:00:05.000Z" };
+    },
+    wait: async (ms) => { delays.push(ms); },
+    wakeRecovery: true,
+    ping: async (_session, options) => {
+      attempts++;
+      if (attempts < 4) return { ok: false, reason: "request-error", errorMessage: "offline" };
+      options?.onCookiesUpdated?.({
+        sid: "sid-2",
+        cookieString: "Coremail.sid=sid-2; Coremail=new",
+      });
+      return { ok: true, reason: "ok", code: "S_OK", status: 200 };
+    },
+    refresh: async () => assert.fail("must not refresh when wake retry succeeds"),
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.status, "alive");
+  assert.equal(attempts, 4);
+  assert.deepEqual(delays, [1500, 3000, 5000]);
+  assert.equal(persisted?.sid, "sid-2");
+  assert.equal(persisted?.cookieString, "Coremail.sid=sid-2; Coremail=new");
+});
+
+test("scheduler detects OS sleep clock jump and wakeForRecovery cancels interactive backoff", async () => {
+  const db = createDatabase(":memory:");
+  initSchema(db);
+  let now = Date.parse("2026-12-31T02:00:00.000Z");
+  const wakeFlags = [];
+  const timers = [];
+  const delays = [];
+  const starts = [];
+  let sessionResult = { ok: false, status: "interactive-required", attemptedAt: new Date(now).toISOString(), error: "409" };
+
+  const scheduler = createSyncScheduler({
+    db,
+    jobManager: { current: () => null, start: (...args) => starts.push(args) },
+    maintainSession: async ({ wakeRecovery = false } = {}) => {
+      wakeFlags.push(wakeRecovery);
+      return sessionResult;
+    },
+    clock: () => now,
+    setTimer: (fn, delay) => {
+      timers.push(fn);
+      delays.push(delay);
+      return { unref() {} };
+    },
+    clearTimer: () => {},
+  });
+
+  try {
+    scheduler.start();
+    // Simulate a 2-hour sleep jump before the 1s timer fires.
+    now += 2 * 60 * 60 * 1000;
+    await timers.shift()();
+    assert.deepEqual(wakeFlags, [true]);
+    assert.equal(delays.at(-1), 5 * 60 * 1000);
+
+    // Focus/reopen wake cancels the 5-minute backoff and recovers immediately.
+    sessionResult = { ok: true, status: "refreshed", attemptedAt: new Date(now + 1000).toISOString() };
+    scheduler.wakeForRecovery();
+    assert.equal(delays.at(-1), 0);
+    await timers.shift()();
+    assert.deepEqual(wakeFlags, [true, true]);
+    assert.deepEqual(starts.map((args) => args[0]), ["fetch"]);
+  } finally {
+    await scheduler.stop();
+    db.close();
+  }
+});
