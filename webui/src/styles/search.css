@@ -676,7 +676,7 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border-top: var(--border-width) solid var(--border-divider);
 }
 
-.sidebar-nav__secondary-toggle {
+.workspace-sidebar-nav .sidebar-nav__secondary-toggle {
   display: flex;
   width: 100%;
   min-height: var(--control-sm);
@@ -695,22 +695,22 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   transition: background-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast);
 }
 
-.sidebar-nav__secondary-toggle:hover {
+.workspace-sidebar-nav .sidebar-nav__secondary-toggle:hover {
   background: var(--surface-sidebar-item-hover);
   color: var(--text-secondary);
 }
 
-.sidebar-nav__secondary-toggle:focus-visible {
+.workspace-sidebar-nav .sidebar-nav__secondary-toggle:focus-visible {
   outline: 0;
   box-shadow: var(--focus-ring);
 }
 
-.sidebar-nav__secondary-toggle--collapsed {
+.workspace-sidebar-nav .sidebar-nav__secondary-toggle--collapsed {
   justify-content: center;
   padding-inline: 0;
 }
 
-html[data-embed="dsh"] .sidebar-nav__secondary-toggle {
+html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondary-toggle--collapsed) {
   padding-inline: var(--space-2);
 }
 
@@ -2766,7 +2766,7 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
     padding-block: var(--space-1);
   }
 
-  .sidebar-nav__secondary-toggle {
+  .workspace-sidebar-nav .sidebar-nav__secondary-toggle {
     min-height: var(--button-height-xs);
     padding-block: var(--space-0-5);
   }
@@ -2806,6 +2806,10 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
 }
 
 @media (max-width: 760px) {
+  .workspace-sidebar-nav .sidebar-nav__secondary-toggle {
+    min-height: var(--button-target-coarse);
+  }
+
   .zymail-header {
     flex-wrap: wrap;
     padding: var(--space-1-5) var(--space-2);

@@ -567,7 +567,9 @@ describe("SearchView", () => {
     await act(async () => {
       rescueBtn?.click();
     });
-    expect(onFiltersApply).toHaveBeenCalledWith(expect.objectContaining({ includeSpam: true }));
+    expect(onFiltersApply).toHaveBeenCalledWith(
+      expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
+    );
 
     await act(async () => root?.unmount());
     root = undefined;
@@ -587,68 +589,38 @@ describe("SearchView", () => {
     await renderSearch({
       context: createEmptyMailSearchContext({
         query: "找不到关键词",
-        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "spam" },
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "inbound", triageState: "spam" },
       }),
       results: [],
       total: 0,
       onFiltersApply,
     });
     expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：收件（仅垃圾邮件）");
   });
 
-  it("clears conflicting triageState and widens outbound direction when rescuing into spam search", async () => {
+  it("always narrows to inbound spam across conflicting triageState and outbound scopes", async () => {
     const onFiltersApply = vi.fn();
 
-    await renderSearch({
-      context: createEmptyMailSearchContext({
-        query: "报表",
-        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" },
-      }),
-      results: [],
-      total: 0,
-      onFiltersApply,
-    });
-    await act(async () => {
-      container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
-    });
-    expect(onFiltersApply).toHaveBeenLastCalledWith(
-      expect.objectContaining({ triageState: "all", includeSpam: true }),
-    );
-
-    await act(async () => root?.unmount());
-    root = undefined;
-    await renderSearch({
-      context: createEmptyMailSearchContext({
-        query: "",
-        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" },
-      }),
-      results: [],
-      total: 0,
-      onFiltersApply,
-    });
-    await act(async () => {
-      container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
-    });
-    expect(onFiltersApply).toHaveBeenLastCalledWith(
-      expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
-    );
-
-    await act(async () => root?.unmount());
-    root = undefined;
-    await renderSearch({
-      context: createEmptyMailSearchContext({
-        query: "通知",
-        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound" },
-      }),
-      results: [],
-      total: 0,
-      onFiltersApply,
-    });
-    await act(async () => {
-      container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
-    });
-    expect(onFiltersApply).toHaveBeenLastCalledWith(
-      expect.objectContaining({ direction: "all", triageState: "all", includeSpam: true }),
-    );
+    for (const [query, filters] of [
+      ["报表", { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" as const }],
+      ["", { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" as const }],
+      ["通知", { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound" as const }],
+    ] as const) {
+      await renderSearch({
+        context: createEmptyMailSearchContext({ query, filters }),
+        results: [],
+        total: 0,
+        onFiltersApply,
+      });
+      await act(async () => {
+        container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
+      });
+      expect(onFiltersApply).toHaveBeenLastCalledWith(
+        expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
+      );
+      await act(async () => root?.unmount());
+      root = undefined;
+    }
   });
 });

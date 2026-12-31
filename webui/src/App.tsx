@@ -2196,9 +2196,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   };
 
   const applySearchFilters = (nextFilters: MailSearchFilters) => {
+    const normalized = normalizeMailSearchFilters(nextFilters);
+    setSearchDraftScope(normalized.direction);
+    setSearchDraftFilters(normalized);
     setSearchContext((current) => createEmptyMailSearchContext({
       ...current,
-      filters: normalizeMailSearchFilters(nextFilters),
+      filters: normalized,
       page: 1,
       selectedEmailId: null,
       scrollTop: 0,

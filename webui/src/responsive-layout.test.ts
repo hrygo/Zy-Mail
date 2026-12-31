@@ -95,6 +95,9 @@ describe("responsive layout architecture contract", () => {
     expect(navContent).not.toContain("flex: 1");
     expect(searchCss).toContain('html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed)');
     expect(searchCss).toMatch(/html\[data-embed="dsh"\] \.sidebar-nav__item:not\(\.sidebar-nav__item--collapsed\)\s*\{[^}]*padding-inline:\s*var\(--space-2\);/);
+    expect(searchCss).toMatch(/html\[data-embed="dsh"\] \.sidebar-nav__secondary-toggle:not\(\.sidebar-nav__secondary-toggle--collapsed\)\s*\{[^}]*padding-inline:\s*var\(--space-2\);/);
+    expect(searchCss).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--control-sm\);/);
+    expect(searchCss).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle:focus-visible\s*\{[^}]*outline:\s*0;[^}]*box-shadow:\s*var\(--focus-ring\);/);
 
     expect(workbenchCss).toMatch(/\.workspace-surface\[data-workspace-surface="knowledge-library"\] > \.workspace-split\s*\{[^}]*grid-template-columns:\s*var\(--shell-split-rail\)\s*minmax\(0,\s*1fr\);/);
     expect(workbenchCss).toMatch(/@media \(max-width: 760px\)\s*\{[\s\S]*?\.workspace-surface\[data-workspace-surface="knowledge-library"\] > \.workspace-split\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);

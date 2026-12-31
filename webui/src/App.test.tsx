@@ -4212,6 +4212,61 @@ test("marking a mail as spam shows both Undo and View Spam actions in toast and 
   expect(localStorage.getItem("zymail:sidebar:secondary-expanded")).toBeNull();
 });
 
+test("rescuing zero-result outbound search into spam syncs header scope dropdown and preserves inbound spam on re-submit", async () => {
+  localStorage.setItem(ONBOARDING_STORAGE_KEY, "1");
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/health") return Promise.resolve({ ok: true, json: async () => ({ status: "ok" }) });
+    if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 0, spamCount: 0, spamUnread: 0, byDirection: [] }) });
+    if (url.startsWith("/api/emails?")) {
+      return Promise.resolve({ ok: true, json: async () => ({ count: 0, total: 0, page: 1, pageCount: 1, limit: 30, results: [] }) });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+  await act(async () => {
+    root?.render(<App initialView="mail" />);
+    await flush();
+  });
+
+  const scopeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="邮件范围"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(scopeSelect, "outbound");
+    scopeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+  });
+  const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="全局邮件搜索"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchInput, "发票");
+  searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await act(async () => {
+    searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+  });
+
+  const rescueBtn = container.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]');
+  expect(rescueBtn).not.toBeNull();
+  await act(async () => {
+    rescueBtn?.click();
+    await flush();
+  });
+
+  expect(container.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：收件（仅垃圾邮件）");
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="邮件范围"]')?.value).toBe("inbound");
+  expect(container.querySelector('button[aria-label="取消编辑"]')).toBeNull();
+
+  await act(async () => {
+    searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+  });
+  const lastEmailsReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
+  expect(lastEmailsReq).toContain("direction=inbound");
+  expect(lastEmailsReq).toContain("triage_state=spam");
+});
+
 test("UI-02: leaving search view clears draft and committedValue so non-search pages do not stay dirty", async () => {
   const fetchMock = vi.fn(async (input: string) => {
     const url = String(input);

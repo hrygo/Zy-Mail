@@ -52,15 +52,6 @@ function writeSavedSearches(records: readonly MailSearchRecord[]): void {
 }
 
 function buildIncludeSpamRescueFilters(context: MailSearchContext): MailSearchFilters {
-  const broadened = normalizeMailSearchFilters({
-    ...context.filters,
-    direction: context.filters.direction === "outbound" ? "all" : context.filters.direction,
-    triageState: "all",
-    includeSpam: true,
-  });
-  if (isMailSearchContextEffective({ ...context, filters: broadened })) {
-    return broadened;
-  }
   return normalizeMailSearchFilters({
     ...context.filters,
     direction: "inbound",
@@ -151,6 +142,9 @@ function scopeLabel(direction: MailSearchFilters["direction"]): string {
  * 读成字面上的全部。勾选“包含垃圾邮件”后说明同步切换。
  */
 function scopeDescription(filters: MailSearchFilters): string {
+  if (filters.triageState === "spam") {
+    return `${scopeLabel(filters.direction)}（仅垃圾邮件）`;
+  }
   return `${scopeLabel(filters.direction)}（${filters.includeSpam ? "含" : "不含"}垃圾邮件）`;
 }
 
