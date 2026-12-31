@@ -105,7 +105,7 @@ describe("Sidebar", () => {
     expect(container?.querySelector(".sidebar-nav__unread-indicator--outbound")).toBeNull();
   });
 
-  it("places spam directly below the main destinations separated by a hairline divider without a drawer", async () => {
+  it("renders spam as a unified primary destination item inside the semantic nav list", async () => {
     const onNavigateSpam = vi.fn();
     await renderSidebar({
       view: "mail",
@@ -121,11 +121,32 @@ describe("Sidebar", () => {
       },
     });
 
+    const navList = container?.querySelector("ul.sidebar-nav__list");
+    expect(navList).not.toBeNull();
+    const listItems = Array.from(navList?.querySelectorAll(":scope > li.sidebar-nav__list-item") || []);
+    expect(listItems).toHaveLength(7);
+    expect(navList?.querySelector(".sidebar-destination-divider")).toBeNull();
+
+    const navButtons = listItems.map((li) => li.querySelector<HTMLButtonElement>("button.sidebar-nav__item"));
+    for (const btn of navButtons) {
+      expect(btn).not.toBeNull();
+      expect(btn?.className).not.toContain("sidebar-nav__item--secondary");
+      const icon = btn?.querySelector(".sidebar-nav__item-content > svg");
+      expect(icon?.getAttribute("width")).toBe("16");
+      expect(icon?.getAttribute("height")).toBe("16");
+      expect(icon?.getAttribute("stroke-width")).toBe("2");
+    }
+
     const spamButton = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
     expect(spamButton).not.toBeNull();
     expect(spamButton?.className).toContain("sidebar-nav__item--active");
+    expect(spamButton?.className).not.toContain("sidebar-nav__item--secondary");
+    expect(spamButton?.getAttribute("aria-current")).toBe("page");
+    expect(spamButton?.getAttribute("title")).toBeNull();
     expect(spamButton?.textContent).toContain("垃圾邮件");
-    expect(spamButton?.textContent).toContain("4");
+    const spamBadge = spamButton?.querySelector(":scope > .sidebar-nav__badge");
+    expect(spamBadge?.textContent).toBe("4");
+    expect(spamBadge?.className).toBe("sidebar-nav__badge");
     expect(container?.querySelector(".sidebar-more-drawer")).toBeNull();
     expect(container?.textContent).not.toContain("优先级规则");
     expect(container?.textContent).not.toContain("收件人保护");
@@ -138,6 +159,33 @@ describe("Sidebar", () => {
       b.textContent?.includes("收件箱"),
     );
     expect(inboxButton?.className).not.toContain("sidebar-nav__item--active");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            isCollapsed: true,
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "spam",
+            onNavigateSpam,
+            dashboard: {
+              total: 15,
+              unreadTotal: 3,
+              spamCount: 4,
+              spamUnread: 1,
+              byDirection: [{ direction: "inbound", cnt: 15, unread_cnt: 3 }],
+            },
+          })}
+        />,
+      );
+    });
+    const collapsedSpam = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
+    expect(collapsedSpam?.children).toHaveLength(1);
+    expect(collapsedSpam?.children[0]?.className).toBe("sidebar-nav__item-content");
+    expect(collapsedSpam?.querySelector(".sidebar-nav__unread-indicator--outbound")).not.toBeNull();
+    expect(collapsedSpam?.getAttribute("title")).toBe("垃圾邮件 (4)");
+    expect(collapsedSpam?.getAttribute("aria-label")).toBe("垃圾邮件（4 封）");
   });
 
   it("shows awaiting drafts badge in expanded mode and indicator in collapsed mode", async () => {

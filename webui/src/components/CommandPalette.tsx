@@ -286,6 +286,7 @@ export function CommandPalette({
       label: "垃圾邮件",
       keywords: "spam junk quarantine 垃圾 隔离",
       icon: "shield-alert",
+      shortcut: "⌘7",
       run: () => onNavigateView("spam"),
     },
     {

@@ -618,7 +618,8 @@ export type TrayCommandAction =
   | "navigate:outbound"
   | "navigate:drafts"
   | "navigate:actions"
-  | "navigate:knowledge";
+  | "navigate:knowledge"
+  | "navigate:spam";
 
 export interface TrayCommandEvent {
   schemaVersion: number;

@@ -25,7 +25,7 @@ export type MailboxHotkeysHandlers = {
   onOpenSettings?: () => void;
   onToggleSidebar?: () => void;
   onSyncInbox?: () => void;
-  onNavigateSlot?: (slot: 1 | 2 | 3 | 4 | 5 | 6) => void;
+  onNavigateSlot?: (slot: 1 | 2 | 3 | 4 | 5 | 6 | 7) => void;
   onEscapeTopLevel?: () => boolean | void;
 };
 
@@ -113,9 +113,9 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
             current.onNewCompose();
             return;
           }
-          if (["1", "2", "3", "4", "5", "6"].includes(event.key) && current.onNavigateSlot) {
+          if (["1", "2", "3", "4", "5", "6", "7"].includes(event.key) && current.onNavigateSlot) {
             event.preventDefault();
-            current.onNavigateSlot(Number(event.key) as 1 | 2 | 3 | 4 | 5 | 6);
+            current.onNavigateSlot(Number(event.key) as 1 | 2 | 3 | 4 | 5 | 6 | 7);
             return;
           }
         }

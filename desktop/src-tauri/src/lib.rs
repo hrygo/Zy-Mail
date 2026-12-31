@@ -266,6 +266,7 @@ pub(crate) fn menu_command_for_id(id: &str) -> Option<&'static str> {
         "menu_view_drafts" => Some("navigate:drafts"),
         "menu_view_actions" => Some("navigate:actions"),
         "menu_view_knowledge" => Some("navigate:knowledge"),
+        "menu_view_spam" => Some("navigate:spam"),
         "menu_plan_today" => Some("open_plan_today"),
         "menu_daily_report" => Some("open_daily_report"),
         "menu_onboarding" => Some("open_onboarding"),
@@ -378,6 +379,11 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(
             &MenuItemBuilder::with_id("menu_view_knowledge", "知识")
                 .accelerator("CmdOrCtrl+6")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("menu_view_spam", "垃圾邮件")
+                .accelerator("CmdOrCtrl+7")
                 .build(app)?,
         )
         .separator()
@@ -861,6 +867,7 @@ mod tests {
             ("menu_view_drafts", Some("navigate:drafts")),
             ("menu_view_actions", Some("navigate:actions")),
             ("menu_view_knowledge", Some("navigate:knowledge")),
+            ("menu_view_spam", Some("navigate:spam")),
             ("menu_plan_today", Some("open_plan_today")),
             ("menu_daily_report", Some("open_daily_report")),
             ("menu_onboarding", Some("open_onboarding")),

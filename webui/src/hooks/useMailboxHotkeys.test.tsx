@@ -223,6 +223,7 @@ describe("useMailboxHotkeys", () => {
     fire("r", { metaKey: true });
     fire("1", { metaKey: true });
     fire("6", { ctrlKey: true });
+    fire("7", { metaKey: true });
     fire("Escape");
 
     expect(handlers.onNewCompose).toHaveBeenCalledTimes(1);
@@ -231,15 +232,16 @@ describe("useMailboxHotkeys", () => {
     expect(handlers.onSyncInbox).toHaveBeenCalledTimes(1);
     expect(handlers.onNavigateSlot).toHaveBeenNthCalledWith(1, 1);
     expect(handlers.onNavigateSlot).toHaveBeenNthCalledWith(2, 6);
+    expect(handlers.onNavigateSlot).toHaveBeenNthCalledWith(3, 7);
     expect(handlers.onEscapeTopLevel).toHaveBeenCalledTimes(1);
 
-    // Inside editable input, Cmd+N and Cmd+1..6 stay native while Cmd+, and Cmd+\ still work
+    // Inside editable input, Cmd+N and Cmd+1..7 stay native while Cmd+, and Cmd+\ still work
     const input = container!.querySelector<HTMLInputElement>('[data-testid="text-input"]')!;
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, bubbles: true, cancelable: true }));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true, cancelable: true }));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
     expect(handlers.onNewCompose).toHaveBeenCalledTimes(1);
-    expect(handlers.onNavigateSlot).toHaveBeenCalledTimes(2);
+    expect(handlers.onNavigateSlot).toHaveBeenCalledTimes(3);
     expect(handlers.onOpenSettings).toHaveBeenCalledTimes(2);
 
     // Without onSyncInbox (browser mode), Cmd+R stays native
