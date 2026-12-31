@@ -53,7 +53,7 @@ describe("global search design token contract", () => {
     expect(searchCss).toContain("var(--layout-search-max-width)");
     expect(searchCss).toContain("var(--layout-search-list-track)");
     expect(searchCss).toContain("var(--layout-search-detail-track)");
-    expect(searchCss).toContain("var(--layout-search-header-padding)");
+    expect(searchCss).toContain("var(--shell-subtoolbar-height)");
     expect(searchCss).toContain("var(--layer-popover)");
   });
 

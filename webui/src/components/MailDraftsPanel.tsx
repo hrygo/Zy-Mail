@@ -3218,7 +3218,8 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
               <div className="mail-drafts-title-copy ui-header-leading">
                 <h1 id="mail-drafts-title" className="ui-header-title">草稿箱</h1>
                 <span
-                  className="mail-drafts-role-badge"
+                  className="mail-drafts-role-badge ui-header-pill"
+                  data-tone="info"
                   title={
                     filter === "done"
                       ? "已投递的历史邮件记录"

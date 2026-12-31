@@ -23,8 +23,8 @@ describe("Action items filter control styling", () => {
 
   it("uses quiet borders for the right-side filters", () => {
     expect(ruleFor(".action-items-status-control")).toMatch(/border:\s*var\(--border-width\) solid var\(--native-segmented-track-border\);/);
-    expect(ruleFor(".action-items-filter-toggle")).toMatch(/border:\s*var\(--border-width\) solid var\(--control-border-muted\);/);
-    expect(ruleFor(".action-items-filter-toggle__indicator")).toMatch(/border:\s*var\(--border-width\) solid var\(--control-border-muted\);/);
-    expect(ruleFor(".action-items-select-field")).toMatch(/border:\s*var\(--border-width\) solid var\(--control-border-muted\);/);
+    expect(ruleFor(".action-items-filter-toggle")).toMatch(/border:\s*var\(--border-width\) solid var\(--native-control-border\);/);
+    expect(ruleFor(".action-items-filter-toggle__indicator")).toMatch(/border:\s*var\(--border-width\) solid var\(--native-control-border\);/);
+    expect(ruleFor(".action-items-select-field")).toMatch(/border:\s*var\(--border-width\) solid var\(--native-control-border\);/);
   });
 });

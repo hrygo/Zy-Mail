@@ -202,7 +202,7 @@
 
 .archetype-canvas__inner {
   width: 100%;
-  margin-inline: auto;
+  margin-inline: 0;
   min-width: 0;
   flex: 1 0 auto;
   box-sizing: border-box;
@@ -286,7 +286,7 @@
 .zymail-header__view-leading h1,
 .zymail-header__view-leading h2 {
   margin: 0;
-  font-size: var(--font-base);
+  font-size: var(--font-md);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-tight);
@@ -312,6 +312,12 @@
   flex-shrink: 0;
 }
 
+.ui-header-pill[data-tone="info"] {
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+}
+
 .ui-header-pill[data-tone="active"] {
   border-color: var(--status-success-border);
   background: var(--status-success-bg);
@@ -327,6 +333,13 @@
 .zymail-header__view-trailing .btn {
   height: var(--native-action-height);
   min-height: var(--native-action-height);
+  font-size: var(--font-sm);
+}
+
+.zymail-header__view-trailing .btn-icon {
+  width: var(--native-action-height);
+  min-width: var(--native-action-height);
+  padding: 0;
 }
 
 /* 2. SubToolbar (locked 40px single-row + narrow-rail container query S1/S2/S3) */
@@ -382,10 +395,36 @@
   min-width: 0;
 }
 
+.zy-subtoolbar .btn,
+.zy-subtoolbar .zy-filter-popover__trigger {
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
+  font-size: var(--font-sm);
+  border-radius: var(--radius-md);
+}
+
+.zy-subtoolbar .btn-icon,
+.zy-subtoolbar .zy-filter-popover__trigger--icon-only {
+  width: var(--native-action-height);
+  min-width: var(--native-action-height);
+  padding: 0;
+}
+
 @container sub-toolbar (max-width: 319px) {
   .zy-subtoolbar {
     padding: 0 var(--space-2);
     gap: var(--space-1);
+  }
+
+  .zy-subtoolbar .btn,
+  .zy-subtoolbar .zy-filter-popover__trigger {
+    padding: 0 var(--space-2);
+    font-size: var(--font-xs);
+  }
+
+  .zy-subtoolbar .btn-icon,
+  .zy-subtoolbar .zy-filter-popover__trigger--icon-only {
+    padding: 0;
   }
 
   .zy-subtoolbar .zy-filter-popover__label {
@@ -398,6 +437,19 @@
 }
 
 @container sub-toolbar (max-width: 259px) {
+  .zy-subtoolbar {
+    padding: 0 var(--space-1-5);
+  }
+}
+
+@container mailbox-list (max-width: 319px) {
+  .zy-subtoolbar {
+    padding: 0 var(--space-2);
+    gap: var(--space-1);
+  }
+}
+
+@container mailbox-list (max-width: 279px) {
   .zy-subtoolbar {
     padding: 0 var(--space-1-5);
   }
@@ -814,5 +866,23 @@
   :is(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .zy-subtoolbar .btn,
+  .zy-subtoolbar .zy-filter-popover__trigger,
+  .zymail-header__view-trailing .btn {
+    height: auto;
+    min-height: var(--button-target-coarse);
+  }
+
+  .zy-subtoolbar .btn-icon,
+  .zy-subtoolbar .zy-filter-popover__trigger--icon-only,
+  .zymail-header__view-trailing .btn-icon {
+    width: var(--button-target-coarse);
+    min-width: var(--button-target-coarse);
+    height: var(--button-target-coarse);
+    min-height: var(--button-target-coarse);
   }
 }

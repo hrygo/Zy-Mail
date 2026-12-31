@@ -126,4 +126,63 @@ describe("UI/UX layout consistency contract", () => {
     expect(uiCss).toContain("@container sub-toolbar (max-width: 319px)");
     expect(uiCss).toContain("@container sub-toolbar (max-width: 259px)");
   });
+
+  it("enforces unified header titles, 40px sub-toolbars, 28px segmented controls, left-aligned canvases, and list typography scale", () => {
+    const uiCss = readSrc("styles/ui.css");
+    const indexCss = readSrc("index.css");
+    const draftsCss = readSrc("styles/drafts.css");
+    const mailWorkspaceCss = readSrc("styles/mail-workspace.css");
+    const searchCss = readSrc("styles/search.css");
+    const settingsCss = readSrc("styles/settings.css");
+    const todayCss = readSrc("styles/today.css");
+    const workbenchCss = readSrc("styles/workbench.css");
+    const protectedRecipientsCss = readSrc("styles/protected-recipients.css");
+    const serviceStatusCss = readSrc("styles/service-status.css");
+
+    // Header titles & adoption
+    expect(uiCss).toMatch(/\.ui-header-title,[\s\S]*?font-size:\s*var\(--font-md\);/);
+    for (const rel of ["components/SearchView.tsx", "components/ComposeMailView.tsx", "components/SettingsPanel.tsx"]) {
+      expect(readSrc(rel), `${rel} should mount ui-header-title`).toContain("ui-header-title");
+    }
+
+    // Drafts: zero double-border shell + 40px aligned detail toolbar + no stray divider inside segmented track
+    expect(indexCss).toMatch(/\.mail-drafts-list-header\s*\{[^}]*padding:\s*0;[^}]*border-bottom:\s*0;/s);
+    expect(mailWorkspaceCss).toMatch(/\.mail-drafts-list-header\s*\{[^}]*padding:\s*0;[^}]*border-bottom:\s*0;/s);
+    expect(mailWorkspaceCss).toMatch(/\.mail-draft-detail-toolbar\s*\{[^}]*height:\s*var\(--shell-subtoolbar-height\);/s);
+    expect(indexCss).toMatch(/\.mail-draft-detail-toolbar\s*\{[^}]*height:\s*var\(--shell-subtoolbar-height\);/s);
+    expect(draftsCss).not.toContain(".mail-drafts-filter-chip--personal");
+    expect(draftsCss).not.toContain(".mail-drafts-filter-chip--exceptions");
+    expect(draftsCss).toContain("@container mailbox-list (max-width: 279px)");
+    expect(todayCss).toContain("@container header-bar (max-width: 1160px)");
+
+    // Segmented controls locked to 28px native action height across primary modules
+    expect(draftsCss).toMatch(/\.mail-drafts-filter-chips\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+    expect(draftsCss).toMatch(/\.mail-draft-view-tabs\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+    expect(indexCss).toMatch(/\.action-items-status-control\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+    expect(indexCss).toMatch(/\.mailbox-mode-switch\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+    expect(settingsCss).toMatch(/\.settings-segmented\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+    expect(todayCss).toMatch(/\.today-segmented\s*\{[^}]*height:\s*var\(--native-action-height\);/s);
+
+    // Search double-border elimination & 40px token bar
+    expect(searchCss).toMatch(/\.search-view__header\s*\{[^}]*padding:\s*0;[^}]*border-bottom:\s*0;/s);
+    expect(searchCss).toMatch(/\.search-view__token-bar\s*\{[^}]*min-height:\s*var\(--shell-subtoolbar-height\);/s);
+
+    // Left-aligned canvases beneath left-aligned toolbars (no wide-screen centering chasm)
+    expect(uiCss).toMatch(/\.archetype-canvas__inner\s*\{[^}]*margin-inline:\s*0;/s);
+    expect(draftsCss).toMatch(/\.mail-draft-detail-body--simple\s*>\s*\.mail-draft-tab-content\s*\{[^}]*margin-inline:\s*0;/s);
+    expect(settingsCss).toMatch(/\.settings-canvas\s*\{[^}]*margin:\s*0;/s);
+    expect(protectedRecipientsCss).toMatch(/\.protected-recipients-canvas\.archetype-canvas\s*\{[^}]*margin:\s*0;/s);
+    expect(serviceStatusCss).toMatch(/\.service-status-container\.archetype-canvas\s*\{[^}]*margin:\s*0;/s);
+    expect(indexCss).toMatch(/\.priority-rules-canvas\.archetype-canvas\s*\{[^}]*margin:\s*0;/s);
+
+    // Unified list title (13px), Knowledge summary (12px), date (11px), and detail reading body (14px)
+    expect(indexCss).toMatch(/\.mail-row__subject\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
+    expect(draftsCss).toMatch(/\.mail-draft-item-subject\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
+    expect(todayCss).toMatch(/\.today-row-title-text\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
+    expect(indexCss).toMatch(/\.action-item-card__desc\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
+    expect(workbenchCss).toMatch(/\.knowledge-item-card__title\s*\{[^}]*font-size:\s*var\(--font-base\);/s);
+    expect(workbenchCss).toMatch(/\.knowledge-item-card__claim\s*\{[^}]*font-size:\s*var\(--font-sm\);/s);
+    expect(workbenchCss).toMatch(/\.knowledge-item-card__date\s*\{[^}]*font-size:\s*var\(--font-xs\);/s);
+    expect(workbenchCss).toMatch(/\.workspace-markdown,\s*\.workspace-analysis-markdown\s*\{[^}]*font-size:\s*var\(--font-md\);/s);
+  });
 });

@@ -20,7 +20,6 @@
 }
 
 .compose-shell__header,
-.mail-drafts-list-header,
 .mail-draft-detail-toolbar {
   gap: var(--mail-workspace-gap);
   padding: var(--shell-header-padding);
@@ -28,6 +27,28 @@
   border-bottom: var(--border-width) solid var(--native-chrome-border);
   user-select: none;
   -webkit-user-select: none;
+}
+
+.mail-drafts-list-header {
+  padding: 0;
+  gap: 0;
+  border-bottom: 0;
+  background: var(--color-transparent);
+}
+
+.mail-draft-detail-toolbar {
+  height: var(--shell-subtoolbar-height);
+  min-height: var(--shell-subtoolbar-height);
+  padding: 0 var(--space-4);
+  box-sizing: border-box;
+}
+
+.mail-draft-detail-toolbar .btn {
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .compose-shell__header .btn-secondary,
@@ -379,10 +400,12 @@
   }
 
   .compose-shell__header,
-  .mail-drafts-list-header,
-  .mail-draft-detail-toolbar,
   .mail-draft-detail-body {
     padding: var(--space-3);
+  }
+
+  .mail-draft-detail-toolbar {
+    padding: 0 var(--space-3);
   }
 }
 
