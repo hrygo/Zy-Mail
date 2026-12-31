@@ -240,7 +240,6 @@
   --layout-search-detail-min-width: 460px;
   --layout-search-list-compact-min-width: 240px;
   --layout-search-detail-compact-min-width: 300px;
-  --layout-search-header-padding: var(--space-3) var(--space-4);
   --layout-search-body-gap: var(--space-2);
   --layout-search-body-padding: var(--space-2);
   --layout-search-menu-min-width: 160px;
@@ -646,6 +645,7 @@
   --shadow-none: none;
   --native-search-height: 32px;
   --native-action-height: 28px;
+  --header-pill-height: 22px;
   --native-version-pill-height: 16px;
   --native-brand-icon-size: 30px;
   --native-brand-subtitle-size: 10.5px;

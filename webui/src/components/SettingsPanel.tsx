@@ -353,13 +353,13 @@ export function SettingsPanel({
         <span>{returnLabel}</span>
       </button>
       <span className="settings-header-divider" aria-hidden="true" />
-      <h1 className="settings-header-title">偏好设置</h1>
+      <h1 className="settings-header-title ui-header-title">偏好设置</h1>
     </div>
   );
 
   const headerTrailing = (
     <div className="settings-header-trailing">
-      <span className="settings-version-pill" aria-label={`当前版本 ${APP_VERSION}`}>
+      <span className="settings-version-pill ui-header-pill" aria-label={`当前版本 ${APP_VERSION}`}>
         {APP_VERSION}
       </span>
       {onOpenUpdate && (

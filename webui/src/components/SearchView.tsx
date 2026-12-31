@@ -486,7 +486,7 @@ export function SearchView({
                 {onExitSearch && (
                   <button type="button" className="btn btn-ghost btn-sm search-view__exit-btn" onClick={onExitSearch}>← {originLabel}</button>
                 )}
-                <h1 className="search-view__title" tabIndex={-1}>搜索结果</h1>
+                <h1 className="search-view__title ui-header-title" tabIndex={-1}>搜索结果</h1>
               </div>
               <p className="search-view__query">
                 {hasQuery ? <span className="search-view__query-keyword">“{context.query}”</span> : "邮件搜索"}
@@ -495,7 +495,7 @@ export function SearchView({
           }
           trailing={
             <div className="search-view__result-actions">
-            {hasEffectiveSearch && <span className="search-view__result-badge" aria-live="polite">共 {total} 封</span>}
+            {hasEffectiveSearch && <span className="search-view__result-badge ui-header-pill" aria-live="polite">共 {total} 封</span>}
             {onResetSearch && (
               <div className="search-view__more-anchor">
                 <button

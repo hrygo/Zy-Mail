@@ -282,6 +282,8 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   align-items: center;
   flex-wrap: nowrap;
   flex-shrink: 0;
+  height: var(--native-action-height);
+  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -303,8 +305,9 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: var(--button-height-xs);
-  padding: 2px 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 0 var(--space-2-5);
   border: 0;
   background: var(--color-transparent);
   border-radius: var(--radius-sm);
@@ -428,7 +431,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   height: var(--layout-today-subtoolbar-height);
   min-height: var(--layout-today-subtoolbar-height);
   padding: 0 var(--space-3);
-  background: var(--surface-default);
+  background: var(--native-chrome-bg);
 }
 
 .today-subnav__tabs {
@@ -759,7 +762,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
 .today-topbar-leading h1 {
   margin: 0;
-  font-size: var(--font-base);
+  font-size: var(--font-md);
   font-weight: var(--weight-bold);
   color: var(--text-primary);
   white-space: nowrap;
@@ -4940,6 +4943,19 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
     display: none;
   }
   .today-capsule-text--compact {
+    display: inline;
+  }
+}
+
+@container header-bar (max-width: 1160px) {
+  .today-date-text__weekday,
+  .today-command-sep {
+    display: none;
+  }
+  .today-header-progress .today-capsule-text--full {
+    display: none;
+  }
+  .today-header-progress .today-capsule-text--compact {
     display: inline;
   }
 }

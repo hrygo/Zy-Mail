@@ -3903,7 +3903,7 @@ export function ComposeMailView({
               <span className={`compose-mode-badge compose-mode-badge--${intent.mode}`} aria-hidden="true">
                 {intent.mode === "reply" ? <UiIcon name="reply" size={13} /> : intent.mode === "forward" ? <UiIcon name="forward" size={13} /> : <UiIcon name="pen" size={13} />}
               </span>
-              <h1 className="compose-shell__title">{modeLabel}</h1>
+              <h1 className="compose-shell__title ui-header-title">{modeLabel}</h1>
             </div>
           </div>
         }

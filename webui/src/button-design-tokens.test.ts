@@ -202,16 +202,16 @@ describe("Shared button design tokens", () => {
 
   it("uses shared geometry, color, and focus tokens for action-item filters and delete control", () => {
     const fieldRule = readCssRule(indexCss, ".action-items-select-field");
-    expect(fieldRule).toContain("min-height: var(--control-md)");
-    expect(fieldRule).toContain("border: var(--border-width) solid var(--control-border-muted)");
+    expect(fieldRule).toContain("min-height: var(--native-action-height)");
+    expect(fieldRule).toContain("border: var(--border-width) solid var(--native-control-border)");
     expect(fieldRule).toContain("border-radius: var(--radius-md)");
     expect(fieldRule).toContain("background: var(--surface-default)");
-    expect(readCssRule(indexCss, ".action-items-select-field:hover")).toContain("border-color: var(--control-border-muted)");
+    expect(readCssRule(indexCss, ".action-items-select-field:hover")).toContain("border-color: var(--native-control-border-hover)");
     expect(readCssRule(indexCss, ".action-items-select-field:hover")).toContain("background: var(--surface-hover)");
     const fieldFocusWithin = readCssRule(indexCss, ".action-items-select-field:focus-within");
     expect(fieldFocusWithin).toContain("border-color: var(--focus-color)");
     expect(fieldFocusWithin).toContain("box-shadow: var(--focus-ring)");
-    expect(readCssRule(indexCss, ".action-items-filter-toggle")).toContain("min-height: var(--control-md)");
+    expect(readCssRule(indexCss, ".action-items-filter-toggle")).toContain("min-height: var(--native-action-height)");
     expect(readCssRule(indexCss, ".action-items-status-option input:focus-visible + span")).toContain("outline: 2px solid var(--focus-color)");
     expect(actionItemsPanelSource).toContain('className="action-item-card__more-item action-item-card__more-item--danger action-item__delete-button"');
     expect(actionItemsPanelSource).toContain('aria-label={`删除行动项“${item.description || item.task}”`}');
