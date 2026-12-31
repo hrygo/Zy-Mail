@@ -22,7 +22,8 @@ export const HOTKEY_SECTIONS: ReadonlyArray<{
       { keys: ["⌘⇧L"], description: "在今日视图切换分栏预览（桌面端菜单）" },
       { keys: ["⌘R"], description: "桌面端立即同步收件箱（浏览器保持原生刷新）" },
       { keys: ["⌘P"], description: "打印当前邮件或视图（桌面端菜单）" },
-      { keys: ["⌘1", "⌘7"], description: "依次切换今日 / 收件箱 / 发件箱 / 草稿箱 / 行动项 / 知识 / 垃圾邮件" },
+      { keys: ["⌘1", "⌘6"], description: "依次切换主视图（今日 / 收件箱 / 发件箱 / 草稿箱 / 行动项 / 知识）" },
+      { keys: ["⌘7"], description: "直达垃圾邮件" },
     ],
   },
   {

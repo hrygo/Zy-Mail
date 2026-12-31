@@ -784,15 +784,29 @@ export function SearchView({
             <div className="search-view__empty" role="status">
               <strong>没有找到匹配邮件</strong>
               <span>未找到{hasQuery ? <>“{context.query}”</> : "当前条件"}的结果，尝试移除条件或扩大范围。</span>
-              {hasFilters && <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>清除条件</button>}
-              {context.filters.direction !== "all" && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => onFiltersApply(normalizeMailSearchFilters({ ...context.filters, direction: "all" }))}
-                >
-                  改搜全部邮件
-                </button>
+              {(hasFilters || context.filters.direction !== "all" || (!context.filters.includeSpam && context.filters.triageState !== "spam")) && (
+                <div className="search-view__empty-actions">
+                  {hasFilters && <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>清除条件</button>}
+                  {context.filters.direction !== "all" && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onFiltersApply(normalizeMailSearchFilters({ ...context.filters, direction: "all" }))}
+                    >
+                      改搜全部邮件
+                    </button>
+                  )}
+                  {!context.filters.includeSpam && context.filters.triageState !== "spam" && (
+                    <button
+                      type="button"
+                      data-testid="search-include-spam-btn"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onFiltersApply(normalizeMailSearchFilters({ ...context.filters, includeSpam: true }))}
+                    >
+                      在垃圾邮件中继续搜索
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ) : (

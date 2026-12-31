@@ -3,6 +3,21 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Sidebar } from "./Sidebar";
 
+try {
+  if (!globalThis.localStorage) throw new Error("missing localStorage");
+} catch {
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, String(value)),
+      removeItem: (key: string) => values.delete(key),
+      clear: () => values.clear(),
+    },
+  });
+}
+
 let container: HTMLDivElement | undefined;
 let root: ReturnType<typeof createRoot> | undefined;
 
@@ -11,6 +26,7 @@ afterEach(async () => {
   container?.remove();
   root = undefined;
   container = undefined;
+  window.localStorage?.removeItem("zymail:sidebar:secondary-expanded");
 });
 
 function baseProps(overrides: Partial<React.ComponentProps<typeof Sidebar>> = {}): React.ComponentProps<typeof Sidebar> {
@@ -105,60 +121,158 @@ describe("Sidebar", () => {
     expect(container?.querySelector(".sidebar-nav__unread-indicator--outbound")).toBeNull();
   });
 
-  it("renders spam as a unified primary destination item inside the semantic nav list", async () => {
+  it("keeps 6 primary destinations and tucks spam behind a quiet collapsible disclosure with zero badges", async () => {
     const onNavigateSpam = vi.fn();
     await renderSidebar({
       view: "mail",
       folder: "inbound",
-      triageFilter: "spam",
       onNavigateSpam,
       dashboard: {
         total: 15,
         unreadTotal: 3,
-        spamCount: 4,
-        spamUnread: 1,
+        spamCount: 55,
+        spamUnread: 12,
         byDirection: [{ direction: "inbound", cnt: 15, unread_cnt: 3 }],
       },
     });
 
-    const navList = container?.querySelector("ul.sidebar-nav__list");
-    expect(navList).not.toBeNull();
-    const listItems = Array.from(navList?.querySelectorAll(":scope > li.sidebar-nav__list-item") || []);
-    expect(listItems).toHaveLength(7);
-    expect(navList?.querySelector(".sidebar-destination-divider")).toBeNull();
+    const primaryList = container?.querySelector("ul.sidebar-nav__list:not(.sidebar-nav__secondary-list)");
+    expect(primaryList).not.toBeNull();
+    const primaryItems = Array.from(primaryList?.querySelectorAll(":scope > li.sidebar-nav__list-item") || []);
+    expect(primaryItems).toHaveLength(6);
+    expect(primaryList?.textContent).not.toContain("垃圾邮件");
+    expect(primaryList?.querySelector(".sidebar-destination-divider")).toBeNull();
 
-    const navButtons = listItems.map((li) => li.querySelector<HTMLButtonElement>("button.sidebar-nav__item"));
-    for (const btn of navButtons) {
+    for (const li of primaryItems) {
+      const btn = li.querySelector<HTMLButtonElement>("button.sidebar-nav__item");
       expect(btn).not.toBeNull();
-      expect(btn?.className).not.toContain("sidebar-nav__item--secondary");
       const icon = btn?.querySelector(".sidebar-nav__item-content > svg");
       expect(icon?.getAttribute("width")).toBe("16");
       expect(icon?.getAttribute("height")).toBe("16");
       expect(icon?.getAttribute("stroke-width")).toBe("2");
     }
 
+    const secondaryToggle = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]');
+    expect(secondaryToggle).not.toBeNull();
+    expect(secondaryToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(secondaryToggle?.getAttribute("aria-controls")).toBe("sidebar-secondary-nav");
+    expect(secondaryToggle?.getAttribute("aria-haspopup")).toBeNull();
+    expect(secondaryToggle?.textContent?.trim()).toBe("更多");
+    expect(secondaryToggle?.querySelector(".sidebar-nav__badge")).toBeNull();
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+    expect(container?.querySelector(".sidebar-more-drawer")).toBeNull();
+    expect(container?.querySelector(".sidebar-more-popover")).toBeNull();
+
+    // Expand disclosure -> persists preference and shows muted spam without any badge
+    await act(async () => {
+      secondaryToggle?.click();
+    });
+    expect(secondaryToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("true");
     const spamButton = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
     expect(spamButton).not.toBeNull();
-    expect(spamButton?.className).toContain("sidebar-nav__item--active");
-    expect(spamButton?.className).not.toContain("sidebar-nav__item--secondary");
-    expect(spamButton?.getAttribute("aria-current")).toBe("page");
-    expect(spamButton?.getAttribute("title")).toBeNull();
-    expect(spamButton?.textContent).toContain("垃圾邮件");
-    const spamBadge = spamButton?.querySelector(":scope > .sidebar-nav__badge");
-    expect(spamBadge?.textContent).toBe("4");
-    expect(spamBadge?.className).toBe("sidebar-nav__badge");
-    expect(container?.querySelector(".sidebar-more-drawer")).toBeNull();
-    expect(container?.textContent).not.toContain("优先级规则");
-    expect(container?.textContent).not.toContain("收件人保护");
-    expect(container?.textContent).not.toContain("管理与支持");
-
+    expect(spamButton?.className).toContain("sidebar-nav__item--muted");
+    expect(spamButton?.textContent?.trim()).toBe("垃圾邮件");
+    expect(spamButton?.querySelector(".sidebar-nav__badge")).toBeNull();
+    expect(spamButton?.querySelector(".sidebar-nav__unread-indicator")).toBeNull();
     spamButton?.click();
     expect(onNavigateSpam).toHaveBeenCalledTimes(1);
 
+    // Collapse back and verify auto-reveal when entering spam view directly
+    await act(async () => {
+      secondaryToggle?.click();
+    });
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("false");
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "spam",
+            onNavigateSpam,
+            dashboard: {
+              total: 15,
+              unreadTotal: 3,
+              spamCount: 55,
+              spamUnread: 12,
+              byDirection: [{ direction: "inbound", cnt: 15, unread_cnt: 3 }],
+            },
+          })}
+        />,
+      );
+    });
+    const activeToggle = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]');
+    expect(activeToggle?.getAttribute("aria-expanded")).toBe("true");
+    const activeSpam = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
+    expect(activeSpam?.className).toContain("sidebar-nav__item--active");
+    expect(activeSpam?.getAttribute("aria-current")).toBe("page");
+    expect(activeSpam?.querySelector(".sidebar-nav__badge")).toBeNull();
     const inboxButton = Array.from(container?.querySelectorAll("button") || []).find((b) =>
       b.textContent?.includes("收件箱"),
     );
     expect(inboxButton?.className).not.toContain("sidebar-nav__item--active");
+
+    // Toggle collapses immediately even while spam is active (no dead click)
+    await act(async () => {
+      activeToggle?.click();
+    });
+    expect(activeToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+
+    // Leaving spam view resets override; returning to spam auto-reveals again
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "open",
+            onNavigateSpam,
+          })}
+        />,
+      );
+    });
+    expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "spam",
+            onNavigateSpam,
+          })}
+        />,
+      );
+    });
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
+
+    // Collapsed sidebar hides idle spam and shows muted active icon without dot/count when active
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            isCollapsed: true,
+            view: "mail",
+            folder: "inbound",
+            triageFilter: "open",
+            onNavigateSpam,
+            dashboard: {
+              total: 15,
+              unreadTotal: 3,
+              spamCount: 55,
+              spamUnread: 12,
+              byDirection: [{ direction: "inbound", cnt: 15, unread_cnt: 3 }],
+            },
+          })}
+        />,
+      );
+    });
+    expect(container?.querySelector('[data-testid="sidebar-secondary-toggle"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
 
     await act(async () => {
       root?.render(
@@ -172,8 +286,8 @@ describe("Sidebar", () => {
             dashboard: {
               total: 15,
               unreadTotal: 3,
-              spamCount: 4,
-              spamUnread: 1,
+              spamCount: 55,
+              spamUnread: 12,
               byDirection: [{ direction: "inbound", cnt: 15, unread_cnt: 3 }],
             },
           })}
@@ -181,11 +295,13 @@ describe("Sidebar", () => {
       );
     });
     const collapsedSpam = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
-    expect(collapsedSpam?.children).toHaveLength(1);
-    expect(collapsedSpam?.children[0]?.className).toBe("sidebar-nav__item-content");
-    expect(collapsedSpam?.querySelector(".sidebar-nav__unread-indicator--outbound")).not.toBeNull();
-    expect(collapsedSpam?.getAttribute("title")).toBe("垃圾邮件 (4)");
-    expect(collapsedSpam?.getAttribute("aria-label")).toBe("垃圾邮件（4 封）");
+    expect(collapsedSpam).not.toBeNull();
+    expect(collapsedSpam?.className).toContain("sidebar-nav__item--muted");
+    expect(collapsedSpam?.getAttribute("aria-current")).toBe("page");
+    expect(collapsedSpam?.getAttribute("title")).toBe("垃圾邮件");
+    expect(collapsedSpam?.getAttribute("aria-label")).toBe("垃圾邮件");
+    expect(collapsedSpam?.querySelector(".sidebar-nav__unread-indicator")).toBeNull();
+    expect(collapsedSpam?.querySelector(".sidebar-nav__badge")).toBeNull();
   });
 
   it("shows awaiting drafts badge in expanded mode and indicator in collapsed mode", async () => {

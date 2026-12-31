@@ -5581,6 +5581,18 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   color: var(--status-danger-fg);
 }
 
+.sync-toast__action-btn--secondary {
+  border-color: var(--border-subtle);
+  background: var(--color-transparent);
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+}
+
+.sync-toast__action-btn--secondary:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
 .sync-toast__title {
   font-weight: var(--weight-semibold);
   overflow: hidden;

@@ -108,4 +108,57 @@ describe("SyncToast", () => {
     expect(toastEl?.getAttribute("aria-live")).toBe("assertive");
     expect(toastEl?.querySelectorAll("[style]")).toHaveLength(0);
   });
+
+  it("renders optional secondary action button only when label and handler are provided", async () => {
+    const onAction = vi.fn();
+    const onSecondaryAction = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <SyncToast
+          toast={{
+            id: "spam-1",
+            message: "已将 1 封邮件标为垃圾邮件",
+            type: "success",
+            actionLabel: "撤销",
+            onAction,
+          }}
+          onClose={() => {}}
+          onOpenJobs={() => {}}
+        />,
+      );
+    });
+    expect(container.querySelector(".sync-toast__action-btn--secondary")).toBeNull();
+
+    await act(async () => {
+      root?.render(
+        <SyncToast
+          toast={{
+            id: "spam-2",
+            message: "已将 1 封邮件标为垃圾邮件",
+            type: "success",
+            actionLabel: "撤销",
+            onAction,
+            secondaryActionLabel: "查看垃圾邮件",
+            onSecondaryAction,
+          }}
+          onClose={() => {}}
+          onOpenJobs={() => {}}
+        />,
+      );
+    });
+    const secondaryBtn = container.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary");
+    expect(secondaryBtn).not.toBeNull();
+    expect(secondaryBtn?.textContent).toBe("查看垃圾邮件");
+    expect(container.querySelectorAll("[style]")).toHaveLength(0);
+
+    await act(async () => {
+      secondaryBtn?.click();
+    });
+    expect(onSecondaryAction).toHaveBeenCalledTimes(1);
+    expect(onAction).not.toHaveBeenCalled();
+  });
 });

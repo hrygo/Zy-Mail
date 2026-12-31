@@ -1163,9 +1163,14 @@ test("carries the spam state from the spam mailbox into a primary-entry search",
     await flush();
   });
 
-  const sidebarItem = (label: string) => Array.from(container!.querySelectorAll("button"))
-    .find((item) => item.textContent?.trim().startsWith(label));
-  await act(async () => { sidebarItem("垃圾邮件")?.click(); await flush(); });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]')?.click();
+    await flush();
+  });
   expect(container!.querySelector(".mailbox-panel")?.getAttribute("aria-label")).toBe("垃圾邮件列表");
 
   await act(async () => {
@@ -1237,7 +1242,7 @@ test("resets draft, committed query, filters and scope from the results more men
   expect(container.querySelector(".search-view__result-count")).not.toBeNull();
 
   const searchCallsBefore = fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/api/emails?")).length;
-  const moreButton = Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.trim() === "更多");
+  const moreButton = container.querySelector<HTMLButtonElement>(".search-view__more-anchor button");
   await act(async () => { moreButton?.click(); await flush(); });
   await act(async () => {
     container!.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click();
@@ -4046,7 +4051,10 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   const p0Chip = container.querySelector<HTMLButtonElement>('[data-filter-chip="P0"]');
   await act(async () => { p0Chip?.click(); await flush(); });
 
-  // Switch to Spam -> leaked level=P0 must be reset and URL must carry triage=spam
+  // Switch to Spam via secondary disclosure -> leaked level=P0 must be reset and URL must carry triage=spam
+  const secondaryToggle = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]');
+  expect(secondaryToggle?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => { secondaryToggle?.click(); await flush(); });
   const spamNav = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
   await act(async () => { spamNav?.click(); await flush(); });
 
@@ -4089,6 +4097,83 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   searchInput.dispatchEvent(new Event("input", { bubbles: true }));
   await act(async () => { searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await flush(); });
   expect(container.textContent).toContain("返回垃圾邮件");
+});
+
+test("marking a mail as spam shows both Undo and View Spam actions in toast and View Spam navigates to spam", async () => {
+  localStorage.setItem("zymail_list_mode", "mail");
+  localStorage.setItem(ONBOARDING_STORAGE_KEY, "1");
+  const inboxRow = {
+    id: 501,
+    subject: "促销推广通知",
+    from_name: "Promo Sender",
+    from_addr: "promo@example.invalid",
+    direction: "inbound",
+    date: "2026-12-28T11:00:00+08:00",
+    level: "P2",
+    is_read: 0,
+    triage_state: "open",
+    triage_version: 1,
+  };
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/health") return Promise.resolve({ ok: true, json: async () => ({ status: "ok" }) });
+    if (url === "/api/dashboard") return Promise.resolve({ ok: true, json: async () => ({ total: 1, spamCount: 0, spamUnread: 0, byDirection: [] }) });
+    if (url === "/api/emails/triage" && init?.method === "PATCH") {
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, count: 1 }) });
+    }
+    if (url.startsWith("/api/emails?")) {
+      const hasSpam = url.includes("triage_state=spam");
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          count: hasSpam ? 0 : 1,
+          total: hasSpam ? 0 : 1,
+          page: 1,
+          pageCount: 1,
+          limit: 100,
+          results: hasSpam ? [] : [inboxRow],
+        }),
+      });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+  await act(async () => {
+    root?.render(<App initialView="mail" />);
+    await flush();
+  });
+
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLInputElement>(".mail-row__checkbox")?.click();
+    await flush();
+  });
+  const spamBatchBtn = container.querySelector<HTMLButtonElement>('.mail-batch-bar__actions button[aria-label="标为垃圾邮件"]');
+  expect(spamBatchBtn).not.toBeNull();
+  await act(async () => {
+    spamBatchBtn?.click();
+    await flush();
+  });
+
+  const toast = container.querySelector(".sync-toast");
+  expect(toast?.textContent).toContain("撤销");
+  const viewSpamBtn = toast?.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary");
+  expect(viewSpamBtn?.textContent).toBe("查看垃圾邮件");
+
+  await act(async () => {
+    viewSpamBtn?.click();
+    await flush();
+  });
+  expect(container.querySelector(".sync-toast")).toBeNull();
+  const lastEmailsReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
+  expect(lastEmailsReq).toContain("triage_state=spam");
 });
 
 test("UI-02: leaving search view clears draft and committedValue so non-search pages do not stay dirty", async () => {

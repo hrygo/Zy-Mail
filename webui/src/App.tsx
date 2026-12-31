@@ -1914,6 +1914,15 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             setSyncMsg(err instanceof Error ? err.message : "撤销失败，请重试");
           });
       },
+      ...(nextState === "spam"
+        ? {
+            secondaryActionLabel: "查看垃圾邮件",
+            onSecondaryAction: () => {
+              setSyncToast(null);
+              navigateSlotRef.current(7);
+            },
+          }
+        : {}),
     });
     window.setTimeout(() => {
       setSyncToast((current) => (current?.id === toastId ? null : current));

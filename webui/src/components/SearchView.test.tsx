@@ -551,4 +551,48 @@ describe("SearchView", () => {
     const detail = container?.querySelector<HTMLElement>('[data-testid="mock-mail-detail"]');
     expect(detail?.getAttribute("data-highlight-query")).toBe("预算");
   });
+
+  it("offers a one-click include-spam rescue button in zero-result state only when spam is excluded", async () => {
+    const onFiltersApply = vi.fn();
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "找不到关键词" }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+
+    const rescueBtn = container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]');
+    expect(rescueBtn).not.toBeNull();
+    expect(rescueBtn?.textContent).toBe("在垃圾邮件中继续搜索");
+    await act(async () => {
+      rescueBtn?.click();
+    });
+    expect(onFiltersApply).toHaveBeenCalledWith(expect.objectContaining({ includeSpam: true }));
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "找不到关键词",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, includeSpam: true },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).toBeNull();
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "找不到关键词",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "spam" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).toBeNull();
+  });
 });

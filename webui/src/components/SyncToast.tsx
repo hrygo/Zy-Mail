@@ -8,6 +8,8 @@ export interface SyncToastInfo {
   syncKind?: "fetch" | "fetchSent";
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
 interface SyncToastProps {
@@ -76,6 +78,15 @@ export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
           >
             {toast.actionLabel ?? "前往账户与同步"}
           </button>
+          {toast.secondaryActionLabel && toast.onSecondaryAction && (
+            <button
+              type="button"
+              className="sync-toast__action-btn sync-toast__action-btn--secondary"
+              onClick={toast.onSecondaryAction}
+            >
+              {toast.secondaryActionLabel}
+            </button>
+          )}
           <button
             type="button"
             className="sync-toast__close"
