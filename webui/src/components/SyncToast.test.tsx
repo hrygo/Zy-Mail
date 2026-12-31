@@ -74,8 +74,11 @@ describe("SyncToast", () => {
 
     expect(container.textContent).toContain("收件同步成功");
     const toastEl = container.querySelector(".sync-toast");
-    expect(toastEl?.getAttribute("role")).toBe("status");
-    expect(toastEl?.getAttribute("aria-live")).toBe("polite");
+    const leadEl = container.querySelector(".sync-toast__lead");
+    expect(toastEl?.getAttribute("role")).toBeNull();
+    expect(leadEl?.getAttribute("role")).toBe("status");
+    expect(leadEl?.getAttribute("aria-live")).toBe("polite");
+    expect(leadEl?.querySelector(".sync-toast__actions")).toBeNull();
     expect(container.querySelector(".sync-toast__title")?.getAttribute("title")).toBe("收件同步成功");
 
     const closeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="关闭同步提示"]');
@@ -104,8 +107,123 @@ describe("SyncToast", () => {
     });
 
     const toastEl = container.querySelector(".sync-toast");
-    expect(toastEl?.getAttribute("role")).toBe("alert");
-    expect(toastEl?.getAttribute("aria-live")).toBe("assertive");
+    const leadEl = container.querySelector(".sync-toast__lead");
+    expect(toastEl?.getAttribute("role")).toBeNull();
+    expect(leadEl?.getAttribute("role")).toBe("alert");
+    expect(leadEl?.getAttribute("aria-live")).toBe("assertive");
     expect(toastEl?.querySelectorAll("[style]")).toHaveLength(0);
+  });
+
+  it("renders optional secondary action button only when label and handler are provided", async () => {
+    const onAction = vi.fn();
+    const onSecondaryAction = vi.fn();
+    const onPauseAutoDismiss = vi.fn();
+    const onResumeAutoDismiss = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <SyncToast
+          toast={{
+            id: "spam-1",
+            message: "已将 1 封邮件标为垃圾邮件",
+            type: "success",
+            actionLabel: "撤销",
+            onAction,
+          }}
+          onClose={() => {}}
+          onOpenJobs={() => {}}
+        />,
+      );
+    });
+    expect(container.querySelector(".sync-toast__action-btn--secondary")).toBeNull();
+    expect(container.querySelector('button[aria-label="关闭提示"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="关闭同步提示"]')).toBeNull();
+
+    // Label without handler must not render secondary button
+    await act(async () => {
+      root?.render(
+        <SyncToast
+          toast={{
+            id: "spam-1b",
+            message: "已将 1 封邮件标为垃圾邮件",
+            type: "success",
+            actionLabel: "撤销",
+            onAction,
+            secondaryActionLabel: "查看垃圾邮件",
+          }}
+          onClose={() => {}}
+          onOpenJobs={() => {}}
+        />,
+      );
+    });
+    expect(container.querySelector(".sync-toast__action-btn--secondary")).toBeNull();
+
+    // Handler without label must not render secondary button
+    await act(async () => {
+      root?.render(
+        <SyncToast
+          toast={{
+            id: "spam-1c",
+            message: "已将 1 封邮件标为垃圾邮件",
+            type: "success",
+            actionLabel: "撤销",
+            onAction,
+            onSecondaryAction,
+          }}
+          onClose={() => {}}
+          onOpenJobs={() => {}}
+        />,
+      );
+    });
+    expect(container.querySelector(".sync-toast__action-btn--secondary")).toBeNull();
+
+    await act(async () => {
+      root?.render(
+        <SyncToast
+          toast={{
+            id: "spam-2",
+            message: "已将 1 封邮件标为垃圾邮件",
+            type: "success",
+            actionLabel: "撤销",
+            onAction,
+            secondaryActionLabel: "查看垃圾邮件",
+            onSecondaryAction,
+          }}
+          onClose={() => {}}
+          onOpenJobs={() => {}}
+          onPauseAutoDismiss={onPauseAutoDismiss}
+          onResumeAutoDismiss={onResumeAutoDismiss}
+        />,
+      );
+    });
+    const secondaryBtn = container.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary");
+    expect(secondaryBtn).not.toBeNull();
+    expect(secondaryBtn?.textContent).toBe("查看垃圾邮件");
+    expect(container.querySelector(".sync-toast__detail")?.getAttribute("title")).toBe("已成功同步并更新数据列表");
+    expect(container.querySelectorAll("[style]")).toHaveLength(0);
+
+    const toastRoot = container.querySelector<HTMLElement>(".sync-toast")!;
+    await act(async () => {
+      toastRoot.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      toastRoot.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    });
+    expect(onPauseAutoDismiss).toHaveBeenCalledTimes(1);
+    expect(onResumeAutoDismiss).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      secondaryBtn!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      secondaryBtn!.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(onPauseAutoDismiss).toHaveBeenCalledTimes(2);
+    expect(onResumeAutoDismiss).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      secondaryBtn?.click();
+    });
+    expect(onSecondaryAction).toHaveBeenCalledTimes(1);
+    expect(onAction).not.toHaveBeenCalled();
   });
 });

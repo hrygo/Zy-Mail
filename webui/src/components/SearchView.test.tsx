@@ -551,4 +551,219 @@ describe("SearchView", () => {
     const detail = container?.querySelector<HTMLElement>('[data-testid="mock-mail-detail"]');
     expect(detail?.getAttribute("data-highlight-query")).toBe("预算");
   });
+
+  it("offers a one-click include-spam rescue button in zero-result state only when spam is excluded", async () => {
+    const onFiltersApply = vi.fn();
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "找不到关键词" }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+
+    const rescueBtn = container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]');
+    expect(rescueBtn).not.toBeNull();
+    expect(rescueBtn?.textContent).toBe("在垃圾邮件中继续搜索");
+    await act(async () => {
+      rescueBtn?.click();
+    });
+    expect(onFiltersApply).toHaveBeenCalledWith(
+      expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
+    );
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "找不到关键词",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, includeSpam: true },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).toBeNull();
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "找不到关键词",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "inbound", triageState: "spam" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：收件（仅垃圾邮件）");
+  });
+
+  it("always narrows to inbound spam across conflicting triageState, level, and outbound scopes", async () => {
+    const onFiltersApply = vi.fn();
+
+    for (const [query, filters] of [
+      ["报表", { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" as const }],
+      ["", { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" as const }],
+      ["通知", { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound" as const }],
+      ["告警", { ...DEFAULT_MAIL_SEARCH_FILTERS, level: "P0" as const }],
+      ["周报", { ...DEFAULT_MAIL_SEARCH_FILTERS, level: "P1" as const }],
+    ] as const) {
+      await renderSearch({
+        context: createEmptyMailSearchContext({ query, filters }),
+        results: [],
+        total: 0,
+        onFiltersApply,
+      });
+      await act(async () => {
+        container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
+      });
+      expect(onFiltersApply).toHaveBeenLastCalledWith(
+        expect.objectContaining({ direction: "inbound", level: "all", triageState: "spam", includeSpam: false }),
+      );
+      await act(async () => root?.unmount());
+      root = undefined;
+    }
+  });
+
+  it("aligns scope wording, filter chips, checkbox state, and empty-state actions with backend spam SQL semantics", async () => {
+    const onFiltersApply = vi.fn();
+
+    // Outbound cannot contain spam; UI must report exclusion, suppress conflicting chip, and offer spam rescue
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "合同",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound", includeSpam: true },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：发件（不含垃圾邮件）");
+    expect(container?.textContent).not.toContain("包含垃圾邮件");
+    expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).not.toBeNull();
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>(".search-view__add-filter-btn")?.click();
+    });
+    const outboundCheckbox = container?.querySelector<HTMLInputElement>('input[name="includeSpam"]');
+    expect(outboundCheckbox?.disabled).toBe(true);
+    expect(outboundCheckbox?.checked).toBe(false);
+    expect(outboundCheckbox?.getAttribute("aria-describedby")).toBe("search-include-spam-hint");
+    expect(container?.querySelector("#search-include-spam-hint")?.textContent).toBe("发件范围不含垃圾邮件");
+    expect(outboundCheckbox?.closest("label")?.className).toContain("search-view__filter-checkbox--disabled");
+    // Outbound drawer disables the spam triage option so impossible outbound+spam cannot be submitted
+    const outboundSpamOption = container?.querySelector<HTMLOptionElement>('select[name="triageState"] option[value="spam"]');
+    expect(outboundSpamOption?.disabled).toBe(true);
+    // Applying filters while outbound has stale includeSpam=true strips it cleanly
+    const applyOutboundBtn = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "应用筛选");
+    await act(async () => { applyOutboundBtn?.click(); });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "outbound", includeSpam: false }),
+    );
+    // Clicking "改搜全部邮件" from outbound with stale includeSpam=true must NOT resurrect includeSpam
+    const broadenFromOutbound = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "改搜全部邮件");
+    await act(async () => { broadenFromOutbound?.click(); });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "all", includeSpam: false }),
+    );
+
+    // Non-all triageState overrides includeSpam on the server; UI must still reflect exclusion, suppress chip, disable checkbox, and offer spam rescue
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "合同",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open", includeSpam: true },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(container?.querySelector('[data-testid="search-scope-token"]')?.textContent).toBe("范围：全部邮件（不含垃圾邮件）");
+    expect(container?.textContent).not.toContain("包含垃圾邮件");
+    expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).not.toBeNull();
+    // Removing 待处理 chip must NOT resurrect hidden legacy includeSpam=true
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="移除待处理"]')?.click();
+    });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ triageState: "all", includeSpam: false }),
+    );
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>(".search-view__add-filter-btn")?.click();
+    });
+    const triageCheckbox = container?.querySelector<HTMLInputElement>('input[name="includeSpam"]');
+    expect(triageCheckbox?.disabled).toBe(true);
+    expect(triageCheckbox?.checked).toBe(false);
+    expect(container?.querySelector("#search-include-spam-hint")?.textContent).toBe("仅处置状态为全部时可用");
+    // Switching triageState from open back to all inside drawer keeps includeSpam unchecked (no resurrection)
+    const triageSelect = container?.querySelector<HTMLSelectElement>('select[name="triageState"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "all");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(triageCheckbox?.disabled).toBe(false);
+    expect(triageCheckbox?.checked).toBe(false);
+    // Checking includeSpam, switching to open, and switching back to all keeps includeSpam cleared
+    await act(async () => {
+      triageCheckbox?.click();
+    });
+    expect(triageCheckbox?.checked).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "open");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(triageCheckbox?.disabled).toBe(true);
+    expect(triageCheckbox?.checked).toBe(false);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "all");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(triageCheckbox?.checked).toBe(false);
+    // Selecting spam under direction=all coerces to inbound + triageState=spam + includeSpam=false on apply
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(triageSelect, "spam");
+      triageSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const applySpamBtn = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "应用筛选");
+    await act(async () => { applySpamBtn?.click(); });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
+    );
+
+    // Spam empty state with a keyword and stale includeSpam=true: "改搜全部邮件" resets both triageState and includeSpam
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "合同",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "inbound", triageState: "spam", includeSpam: true },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    const broadenBtn = Array.from(container?.querySelectorAll("button") || []).find((b) => b.textContent?.trim() === "改搜全部邮件");
+    expect(broadenBtn).toBeDefined();
+    await act(async () => {
+      broadenBtn?.click();
+    });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "all", triageState: "all", includeSpam: false }),
+    );
+
+    // Spam empty state with no keyword or other filters: hide "改搜全部邮件" so it cannot collapse to an empty search
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "inbound", triageState: "spam" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    expect(Array.from(container?.querySelectorAll("button") || []).some((b) => b.textContent?.trim() === "改搜全部邮件")).toBe(false);
+  });
 });

@@ -63,6 +63,22 @@ export function normalizeMailSearchFilters(value: Partial<MailSearchFilters> = {
   };
 }
 
+/**
+ * Strips filter combinations that contradict backend search SQL:
+ * - `triageState === "spam"` only exists on inbound mail and ignores `includeSpam`.
+ * - `outbound` or any explicit `triageState !== "all"` ignores `includeSpam`.
+ */
+export function sanitizeEffectiveMailSearchFilters(value: Partial<MailSearchFilters> = {}): MailSearchFilters {
+  const normalized = normalizeMailSearchFilters(value);
+  if (normalized.triageState === "spam") {
+    return { ...normalized, direction: "inbound", includeSpam: false };
+  }
+  if (normalized.direction === "outbound" || normalized.triageState !== "all") {
+    return normalized.includeSpam ? { ...normalized, includeSpam: false } : normalized;
+  }
+  return normalized;
+}
+
 type MailSearchContextOverrides = Partial<Omit<MailSearchContext, "filters">> & {
   filters?: Partial<MailSearchFilters>;
 };

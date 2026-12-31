@@ -553,6 +553,40 @@ test("disables thread agent prompt and provides bulk restore banner when thread 
   expect(container.querySelector(".thread-detail__spam-banner")).toBeNull();
 });
 
+test("uses batched onTriageChanges once when restoring multiple spam emails in a thread", async () => {
+  const onTriageChange = vi.fn();
+  const onTriageChanges = vi.fn();
+  const multiSpamThread = {
+    ...threadResponse,
+    emails: [
+      { ...threadResponse.emails[0], id: 912, triage_state: "spam" as const },
+      { ...threadResponse.emails[0], id: 913, triage_state: "spam" as const },
+    ],
+  };
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.endsWith("/thread")) return Promise.resolve(response(multiSpamThread));
+    if (url === "/api/emails/triage" && init?.method === "PATCH") {
+      return Promise.resolve(response({ success: true, count: 2 }));
+    }
+    return Promise.resolve(response(mailResponse));
+  });
+
+  await renderThread(fetchMock, { onTriageChange, onTriageChanges });
+  const restoreBtn = container.querySelector<HTMLButtonElement>(".thread-detail__spam-banner .mail-detail__spam-banner-action");
+  expect(restoreBtn).not.toBeNull();
+  await act(async () => {
+    restoreBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const restoreCall = fetchMock.mock.calls.find(([url, init]) => url === "/api/emails/triage" && init?.method === "PATCH");
+  expect(JSON.parse(String(restoreCall?.[1]?.body))).toEqual({ email_ids: [912, 913], state: "open" });
+  expect(onTriageChanges).toHaveBeenCalledTimes(1);
+  expect(onTriageChanges).toHaveBeenCalledWith([912, 913], "open");
+  expect(onTriageChange).not.toHaveBeenCalled();
+});
+
 test("UI-19: hides duplicate timeline compose actions and expand/collapse/locate toolbar on singleton thread", async () => {
   const onOpenHumanCompose = vi.fn();
   const fetchMock = vi.fn().mockImplementation((url: string) => {

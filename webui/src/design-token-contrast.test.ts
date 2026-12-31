@@ -53,8 +53,8 @@ function contrastRatio(first: RGB, second: RGB): number {
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
 
-function resolveRgbaToken(token: string): { color: RGB; alpha: number } {
-  const value = tokenValues.get(token);
+function resolveRgbaToken(token: string, palette: Map<string, string> = tokenValues): { color: RGB; alpha: number } {
+  const value = palette.get(token);
   expect(value, `missing design token ${token}`).toBeDefined();
   const match = value!.match(/^rgba?\(([^)]+)\)$/i);
   expect(match, `${token} must be an explicit rgb/rgba surface`).toBeTruthy();
@@ -65,9 +65,9 @@ function resolveRgbaToken(token: string): { color: RGB; alpha: number } {
   };
 }
 
-function compositeSurface(token: string, underlay: string): RGB {
-  const overlay = resolveRgbaToken(token);
-  const base = resolveTokenColors(underlay)[0];
+function compositeSurface(token: string, underlay: string, palette: Map<string, string> = tokenValues): RGB {
+  const overlay = resolveRgbaToken(token, palette);
+  const base = resolveTokenColors(underlay, new Set(), palette)[0];
   return overlay.color.map((channel, index) => Math.round(channel * overlay.alpha + base[index] * (1 - overlay.alpha))) as RGB;
 }
 
@@ -164,7 +164,9 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
     const pairs = [
       ["--text-primary", "--surface-sync-toast"],
       ["--color-blue-800", "--surface-sync-toast-running"],
+      ["--status-info-fg", "--surface-sync-toast-running"],
       ["--color-emerald-800", "--surface-sync-toast-success"],
+      ["--status-success-fg", "--surface-sync-toast-success"],
       ["--status-danger-fg", "--surface-sync-toast-danger"],
       ["--color-slate-900", "--surface-segmented-hover"],
       ["--color-blue-800", "--surface-mail-draft-thread-anchor"],
@@ -181,6 +183,36 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
         }
       }
     }
+    // Resting secondary action button borders use status-*-fg tokens (WCAG 1.4.11 >= 3:1)
+    for (const [border, surface] of [
+      ["--status-info-fg", "--surface-sync-toast-running"],
+      ["--status-success-fg", "--surface-sync-toast-success"],
+      ["--status-danger-fg", "--surface-sync-toast-danger"],
+    ] as const) {
+      const lightBg = compositeSurface(surface, "--surface-default", tokenValues);
+      expect(
+        contrastRatio(resolveTokenColors(border, new Set(), tokenValues)[0], lightBg),
+        `[light] ${border} border on ${surface}`,
+      ).toBeGreaterThanOrEqual(3.0);
+      const darkBg = compositeSurface(surface, "--surface-default", darkTokenValues);
+      expect(
+        contrastRatio(resolveTokenColors(border, new Set(), darkTokenValues)[0], darkBg),
+        `[dark] ${border} border on ${surface}`,
+      ).toBeGreaterThanOrEqual(3.0);
+    }
+    // Muted sidebar disclosure & item tokens
+    expectContrastAtLeast("--text-muted", "--surface-sidebar-bg", 4.5, tokenValues, "[light] ");
+    expectContrastAtLeast("--text-muted", "--surface-sidebar-bg", 4.5, darkTokenValues, "[dark] ");
+    const lightSidebarHover = compositeSurface("--surface-sidebar-item-hover", "--surface-sidebar-bg", tokenValues);
+    expect(
+      contrastRatio(resolveTokenColors("--text-secondary", new Set(), tokenValues)[0], lightSidebarHover),
+      "[light] --text-secondary on sidebar hover",
+    ).toBeGreaterThanOrEqual(4.5);
+    const darkSidebarHover = compositeSurface("--surface-sidebar-item-hover", "--surface-sidebar-bg", darkTokenValues);
+    expect(
+      contrastRatio(resolveTokenColors("--text-secondary", new Set(), darkTokenValues)[0], darkSidebarHover),
+      "[dark] --text-secondary on sidebar hover",
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps dark-mode core text, status badges, floating islands and actions at 4.5:1", () => {
@@ -194,6 +226,24 @@ describe("WCAG 2.2 AA semantic color contrast", () => {
 
     for (const status of ["info", "success", "warning", "danger", "attention", "neutral"]) {
       expectContrastAtLeast(`--status-${status}-fg`, `--status-${status}-bg`, 4.5, darkTokenValues, "[dark] ");
+    }
+    for (const status of ["info", "success", "danger"]) {
+      expectContrastAtLeast(`--status-${status}-hover-fg`, `--status-${status}-hover-bg`, 4.5, tokenValues, "[light] ");
+      expectContrastAtLeast(`--status-${status}-hover-fg`, `--status-${status}-hover-bg`, 4.5, darkTokenValues, "[dark] ");
+    }
+    const toastDarkPairs: Array<[string, string]> = [
+      ["--status-info-fg", "--surface-sync-toast-running"],
+      ["--status-success-fg", "--surface-sync-toast-success"],
+      ["--status-danger-fg", "--surface-sync-toast-danger"],
+    ];
+    for (const [foreground, translucentBackground] of toastDarkPairs) {
+      const backgroundColor = compositeSurface(translucentBackground, "--surface-default", darkTokenValues);
+      for (const foregroundColor of resolveTokenColors(foreground, new Set(), darkTokenValues)) {
+        expect(
+          contrastRatio(foregroundColor, backgroundColor),
+          `[dark] ${foreground} on ${translucentBackground} composited over --surface-default`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
 
     const pairs: Array<[string, string]> = [

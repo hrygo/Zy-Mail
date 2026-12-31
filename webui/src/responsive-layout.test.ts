@@ -95,6 +95,24 @@ describe("responsive layout architecture contract", () => {
     expect(navContent).not.toContain("flex: 1");
     expect(searchCss).toContain('html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed)');
     expect(searchCss).toMatch(/html\[data-embed="dsh"\] \.sidebar-nav__item:not\(\.sidebar-nav__item--collapsed\)\s*\{[^}]*padding-inline:\s*var\(--space-2\);/);
+    expect(searchCss).toMatch(/html\[data-embed="dsh"\] \.sidebar-nav__secondary-toggle:not\(\.sidebar-nav__secondary-toggle--collapsed\)\s*\{[^}]*padding-inline:\s*var\(--space-2\);/);
+    expect(searchCss).toMatch(/\.sidebar-nav__top\s*\{[^}]*display:\s*flex;[^}]*flex:\s*1;[^}]*min-height:\s*var\(--space-0\);/);
+    expect(searchCss).toMatch(/\.sidebar-nav__footer\s*\{[^}]*flex-shrink:\s*0;/);
+    expect(searchCss).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--control-sm\);/);
+    expect(searchCss).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle:focus-visible\s*\{[^}]*outline:\s*0;[^}]*box-shadow:\s*var\(--focus-ring\);/);
+    const forcedColorsBlock = /@media \(forced-colors: active\)\s*\{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
+    expect(forcedColorsBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid Highlight;[^}]*outline-offset:\s*-2px;/);
+    const reducedMotionBlock = [...searchCss.matchAll(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+    expect(reducedMotionBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle,[\s\S]*?\.sidebar-nav__secondary-chevron\s*\{[^}]*transition:\s*none;/);
+    const shortHeightBlock = /@media \(max-height: 740px\)\s*\{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
+    expect(shortHeightBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--button-height-xs\);/);
+    const narrowWidthBlock = /@media \(max-width: 760px\)\s*\{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
+    expect(narrowWidthBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--button-target-coarse\);/);
+    expect(searchCss).toMatch(/@media \(pointer: coarse\)\s*\{\s*\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--button-target-coarse\);/);
+    const toastWrapBlock = /@media \(max-width: 520px\)\s*\{([\s\S]*?)\n\}/.exec(indexCss)?.[1] ?? "";
+    expect(toastWrapBlock).toMatch(/\.sync-toast\s*\{[^}]*flex-wrap:\s*wrap;/);
+    const indexCoarseBlock = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(indexCss)?.[1] ?? "";
+    expect(indexCoarseBlock).toMatch(/\.sync-toast__action-btn\s*\{[^}]*min-height:\s*var\(--button-target-coarse\);/);
 
     expect(workbenchCss).toMatch(/\.workspace-surface\[data-workspace-surface="knowledge-library"\] > \.workspace-split\s*\{[^}]*grid-template-columns:\s*var\(--shell-split-rail\)\s*minmax\(0,\s*1fr\);/);
     expect(workbenchCss).toMatch(/@media \(max-width: 760px\)\s*\{[\s\S]*?\.workspace-surface\[data-workspace-surface="knowledge-library"\] > \.workspace-split\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);

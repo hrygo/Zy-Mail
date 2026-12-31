@@ -50,6 +50,24 @@ interface SidebarProps {
   onNavigateWorkspace: () => void;
 }
 
+const SIDEBAR_SECONDARY_STORAGE_KEY = "zymail:sidebar:secondary-expanded";
+
+function readSidebarSecondaryExpanded(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_SECONDARY_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeSidebarSecondaryExpanded(expanded: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_SECONDARY_STORAGE_KEY, expanded ? "true" : "false");
+  } catch {
+    // Ignore storage quota or sandbox restrictions.
+  }
+}
+
 function formatRelativeSyncAge(iso: string | null | undefined, nowMs = Date.now()): string | null {
   if (!iso) return null;
   const ts = Date.parse(iso);
@@ -99,8 +117,6 @@ export function Sidebar({
   const outboundItem = byDirection.find((item) => item.direction === "outbound");
   const inboundUnread = inboundItem?.unread_cnt ?? (dashboard?.unreadTotal ?? 0);
   const outboundUnread = outboundItem?.unread_cnt ?? 0;
-  const spamTotal = dashboard?.spamCount ?? 0;
-  const spamUnread = dashboard?.spamUnread ?? 0;
   const awaitingDrafts = dashboard?.awaitingDraftsCount ?? 0;
   const unverifiedDeliveries = Math.max(0, Number(unverifiedDeliveriesCount) || 0);
   const todayFocusCount = dashboard?.todayFocusCount ?? 0;
@@ -114,6 +130,30 @@ export function Sidebar({
 
   const isSpamActive = view === "mail" && folder === "inbound" && triageFilter === "spam";
   const isInboxActive = view === "mail" && folder === "inbound" && triageFilter !== "spam";
+
+  const [userSecondaryExpanded, setUserSecondaryExpanded] = React.useState<boolean>(
+    () => readSidebarSecondaryExpanded(),
+  );
+  const [collapsedWhileSpamActive, setCollapsedWhileSpamActive] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isSpamActive) setCollapsedWhileSpamActive(false);
+  }, [isSpamActive]);
+
+  const isSecondaryExpanded = userSecondaryExpanded || (isSpamActive && !collapsedWhileSpamActive);
+
+  const handleToggleSecondary = (event: React.MouseEvent<HTMLButtonElement>) => {
+    blurOnPointerClick(event);
+    if (isSecondaryExpanded) {
+      setUserSecondaryExpanded(false);
+      writeSidebarSecondaryExpanded(false);
+      if (isSpamActive) setCollapsedWhileSpamActive(true);
+    } else {
+      setUserSecondaryExpanded(true);
+      writeSidebarSecondaryExpanded(true);
+      setCollapsedWhileSpamActive(false);
+    }
+  };
 
   const inboundState = health?.sync?.inbound;
   const outboundState = health?.sync?.outbound;
@@ -327,29 +367,15 @@ export function Sidebar({
         </>
       ),
     },
-    {
-      id: "spam",
-      label: "垃圾邮件",
-      active: isSpamActive,
-      onClick: () => onNavigateSpam?.(),
-      testId: "sidebar-spam-item",
-      collapsedLabel: `垃圾邮件${spamTotal > 0 ? `（${spamTotal} 封）` : ""}`,
-      collapsedTitle: `垃圾邮件${spamTotal > 0 ? ` (${spamTotal})` : ""}`,
-      icon: (
-        <>
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          <line x1="9.5" y1="9.5" x2="14.5" y2="14.5" />
-          <line x1="14.5" y1="9.5" x2="9.5" y2="14.5" />
-        </>
-      ),
-      expandedBadge: spamTotal > 0 ? (
-        <span className="sidebar-nav__badge">{spamTotal}</span>
-      ) : null,
-      collapsedIndicator: spamUnread > 0 ? (
-        <span className="sidebar-nav__unread-indicator sidebar-nav__unread-indicator--outbound" aria-hidden="true" title={`未读垃圾邮件 ${spamUnread} 封`} />
-      ) : null,
-    },
   ];
+
+  const spamIcon = (
+    <>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <line x1="9.5" y1="9.5" x2="14.5" y2="14.5" />
+      <line x1="14.5" y1="9.5" x2="9.5" y2="14.5" />
+    </>
+  );
 
   const isDesktop = embedMode === "desktop";
   const desktopPlatform = isDesktop ? resolveDesktopPlatform() : "other";
@@ -489,7 +515,7 @@ export function Sidebar({
           </>
         )}
 
-        {/* === Single continuous flat destination list (7 items, no section headers) === */}
+        {/* === Primary flat destination list (6 core items) === */}
         <ul className="sidebar-nav__list">
           {navItems.map((item) => (
             <li key={item.id} className="sidebar-nav__list-item">
@@ -517,6 +543,60 @@ export function Sidebar({
             </li>
           ))}
         </ul>
+
+        <div className="sidebar-nav__secondary">
+          <button
+            type="button"
+            data-testid="sidebar-secondary-toggle"
+            className={`sidebar-nav__secondary-toggle${isCollapsed ? " sidebar-nav__secondary-toggle--collapsed" : ""}`}
+            aria-expanded={isSecondaryExpanded}
+            aria-controls={isSecondaryExpanded ? "sidebar-secondary-nav" : undefined}
+            aria-label={isCollapsed ? (isSecondaryExpanded ? "收起更多导航" : "展开更多导航（垃圾邮件）") : undefined}
+            title={isCollapsed ? (isSecondaryExpanded ? "收起更多" : "更多（垃圾邮件）") : undefined}
+            onClick={handleToggleSecondary}
+          >
+            <svg
+              width={isCollapsed ? "14" : "12"}
+              height={isCollapsed ? "14" : "12"}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`sidebar-nav__secondary-chevron${isSecondaryExpanded ? " sidebar-nav__secondary-chevron--open" : ""}`}
+              aria-hidden="true"
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+            {!isCollapsed && <span>更多</span>}
+          </button>
+          {isSecondaryExpanded && (
+            <ul id="sidebar-secondary-nav" className="sidebar-nav__list sidebar-nav__secondary-list">
+              <li className="sidebar-nav__list-item">
+                <button
+                  type="button"
+                  data-testid="sidebar-spam-item"
+                  onClick={(event) => {
+                    blurOnPointerClick(event);
+                    onNavigateSpam?.();
+                  }}
+                  className={`${getItemClassName(isSpamActive)}${isSpamActive ? "" : " sidebar-nav__item--muted"}`}
+                  aria-current={isSpamActive ? "page" : undefined}
+                  aria-label={isCollapsed ? "垃圾邮件" : undefined}
+                  title={isCollapsed ? "垃圾邮件" : undefined}
+                >
+                  <div className="sidebar-nav__item-content">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      {spamIcon}
+                    </svg>
+                    {!isCollapsed && <span>垃圾邮件</span>}
+                  </div>
+                </button>
+              </li>
+            </ul>
+          )}
+        </div>
         </div>
       </div>
 
