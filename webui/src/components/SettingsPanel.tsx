@@ -13,9 +13,11 @@ import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
 import {
   exportDesktopDiagnostics,
   fetchDesktopIntegrationStatus,
+  hasTauriBridge,
   retryDesktopIntegration,
   useRuntimeSurface,
   type DesktopIntegrationStatus,
+  type DesktopUpdateSnapshot,
   type RuntimeSurfaceInfo,
 } from "../utils/hostSurface";
 import {
@@ -52,6 +54,11 @@ export interface SettingsPanelProps {
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
   onOpenUpdate?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onOpenOnboarding?: () => void;
+  desktopUpdateManaged?: boolean;
+  desktopUpdateState?: DesktopUpdateSnapshot | null;
+  desktopUpdateRestarting?: boolean;
+  onCheckDesktopUpdate?: (downloadNow?: boolean) => void;
+  onRestartToUpdate?: () => void;
   syncRunning?: boolean;
   activeJobType?: "fetch" | "fetchSent" | null;
   updateBadge?: HeaderUpdateBadge | null;
@@ -168,6 +175,11 @@ export function SettingsPanel({
   onNavigationGuardChange,
   onOpenUpdate,
   onOpenOnboarding,
+  desktopUpdateManaged,
+  desktopUpdateState = null,
+  desktopUpdateRestarting = false,
+  onCheckDesktopUpdate,
+  onRestartToUpdate,
   syncRunning = false,
   activeJobType = null,
   updateBadge = null,
@@ -177,6 +189,7 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const { surfaceInfo, loading: surfaceLoading } = useRuntimeSurface(surfaceOverride);
   const isStandaloneDesktop = !surfaceLoading && surfaceInfo?.surface === "standalone-desktop";
+  const isDesktopUpdateManaged = desktopUpdateManaged ?? (isStandaloneDesktop && hasTauriBridge());
   const isMacDesktop = isStandaloneDesktop && resolveDesktopPlatform() === "macos";
 
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
@@ -362,7 +375,7 @@ export function SettingsPanel({
       <span className="settings-version-pill ui-header-pill" aria-label={`当前版本 ${APP_VERSION}`}>
         {APP_VERSION}
       </span>
-      {onOpenUpdate && (
+      {!isDesktopUpdateManaged && onOpenUpdate && (
         <button
           type="button"
           className="btn btn-sm btn-secondary"
@@ -777,21 +790,118 @@ export function SettingsPanel({
                 <div className="settings-info-row">
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">{BRAND_DISPLAY_NAME} {APP_VERSION}</span>
-                    <span className="settings-info-row__hint">
-                      {isStandaloneDesktop
-                        ? `${getUpdateSummary(updateBadge)} · 桌面端仅提供只读更新发现，升级请替换并重开新版安装包。`
+                    <span className="settings-info-row__hint" data-testid="settings-update-summary">
+                      {isDesktopUpdateManaged
+                        ? (() => {
+                            const state = desktopUpdateState;
+                            if (!state) return "可在右侧手动检查更新，或前往「通用与桌面」设置自动静默下载。";
+                            const target = state.targetVersion ? `v${state.targetVersion}` : "新版本";
+                            switch (state.phase) {
+                              case "ready_to_restart":
+                                return `${target} 已下载校验就绪 · 点击立即重启升级，或在下次退出应用时自动完成安装。`;
+                              case "applying":
+                                return `正在关闭工作台并应用 ${target}…`;
+                              case "downloading": {
+                                const pct = state.downloadTotalBytes && state.downloadTotalBytes > 0
+                                  ? Math.min(100, Math.max(0, Math.round((state.downloadReceivedBytes / state.downloadTotalBytes) * 100)))
+                                  : 0;
+                                return `正在后台静默下载 ${target}（${pct}%）…`;
+                              }
+                              case "staging":
+                                return `正在校验并暂存 ${target}…`;
+                              case "checking":
+                                return "正在检查新版本…";
+                              case "available":
+                                return state.errorMessage
+                                  ? `发现新版本 ${target}：${state.errorMessage}`
+                                  : state.autoUpdateEnabled
+                                    ? `发现新版本 ${target}，正在准备后台静默下载…`
+                                    : `发现新版本 ${target}（当前未开启自动静默下载）。`;
+                              case "up_to_date":
+                                return "当前已是最新版本。";
+                              case "unsupported":
+                                return state.unsupportedReason || "当前运行环境不支持原地自动升级，请前往 GitHub Releases 手动更新。";
+                              case "error":
+                                return state.errorMessage || "检查或下载更新失败，请稍后重试。";
+                              default:
+                                return state.autoUpdateEnabled
+                                  ? "自动静默检查已就绪，可随时手动检查更新。"
+                                  : "已关闭自动静默下载，可随时手动检查更新。";
+                            }
+                          })()
                         : `${getUpdateSummary(updateBadge)} · 可点击右侧按钮检查版本并查看更新详情。`}
                     </span>
                   </div>
-                  {onOpenUpdate && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      onClick={onOpenUpdate}
-                    >
-                      查看更新状态
-                    </button>
-                  )}
+                  <div className="settings-pref-actions">
+                    {isDesktopUpdateManaged ? (
+                      <>
+                        {desktopUpdateState?.phase === "ready_to_restart" && onRestartToUpdate && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            data-testid="settings-restart-update"
+                            disabled={desktopUpdateRestarting}
+                            onClick={onRestartToUpdate}
+                          >
+                            {desktopUpdateRestarting ? "正在重启升级…" : "立即重启升级"}
+                          </button>
+                        )}
+                        {desktopUpdateState?.phase === "available" && onCheckDesktopUpdate && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            data-testid="settings-download-update"
+                            onClick={() => onCheckDesktopUpdate(true)}
+                          >
+                            后台下载 {desktopUpdateState.targetVersion ? `v${desktopUpdateState.targetVersion}` : "新版"}
+                          </button>
+                        )}
+                        {desktopUpdateState?.phase === "unsupported" && desktopUpdateState.releaseUrl && (
+                          <a
+                            className="btn btn-sm btn-secondary"
+                            href={desktopUpdateState.releaseUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            前往下载
+                          </a>
+                        )}
+                        {onCheckDesktopUpdate && desktopUpdateState?.phase !== "ready_to_restart" && desktopUpdateState?.phase !== "applying" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-secondary"
+                            data-testid="settings-check-update"
+                            disabled={
+                              desktopUpdateState?.phase === "checking"
+                              || desktopUpdateState?.phase === "downloading"
+                              || desktopUpdateState?.phase === "staging"
+                            }
+                            onClick={() => onCheckDesktopUpdate(false)}
+                          >
+                            {desktopUpdateState?.phase === "checking"
+                              ? "检查中…"
+                              : desktopUpdateState?.phase === "downloading"
+                                ? "下载中…"
+                                : desktopUpdateState?.phase === "staging"
+                                  ? "暂存中…"
+                                  : desktopUpdateState?.phase === "error"
+                                    ? "重试检查"
+                                    : "检查更新"}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      onOpenUpdate && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          onClick={onOpenUpdate}
+                        >
+                          查看更新状态
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               </section>
 

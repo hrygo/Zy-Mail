@@ -251,12 +251,41 @@ export interface DesktopPreferences {
   tray_enabled: boolean;
   autostart_enabled: boolean;
   notifications_enabled: boolean;
+  auto_update_enabled?: boolean;
   onboarding_completed: boolean;
   badge_mode?: DesktopBadgeMode;
   notification_privacy_mode?: DesktopNotificationPrivacyMode;
   appearance_mode?: AppearanceMode;
   dnd_until_epoch_ms?: number | null;
   window_bounds?: DesktopWindowBounds | null;
+}
+
+export type DesktopUpdatePhase =
+  | "idle"
+  | "checking"
+  | "up_to_date"
+  | "available"
+  | "downloading"
+  | "staging"
+  | "ready_to_restart"
+  | "applying"
+  | "unsupported"
+  | "error";
+
+export interface DesktopUpdateSnapshot {
+  schemaVersion: number;
+  phase: DesktopUpdatePhase;
+  autoUpdateEnabled: boolean;
+  currentVersion: string;
+  targetVersion?: string | null;
+  releaseUrl?: string | null;
+  stagedAtMs?: number | null;
+  lastCheckedAtMs?: number | null;
+  downloadReceivedBytes: number;
+  downloadTotalBytes?: number | null;
+  unsupportedReason?: string | null;
+  errorMessage?: string | null;
+  readyToRestart: boolean;
 }
 
 export type DesktopBadgeMode = "priority_and_approvals" | "all_unread" | "off";
@@ -553,7 +582,7 @@ export function subscribeDesktopFileDrag(
 }
 
 export async function updateDesktopPreference(
-  kind: "tray" | "autostart" | "notifications" | "onboarding",
+  kind: "tray" | "autostart" | "notifications" | "auto_update" | "onboarding",
   enabled: boolean,
   surfaceOverride?: RuntimeSurfaceInfo | null,
 ): Promise<DesktopPreferences | null> {
@@ -562,10 +591,91 @@ export async function updateDesktopPreference(
       ? "set_tray_enabled"
       : kind === "autostart"
         ? "set_autostart_enabled"
-        : kind === "onboarding"
-          ? "set_onboarding_completed"
-          : "set_notifications_enabled";
+        : kind === "auto_update"
+          ? "set_auto_update_enabled"
+          : kind === "onboarding"
+            ? "set_onboarding_completed"
+            : "set_notifications_enabled";
   return invokeDesktopCommand<DesktopPreferences>(command, { enabled }, surfaceOverride);
+}
+
+export async function fetchDesktopUpdateStatus(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopUpdateSnapshot | null> {
+  return invokeDesktopCommand<DesktopUpdateSnapshot>(
+    "get_desktop_update_status",
+    undefined,
+    surfaceOverride,
+  );
+}
+
+export async function checkDesktopUpdate(
+  options?: { downloadNow?: boolean },
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<DesktopUpdateSnapshot | null> {
+  return invokeDesktopCommand<DesktopUpdateSnapshot>(
+    "check_desktop_update",
+    options?.downloadNow ? { downloadNow: true } : undefined,
+    surfaceOverride,
+  );
+}
+
+export async function restartToApplyDesktopUpdate(
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+): Promise<void | null> {
+  return invokeDesktopCommand<void>(
+    "restart_to_apply_desktop_update",
+    undefined,
+    surfaceOverride,
+  );
+}
+
+export function subscribeDesktopUpdateState(
+  onState: (snapshot: DesktopUpdateSnapshot) => void,
+  surfaceOverride?: RuntimeSurfaceInfo | null,
+  options?: { onReady?: () => void },
+): () => void {
+  if (surfaceOverride && surfaceOverride.surface !== "standalone-desktop") {
+    options?.onReady?.();
+    return () => {};
+  }
+  if (typeof window === "undefined") {
+    options?.onReady?.();
+    return () => {};
+  }
+  const listen = (window as unknown as {
+    __TAURI__?: {
+      event?: {
+        listen?: <T>(
+          name: string,
+          cb: (e: { payload?: T }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }).__TAURI__?.event?.listen;
+  if (typeof listen !== "function") {
+    options?.onReady?.();
+    return () => {};
+  }
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen<DesktopUpdateSnapshot>("desktop-update-state", (event) => {
+    if (!disposed && event?.payload && typeof event.payload.phase === "string") {
+      onState(event.payload);
+    }
+  })
+    .then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    })
+    .catch(() => {})
+    .finally(() => {
+      options?.onReady?.();
+    });
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
 }
 
 export async function exportDesktopDiagnostics(
@@ -601,6 +711,7 @@ export type TrayCommandAction =
   | "new_compose"
   | "open_settings"
   | "open_update"
+  | "restart_to_update"
   | "open_plan_today"
   | "open_daily_report"
   | "open_onboarding"

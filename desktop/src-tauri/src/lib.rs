@@ -10,6 +10,7 @@ pub mod desktop_events;
 pub mod desktop_integration;
 pub mod desktop_ipc;
 pub mod desktop_preferences;
+pub mod desktop_updater;
 pub mod diagnostics;
 pub mod downloads;
 pub mod ipc_server;
@@ -538,6 +539,10 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .manage(DesktopPreferencesState::load_or_default(local_dir.clone()))
+        .manage(desktop_updater::DesktopUpdaterState::new(
+            local_dir.clone(),
+            env!("CARGO_PKG_VERSION").to_string(),
+        ))
         .manage(tray::DesktopCountersState::default())
         .manage(tray::TrayVisualState::default())
         .manage(downloads::DownloadTracker::default())
@@ -573,6 +578,10 @@ pub fn run() {
             commands::set_tray_enabled,
             commands::set_autostart_enabled,
             commands::set_notifications_enabled,
+            commands::set_auto_update_enabled,
+            commands::get_desktop_update_status,
+            commands::check_desktop_update,
+            commands::restart_to_apply_desktop_update,
             commands::set_onboarding_completed,
             commands::set_badge_mode,
             commands::set_notification_privacy_mode,
@@ -789,6 +798,8 @@ pub fn run() {
                 deep_link::start_ready_watcher(app_handle.clone());
             });
 
+            desktop_updater::start_background_updater(app.handle());
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -817,6 +828,7 @@ pub fn run() {
                         window_state::apply_platform_focus(window, *focused);
                         if *focused {
                             spawn_throttled_session_wake(window.app_handle());
+                            desktop_updater::spawn_throttled_focus_check(window.app_handle());
                         }
                     }
                     WindowEvent::DragDrop(drag_event) => {
@@ -869,12 +881,14 @@ pub fn run() {
         RunEvent::Reopen { .. } => {
             focus_main_window(app_handle);
             spawn_throttled_session_wake(app_handle);
+            desktop_updater::spawn_throttled_focus_check(app_handle);
         }
         RunEvent::Exit => {
             app_handle
                 .state::<desktop_events::DesktopEventSubscriptionState>()
                 .stop();
             app_handle.state::<DesktopRuntimeManager>().shutdown_sync();
+            desktop_updater::apply_staged_on_exit_if_ready(app_handle);
         }
         _ => {}
     });

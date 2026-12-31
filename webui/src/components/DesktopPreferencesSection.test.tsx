@@ -205,4 +205,62 @@ describe("DesktopPreferencesSection", () => {
     expect(status?.textContent).toContain("应用内提示");
     await unmount();
   });
+
+  it("defaults auto_update_enabled to true, hydrates false, syncs authoritative result, and rolls back on null or error", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_preferences") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true };
+      }
+      if (cmd === "set_auto_update_enabled") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true, auto_update_enabled: true };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const first = await renderSection("general", DESKTOP_SURFACE);
+    const toggle1 = first.container.querySelector<HTMLInputElement>('[data-testid="standalone-auto-update-toggle"]')!;
+    expect(toggle1.checked).toBe(true);
+    await act(async () => {
+      toggle1.click();
+      await Promise.resolve();
+    });
+    // Authoritative backend response overrides optimistic false back to true.
+    expect(toggle1.checked).toBe(true);
+    await first.unmount();
+
+    const invokeNull = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_preferences") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true, auto_update_enabled: false };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeNull } };
+    const second = await renderSection("general", DESKTOP_SURFACE);
+    const toggle2 = second.container.querySelector<HTMLInputElement>('[data-testid="standalone-auto-update-toggle"]')!;
+    expect(toggle2.checked).toBe(false);
+    await act(async () => {
+      toggle2.click();
+      await Promise.resolve();
+    });
+    expect(toggle2.checked).toBe(false);
+    await second.unmount();
+
+    const invokeReject = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_preferences") {
+        return { tray_enabled: true, autostart_enabled: false, notifications_enabled: true, auto_update_enabled: true };
+      }
+      throw new Error("boom");
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeReject } };
+    const third = await renderSection("general", DESKTOP_SURFACE);
+    const toggle3 = third.container.querySelector<HTMLInputElement>('[data-testid="standalone-auto-update-toggle"]')!;
+    expect(toggle3.checked).toBe(true);
+    await act(async () => {
+      toggle3.click();
+      await Promise.resolve();
+    });
+    expect(toggle3.checked).toBe(true);
+    await third.unmount();
+  });
 });

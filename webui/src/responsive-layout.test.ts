@@ -100,10 +100,10 @@ describe("responsive layout architecture contract", () => {
     expect(searchCss).toMatch(/\.sidebar-nav__footer\s*\{[^}]*flex-shrink:\s*0;/);
     expect(searchCss).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--control-sm\);/);
     expect(searchCss).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle:focus-visible\s*\{[^}]*outline:\s*0;[^}]*box-shadow:\s*var\(--focus-ring\);/);
-    const forcedColorsBlock = /@media \(forced-colors: active\)\s*\{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
+    const forcedColorsBlock = [...searchCss.matchAll(/@media \(forced-colors: active\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
     expect(forcedColorsBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid Highlight;[^}]*outline-offset:\s*-2px;/);
     const reducedMotionBlock = [...searchCss.matchAll(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
-    expect(reducedMotionBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle,[\s\S]*?\.sidebar-nav__secondary-chevron\s*\{[^}]*transition:\s*none;/);
+    expect(reducedMotionBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle,[\s\S]*?\.sidebar-nav__secondary-chevron[^{]*\{[^}]*transition:\s*none;/);
     const shortHeightBlock = /@media \(max-height: 740px\)\s*\{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";
     expect(shortHeightBlock).toMatch(/\.workspace-sidebar-nav \.sidebar-nav__secondary-toggle\s*\{[^}]*min-height:\s*var\(--button-height-xs\);/);
     const narrowWidthBlock = /@media \(max-width: 760px\)\s*\{([\s\S]*?)\n\}/.exec(searchCss)?.[1] ?? "";

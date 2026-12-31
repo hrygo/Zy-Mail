@@ -678,4 +678,78 @@ describe("Sidebar", () => {
     expect(collapsedGear?.getAttribute("title")).toContain("需要重新登录");
     expect(collapsedGear?.getAttribute("title")).toContain("2.4.0");
   });
+
+  it("renders a quiet restart-to-update pill only when a desktop update is staged and suppresses gear dot otherwise", async () => {
+    const onRestartToUpdate = vi.fn();
+    await renderSidebar({
+      embedMode: "desktop",
+      desktopUpdateManaged: true,
+      desktopUpdateReadyVersion: null,
+      updateBadge: { kind: "available", version: "2.4.3", attentionId: "att-1" },
+      onOpenSettings: vi.fn(),
+      onRestartToUpdate,
+    });
+    expect(container!.querySelector('[data-testid="sidebar-update-ready-pill"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="sidebar-settings-trigger"] .sidebar-hub__update-dot')).toBeNull();
+    expect(container!.querySelector('[role="status"]')?.textContent?.trim()).toBe("");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            embedMode: "desktop",
+            desktopUpdateManaged: true,
+            desktopUpdateReadyVersion: "2.4.3",
+            onOpenSettings: vi.fn(),
+            onRestartToUpdate,
+          })}
+        />,
+      );
+    });
+    const pill = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-update-ready-pill"]');
+    expect(pill).not.toBeNull();
+    expect(pill?.textContent).toContain("v2.4.3 已就绪 · 重启升级");
+    expect(container!.querySelector('[role="status"]')?.textContent).toContain("v2.4.3 已就绪");
+    await act(async () => {
+      pill?.click();
+    });
+    expect(onRestartToUpdate).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            embedMode: "desktop",
+            desktopUpdateManaged: true,
+            desktopUpdateReadyVersion: "2.4.3",
+            desktopUpdateRestarting: true,
+            onOpenSettings: vi.fn(),
+            onRestartToUpdate,
+          })}
+        />,
+      );
+    });
+    const restartingPill = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-update-ready-pill"]');
+    expect(restartingPill?.disabled).toBe(true);
+    expect(restartingPill?.textContent).toContain("正在重启升级");
+
+    await act(async () => {
+      root?.render(
+        <Sidebar
+          {...baseProps({
+            embedMode: "desktop",
+            isCollapsed: true,
+            desktopUpdateManaged: true,
+            desktopUpdateReadyVersion: "2.4.3",
+            onOpenSettings: vi.fn(),
+            onRestartToUpdate,
+          })}
+        />,
+      );
+    });
+    const collapsedPill = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-update-ready-pill"]');
+    expect(collapsedPill?.getAttribute("aria-label")).toBe("v2.4.3 已就绪，点击重启升级");
+    expect(collapsedPill?.classList.contains("sidebar-update-ready--collapsed")).toBe(true);
+    expect(container!.querySelector('[role="status"]')?.textContent).toContain("v2.4.3 已就绪");
+  });
 });

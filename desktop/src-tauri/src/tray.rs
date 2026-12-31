@@ -97,6 +97,7 @@ struct TrayLabels {
     dnd: String,
     ai_status: String,
     tooltip: String,
+    restart_update: Option<String>,
     runtime_warning: bool,
 }
 
@@ -129,6 +130,7 @@ fn build_tray_labels(
     dnd_active: bool,
     ai_ready: bool,
     runtime_warning: Option<&str>,
+    ready_update_version: Option<&str>,
 ) -> TrayLabels {
     let suffix = match (runtime_warning, format_counter_suffix(counters)) {
         (Some(warning), Some(counts)) => Some(format!("{warning} · {counts}")),
@@ -140,9 +142,10 @@ fn build_tray_labels(
         Some(suffix) => format!("打开{}（{suffix}）", brand::DISPLAY_NAME),
         None => format!("打开{}", brand::DISPLAY_NAME),
     };
-    let tooltip = match runtime_warning {
-        Some(warning) => format!("{} v{version} · {warning}", brand::DISPLAY_NAME),
-        None => format!("{} v{version}", brand::DISPLAY_NAME),
+    let tooltip = match (runtime_warning, ready_update_version) {
+        (Some(warning), _) => format!("{} v{version} · {warning}", brand::DISPLAY_NAME),
+        (None, Some(target)) => format!("{} v{version}（v{target} 已就绪，重启升级）", brand::DISPLAY_NAME),
+        (None, None) => format!("{} v{version}", brand::DISPLAY_NAME),
     };
     let counts_summary = match (counters.unread_total, counters.awaiting_approvals) {
         (0, 0) => "全部已读 · 无待审批草稿".to_string(),
@@ -168,6 +171,7 @@ fn build_tray_labels(
             if ai_ready { "已就绪" } else { "需处理" }
         ),
         tooltip,
+        restart_update: ready_update_version.map(|target| format!("重启以升级到 v{target}")),
         runtime_warning: runtime_warning.is_some(),
     }
 }
@@ -229,12 +233,16 @@ fn current_labels<R: Runtime>(app: &AppHandle<R>) -> TrayLabels {
     let dnd_active = app
         .state::<DesktopPreferencesState>()
         .is_dnd_active(now_epoch_ms());
+    let ready_update_version = app
+        .try_state::<crate::desktop_updater::DesktopUpdaterState>()
+        .and_then(|updater| updater.ready_version());
     build_tray_labels(
         &version,
         counters,
         dnd_active,
         integration_is_ready(app),
         runtime_warning(app),
+        ready_update_version.as_deref(),
     )
 }
 
@@ -398,9 +406,15 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
     let quit_item = MenuItemBuilder::with_id("tray_quit", format!("退出 {}", brand::DISPLAY_NAME))
         .build(manager)?;
 
-    MenuBuilder::new(manager)
+    let mut builder = MenuBuilder::new(manager)
         .item(&status_summary_item)
-        .separator()
+        .separator();
+    if let Some(restart_label) = &labels.restart_update {
+        let restart_item =
+            MenuItemBuilder::with_id("tray_restart_update", restart_label).build(manager)?;
+        builder = builder.item(&restart_item).separator();
+    }
+    builder
         .item(&show_item)
         .item(&compose_item)
         .item(&drafts_item)
@@ -493,6 +507,46 @@ fn handle_tray_menu_event(app: &AppHandle, id: &str) {
         "tray_dnd" => handle_dnd_toggle(app),
         "tray_install_cli" => handle_desktop_integration_menu_retry(app),
         "tray_diagnostics" => export_diagnostics_from_tray(),
+        "tray_restart_update" => {
+            let can_delegate_to_webui = app
+                .get_webview_window("main")
+                .zip(
+                    app.state::<DesktopRuntimeManager>()
+                        .snapshot()
+                        .ok()
+                        .filter(|snap| snap.phase.is_webui_ready())
+                        .and_then(|snap| snap.webui_origin),
+                )
+                .is_some_and(|(window, expected_origin)| {
+                    let Ok(url) = window.url() else {
+                        return false;
+                    };
+                    let Ok(expected) = url::Url::parse(&expected_origin) else {
+                        return false;
+                    };
+                    let same_origin = url.scheme() == expected.scheme()
+                        && url.host_str() == expected.host_str()
+                        && url.port_or_known_default() == expected.port_or_known_default();
+                    let in_recall_approval = url
+                        .query_pairs()
+                        .any(|(key, _)| key == "mail_recall_approval_request_id");
+                    same_origin && !in_recall_approval
+                });
+            if can_delegate_to_webui {
+                crate::focus_main_window(app);
+                emit_tray_command(app, "restart_to_update");
+            } else {
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        crate::desktop_updater::prepare_restart_to_apply(app_handle.clone()).await
+                    {
+                        tracing::warn!(%error, "Failed to restart and apply staged update from tray");
+                        crate::focus_main_window(&app_handle);
+                    }
+                });
+            }
+        }
         "tray_quit" => {
             app.state::<DesktopRuntimeManager>().shutdown_sync();
             app.exit(0);
@@ -592,6 +646,7 @@ mod tests {
             false,
             true,
             None,
+            None,
         );
         assert_eq!(labels.status_summary, "未读邮件 3 · 待审批草稿 1");
         assert_eq!(labels.open, "打开小原 Mail（3 未读 / 1 待审批）");
@@ -599,7 +654,12 @@ mod tests {
         assert_eq!(labels.dnd, "免打扰 1 小时");
         assert_eq!(labels.ai_status, "本机 AI 接入：已就绪");
         assert_eq!(labels.tooltip, "小原 Mail v2.0.11");
+        assert_eq!(labels.restart_update, None);
         assert!(!labels.runtime_warning);
+
+        let ready = build_tray_labels("2.4.2", DesktopCounters::default(), false, true, None, Some("2.4.3"));
+        assert_eq!(ready.restart_update.as_deref(), Some("重启以升级到 v2.4.3"));
+        assert!(ready.tooltip.contains("v2.4.3 已就绪"));
     }
 
     #[test]
@@ -614,6 +674,7 @@ mod tests {
             true,
             false,
             Some("会话失效，需登录"),
+            None,
         );
         assert_eq!(
             labels.status_summary,
@@ -720,7 +781,7 @@ mod tests {
 
     #[test]
     fn tray_status_summary_handles_zero_counts_cleanly() {
-        let labels = build_tray_labels("2.3.0", DesktopCounters::default(), false, true, None);
+        let labels = build_tray_labels("2.3.0", DesktopCounters::default(), false, true, None, None);
         assert_eq!(labels.status_summary, "全部已读 · 无待审批草稿");
     }
 

@@ -41,6 +41,10 @@ interface SidebarProps {
   onOpenUpdate?: React.MouseEventHandler<HTMLButtonElement>;
   updateBadge?: HeaderUpdateBadge | null;
   updateOpen?: boolean;
+  desktopUpdateManaged?: boolean;
+  desktopUpdateReadyVersion?: string | null;
+  desktopUpdateRestarting?: boolean;
+  onRestartToUpdate?: () => void;
   onNavigateToday: () => void;
   onNavigateMail: (folder: "inbound" | "outbound") => void;
   onNavigateSpam?: () => void;
@@ -104,6 +108,10 @@ export function Sidebar({
   onOpenUpdate,
   updateBadge = null,
   updateOpen = false,
+  desktopUpdateManaged = false,
+  desktopUpdateReadyVersion = null,
+  desktopUpdateRestarting = false,
+  onRestartToUpdate,
   onNavigateToday,
   onNavigateMail,
   onNavigateSpam,
@@ -406,10 +414,11 @@ export function Sidebar({
     }
   }, [attentionId]);
 
-  const showPulse = Boolean(attentionId && pulseCandidate === attentionId);
-  const hasUpdateAttention = Boolean(
+  const showPulse = !desktopUpdateManaged && Boolean(attentionId && pulseCandidate === attentionId);
+  const hasUpdateAttention = !desktopUpdateManaged && Boolean(
     updateBadge && (updateBadge.kind === "available" || updateBadge.kind === "ready" || updateBadge.kind === "resumable" || updateBadge.kind === "migration" || updateBadge.kind === "needs_support"),
   );
+  const readyUpdateVersion = desktopUpdateReadyVersion ? formatDisplayVersion(desktopUpdateReadyVersion) : null;
   const collapsedAlertParts: string[] = [];
   if (showSystemIndicator && systemTone !== "healthy") {
     collapsedAlertParts.push(systemStatusSummary);
@@ -603,6 +612,38 @@ export function Sidebar({
       {/* === Bottom Footer: Single unified Preferences entry + direct sync status === */}
       <div className="sidebar-nav__footer">
         <div className="sidebar-destination-divider sidebar-nav__divider" aria-hidden="true" />
+        {readyUpdateVersion && onRestartToUpdate && (
+          <button
+            type="button"
+            data-testid="sidebar-update-ready-pill"
+            disabled={desktopUpdateRestarting}
+            className={`sidebar-update-ready${isCollapsed ? " sidebar-update-ready--collapsed" : ""}`}
+            aria-label={
+              desktopUpdateRestarting
+                ? "正在重启并应用更新"
+                : `${readyUpdateVersion} 已就绪，点击重启升级`
+            }
+            title={
+              desktopUpdateRestarting
+                ? "正在重启并应用更新…"
+                : `${readyUpdateVersion} 已就绪，点击重启升级（下次退出也会自动升级）`
+            }
+            onClick={(event) => {
+              blurOnPointerClick(event);
+              onRestartToUpdate();
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5" />
+              <path d="m5 12 7-7 7 7" />
+            </svg>
+            {!isCollapsed && (
+              <span className="sidebar-update-ready__label">
+                {desktopUpdateRestarting ? "正在重启升级…" : `${readyUpdateVersion} 已就绪 · 重启升级`}
+              </span>
+            )}
+          </button>
+        )}
         <div className={`sidebar-hub sidebar-bottom-dock${isCollapsed ? " sidebar-hub--collapsed" : ""}`}>
           {isCollapsed ? (
             (onOpenSettings || onOpenStatus) && (
@@ -737,10 +778,14 @@ export function Sidebar({
                   </button>
                 </div>
               )}
-              <span className="sr-only" role="status">{showPulse ? `软件更新，${updateDetail}` : ""}</span>
             </>
           )}
         </div>
+        <span className="sr-only" role="status" aria-live="polite">
+          {desktopUpdateManaged
+            ? (readyUpdateVersion ? `新版本 ${readyUpdateVersion} 已就绪，可随时点击重启升级` : "")
+            : (showPulse ? `软件更新，${updateDetail}` : "")}
+        </span>
       </div>
     </nav>
   );

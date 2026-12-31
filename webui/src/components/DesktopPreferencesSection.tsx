@@ -59,6 +59,7 @@ export function DesktopPreferencesSection({
 }: DesktopPreferencesSectionProps) {
   const [trayEnabled, setTrayEnabled] = useState(true);
   const [autostartEnabled, setAutostartEnabled] = useState(false);
+  const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [badgeMode, setBadgeMode] = useState<DesktopBadgeMode>("priority_and_approvals");
   const [notificationPrivacyMode, setNotificationPrivacyMode] =
@@ -80,6 +81,7 @@ export function DesktopPreferencesSection({
         if (cancelled || !prefs) return;
         setTrayEnabled(prefs.tray_enabled);
         setAutostartEnabled(prefs.autostart_enabled);
+        setAutoUpdateEnabled(prefs.auto_update_enabled ?? true);
         setNotificationsEnabled(prefs.notifications_enabled);
         setBadgeMode(prefs.badge_mode ?? "priority_and_approvals");
         setNotificationPrivacyMode(prefs.notification_privacy_mode ?? "summary");
@@ -221,6 +223,41 @@ export function DesktopPreferencesSection({
                   const enabled = e.target.checked;
                   setAutostartEnabled(enabled);
                   void updateDesktopPreference("autostart", enabled, surfaceInfo).catch(() => {});
+                }}
+              />
+              <span className="settings-switch__track" aria-hidden="true" />
+            </span>
+          </label>
+        )}
+
+        {showGeneral && (
+          <label className="settings-pref-row">
+            <span className="settings-pref-row__meta">
+              <span className="settings-pref-row__label">自动在后台静默下载更新</span>
+              <span className="settings-pref-row__hint">
+                发现新版本后在后台静默下载并校验，就绪后仅轻提示，下次退出或点击重启时完成升级
+              </span>
+            </span>
+            <span className="settings-switch">
+              <input
+                type="checkbox"
+                className="settings-switch__input"
+                data-testid="standalone-auto-update-toggle"
+                checked={autoUpdateEnabled}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  setAutoUpdateEnabled(enabled);
+                  void updateDesktopPreference("auto_update", enabled, surfaceInfo)
+                    .then((prefs) => {
+                      if (typeof prefs?.auto_update_enabled === "boolean") {
+                        setAutoUpdateEnabled(prefs.auto_update_enabled);
+                      } else if (prefs === null) {
+                        setAutoUpdateEnabled(!enabled);
+                      }
+                    })
+                    .catch(() => {
+                      setAutoUpdateEnabled(!enabled);
+                    });
                 }}
               />
               <span className="settings-switch__track" aria-hidden="true" />
