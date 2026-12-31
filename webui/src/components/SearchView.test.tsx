@@ -595,4 +595,60 @@ describe("SearchView", () => {
     });
     expect(container?.querySelector('[data-testid="search-include-spam-btn"]')).toBeNull();
   });
+
+  it("clears conflicting triageState and widens outbound direction when rescuing into spam search", async () => {
+    const onFiltersApply = vi.fn();
+
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "报表",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
+    });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ triageState: "all", includeSpam: true }),
+    );
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, triageState: "open" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
+    });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "inbound", triageState: "spam", includeSpam: false }),
+    );
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "通知",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound" },
+      }),
+      results: [],
+      total: 0,
+      onFiltersApply,
+    });
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="search-include-spam-btn"]')?.click();
+    });
+    expect(onFiltersApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "all", triageState: "all", includeSpam: true }),
+    );
+  });
 });

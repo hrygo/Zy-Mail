@@ -544,59 +544,35 @@ export function Sidebar({
           ))}
         </ul>
 
-        {!isCollapsed ? (
-          <div className="sidebar-nav__secondary">
-            <button
-              type="button"
-              data-testid="sidebar-secondary-toggle"
-              className="sidebar-nav__secondary-toggle"
-              aria-expanded={isSecondaryExpanded}
-              aria-controls="sidebar-secondary-nav"
-              onClick={handleToggleSecondary}
+        <div className="sidebar-nav__secondary">
+          <button
+            type="button"
+            data-testid="sidebar-secondary-toggle"
+            className={`sidebar-nav__secondary-toggle${isCollapsed ? " sidebar-nav__secondary-toggle--collapsed" : ""}`}
+            aria-expanded={isSecondaryExpanded}
+            aria-controls={isSecondaryExpanded ? "sidebar-secondary-nav" : undefined}
+            aria-label={isCollapsed ? (isSecondaryExpanded ? "收起更多导航" : "展开更多导航（垃圾邮件）") : undefined}
+            title={isCollapsed ? (isSecondaryExpanded ? "收起更多" : "更多（垃圾邮件）") : undefined}
+            onClick={handleToggleSecondary}
+          >
+            <svg
+              width={isCollapsed ? "14" : "12"}
+              height={isCollapsed ? "14" : "12"}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`sidebar-nav__secondary-chevron${isSecondaryExpanded ? " sidebar-nav__secondary-chevron--open" : ""}`}
+              aria-hidden="true"
             >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className={`sidebar-nav__secondary-chevron${isSecondaryExpanded ? " sidebar-nav__secondary-chevron--open" : ""}`}
-                aria-hidden="true"
-              >
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-              <span>更多</span>
-            </button>
-            {isSecondaryExpanded && (
-              <ul id="sidebar-secondary-nav" className="sidebar-nav__list sidebar-nav__secondary-list">
-                <li className="sidebar-nav__list-item">
-                  <button
-                    type="button"
-                    data-testid="sidebar-spam-item"
-                    onClick={(event) => {
-                      blurOnPointerClick(event);
-                      onNavigateSpam?.();
-                    }}
-                    className={`${getItemClassName(isSpamActive)} sidebar-nav__item--muted`}
-                    aria-current={isSpamActive ? "page" : undefined}
-                  >
-                    <div className="sidebar-nav__item-content">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        {spamIcon}
-                      </svg>
-                      <span>垃圾邮件</span>
-                    </div>
-                  </button>
-                </li>
-              </ul>
-            )}
-          </div>
-        ) : isSpamActive ? (
-          <div className="sidebar-nav__secondary sidebar-nav__secondary--collapsed">
-            <ul className="sidebar-nav__list sidebar-nav__secondary-list">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+            {!isCollapsed && <span>更多</span>}
+          </button>
+          {isSecondaryExpanded && (
+            <ul id="sidebar-secondary-nav" className="sidebar-nav__list sidebar-nav__secondary-list">
               <li className="sidebar-nav__list-item">
                 <button
                   type="button"
@@ -605,21 +581,22 @@ export function Sidebar({
                     blurOnPointerClick(event);
                     onNavigateSpam?.();
                   }}
-                  className={`${getItemClassName(true)} sidebar-nav__item--muted`}
-                  aria-current="page"
-                  aria-label="垃圾邮件"
-                  title="垃圾邮件"
+                  className={`${getItemClassName(isSpamActive)}${isSpamActive ? "" : " sidebar-nav__item--muted"}`}
+                  aria-current={isSpamActive ? "page" : undefined}
+                  aria-label={isCollapsed ? "垃圾邮件" : undefined}
+                  title={isCollapsed ? "垃圾邮件" : undefined}
                 >
                   <div className="sidebar-nav__item-content">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       {spamIcon}
                     </svg>
+                    {!isCollapsed && <span>垃圾邮件</span>}
                   </div>
                 </button>
               </li>
             </ul>
-          </div>
-        ) : null}
+          )}
+        </div>
         </div>
       </div>
 

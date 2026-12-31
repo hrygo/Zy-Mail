@@ -453,7 +453,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const openHumanComposeRef = useRef<(launch: HumanComposeLaunch) => void>(() => {});
   const handleToggleSidebarRef = useRef<() => void>(() => {});
   const focusGlobalSearchRef = useRef<() => void>(() => {});
-  const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6 | 7) => void>(() => {});
+  const navigateSlotRef = useRef<(slot: 1 | 2 | 3 | 4 | 5 | 6 | 7) => Promise<boolean>>(() => Promise.resolve(false));
   const openUpdateFromMenuRef = useRef<() => void>(() => {});
   const openPlanTodayRef = useRef<() => void>(() => {});
   const openDailyReportRef = useRef<() => void>(() => {});
@@ -1374,25 +1374,25 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         setIsCommandPaletteOpen(true);
         break;
       case "navigate:today":
-        navigateSlotRef.current(1);
+        void navigateSlotRef.current(1);
         break;
       case "navigate:inbox":
-        navigateSlotRef.current(2);
+        void navigateSlotRef.current(2);
         break;
       case "navigate:outbound":
-        navigateSlotRef.current(3);
+        void navigateSlotRef.current(3);
         break;
       case "navigate:drafts":
-        navigateSlotRef.current(4);
+        void navigateSlotRef.current(4);
         break;
       case "navigate:actions":
-        navigateSlotRef.current(5);
+        void navigateSlotRef.current(5);
         break;
       case "navigate:knowledge":
-        navigateSlotRef.current(6);
+        void navigateSlotRef.current(6);
         break;
       case "navigate:spam":
-        navigateSlotRef.current(7);
+        void navigateSlotRef.current(7);
         break;
       default:
         break;
@@ -1888,7 +1888,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       message: nextState === "spam"
         ? `已将 ${uniqueIds.length} 封邮件标为垃圾邮件`
         : `已将 ${uniqueIds.length} 封邮件移出垃圾邮件`,
-      detail: nextState === "spam" ? "已同步更新本地识别模型，可在「垃圾邮件」中恢复" : "已恢复至收件箱并更新本地识别模型",
+      detail: nextState === "spam" ? "已更新本地识别模型" : "已恢复至收件箱并更新本地识别模型",
       actionLabel: "撤销",
       onAction: () => {
         setSyncToast(null);
@@ -1918,8 +1918,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
         ? {
             secondaryActionLabel: "查看垃圾邮件",
             onSecondaryAction: () => {
-              setSyncToast(null);
-              navigateSlotRef.current(7);
+              void navigateSlotRef.current(7).then((navigated) => {
+                if (navigated) {
+                  setSyncToast((current) => (current?.id === toastId ? null : current));
+                }
+              });
             },
           }
         : {}),
@@ -2825,7 +2828,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     },
     onSyncInbox: embedMode === "desktop" ? () => requestSyncRef.current("fetch") : undefined,
     onNavigateSlot: (slot) => {
-      navigateSlotRef.current(slot);
+      void navigateSlotRef.current(slot);
     },
     onEscapeTopLevel: () => {
       if (view === "settings") {
@@ -3010,7 +3013,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
     setView(target.view);
   });
-  const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6 | 7) => void requestNavigation(() => {
+  const navigateSlot = (slot: 1 | 2 | 3 | 4 | 5 | 6 | 7): Promise<boolean> => requestNavigation(() => {
     switch (slot) {
       case 1:
         setView("today");

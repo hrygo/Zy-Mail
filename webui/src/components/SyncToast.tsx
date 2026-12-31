@@ -24,6 +24,11 @@ export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
   const isRunning = toast.type === "running";
   const isSuccess = toast.type === "success";
   const isError = toast.type === "error";
+  const detailText = toast.detail ?? (isRunning
+    ? "后台正在抓取增量邮件，不会修改已读状态"
+    : isSuccess
+    ? "已成功同步并更新数据列表"
+    : "请查看详细日志排查原因");
 
   return (
     <div className="sync-toast-container">
@@ -60,12 +65,8 @@ export function SyncToast({ toast, onClose, onOpenJobs }: SyncToastProps) {
             <span className="sync-toast__title" title={toast.message}>
               {toast.message}
             </span>
-            <span className="sync-toast__detail">
-              {toast.detail ?? (isRunning
-                ? "后台正在抓取增量邮件，不会修改已读状态"
-                : isSuccess
-                ? "已成功同步并更新数据列表"
-                : "请查看详细日志排查原因")}
+            <span className="sync-toast__detail" title={detailText}>
+              {detailText}
             </span>
           </div>
         </div>

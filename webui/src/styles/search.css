@@ -676,12 +676,6 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
   border-top: var(--border-width) solid var(--border-divider);
 }
 
-.sidebar-nav__secondary--collapsed {
-  margin-top: var(--space-1-5);
-  padding-top: var(--space-1-5);
-  border-top: var(--border-width) solid var(--border-divider);
-}
-
 .sidebar-nav__secondary-toggle {
   display: flex;
   width: 100%;
@@ -709,6 +703,11 @@ html[data-embed="dsh"] .sidebar-nav__item:not(.sidebar-nav__item--collapsed) {
 .sidebar-nav__secondary-toggle:focus-visible {
   outline: 0;
   box-shadow: var(--focus-ring);
+}
+
+.sidebar-nav__secondary-toggle--collapsed {
+  justify-content: center;
+  padding-inline: 0;
 }
 
 html[data-embed="dsh"] .sidebar-nav__secondary-toggle {
@@ -2768,6 +2767,7 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   }
 
   .sidebar-nav__secondary-toggle {
+    min-height: var(--button-height-xs);
     padding-block: var(--space-0-5);
   }
 

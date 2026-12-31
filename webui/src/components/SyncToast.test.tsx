@@ -153,6 +153,7 @@ describe("SyncToast", () => {
     const secondaryBtn = container.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary");
     expect(secondaryBtn).not.toBeNull();
     expect(secondaryBtn?.textContent).toBe("查看垃圾邮件");
+    expect(container.querySelector(".sync-toast__detail")?.getAttribute("title")).toBe("已成功同步并更新数据列表");
     expect(container.querySelectorAll("[style]")).toHaveLength(0);
 
     await act(async () => {

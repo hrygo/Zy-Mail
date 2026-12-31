@@ -155,7 +155,7 @@ describe("Sidebar", () => {
     const secondaryToggle = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]');
     expect(secondaryToggle).not.toBeNull();
     expect(secondaryToggle?.getAttribute("aria-expanded")).toBe("false");
-    expect(secondaryToggle?.getAttribute("aria-controls")).toBe("sidebar-secondary-nav");
+    expect(secondaryToggle?.getAttribute("aria-controls")).toBeNull();
     expect(secondaryToggle?.getAttribute("aria-haspopup")).toBeNull();
     expect(secondaryToggle?.textContent?.trim()).toBe("更多");
     expect(secondaryToggle?.querySelector(".sidebar-nav__badge")).toBeNull();
@@ -168,6 +168,7 @@ describe("Sidebar", () => {
       secondaryToggle?.click();
     });
     expect(secondaryToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(secondaryToggle?.getAttribute("aria-controls")).toBe("sidebar-secondary-nav");
     expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("true");
     const spamButton = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
     expect(spamButton).not.toBeNull();
@@ -220,9 +221,14 @@ describe("Sidebar", () => {
       activeToggle?.click();
     });
     expect(activeToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(activeToggle?.getAttribute("aria-controls")).toBeNull();
     expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
 
-    // Leaving spam view resets override; returning to spam auto-reveals again
+    // Manually re-expanding while on spam persists expansion after leaving spam view
+    await act(async () => {
+      activeToggle?.click();
+    });
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("true");
     await act(async () => {
       root?.render(
         <Sidebar
@@ -235,7 +241,14 @@ describe("Sidebar", () => {
         />,
       );
     });
-    expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("false");
+    expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("true");
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
+
+    // Collapse again, leave spam, and re-enter spam to verify auto-reveal without writing preference
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.click();
+    });
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("false");
     await act(async () => {
       root?.render(
         <Sidebar
@@ -249,8 +262,9 @@ describe("Sidebar", () => {
       );
     });
     expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
+    expect(window.localStorage.getItem("zymail:sidebar:secondary-expanded")).toBe("false");
 
-    // Collapsed sidebar hides idle spam and shows muted active icon without dot/count when active
+    // Collapsed sidebar keeps a quiet disclosure toggle so narrow viewports retain a clickable spam entry
     await act(async () => {
       root?.render(
         <Sidebar
@@ -271,8 +285,24 @@ describe("Sidebar", () => {
         />,
       );
     });
-    expect(container?.querySelector('[data-testid="sidebar-secondary-toggle"]')).toBeNull();
+    const collapsedToggle = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]');
+    expect(collapsedToggle).not.toBeNull();
+    expect(collapsedToggle?.className).toContain("sidebar-nav__secondary-toggle--collapsed");
+    expect(collapsedToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(collapsedToggle?.getAttribute("aria-controls")).toBeNull();
+    expect(collapsedToggle?.getAttribute("aria-label")).toBe("展开更多导航（垃圾邮件）");
+    expect(collapsedToggle?.querySelector(".sidebar-nav__badge")).toBeNull();
     expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+
+    // Expanding collapsed disclosure reveals muted spam icon without count or dot
+    await act(async () => {
+      collapsedToggle?.click();
+    });
+    const collapsedIdleSpam = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
+    expect(collapsedIdleSpam).not.toBeNull();
+    expect(collapsedIdleSpam?.className).toContain("sidebar-nav__item--muted");
+    expect(collapsedIdleSpam?.querySelector(".sidebar-nav__unread-indicator")).toBeNull();
+    expect(collapsedIdleSpam?.querySelector(".sidebar-nav__badge")).toBeNull();
 
     await act(async () => {
       root?.render(
@@ -296,12 +326,40 @@ describe("Sidebar", () => {
     });
     const collapsedSpam = container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-spam-item"]');
     expect(collapsedSpam).not.toBeNull();
-    expect(collapsedSpam?.className).toContain("sidebar-nav__item--muted");
+    expect(collapsedSpam?.className).toContain("sidebar-nav__item--active");
+    expect(collapsedSpam?.className).not.toContain("sidebar-nav__item--muted");
     expect(collapsedSpam?.getAttribute("aria-current")).toBe("page");
     expect(collapsedSpam?.getAttribute("title")).toBe("垃圾邮件");
     expect(collapsedSpam?.getAttribute("aria-label")).toBe("垃圾邮件");
     expect(collapsedSpam?.querySelector(".sidebar-nav__unread-indicator")).toBeNull();
     expect(collapsedSpam?.querySelector(".sidebar-nav__badge")).toBeNull();
+  });
+
+  it("restores persisted secondary nav preference safely across valid, corrupt, and throwing storage", async () => {
+    window.localStorage.setItem("zymail:sidebar:secondary-expanded", "true");
+    await renderSidebar();
+    expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("true");
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).not.toBeNull();
+
+    await act(() => root?.unmount());
+    container?.remove();
+    window.localStorage.setItem("zymail:sidebar:secondary-expanded", "yes");
+    await renderSidebar();
+    expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("false");
+    expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+
+    await act(() => root?.unmount());
+    container?.remove();
+    const fallbackSpy = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
+      throw new Error("storage blocked");
+    });
+    try {
+      await renderSidebar();
+      expect(container?.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("false");
+      expect(container?.querySelector('[data-testid="sidebar-spam-item"]')).toBeNull();
+    } finally {
+      fallbackSpy.mockRestore();
+    }
   });
 
   it("shows awaiting drafts badge in expanded mode and indicator in collapsed mode", async () => {

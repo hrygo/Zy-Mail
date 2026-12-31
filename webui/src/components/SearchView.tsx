@@ -51,6 +51,24 @@ function writeSavedSearches(records: readonly MailSearchRecord[]): void {
   }
 }
 
+function buildIncludeSpamRescueFilters(context: MailSearchContext): MailSearchFilters {
+  const broadened = normalizeMailSearchFilters({
+    ...context.filters,
+    direction: context.filters.direction === "outbound" ? "all" : context.filters.direction,
+    triageState: "all",
+    includeSpam: true,
+  });
+  if (isMailSearchContextEffective({ ...context, filters: broadened })) {
+    return broadened;
+  }
+  return normalizeMailSearchFilters({
+    ...context.filters,
+    direction: "inbound",
+    triageState: "spam",
+    includeSpam: false,
+  });
+}
+
 function savedSearchSignature(record: Pick<MailSearchRecord, "query" | "keywordMode" | "filters" | "sort">): string {
   return JSON.stringify({
     query: record.query.trim(),
@@ -801,7 +819,7 @@ export function SearchView({
                       type="button"
                       data-testid="search-include-spam-btn"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => onFiltersApply(normalizeMailSearchFilters({ ...context.filters, includeSpam: true }))}
+                      onClick={() => onFiltersApply(buildIncludeSpamRescueFilters(context))}
                     >
                       在垃圾邮件中继续搜索
                     </button>

@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { App, preloadLazyViews } from "./App";
@@ -15,13 +15,28 @@ vi.mock("./components/MailDraftsPanel", () => ({
   MailDraftsPanel: () => <div data-testid="mail-drafts-panel">邮件草稿面板</div>,
 }));
 
+let mockComposeNavigationGuard: (() => Promise<boolean>) | null = null;
+
 vi.mock("./components/ComposeMailView", () => ({
-  ComposeMailView: ({ onExit }: { onExit?: () => void }) => (
-    <div data-testid="human-compose-view">
-      人类写邮件
-      {onExit && <button type="button" data-testid="compose-exit" onClick={onExit}>返回</button>}
-    </div>
-  ),
+  ComposeMailView: ({
+    onExit,
+    onNavigationGuardChange,
+  }: {
+    onExit?: () => void;
+    onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
+  }) => {
+    useEffect(() => {
+      if (!onNavigationGuardChange) return undefined;
+      onNavigationGuardChange(() => (mockComposeNavigationGuard ? mockComposeNavigationGuard() : Promise.resolve(true)));
+      return () => onNavigationGuardChange(null);
+    }, [onNavigationGuardChange]);
+    return (
+      <div data-testid="human-compose-view">
+        人类写邮件
+        {onExit && <button type="button" data-testid="compose-exit" onClick={onExit}>返回</button>}
+      </div>
+    );
+  },
 }));
 
 try {
@@ -48,6 +63,7 @@ afterEach(async () => {
   root = undefined;
   container = undefined;
   localStorage.clear();
+  mockComposeNavigationGuard = null;
   try {
     window.history.replaceState(null, "", "/");
   } catch {}
@@ -4083,6 +4099,7 @@ test("enforces spam workflow isolation: resets leaked filters, keeps spam on cle
   await act(async () => { batchBtns[2].click(); await flush(); });
   expect(triageMutations).toEqual([{ url: "/api/emails/triage", method: "PATCH", body: { email_ids: [401], state: "open" } }]);
   expect(container.querySelector(".sync-toast")?.textContent).toContain("撤销");
+  expect(container.querySelector(".sync-toast__action-btn--secondary")).toBeNull();
 
   // Filter empty -> clear stays in Spam view
   await act(async () => { container!.querySelector<HTMLButtonElement>('[data-filter-chip="unread"]')?.click(); await flush(); });
@@ -4164,16 +4181,35 @@ test("marking a mail as spam shows both Undo and View Spam actions in toast and 
 
   const toast = container.querySelector(".sync-toast");
   expect(toast?.textContent).toContain("撤销");
+  expect(toast?.querySelector(".sync-toast__detail")?.textContent).toBe("已更新本地识别模型");
   const viewSpamBtn = toast?.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary");
   expect(viewSpamBtn?.textContent).toBe("查看垃圾邮件");
 
+  // If navigation is cancelled by an active dirty-form guard, Toast stays intact
+  mockComposeNavigationGuard = () => Promise.resolve(false);
   await act(async () => {
-    viewSpamBtn?.click();
+    container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-compose"]')?.click();
+    await flush();
+  });
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary")?.click();
+    await flush();
+  });
+  expect(container.querySelector(".sync-toast")).not.toBeNull();
+  expect(container.querySelector('[data-testid="human-compose-view"]')).not.toBeNull();
+
+  // Once the guard permits navigation, clicking View Spam navigates, auto-reveals sidebar without polluting storage, and dismisses the Toast
+  mockComposeNavigationGuard = () => Promise.resolve(true);
+  await act(async () => {
+    container!.querySelector<HTMLButtonElement>(".sync-toast__action-btn--secondary")?.click();
     await flush();
   });
   expect(container.querySelector(".sync-toast")).toBeNull();
   const lastEmailsReq = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/emails?")).at(-1) || "";
   expect(lastEmailsReq).toContain("triage_state=spam");
+  expect(container.querySelector<HTMLButtonElement>('[data-testid="sidebar-secondary-toggle"]')?.getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector('[data-testid="sidebar-spam-item"]')?.getAttribute("aria-current")).toBe("page");
+  expect(localStorage.getItem("zymail:sidebar:secondary-expanded")).toBeNull();
 });
 
 test("UI-02: leaving search view clears draft and committedValue so non-search pages do not stay dirty", async () => {
