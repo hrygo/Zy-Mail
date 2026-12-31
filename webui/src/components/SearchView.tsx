@@ -55,6 +55,7 @@ function buildIncludeSpamRescueFilters(context: MailSearchContext): MailSearchFi
   return normalizeMailSearchFilters({
     ...context.filters,
     direction: "inbound",
+    level: "all",
     triageState: "spam",
     includeSpam: false,
   });
@@ -145,7 +146,8 @@ function scopeDescription(filters: MailSearchFilters): string {
   if (filters.triageState === "spam") {
     return `${scopeLabel(filters.direction)}（仅垃圾邮件）`;
   }
-  return `${scopeLabel(filters.direction)}（${filters.includeSpam ? "含" : "不含"}垃圾邮件）`;
+  const includesSpam = filters.triageState === "all" && filters.includeSpam;
+  return `${scopeLabel(filters.direction)}（${includesSpam ? "含" : "不含"}垃圾邮件）`;
 }
 
 export function SearchView({
@@ -486,6 +488,15 @@ export function SearchView({
 
   const staleResults = loading && results.length > 0;
   const showSkeleton = loading && results.length === 0;
+  const effectivelyIncludesSpam = context.filters.triageState === "all" && context.filters.includeSpam;
+  const canSearchSpam = context.filters.triageState !== "spam" && !effectivelyIncludesSpam;
+  const allDirectionFilters = normalizeMailSearchFilters({
+    ...context.filters,
+    direction: "all",
+    ...(context.filters.triageState === "spam" ? { triageState: "all" } : {}),
+  });
+  const canBroadenToAllMail = context.filters.direction !== "all"
+    && (context.filters.triageState !== "spam" || isMailSearchContextEffective({ ...context, filters: allDirectionFilters }));
 
   return (
     <section ref={rootRef} className="search-view" aria-label="全局邮件搜索" aria-busy={loading}>
@@ -796,19 +807,19 @@ export function SearchView({
             <div className="search-view__empty" role="status">
               <strong>没有找到匹配邮件</strong>
               <span>未找到{hasQuery ? <>“{context.query}”</> : "当前条件"}的结果，尝试移除条件或扩大范围。</span>
-              {(hasFilters || context.filters.direction !== "all" || (!context.filters.includeSpam && context.filters.triageState !== "spam")) && (
+              {(hasFilters || canBroadenToAllMail || canSearchSpam) && (
                 <div className="search-view__empty-actions">
                   {hasFilters && <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>清除条件</button>}
-                  {context.filters.direction !== "all" && (
+                  {canBroadenToAllMail && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => onFiltersApply(normalizeMailSearchFilters({ ...context.filters, direction: "all" }))}
+                      onClick={() => onFiltersApply(allDirectionFilters)}
                     >
                       改搜全部邮件
                     </button>
                   )}
-                  {!context.filters.includeSpam && context.filters.triageState !== "spam" && (
+                  {canSearchSpam && (
                     <button
                       type="button"
                       data-testid="search-include-spam-btn"

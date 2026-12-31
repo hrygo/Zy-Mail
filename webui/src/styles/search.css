@@ -2553,6 +2553,11 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-nav__item--acti
   .sidebar-nav__item--active::before {
     background: Highlight;
   }
+
+  .workspace-sidebar-nav .sidebar-nav__secondary-toggle:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
@@ -2868,7 +2873,7 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   .zymail-header__btn--onboarding,
   .sidebar-hub__status-trigger,
   .sidebar-hub__settings-trigger,
-  .sidebar-nav__secondary-toggle,
+  .workspace-sidebar-nav .sidebar-nav__secondary-toggle,
   .sidebar-nav__secondary-chevron {
     transition: none;
   }
