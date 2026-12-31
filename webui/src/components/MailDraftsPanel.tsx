@@ -3218,7 +3218,8 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
               <div className="mail-drafts-title-copy ui-header-leading">
                 <h1 id="mail-drafts-title" className="ui-header-title">草稿箱</h1>
                 <span
-                  className="mail-drafts-role-badge"
+                  className="mail-drafts-role-badge ui-header-pill"
+                  data-tone="info"
                   title={
                     filter === "done"
                       ? "已投递的历史邮件记录"
@@ -3339,7 +3340,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       aria-label={tabCount > 0 ? `${label}（${tabCount} 封）` : label}
                       data-count={tabCount > 0 ? String(tabCount) : undefined}
                       tabIndex={filter === value ? 0 : -1}
-                      className={`mail-drafts-filter-chip${value === "personal" ? " mail-drafts-filter-chip--personal" : ""}${value === "exceptions" ? " mail-drafts-filter-chip--exceptions" : ""} ${filter === value ? "active" : ""}`}
+                      className={`mail-drafts-filter-chip${filter === value ? " active" : ""}`}
                       onClick={() => handleFilterChange(value)}
                     >
                       {label}
