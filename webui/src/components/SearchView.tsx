@@ -109,6 +109,8 @@ export type SearchViewProps = {
   onRetry: () => void;
   onSelect: (mail: Mail) => void;
   selectedIds?: ReadonlySet<number>;
+  bulkSelectOpen?: boolean;
+  onToggleBulkSelect?: () => void;
   onToggleSelect?: (mail: Mail, shiftKey: boolean) => void;
   selectionBar?: React.ReactNode;
   batchBar?: React.ReactNode;
@@ -179,6 +181,8 @@ export function SearchView({
   onRetry,
   onSelect,
   selectedIds,
+  bulkSelectOpen = false,
+  onToggleBulkSelect,
   onToggleSelect,
   selectionBar,
   batchBar,
@@ -876,7 +880,22 @@ export function SearchView({
             </div>
           ) : (
             <>
-              <div className="search-view__result-count">第 {context.page} / {Math.max(1, pageCount)} 页</div>
+              <div className="search-view__result-count">
+                <span>第 {context.page} / {Math.max(1, pageCount)} 页</span>
+                {onToggleBulkSelect && (
+                  <button
+                    type="button"
+                    data-testid="mailbox-bulk-select-toggle"
+                    className={`btn btn-xs ${bulkSelectOpen ? "btn-tint-blue" : "btn-ghost"} mailbox-bulk-select-toggle`}
+                    aria-pressed={bulkSelectOpen}
+                    aria-label="批量选择邮件"
+                    title={bulkSelectOpen ? "收起批量选择栏" : "批量选择邮件"}
+                    onClick={onToggleBulkSelect}
+                  >
+                    <UiIcon name="check-square" size={13} />
+                  </button>
+                )}
+              </div>
               {selectionBar}
               <div ref={resultsScrollRef} className="search-view__results-scroll" onScroll={(event) => onScrollTopChange?.(event.currentTarget.scrollTop)}>
                 <MailList
@@ -885,7 +904,7 @@ export function SearchView({
                   mails={results}
                   selectedId={selectedEmailId ?? undefined}
                   selectedIds={selectedIds}
-                  batchModeActive={Boolean(selectedIds && selectedIds.size > 0)}
+                  batchModeActive={bulkSelectOpen || Boolean(selectedIds && selectedIds.size > 0)}
                   onSelect={onSelect}
                   onToggleSelect={loading ? undefined : onToggleSelect}
                   onToggleRead={loading ? undefined : onReadRequest}

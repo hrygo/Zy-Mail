@@ -227,9 +227,11 @@ export function PromptUnavailable({ message }: { message?: string | null }) {
         color: "var(--status-warning-fg)",
         fontSize: "var(--font-xs)",
         fontWeight: "var(--weight-semibold)",
-        whiteSpace: "normal",
-        wordBreak: "keep-all",
-        overflowWrap: "break-word",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        minWidth: 0,
+        maxWidth: "100%",
       }}
     >
       {message || "无法生成提示词"}
@@ -710,6 +712,7 @@ export function MailDetail({
     if (textToCopy) {
       navigator.clipboard.writeText(textToCopy);
       setCopied(true);
+      showTriageMessage(isSpam ? "已复制纯文本正文" : "已复制邮件正文", 2000);
       setTimeout(() => setCopied(false), 2000);
     }
   };
@@ -1575,7 +1578,7 @@ export function MailDetail({
               onOpenHumanCompose={onOpenHumanCompose}
               attachmentCount={attachments.length}
               merged
-              hideHint={isSpam}
+              hideHint
             />
             {embeddedInToday && todaySlot?.primaryActions}
           </div>
@@ -1620,6 +1623,8 @@ export function MailDetail({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary mail-detail__btn--compact-narrow"
+                aria-label="跟踪进展"
+                aria-expanded={trackProgressOpen}
                 disabled={trackSubmitting}
                 onClick={() => {
                   const nextOpen = !trackProgressOpen;
@@ -1746,7 +1751,7 @@ export function MailDetail({
         </div>
 
         {/* Integrated Segmented View Tabs + Copy Action (merged into 40px bar) */}
-        <div className={`mail-detail__body-tools${activeTab === "body" && !isLight ? " mail-detail__body-tools--dark" : ""}`}>
+        <div className="mail-detail__body-tools">
           <div className="mail-detail__tablist" role="tablist" aria-label="邮件内容视图">
             <button
               type="button"
@@ -1801,11 +1806,11 @@ export function MailDetail({
             <button
               type="button"
               onClick={handleCopyBody}
-              aria-label={isSpam ? "复制纯文本正文" : "复制邮件正文"}
-              title={isSpam ? "安全隔离：仅复制纯文本正文" : "复制邮件正文"}
+              aria-label={copied ? (isSpam ? "已复制纯文本正文" : "已复制邮件正文") : (isSpam ? "复制纯文本正文" : "复制邮件正文")}
+              title={copied ? "已复制" : (isSpam ? "安全隔离：仅复制纯文本正文" : "复制邮件正文")}
               className="btn btn-xs btn-ghost mail-detail__copy-btn"
             >
-              <UiIcon name="clipboard" size={13} />
+              <UiIcon name={copied ? "check-circle" : "clipboard"} size={13} />
               <span className="mail-detail__copy-btn-label">
                 {copied ? "✓ 已复制" : (isSpam ? "复制纯文本" : "复制正文")}
               </span>
@@ -2010,7 +2015,7 @@ export function MailDetail({
                 <UiIcon name="clipboard" size={14} />
                 <span>关联 <strong>{pendingActionsFromDetail}</strong> 项待办未完成</span>
                 <span className="mail-detail__linked-pending-hint">
-                  （点击右上角「标记已处理」可一并结项）
+                  （点击上方「标记已处理」可一并结项）
                 </span>
               </div>
               <button

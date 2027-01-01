@@ -223,13 +223,21 @@ describe("UI/UX layout consistency contract", () => {
 
     const indexCoarse = extractMediaBlocks(indexCss, "@media (pointer: coarse)");
     const todayCoarse = extractMediaBlocks(todayCss, "@media (pointer: coarse)");
-    expect(indexCoarse).toContain(".mail-detail__native-header");
-    expect(indexCoarse).toContain(".thread-detail__topbar");
-    expect(indexCoarse).toContain(".mailbox-filter-strip");
-    expect(indexCoarse).toContain(".mail-detail__tablist");
-    expect(todayCoarse).toContain(".today-subnav__tabs");
-    expect(todayCoarse).toContain(".today-detail-heading");
-    expect(todayCoarse).toContain(".today-reader-nav");
+    expectRuleProps(indexCoarse, ".mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mail-detail__tablist", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mailbox-filter-strip", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".thread-detail__topbar", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mail-detail__btn--compact-narrow", ["min-width: var(--button-target-coarse);"]);
+    expectRuleProps(todayCoarse, ".today-subnav", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-subnav__tabs", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-detail-heading", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-reader-nav", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCss, ".mail-detail__body-tools", ["flex: 0 1 auto;", "min-width: 0;"]);
+    const searchRowRule = readCssRuleBodies(searchCss, ".search-view__list-pane .mail-row");
+    expect(searchRowRule).toContain("padding-block: var(--space-2);");
+    expect(searchRowRule).not.toMatch(/(?:^|[;\s])padding\s*:/);
     expect(readCssRuleBodies(indexCss, ".mail-detail__overflow-wrap--standalone")).not.toContain("display: none;");
 
     // Unified list title (13px), Knowledge summary (12px), date (11px), and detail reading body (14px)

@@ -410,6 +410,7 @@ describe("Shared button design tokens", () => {
       ".today-drawer-tab",
       ".today-report-tab",
       ".today-report-more-item",
+      ".mailbox-filter-chip",
       ".mail-detail__tab",
       ".mail-detail__override-item",
       ".mailbox-filter-popover__item",
@@ -462,7 +463,7 @@ describe("Shared button design tokens", () => {
     expect(waitViolations).toEqual([]);
   });
 
-  it("unifies all 8 segmented controls onto --native-action-height, --native-segmented-track-*, and --native-segmented-thumb-fg", () => {
+  it("unifies all 11 segmented controls onto --native-action-height, --native-segmented-track-*, and --native-segmented-thumb-fg", () => {
     const draftsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/drafts.css"), "utf8");
     const settingsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/settings.css"), "utf8");
     const serviceStatusCss = readFileSync(resolve(process.cwd(), "webui/src/styles/service-status.css"), "utf8");
@@ -471,12 +472,15 @@ describe("Shared button design tokens", () => {
     const tracks: Array<[string, string, string]> = [
       ["index.css", indexCss, ".segmented-control"],
       ["index.css", indexCss, ".mailbox-mode-switch"],
+      ["index.css", indexCss, ".mailbox-filter-strip"],
+      ["index.css", indexCss, ".mail-detail__tablist"],
       ["index.css", indexCss, ".action-items-status-control"],
       ["drafts.css", draftsCss, ".mail-drafts-filter-chips"],
       ["drafts.css", draftsCss, ".mail-draft-view-tabs"],
       ["settings.css", settingsCss, ".settings-segmented"],
       ["service-status.css", serviceStatusCss, ".sync-segmented"],
       ["today.css", todayCss, ".today-segmented"],
+      ["today.css", todayCss, ".today-subnav__tabs"],
     ];
     const readTopLevelRule = (css: string, selector: string): string => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -494,12 +498,15 @@ describe("Shared button design tokens", () => {
     const activeThumbs: Array<[string, string, string]> = [
       ["index.css", indexCss, ".segmented-btn--active"],
       ["index.css", indexCss, ".mailbox-mode-switch__option--active"],
+      ["index.css", indexCss, ".mailbox-filter-chip--active,\n.mailbox-filter-chip[aria-pressed=\"true\"]"],
+      ["index.css", indexCss, ".mail-detail__tab--active"],
       ["index.css", indexCss, ".action-items-status-option--active,\n.action-items-status-option--active:hover"],
       ["drafts.css", draftsCss, ".mail-drafts-filter-chip.active"],
       ["drafts.css", draftsCss, ".mail-draft-view-tabs .mail-draft-tab-btn.active"],
       ["settings.css", settingsCss, ".settings-segmented__item--active"],
       ["service-status.css", serviceStatusCss, ".sync-segmented-btn.is-active"],
       ["today.css", todayCss, ".today-segmented-btn--active"],
+      ["today.css", todayCss, ".today-subnav-tab--active"],
     ];
     for (const [name, css, selector] of activeThumbs) {
       const rule = readCssRule(css, selector);

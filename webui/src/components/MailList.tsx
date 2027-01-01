@@ -258,7 +258,8 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
         ) : null;
 
         const showPriorityBadge = Boolean(mail.level && normalizePriorityCode(mail.level) !== "P2");
-        const hasGutter = hasReadControl || (hasSelectControl && batchModeActive);
+        const checkboxInteractive = batchModeActive || isChecked;
+        const hasGutter = hasReadControl || (hasSelectControl && checkboxInteractive);
 
         const rowClassName = [
           "mail-row",
@@ -299,6 +300,8 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
                   type="checkbox"
                   className="mail-row__checkbox"
                   checked={isChecked}
+                  tabIndex={checkboxInteractive ? 0 : -1}
+                  aria-hidden={!checkboxInteractive || undefined}
                   aria-label={`选择邮件：${mail.subject || "(无主题)"}`}
                   onChange={() => {}}
                   onClick={(event) => {

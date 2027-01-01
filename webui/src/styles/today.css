@@ -194,6 +194,22 @@
   box-shadow: var(--focus-ring);
 }
 
+.today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) :is(.btn, .btn.btn-sm, .btn.btn-xs) {
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
+}
+
+.today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) .btn.btn-icon {
+  width: var(--native-action-height);
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
+}
+
+.today-page :is(.mail-detail__native-header, .thread-detail__topbar) :is(.btn.btn-sm.mail-compose-split__main, .btn.btn-sm.mail-compose-split__toggle) {
+  height: calc(var(--native-action-height) - 2px);
+  min-height: calc(var(--native-action-height) - 2px);
+}
+
 .today-page .btn.btn-sm.mail-compose-split__main {
   border-top-left-radius: var(--radius-sm);
   border-bottom-left-radius: var(--radius-sm);
@@ -513,9 +529,11 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   transform: scale(var(--button-press-scale));
 }
 
+.today-page .today-subnav-tab:focus-visible,
 .today-subnav-tab:focus-visible {
   outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .today-subnav-tab--active {
@@ -3542,7 +3560,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-reader > .thread-detail {
-  padding: var(--mail-detail-padding-y) var(--mail-detail-padding-x);
+  padding: 0;
 }
 
 .today-detail-close-btn {
@@ -5515,7 +5533,8 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .today-pill-btn:active,
   .today-text-button:active,
   .today-expand-actions-btn:active,
-  .today-report-tab:active {
+  .today-report-tab:active,
+  .today-subnav-tab:active {
     transform: none;
   }
   .today-spin {
@@ -5781,6 +5800,12 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
   .today-page .btn,
   .today-page .btn.btn-sm,
+  .today-page .btn.btn-xs,
+  .today-page .btn.btn-icon,
+  .today-page .btn.btn-sm.mail-compose-split__main,
+  .today-page .btn.btn-sm.mail-compose-split__toggle,
+  .today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) :is(.btn, .btn.btn-sm, .btn.btn-xs, .btn.btn-icon),
+  .today-page :is(.mail-detail__native-header, .thread-detail__topbar) :is(.btn.btn-sm.mail-compose-split__main, .btn.btn-sm.mail-compose-split__toggle),
   .today-page .today-header-actions .btn,
   .today-pill-btn,
   .today-text-button,
@@ -5808,6 +5833,20 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .track-progress-form input {
     min-height: var(--button-target-coarse);
     min-width: var(--button-target-coarse);
+  }
+
+  .today-page .btn.btn-icon,
+  .today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) .btn.btn-icon {
+    width: var(--button-target-coarse);
+    height: var(--button-target-coarse);
+    min-height: var(--button-target-coarse);
+    min-width: var(--button-target-coarse);
+  }
+
+  .today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) :is(.btn, .btn.btn-sm, .btn.btn-xs),
+  .today-page :is(.mail-detail__native-header, .thread-detail__topbar) :is(.btn.btn-sm.mail-compose-split__main, .btn.btn-sm.mail-compose-split__toggle) {
+    height: auto;
+    min-height: var(--button-target-coarse);
   }
 
   .today-segmented {

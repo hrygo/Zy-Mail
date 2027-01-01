@@ -945,6 +945,8 @@
 
 /* 2. SubToolbar (locked 40px single-row + narrow-rail container query S1/S2/S3) */
 .zy-subtoolbar {
+  position: relative;
+  z-index: var(--layer-raised);
   container-type: inline-size;
   container-name: sub-toolbar;
   display: flex;
@@ -1538,6 +1540,8 @@
   .today-plan-drawer,
   .search-view__advanced-filters,
   .mail-batch-bar,
+  .mail-detail__overflow-menu,
+  .mail-detail__override-menu,
   .mail-draft-more__menu,
   .mail-compose-split__menu,
   .action-item-card__more-menu,
@@ -1553,6 +1557,7 @@
 
   .zy-badge,
   .zy-priority-badge,
+  .mail-detail__state-badge,
   .zy-kbd,
   .zy-callout,
   .zy-empty-state,
@@ -1659,7 +1664,11 @@
   }
 
   .zy-modal__body:focus-visible,
-  .sync-activity-row:focus-visible {
+  .sync-activity-row:focus-visible,
+  .mailbox-filter-chip:focus-visible,
+  .mail-detail__tab:focus-visible,
+  .today-subnav-tab:focus-visible,
+  .mail-drafts-filter-chip:focus-visible {
     outline-offset: -2px;
   }
 }

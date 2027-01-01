@@ -1669,6 +1669,10 @@ html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondar
 }
 
 .search-view__result-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   flex: 0 0 auto;
   padding: var(--space-1) var(--space-3);
   border-bottom: var(--border-width) solid var(--border-subtle);
@@ -1788,26 +1792,32 @@ html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondar
 /* Search List Responsive Density & Non-essential Elements Collapse */
 .search-view__list-pane .mail-row {
   cursor: pointer;
-  padding: var(--space-2) var(--space-3);
+  padding-block: var(--space-2);
+  padding-inline-end: var(--space-3);
   gap: var(--space-1);
 }
 
+.search-view__list-pane .mail-row:not(.mail-row--has-gutter) {
+  padding-inline-start: var(--space-3);
+}
+
 .search-view__list-pane .mail-row:hover {
-  border-color: var(--row-border-hover);
+  border-bottom-color: var(--color-transparent);
   background: var(--row-bg-hover);
 }
 
 .search-view__list-pane .mail-row--selected {
-  border-color: var(--row-border-selected);
+  border-bottom-color: var(--color-transparent);
   background: var(--row-bg-selected);
 }
 
-.mail-row__snippet {
+.search-view__list-pane .mail-row__snippet {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .mail-row__match-highlight {

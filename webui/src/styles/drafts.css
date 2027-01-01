@@ -118,7 +118,7 @@
 
 .mail-drafts-filter-chip:focus-visible {
   outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .mail-drafts-filter-chip:disabled {
@@ -1150,14 +1150,6 @@ details.mail-draft-tech-details[open] > summary {
 .mail-draft-audit-meta-strip {
   padding-bottom: var(--space-2-5);
   border-bottom: var(--border-width) solid var(--border-divider);
-}
-
-.mail-draft-email-card__title {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  flex: 1;
 }
 
 .mail-draft-eyebrow {

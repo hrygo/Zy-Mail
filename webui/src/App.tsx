@@ -3689,6 +3689,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               }}
               onSelect={selectSearchMail}
               selectedIds={selectedMailIds}
+              bulkSelectOpen={mailBulkSelectOpen}
+              onToggleBulkSelect={() => setMailBulkSelectOpen((v) => !v)}
               onToggleSelect={handleToggleMailSelect}
               selectionBar={activeSelectionBar}
               batchBar={activeBatchBar}

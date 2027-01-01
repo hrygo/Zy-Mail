@@ -409,7 +409,8 @@ export function ThreadDetail({
               onOpenHumanCompose={onOpenHumanCompose}
               latest
               attachmentCount={latestMail.attachment_count ?? 0}
-              hideHint={hasSpamInThread}
+              merged
+              hideHint
             />
           )}
           {hasSpamInThread ? (

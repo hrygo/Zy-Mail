@@ -4791,6 +4791,24 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             <div className="mail-draft-detail-body mail-draft-detail-body--simple">
               <DraftNotices error={error} message={message} />
 
+              {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
+                <AgentApprovalSection
+                  key={`${draft.draft_id}:${draft.current_revision_id}`}
+                  api={approvalApi}
+                  draftId={draft.draft_id}
+                  initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
+                  expanded={approvalDrawerOpen}
+                  onDetailChange={setApprovalDetailActive}
+                  onRequestChange={setApprovalRequestId}
+                  onSummaryChange={setApprovalSummary}
+                  externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
+                  tryBeginOperation={tryBeginApprovalOperation}
+                  finishOperation={finishApprovalOperation}
+                  readOnly={draft.status !== "awaiting_confirmation"}
+                  onRequestEdit={draft.status === "awaiting_confirmation" ? startEdit : undefined}
+                />
+              )}
+
               {activeTab === "review" ? (
                 <div className="mail-draft-tab-content mail-draft-tab-content--review">
                   {draft.status === "sent_unverified" ? (
@@ -4966,24 +4984,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       </div>
                     </section>
                   ) : null}
-
-                  {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
-                    <AgentApprovalSection
-                      key={`${draft.draft_id}:${draft.current_revision_id}`}
-                      api={approvalApi}
-                      draftId={draft.draft_id}
-                      initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
-                      expanded={approvalDrawerOpen}
-                      onDetailChange={setApprovalDetailActive}
-                      onRequestChange={setApprovalRequestId}
-                      onSummaryChange={setApprovalSummary}
-                      externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
-                      tryBeginOperation={tryBeginApprovalOperation}
-                      finishOperation={finishApprovalOperation}
-                      readOnly={draft.status !== "awaiting_confirmation"}
-                      onRequestEdit={draft.status === "awaiting_confirmation" ? startEdit : undefined}
-                    />
-                  )}
 
                   {draft.current_revision ? (
                     <section className="mail-draft-email-card" aria-labelledby="mail-draft-email-title">
@@ -5167,7 +5167,27 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       </div>
                     </section>
                   ) : (
-                    <p className="mail-draft-muted">这封邮件还没有可显示的内容。</p>
+                    <>
+                      <div className="mail-draft-audit-meta-strip">
+                        <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
+                          {STATUS_LABELS[draft.status]}
+                        </span>
+                        {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
+                          const expiryText = approvalSummary.pendingCount > 0
+                            ? approvalSummary.hasInvalidPending
+                              ? "请求已失效"
+                              : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
+                            : null;
+                          return expiryText ? (
+                            <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
+                              <UiIcon name="clock" size={11} /> {expiryText}
+                            </span>
+                          ) : null;
+                        })()}
+                        <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
+                      </div>
+                      <p className="mail-draft-muted">这封邮件还没有可显示的内容。</p>
+                    </>
                   )}
                 </div>
               ) : (
@@ -5176,6 +5196,18 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
                       {STATUS_LABELS[draft.status]}
                     </span>
+                    {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
+                      const expiryText = approvalSummary.pendingCount > 0
+                        ? approvalSummary.hasInvalidPending
+                          ? "请求已失效"
+                          : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
+                        : null;
+                      return expiryText ? (
+                        <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
+                          <UiIcon name="clock" size={11} /> {expiryText}
+                        </span>
+                      ) : null;
+                    })()}
                     {isAgentActor(draft.current_revision?.created_by) && (
                       <span className="mail-draft-actor-chip mail-draft-actor-chip--agent" title="由 AI 助手起草">
                         <UiIcon name="bot" size={11} /> AI 助手起草

@@ -388,7 +388,14 @@ test("targets the same newest message as the timeline even when API order is uns
   await renderThread(fetchMock, { onOpenHumanCompose });
   expect(container.querySelector(".thread-message__subject")?.textContent).toBe("最新来信");
   const topbar = container.querySelector(".thread-detail__topbar")!;
-  const replyAll = Array.from(topbar.querySelectorAll("button")).find((button) => button.textContent?.includes("回复全部"));
+  expect(topbar.getAttribute("role")).toBe("toolbar");
+  const summaryEl = container.querySelector(".thread-summary")!;
+  expect(Boolean(topbar.compareDocumentPosition(summaryEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(topbar.querySelector(".thread-summary__count")).not.toBeNull();
+  const splitToggle = topbar.querySelector<HTMLButtonElement>(".mail-compose-split__toggle")!;
+  expect(splitToggle).not.toBeNull();
+  await act(async () => splitToggle.click());
+  const replyAll = Array.from(topbar.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((button) => button.textContent?.includes("回复全部"));
   expect(replyAll?.title).toContain("最新来信");
   const callsBeforeReply = fetchMock.mock.calls.length;
   await act(async () => replyAll?.click());
@@ -409,7 +416,7 @@ test("explains an outbound latest message and follows up its exact source", asyn
   };
   await renderThread(vi.fn().mockResolvedValue(response(outboundThread)), { onOpenHumanCompose });
   const topbar = container.querySelector(".thread-detail__topbar")!;
-  const followUp = Array.from(topbar.querySelectorAll("button")).find((button) => button.textContent?.includes("继续跟进最新"));
+  const followUp = Array.from(topbar.querySelectorAll("button")).find((button) => button.textContent?.includes("跟进最新"));
   expect(followUp).toBeDefined();
   expect(followUp?.title).toContain("原收件人");
   await act(async () => followUp?.click());
@@ -421,8 +428,9 @@ test("cannot bypass spam restrictions through the latest-message shortcut", asyn
   const spamThread = { ...threadResponse, emails: [{ ...threadResponse.emails[0], triage_state: "spam" as const }] };
   await renderThread(vi.fn().mockResolvedValue(response(spamThread)), { onOpenHumanCompose });
   const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>(".thread-detail__topbar .mail-compose-actions button"));
-  expect(buttons).toHaveLength(3);
+  expect(buttons).toHaveLength(2);
   expect(buttons.every((button) => button.disabled)).toBe(true);
+  expect(container.querySelector(".thread-detail__topbar .mail-compose-actions__hint")).toBeNull();
   for (const button of buttons) await act(async () => button.click());
   expect(onOpenHumanCompose).not.toHaveBeenCalled();
 });

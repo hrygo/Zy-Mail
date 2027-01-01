@@ -299,6 +299,7 @@ export function MailboxListPanel({
                   onResetAll={() => onLevelChange("all")}
                   label={priorityActiveCount ? formatPriorityLabel(levelFilter) : "筛选"}
                   className="mailbox-filter-more-btn"
+                  portal
                 >
                   <button
                     type="button"

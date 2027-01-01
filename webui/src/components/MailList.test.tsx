@@ -406,4 +406,20 @@ test("hides P2 常规 badge across normal mailbox views while retaining P0/P1 an
     root?.render(<MailList folder="inbound" mails={[p2Mail]} batchModeActive onSelect={vi.fn()} />);
   });
   expect(container.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(true);
+
+  const onToggleSelect = vi.fn();
+  await act(async () => {
+    root?.render(<MailList folder="inbound" mails={[p2Mail, p1Mail]} batchModeActive={false} selectedIds={new Set([p1Mail.id])} onToggleSelect={onToggleSelect} onSelect={vi.fn()} />);
+  });
+  const checkboxes = Array.from(container.querySelectorAll<HTMLInputElement>("input.mail-row__checkbox"));
+  expect(checkboxes[0]?.tabIndex).toBe(-1);
+  expect(checkboxes[0]?.getAttribute("aria-hidden")).toBe("true");
+  expect(checkboxes[1]?.tabIndex).toBe(0);
+  expect(checkboxes[1]?.getAttribute("aria-hidden")).toBeNull();
+
+  await act(async () => {
+    root?.render(<MailList folder="inbound" mails={[p2Mail, p1Mail]} batchModeActive onToggleSelect={onToggleSelect} onSelect={vi.fn()} />);
+  });
+  const activeCheckboxes = Array.from(container.querySelectorAll<HTMLInputElement>("input.mail-row__checkbox"));
+  expect(activeCheckboxes.every((el) => el.tabIndex === 0 && el.getAttribute("aria-hidden") === null)).toBe(true);
 });

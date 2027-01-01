@@ -1977,11 +1977,13 @@ test("hardens algorithmic spam detail: hides handle, locks priority, restores sp
   expect(container.querySelector(".mail-detail__spam-banner")?.textContent).toContain("拦截依据：命中高危发件特征");
   expect(container.textContent).not.toContain("关联 1 项待办未完成");
 
-  // Copy body copies plain text only
+  // Copy body copies plain text only and updates accessible label + status toast
   const copyBtn = container.querySelector<HTMLButtonElement>(".mail-detail__copy-btn");
   expect(copyBtn?.textContent).toContain("复制纯文本");
   await act(async () => copyBtn?.click());
   expect(writeText).toHaveBeenCalledWith("纯文本内容");
+  expect(copyBtn?.getAttribute("aria-label")).toBe("已复制纯文本正文");
+  expect(container.querySelector(".mail-detail__status-toast")?.textContent).toContain("已复制纯文本正文");
 
   // Action tab status localized to Chinese
   const actionsTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
@@ -2138,4 +2140,59 @@ test("highlights search query tokens safely in subject, plain text body, and HTM
   expect(srcDoc).toContain("zymail-search-highlight");
   expect(srcDoc).not.toContain("</script><img");
   expect(srcDoc).toContain("\\u003c/script>");
+});
+
+test("exposes aria-label/aria-expanded on outbound track button, hides non-spam hint, and mounts headerClose in native header", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (String(url).includes("/thread")) {
+      return Promise.resolve({ ok: true, json: async () => ({ thread_id: "t-101", count: 1, emails: [] }) });
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({
+        email: {
+          id: 101,
+          message_id: "<m101@example.com>",
+          subject: "发件跟踪测试",
+          from_name: "我",
+          from_addr: "me@example.com",
+          date: "2026-12-30T09:00:00+08:00",
+          direction: "outbound",
+          is_read: 1,
+          triage_state: "handled",
+          text_body: "已发出正文。",
+        },
+        actions: [],
+        attachments: [],
+        threadMails: [],
+      }),
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<MailDetail id={101} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(container.querySelector(".mail-detail__native-header .mail-compose-actions__hint")).toBeNull();
+  const trackBtn = container.querySelector<HTMLButtonElement>('button[aria-label="跟踪进展"]');
+  expect(trackBtn).not.toBeNull();
+  expect(trackBtn?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    trackBtn?.click();
+    await Promise.resolve();
+  });
+  expect(trackBtn?.getAttribute("aria-expanded")).toBe("true");
+
+  await act(async () => {
+    root?.render(<MailDetail id={101} embeddedInToday todaySlot={{ headerClose: <button type="button" data-testid="today-close">关闭</button> }} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector(".mail-detail__native-header [data-testid='today-close']")).not.toBeNull();
+  expect(container.querySelector(".mail-detail__state-badge--handled")).not.toBeNull();
 });

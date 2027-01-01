@@ -161,3 +161,16 @@ test("merged split mode supports ArrowDown open and roving arrow/Home/End menu n
   });
   expect(document.activeElement).toBe(items[0]);
 });
+
+test("omits unavailable-reason hint and aria-describedby when hideHint is true", async () => {
+  await renderActions({
+    mail: { id: 0, direction: "inbound", subject: "无 ID 邮件" },
+    onOpenHumanCompose: undefined,
+    merged: true,
+    hideHint: true,
+  });
+  expect(container.querySelector(".mail-compose-actions__hint")).toBeNull();
+  const buttons = Array.from(container.querySelectorAll("button"));
+  expect(buttons.length).toBeGreaterThan(0);
+  expect(buttons.every((b) => !b.getAttribute("aria-describedby"))).toBe(true);
+});

@@ -4507,10 +4507,13 @@ test("spam search restore shows Undo toast, non-spam views suppress stale spam t
       Array.from(container!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("返回搜索结果"))?.click();
       await flush();
     });
+    const bulkToggle = container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]');
+    expect(bulkToggle).not.toBeNull();
     await act(async () => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.click();
+      bulkToggle!.click();
       await flush();
     });
+    expect(container!.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(true);
     await act(async () => {
       container!.querySelector<HTMLInputElement>(".mail-row__checkbox")?.click();
       await flush();

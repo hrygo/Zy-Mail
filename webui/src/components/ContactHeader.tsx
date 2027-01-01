@@ -245,10 +245,10 @@ export function ContactHeader({
                     }}
                     className={`btn btn-xs contact-header-action-btn ${expanded ? "btn-tint-blue" : "btn-ghost"}`}
                   >
-                    <span>
+                    <span className="contact-header-recipient-summary">
                       {expanded
                         ? "收起联系人 ▴"
-                        : `至 ${toContacts[0]?.name || "收件人"}${totalRecipients > 1 ? ` 等 ${totalRecipients} 人` : ""} ▾`}
+                        : `${toContacts[0] ? `至 ${toContacts[0].name}` : `抄送 ${ccContacts[0]?.name || "抄送人"}`}${totalRecipients > 1 ? ` 等 ${totalRecipients} 人` : ""} ▾`}
                     </span>
                   </button>
                 </>
