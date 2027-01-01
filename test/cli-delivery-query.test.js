@@ -131,4 +131,56 @@ describe("query delivery", () => {
     conn.close();
     assert.ok(migrations > 0, "schema unexpectedly missing");
   });
+
+it("surfaces PREVIEW_DRAFT next_action and fallback details when reply target was unavailable", () => {
+    const db = createDatabase(dbPath);
+    const draftId = newPublicId("dr");
+    const rev1 = newPublicId("dv");
+    const rev2 = newPublicId("dv");
+    const approvalId = newPublicId("req");
+    const requestId = newPublicId("req");
+    const deliveryId = newPublicId("req");
+    const hash1 = `sha256:${createHash("sha256").update(rev1).digest("hex")}`;
+    const hash2 = `sha256:${createHash("sha256").update(rev2).digest("hex")}`;
+    const at = new Date().toISOString();
+    db.prepare("INSERT INTO mail_drafts (draft_id, version, status, last_error_code, created_at, updated_at) VALUES (?, 2, 'draft', 'DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE', ?, ?)").run(draftId, at, at);
+    db.prepare("INSERT INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, reply_to_api_mid, created_by, created_at) VALUES (?, ?, 1, ?, ?, '[]', '[]', 'Original', '<p>body</p>', 'reply', 'target-mid', 'agent:compose', ?)").run(rev1, draftId, hash1, JSON.stringify(["a@example.test"]), at);
+    db.prepare("INSERT INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, created_by, created_at) VALUES (?, ?, 2, ?, ?, '[]', '[]', 'Re: Original', '<p>body</p>', 'new', 'agent:compose', ?)").run(rev2, draftId, hash2, JSON.stringify(["a@example.test"]), at);
+    db.prepare("UPDATE mail_drafts SET current_revision_id = ? WHERE draft_id = ?").run(rev1, draftId);
+    db.prepare("INSERT INTO mail_approval_requests (request_id, draft_id, revision_id, content_hash, policy_fingerprint, requested_actor, purpose, status, created_at, expires_at, approved_at, approved_by) VALUES (?, ?, ?, ?, 'test', 'agent:compose', 'cli_send', 'approved', ?, ?, ?, 'local_user')").run(approvalId, draftId, rev1, hash1, at, at, at);
+    db.prepare("INSERT INTO mail_delivery_attempts (delivery_id, request_id, draft_id, revision_id, approval_request_id, content_hash, actor, stage, created_at, updated_at, safe_error_code) VALUES (?, ?, ?, ?, ?, ?, 'agent:compose', 'not_sent', ?, ?, 'DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE')").run(deliveryId, requestId, draftId, rev1, approvalId, hash1, at, at);
+    db.prepare("UPDATE mail_approval_requests SET status = 'consumed', consumed_delivery_id = ? WHERE request_id = ?").run(deliveryId, approvalId);
+    db.prepare("UPDATE mail_drafts SET current_revision_id = ? WHERE draft_id = ?").run(rev2, draftId);
+    db.prepare("INSERT INTO mail_draft_events (event_id, draft_id, revision_id, event_type, payload_hash, payload_json, actor, created_at) VALUES (?, ?, ?, 'revised', ?, ?, 'agent:compose', ?)").run(
+      newPublicId("de"),
+      draftId,
+      rev2,
+      hash2,
+      JSON.stringify({
+        previous_revision_id: rev1,
+        revision_id: rev2,
+        revision_no: 2,
+        fallback_applied: true,
+        fallback_reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+        previous_mode: "reply",
+        next_mode: "new",
+        approval_status: "reconfirmation_required",
+      }),
+      at,
+    );
+    db.close();
+
+    const res = JSON.parse(run(["delivery", deliveryId, "--agent-json"]).stdout);
+    assert.equal(res.status, "ready");
+    assert.equal(res.code, "DELIVERY_READY");
+    assert.equal(res.data.stage, "not_sent");
+    assert.equal(res.data.server_accepted, false);
+    assert.equal(res.data.fallback.applied, true);
+    assert.equal(res.data.fallback.previous_mode, "reply");
+    assert.equal(res.data.fallback.next_mode, "new");
+    assert.equal(res.data.fallback.revision_id, rev2);
+    assert.equal(res.next_action.code, "PREVIEW_DRAFT");
+    assert.equal(res.next_action.draft_id, draftId);
+    assert.equal(res.next_action.fallback_revision_id, rev2);
+  });
 });

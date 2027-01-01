@@ -1141,3 +1141,413 @@ test("an unpersistable detail is still refused by the storage validator", async 
     (error) => error.code === "DRAFT_REVISION_INVALID",
   );
 });
+
+// ── Issue #169: cloud reply target unavailable fallback ──────────────────────
+import { TEST_POLICY_RECIPIENT } from "../src/policy/recipient-policy.js";
+import { createMailDraftWorkflow } from "../src/services/mail-draft-workflow.js";
+import { createObjectStore } from "../src/workspace/object-store.js";
+
+test("cloud-deleted reply target cached locally auto-appends a lossless mode='new' revision without sending and succeeds after fresh preview + confirmation", async (t) => {
+  const fx = fixture(t);
+  const { db, draftService, approvalService } = fx;
+  const emailId = insertInboundTarget(db, { apiMid: "deleted-cloud-target-mid", messageId: "<deleted@example.test>" });
+  db.prepare("UPDATE emails SET subject = ? WHERE id = ?").run("预算审批报告", emailId);
+  const attachment = createManagedAttachment(db, { filename: "预算明细.xlsx", size: 128 });
+
+  const authoredHtml = '<p>请查收最新预算说明。</p><div class="zymail-signature">-- 张三</div>';
+  const created = await draftService.createDraft(draftRequest({
+    to: ["lead@example.test"],
+    cc: ["finance@example.test"],
+    bcc: ["archive@example.test"],
+    subject: "预算审批报告",
+    html_body: authoredHtml,
+    mode: "reply",
+    reply_to_api_mid: "deleted-cloud-target-mid",
+    reply_target_rfc_message_id: "<deleted@example.test>",
+    attachments: [attachment.resource_id],
+  }));
+  const initialRevision = created.current_revision;
+  const signatureOccurrencesBefore = (initialRevision.html_body.match(/zymail-signature/g) || []).length;
+  const preview1 = approvalService.preview({ draft_id: created.draft_id, actor: "local_user" });
+
+  let cloudDeleted = true;
+  const sentRequests = [];
+  const deliveryService = createMailDraftDeliveryService({
+    db,
+    approvalService,
+    stageAttachments: async () => ({
+      stageDir: null,
+      attachments: [{ filename: attachment.filename, contentType: attachment.media_type, path: "/tmp/staged.xlsx" }],
+      manifest: [{ resource_id: attachment.resource_id, filename: attachment.filename, size: attachment.size }],
+    }),
+    finalizeAttachments: async () => ({
+      status: "ready",
+      total: 1,
+      materialized: 1,
+      pending: [],
+      errors: [],
+    }),
+    sessionFactory: () => ({
+      async init() {},
+      async readMessage(mid) {
+        if (mid === "deleted-cloud-target-mid" && cloudDeleted) return null;
+        return {
+          mid,
+          messageId: "<new-sent@example.test>",
+          subject: "Re: 预算审批报告",
+          htmlBody: initialRevision.html_body,
+          attachments: [{ filename: attachment.filename, size: attachment.size }],
+        };
+      },
+      async sendMail(req) {
+        sentRequests.push(req);
+        return {
+          mid: "new-sent-mid",
+          messageId: "<new-sent@example.test>",
+          uploadedAttachments: [{ sourceIndex: 0, filename: attachment.filename, size: attachment.size }],
+        };
+      },
+    }),
+    verifyAndPersist: async (options) => {
+      assert.equal(options.replyTo, null);
+      assert.equal(options.markReplyTarget, false);
+      return sentVerification({
+        apiMid: "new-sent-mid",
+        messageId: "<new-sent@example.test>",
+        attachments: [{ filename: attachment.filename, size: attachment.size }],
+      });
+    },
+  });
+
+  const firstAttempt = await deliveryService.confirmAndSend({
+    draft_id: created.draft_id,
+    actor: "local_user",
+    approval_token: preview1.approval_token,
+  });
+
+  assert.equal(firstAttempt.status, "failed");
+  assert.equal(firstAttempt.server_accepted, false);
+  assert.equal(firstAttempt.sent_api_mid, null);
+  assert.equal(firstAttempt.last_error_code, "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE");
+  assert.equal(sentRequests.length, 0);
+  assert.ok(firstAttempt.fallback);
+  assert.equal(firstAttempt.fallback.applied, true);
+  assert.equal(firstAttempt.fallback.reason, "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE");
+  assert.equal(firstAttempt.fallback.previous_mode, "reply");
+  assert.equal(firstAttempt.fallback.next_mode, "new");
+  assert.equal(firstAttempt.fallback.previous_revision_id, initialRevision.revision_id);
+  assert.equal(firstAttempt.fallback.revision_no, 2);
+  assert.equal(firstAttempt.fallback.approval_status, "reconfirmation_required");
+
+  const refreshed = draftService.getDraft(created.draft_id);
+  assert.equal(refreshed.status, "draft");
+  assert.equal(refreshed.version, 2);
+  assert.equal(refreshed.approved_revision_id, null);
+  assert.equal(refreshed.approval_confirmed_at, null);
+  assert.equal(refreshed.current_revision_id, firstAttempt.fallback.revision_id);
+  assert.equal(refreshed.current_revision.mode, "new");
+  assert.equal(refreshed.current_revision.reply_to_api_mid, null);
+  assert.equal(refreshed.current_revision.reply_target_rfc_message_id, null);
+  assert.equal(refreshed.current_revision.subject, "Re: 预算审批报告");
+  assert.deepEqual(refreshed.current_revision.to, ["lead@example.test"]);
+  assert.deepEqual(refreshed.current_revision.cc, ["finance@example.test"]);
+  assert.deepEqual(refreshed.current_revision.bcc, ["archive@example.test"]);
+  assert.equal(refreshed.current_revision.html_body, initialRevision.html_body);
+  assert.equal((refreshed.current_revision.html_body.match(/zymail-signature/g) || []).length, signatureOccurrencesBefore);
+  assert.deepEqual(
+    refreshed.current_revision.attachments.map((a) => ({ resource_id: a.resource_id, filename: a.filename, size: a.size })),
+    [{ resource_id: attachment.resource_id, filename: "预算明细.xlsx", size: 128 }],
+  );
+
+  // Audit event checks: redacted target clue, mode change, and reconfirmation requirement
+  const revisedEvents = eventPayloads(db, created.draft_id, "revised");
+  assert.equal(revisedEvents.length, 1);
+  assert.equal(revisedEvents[0].payload.fallback_applied, true);
+  assert.equal(revisedEvents[0].payload.fallback_reason, "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE");
+  assert.equal(revisedEvents[0].payload.previous_mode, "reply");
+  assert.equal(revisedEvents[0].payload.next_mode, "new");
+  assert.equal(revisedEvents[0].payload.approval_status, "reconfirmation_required");
+  assert.equal(typeof revisedEvents[0].payload.reply_target_clue, "string");
+  assert.equal(revisedEvents[0].payload.reply_target_clue.includes("deleted-cloud-target-mid"), false);
+
+  // Reusing the old approval credential without re-previewing is strictly rejected
+  await assert.rejects(
+    () => deliveryService.confirmAndSend({
+      draft_id: created.draft_id,
+      actor: "local_user",
+      approval_token: preview1.approval_token,
+    }),
+    (err) => err?.code === "DRAFT_APPROVAL_NOT_PENDING",
+  );
+
+  // Fresh preview + confirmation sends as mode="new" with zero replyTo/In-Reply-To headers
+  const preview2 = approvalService.preview({ draft_id: created.draft_id, actor: "local_user" });
+  assert.equal(preview2.revision_id, refreshed.current_revision_id);
+  assert.equal(preview2.preview.mode, "new");
+  assert.equal(preview2.preview.reply_to, null);
+
+  const secondAttempt = await deliveryService.confirmAndSend({
+    draft_id: created.draft_id,
+    actor: "local_user",
+    approval_token: preview2.approval_token,
+  });
+  assert.equal(secondAttempt.status, "sent");
+  assert.equal(sentRequests.length, 1);
+  assert.equal(Object.hasOwn(sentRequests[0], "replyTo"), false);
+  assert.equal(sentRequests[0].subject, "Re: 预算审批报告");
+  assert.deepEqual(sentRequests[0].to, ["lead@example.test"]);
+  assert.deepEqual(sentRequests[0].cc, ["finance@example.test"]);
+  assert.deepEqual(sentRequests[0].bcc, ["archive@example.test"]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM email_triage WHERE email_id = ?").get(emailId).count, 0);
+});
+
+test("reply fallback enforces protected-recipient force confirmation on the new mode='new' revision", async (t) => {
+  const fx = fixture(t);
+  const { db, approvalService } = fx;
+  insertInboundTarget(db, { apiMid: "protected-reply-target" });
+
+  const { created, preview: preview1 } = await approvedDraft(fx, {
+    to: ["teammate@example.test"],
+    cc: [TEST_POLICY_RECIPIENT],
+    subject: "Re: Original",
+    mode: "reply",
+    reply_to_api_mid: "protected-reply-target",
+  });
+  assert.equal(preview1.force_required, true);
+
+  const sentRequests = [];
+  const deliveryService = createMailDraftDeliveryService({
+    db,
+    approvalService,
+    sessionFactory: () => ({
+      async init() {},
+      async readMessage(mid) {
+        if (mid === "protected-reply-target") throw new Error("Coremail message does not exist");
+        return { mid, messageId: "<sent-protected@example.test>", htmlBody: "<p>Review this private body.</p>", attachments: [] };
+      },
+      async sendMail(req) {
+        sentRequests.push(req);
+        return { mid: "sent-protected-mid", messageId: "<sent-protected@example.test>" };
+      },
+    }),
+    verifyAndPersist: async () => sentVerification({ apiMid: "sent-protected-mid", messageId: "<sent-protected@example.test>" }),
+  });
+
+  const fallbackAttempt = await deliveryService.confirmAndSend({
+    draft_id: created.draft_id,
+    actor: "local_user",
+    approval_token: preview1.approval_token,
+    force: true,
+  });
+  assert.equal(fallbackAttempt.status, "failed");
+  assert.equal(fallbackAttempt.fallback?.applied, true);
+  assert.equal(sentRequests.length, 0);
+
+  const preview2 = approvalService.preview({ draft_id: created.draft_id, actor: "local_user" });
+  assert.equal(preview2.force_required, true);
+  assert.notEqual(preview2.content_hash, preview1.content_hash);
+
+  // Prior force=true on revision 1 must NOT carry over to revision 2
+  await assert.rejects(
+    () => deliveryService.confirmAndSend({
+      draft_id: created.draft_id,
+      actor: "local_user",
+      approval_token: preview2.approval_token,
+    }),
+    (err) => err?.code === "APPROVAL_FORCE_REQUIRED",
+  );
+  assert.equal(sentRequests.length, 0);
+
+  const preview3 = approvalService.preview({ draft_id: created.draft_id, actor: "local_user" });
+  const finalSend = await deliveryService.confirmAndSend({
+    draft_id: created.draft_id,
+    actor: "local_user",
+    approval_token: preview3.approval_token,
+    force: true,
+  });
+  assert.equal(finalSend.status, "sent");
+  assert.equal(sentRequests.length, 1);
+  assert.equal(Object.hasOwn(sentRequests[0], "replyTo"), false);
+});
+
+test("reply fallback never fires on transient target read outage, uncached target, target RFC drift, or unknown/accepted sends", async (t) => {
+  const fx = fixture(t);
+  const { db, draftService, approvalService } = fx;
+  insertInboundTarget(db, { apiMid: "cached-transient-mid", messageId: "<cached-transient@example.test>" });
+
+  // 1. Transient readMessage failure -> recoverable failed, stays mode="reply"
+  const { created: d1, preview: p1 } = await approvedDraft(fx, {
+    subject: "Re: Original",
+    mode: "reply",
+    reply_to_api_mid: "cached-transient-mid",
+  });
+  const transientService = createMailDraftDeliveryService({
+    db,
+    approvalService,
+    sessionFactory: () => ({
+      async init() {},
+      async readMessage() {
+        throw new Error("connect ETIMEDOUT smtp.example.test:443");
+      },
+      async sendMail() {
+        throw new Error("must not send");
+      },
+    }),
+  });
+  const r1 = await transientService.confirmAndSend({
+    draft_id: d1.draft_id,
+    actor: "local_user",
+    approval_token: p1.approval_token,
+  });
+  assert.equal(r1.status, "failed");
+  assert.equal(r1.recoverable, true);
+  assert.equal(r1.fallback, undefined);
+  assert.equal(draftService.getDraft(d1.draft_id).current_revision.mode, "reply");
+  assert.equal(draftService.getDraft(d1.draft_id).version, 1);
+
+  // 2. Uncached target (neither local DB nor cloud has it) -> failed without fallback
+  const { created: d2, preview: p2 } = await approvedDraft(fx, {
+    subject: "Re: Uncached",
+    mode: "reply",
+    reply_to_api_mid: "never-cached-mid",
+  });
+  const uncachedService = createMailDraftDeliveryService({
+    db,
+    approvalService,
+    sessionFactory: () => ({
+      async init() {},
+      async readMessage() {
+        return null;
+      },
+      async sendMail() {
+        throw new Error("must not send");
+      },
+    }),
+  });
+  const r2 = await uncachedService.confirmAndSend({
+    draft_id: d2.draft_id,
+    actor: "local_user",
+    approval_token: p2.approval_token,
+  });
+  assert.equal(r2.status, "failed");
+  assert.equal(r2.last_error_code, "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE");
+  assert.equal(r2.fallback, undefined);
+  assert.equal(draftService.getDraft(d2.draft_id).version, 1);
+
+  // 3. Transport failure inside sendMail (stage=unknown) -> never falls back or resends
+  const { created: d3, preview: p3 } = await approvedDraft(fx, {
+    subject: "Re: Original",
+    mode: "reply",
+    reply_to_api_mid: "cached-transient-mid",
+  });
+  let sendCalls = 0;
+  const unknownService = createMailDraftDeliveryService({
+    db,
+    approvalService,
+    sessionFactory: () => ({
+      async init() {},
+      async readMessage() {
+        return { mid: "cached-transient-mid", messageId: "<cached-transient@example.test>", subject: "Original" };
+      },
+      async sendMail() {
+        sendCalls += 1;
+        throw new Error("socket hang up after write");
+      },
+    }),
+  });
+  const r3 = await unknownService.confirmAndSend({
+    draft_id: d3.draft_id,
+    actor: "local_user",
+    approval_token: p3.approval_token,
+  });
+  assert.equal(r3.status, "failed");
+  assert.equal(r3.last_error_code, "DRAFT_DELIVERY_SEND_FAILED");
+  assert.equal(r3.fallback, undefined);
+  assert.equal(sendCalls, 1);
+  assert.equal(draftService.getDraft(d3.draft_id).version, 1);
+});
+
+test("authorized Agent delivery records stage=not_sent with fallback metadata and replays idempotently", async (t) => {
+  const fx = fixture(t);
+  const { db, root } = fx;
+  insertInboundTarget(db, { apiMid: "agent-deleted-target", messageId: "<agent-deleted@example.test>" });
+
+  const workflow = createMailDraftWorkflow({
+    db,
+    objectStore: createObjectStore({ root: join(root, "objects") }),
+    sessionFactory: () => ({
+      async init() {},
+      async readMessage() {
+        return null;
+      },
+      async sendMail() {
+        throw new Error("sendMail must not run when target is missing");
+      },
+    }),
+  });
+
+  const created = await fx.draftService.createDraft(draftRequest({
+    actor: "agent:compose",
+    to: [TEST_POLICY_RECIPIENT],
+    subject: "回复：Original",
+    mode: "reply",
+    reply_to_api_mid: "agent-deleted-target",
+  }));
+  const previewReq = workflow.grants.previewForApprovalRequest({
+    draft_id: created.draft_id,
+    actor: "agent:compose",
+    request_id: newPublicId("req"),
+    purpose: "cli_send",
+  });
+  workflow.grants.approveFromLocalUi({
+    request_id: previewReq.approval_request_id,
+    draft_id: created.draft_id,
+    expected_revision_id: created.revision_id,
+    expected_content_hash: created.current_revision.content_hash,
+    approved_by: "local_user",
+    force_approved: true,
+  });
+
+  const deliveryRequestId = newPublicId("req");
+  const first = await workflow.delivery.sendAuthorizedDraft({
+    draft_id: created.draft_id,
+    actor: "agent:compose",
+    approval_request_id: previewReq.approval_request_id,
+    request_id: deliveryRequestId,
+  });
+  assert.equal(first.status, "failed");
+  assert.equal(first.server_accepted, false);
+  assert.equal(first.delivery.stage, "not_sent");
+  assert.equal(first.fallback?.applied, true);
+  assert.equal(first.fallback?.next_mode, "new");
+  assert.equal(first.fallback?.approval_status, "reconfirmation_required");
+
+  // Replay of the exact delivery request_id returns the persisted fallback without touching remote
+  const replayed = await workflow.delivery.sendAuthorizedDraft({
+    draft_id: created.draft_id,
+    actor: "agent:compose",
+    approval_request_id: previewReq.approval_request_id,
+    request_id: deliveryRequestId,
+  });
+  assert.equal(replayed.replayed, true);
+  assert.equal(replayed.server_accepted, false);
+  assert.equal(replayed.fallback?.applied, true);
+  assert.equal(replayed.fallback?.revision_id, first.fallback.revision_id);
+
+  // Attempting to send the new fallback revision without a fresh UI approval is rejected
+  const unapprovedPreview = workflow.grants.previewForApprovalRequest({
+    draft_id: created.draft_id,
+    actor: "agent:compose",
+    request_id: newPublicId("req"),
+    purpose: "cli_send",
+  });
+  await assert.rejects(
+    () => workflow.delivery.sendAuthorizedDraft({
+      draft_id: created.draft_id,
+      actor: "agent:compose",
+      approval_request_id: unapprovedPreview.approval_request_id,
+      request_id: newPublicId("req"),
+    }),
+    (err) => err?.code === "DRAFT_DELIVERY_APPROVAL_REQUIRED",
+  );
+});

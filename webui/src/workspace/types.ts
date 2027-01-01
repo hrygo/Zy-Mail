@@ -960,6 +960,24 @@ export type MailDraftAttachmentMaterialization = {
 
 export type MailDraftUnverifiedResolution = "confirm_sent" | "mark_failed" | "dismiss";
 
+export type MailDraftDeliveryFallbackApprovalStatus =
+  | "reconfirmation_required"
+  | "awaiting_confirmation"
+  | "approved"
+  | "confirmed_and_sent"
+  | "superseded_by_newer_revision";
+
+export type MailDraftDeliveryFallback = {
+  applied: true;
+  reason: string;
+  previous_mode: MailDraftMode;
+  next_mode: MailDraftMode;
+  previous_revision_id: string;
+  revision_id: string;
+  revision_no: number;
+  approval_status: MailDraftDeliveryFallbackApprovalStatus;
+};
+
 export type MailDraftDeliveryResponse = {
   draft_id: string;
   revision_id: string;
@@ -975,6 +993,7 @@ export type MailDraftDeliveryResponse = {
     related_pending_count: number;
     ambiguous: boolean;
   } | null;
+  fallback?: MailDraftDeliveryFallback | null;
 };
 
 export type SearchResult = {

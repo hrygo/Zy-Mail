@@ -2578,7 +2578,8 @@
           "last_error_code": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
           "verification": { "$ref": "#/components/schemas/MailDraftVerification" },
           "attachment_materialization": { "$ref": "#/components/schemas/MailDraftAttachmentMaterialization" },
-          "reply_target": { "oneOf": [{ "$ref": "#/components/schemas/MailDraftReplyTarget" }, { "type": "null" }] }
+          "reply_target": { "oneOf": [{ "$ref": "#/components/schemas/MailDraftReplyTarget" }, { "type": "null" }] },
+          "fallback": { "oneOf": [{ "$ref": "#/components/schemas/MailDraftDeliveryFallback" }, { "type": "null" }] }
         }
       },
       "MailDraftReplyTarget": {
@@ -2590,6 +2591,31 @@
           "email_id": { "type": "integer", "minimum": 1 },
           "related_pending_count": { "type": "integer", "minimum": 0 },
           "ambiguous": { "type": "boolean" }
+        }
+      },
+      "MailDraftDeliveryFallback": {
+        "description": "Automatic pre-send fallback metadata when a reply target was deleted from the cloud server while cached locally, producing a new immutable mode=\"new\" revision that requires reconfirmation.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["applied", "reason", "previous_mode", "next_mode", "previous_revision_id", "revision_id", "revision_no", "approval_status"],
+        "properties": {
+          "applied": { "type": "boolean", "enum": [true] },
+          "reason": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,80}$" },
+          "previous_mode": { "type": "string", "enum": ["new", "reply", "threaded-forward"] },
+          "next_mode": { "type": "string", "enum": ["new", "reply", "threaded-forward"] },
+          "previous_revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "revision_id": { "type": "string", "pattern": "^dv_[a-z2-7]{26}$" },
+          "revision_no": { "type": "integer", "minimum": 2 },
+          "approval_status": {
+            "type": "string",
+            "enum": [
+              "reconfirmation_required",
+              "awaiting_confirmation",
+              "approved",
+              "confirmed_and_sent",
+              "superseded_by_newer_revision"
+            ]
+          }
         }
       },
       "HumanComposeRecipientList": {

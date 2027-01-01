@@ -169,7 +169,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   DRAFT_DELIVERY_CLAIM_INVALID: "Draft delivery claim is invalid",
   DRAFT_DELIVERY_PREPARE_FAILED: "Draft delivery could not be prepared",
   DRAFT_DELIVERY_REPLY_TARGET_INVALID: "Draft reply target is invalid",
-  DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE: "Draft reply target is unavailable",
+  DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE: "Cloud reply target is unavailable (deleted or missing on server)",
   DRAFT_DELIVERY_REPLY_TARGET_CHANGED: "Draft reply target changed; please review and preview again",
   DRAFT_DELIVERY_ATTACHMENT_STAGE_FAILED: "Draft attachments could not be staged",
   DRAFT_DELIVERY_SEND_FAILED: "Draft delivery failed before server acceptance",
@@ -964,13 +964,20 @@ function createResult(data, actor, code = "DRAFT_CREATED", message = "Draft crea
   });
 }
 
-function deliveryResult(data) {
+const REPLY_TARGET_FALLBACK_RETRY_HINT =
+  '云端原邮件已删除或无法定位，已自动生成新邮件修订（mode: "new"），请重新预览并在 UI 确认后发送';
+
+function deliveryResult(data, actor = null) {
   const attempt = data?.delivery ?? data;
   const stage = attempt?.stage;
   const outcome = isDeliveryStage(stage) ? deliveryStageOutcome(stage) : null;
   const status = outcome?.status ?? (data?.status === "sent_unverified"
     ? "sent_unverified" : ["sent", "ready"].includes(data?.status) ? "ready" : "failed");
   const recoverable = status === "failed" && data?.recoverable === true;
+  const fallbackApplied = status === "failed" && data?.fallback?.applied === true;
+  const fallbackNeedsPreview = fallbackApplied
+    && data?.fallback?.approval_status === "reconfirmation_required"
+    && typeof data?.draft_id === "string";
   const locator = attempt?.delivery_id ? { delivery_id: attempt.delivery_id }
     : attempt?.request_id ? { request_id: attempt.request_id } : { draft_id: data?.draft_id };
   return createAgentResult({
@@ -983,7 +990,11 @@ function deliveryResult(data) {
       ? "Draft sent and verified"
       : status === "sent_unverified"
         ? "Server accepted the draft but post-send verification is incomplete"
-        : status === "blocked" ? "Inspect the original delivery record before taking another action" : data?.retry_hint || "Draft delivery failed",
+        : status === "blocked"
+          ? "Inspect the original delivery record before taking another action"
+          : fallbackApplied
+            ? (data?.retry_hint || REPLY_TARGET_FALLBACK_RETRY_HINT)
+            : (data?.retry_hint || "Draft delivery failed"),
     data: outcome ? { ...data, stage, server_accepted: outcome.server_accepted } : data,
     warnings: deliveryWarnings(data),
     sideEffects: sideEffects({ localRead: true, localWrite: !data?.replayed, remoteRead: !data?.replayed,
@@ -992,7 +1003,12 @@ function deliveryResult(data) {
       ? { code: "READ_ONLY_VERIFY_SENT_MID", args: locator }
       : status === "blocked" || recoverable
         ? { code: "READ_DELIVERY_STATUS", args: locator }
-        : null,
+        : fallbackNeedsPreview
+          ? {
+            ...(actor ? previewDraftAction(data.draft_id, actor) : { code: "PREVIEW_DRAFT", args: { draft_id: data.draft_id } }),
+            fallback_revision_id: data.fallback.revision_id,
+          }
+          : null,
     retryable: recoverable,
   });
 }
@@ -1276,7 +1292,7 @@ async function run() {
         request_id: invocation.requestId,
         approval_request_id: invocation.approvalRequest,
       });
-      const result = deliveryResult(data);
+      const result = deliveryResult(data, invocation.actor);
       return emit(result, ["ready", "sent_unverified"].includes(result.status) ? 0 : 1);
     }
     return emit(resultFor(invocation.subcommand, data, { write }), 0);

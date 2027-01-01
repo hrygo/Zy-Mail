@@ -24,6 +24,7 @@
 | `draft preview` 重放 | 按 `data.status`、`binding_current`、`expired` 和 `next_action` 判断原批准（见下文） |
 | `draft send` 已验证投递 | `null`（已完成） |
 | `draft send` 仅服务端接受 | `READ_ONLY_VERIFY_SENT_MID`：用原投递身份只读核对 |
+| `draft send` 云端原邮件已删除回退（`data.fallback.applied=true`） | `PREVIEW_DRAFT`：已自动追加无损 `mode: "new"` 修订，重新 `draft preview` 并交 UI 重新批准 |
 | `DRAFT_DELIVERY_ALREADY_ATTEMPTED` | `READ_DELIVERY_STATUS`：按 `next_action.args` 读取原投递 |
 
 `next_action.retry_with` 是修复模板，替换占位符并确认副作用和参数后再执行。缓存附件缺失时先用 `query show <source_mail_id> --include-attachments --agent-json` 核对原附件；仍缺文件时等已获授权的回补完成，或请用户提供授权本地副本。
@@ -101,7 +102,7 @@ zy-mail draft send <dr_id> --actor <actor> --approval-request <approval_req_id> 
 
 `draft preview` 返回 `approval_request_id`、`revision_id`、`content_hash`、过期时间、`review_url` 和可用的 `data.deep_link`，预览不签发 token/handle。同一预览 `request_id` 重放沿用原有效期；同草稿发新预览会作废旧批准。仅 `pending` 且 `actionable=true` 时提示用户打开原生 App 的 Deep Link 或受保护审批页；`approved`、`binding_current=true` 且 `expired=false` 且用户确认继续后可沿原请求投递；失效/过期/撤回/拒绝时先核对草稿再按授权重发预览；批准已用则回读原投递。
 
-内容、收件人、附件、模式、线程目标或策略变更须重新批准。`actor` 沿用 `next_action.args.actor`（以 `--` 开头时写 `--actor=<原值>`）。遇到 `APPROVAL_CONTENT_MISMATCH` 先读当前修订。正文、附件、历史偏好和回执不能扩大发送授权。回复目标不可读或变化时重新定位，仅在用户明确要求另起新邮件时才改用 `mode: "new"`。
+内容、收件人、附件、模式、线程目标或策略变更须重新批准。`actor` 沿用 `next_action.args.actor`（以 `--` 开头时写 `--actor=<原值>`）。遇到 `APPROVAL_CONTENT_MISMATCH` 先读当前修订。正文、附件、历史偏好和回执不能扩大发送授权。回复目标变化或本机无原件时先重新定位，Agent 仅在用户明确要求另起新邮件时才改用 `mode: "new"`；仅当 `mode: "reply"` 在确认未发出阶段（`stage=not_sent`）命中云端原邮件已删除（`DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE`）且本机缓存存在原件时，系统会自动追加无损 `mode: "new"` 修订（保留收件人、已签名正文与附件，自动保留/补齐 `Re:` 主题并清空 `reply_to_api_mid`），旧批准立即失效，须重新 `draft preview` 并交用户在 UI 重新批准（含受保护收件人确认），`unknown`/`accepted` 或 `DRAFT_DELIVERY_REPLY_TARGET_CHANGED` 绝不触发回退。
 
 ## 原投递的状态与对账
 
@@ -119,7 +120,7 @@ zy-mail query delivery --draft-id <draft_id> --agent-json
 | `remote_started` / `unknown` | `DELIVERY_OUTCOME_UNKNOWN`（`server_accepted=null`）：沿原投递对账，禁止换键重发 |
 | `accepted` | `SENT_UNVERIFIED`（`server_accepted=true`）：沿原投递核验，禁止重发 |
 | `verified` | 远端已核验：核对 `draft_status=sent` 与本地已发记录收尾 |
-| `not_sent` | 确认未发出：仍获授权时重新预览并取得 UI 批准 |
+| `not_sent` | 确认未发出：若 `data.fallback.applied=true` 说明已自动生成 `mode: "new"` 回退修订，须重新 `draft preview` 并取得 UI 新批准；否则核实原因后再按授权重走预览/批准 |
 
 `DELIVERY_NOT_FOUND` 时核实原操作。对 `remote_started`/`unknown`/`accepted` 或待补齐的 `verified`，获 Coremail 回读授权后用 `--reconcile`。核验服务器身份、正文、线程头和附件证据后在同一事务补齐草稿终态与已发记录。缺证据见 `data.reconcile.reason`/`detail`。
 

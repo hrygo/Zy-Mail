@@ -4620,3 +4620,201 @@ test("unifies recall approvals, sent_unverified drafts, and personal exceptions 
   });
   expect(container?.querySelector('[data-testid="mail-draft-resolve-confirm"]')).not.toBeNull();
 });
+
+test("auto-switches reply draft to mode=new preview on DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE, enforces force checkbox, and renders audit fallback details", async () => {
+  const fallbackRevision = {
+    ...replyRevision,
+    revision_id: "dv_reply_fallback_new",
+    revision_no: 2,
+    content_hash: "hash_fallback_2",
+    subject: "Re: 线程回复",
+    mode: "new" as const,
+    reply_to_api_mid: null,
+    reply_target_rfc_message_id: null,
+  };
+  const fallbackDraft: MailDraft = {
+    ...replyDraft,
+    version: 2,
+    status: "draft",
+    current_revision_id: fallbackRevision.revision_id,
+    current_revision: fallbackRevision,
+    last_error_code: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+  };
+  const initialReplyPreview: MailDraftPreview = {
+    ...preview,
+    draft_id: replyDraft.draft_id,
+    revision_id: replyRevision.revision_id,
+    content_hash: replyRevision.content_hash,
+    approval_token: "token_reply_v1",
+    force_required: true,
+    preview: {
+      ...preview.preview,
+      subject: replyRevision.subject,
+      mode: "reply",
+      reply_to: replyRevision.reply_to_api_mid,
+    },
+  };
+  const fallbackNewPreview: MailDraftPreview = {
+    ...preview,
+    draft_id: replyDraft.draft_id,
+    revision_id: fallbackRevision.revision_id,
+    content_hash: fallbackRevision.content_hash,
+    approval_token: "token_new_v2",
+    force_required: true,
+    preview: {
+      ...preview.preview,
+      subject: fallbackRevision.subject,
+      mode: "new",
+    },
+  };
+
+  let draftReadCount = 0;
+  const mailDraft = vi.fn(async () => {
+    draftReadCount += 1;
+    return draftReadCount === 1 ? replyDraft : fallbackDraft;
+  });
+  let previewCallCount = 0;
+  const previewMailDraft = vi.fn(async () => {
+    previewCallCount += 1;
+    return previewCallCount === 1 ? initialReplyPreview : fallbackNewPreview;
+  });
+  let sendCallCount = 0;
+  const sendMailDraft = vi.fn(async (_id, input) => {
+    sendCallCount += 1;
+    if (sendCallCount === 1) {
+      expect(input).toEqual({ approval_token: "token_reply_v1", force: true });
+      return {
+        ...delivery("failed"),
+        draft_id: replyDraft.draft_id,
+        revision_id: replyRevision.revision_id,
+        server_accepted: false,
+        last_error_code: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+        fallback: {
+          applied: true as const,
+          reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+          previous_mode: "reply" as const,
+          next_mode: "new" as const,
+          previous_revision_id: replyRevision.revision_id,
+          revision_id: fallbackRevision.revision_id,
+          revision_no: 2,
+          approval_status: "reconfirmation_required" as const,
+        },
+      };
+    }
+    expect(input).toEqual({ approval_token: "token_new_v2", force: true });
+    return {
+      ...delivery("sent"),
+      draft_id: replyDraft.draft_id,
+      revision_id: fallbackRevision.revision_id,
+      server_accepted: true,
+    };
+  });
+  const mailDraftEvents = vi.fn(async () => ({
+    data: [
+      {
+        schema_version: 1 as const,
+        event_id: "de_fallback_rev",
+        draft_id: replyDraft.draft_id,
+        revision_id: fallbackRevision.revision_id,
+        event_type: "revised",
+        payload_hash: "sha256:evt2",
+        payload: {
+          previous_revision_id: replyRevision.revision_id,
+          revision_id: fallbackRevision.revision_id,
+          revision_no: 2,
+          fallback_applied: true,
+          fallback_reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+          previous_mode: "reply",
+          next_mode: "new",
+          approval_status: "reconfirmation_required",
+          reply_target_clue: "api_…get",
+        },
+        actor: "local_user",
+        created_at: "2026-09-05T09:15:00+08:00",
+      },
+      {
+        schema_version: 1 as const,
+        event_id: "de_fallback_fail",
+        draft_id: replyDraft.draft_id,
+        revision_id: replyRevision.revision_id,
+        event_type: "failed",
+        payload_hash: "sha256:evt1",
+        payload: {
+          error_code: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+        },
+        actor: "local_user",
+        created_at: "2026-09-05T09:14:59+08:00",
+      },
+    ],
+    next_after: null,
+  }));
+
+  const api = createApi({
+    mailDrafts: vi.fn().mockResolvedValue({ data: [summary({ ...replyDraft, status: "awaiting_confirmation" })], next_after: null }),
+    mailDraft,
+    previewMailDraft,
+    sendMailDraft,
+    mailDraftEvents,
+  });
+
+  await mount(api);
+
+  // Step 1: Click 准备发送 on the reply draft
+  const previewBtn = container?.querySelector<HTMLButtonElement>(".mail-draft-dock-btn-preview");
+  expect(previewBtn).not.toBeNull();
+  await act(async () => {
+    previewBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Check protected-recipient box and click 确认发送 -> triggers fallback to mode="new"
+  const forceCheckbox1 = container?.querySelector<HTMLInputElement>("#mail-draft-dock-force-confirm");
+  expect(forceCheckbox1).not.toBeNull();
+  await act(async () => {
+    forceCheckbox1?.click();
+  });
+  const sendBtn1 = container?.querySelector<HTMLButtonElement>(".mail-draft-dock-btn-send");
+  expect(sendBtn1?.disabled).toBe(false);
+  await act(async () => {
+    sendBtn1?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Fallback message & subject updated to Re: 线程回复, force checkbox reset to false!
+  expect(container?.textContent).toContain("云端原邮件已删除或无法定位，已自动改为新邮件方式");
+  expect(container?.querySelector("#mail-draft-email-title")?.textContent).toBe("Re: 线程回复");
+  const forceCheckbox2 = container?.querySelector<HTMLInputElement>("#mail-draft-dock-force-confirm");
+  expect(forceCheckbox2?.checked).toBe(false);
+  const sendBtn2 = container?.querySelector<HTMLButtonElement>(".mail-draft-dock-btn-send");
+  expect(sendBtn2?.disabled).toBe(true);
+
+  // Switch to 处理记录 tab and verify fallback audit details are rendered clearly
+  const auditTab = Array.from(container?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])
+    .find((btn) => btn.textContent?.includes("处理记录"));
+  expect(auditTab).not.toBeUndefined();
+  await act(async () => {
+    auditTab?.click();
+    await Promise.resolve();
+  });
+  expect(container?.textContent).toContain("自动切换为新邮件模式");
+  const fallbackAudit = container?.querySelector('[data-testid="mail-draft-event-fallback-detail"]');
+  expect(fallbackAudit?.textContent).toContain("云端原邮件已删除或无法定位（DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE）");
+  expect(fallbackAudit?.textContent).toContain("线程回复（reply） → 新邮件（new）");
+  expect(fallbackAudit?.textContent).toContain("已生成新修订预览，待确认发送");
+
+  // Step 2: Re-check protected-recipient box and click 确认发送 -> sends mode="new" cleanly
+  await act(async () => {
+    forceCheckbox2?.click();
+  });
+  expect(sendBtn2?.disabled).toBe(false);
+  await act(async () => {
+    sendBtn2?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(sendMailDraft).toHaveBeenCalledTimes(2);
+  expect(container?.textContent).toContain("邮件已发送完成。");
+});
