@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { UiIcon } from "./ui/SvgIcon";
 import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import {
   CENTER_POINT,
@@ -569,7 +570,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
           title="关闭图片预览 (Esc)"
           onClick={onClose}
         >
-          ×
+          <UiIcon name="x" size={14} />
         </button>
       </div>
     </div>,

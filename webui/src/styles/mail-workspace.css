@@ -441,7 +441,6 @@
 
   .compose-shell .btn,
   .compose-template-import,
-  .compose-template-sheet__close,
   .compose-readiness__item,
   .mail-drafts-panel .btn,
   .mail-drafts-filter-chip,
@@ -453,10 +452,6 @@
   .mail-journey-notice .btn,
   .mail-workspace-source-choice .btn {
     min-height: var(--button-target-coarse);
-  }
-
-  .compose-template-sheet__close {
-    min-width: var(--button-target-coarse);
   }
 
   .mail-drafts-list .mailbox-panel__footer {

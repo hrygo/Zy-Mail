@@ -91,8 +91,9 @@ describe("Component system unification contract (forms, switches, overlays, badg
     expect(indexCss).not.toMatch(/\.priority-rules-drag-handle--disabled\s*\{[^}]*opacity:/);
     expect(readRuleBodies(indexCss, ".priority-rules-control:disabled")).toContain("var(--input-disabled-bg)");
     expect(readRuleBodies(readSrc("styles/protected-recipients.css"), ".protected-recipients-control:disabled")).toContain("var(--input-disabled-bg)");
-    expect(readRuleBodies(readSrc("styles/workbench.css"), ".knowledge-policy-field__input:disabled")).toContain("var(--input-disabled-bg)");
-    expect(readRuleBodies(readSrc("styles/workbench.css"), '.workspace-analysis-editor__actions button[type="submit"]:disabled')).toContain("var(--action-disabled-bg)");
+    const workbenchCss = readSrc("styles/workbench.css");
+    expect(readRuleBodies(workbenchCss, ".knowledge-policy-field__input:disabled")).toContain("var(--input-disabled-bg)");
+    expect(workbenchCss).not.toMatch(/\.workspace-analysis-editor__actions\s+button\b/);
 
     expect(desktopPrefsTsx).toContain("<Switch");
     expect(desktopPrefsTsx).not.toContain("settings-switch");

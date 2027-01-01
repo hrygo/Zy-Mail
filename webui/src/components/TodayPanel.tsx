@@ -1355,14 +1355,14 @@ export function TodayPanel({
           </span>
           <button
             type="button"
-            className="today-done-popover-close"
+            className="btn btn-icon btn-xs btn-ghost today-done-popover-close"
             onClick={() => {
               setShowDoneList(false);
               progressTriggerRef.current?.focus();
             }}
             aria-label="关闭已办面板"
           >
-            ×
+            <UiIcon name="x" size={12} />
           </button>
         </div>
         {workSummary && (

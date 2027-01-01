@@ -1,5 +1,6 @@
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { APP_VERSION, formatDisplayVersion } from "../version";
+import { UiIcon } from "./ui/SvgIcon";
 import { deriveUpdatePresentation, type UpdatePresentation, type UpdateStage } from "../update/update-presentation";
 import {
   parseReleaseInlineTokens,
@@ -432,7 +433,9 @@ export function SoftwareUpdateModal({
           </span>
           <h2 id="software-update-title" ref={titleRef} tabIndex={-1}>软件更新</h2>
         </div>
-        <button type="button" className="btn btn-icon btn-secondary" aria-label="关闭软件更新" title="关闭软件更新" onClick={onClose}>×</button>
+        <button type="button" className="btn btn-icon btn-ghost" aria-label="关闭软件更新" title="关闭软件更新" onClick={onClose}>
+          <UiIcon name="x" size={14} />
+        </button>
       </header>
       <div className="software-update__body">
         <section className="update-card__hero" data-tone={presentation.tone}>
@@ -494,12 +497,12 @@ export function SoftwareUpdateModal({
                 <p className="update-card__meta">此设备未接入受管更新渠道。可前往 GitHub Releases 下载对应平台的安装包；下载后请按同页 SHA-256SUMS 核对摘要。</p>
                 <p>
                   {publicRelease.installer_asset && (
-                    <a className="btn btn-primary" href={publicRelease.installer_asset.download_url} target="_blank" rel="noopener noreferrer">
+                    <a className="btn btn-sm btn-primary" href={publicRelease.installer_asset.download_url} target="_blank" rel="noopener noreferrer">
                       下载 {publicRelease.installer_asset.name}
                     </a>
                   )}
                   {" "}
-                  <a className="btn btn-secondary" href={publicRelease.release_url} target="_blank" rel="noopener noreferrer">查看 GitHub Release</a>
+                  <a className="btn btn-sm btn-secondary" href={publicRelease.release_url} target="_blank" rel="noopener noreferrer">查看 GitHub Release</a>
                 </p>
                 {publicRelease.checksum_manifest && (
                   <details>

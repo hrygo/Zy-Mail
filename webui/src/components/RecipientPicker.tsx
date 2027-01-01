@@ -97,7 +97,7 @@ function formatCandidateMeta(candidate: ContactCandidate): { display: string; fu
   const fullDept = normalizeDeptSegments(candidate.dept).join("/");
   const formattedDept = formatCandidateDept(candidate.dept);
   const duty = candidate.duty?.trim() || "";
-  const sourceLabel = candidate.source ? (CONTACT_SOURCE_LABELS[candidate.source] || candidate.source) : "";
+  const sourceLabel = candidate.source ? (CONTACT_SOURCE_LABELS[candidate.source] ?? "本机联系人") : "";
   const full = [duty, fullDept].filter(Boolean).join(" · ") || sourceLabel;
   const display = [duty, formattedDept].filter(Boolean).join(" · ") || sourceLabel;
   return { display, full };

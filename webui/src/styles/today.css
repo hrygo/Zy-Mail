@@ -1243,16 +1243,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
 
-.today-done-popover-close {
-  min-width: var(--button-height-xs);
-  min-height: var(--button-height-xs);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--color-transparent);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
 .today-progress-track {
   width: 100%;
   height: 6px;
@@ -5616,7 +5606,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-dropdown-item,
 .today-snooze-option,
 .today-empty-strip__cta,
-.today-done-popover-close,
 .today-queue-search__clear,
 .today-report-brief-bar__toggle,
 .today-report-risk-banner__toggle,
@@ -5628,7 +5617,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-active-filter-chip:hover:not(:disabled),
-.today-done-popover-close:hover:not(:disabled),
 .today-row-action-badge:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-primary);
@@ -5657,7 +5645,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   background: var(--surface-hover);
 }
 
-.today-done-popover-close:focus-visible,
 .today-queue-search__clear:focus-visible,
 .today-upcoming-toggle:focus-visible,
 .today-dropdown-item:focus-visible,
@@ -5775,7 +5762,6 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .today-report-filter-toggle,
   .today-report-expand-btn,
   .today-report-quick-btn,
-  .today-done-popover-close,
   .today-dropdown-item,
   .today-snooze-option,
   .today-snooze-custom__row input,

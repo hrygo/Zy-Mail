@@ -12,7 +12,7 @@ export function WorkspaceDetail({ title, onBack, actions, meta, children }: Work
   return (
     <article className="workspace-detail">
       <header className="workspace-detail__header">
-        {onBack && <button type="button" className="workspace-detail__back" onClick={onBack}>返回列表</button>}
+        {onBack && <button type="button" className="btn btn-sm btn-secondary workspace-detail__back" onClick={onBack}>返回列表</button>}
         <h2 className="workspace-detail__title">{title}</h2>
         {(meta || actions) && (
           <div className="workspace-detail__toolbar">

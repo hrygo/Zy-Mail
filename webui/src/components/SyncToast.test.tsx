@@ -111,7 +111,7 @@ describe("SyncToast", () => {
     expect(toastEl?.getAttribute("role")).toBeNull();
     expect(leadEl?.getAttribute("role")).toBe("alert");
     expect(leadEl?.getAttribute("aria-live")).toBe("assertive");
-    expect(toastEl?.querySelectorAll("[style]")).toHaveLength(0);
+    expect(toastEl?.querySelectorAll(":not(.ui-icon)[style]")).toHaveLength(0);
   });
 
   it("renders optional secondary action button only when label and handler are provided", async () => {
@@ -203,7 +203,7 @@ describe("SyncToast", () => {
     expect(secondaryBtn).not.toBeNull();
     expect(secondaryBtn?.textContent).toBe("查看垃圾邮件");
     expect(container.querySelector(".sync-toast__detail")?.getAttribute("title")).toBe("已成功同步并更新数据列表");
-    expect(container.querySelectorAll("[style]")).toHaveLength(0);
+    expect(container.querySelectorAll(":not(.ui-icon)[style]")).toHaveLength(0);
 
     const toastRoot = container.querySelector<HTMLElement>(".sync-toast")!;
     await act(async () => {

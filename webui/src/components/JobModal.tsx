@@ -215,7 +215,7 @@ export function JobsPanel({ onRunSync }: JobsPanelProps) {
             <div className="jobs-panel__history-filters" role="group" aria-label="历史状态筛选">
               <button
                 type="button"
-                className={`btn btn-xs ${historyFilter === "all" ? "btn-primary" : "btn-secondary"}`}
+                className="btn btn-xs btn-secondary"
                 aria-pressed={historyFilter === "all"}
                 onClick={() => setHistoryFilter("all")}
               >
@@ -223,7 +223,7 @@ export function JobsPanel({ onRunSync }: JobsPanelProps) {
               </button>
               <button
                 type="button"
-                className={`btn btn-xs ${historyFilter === "failed" ? "btn-primary" : "btn-secondary"}`}
+                className="btn btn-xs btn-secondary"
                 aria-pressed={historyFilter === "failed"}
                 onClick={() => setHistoryFilter("failed")}
               >

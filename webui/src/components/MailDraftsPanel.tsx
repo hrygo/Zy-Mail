@@ -1392,7 +1392,7 @@ function AgentApprovalSection({
                 <dl className="mail-draft-meta">
                   <div className="mail-draft-recipient-row">
                     <dt>请求来源</dt>
-                    <dd>{APPROVAL_SOURCE_LABELS[detail.purpose] ?? detail.purpose}</dd>
+                    <dd>{APPROVAL_SOURCE_LABELS[detail.purpose] ?? "其他来源"}</dd>
                   </div>
                   <div className="mail-draft-recipient-row">
                     <dt>发起账号</dt>

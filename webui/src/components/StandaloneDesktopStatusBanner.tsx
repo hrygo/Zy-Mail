@@ -24,6 +24,7 @@ import {
   type OrgMailDefaults,
 } from "../utils/orgMailDefaults";
 import { BRAND_DISPLAY_NAME } from "../brand";
+import { describeIntegrationIssue, formatIntegrationStatus } from "../utils/desktopIntegrationCopy";
 
 export interface StandaloneDesktopStatusBannerProps {
   surfaceOverride?: RuntimeSurfaceInfo | null;
@@ -34,39 +35,6 @@ export interface StandaloneDesktopStatusBannerProps {
    */
   orgMailDefaults?: OrgMailDefaults | null;
   onActiveChange?: (active: boolean) => void;
-}
-
-const INTEGRATION_MESSAGES: Record<string, string> = {
-  CLI_WRAPPER_CONFLICT: `发现不是 ${BRAND_DISPLAY_NAME} App 管理的 zy-mail 命令。原文件已保留，未覆盖；请移走或重命名后重新检查。`,
-  CLI_WRAPPER_CORRUPT: "zy-mail 命令的管理记录损坏，已停止改写。请导出脱敏诊断后处理旧记录。",
-  CLI_WRAPPER_WRITE_FAILED: "无法写入 zy-mail 命令，请检查用户主目录权限。",
-  CLI_WRAPPER_PATH_UPDATE_FAILED: "zy-mail 命令已写入，但无法更新 PATH；请检查 shell 配置权限。",
-  CLI_WRAPPER_NOT_INSTALLED: "未能安装 App 自带的 zy-mail 命令。",
-  DSH_PROFILE_BUSY: "DSH 正在使用或锁定了一个 profile。已跳过写入；关闭 DSH 或稍后重新检查即可。",
-  DSH_PLUGIN_MANAGER_BUSY: "DSH 正在执行插件操作。已跳过写入；完成或关闭 DSH 后重新检查。",
-  DSH_PROFILE_INVALID: "某个 DSH profile 的 package.json 无效，已保留原文件。",
-  DSH_PATCH_UNSUPPORTED: "某个 DSH profile 的 cordis.patch.yml 格式无法安全更新，已保留原文件。",
-  DSH_PLUGIN_VERIFY_FAILED: "dsh-mail 写入后未通过校验，已回滚本次改动。",
-  SIDECAR_VERSION_MISMATCH: `App、产品包与 dsh-mail 版本不一致。请重新安装完整的 ${BRAND_DISPLAY_NAME} App。`,
-  SIDECAR_ASSETS_UNAVAILABLE: `App 内嵌组件不完整。请重新安装完整的 ${BRAND_DISPLAY_NAME} App。`,
-  DESKTOP_INTEGRATION_ROOT_MISSING: `App 内嵌组件目录不完整。请重新安装完整的 ${BRAND_DISPLAY_NAME} App。`,
-  DESKTOP_INTEGRATION_TIMEOUT: "本次本机接入检查超时。可稍后重新检查。",
-};
-
-function integrationIssueMessage(code?: string | null, detail?: string | null): string {
-  if (code && INTEGRATION_MESSAGES[code]) return INTEGRATION_MESSAGES[code];
-  const concise = detail?.trim();
-  return concise || "该组件尚未就绪。";
-}
-
-function integrationStatusLabel(status: string): string {
-  if (status === "ready") return "已就绪";
-  if (status === "installed") return "已同步";
-  if (status === "unchanged") return "已是最新";
-  if (status === "skipped") return "未检测到适用环境";
-  if (status === "deferred") return "待宿主空闲后继续";
-  if (status === "attention") return "需要处理";
-  return "未完成";
 }
 
 /**
@@ -551,7 +519,7 @@ export function StandaloneDesktopStatusBanner({
             <div className="zm-desktop-card-heading">
               <h4 className="zm-desktop-card-title">本地邮件引擎异常停止</h4>
               <p className="zm-desktop-card-text">
-                {snapshot.lastError || "Sidecar 进程多次重启失败。您可以导出脱敏诊断日志以便排查。"}
+                {snapshot.lastError || "本地邮件引擎多次重启失败。您可以导出脱敏诊断日志以便排查。"}
               </p>
             </div>
             {queueBadge}
@@ -559,7 +527,7 @@ export function StandaloneDesktopStatusBanner({
           <div className="zm-desktop-actions">
             <button
               type="button"
-              className="zm-desktop-btn-primary"
+              className="btn btn-md btn-primary"
               data-testid="standalone-export-diagnostics-btn"
               disabled={busy}
               onClick={() => void handleExportDiagnostics()}
@@ -625,7 +593,7 @@ export function StandaloneDesktopStatusBanner({
           <div className="zm-desktop-actions">
             <button
               type="button"
-              className="zm-desktop-btn-primary"
+              className="btn btn-md btn-primary"
               data-testid="legacy-migration-confirm"
               disabled={busy}
               onClick={() => void handleMigrationDecision(true)}
@@ -635,7 +603,7 @@ export function StandaloneDesktopStatusBanner({
             {needsMigration && (
               <button
                 type="button"
-                className="zm-desktop-btn-secondary"
+                className="btn btn-md btn-secondary"
                 data-testid="legacy-migration-cancel"
                 disabled={busy}
                 onClick={() => void handleMigrationDecision(false)}
@@ -645,7 +613,7 @@ export function StandaloneDesktopStatusBanner({
             )}
             <button
               type="button"
-              className="zm-desktop-btn-secondary"
+              className="btn btn-md btn-secondary"
               data-testid="legacy-migration-export-diagnostics"
               disabled={busy}
               onClick={() => void handleExportDiagnostics()}
@@ -717,7 +685,7 @@ export function StandaloneDesktopStatusBanner({
             <p className="zm-desktop-hint" data-testid="native-login-onboarding-hint">
               {usesBuiltinMailDefaults
                 ? `已内置企业邮箱服务器地址与 @${builtinEmailSuffix} 邮箱后缀，只需填写邮箱账号即可进入 Coremail 登录流程。`
-                : "填写 Webmail 登录地址与完整邮箱账号后，将自动写入本机 product-profile.json，再进入 Coremail 登录流程。"}
+                : "填写 Webmail 登录地址与完整邮箱账号后，将自动保存本机邮箱配置，再进入 Coremail 登录流程。"}
             </p>
           )}
 
@@ -798,7 +766,7 @@ export function StandaloneDesktopStatusBanner({
             <div className="zm-desktop-actions">
               <button
                 type="submit"
-                className="zm-desktop-btn-primary"
+                className="btn btn-md btn-primary"
                 data-testid="native-login-open-btn"
                 disabled={busy}
               >
@@ -806,7 +774,7 @@ export function StandaloneDesktopStatusBanner({
               </button>
               <button
                 type="button"
-                className="zm-desktop-btn-secondary"
+                className="btn btn-md btn-secondary"
                 data-testid="native-login-harvest-btn"
                 disabled={busy || !loginWindowOpened}
                 aria-busy={authFlowStage === "starting"}
@@ -850,7 +818,7 @@ export function StandaloneDesktopStatusBanner({
                 {integrationStatus.status === "degraded" ? "本机 AI 接入未完成" : "本机 AI 接入需要处理"}
               </h4>
               <p className="zm-desktop-card-text">
-                不影响打开邮箱。App 会在下次启动时自动重试；未知 CLI 和正在使用的 DSH profile 不会被强制改写。
+                不影响打开邮箱。App 会在下次启动时自动重试；未知命令行文件和正在使用的 DSH 环境不会被强制改写。
               </p>
             </div>
             {queueBadge}
@@ -861,9 +829,9 @@ export function StandaloneDesktopStatusBanner({
               <div className="zm-desktop-integration-row" key={issue.key}>
                 <div className="zm-desktop-integration-row-head">
                   <strong>{issue.label}</strong>
-                  <span>{integrationStatusLabel(issue.status)}</span>
+                  <span>{formatIntegrationStatus(issue.status).label}</span>
                 </div>
-                <p>{integrationIssueMessage(issue.code, issue.detail)}</p>
+                <p>{describeIntegrationIssue(issue.code, issue.detail)}</p>
                 {issue.code && <code>{issue.code}</code>}
               </div>
             ))}
@@ -872,7 +840,7 @@ export function StandaloneDesktopStatusBanner({
           <div className="zm-desktop-actions">
             <button
               type="button"
-              className="zm-desktop-btn-primary"
+              className="btn btn-md btn-primary"
               data-testid="desktop-integration-retry-btn"
               disabled={integrationBusy}
               aria-busy={integrationBusy}
@@ -882,7 +850,7 @@ export function StandaloneDesktopStatusBanner({
             </button>
             <button
               type="button"
-              className="zm-desktop-btn-secondary"
+              className="btn btn-md btn-secondary"
               data-testid="desktop-integration-export-diagnostics-btn"
               disabled={integrationBusy}
               onClick={() => void handleExportIntegrationDiagnostics()}
@@ -922,7 +890,7 @@ export function StandaloneDesktopStatusBanner({
           <div className="zm-desktop-actions">
             <button
               type="button"
-              className="zm-desktop-btn-secondary"
+              className="btn btn-md btn-secondary"
               data-testid="desktop-integration-dismiss-btn"
               onClick={() => {
                 setIntegrationReadyNotice(false);

@@ -225,7 +225,7 @@ export function KnowledgeHistory({
               <div className="workspace-knowledge-history__row">
                 <div className="workspace-knowledge-history__info">
                   <WorkspaceBadge tone={revisionTone(revision.action)}>
-                    {ACTION_LABELS[revision.action] || revision.action}
+                    {ACTION_LABELS[revision.action] || "其他操作"}
                   </WorkspaceBadge>
                   <span className="workspace-knowledge-history__title">第 {revision.revision_no} 版 · {revision.title}</span>
                 </div>
@@ -243,7 +243,7 @@ export function KnowledgeHistory({
                   {onRestore && (currentRevisionId ? revision.revision_id !== currentRevisionId : true) && (
                     <button
                       type="button"
-                      className="workspace-knowledge-history__restore-btn"
+                      className="btn btn-xs btn-secondary"
                       onClick={() => onRestore(revision)}
                       aria-label={`恢复第 ${revision.revision_no} 版`}
                     >

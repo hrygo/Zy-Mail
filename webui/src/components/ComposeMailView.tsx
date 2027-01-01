@@ -4954,7 +4954,7 @@ export function ComposeMailView({
                       <h2 className="compose-snippets-popover__title">高频常用语与回复模板</h2>
                       <button
                         type="button"
-                        className="compose-snippets-popover__close"
+                        className="btn btn-icon btn-xs btn-ghost"
                         onClick={() => {
                           setSnippetsOpen(false);
                           requestAnimationFrame(() => snippetsBtnRef.current?.focus());
@@ -4962,7 +4962,7 @@ export function ComposeMailView({
                         aria-label="关闭常用语面板"
                         title="关闭常用语面板"
                       >
-                        ×
+                        <UiIcon name="x" size={12} />
                       </button>
                     </div>
                     <div className="compose-snippets-popover__content">
@@ -5042,7 +5042,7 @@ export function ComposeMailView({
                       <h2 className="compose-shortcuts-popover__title">写邮件高效快捷键</h2>
                       <button
                         type="button"
-                        className="compose-shortcuts-popover__close"
+                        className="btn btn-icon btn-xs btn-ghost"
                         onClick={() => {
                           setShortcutsOpen(false);
                           requestAnimationFrame(() => shortcutsBtnRef.current?.focus());
@@ -5050,7 +5050,7 @@ export function ComposeMailView({
                         aria-label="关闭快捷键面板"
                         title="关闭快捷键面板"
                       >
-                        ×
+                        <UiIcon name="x" size={12} />
                       </button>
                     </div>
                     <ul className="compose-shortcuts-list">
@@ -5394,14 +5394,12 @@ export function ComposeMailView({
                     <button
                       ref={emailTemplateCloseRef}
                       type="button"
-                      className="compose-template-sheet__close"
+                      className="btn btn-icon btn-ghost"
                       onClick={closeEmailTemplates}
                       aria-label="关闭邮件版式面板"
                       title="关闭邮件版式面板"
                     >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                        <path d="M18 6 6 18M6 6l12 12" />
-                      </svg>
+                      <UiIcon name="x" size={14} />
                     </button>
                   </div>
                 </header>
