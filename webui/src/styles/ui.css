@@ -945,6 +945,8 @@
 
 /* 2. SubToolbar (locked 40px single-row + narrow-rail container query S1/S2/S3) */
 .zy-subtoolbar {
+  position: relative;
+  z-index: var(--layer-raised);
   container-type: inline-size;
   container-name: sub-toolbar;
   display: flex;
@@ -1538,6 +1540,8 @@
   .today-plan-drawer,
   .search-view__advanced-filters,
   .mail-batch-bar,
+  .mail-detail__overflow-menu,
+  .mail-detail__override-menu,
   .mail-draft-more__menu,
   .mail-compose-split__menu,
   .action-item-card__more-menu,
@@ -1553,6 +1557,7 @@
 
   .zy-badge,
   .zy-priority-badge,
+  .mail-detail__state-badge,
   .zy-kbd,
   .zy-callout,
   .zy-empty-state,
@@ -1623,23 +1628,34 @@
   .btn[aria-pressed="true"],
   .segmented-btn--active,
   .mailbox-mode-switch__option--active,
+  .mailbox-filter-chip--active,
+  .mailbox-filter-chip[aria-pressed="true"],
   .action-items-status-option--active,
   .mail-drafts-filter-chip.active,
   .mail-draft-view-tabs .mail-draft-tab-btn.active,
   .settings-segmented__item--active,
   .sync-segmented-btn.is-active,
-  .today-segmented-btn--active {
+  .today-segmented-btn--active,
+  .today-subnav-tab--active,
+  .mail-detail__tab--active {
     border: 1px solid Highlight;
     background: Highlight;
     color: HighlightText;
   }
 
-  .today-subnav-tab--active,
   .today-drawer-tab--active,
-  .today-report-tab--active,
-  .mail-detail__tab--active {
+  .today-report-tab--active {
     border-bottom: 2px solid Highlight;
     color: Highlight;
+  }
+
+  .mail-row--selected,
+  .thread-row--selected,
+  .mail-draft-item.active,
+  .mail-draft-item[aria-pressed="true"],
+  .today-work-row--selected {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
 
   :is(button, a, input, select, textarea, [tabindex]):focus-visible {
@@ -1648,8 +1664,31 @@
   }
 
   .zy-modal__body:focus-visible,
-  .sync-activity-row:focus-visible {
+  .sync-activity-row:focus-visible,
+  .mailbox-filter-chip:focus-visible,
+  .mail-detail__tab:focus-visible,
+  .today-subnav-tab:focus-visible,
+  .mail-drafts-filter-chip:focus-visible {
     outline-offset: -2px;
+  }
+
+  .mail-draft-view-tabs .mail-draft-tab-btn:focus-visible,
+  .today-page .today-subnav-tab:focus-visible,
+  .today-page .mail-detail__tab:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .mailbox-filter-chip--active:focus-visible,
+  .mailbox-filter-chip[aria-pressed="true"]:focus-visible,
+  .mail-detail__tab--active:focus-visible,
+  .today-page .mail-detail__tab--active:focus-visible,
+  .today-subnav-tab--active:focus-visible,
+  .today-page .today-subnav-tab--active:focus-visible,
+  .mail-drafts-filter-chip.active:focus-visible,
+  .mail-draft-view-tabs .mail-draft-tab-btn.active:focus-visible {
+    outline: 2px solid HighlightText;
+    outline-offset: -3px;
   }
 }
 

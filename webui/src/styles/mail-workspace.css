@@ -124,7 +124,12 @@
 }
 
 .mail-draft-detail-toolbar-left {
-  overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mail-draft-detail-toolbar-left::-webkit-scrollbar {
+  display: none;
 }
 
 .mail-draft-detail-toolbar-left,

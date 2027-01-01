@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { isSpamEmail, Mail } from "../types";
 import { PriorityBadge } from "./Badge";
 import { cleanSnippet, formatThreadTimestamp } from "../thread-view";
 import { RowContextMenu, type RowContextMenuItem } from "./ui/RowContextMenu";
 import { UiIcon } from "./ui/SvgIcon";
+import { normalizePriorityCode } from "../utils/priority-labels";
 
 interface MailListProps {
   folder: "inbound" | "outbound" | "all";
@@ -13,6 +14,7 @@ interface MailListProps {
   ariaLabel?: string;
   isSpamView?: boolean;
   sessionReadOnly?: boolean;
+  batchModeActive?: boolean;
   onSelect: (mail: Mail) => void;
   onToggleSelect?: (mail: Mail, shiftKey: boolean) => void;
   onToggleRead?: (mail: Mail, isRead: boolean) => void;
@@ -61,6 +63,7 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
   ariaLabel,
   isSpamView = false,
   sessionReadOnly = false,
+  batchModeActive = false,
   onToggleSelect,
   onToggleRead,
   onToggleTriage,
@@ -70,12 +73,25 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
   onMoveToSpam,
   onRestoreFromSpam,
 }: MailListProps) {
+  const listRef = useRef<HTMLUListElement>(null);
   const [contextMenu, setContextMenu] = useState<{
     mail: Mail;
     x: number;
     y: number;
     triggerEl: HTMLElement | null;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLInputElement) || !active.classList.contains("mail-row__checkbox")) return;
+    if (!listRef.current?.contains(active)) return;
+    if (active.getAttribute("aria-hidden") === "true") {
+      const rowSelect = active.closest("li.mail-row")?.querySelector<HTMLButtonElement>(".mail-row__select");
+      if (rowSelect) rowSelect.focus();
+      else active.blur();
+    }
+  }, [batchModeActive, selectedIds]);
 
   const contextMenuItems = useMemo<RowContextMenuItem[]>(() => {
     if (!contextMenu) return [];
@@ -195,12 +211,12 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
 
   return (
     <>
-    <ul className="mail-list" role="list" aria-label={ariaLabel}>
+    <ul ref={listRef} className={batchModeActive ? "mail-list mail-list--batch-active" : "mail-list"} role="list" aria-label={ariaLabel}>
       {mails.map((mail) => {
         const isSelected = selectedId === mail.id;
         const isChecked = Boolean(selectedIds?.has(mail.id));
-        const hasSelectControl = Boolean(onToggleSelect);
         const isOutbound = folder === "outbound" || (folder === "all" && mail.direction === "outbound");
+        const hasSelectControl = Boolean(onToggleSelect) && !isOutbound;
         const isSpamMail = isSpamEmail(mail);
         const recipientList = parseAddressList(mail.to_list);
         const primaryRecipient = (recipientList.length > 0 ? recipientList[0] : mail.to_addr) || "未知收件人";
@@ -254,10 +270,16 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
           </button>
         ) : null;
 
+        const showPriorityBadge = Boolean(mail.level && normalizePriorityCode(mail.level) !== "P2");
+        const checkboxInteractive = batchModeActive || isChecked;
+        const hasGutter = hasReadControl || (hasSelectControl && checkboxInteractive);
+
         const rowClassName = [
           "mail-row",
           isSelected ? "mail-row--selected" : "",
+          isUnread ? "mail-row--unread" : "",
           hasSelectControl ? "mail-row--selectable" : "",
+          hasGutter ? "mail-row--has-gutter" : "",
           isChecked ? "mail-row--checked" : "",
         ].filter(Boolean).join(" ");
 
@@ -291,6 +313,8 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
                   type="checkbox"
                   className="mail-row__checkbox"
                   checked={isChecked}
+                  tabIndex={checkboxInteractive ? 0 : -1}
+                  aria-hidden={!checkboxInteractive || undefined}
                   aria-label={`选择邮件：${mail.subject || "(无主题)"}`}
                   onChange={() => {}}
                   onClick={(event) => {
@@ -322,15 +346,6 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
                 onSelect(mail);
               }}
             >
-              <span className="mail-row__topline">
-                <span className={hasReadControl ? "mail-row__subject-group mail-row__subject-group--with-read-control" : "mail-row__subject-group"}>
-                  <span className={isUnread ? "mail-row__subject mail-row__subject--unread" : "mail-row__subject"}>
-                    {mail.subject || "(无主题)"}
-                  </span>
-                </span>
-                {mail.level && !(isSpamView && mail.level === "P2") && <PriorityBadge level={mail.level} />}
-              </span>
-
               <span className="mail-row__meta">
                 {folder === "all" && <span className={isOutbound ? "mail-row__direction mail-row__direction--outbound" : "mail-row__direction mail-row__direction--inbound"}>{isOutbound ? "发件" : "收件"}</span>}
                 <span
@@ -344,6 +359,15 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
                   {metaText}
                 </span>
                 <time dateTime={mail.date}>{formatThreadTimestamp(mail.date)}</time>
+              </span>
+
+              <span className="mail-row__topline">
+                <span className="mail-row__subject-group">
+                  <span className={isUnread ? "mail-row__subject mail-row__subject--unread" : "mail-row__subject"}>
+                    {mail.subject || "(无主题)"}
+                  </span>
+                </span>
+                {showPriorityBadge && <PriorityBadge level={mail.level} />}
               </span>
 
               {(displaySnippet || mail.match_excerpt) && (

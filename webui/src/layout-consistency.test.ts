@@ -210,6 +210,44 @@ describe("UI/UX layout consistency contract", () => {
     expectRuleProps(serviceStatusCss, ".service-status-container.archetype-canvas", ["margin: 0;"]);
     expectRuleProps(indexCss, ".priority-rules-canvas.archetype-canvas", ["margin: 0;"]);
 
+    // 方案 A: unified 40px flush dual-pane baseline across Inbox/Outbox/Thread, Today, and Drafts
+    expectRuleProps(uiCss, ".zy-subtoolbar", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(indexCss, ".mail-detail__native-header", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(indexCss, ".thread-detail__topbar", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(todayCss, ".today-subnav", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(todayCss, ".today-detail-heading", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(todayCss, ".today-reader-nav", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(indexCss, ".mailbox-filter-strip", ["height: var(--native-action-height);"]);
+    expectRuleProps(indexCss, ".mail-detail__tablist", ["height: var(--native-action-height);"]);
+    expectRuleProps(todayCss, ".today-subnav__tabs", ["height: var(--native-action-height);"]);
+
+    const indexCoarse = extractMediaBlocks(indexCss, "@media (pointer: coarse)");
+    const todayCoarse = extractMediaBlocks(todayCss, "@media (pointer: coarse)");
+    expectRuleProps(indexCoarse, ".mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mail-detail__tablist", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mailbox-filter-strip", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".thread-detail__topbar", ["height: auto;"]);
+    expectRuleProps(indexCoarse, ".mail-detail__btn--compact-narrow", ["min-width: var(--button-target-coarse);"]);
+    expectRuleProps(todayCoarse, ".today-subnav", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-subnav__tabs", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-detail-heading", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-reader-nav", ["height: auto;"]);
+    expectRuleProps(todayCoarse, ".today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    const todayContainer640 = extractAtRuleBlocks(todayCss, "@container mail-detail (max-width: 640px)");
+    expectRuleProps(todayContainer640, ".today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCss, ".mail-detail__subject-row", ["position: relative;"]);
+    const uiForcedColors = extractMediaBlocks(uiCss, "@media (forced-colors: active)");
+    expect(uiForcedColors).toContain("outline: 2px solid HighlightText;");
+    expectRuleProps(indexCss, ".mail-detail__action-bar", ["flex: 0 1 auto;"]);
+    expectRuleProps(indexCss, ".mail-detail__body-tools", ["flex: 0 1 auto;", "min-width: 0;"]);
+    expect(readCssRuleBodies(indexCss, ".mail-row--checked")).not.toContain("border: 0;");
+    expectRuleProps(draftsCss, ".mail-draft-detail-body--simple > .mail-draft-error,\n.mail-draft-detail-body--simple > .mail-draft-message,\n.mail-draft-detail-body--simple > .mail-draft-agent-approval", ["max-width: 960px;", "flex: 0 0 auto;"]);
+    const searchRowRule = readCssRuleBodies(searchCss, ".search-view__list-pane .mail-row");
+    expect(searchRowRule).toContain("padding-block: var(--space-2);");
+    expect(searchRowRule).not.toMatch(/(?:^|[;\s])padding\s*:/);
+    expect(readCssRuleBodies(indexCss, ".mail-detail__overflow-wrap--standalone")).not.toContain("display: none;");
+
     // Unified list title (13px), Knowledge summary (12px), date (11px), and detail reading body (14px)
     expectRuleProps(indexCss, ".mail-row__subject", ["font-size: var(--font-base);"]);
     expectRuleProps(draftsCss, ".mail-draft-item-subject", ["font-size: var(--font-base);"]);

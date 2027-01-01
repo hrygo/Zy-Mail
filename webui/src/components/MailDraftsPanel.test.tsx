@@ -4335,6 +4335,10 @@ test("keeps view tabs in the detail toolbar and places AI approval and attachmen
   const awaitingDraft = {
     ...draft,
     status: "awaiting_confirmation" as const,
+    current_revision: {
+      ...draft.current_revision!,
+      created_by: "agent:test",
+    },
   };
   const api = createApprovalApi({
     mailDrafts: vi.fn().mockResolvedValue({ data: [summary(awaitingDraft)], next_after: null }),
@@ -4342,10 +4346,47 @@ test("keeps view tabs in the detail toolbar and places AI approval and attachmen
   });
   await mount(api);
 
-  // Segmented view tabs live inside the toolbar (no duplicate toolbar subject)
+  // Segmented view tabs live alone in toolbar-left; status, AI actor, and TTL move into the 2-row header below
   const toolbarLeft = container?.querySelector(".mail-draft-detail-toolbar-left");
+  const toolbarRight = container?.querySelector(".mail-draft-detail-toolbar-right");
+  const emailHeader = container?.querySelector(".mail-draft-email-card__header");
   expect(toolbarLeft?.querySelector(".mail-draft-view-tabs")).not.toBeNull();
+  expect(toolbarLeft?.querySelector(".mail-draft-status")).toBeNull();
+  expect(toolbarLeft?.querySelector(".mail-draft-actor-chip")).toBeNull();
+  expect(toolbarLeft?.querySelector(".mail-draft-approval-pill")).toBeNull();
+  expect(toolbarRight?.querySelector("[data-testid='mail-draft-approval-toggle']")).not.toBeNull();
+  expect(emailHeader?.querySelector(".mail-draft-status")).not.toBeNull();
+  expect(emailHeader?.querySelector(".mail-draft-actor-chip--agent")).not.toBeNull();
+  expect(emailHeader?.querySelector(".mail-draft-approval-pill")).not.toBeNull();
   expect(container?.querySelector(".mail-draft-toolbar-subject")).toBeNull();
+
+  // Switching to audit tab keeps approval pill visible and approval toggle opens the panel without dangling aria-controls
+  const auditTab = Array.from(container?.querySelectorAll<HTMLButtonElement>("[role='tab']") || []).find((el) => el.textContent?.includes("处理记录"));
+  expect(auditTab).toBeDefined();
+  await act(async () => {
+    auditTab?.click();
+    await Promise.resolve();
+  });
+  const auditStrip = container?.querySelector(".mail-draft-audit-meta-strip");
+  expect(auditStrip?.querySelector(".mail-draft-approval-pill")).not.toBeNull();
+  expect(container?.querySelector("[data-testid=mail-draft-agent-approval]")).toBeNull();
+  await act(async () => {
+    (container?.querySelector("[data-testid='mail-draft-approval-toggle']") as HTMLButtonElement | null)?.click();
+    await Promise.resolve();
+  });
+  expect(container?.querySelector("#mail-draft-agent-approval-panel")).not.toBeNull();
+  expect(container?.querySelector("[data-testid=mail-draft-agent-approval]")).not.toBeNull();
+
+  // Collapse again and switch back to review tab to verify review ordering
+  await act(async () => {
+    (container?.querySelector("[data-testid='mail-draft-approval-toggle']") as HTMLButtonElement | null)?.click();
+    await Promise.resolve();
+  });
+  const reviewTab = Array.from(container?.querySelectorAll<HTMLButtonElement>("[role='tab']") || []).find((el) => el.textContent?.includes("邮件内容"));
+  await act(async () => {
+    reviewTab?.click();
+    await Promise.resolve();
+  });
 
   // AI approval card is collapsed by default so body stays unobstructed; opening it places it before the email card
   expect(container?.querySelector("[data-testid=mail-draft-agent-approval]")).toBeNull();

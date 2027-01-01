@@ -118,7 +118,7 @@
 
 .mail-drafts-filter-chip:focus-visible {
   outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .mail-drafts-filter-chip:disabled {
@@ -207,37 +207,42 @@
   flex-shrink: 0;
   width: 100%;
   gap: var(--space-1);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--row-border-rest);
-  border-bottom-color: var(--border-divider);
+  padding: var(--space-2-5) var(--space-3);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--border-divider);
   border-radius: var(--radius-md);
   background: var(--row-bg-rest);
   color: var(--text-primary);
   box-shadow: none;
   min-height: var(--control-md);
   box-sizing: border-box;
-  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast);
+}
+
+.mail-draft-item:last-child,
+.mail-draft-item:has(+ .mail-draft-item.active),
+.mail-draft-item:has(+ .mail-draft-item[aria-pressed="true"]) {
+  border-bottom-color: var(--color-transparent);
 }
 
 .mail-draft-item:hover {
-  border-color: var(--row-border-hover);
+  border-bottom-color: var(--color-transparent);
   background: var(--row-bg-hover);
+  box-shadow: none;
 }
 
 .mail-draft-item[aria-pressed="true"],
 .mail-draft-item.active {
-  border: var(--border-width) solid var(--row-border-selected);
-  border-left: 3px solid var(--action-primary-border);
-  padding: var(--space-3);
-  padding-left: calc(var(--space-3) - 2px);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--color-transparent);
+  padding: var(--space-2-5) var(--space-3);
   background: var(--row-bg-selected);
   box-shadow: none;
 }
 
 .mail-draft-item[aria-pressed="true"]:hover,
 .mail-draft-item.active:hover {
-  border-color: var(--action-primary-border);
-  border-left-color: var(--action-primary-border);
+  border-bottom-color: var(--color-transparent);
   background: var(--status-info-bg);
 }
 
@@ -791,7 +796,8 @@
 }
 
 .mail-draft-detail-body--simple > .mail-draft-error,
-.mail-draft-detail-body--simple > .mail-draft-message {
+.mail-draft-detail-body--simple > .mail-draft-message,
+.mail-draft-detail-body--simple > .mail-draft-agent-approval {
   flex: 0 0 auto;
   width: 100%;
   max-width: 960px;
@@ -846,11 +852,6 @@
     padding: 0 var(--space-3);
   }
 
-  .mail-draft-detail-toolbar .mail-draft-actor-chip,
-  .mail-draft-detail-toolbar .mail-draft-approval-pill {
-    display: none;
-  }
-
   .mail-draft-view-tabs .mail-draft-tab-btn {
     padding: 0 var(--space-2);
   }
@@ -880,8 +881,9 @@
 }
 
 .mail-draft-view-tabs .mail-draft-tab-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .mail-draft-detail-body--simple > .mail-draft-tab-content {
@@ -1115,18 +1117,41 @@ details.mail-draft-tech-details[open] > summary {
 
 .mail-draft-email-card__header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width) solid var(--border-divider);
 }
 
-.mail-draft-email-card__title {
+.mail-draft-email-card__title-row {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
   min-width: 0;
-  flex: 1;
+}
+
+.mail-draft-email-card__status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+}
+
+.mail-draft-email-card__meta-row,
+.mail-draft-audit-meta-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.mail-draft-audit-meta-strip {
+  padding-bottom: var(--space-2-5);
+  border-bottom: var(--border-width) solid var(--border-divider);
 }
 
 .mail-draft-eyebrow {

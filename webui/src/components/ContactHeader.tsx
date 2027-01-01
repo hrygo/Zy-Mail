@@ -233,11 +233,37 @@ export function ContactHeader({
                   </svg>
                 </button>
               )}
+              {totalRecipients > 0 && (
+                <>
+                  <span className="contact-header-sep" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpanded((prev) => !prev);
+                    }}
+                    className={`btn btn-xs contact-header-action-btn ${expanded ? "btn-tint-blue" : "btn-ghost"}`}
+                  >
+                    {expanded ? (
+                      <span>收起联系人 ▴</span>
+                    ) : (
+                      <>
+                        <span className="contact-header-recipient-summary">
+                          {toContacts[0] ? `至 ${toContacts[0].name}` : `抄送 ${ccContacts[0]?.name || "抄送人"}`}
+                        </span>
+                        {totalRecipients > 1 && <span className="contact-header-recipient-count">{` 等 ${totalRecipients} 人`}</span>}
+                        <span aria-hidden="true"> ▾</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Date & Global Actions */}
+        {/* Date & Copy-All Actions */}
         <div className="contact-header-meta">
           {dateStr && (
             <div className="contact-header-date">
@@ -247,24 +273,6 @@ export function ContactHeader({
               </svg>
               <span>{formatFullChineseDateTime(dateStr)}</span>
             </div>
-          )}
-
-          {totalRecipients > 0 && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpanded((prev) => !prev);
-              }}
-              className={`btn btn-xs contact-header-action-btn ${expanded ? "btn-tint-blue" : "btn-ghost"}`}
-            >
-              <span>
-                {expanded
-                  ? "收起联系人 ▴"
-                  : `至 ${toContacts[0]?.name || "收件人"}${totalRecipients > 1 ? ` 等 ${totalRecipients} 人` : ""} ▾`}
-              </span>
-            </button>
           )}
 
           <button

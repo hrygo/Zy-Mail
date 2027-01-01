@@ -2738,6 +2738,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   const activeMailList = view === "search" ? searchResults : listMode === "mail" ? mails : [];
 
+  const selectableMailList = useMemo(() => {
+    if (view === "mail" && (listMode !== "mail" || folder === "outbound")) return [];
+    if (view === "search" && searchContext.filters.direction === "outbound") return [];
+    return activeMailList.filter((item) => item.direction !== "outbound");
+  }, [view, listMode, folder, searchContext.filters.direction, activeMailList]);
+
   const activeHotkeyMail: Mail | null = view === "search"
     ? (searchResults.find((item) => item.id === searchSelectedEmailId) ?? null)
     : view === "mail" && listMode === "mail" && selection?.kind === "mail"
@@ -2745,6 +2751,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       : null;
 
   const handleToggleMailSelect = useCallback((mail: Mail, shiftKey = false) => {
+    if (mail.direction === "outbound" || selectableMailList.length === 0) return;
     const anchorId = lastSelectedAnchorRef.current ?? activeHotkeyMail?.id ?? null;
     setSelectedMailIds((prev) => {
       const next = new Set(prev);
@@ -2756,10 +2763,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           const end = Math.max(currentIndex, anchorIndex);
           const shouldSelect = !prev.has(mail.id);
           for (let idx = start; idx <= end; idx += 1) {
-            const rowId = activeMailList[idx]?.id;
-            if (typeof rowId === "number") {
-              if (shouldSelect) next.add(rowId);
-              else next.delete(rowId);
+            const candidate = activeMailList[idx];
+            if (!candidate || candidate.direction === "outbound") continue;
+            if (typeof candidate.id === "number") {
+              if (shouldSelect) next.add(candidate.id);
+              else next.delete(candidate.id);
             }
           }
           return next;
@@ -2770,19 +2778,19 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       return next;
     });
     lastSelectedAnchorRef.current = mail.id;
-  }, [activeMailList, activeHotkeyMail]);
+  }, [activeMailList, selectableMailList.length, activeHotkeyMail]);
 
-  const allPageSelected = activeMailList.length > 0 && activeMailList.every((item) => selectedMailIds.has(item.id));
-  const somePageSelected = activeMailList.some((item) => selectedMailIds.has(item.id));
+  const allPageSelected = selectableMailList.length > 0 && selectableMailList.every((item) => selectedMailIds.has(item.id));
+  const somePageSelected = selectableMailList.some((item) => selectedMailIds.has(item.id));
 
   const handleToggleSelectAllPage = () => {
-    if (activeMailList.length === 0) return;
+    if (selectableMailList.length === 0) return;
     setSelectedMailIds((prev) => {
       const next = new Set(prev);
       if (allPageSelected) {
-        for (const item of activeMailList) next.delete(item.id);
+        for (const item of selectableMailList) next.delete(item.id);
       } else {
-        for (const item of activeMailList) next.add(item.id);
+        for (const item of selectableMailList) next.add(item.id);
       }
       return next;
     });
@@ -2799,19 +2807,19 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       lastSelectedAnchorRef.current = null;
       return;
     }
-    if (activeMailList.length === 0) return;
+    if (selectableMailList.length === 0) return;
     setSelectedMailIds((prev) => {
       const next = new Set(prev);
       if (preset === "all") {
-        for (const item of activeMailList) next.add(item.id);
+        for (const item of selectableMailList) next.add(item.id);
       } else if (preset === "invert") {
-        for (const item of activeMailList) {
+        for (const item of selectableMailList) {
           if (next.has(item.id)) next.delete(item.id);
           else next.add(item.id);
         }
       } else {
-        for (const item of activeMailList) next.delete(item.id);
-        for (const item of activeMailList) {
+        for (const item of selectableMailList) next.delete(item.id);
+        for (const item of selectableMailList) {
           const matches = preset === "unread"
             ? item.is_read === 0
             : preset === "read"
@@ -2822,7 +2830,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       }
       return next;
     });
-  }, [activeMailList]);
+  }, [selectableMailList]);
 
   const handleBatchAction = async (action: MailBatchAction, options?: MailBatchActionOptions) => {
     const ids = [...selectedMailIds].filter((id) => Number.isSafeInteger(id) && id > 0);
@@ -2930,13 +2938,13 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     let unread = 0;
     let read = 0;
     let open = 0;
-    for (const item of activeMailList) {
+    for (const item of selectableMailList) {
       if (item.is_read === 0) unread += 1;
       else read += 1;
       if (item.triage_state !== "handled" && item.triage_state !== "spam") open += 1;
     }
     return { unread, read, open };
-  }, [activeMailList]);
+  }, [selectableMailList]);
 
   const selectionBusy = batchBusy || (view === "search" ? searchLoading : listLoading);
 
@@ -2944,11 +2952,25 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   useEffect(() => {
     setMailBulkSelectOpen(false);
-  }, [folder, listMode, triageFilter, view]);
+    if (view === "search" && searchContext.filters.direction === "outbound" && selectedMailIds.size > 0) {
+      handleClearBatchSelection();
+    }
+  }, [folder, listMode, triageFilter, view, searchContext.filters.direction]);
 
-  const activeSelectionBar = activeMailList.length > 0 && (selectedMailIds.size > 0 || mailBulkSelectOpen) ? (
+  const effectiveBulkSelectOpen = mailBulkSelectOpen || selectedMailIds.size > 0;
+  const handleToggleBulkSelect = () => {
+    if (effectiveBulkSelectOpen) {
+      if (selectedMailIds.size > 0) handleClearBatchSelection();
+      setMailBulkSelectOpen(false);
+    } else {
+      setMailBulkSelectOpen(true);
+    }
+  };
+  const searchAllowsBulkSelect = searchContext.filters.direction !== "outbound" && selectableMailList.length > 0;
+
+  const activeSelectionBar = selectableMailList.length > 0 && (selectedMailIds.size > 0 || mailBulkSelectOpen) ? (
     <MailSelectionBar
-      totalOnPage={activeMailList.length}
+      totalOnPage={selectableMailList.length}
       selectedCount={selectedMailIds.size}
       allPageSelected={allPageSelected}
       somePageSelected={somePageSelected}
@@ -2976,7 +2998,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const activeBatchBar = selectedMailIds.size > 0 ? (
     <MailBatchBar
       selectedCount={selectedMailIds.size}
-      pageCount={activeMailList.length}
+      pageCount={selectableMailList.length}
       allPageSelected={allPageSelected}
       busy={batchBusy}
       isSpamView={isActiveSpamView}
@@ -3030,7 +3052,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     },
     onExtendSelection: (delta) => {
       if (view !== "search" && !(view === "mail" && listMode === "mail")) return;
-      if (activeMailList.length === 0) return;
+      if (selectableMailList.length === 0 || activeMailList.length === 0) return;
       const currentId = view === "search"
         ? searchSelectedEmailId
         : (selection?.kind === "mail" ? selection.emailId : null);
@@ -3041,22 +3063,24 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       const currentMail = currentIndex !== -1 ? activeMailList[currentIndex] : null;
       const nextMail = activeMailList[nextIndex];
       if (!nextMail) return;
-      setSelectedMailIds((prev) => {
-        const next = new Set(prev);
-        if (currentMail) next.add(currentMail.id);
-        next.add(nextMail.id);
-        return next;
-      });
-      lastSelectedAnchorRef.current = nextMail.id;
+      if ((currentMail && currentMail.direction !== "outbound") || nextMail.direction !== "outbound") {
+        setSelectedMailIds((prev) => {
+          const next = new Set(prev);
+          if (currentMail && currentMail.direction !== "outbound") next.add(currentMail.id);
+          if (nextMail.direction !== "outbound") next.add(nextMail.id);
+          return next;
+        });
+        if (nextMail.direction !== "outbound") lastSelectedAnchorRef.current = nextMail.id;
+      }
       if (view === "search") selectSearchMail(nextMail);
       else selectMail(nextMail);
       document.querySelector(`[data-mail-id="${nextMail.id}"]`)?.scrollIntoView?.({ block: "nearest" });
     },
     onToggleSelect: () => {
-      if (!activeHotkeyMail) return;
+      if (!activeHotkeyMail || activeHotkeyMail.direction === "outbound" || selectableMailList.length === 0) return;
       handleToggleMailSelect(activeHotkeyMail, false);
     },
-    onSelectAllPage: activeMailList.length > 0 ? handleToggleSelectAllPage : undefined,
+    onSelectAllPage: selectableMailList.length > 0 ? handleToggleSelectAllPage : undefined,
     onClearSelection: selectedMailIds.size > 0 ? handleClearBatchSelection : undefined,
     onToggleRead: () => {
       if (!activeHotkeyMail) return;
@@ -3688,10 +3712,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 setSearchRetryVersion((value) => value + 1);
               }}
               onSelect={selectSearchMail}
-              selectedIds={selectedMailIds}
-              onToggleSelect={handleToggleMailSelect}
-              selectionBar={activeSelectionBar}
-              batchBar={activeBatchBar}
+              selectedIds={searchAllowsBulkSelect ? selectedMailIds : undefined}
+              bulkSelectOpen={searchAllowsBulkSelect ? effectiveBulkSelectOpen : false}
+              onToggleBulkSelect={searchAllowsBulkSelect ? handleToggleBulkSelect : undefined}
+              onToggleSelect={searchAllowsBulkSelect ? handleToggleMailSelect : undefined}
+              selectionBar={searchAllowsBulkSelect ? activeSelectionBar : null}
+              batchBar={searchAllowsBulkSelect ? activeBatchBar : null}
               onBackToResults={backToSearchResults}
               onReadRequest={handleSearchReadRequest}
               onTriageRequest={handleSearchTriageRequest}
@@ -3802,13 +3828,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 isVisible={!narrowMailboxViewport || !selection}
                 initialScrollTop={mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0}
                 onScrollTopChange={(top) => { mailboxScrollRef.current = { key: mailboxViewKey(viewRef.current), top }; }}
-                bulkSelectOpen={mailBulkSelectOpen || selectedMailIds.size > 0}
-                onToggleBulkSelect={() => {
-                  setMailBulkSelectOpen((open) => {
-                    if (open && selectedMailIds.size > 0) handleClearBatchSelection();
-                    return !open;
-                  });
-                }}
+                bulkSelectOpen={effectiveBulkSelectOpen}
+                onToggleBulkSelect={handleToggleBulkSelect}
                 selectionBar={listMode === "mail" && folder !== "outbound" ? activeSelectionBar : null}
                 batchBar={listMode === "mail" && folder !== "outbound" ? activeBatchBar : null}
               >
@@ -3827,6 +3848,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     mails={mails}
                     isSpamView={folder === "inbound" && triageFilter === "spam"}
                     sessionReadOnly={health?.sessionState === "needs_action"}
+                    batchModeActive={folder !== "outbound" && effectiveBulkSelectOpen}
                     selectedId={selection?.kind === "mail" ? selection.emailId : undefined}
                     selectedIds={folder === "outbound" ? undefined : selectedMailIds}
                     onSelect={selectMail}

@@ -400,17 +400,18 @@ export function ThreadDetail({
 
   return (
     <section className="thread-detail" aria-label="会话详情">
-      <header className="thread-summary">
-        <div className="thread-summary__heading">
-          <div className="thread-summary__title-group">
-            <NarrowBackAction onBackToList={onBackToList} />
-            <h2>{data.summary.subject || "(无主题)"}</h2>
-          </div>
-          <span className="thread-summary__count">{data.summary.participant_count} 位参与人 · {data.count} 封邮件</span>
-        </div>
-        <div className="thread-detail__topbar">
+      <div className="thread-detail__topbar" role="toolbar" aria-label="会话操作">
+        <div className="thread-detail__topbar-leading">
+          <NarrowBackAction onBackToList={onBackToList} />
           {latestMail && openedMail === null && (
-            <MailComposeActions mail={latestMail} onOpenHumanCompose={onOpenHumanCompose} latest attachmentCount={latestMail.attachment_count ?? 0} />
+            <MailComposeActions
+              mail={latestMail}
+              onOpenHumanCompose={onOpenHumanCompose}
+              latest
+              attachmentCount={latestMail.attachment_count ?? 0}
+              merged
+              hideHint
+            />
           )}
           {hasSpamInThread ? (
             <PromptUnavailable message="垃圾邮件已禁用会话提示词" />
@@ -424,6 +425,14 @@ export function ThreadDetail({
               meta={{ title: data.summary.subject || undefined, emailId: anchorEmailId, threadId: data.thread_id || undefined }}
             />
           ) : null}
+        </div>
+        <span className="thread-summary__count">{data.summary.participant_count} 位参与人 · {data.count} 封邮件</span>
+      </div>
+      <header className="thread-summary">
+        <div className="thread-summary__heading">
+          <div className="thread-summary__title-group">
+            <h2>{data.summary.subject || "(无主题)"}</h2>
+          </div>
         </div>
         <div className="thread-summary__meta">
           <span>参与人：{participants.map((participant) => participant.name || participant.email).join("、") || "暂无参与人"}</span>

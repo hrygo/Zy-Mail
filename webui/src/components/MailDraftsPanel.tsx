@@ -4050,16 +4050,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
               <header className="mail-draft-detail-toolbar">
                 <div className="mail-draft-detail-toolbar-left">
                   <span className="mail-draft-actor-chip mail-draft-actor-chip--personal"><UiIcon name="user" size={12} /> 我写的草稿</span>
-                  <span className="mail-draft-tag-muted">更新于 {formatDate(selectedPersonalDraft.updated_at)}</span>
-                  {selectedPersonalDraft.expires_at && (
-                    <span className="mail-draft-tag-muted" title={`自动清理时间：${formatBeijingDateTime(selectedPersonalDraft.expires_at)}`}>
-                      · {selectedPersonalDraft.draft_value === "ephemeral"
-                        ? <><UiIcon name="zap" size={12} /> 24h清理（截止 {formatDate(selectedPersonalDraft.expires_at)}）</>
-                        : selectedPersonalDraft.draft_value === "trivial"
-                          ? <><UiIcon name="hourglass" size={12} /> 3天清理（截止 {formatDate(selectedPersonalDraft.expires_at)}）</>
-                          : <><UiIcon name="hourglass" size={12} /> 保留至 {formatDate(selectedPersonalDraft.expires_at)}</>}
-                    </span>
-                  )}
                 </div>
                 <div className="mail-draft-detail-toolbar-right">
                   {selectedPersonalEditable && (
@@ -4140,10 +4130,21 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 <div className="mail-draft-tab-content mail-draft-tab-content--review">
                   <section className="mail-draft-email-card" aria-label="个人草稿内容">
                     <header className="mail-draft-email-card__header">
-                      <div className="mail-draft-email-card__title">
+                      <div className="mail-draft-email-card__title-row">
                         <h2 className="mail-draft-subject-title">{selectedPersonalDraft.subject || "（无主题）"}</h2>
                       </div>
-                      <span className="mail-draft-tag-muted">更新于 {formatDate(selectedPersonalDraft.updated_at)}</span>
+                      <div className="mail-draft-email-card__meta-row">
+                        <span className="mail-draft-tag-muted">更新于 {formatDate(selectedPersonalDraft.updated_at)}</span>
+                        {selectedPersonalDraft.expires_at && (
+                          <span className="mail-draft-tag-muted" title={`自动清理时间：${formatBeijingDateTime(selectedPersonalDraft.expires_at)}`}>
+                            · {selectedPersonalDraft.draft_value === "ephemeral"
+                              ? <><UiIcon name="zap" size={12} /> 24h清理（截止 {formatDate(selectedPersonalDraft.expires_at)}）</>
+                              : selectedPersonalDraft.draft_value === "trivial"
+                                ? <><UiIcon name="hourglass" size={12} /> 3天清理（截止 {formatDate(selectedPersonalDraft.expires_at)}）</>
+                                : <><UiIcon name="hourglass" size={12} /> 保留至 {formatDate(selectedPersonalDraft.expires_at)}</>}
+                          </span>
+                        )}
+                      </div>
                     </header>
                     <details key={`${selectedPersonalDraft.compose_id}:personal-meta`} className="mail-draft-meta-disclosure">
                       <summary>
@@ -4649,46 +4650,6 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           <>
             <header className="mail-draft-detail-toolbar">
               <div className="mail-draft-detail-toolbar-left">
-                <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
-                  {STATUS_LABELS[draft.status]}
-                </span>
-                {isAgentActor(draft.current_revision?.created_by) && (
-                  <span className="mail-draft-actor-chip mail-draft-actor-chip--agent" title="由 AI 助手起草">
-                    <UiIcon name="bot" size={11} /> AI 助手起草
-                  </span>
-                )}
-                {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
-                  const expiryText = approvalSummary.pendingCount > 0
-                    ? approvalSummary.hasInvalidPending
-                      ? "请求已失效"
-                      : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
-                    : null;
-                  return (
-                    <>
-                      {expiryText && (
-                        <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
-                          <UiIcon name="clock" size={11} /> {expiryText}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        className={`btn btn-xs mail-draft-approval-toggle${approvalDrawerOpen ? " mail-draft-approval-toggle--active" : ""}`}
-                        data-testid="mail-draft-approval-toggle"
-                        aria-expanded={approvalDrawerOpen}
-                        aria-controls="mail-draft-agent-approval-panel"
-                        onClick={() => setApprovalDrawerOpen((prev) => !prev)}
-                        disabled={busy}
-                      >
-                        <UiIcon name="shield-check" size={12} />
-                        <span>
-                          {approvalSummary.pendingCount > 0
-                            ? `审批详情（${approvalSummary.pendingCount}）`
-                            : "审批详情"}
-                        </span>
-                      </button>
-                    </>
-                  );
-                })()}
                 <div className="mail-draft-tabs-nav mail-draft-view-tabs" role="tablist" aria-label="草稿详情">
                   <button
                     type="button"
@@ -4713,6 +4674,24 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 </div>
               </div>
               <div className="mail-draft-detail-toolbar-right mail-draft-actions">
+                {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
+                  <button
+                    type="button"
+                    className={`btn btn-xs mail-draft-approval-toggle${approvalDrawerOpen ? " mail-draft-approval-toggle--active" : ""}`}
+                    data-testid="mail-draft-approval-toggle"
+                    aria-expanded={approvalDrawerOpen}
+                    aria-controls="mail-draft-agent-approval-panel"
+                    onClick={() => setApprovalDrawerOpen((prev) => !prev)}
+                    disabled={busy}
+                  >
+                    <UiIcon name="shield-check" size={12} />
+                    <span>
+                      {approvalSummary.pendingCount > 0
+                        ? `审批详情（${approvalSummary.pendingCount}）`
+                        : "审批详情"}
+                    </span>
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"
@@ -4738,8 +4717,12 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       }
                     }}
                   >
-                    <summary className="btn btn-secondary btn-sm mail-draft-more__trigger">
-                      <UiIcon name="more-horizontal" size={15} /> 更多
+                    <summary
+                      className="btn btn-ghost btn-sm mail-draft-more__trigger"
+                      aria-label="更多草稿操作"
+                      title="更多草稿操作"
+                    >
+                      <UiIcon name="more-horizontal" size={15} />
                     </summary>
                     <div className="mail-draft-more__menu">
                       {canEdit && onOpenCompose && api.createHumanCompose && (
@@ -4807,6 +4790,24 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
 
             <div className="mail-draft-detail-body mail-draft-detail-body--simple">
               <DraftNotices error={error} message={message} />
+
+              {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
+                <AgentApprovalSection
+                  key={`${draft.draft_id}:${draft.current_revision_id}`}
+                  api={approvalApi}
+                  draftId={draft.draft_id}
+                  initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
+                  expanded={approvalDrawerOpen}
+                  onDetailChange={setApprovalDetailActive}
+                  onRequestChange={setApprovalRequestId}
+                  onSummaryChange={setApprovalSummary}
+                  externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
+                  tryBeginOperation={tryBeginApprovalOperation}
+                  finishOperation={finishApprovalOperation}
+                  readOnly={draft.status !== "awaiting_confirmation"}
+                  onRequestEdit={draft.status === "awaiting_confirmation" ? startEdit : undefined}
+                />
+              )}
 
               {activeTab === "review" ? (
                 <div className="mail-draft-tab-content mail-draft-tab-content--review">
@@ -4984,33 +4985,39 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     </section>
                   ) : null}
 
-                  {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (
-                    <AgentApprovalSection
-                      key={`${draft.draft_id}:${draft.current_revision_id}`}
-                      api={approvalApi}
-                      draftId={draft.draft_id}
-                      initialRequestId={approvalDraftIdRef.current === draft.draft_id ? approvalRequestId : null}
-                      expanded={approvalDrawerOpen}
-                      onDetailChange={setApprovalDetailActive}
-                      onRequestChange={setApprovalRequestId}
-                      onSummaryChange={setApprovalSummary}
-                      externalBusy={panelBusy || personalSaving || cleanupTargets !== null}
-                      tryBeginOperation={tryBeginApprovalOperation}
-                      finishOperation={finishApprovalOperation}
-                      readOnly={draft.status !== "awaiting_confirmation"}
-                      onRequestEdit={draft.status === "awaiting_confirmation" ? startEdit : undefined}
-                    />
-                  )}
-
                   {draft.current_revision ? (
                     <section className="mail-draft-email-card" aria-labelledby="mail-draft-email-title">
                       <header className="mail-draft-email-card__header">
-                        <div className="mail-draft-email-card__title">
+                        <div className="mail-draft-email-card__title-row">
                           <h2 id="mail-draft-email-title" className="mail-draft-subject-title">
                             {draft.current_revision.subject || "未命名草稿"}
                           </h2>
+                          <div className="mail-draft-email-card__status-group">
+                            <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
+                              {STATUS_LABELS[draft.status]}
+                            </span>
+                            {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
+                              const expiryText = approvalSummary.pendingCount > 0
+                                ? approvalSummary.hasInvalidPending
+                                  ? "请求已失效"
+                                  : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
+                                : null;
+                              return expiryText ? (
+                                <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
+                                  <UiIcon name="clock" size={11} /> {expiryText}
+                                </span>
+                              ) : null;
+                            })()}
+                          </div>
                         </div>
-                        <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
+                        <div className="mail-draft-email-card__meta-row">
+                          {isAgentActor(draft.current_revision?.created_by) && (
+                            <span className="mail-draft-actor-chip mail-draft-actor-chip--agent" title="由 AI 助手起草">
+                              <UiIcon name="bot" size={11} /> AI 助手起草
+                            </span>
+                          )}
+                          <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
+                        </div>
                       </header>
 
                       <details
@@ -5160,11 +5167,54 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       </div>
                     </section>
                   ) : (
-                    <p className="mail-draft-muted">这封邮件还没有可显示的内容。</p>
+                    <>
+                      <div className="mail-draft-audit-meta-strip">
+                        <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
+                          {STATUS_LABELS[draft.status]}
+                        </span>
+                        {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
+                          const expiryText = approvalSummary.pendingCount > 0
+                            ? approvalSummary.hasInvalidPending
+                              ? "请求已失效"
+                              : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
+                            : null;
+                          return expiryText ? (
+                            <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
+                              <UiIcon name="clock" size={11} /> {expiryText}
+                            </span>
+                          ) : null;
+                        })()}
+                        <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
+                      </div>
+                      <p className="mail-draft-muted">这封邮件还没有可显示的内容。</p>
+                    </>
                   )}
                 </div>
               ) : (
                 <div className="mail-draft-tab-content">
+                  <div className="mail-draft-audit-meta-strip">
+                    <span className={`mail-draft-status mail-draft-status--${draft.status}`}>
+                      {STATUS_LABELS[draft.status]}
+                    </span>
+                    {approvalApi && (draft.status === "awaiting_confirmation" || (approvalRequestId && approvalDraftIdRef.current === draft.draft_id)) && (() => {
+                      const expiryText = approvalSummary.pendingCount > 0
+                        ? approvalSummary.hasInvalidPending
+                          ? "请求已失效"
+                          : formatApprovalRemainingShort(approvalSummary.nextExpiresAt)
+                        : null;
+                      return expiryText ? (
+                        <span className={`mail-draft-approval-pill${approvalSummary.hasInvalidPending ? " mail-draft-approval-pill--danger" : ""}`}>
+                          <UiIcon name="clock" size={11} /> {expiryText}
+                        </span>
+                      ) : null;
+                    })()}
+                    {isAgentActor(draft.current_revision?.created_by) && (
+                      <span className="mail-draft-actor-chip mail-draft-actor-chip--agent" title="由 AI 助手起草">
+                        <UiIcon name="bot" size={11} /> AI 助手起草
+                      </span>
+                    )}
+                    <span className="mail-draft-tag-muted">更新于 {formatDate(draft.updated_at)}</span>
+                  </div>
                   <div className="mail-draft-audit-container">
                     <div className="mail-draft-audit-heading">
                       <span className="mail-draft-eyebrow">处理记录</span>

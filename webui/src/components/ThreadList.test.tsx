@@ -146,3 +146,30 @@ test("opens RowContextMenu on right-click with thread actions, allows Shift+righ
   const spamLabels = Array.from(spamMenu.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent?.trim());
   expect(spamLabels).toEqual(["打开隔离会话", "复制主题"]);
 });
+
+test("hides P2 常规 badge on thread rows while keeping P0/P1 visible", async () => {
+  const p2Thread: ThreadSummary = {
+    ...firstThread,
+    thread_id: "thread-p2",
+    anchor_email_id: 99,
+    subject: "常规同步会话",
+    highest_level: "P2",
+  };
+  const p1Thread: ThreadSummary = {
+    ...firstThread,
+    thread_id: "thread-p1",
+    anchor_email_id: 98,
+    subject: "重要评审会话",
+    highest_level: "P1",
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(<ThreadList threads={[p2Thread, p1Thread, firstThread]} onSelect={vi.fn()} />);
+  });
+
+  const badges = Array.from(container.querySelectorAll(".thread-row__topline .zy-priority-badge")).map((el) => el.textContent);
+  expect(badges).toEqual(["重要", "紧急"]);
+});

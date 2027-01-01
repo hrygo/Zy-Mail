@@ -766,4 +766,104 @@ describe("SearchView", () => {
     });
     expect(Array.from(container?.querySelectorAll("button") || []).some((b) => b.textContent?.trim() === "改搜全部邮件")).toBe(false);
   });
+
+  it("renders bulk-select toggle in result count row and toggles mail-list--batch-active", async () => {
+    const onToggleBulkSelect = vi.fn();
+    const mailItem = {
+      id: 901,
+      subject: "测试搜索邮件",
+      from_name: "张明",
+      from_addr: "zhang@example.com",
+      direction: "inbound" as const,
+      date: "2027-01-01T09:00:00+08:00",
+      is_read: 1,
+    };
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "测试" }),
+      results: [mailItem],
+      total: 1,
+      bulkSelectOpen: false,
+      onToggleBulkSelect,
+    });
+    const toggle = container?.querySelector<HTMLButtonElement>('.search-view__result-count [data-testid="mailbox-bulk-select-toggle"]');
+    expect(toggle).not.toBeNull();
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+    expect(container?.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(false);
+    await act(async () => { toggle?.click(); });
+    expect(onToggleBulkSelect).toHaveBeenCalledTimes(1);
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "测试" }),
+      results: [mailItem],
+      total: 1,
+      bulkSelectOpen: true,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('.search-view__result-count [data-testid="mailbox-bulk-select-toggle"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(container?.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(true);
+
+    // Outbound search and loading empty state hide the bulk-select toggle
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "测试",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound" },
+      }),
+      results: [{ ...mailItem, direction: "outbound" as const }],
+      total: 1,
+      bulkSelectOpen: false,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('[data-testid="mailbox-bulk-select-toggle"]')).toBeNull();
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "测试" }),
+      results: [],
+      total: 0,
+      loading: true,
+      bulkSelectOpen: false,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('[data-testid="mailbox-bulk-select-toggle"]')).toBeNull();
+
+    // Mixed direction="all" results containing ONLY outbound items suppress all bulk surfaces
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "测试" }),
+      results: [{ ...mailItem, direction: "outbound" as const }],
+      total: 1,
+      bulkSelectOpen: true,
+      selectionBar: <div data-testid="sel-bar" />,
+      batchBar: <div data-testid="bat-bar" />,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('[data-testid="mailbox-bulk-select-toggle"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="sel-bar"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="bat-bar"]')).toBeNull();
+    expect(container?.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(false);
+
+    // Error state on stale results suppresses bulk toggle, selectionBar, and batch-active
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "测试" }),
+      results: [mailItem],
+      total: 1,
+      error: "请求失败",
+      bulkSelectOpen: true,
+      selectionBar: <div data-testid="sel-bar" />,
+      batchBar: <div data-testid="bat-bar" />,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('[data-testid="mailbox-bulk-select-toggle"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="sel-bar"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="bat-bar"]')).toBeNull();
+    expect(container?.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(false);
+  });
 });

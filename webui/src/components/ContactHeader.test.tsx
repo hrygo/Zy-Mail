@@ -229,4 +229,20 @@ describe("ContactHeader interactions and accessibility", () => {
     });
     expect(throwEl.querySelector(".contact-header-toast--warning")?.textContent).toContain("复制失败，请手动复制");
   });
+
+  test("places recipient toggle inline in sender row and labels CC-only emails clearly", async () => {
+    const el = await renderHeader({
+      fromName: "王明",
+      fromAddr: "wang@example.com",
+      toListRaw: "[]",
+      ccListRaw: JSON.stringify(["李四 <lisi@example.com>", "王五 <wangwu@example.com>"]),
+    });
+    const senderRow = el.querySelector(".contact-header-sender-row");
+    expect(senderRow?.querySelector(".contact-header-sep")).not.toBeNull();
+    const toggle = senderRow?.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    expect(toggle).not.toBeNull();
+    expect(toggle?.querySelector(".contact-header-recipient-summary")?.textContent).toBe("抄送 李四");
+    expect(toggle?.querySelector(".contact-header-recipient-count")?.textContent).toBe(" 等 2 人");
+    expect(el.querySelector(".contact-header-meta button[aria-expanded]")).toBeNull();
+  });
 });

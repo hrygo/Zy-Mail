@@ -484,6 +484,7 @@ test("keeps the complete pagination controls visible for a two-page sent mailbox
 });
 
 test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit in pagination", async () => {
+  const onLevelChange = vi.fn();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -495,7 +496,7 @@ test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit
         mode="thread"
         onModeChange={vi.fn()}
         levelFilter="all"
-        onLevelChange={vi.fn()}
+        onLevelChange={onLevelChange}
         onOpenGlobalSearch={vi.fn()}
         page={1}
         pageCount={1}
@@ -520,12 +521,18 @@ test("keeps P0/P1 directly visible in outbound filter strip and uses thread unit
   expect(p1Chip?.className).not.toContain("mailbox-filter-chip--secondary");
   expect(container.querySelector(".mailbox-pagination__range")?.textContent).toContain("个会话");
 
-  // P2 item exists in FilterPopover
+  // P2 item exists in portaled FilterPopover and triggers onLevelChange("P2")
   const filterTrigger = container.querySelector<HTMLButtonElement>(".mailbox-filter-more-btn button, button[aria-haspopup='true']");
-  if (filterTrigger) {
-    await act(async () => filterTrigger.click());
-    expect(container.textContent).toContain("常规");
-  }
+  expect(filterTrigger).not.toBeNull();
+  await act(async () => filterTrigger!.click());
+  const portalPanel = document.body.querySelector(".zy-filter-popover__panel--portal");
+  expect(portalPanel).not.toBeNull();
+  const p2Item = Array.from(portalPanel!.querySelectorAll<HTMLButtonElement>(".mailbox-filter-popover__item")).find((el) =>
+    el.textContent?.includes("常规"),
+  );
+  expect(p2Item).toBeDefined();
+  await act(async () => p2Item!.click());
+  expect(onLevelChange).toHaveBeenCalledWith("P2");
 });
 
 test("isolates spam view filters, keeps triage=spam on all chip, and renders dedicated empty/notice states", async () => {
