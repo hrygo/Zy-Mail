@@ -99,14 +99,16 @@ dialog.command-palette::backdrop {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 20px;
+  height: var(--kbd-height-sm);
   padding: 0 var(--space-1-5);
   border: var(--border-width) solid var(--border-card);
   border-radius: var(--radius-xs);
   background: var(--surface-subtle);
   color: var(--text-muted);
+  font-family: var(--font-mono);
   font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
   line-height: var(--leading-none);
   white-space: nowrap;
   flex-shrink: 0;
@@ -125,6 +127,7 @@ dialog.command-palette::backdrop {
   text-align: center;
   color: var(--text-muted);
   font-size: var(--font-sm);
+  text-wrap: pretty;
 }
 
 .command-palette__group + .command-palette__group {
@@ -220,13 +223,15 @@ dialog.command-palette::backdrop {
 .command-palette__item-badge {
   display: inline-flex;
   align-items: center;
-  height: 18px;
+  height: var(--badge-height-xs);
   padding: 0 var(--space-1-5);
+  border: var(--border-width) solid var(--status-success-border);
   border-radius: var(--radius-full);
   background: var(--status-success-bg);
   color: var(--status-success-fg);
   font-size: var(--font-2xs);
   font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 

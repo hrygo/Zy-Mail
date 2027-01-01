@@ -341,7 +341,6 @@
   --email-template-border: #b8d2e7;
   --email-template-ink: #172b4d;
   --email-template-card-accent: var(--email-template-brand);
-  --email-template-scrim: rgba(15, 23, 42, 0.42);
 
   /* Compose UI elevations; retain the established visual weights */
   --shadow-compose-sent-banner: 0 4px 14px rgba(0, 0, 0, 0.06);
@@ -502,6 +501,34 @@
   --button-target-coarse: 44px;
   --button-press-scale: 0.98;
 
+  /* Shared form, switch, badge, and kbd geometry & state aliases */
+  --input-height-sm: var(--control-sm);
+  --input-height-md: var(--control-md);
+  --input-bg: var(--surface-default);
+  --input-border: var(--control-border-muted);
+  --input-border-hover: var(--control-border-hover);
+  --input-border-focus: var(--focus-color);
+  --input-border-error: var(--accent-rose);
+  --input-disabled-bg: var(--action-disabled-bg);
+  --input-disabled-fg: var(--action-disabled-fg);
+  --input-disabled-border: var(--action-disabled-border);
+  --switch-width: 36px;
+  --switch-height: 20px;
+  --switch-thumb-size: 16px;
+  --switch-thumb-offset: 2px;
+  --switch-thumb-translate: 16px;
+  --switch-thumb-bg: var(--color-white);
+  --modal-width-sm: 440px;
+  --modal-width-md: 560px;
+  --modal-width-lg: 740px;
+  --lightbox-hint-max-width: 176px;
+  --lightbox-scale-min-width: 54px;
+  --badge-height-xs: 18px;
+  --badge-height-sm: 20px;
+  --badge-height-md: 22px;
+  --kbd-height-sm: 18px;
+  --kbd-height-md: 22px;
+
   /* Action colors: pinned high-contrast fills keep white text >= 5.17:1 in both Light and Dark themes */
   --action-primary-fg: var(--color-white);
   --action-primary-bg: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
@@ -535,7 +562,7 @@
 
   /* Deliberate gradients with centralized color stops */
   --gradient-workspace-app: linear-gradient(135deg, var(--color-slate-50) 0%, var(--color-slate-200) 100%);
-  --gradient-brand-icon: linear-gradient(135deg, var(--color-blue-500) 0%, var(--color-blue-600) 35%, var(--color-blue-700) 70%, var(--color-blue-900) 100%);
+  --gradient-brand-icon: linear-gradient(135deg, #2563eb 0%, #1d4ed8 45%, #1e40af 75%, #1e3a8a 100%);
   --gradient-jobs-status-current: linear-gradient(135deg, var(--color-blue-50), var(--bg-surface));
   --gradient-skeleton-sheen: linear-gradient(90deg, var(--color-white) 0%, var(--color-slate-100) 50%, var(--color-white) 100%);
   --gradient-search-skeleton-sheen: linear-gradient(90deg, var(--color-slate-50) 0%, var(--color-slate-100) 50%, var(--color-slate-50) 100%);
@@ -546,12 +573,12 @@
   --gradient-compose-surface-info: linear-gradient(135deg, var(--color-blue-50), var(--bg-card));
   --gradient-compose-surface-warning: linear-gradient(135deg, var(--color-amber-50), var(--bg-card));
   --gradient-compose-action-bar-sent: linear-gradient(180deg, var(--color-transparent), var(--color-emerald-50));
-  --gradient-avatar-emerald: linear-gradient(135deg, var(--color-emerald-500) 0%, var(--color-emerald-600) 100%);
-  --gradient-avatar-sky: linear-gradient(135deg, var(--color-sky-600) 0%, var(--color-sky-700) 100%);
-  --gradient-avatar-indigo: linear-gradient(135deg, var(--color-indigo-500) 0%, var(--color-indigo-700) 100%);
-  --gradient-avatar-purple: linear-gradient(135deg, var(--color-purple-500) 0%, var(--color-purple-700) 100%);
-  --gradient-avatar-rose: linear-gradient(135deg, var(--color-rose-500) 0%, var(--color-rose-700) 100%);
-  --gradient-avatar-amber: linear-gradient(135deg, var(--color-amber-600) 0%, var(--color-amber-700) 100%);
+  --gradient-avatar-emerald: linear-gradient(135deg, #047857 0%, #065f46 100%);
+  --gradient-avatar-sky: linear-gradient(135deg, #0369a1 0%, #075985 100%);
+  --gradient-avatar-indigo: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
+  --gradient-avatar-purple: linear-gradient(135deg, #7e22ce 0%, #6b21a8 100%);
+  --gradient-avatar-rose: linear-gradient(135deg, #be123c 0%, #9f1239 100%);
+  --gradient-avatar-amber: linear-gradient(135deg, #b45309 0%, #92400e 100%);
   --overlay-lightbox-scrim: rgba(15, 23, 42, 0.82);
   --surface-lightbox-control: rgba(248, 250, 252, 0.94);
   --border-lightbox-control: rgba(255, 255, 255, 0.75);
@@ -729,7 +756,7 @@
   --desktop-input-hover-bg: rgba(15, 23, 42, 0.05);
   --desktop-meta-bg: rgba(15, 23, 42, 0.035);
   --desktop-step-bg: rgba(15, 23, 42, 0.04);
-  --desktop-switch-track-off: var(--color-slate-300);
+  --desktop-switch-track-off: var(--color-slate-500);
   --desktop-switch-track-on: var(--color-blue-600);
   --shadow-desktop-card:
     0 18px 42px -16px rgba(15, 23, 42, 0.14),
@@ -905,9 +932,9 @@
   --border-subtle: #2a2a30;
   --border-hairline: rgba(255, 255, 255, 0.1);
   --border-divider: rgba(255, 255, 255, 0.08);
-  --control-border: #4b5563;
-  --control-border-muted: #45454e;
-  --control-border-hover: #6b7280;
+  --control-border: #6b7280;
+  --control-border-muted: #6b7280;
+  --control-border-hover: #7d8590;
 
   --native-toolbar-surface: rgba(28, 28, 31, 0.88);
   --native-toolbar-divider: rgba(255, 255, 255, 0.1);
@@ -928,6 +955,13 @@
   --native-drawer-scrim: rgba(0, 0, 0, 0.36);
   --overlay-scrim: rgba(0, 0, 0, 0.62);
   --search-filter-backdrop-scrim: rgba(0, 0, 0, 0.56);
+  --surface-lightbox-control: rgba(38, 38, 41, 0.94);
+  --border-lightbox-control: rgba(255, 255, 255, 0.14);
+  --email-template-brand: #6ca6ff;
+  --email-template-accent: #82b7ff;
+  --email-template-soft: #172540;
+  --email-template-border: #28467a;
+  --email-template-ink: #f5f5f7;
 
   --native-segmented-track-bg: #18181b;
   --native-segmented-thumb-bg: #3f3f46;
@@ -950,7 +984,7 @@
   --desktop-input-hover-bg: rgba(255, 255, 255, 0.09);
   --desktop-meta-bg: rgba(255, 255, 255, 0.05);
   --desktop-step-bg: rgba(255, 255, 255, 0.06);
-  --desktop-switch-track-off: #45454e;
+  --desktop-switch-track-off: #6b7280;
   --desktop-switch-track-on: #2563eb;
 
   --brand-icon-surface: #262629;
@@ -1145,9 +1179,9 @@
     --border-subtle: #2a2a30;
     --border-hairline: rgba(255, 255, 255, 0.1);
     --border-divider: rgba(255, 255, 255, 0.08);
-    --control-border: #4b5563;
-    --control-border-muted: #45454e;
-    --control-border-hover: #6b7280;
+    --control-border: #6b7280;
+    --control-border-muted: #6b7280;
+    --control-border-hover: #7d8590;
 
     --native-toolbar-surface: rgba(28, 28, 31, 0.88);
     --native-toolbar-divider: rgba(255, 255, 255, 0.1);
@@ -1168,6 +1202,13 @@
     --native-drawer-scrim: rgba(0, 0, 0, 0.36);
     --overlay-scrim: rgba(0, 0, 0, 0.62);
     --search-filter-backdrop-scrim: rgba(0, 0, 0, 0.56);
+    --surface-lightbox-control: rgba(38, 38, 41, 0.94);
+    --border-lightbox-control: rgba(255, 255, 255, 0.14);
+    --email-template-brand: #6ca6ff;
+    --email-template-accent: #82b7ff;
+    --email-template-soft: #172540;
+    --email-template-border: #28467a;
+    --email-template-ink: #f5f5f7;
 
     --native-segmented-track-bg: #18181b;
     --native-segmented-thumb-bg: #3f3f46;
@@ -1190,7 +1231,7 @@
     --desktop-input-hover-bg: rgba(255, 255, 255, 0.09);
     --desktop-meta-bg: rgba(255, 255, 255, 0.05);
     --desktop-step-bg: rgba(255, 255, 255, 0.06);
-    --desktop-switch-track-off: #45454e;
+    --desktop-switch-track-off: #6b7280;
     --desktop-switch-track-on: #2563eb;
 
     --brand-icon-surface: #262629;

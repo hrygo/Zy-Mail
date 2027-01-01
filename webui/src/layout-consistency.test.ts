@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { extractAtRuleBlocks, extractMediaBlocks, readCssRuleBodies } from "./test-utils/css-parser";
 
 const SRC_ROOT = resolve(__dirname);
 const readSrc = (rel: string) => readFileSync(resolve(SRC_ROOT, rel), "utf8");
@@ -59,11 +60,13 @@ describe("UI/UX layout consistency contract", () => {
 
     expect(uiCss).toContain("z-index: var(--layer-drawer);");
     expect(uiCss).toContain("z-index: var(--layer-drawer-popover);");
-    expect(hotkeysTsx).toContain('zIndex: "var(--layer-modal)"');
-    expect(confirmModalTsx).toContain('zIndex: "var(--layer-modal)"');
+    expect(uiCss).toContain("z-index: var(--layer-modal);");
+    expect(uiCss).toContain("z-index: var(--layer-lightbox);");
+    expect(hotkeysTsx).toContain("zy-modal-backdrop");
+    expect(confirmModalTsx).toContain("zy-modal-backdrop");
     expect(agentPromptTsx).toContain('zIndex: "var(--layer-dropdown)"');
     expect(indexCss).toContain("z-index: var(--layer-toast);");
-    expect(lightboxTsx).toContain('zIndex: "var(--layer-lightbox)"');
+    expect(lightboxTsx).toContain("zy-lightbox");
 
     // Compose overlay stack & Desktop Zen 52px clearance
     expect(composeCss).toContain("top: var(--native-toolbar-height);");
@@ -144,13 +147,10 @@ describe("UI/UX layout consistency contract", () => {
     const serviceStatusCss = readSrc("styles/service-status.css");
 
     const expectRuleProps = (css: string, selector: string, props: string[]) => {
-      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const bodies = [...css.matchAll(new RegExp(`(?:^|[}\\s,])${escaped}\\s*\\{([^}]*)\\}`, "gm"))]
-        .map((match) => match[1])
-        .join("\n");
-      expect(bodies.length, `rule ${selector} should exist`).toBeGreaterThan(0);
+      const joined = readCssRuleBodies(css, selector);
+      expect(joined.length, `rule ${selector} should exist`).toBeGreaterThan(0);
       for (const prop of props) {
-        expect(bodies, `${selector} should declare ${prop}`).toContain(prop);
+        expect(joined, `${selector} should declare ${prop}`).toContain(prop);
       }
     };
 
@@ -174,16 +174,16 @@ describe("UI/UX layout consistency contract", () => {
 
     // Inactive draft tab counts remain visible at desktop widths; hidden only inside narrow container queries
     expect(draftsCss).not.toMatch(/^\.mail-drafts-filter-chip:not\(\.active\)\[data-count\]::after\s*\{/m);
-    const draftsSubToolbar319 = /@container sub-toolbar \(max-width: 319px\)\s*\{([\s\S]*?)\n\}/.exec(draftsCss)?.[1] ?? "";
+    const draftsSubToolbar319 = extractAtRuleBlocks(draftsCss, "@container sub-toolbar (max-width: 319px)");
     expect(draftsSubToolbar319).toContain(".mail-drafts-filter-chip:not(.active)[data-count]::after");
 
     // Coarse-pointer (44px) toolbar & segmented-track height relaxation
-    const uiCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(uiCss)?.[1] ?? "";
-    const mailWorkspaceCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(mailWorkspaceCss)?.[1] ?? "";
-    const draftsCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(draftsCss)?.[1] ?? "";
+    const uiCoarse = extractMediaBlocks(uiCss, "@media (pointer: coarse)");
+    const mailWorkspaceCoarse = extractMediaBlocks(mailWorkspaceCss, "@media (pointer: coarse)");
+    const draftsCoarse = extractMediaBlocks(draftsCss, "@media (pointer: coarse)");
     expectRuleProps(uiCoarse, ".zy-subtoolbar", ["height: auto;"]);
     expectRuleProps(mailWorkspaceCoarse, ".mail-draft-detail-toolbar", ["height: auto;"]);
-    expectRuleProps(draftsCoarse, ".mail-drafts-filter-chips,\n  .mail-draft-view-tabs", ["height: auto;"]);
+    expectRuleProps(draftsCoarse, ".mail-drafts-filter-chips, .mail-draft-view-tabs", ["height: auto;"]);
 
     // Token-only pill & clean overrides (ui.css is single source of truth)
     expectRuleProps(uiCss, ".ui-header-pill", ["gap: var(--space-1);", "height: var(--header-pill-height);"]);

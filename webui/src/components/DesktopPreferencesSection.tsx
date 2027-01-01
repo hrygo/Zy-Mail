@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import "../styles/settings.css";
 import { BRAND_DISPLAY_NAME } from "../brand";
+import { Switch } from "./ui/Switch";
 import {
   fetchDesktopPreferences,
   setDesktopBadgeMode,
@@ -68,6 +69,10 @@ export function DesktopPreferencesSection({
   const [notificationPermission, setNotificationPermission] = useState<
     NativeNotificationPermissionState | "checking"
   >("checking");
+  const autoUpdateId = useId();
+  const autoUpdateHintId = useId();
+  const notificationsId = useId();
+  const notificationsHintId = useId();
 
   const isStandalone = surfaceInfo?.surface === "standalone-desktop";
   const showGeneral = mode === "general";
@@ -177,7 +182,7 @@ export function DesktopPreferencesSection({
               </span>
             </span>
             <select
-              className="settings-pref-select"
+              className="zy-select zy-select--sm settings-pref-select"
               data-testid="standalone-badge-mode"
               aria-label="应用程序徽标计数模式"
               value={badgeMode}
@@ -195,100 +200,88 @@ export function DesktopPreferencesSection({
         {showGeneral && surfaceInfo.desktopCapabilities.tray && (
           <label className="settings-pref-row">
             <span className="settings-pref-row__label">关闭窗口时最小化到系统托盘</span>
-            <span className="settings-switch">
-              <input
-                type="checkbox"
-                className="settings-switch__input"
-                checked={trayEnabled}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  setTrayEnabled(enabled);
-                  void updateDesktopPreference("tray", enabled, surfaceInfo).catch(() => {});
-                }}
-              />
-              <span className="settings-switch__track" aria-hidden="true" />
-            </span>
+            <Switch
+              checked={trayEnabled}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                setTrayEnabled(enabled);
+                void updateDesktopPreference("tray", enabled, surfaceInfo).catch(() => {});
+              }}
+            />
           </label>
         )}
 
         {showGeneral && surfaceInfo.desktopCapabilities.autostart && (
           <label className="settings-pref-row">
             <span className="settings-pref-row__label">开机自动启动 {BRAND_DISPLAY_NAME}</span>
-            <span className="settings-switch">
-              <input
-                type="checkbox"
-                className="settings-switch__input"
-                checked={autostartEnabled}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  setAutostartEnabled(enabled);
-                  void updateDesktopPreference("autostart", enabled, surfaceInfo).catch(() => {});
-                }}
-              />
-              <span className="settings-switch__track" aria-hidden="true" />
-            </span>
+            <Switch
+              checked={autostartEnabled}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                setAutostartEnabled(enabled);
+                void updateDesktopPreference("autostart", enabled, surfaceInfo).catch(() => {});
+              }}
+            />
           </label>
         )}
 
         {showGeneral && (
-          <label className="settings-pref-row">
+          <div className="settings-pref-row">
             <span className="settings-pref-row__meta">
-              <span className="settings-pref-row__label">自动在后台静默下载更新</span>
-              <span className="settings-pref-row__hint">
+              <label htmlFor={autoUpdateId} className="settings-pref-row__label">
+                自动在后台静默下载更新
+              </label>
+              <span id={autoUpdateHintId} className="settings-pref-row__hint">
                 发现新版本后在后台静默下载并校验，就绪后仅轻提示，下次退出或点击重启时完成升级
               </span>
             </span>
-            <span className="settings-switch">
-              <input
-                type="checkbox"
-                className="settings-switch__input"
-                data-testid="standalone-auto-update-toggle"
-                checked={autoUpdateEnabled}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  setAutoUpdateEnabled(enabled);
-                  void updateDesktopPreference("auto_update", enabled, surfaceInfo)
-                    .then((prefs) => {
-                      if (typeof prefs?.auto_update_enabled === "boolean") {
-                        setAutoUpdateEnabled(prefs.auto_update_enabled);
-                      } else if (prefs === null) {
-                        setAutoUpdateEnabled(!enabled);
-                      }
-                    })
-                    .catch(() => {
+            <Switch
+              id={autoUpdateId}
+              aria-describedby={autoUpdateHintId}
+              data-testid="standalone-auto-update-toggle"
+              checked={autoUpdateEnabled}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                setAutoUpdateEnabled(enabled);
+                void updateDesktopPreference("auto_update", enabled, surfaceInfo)
+                  .then((prefs) => {
+                    if (typeof prefs?.auto_update_enabled === "boolean") {
+                      setAutoUpdateEnabled(prefs.auto_update_enabled);
+                    } else if (prefs === null) {
                       setAutoUpdateEnabled(!enabled);
-                    });
-                }}
-              />
-              <span className="settings-switch__track" aria-hidden="true" />
-            </span>
-          </label>
+                    }
+                  })
+                  .catch(() => {
+                    setAutoUpdateEnabled(!enabled);
+                  });
+              }}
+            />
+          </div>
         )}
 
         {showNotifications && surfaceInfo.desktopCapabilities.nativeNotifications && (
           <>
-            <label className="settings-pref-row">
+            <div className="settings-pref-row">
               <span className="settings-pref-row__meta">
-                <span className="settings-pref-row__label">启用系统新邮件通知</span>
-                <span className="settings-pref-row__hint">
+                <label htmlFor={notificationsId} className="settings-pref-row__label">
+                  启用系统新邮件通知
+                </label>
+                <span id={notificationsHintId} className="settings-pref-row__hint">
                   主窗口在前台时仍使用应用内轻提示，不重复弹横幅
                 </span>
               </span>
-              <span className="settings-switch">
-                <input
-                  type="checkbox"
-                  className="settings-switch__input"
-                  checked={notificationsEnabled}
-                  onChange={(e) => {
-                    const enabled = e.target.checked;
-                    setNotificationsEnabled(enabled);
-                    void updateDesktopPreference("notifications", enabled, surfaceInfo).catch(() => {});
-                    if (enabled) handleNotificationPermissionRequest();
-                  }}
-                />
-                <span className="settings-switch__track" aria-hidden="true" />
-              </span>
-            </label>
+              <Switch
+                id={notificationsId}
+                aria-describedby={notificationsHintId}
+                checked={notificationsEnabled}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  setNotificationsEnabled(enabled);
+                  void updateDesktopPreference("notifications", enabled, surfaceInfo).catch(() => {});
+                  if (enabled) handleNotificationPermissionRequest();
+                }}
+              />
+            </div>
             <label className="settings-pref-row settings-pref-row--select">
               <span className="settings-pref-row__meta">
                 <span className="settings-pref-row__label">通知隐私模式</span>
@@ -297,7 +290,7 @@ export function DesktopPreferencesSection({
                 </span>
               </span>
               <select
-                className="settings-pref-select"
+                className="zy-select zy-select--sm settings-pref-select"
                 data-testid="standalone-notification-privacy"
                 aria-label="通知隐私模式"
                 value={notificationPrivacyMode}

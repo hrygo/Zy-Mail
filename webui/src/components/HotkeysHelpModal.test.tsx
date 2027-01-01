@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HotkeysHelpModal } from "./HotkeysHelpModal";
+import { ConfirmModal } from "./ConfirmModal";
 
 let container: HTMLDivElement | undefined;
 let root: ReturnType<typeof createRoot> | undefined;
@@ -73,5 +74,80 @@ describe("HotkeysHelpModal", () => {
       root?.render(<HotkeysHelpModal isOpen={false} onClose={onClose} />);
     });
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("renders unified <Kbd> caps, traps Tab and closes on ?/Escape even from document.body, and ignores IME", async () => {
+    const onClose = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<HotkeysHelpModal isOpen={true} onClose={onClose} />);
+    });
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.getAttribute("tabindex")).toBe("-1");
+    const body = container.querySelector<HTMLElement>(".zy-modal__body")!;
+    expect(body.getAttribute("tabindex")).toBe("0");
+    expect(body.getAttribute("role")).toBe("region");
+    expect(container.querySelector("kbd.zy-kbd.zy-kbd--md")).not.toBeNull();
+    expect(container.querySelector(".hotkeys-modal__kbd")).toBeNull();
+
+    // Clicking inside dialog must not close it.
+    await act(async () => dialog.click());
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Focus drops to document.body; Tab must return focus to close button, ? closes.
+    const closeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="关闭快捷键说明"]')!;
+    closeBtn.blur();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(closeBtn);
+
+    const composing = new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    await act(async () => document.dispatchEvent(composing));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      (container!.firstElementChild as HTMLElement).click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("only lets the topmost stacked modal react to Escape", async () => {
+    const onCancelConfirm = vi.fn();
+    const onCloseHelp = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(
+        <div>
+          <ConfirmModal
+            isOpen={true}
+            title="确认"
+            message="确定继续？"
+            onConfirm={() => {}}
+            onCancel={onCancelConfirm}
+          />
+          <HotkeysHelpModal isOpen={true} onClose={onCloseHelp} />
+        </div>,
+      );
+    });
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(onCloseHelp).toHaveBeenCalledTimes(1);
+    expect(onCancelConfirm).not.toHaveBeenCalled();
   });
 });

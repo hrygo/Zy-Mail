@@ -5,13 +5,17 @@ import { createRef } from "react";
 import { HeaderSlotContext } from "../HeaderSlotContext";
 import {
   Button,
+  Callout,
   CountText,
+  EmptyState,
   FilterPopover,
   formatCount,
+  Kbd,
   PageHeaderPortal,
   SideDrawer,
   StatusBadge,
   SubToolbar,
+  Switch,
   type ButtonSize,
   type ButtonVariant,
   type CountUnit,
@@ -364,5 +368,197 @@ describe("Button", () => {
 
     expect(onNativeClick).not.toHaveBeenCalled();
     expect(onFocusableClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("StatusBadge sizing and shape", () => {
+  it("supports xs/sm/md sizes, rounded/pill shapes, defaults, and className merge", async () => {
+    await act(async () => {
+      root.render(
+        <div>
+          <StatusBadge className="custom-badge">默认</StatusBadge>
+          <StatusBadge tone="info" size="xs" shape="pill">已就绪</StatusBadge>
+          <StatusBadge tone="warning" size="sm" shape="rounded">待核验</StatusBadge>
+          <StatusBadge tone="danger" size="md" shape="pill">异常</StatusBadge>
+        </div>,
+      );
+    });
+
+    expect(container.querySelector(".zy-badge.zy-badge--neutral.custom-badge")?.textContent).toBe("默认");
+    expect(container.querySelector(".zy-badge--xs.zy-badge--pill.zy-badge--info")?.textContent).toBe("已就绪");
+    expect(container.querySelector(".zy-badge--md.zy-badge--pill.zy-badge--danger")?.textContent).toBe("异常");
+    const rounded = container.querySelector(".zy-badge--sm.zy-badge--warning")!;
+    expect(rounded.classList.contains("zy-badge--pill")).toBe(false);
+    expect(rounded.textContent).toBe("待核验");
+    await act(async () => {
+      root.render(
+        <StatusBadge tone="danger" size="md" shape="pill" data-testid="forwarded-badge" aria-label="错误状态">
+          异常
+        </StatusBadge>,
+      );
+    });
+    const forwarded = container.querySelector('[data-testid="forwarded-badge"]')!;
+    expect(forwarded.classList.contains("zy-badge--md")).toBe(true);
+    expect(forwarded.getAttribute("aria-label")).toBe("错误状态");
+    expect(forwarded.textContent).toBe("异常");
+  });
+});
+
+describe("Switch", () => {
+  it("toggles via click and label click when enabled", async () => {
+    const seenChecked: boolean[] = [];
+    const onChange = vi.fn((event: React.ChangeEvent<HTMLInputElement>) => {
+      seenChecked.push(event.target.checked);
+    });
+    await act(async () => {
+      root.render(
+        <label>
+          自动同步
+          <Switch data-testid="enabled-switch" checked={false} onChange={onChange} />
+        </label>,
+      );
+    });
+    const input = container.querySelector<HTMLInputElement>('[data-testid="enabled-switch"]')!;
+    const label = container.querySelector<HTMLLabelElement>("label")!;
+    expect(input.checked).toBe(false);
+    await act(async () => {
+      input.click();
+    });
+    await act(async () => {
+      label.click();
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(seenChecked).toEqual([true, true]);
+  });
+
+  it("renders a native checkbox with role='switch', forwards ref/style to wrapper, and respects disabled", async () => {
+    const ref = createRef<HTMLInputElement>();
+    const onChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <label>
+          启用提醒
+          <Switch
+            ref={ref}
+            data-testid="zy-switch-control"
+            checked={true}
+            disabled
+            style={{ marginInlineStart: "8px" }}
+            wrapperClassName="custom-wrap"
+            className="custom-input"
+            onChange={onChange}
+          />
+        </label>,
+      );
+    });
+
+    const input = container.querySelector<HTMLInputElement>('[data-testid="zy-switch-control"]')!;
+    const wrapper = input.closest<HTMLElement>(".zy-switch.custom-wrap")!;
+    expect(ref.current).toBe(input);
+    expect(input.type).toBe("checkbox");
+    expect(input.getAttribute("role")).toBe("switch");
+    expect(input.checked).toBe(true);
+    expect(input.disabled).toBe(true);
+    expect(input.className).toBe("zy-switch__input custom-input");
+    expect(wrapper.style.marginInlineStart).toBe("8px");
+    expect(input.style.marginInlineStart).toBe("");
+    expect(container.querySelector(".zy-switch__track")?.getAttribute("aria-hidden")).toBe("true");
+
+    await act(async () => {
+      input.click();
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("Kbd", () => {
+  it("renders semantic <kbd> with defaults, size/variant classes, and className merge", async () => {
+    await act(async () => {
+      root.render(
+        <div>
+          <Kbd className="extra-kbd" title="命令面板">⌘K</Kbd>
+          <Kbd size="sm" variant="inverted">⌘↵</Kbd>
+        </div>,
+      );
+    });
+
+    const kbds = Array.from(container.querySelectorAll("kbd"));
+    expect(kbds).toHaveLength(2);
+    expect(kbds[0]?.className).toBe("zy-kbd zy-kbd--md extra-kbd");
+    expect(kbds[0]?.getAttribute("title")).toBe("命令面板");
+    expect(kbds[0]?.textContent).toBe("⌘K");
+    expect(kbds[1]?.className).toBe("zy-kbd zy-kbd--sm zy-kbd--inverted");
+    expect(kbds[1]?.textContent).toBe("⌘↵");
+  });
+});
+
+describe("EmptyState", () => {
+  it("renders optional slots when provided and omits empty wrappers otherwise", async () => {
+    await act(async () => {
+      root.render(
+        <div>
+          <EmptyState
+            variant="compact"
+            icon={<span>空</span>}
+            title="暂无记录"
+            description="稍后刷新重试"
+            action={<Button size="xs">刷新</Button>}
+          />
+          <EmptyState title="仅标题" variant="inline" role="status" />
+        </div>,
+      );
+    });
+
+    const compact = container.querySelector(".zy-empty-state.zy-empty-state--compact")!;
+    expect(compact.querySelector(".zy-empty-state__icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(compact.querySelector(".zy-empty-state__title")?.textContent).toBe("暂无记录");
+    expect(compact.querySelector(".zy-empty-state__description")?.textContent).toBe("稍后刷新重试");
+    expect(compact.querySelector(".zy-empty-state__actions button")?.textContent).toBe("刷新");
+
+    const inline = container.querySelector(".zy-empty-state.zy-empty-state--inline")!;
+    expect(inline.getAttribute("role")).toBe("status");
+    expect(inline.querySelector(".zy-empty-state__icon")).toBeNull();
+    expect(inline.querySelector(".zy-empty-state__description")).toBeNull();
+    expect(inline.querySelector(".zy-empty-state__actions")).toBeNull();
+  });
+});
+
+describe("Callout", () => {
+  it("maps live='assertive'/'polite' to ARIA roles without redundant aria-live and defaults cleanly", async () => {
+    await act(async () => {
+      root.render(
+        <div>
+          <Callout>默认提示</Callout>
+          <Callout tone="warning" live="polite">柔和提示</Callout>
+          <Callout
+            tone="danger"
+            live="assertive"
+            compact
+            icon={<span>!</span>}
+            title="保存失败"
+            action={<Button size="xs" variant="secondary">重试</Button>}
+          >
+            请检查网络连接后重试。
+          </Callout>
+        </div>,
+      );
+    });
+
+    const [defaultCallout, politeCallout, alertCallout] = Array.from(container.querySelectorAll(".zy-callout"));
+    expect(defaultCallout?.getAttribute("data-tone")).toBe("info");
+    expect(defaultCallout?.getAttribute("role")).toBeNull();
+    expect(defaultCallout?.getAttribute("aria-live")).toBeNull();
+
+    expect(politeCallout?.getAttribute("role")).toBe("status");
+    expect(politeCallout?.getAttribute("aria-live")).toBeNull();
+
+    expect(alertCallout?.classList.contains("zy-callout--compact")).toBe(true);
+    expect(alertCallout?.getAttribute("role")).toBe("alert");
+    expect(alertCallout?.getAttribute("aria-live")).toBeNull();
+    expect(alertCallout?.querySelector(".zy-callout__icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(alertCallout?.querySelector(".zy-callout__title")?.textContent).toBe("保存失败");
+    expect(alertCallout?.querySelector(".zy-callout__content")?.textContent).toBe("请检查网络连接后重试。");
+    expect(alertCallout?.querySelector(".zy-callout__action button")?.textContent).toBe("重试");
   });
 });

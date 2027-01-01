@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { FilterPopover, PageHeaderPortal } from "./ui";
+import { FilterPopover, PageHeaderPortal, StatusBadge } from "./ui";
 import type { ActionItem, FocusCard, FocusSection, MailDraftsTargetFilter, TodayWorkSummary, WaitingCandidate } from "../types";
 import { createWorkspaceApi } from "../workspace/api";
 import { upsertWaitingSituation } from "../workspace/track-progress";
@@ -1804,9 +1804,9 @@ export function TodayPanel({
                             )}
                           </h2>
                           {highCount > 0 ? (
-                            <span className="zy-badge zy-badge--danger today-upcoming-priority-pill">含 {highCount} 项高优</span>
+                            <StatusBadge tone="danger" size="xs" shape="pill">含 {highCount} 项高优</StatusBadge>
                           ) : p1Count > 0 ? (
-                            <span className="zy-badge zy-badge--warning today-upcoming-priority-pill">含 {p1Count} 项重要</span>
+                            <StatusBadge tone="warning" size="xs" shape="pill">含 {p1Count} 项重要</StatusBadge>
                           ) : null}
                           <span className="today-section-desc">{sectionCopy[section][1]}</span>
                         </span>

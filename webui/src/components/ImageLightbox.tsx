@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import {
   CENTER_POINT,
   clamp,
@@ -225,6 +225,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
+      if (!isTopmostModalDialog(dialogRef.current)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -265,6 +266,8 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
       }
 
       if (event.key !== "Tab") return;
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       trapFocusInContainer(dialogRef.current, event);
     };
     document.addEventListener("keydown", handleKeyDown, true);
@@ -440,46 +443,33 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
   return createPortal(
     <div
       ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="邮件正文图片预览"
+      className="zy-lightbox"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: "var(--layer-lightbox)",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "24px 32px",
-        boxSizing: "border-box",
-        background: "var(--overlay-lightbox-scrim)",
-        WebkitBackdropFilter: "blur(6px)",
-        backdropFilter: "blur(var(--native-dialog-blur))",
+        if (event.target === event.currentTarget) {
+          onClose();
+          return;
+        }
+        if (!(event.target instanceof HTMLElement && event.target.closest("button"))) {
+          dialogRef.current?.focus({ preventScroll: true });
+        }
       }}
     >
       <div
         ref={viewportRef}
+        className="zy-lightbox__viewport"
         onMouseDown={(event) => {
-          if (event.target === event.currentTarget) onClose();
-        }}
-        style={{
-          flex: 1,
-          width: "100%",
-          minHeight: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          overflow: "hidden",
-          touchAction: "none",
-          overscrollBehavior: "contain",
+          if (event.target === event.currentTarget) {
+            event.stopPropagation();
+            onClose();
+          }
         }}
       >
         {imageError && (
-          <div role="status" style={{ color: "var(--color-slate-50)", fontSize: "var(--font-md)", fontWeight: "var(--weight-semibold)" }}>
+          <div role="status" className="zy-lightbox__error">
             图片无法加载
           </div>
         )}
@@ -494,59 +484,30 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           draggable={false}
+          className="zy-lightbox__img"
           style={{
             display: imageError ? "none" : "block",
             flexShrink: 0,
             width: naturalSize.width || "auto",
             height: naturalSize.height || "auto",
-            maxWidth: "none",
-            maxHeight: "none",
-            objectFit: "contain",
             transform: `translate3d(${transform.offset.x}px, ${transform.offset.y}px, 0) scale(${transform.scale})`,
-            transformOrigin: "center",
-            borderRadius: "var(--radius-md)",
-            boxShadow: "var(--shadow-image-lightbox)",
-            WebkitUserSelect: "none",
-            userSelect: "none",
-            touchAction: "none",
             cursor: canPan ? (dragging ? "grabbing" : "grab") : "zoom-in",
-            willChange: "transform",
           }}
         />
       </div>
 
       <div
-        className="zymail-lightbox-toolbar"
+        className="zy-lightbox__toolbar"
         role="toolbar"
         aria-label="图片缩放工具栏"
-        onMouseDown={(event) => event.stopPropagation()}
-        style={{
-          marginTop: 16,
-          padding: 6,
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          border: "1px solid var(--border-lightbox-control)",
-          borderRadius: "var(--radius-xl)",
-          background: "var(--surface-lightbox-control)",
-          boxShadow: "var(--shadow-image-lightbox-control)",
-          WebkitBackdropFilter: "blur(14px)",
-          backdropFilter: "blur(var(--native-popover-blur))",
+        onMouseDown={(event) => {
+          event.stopPropagation();
+          if (!(event.target instanceof HTMLElement && event.target.closest("button"))) {
+            dialogRef.current?.focus({ preventScroll: true });
+          }
         }}
       >
-        <span
-          className="zymail-lightbox-hint"
-          aria-hidden="true"
-          style={{
-            maxWidth: 176,
-            padding: "0 7px",
-            color: "var(--text-muted)",
-            fontSize: "var(--font-xs)",
-            fontWeight: "var(--weight-semibold)",
-            lineHeight: "var(--leading-tight)",
-            whiteSpace: "nowrap",
-          }}
-        >
+        <span className="zy-lightbox__hint" aria-hidden="true">
           滚轮/捏合缩放 · 双指/拖拽移动
         </span>
         <button
@@ -563,7 +524,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
         <output
           aria-label="当前比例"
           title="当前缩放比例"
-          style={{ minWidth: 54, color: "var(--text-secondary)", fontSize: "var(--font-sm)", fontWeight: "var(--weight-bold)", textAlign: "center" }}
+          className="zy-lightbox__scale"
         >
           {Math.round(transform.scale * 100)}%
         </output>

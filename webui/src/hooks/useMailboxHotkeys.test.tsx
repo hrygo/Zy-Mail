@@ -303,7 +303,57 @@ describe("useMailboxHotkeys", () => {
     });
     nativeDialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true, cancelable: true }));
     nativeDialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
     expect(bgHandlers.onOpenSettings).not.toHaveBeenCalled();
     expect(bgHandlers.onMoveSelection).not.toHaveBeenCalled();
+    expect(bgHandlers.onToggleHelp).not.toHaveBeenCalled();
+
+    // Even when focus falls to document.body while an aria-modal dialog is open, background keys and '?' stay blocked.
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    nativeDialog.remove();
+    container!.appendChild(modal);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+    expect(bgHandlers.onToggleHandled).not.toHaveBeenCalled();
+    expect(bgHandlers.onToggleHelp).not.toHaveBeenCalled();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true, cancelable: true }));
+    expect(bgHandlers.onOpenCommandPalette).not.toHaveBeenCalled();
+    expect(bgHandlers.onFocusSearch).not.toHaveBeenCalled();
+    expect(bgHandlers.onSelectAllPage).not.toHaveBeenCalled();
+    modal.remove();
+
+    // When CommandPalette's <dialog open> is mounted in DOM and focus drops to body, Cmd+K still toggles it closed.
+    const paletteDialog = document.createElement("dialog");
+    paletteDialog.setAttribute("open", "");
+    paletteDialog.className = "command-palette";
+    container!.appendChild(paletteDialog);
+    const paletteCloseHandlers = createHandlers({ commandPaletteOpen: true, onOpenCommandPalette: vi.fn() });
+    act(() => {
+      root?.render(<Harness {...paletteCloseHandlers} />);
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+    expect(paletteCloseHandlers.onOpenCommandPalette).toHaveBeenCalledTimes(1);
+    paletteDialog.remove();
+
+    // When another modal is stacked above HotkeysHelpModal, '?' and Escape must NOT close the help modal underneath.
+    const helpModal = document.createElement("div");
+    helpModal.className = "hotkeys-modal";
+    helpModal.setAttribute("role", "dialog");
+    helpModal.setAttribute("aria-modal", "true");
+    const upperModal = document.createElement("div");
+    upperModal.setAttribute("role", "dialog");
+    upperModal.setAttribute("aria-modal", "true");
+    container!.append(helpModal, upperModal);
+    const helpHandlers = createHandlers({ helpOpen: true });
+    act(() => {
+      root?.render(<Harness {...helpHandlers} />);
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(helpHandlers.onToggleHelp).not.toHaveBeenCalled();
   });
 });

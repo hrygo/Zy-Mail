@@ -61,7 +61,7 @@
 .service-status-overall-dot {
   width: var(--indicator-sm);
   height: var(--indicator-sm);
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: currentColor;
   flex-shrink: 0;
 }
@@ -429,7 +429,7 @@
 .sync-status-pill-dot {
   width: var(--indicator-xs);
   height: var(--indicator-xs);
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: currentColor;
 }
 
@@ -557,7 +557,7 @@
 .sync-activity-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   flex-shrink: 0;
   background: var(--text-disabled);
 }
@@ -595,24 +595,29 @@
 .sync-activity-badge {
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
   padding: var(--space-0-5) var(--space-2);
+  border: var(--border-width) solid var(--status-neutral-border);
   border-radius: var(--radius-full);
   background: var(--status-neutral-bg);
   color: var(--status-neutral-fg);
 }
 
 .sync-activity-badge.is-succeeded {
+  border-color: var(--status-success-border);
   background: var(--status-success-bg);
   color: var(--status-success-fg);
 }
 
 .sync-activity-badge.is-running {
+  border-color: var(--status-info-border);
   background: var(--status-info-bg);
   color: var(--status-info-fg);
 }
 
 .sync-activity-badge.is-failed,
 .sync-activity-badge.is-interrupted {
+  border-color: var(--status-danger-border);
   background: var(--status-danger-bg);
   color: var(--status-danger-fg);
 }
@@ -724,15 +729,15 @@
 }
 
 .sync-log-line--error {
-  color: var(--color-rose-300);
+  color: var(--color-rose-400);
 }
 
 .sync-log-line--success {
-  color: var(--color-emerald-300);
+  color: var(--color-emerald-400);
 }
 
 .sync-log-line--warn {
-  color: var(--color-amber-300);
+  color: var(--color-amber-400);
 }
 
 .sync-log-line--info {
@@ -958,23 +963,28 @@
   display: inline-flex;
   align-items: center;
   padding: var(--space-0-5) var(--space-2);
+  border: var(--border-width) solid var(--status-neutral-border);
   border-radius: var(--radius-full);
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
 }
 
 .service-status-badge.is-healthy {
+  border-color: var(--status-success-border);
   background: var(--status-success-bg);
   color: var(--status-success-fg);
 }
 
 .service-status-badge.is-needs_action,
 .service-status-badge.is-stale {
+  border-color: var(--status-warning-border);
   background: var(--status-warning-bg);
   color: var(--status-warning-fg);
 }
 
 .service-status-badge.is-failed {
+  border-color: var(--status-danger-border);
   background: var(--status-danger-bg);
   color: var(--status-danger-fg);
 }
@@ -982,6 +992,7 @@
 .service-status-badge.is-not_started,
 .service-status-badge.is-disabled,
 .service-status-badge.is-unknown {
+  border-color: var(--status-neutral-border);
   background: var(--status-neutral-bg);
   color: var(--status-neutral-fg);
 }

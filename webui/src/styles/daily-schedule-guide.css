@@ -52,12 +52,37 @@
   width: 100%;
   min-width: 0;
   padding: var(--space-2);
-  border: var(--border-width) solid var(--border-card);
+  border: var(--border-width) solid var(--input-border);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
   font-weight: var(--weight-regular);
+  transition: border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
+}
+
+.daily-schedule__fields :is(input, select):hover:not(:disabled),
+.daily-schedule__manual-copy textarea:hover:not(:disabled) {
+  border-color: var(--input-border-hover);
+}
+
+.daily-schedule__fields :is(input, select):disabled,
+.daily-schedule__manual-copy textarea:disabled {
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  cursor: not-allowed;
+}
+
+.daily-schedule__fields :is(input, select)[aria-invalid="true"],
+.daily-schedule__manual-copy textarea[aria-invalid="true"] {
+  border-color: var(--input-border-error);
+}
+
+@media (pointer: coarse) {
+  .daily-schedule__fields :is(input, select) {
+    min-height: var(--button-target-coarse);
+  }
 }
 
 .daily-schedule :is(button, input, select, textarea):focus-visible {

@@ -5,7 +5,7 @@ import { PriorityBadge } from "./Badge";
 import type { HumanComposeLaunch } from "./ComposeMailView";
 import { ConfirmModal } from "./ConfirmModal";
 import { MailboxPagination } from "./MailboxPagination";
-import { FilterPopover, PageHeaderPortal, SideDrawer, SubToolbar } from "./ui";
+import { FilterPopover, Kbd, PageHeaderPortal, SideDrawer, SubToolbar } from "./ui";
 import { UiIcon } from "./ui/SvgIcon";
 
 interface ActionItemsPanelProps {
@@ -1245,7 +1245,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           >
             撤销
           </button>
-          <kbd className="today-kbd action-items-undo-toast__kbd" aria-hidden="true">⌘Z</kbd>
+          <Kbd size="sm" variant={undoToast.tone === "warning" ? "default" : "inverted"} aria-hidden="true">⌘Z</Kbd>
           <button
             type="button"
             className="action-items-message__dismiss action-items-undo-toast__dismiss"

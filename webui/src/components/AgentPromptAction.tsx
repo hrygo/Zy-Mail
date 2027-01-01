@@ -9,6 +9,7 @@ export type AgentPromptActionProps = {
   label?: string;
   resetKey: string | number;
   compact?: boolean;
+  align?: "start" | "end";
   sourceKind?: AgentHandoffSourceKind;
   meta?: AgentHandoffMeta;
 };
@@ -18,10 +19,11 @@ export function AgentPromptAction({
   label = "交给 Agent",
   resetKey,
   compact = false,
+  align = "end",
   sourceKind = "email",
   meta,
 }: AgentPromptActionProps) {
-  const [delivery, setDelivery] = useState<"idle" | "copied" | "draft" | "cancelled">("idle");
+  const [delivery, setDelivery] = useState<"idle" | "copied">("idle");
   const [error, setError] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyGeneration = useRef(0);
@@ -33,7 +35,11 @@ export function AgentPromptAction({
   }, [resetKey, prompt]);
 
   useEffect(() => () => {
-    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyGeneration.current += 1;
+    if (copyTimer.current) {
+      clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
   }, []);
 
   const copyPrompt = async () => {
@@ -50,18 +56,19 @@ export function AgentPromptAction({
         return;
       }
       setError(true);
+      copyTimer.current = setTimeout(() => setError(false), 2600);
       return;
     } catch {
       if (generation !== copyGeneration.current) return;
       setError(true);
+      copyTimer.current = setTimeout(() => setError(false), 2600);
     }
   };
 
-  const isSuccess = delivery === "copied" || delivery === "draft";
-  const controlHeight = compact ? "var(--button-height-xs)" : "var(--button-height-sm)";
+  const isSuccess = delivery === "copied";
 
   return (
-    <div style={{ position: "relative", display: "inline-flex", flexDirection: "column", alignItems: "flex-end", maxWidth: "100%" }}>
+    <div className="agent-prompt-action__wrap">
       <button
         type="button"
         onClick={() => void copyPrompt()}
@@ -71,53 +78,46 @@ export function AgentPromptAction({
         <span
           data-copy-label
           aria-hidden={isSuccess}
-          style={{ display: "inline-flex", alignItems: "center", visibility: isSuccess ? "hidden" : "visible" }}
+          className="agent-prompt-action__label"
+          style={{ visibility: isSuccess ? "hidden" : "visible" }}
         >
-          <span aria-hidden="true" style={{ marginRight: 4 }}>✦</span>
+          <span aria-hidden="true" className="agent-prompt-action__star">✦</span>
           {label}
         </span>
         {isSuccess && (
           <span
             data-copy-success
             aria-hidden="true"
-            style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
+            className="agent-prompt-action__success"
           >
-            {delivery === "draft" ? "✓ 已填入对话" : "✓ 已复制"}
+            ✓ 已复制
           </span>
         )}
       </button>
 
       <div
-        aria-live="polite"
+        className="agent-prompt-action__feedback"
         style={{
           position: "absolute",
           zIndex: "var(--layer-dropdown)",
-          top: `calc(${controlHeight} + var(--space-1))`,
-          right: 0,
-          pointerEvents: "none",
-          whiteSpace: "nowrap",
+          top: "calc(100% + var(--space-1))",
+          ...(align === "start" ? { left: 0 } : { right: 0 }),
         }}
       >
-        {delivery === "draft" && (
-          <span style={{ display: "block", padding: "4px 8px", border: "1px solid var(--status-success-border)", borderRadius: "var(--radius-md)", background: "var(--status-success-bg)", color: "var(--status-success-fg)", boxShadow: "var(--shadow-status-tooltip)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>
-            已填入对话草稿，请审阅后发送
-          </span>
-        )}
-        {delivery === "copied" && (
-          <span style={{ display: "block", padding: "4px 8px", border: "1px solid var(--status-success-border)", borderRadius: "var(--radius-md)", background: "var(--status-success-bg)", color: "var(--status-success-fg)", boxShadow: "var(--shadow-status-tooltip)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>
-            已复制，可直接粘贴给 Agent
-          </span>
-        )}
-        {delivery === "cancelled" && (
-          <span style={{ display: "block", padding: "4px 8px", border: "1px solid var(--status-warning-border)", borderRadius: "var(--radius-md)", background: "var(--status-warning-bg)", color: "var(--status-warning-fg)", boxShadow: "var(--shadow-status-tooltip)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>
-            已取消填入
-          </span>
-        )}
-        {error && (
-          <span style={{ display: "block", padding: "4px 8px", border: "1px solid var(--status-warning-border)", borderRadius: "var(--radius-md)", background: "var(--status-warning-bg)", color: "var(--status-warning-fg)", boxShadow: "var(--shadow-status-tooltip)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-semibold)" }}>
-            复制失败，请重试
-          </span>
-        )}
+        <span role="status">
+          {delivery === "copied" && (
+            <span className="agent-prompt-action__toast">
+              已复制，可直接粘贴给 Agent
+            </span>
+          )}
+        </span>
+        <span role="alert">
+          {error && (
+            <span className="agent-prompt-action__toast agent-prompt-action__toast--warning">
+              复制失败，请重试
+            </span>
+          )}
+        </span>
       </div>
     </div>
   );

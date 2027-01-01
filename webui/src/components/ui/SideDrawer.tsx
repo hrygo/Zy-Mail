@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { restoreFocusSafely, trapFocusInContainer } from "../../utils/focusTrap";
+import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../../utils/focusTrap";
 import { UiIcon } from "./SvgIcon";
 
 export interface SideDrawerProps {
@@ -35,6 +35,7 @@ export function SideDrawer({
     drawerRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isTopmostModalDialog(drawerRef.current)) return;
       if (event.key === "Escape") {
         if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
         event.preventDefault();

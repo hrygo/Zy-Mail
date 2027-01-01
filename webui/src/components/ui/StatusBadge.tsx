@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 /** The five tones the design layer defines for state, badges and notices. */
 export type StatusTone = "neutral" | "info" | "success" | "warning" | "danger";
+export type StatusBadgeSize = "xs" | "sm" | "md";
+export type StatusBadgeShape = "rounded" | "pill";
 
 const TONE_CLASS: Record<StatusTone, string> = {
   neutral: "zy-badge--neutral",
@@ -11,25 +13,40 @@ const TONE_CLASS: Record<StatusTone, string> = {
   danger: "zy-badge--danger",
 };
 
-type StatusBadgeProps = {
+export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: StatusTone;
+  size?: StatusBadgeSize;
+  shape?: StatusBadgeShape;
   children: ReactNode;
   /** Short explanation shown on hover; never the only carrier of the meaning. */
   title?: string;
-  className?: string;
-};
+}
 
 /**
  * One badge for "what state is this in". Text always carries the meaning, so a
  * reader who cannot separate the tones still gets the status.
  */
-export function StatusBadge({ tone = "neutral", children, title, className }: StatusBadgeProps) {
+export function StatusBadge({
+  tone = "neutral",
+  size,
+  shape,
+  children,
+  title,
+  className,
+  ...props
+}: StatusBadgeProps) {
+  const classes = [
+    "zy-badge",
+    TONE_CLASS[tone],
+    size ? `zy-badge--${size}` : "",
+    shape === "pill" ? "zy-badge--pill" : "",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <span
-      className={`zy-badge ${TONE_CLASS[tone]}${className ? ` ${className}` : ""}`}
-      title={title}
-      data-tone={tone}
-    >
+    <span {...props} className={classes} title={title} data-tone={tone}>
       {children}
     </span>
   );

@@ -1,12 +1,12 @@
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import "./styles/tokens.css";
 import { App } from "./App";
 import { StandaloneDesktopStatusBanner } from "./components/StandaloneDesktopStatusBanner";
 import { initEmbedMode } from "./embed-mode";
 import { installLocalSessionRecovery } from "./local-session";
 import { initAppearanceMode } from "./utils/appearance";
 import { isTauriBootstrapOrigin } from "./utils/hostSurface";
-import "./styles/tokens.css";
 import "./index.css";
 import "./styles/today.css";
 import "./styles/workbench.css";

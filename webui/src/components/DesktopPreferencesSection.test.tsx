@@ -73,6 +73,7 @@ describe("DesktopPreferencesSection", () => {
     const autostartLabel = Array.from(container.querySelectorAll<HTMLLabelElement>("label.settings-pref-row"))
       .find((label) => label.textContent?.includes("开机自动启动 小原 Mail"));
     const autostartToggle = autostartLabel?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(autostartToggle?.getAttribute("role")).toBe("switch");
     expect(autostartToggle?.checked).toBe(true);
     await act(async () => {
       autostartLabel?.click();

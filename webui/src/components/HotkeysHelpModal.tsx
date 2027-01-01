@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from "react";
-import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { Kbd } from "./ui/Kbd";
+import { UiIcon } from "./ui/SvgIcon";
 
 interface HotkeysHelpModalProps {
   isOpen: boolean;
@@ -67,6 +69,8 @@ export const HOTKEY_SECTIONS: ReadonlyArray<{
 export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -77,71 +81,51 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
     };
   }, [isOpen]);
 
+  // Capture Escape, ?, and Tab on document so clicking non-focusable dialog interior never breaks containment.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleCaptureKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (!isTopmostModalDialog(dialogRef.current)) return;
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "Escape" || event.key === "?")) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key === "Tab") {
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        trapFocusInContainer(dialogRef.current, event);
+      }
+    };
+    document.addEventListener("keydown", handleCaptureKeyDown, true);
+    return () => document.removeEventListener("keydown", handleCaptureKeyDown, true);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
     <div
-      className="modal-backdrop hotkeys-modal-backdrop"
-      style={{
-        position: "fixed",
-        inset: 0,
-        backgroundColor: "var(--native-dialog-scrim)",
-        WebkitBackdropFilter: "blur(6px)",
-        backdropFilter: "blur(var(--native-dialog-blur))",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: "var(--layer-modal)",
-        padding: 16,
-      }}
+      className="zy-modal-backdrop hotkeys-modal-backdrop"
       onClick={onClose}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === "Escape" || event.key === "?") {
-          event.preventDefault();
-          event.stopPropagation();
-          event.nativeEvent.stopImmediatePropagation();
-          onClose();
-          return;
-        }
-        if (event.key === "Tab") {
-          trapFocusInContainer(dialogRef.current, event);
-        }
-      }}
     >
       <div
         ref={dialogRef}
-        className="hotkeys-modal"
+        tabIndex={-1}
+        className="zy-modal zy-modal--md hotkeys-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="hotkeys-modal-title"
-        style={{
-          background: "var(--native-dialog-bg)",
-          borderRadius: "var(--radius-xl)",
-          width: "100%",
-          maxHeight: "84vh",
-          display: "flex",
-          flexDirection: "column",
-          boxShadow: "var(--shadow-native-dialog)",
-          border: "var(--border-width) solid var(--native-dialog-border)",
-          overflow: "hidden",
-        }}
         onClick={(event) => event.stopPropagation()}
       >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "16px 20px",
-            borderBottom: "1px solid var(--border-subtle)",
-          }}
-        >
+        <div className="zy-modal__header">
           <div>
-            <h2 id="hotkeys-modal-title" className="status-modal__title">
+            <h2 id="hotkeys-modal-title" className="zy-modal__title">
               键盘快捷键
             </h2>
-            <p className="status-modal__subtitle">
+            <p className="zy-modal__subtitle">
               在今日工作台、邮件列表或搜索结果页无需离开键盘即可浏览、分诊与快速回复
             </p>
           </div>
@@ -149,15 +133,15 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="btn btn-icon btn-secondary"
+            className="btn btn-icon btn-ghost"
             aria-label="关闭快捷键说明"
             title="关闭快捷键说明"
           >
-            ✕
+            <UiIcon name="x" size={14} />
           </button>
         </div>
 
-        <div className="hotkeys-modal__body" style={{ padding: "16px 20px", overflowY: "auto" }}>
+        <div className="zy-modal__body hotkeys-modal__body" tabIndex={0} role="region" aria-label="快捷键列表">
           {HOTKEY_SECTIONS.map((section) => (
             <section className="hotkeys-modal__section" key={section.title}>
               <h3 className="hotkeys-modal__section-title">{section.title}</h3>
@@ -166,9 +150,9 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
                   <div className="hotkeys-modal__row" key={item.keys.join("+")}>
                     <dt className="hotkeys-modal__keys">
                       {item.keys.map((key) => (
-                        <kbd className="hotkeys-modal__kbd" key={key}>
+                        <Kbd key={key}>
                           {key}
-                        </kbd>
+                        </Kbd>
                       ))}
                     </dt>
                     <dd className="hotkeys-modal__desc">{item.description}</dd>
