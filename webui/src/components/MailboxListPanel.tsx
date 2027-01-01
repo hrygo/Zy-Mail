@@ -235,7 +235,7 @@ export function MailboxListPanel({
               type="button"
               data-filter-chip="all"
               onClick={() => handleQuickChip("all")}
-              className={`btn btn-xs mailbox-filter-chip ${isAll ? "btn-tint-blue" : "btn-secondary"}`}
+              className={`mailbox-filter-chip${isAll ? " mailbox-filter-chip--active" : ""}`}
               aria-pressed={isAll}
             >
               全部
@@ -246,11 +246,10 @@ export function MailboxListPanel({
                 type="button"
                 data-filter-chip="unread"
                 onClick={() => handleQuickChip("unread")}
-                className={`btn btn-xs mailbox-filter-chip ${readStatusFilter === "unread" ? "btn-tint-blue" : "btn-secondary"}`}
+                className={`mailbox-filter-chip${readStatusFilter === "unread" ? " mailbox-filter-chip--active" : ""}`}
                 aria-pressed={readStatusFilter === "unread"}
               >
-                <span className="mailbox-filter-chip__dot mailbox-filter-chip__dot--unread" aria-hidden="true" />
-                <span>未读</span>
+                未读
               </button>
             )}
 
@@ -259,11 +258,10 @@ export function MailboxListPanel({
                 type="button"
                 data-filter-chip="open"
                 onClick={() => handleQuickChip("open")}
-                className={`btn btn-xs mailbox-filter-chip ${triageFilter === "open" ? "btn-tint-amber" : "btn-secondary"}`}
+                className={`mailbox-filter-chip${triageFilter === "open" ? " mailbox-filter-chip--active" : ""}`}
                 aria-pressed={triageFilter === "open"}
               >
-                <UiIcon name="hourglass" size={12} />
-                <span>待处理</span>
+                待处理
               </button>
             )}
 
@@ -273,20 +271,20 @@ export function MailboxListPanel({
                   type="button"
                   data-filter-chip="P0"
                   onClick={() => handleQuickChip("P0")}
-                  className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P0" ? "btn-tint-rose" : "btn-secondary"}`}
+                  className={`mailbox-filter-chip${!isOutbound ? " mailbox-filter-chip--secondary" : ""}${levelFilter === "P0" ? " mailbox-filter-chip--active mailbox-filter-chip--danger" : ""}`}
                   aria-pressed={levelFilter === "P0"}
                 >
-                  <UiIcon name="priority-p0" size={12} /> 紧急
+                  紧急
                 </button>
 
                 <button
                   type="button"
                   data-filter-chip="P1"
                   onClick={() => handleQuickChip("P1")}
-                  className={`btn btn-xs mailbox-filter-chip ${!isOutbound ? "mailbox-filter-chip--secondary " : ""}${levelFilter === "P1" ? "btn-tint-amber" : "btn-secondary"}`}
+                  className={`mailbox-filter-chip${!isOutbound ? " mailbox-filter-chip--secondary" : ""}${levelFilter === "P1" ? " mailbox-filter-chip--active mailbox-filter-chip--warning" : ""}`}
                   aria-pressed={levelFilter === "P1"}
                 >
-                  <UiIcon name="priority-p1" size={12} /> 重要
+                  重要
                 </button>
               </>
             )}

@@ -14,6 +14,8 @@ export interface MailComposeActionsProps {
   blockedReason?: string;
   /** Reply and forward carry the original attachments; the label must say so. */
   attachmentCount?: number;
+  /** Suppress the inline unavailable-reason paragraph inside fixed-height toolbars. */
+  hideHint?: boolean;
 }
 
 /** All reading surfaces hand the same source ID and explicit intent to compose.
@@ -26,6 +28,7 @@ export function MailComposeActions({
   merged = false,
   blockedReason,
   attachmentCount = 0,
+  hideHint = false,
 }: MailComposeActionsProps) {
   const hintId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -41,7 +44,7 @@ export function MailComposeActions({
     || (!onOpenHumanCompose ? "当前视图无法打开写邮件，请返回邮箱后重试。" : "");
   const attachmentNote = attachmentCount > 0 ? `；将一并带入原信 ${attachmentCount} 个附件` : "";
   const hint = unavailableReason;
-  const showHint = Boolean(unavailableReason);
+  const showHint = Boolean(unavailableReason) && !hideHint;
   const replyLabel = merged
     ? (outbound ? (latest ? "跟进最新" : "跟进") : (latest ? "回复最新" : "回复"))
     : (outbound ? (latest ? "继续跟进最新" : "继续跟进") : (latest ? "回复最新" : "回复发件人"));

@@ -210,6 +210,28 @@ describe("UI/UX layout consistency contract", () => {
     expectRuleProps(serviceStatusCss, ".service-status-container.archetype-canvas", ["margin: 0;"]);
     expectRuleProps(indexCss, ".priority-rules-canvas.archetype-canvas", ["margin: 0;"]);
 
+    // 方案 A: unified 40px flush dual-pane baseline across Inbox/Outbox/Thread, Today, and Drafts
+    expectRuleProps(uiCss, ".zy-subtoolbar", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(indexCss, ".mail-detail__native-header", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(indexCss, ".thread-detail__topbar", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(todayCss, ".today-subnav", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(todayCss, ".today-detail-heading", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(todayCss, ".today-reader-nav", ["height: var(--shell-subtoolbar-height);"]);
+    expectRuleProps(indexCss, ".mailbox-filter-strip", ["height: var(--native-action-height);"]);
+    expectRuleProps(indexCss, ".mail-detail__tablist", ["height: var(--native-action-height);"]);
+    expectRuleProps(todayCss, ".today-subnav__tabs", ["height: var(--native-action-height);"]);
+
+    const indexCoarse = extractMediaBlocks(indexCss, "@media (pointer: coarse)");
+    const todayCoarse = extractMediaBlocks(todayCss, "@media (pointer: coarse)");
+    expect(indexCoarse).toContain(".mail-detail__native-header");
+    expect(indexCoarse).toContain(".thread-detail__topbar");
+    expect(indexCoarse).toContain(".mailbox-filter-strip");
+    expect(indexCoarse).toContain(".mail-detail__tablist");
+    expect(todayCoarse).toContain(".today-subnav__tabs");
+    expect(todayCoarse).toContain(".today-detail-heading");
+    expect(todayCoarse).toContain(".today-reader-nav");
+    expect(readCssRuleBodies(indexCss, ".mail-detail__overflow-wrap--standalone")).not.toContain("display: none;");
+
     // Unified list title (13px), Knowledge summary (12px), date (11px), and detail reading body (14px)
     expectRuleProps(indexCss, ".mail-row__subject", ["font-size: var(--font-base);"]);
     expectRuleProps(draftsCss, ".mail-draft-item-subject", ["font-size: var(--font-base);"]);

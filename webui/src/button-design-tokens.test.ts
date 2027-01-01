@@ -545,7 +545,7 @@ describe("Shared button design tokens", () => {
     const toggleFiles: Array<[string, string[]]> = [
       ["webui/src/workspace/KnowledgeLibrary.tsx", ['className="btn btn-sm btn-secondary knowledge-review-due-chip"']],
       ["webui/src/components/ActionItemsPanel.tsx", ['className="btn btn-sm btn-secondary action-items-bulk-toggle"']],
-      ["webui/src/components/MailboxListPanel.tsx", ['isAll ? "btn-tint-blue" : "btn-secondary"']],
+      ["webui/src/components/MailboxListPanel.tsx", ['className={`mailbox-filter-chip${isAll ? " mailbox-filter-chip--active" : ""}`}']],
       ["webui/src/components/JobModal.tsx", ['className="btn btn-xs btn-secondary"']],
       ["webui/src/components/TrackProgressForm.tsx", ['aria-pressed={followUpDate === tomorrowDate}']],
       ["webui/src/components/DailyScheduleGuide.tsx", ['className="btn btn-md btn-secondary"']],

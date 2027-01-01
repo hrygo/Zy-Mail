@@ -449,17 +449,24 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  height: var(--layout-today-subtoolbar-height);
-  min-height: var(--layout-today-subtoolbar-height);
+  height: var(--shell-subtoolbar-height);
+  min-height: var(--shell-subtoolbar-height);
+  box-sizing: border-box;
   padding: 0 var(--space-3);
   background: var(--native-chrome-bg);
 }
 
 .today-subnav__tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-4);
-  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: var(--native-action-height);
+  min-height: var(--native-action-height);
+  box-sizing: border-box;
+  padding: var(--space-0-5);
+  border: var(--border-width) solid var(--native-segmented-track-border);
+  border-radius: var(--radius-md);
+  background: var(--native-segmented-track-bg);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -472,28 +479,38 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 .today-subnav-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   height: 100%;
-  padding: 0;
-  border: 0;
-  border-bottom: 2px solid var(--color-transparent);
+  min-height: 0;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-transparent);
+  border-radius: var(--radius-sm);
   background: var(--color-transparent);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font: inherit;
-  font-size: var(--font-sm);
+  font-size: var(--font-xs);
   font-weight: var(--weight-medium);
+  line-height: var(--leading-none);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
-  transition: color var(--native-transition-fast), border-color var(--native-transition-fast);
+  box-sizing: border-box;
+  transition:
+    background-color var(--native-transition-fast),
+    border-color var(--native-transition-fast),
+    color var(--native-transition-fast),
+    box-shadow var(--native-transition-fast),
+    transform var(--native-transition-fast);
 }
 
-.today-subnav-tab:hover {
+.today-subnav-tab:hover:not(.today-subnav-tab--active):not(:disabled) {
+  background: var(--surface-segmented-hover);
   color: var(--text-primary);
 }
 
-.today-subnav-tab:active {
-  color: var(--text-primary);
+.today-subnav-tab:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
 }
 
 .today-subnav-tab:focus-visible {
@@ -502,9 +519,11 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-subnav-tab--active {
-  color: var(--text-primary);
+  background: var(--native-segmented-thumb-bg);
+  border-color: var(--native-segmented-thumb-border);
+  color: var(--native-segmented-thumb-fg);
   font-weight: var(--weight-semibold);
-  border-bottom-color: var(--accent-blue);
+  box-shadow: var(--shadow-segmented-active);
 }
 
 .today-active-filter-bar {
@@ -1726,15 +1745,21 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   display: flex;
   flex-direction: column;
   padding: var(--row-padding);
-  border: var(--border-width) solid var(--row-border-rest);
-  border-bottom-color: var(--border-divider);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--border-divider);
   border-radius: var(--radius-md);
   background: var(--row-bg-rest);
-  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+  box-shadow: none;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast);
+}
+
+.today-work-row:last-child,
+.today-work-row:has(+ .today-work-row--selected) {
+  border-bottom-color: var(--color-transparent);
 }
 
 .today-work-row:hover {
-  border-color: var(--row-border-hover);
+  border-bottom-color: var(--color-transparent);
   background: var(--row-bg-hover);
   box-shadow: none;
 }
@@ -1745,7 +1770,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-work-row--selected {
-  border-color: var(--row-border-selected);
+  border-bottom-color: var(--color-transparent);
   background: var(--row-bg-selected);
   box-shadow: none;
 }
@@ -2940,8 +2965,11 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  height: var(--shell-subtoolbar-height);
+  min-height: var(--shell-subtoolbar-height);
+  box-sizing: border-box;
   margin: 0;
-  padding: var(--space-2) var(--mail-detail-padding-x);
+  padding: 0 var(--mail-detail-padding-x);
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
 }
@@ -3091,17 +3119,24 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header {
-  padding: var(--native-chrome-padding-y) var(--native-chrome-padding-x) var(--space-2);
+  height: var(--shell-subtoolbar-height);
+  min-height: var(--shell-subtoolbar-height);
+  box-sizing: border-box;
+  padding: 0 var(--mail-detail-padding-x);
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
 }
 
+.today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__subject-row {
+  padding: var(--space-3) var(--mail-detail-padding-x) var(--space-2-5);
+}
+
 .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__meta-strip {
-  padding: 0 var(--mail-detail-padding-x);
+  padding: 0;
 }
 
 .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__body-tools {
-  padding: 0 var(--mail-detail-padding-x);
+  padding: 0;
 }
 
 .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__tab-panel {
@@ -3476,9 +3511,12 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 
 .today-reader-nav {
   flex-shrink: 0;
-  padding: var(--space-2) var(--mail-detail-padding-x);
-  border-bottom: var(--border-width) solid var(--shell-divider);
-  background: var(--shell-surface);
+  height: var(--shell-subtoolbar-height);
+  min-height: var(--shell-subtoolbar-height);
+  box-sizing: border-box;
+  padding: 0 var(--mail-detail-padding-x);
+  border-bottom: var(--border-width) solid var(--native-chrome-border);
+  background: var(--native-chrome-bg);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -5778,9 +5816,14 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   }
 
   .today-drawer-tabs,
-  .today-subnav {
+  .today-subnav,
+  .today-subnav__tabs,
+  .today-detail-heading,
+  .today-reader-nav,
+  .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header {
     height: auto;
-    min-height: var(--button-target-coarse);
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
+    padding-block: var(--space-0-5);
   }
 
   .today-inline-create-form :is(input, select),

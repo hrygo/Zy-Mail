@@ -3,6 +3,7 @@ import { ThreadSummary } from "../types";
 import { formatThreadTimestamp, participantSummary } from "../thread-view";
 import { PriorityBadge } from "./Badge";
 import { RowContextMenu, type RowContextMenuItem } from "./ui/RowContextMenu";
+import { normalizePriorityCode } from "../utils/priority-labels";
 
 export interface ThreadListProps {
   threads: ThreadSummary[];
@@ -130,7 +131,7 @@ export function ThreadList({
               >
                 <span className="thread-row__topline">
                   <span className="thread-row__subject">{thread.subject || "(无主题)"}</span>
-                  {thread.highest_level && <PriorityBadge level={thread.highest_level} />}
+                  {thread.highest_level && normalizePriorityCode(thread.highest_level) !== "P2" && <PriorityBadge level={thread.highest_level} />}
                   <time dateTime={thread.latest_date}>{formatThreadTimestamp(thread.latest_date)}</time>
                 </span>
                 <span className="thread-row__meta">

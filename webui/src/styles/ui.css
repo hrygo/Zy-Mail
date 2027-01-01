@@ -1623,23 +1623,34 @@
   .btn[aria-pressed="true"],
   .segmented-btn--active,
   .mailbox-mode-switch__option--active,
+  .mailbox-filter-chip--active,
+  .mailbox-filter-chip[aria-pressed="true"],
   .action-items-status-option--active,
   .mail-drafts-filter-chip.active,
   .mail-draft-view-tabs .mail-draft-tab-btn.active,
   .settings-segmented__item--active,
   .sync-segmented-btn.is-active,
-  .today-segmented-btn--active {
+  .today-segmented-btn--active,
+  .today-subnav-tab--active,
+  .mail-detail__tab--active {
     border: 1px solid Highlight;
     background: Highlight;
     color: HighlightText;
   }
 
-  .today-subnav-tab--active,
   .today-drawer-tab--active,
-  .today-report-tab--active,
-  .mail-detail__tab--active {
+  .today-report-tab--active {
     border-bottom: 2px solid Highlight;
     color: Highlight;
+  }
+
+  .mail-row--selected,
+  .thread-row--selected,
+  .mail-draft-item.active,
+  .mail-draft-item[aria-pressed="true"],
+  .today-work-row--selected {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
 
   :is(button, a, input, select, textarea, [tabindex]):focus-visible {

@@ -4342,9 +4342,16 @@ test("keeps view tabs in the detail toolbar and places AI approval and attachmen
   });
   await mount(api);
 
-  // Segmented view tabs live inside the toolbar (no duplicate toolbar subject)
+  // Segmented view tabs live alone in toolbar-left; status, AI actor, and TTL move into the 2-row header below
   const toolbarLeft = container?.querySelector(".mail-draft-detail-toolbar-left");
+  const toolbarRight = container?.querySelector(".mail-draft-detail-toolbar-right");
+  const emailHeader = container?.querySelector(".mail-draft-email-card__header");
   expect(toolbarLeft?.querySelector(".mail-draft-view-tabs")).not.toBeNull();
+  expect(toolbarLeft?.querySelector(".mail-draft-status")).toBeNull();
+  expect(toolbarLeft?.querySelector(".mail-draft-actor-chip")).toBeNull();
+  expect(toolbarLeft?.querySelector(".mail-draft-approval-pill")).toBeNull();
+  expect(toolbarRight?.querySelector("[data-testid='mail-draft-approval-toggle']")).not.toBeNull();
+  expect(emailHeader?.querySelector(".mail-draft-status")).not.toBeNull();
   expect(container?.querySelector(".mail-draft-toolbar-subject")).toBeNull();
 
   // AI approval card is collapsed by default so body stays unobstructed; opening it places it before the email card

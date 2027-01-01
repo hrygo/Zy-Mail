@@ -3827,6 +3827,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     mails={mails}
                     isSpamView={folder === "inbound" && triageFilter === "spam"}
                     sessionReadOnly={health?.sessionState === "needs_action"}
+                    batchModeActive={mailBulkSelectOpen || selectedMailIds.size > 0}
                     selectedId={selection?.kind === "mail" ? selection.emailId : undefined}
                     selectedIds={folder === "outbound" ? undefined : selectedMailIds}
                     onSelect={selectMail}

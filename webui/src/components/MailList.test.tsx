@@ -367,3 +367,43 @@ test("opens RowContextMenu on right-click with full actions for normal mail, all
   });
   expect(onRestoreFromSpam).toHaveBeenCalledWith(spamMail);
 });
+
+test("hides P2 常规 badge across normal mailbox views while retaining P0/P1 and toggles batchModeActive class", async () => {
+  const p2Mail: Mail = {
+    id: 501,
+    subject: "常规周会纪要",
+    from_name: "周明川",
+    from_addr: "zhou@example.com",
+    direction: "inbound",
+    date: "2027-01-01T09:00:00+08:00",
+    level: "P2",
+    is_read: 1,
+  };
+  const p1Mail: Mail = {
+    ...p2Mail,
+    id: 502,
+    subject: "重要上线窗口确认",
+    level: "P1",
+  };
+  const p0Mail: Mail = {
+    ...p2Mail,
+    id: 503,
+    subject: "紧急故障复盘",
+    level: "P0",
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root?.render(<MailList folder="inbound" mails={[p2Mail, p1Mail, p0Mail]} onSelect={vi.fn()} />);
+  });
+  expect(container.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(false);
+  const badges = Array.from(container.querySelectorAll(".mail-row__topline .zy-priority-badge")).map((el) => el.textContent);
+  expect(badges).toEqual(["重要", "紧急"]);
+
+  await act(async () => {
+    root?.render(<MailList folder="inbound" mails={[p2Mail]} batchModeActive onSelect={vi.fn()} />);
+  });
+  expect(container.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(true);
+});

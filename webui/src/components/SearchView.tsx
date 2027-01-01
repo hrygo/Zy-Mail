@@ -885,6 +885,7 @@ export function SearchView({
                   mails={results}
                   selectedId={selectedEmailId ?? undefined}
                   selectedIds={selectedIds}
+                  batchModeActive={Boolean(selectedIds && selectedIds.size > 0)}
                   onSelect={onSelect}
                   onToggleSelect={loading ? undefined : onToggleSelect}
                   onToggleRead={loading ? undefined : onReadRequest}

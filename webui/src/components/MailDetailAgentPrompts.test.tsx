@@ -151,7 +151,7 @@ test("offers one locator action for a loaded email", async () => {
 test("keeps one title-level Agent action without menus or prompt preview", async () => {
   await renderMailDetail();
 
-  expect(container.querySelector(".mail-detail__subject-row button[aria-label='交给 Agent']")).not.toBeNull();
+  expect(container.querySelector(".mail-detail__native-header button[aria-label='交给 Agent']")).not.toBeNull();
   expect(container.querySelectorAll("button[aria-label='交给 Agent']")).toHaveLength(1);
   expect(container.querySelector("button[aria-label='选择 Agent 分析场景']")).toBeNull();
   expect(container.querySelector("button[aria-label='查看提示词']")).toBeNull();

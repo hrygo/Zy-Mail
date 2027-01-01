@@ -1565,149 +1565,9 @@ export function MailDetail({
         />
       )}
 
-      {/* Subject & Meta Top Block: Crisp 2-Row Header (Row 1: subject + actions, Row 2: ContactHeader) */}
-      <div className="mail-detail__subject-row">
-        <div className="mail-detail__native-header">
-        <div className="mail-detail__header-top">
-        {/* Tier 1: Badges & Subject */}
-        <div className="mail-detail__subject-tier">
-          <div className="mail-detail__priority-badges">
-            <div className="mail-detail__priority-anchor">
-              <button
-                ref={priorityBtnRef}
-                type="button"
-                disabled={isSpam}
-                onClick={() => {
-                  if (isSpam) return;
-                  setShowOverrideMenu((prev) => !prev);
-                }}
-                aria-haspopup={isSpam ? undefined : "menu"}
-                aria-expanded={isSpam ? undefined : showOverrideMenu}
-                aria-describedby={!isSpam && showsClassificationReason ? priorityReasonId : undefined}
-                title={isSpam
-                  ? "垃圾邮件固定为常规级，请先移出垃圾后再调整优先级"
-                  : `调整优先级（当前：${formatPriorityLabel(email.level)}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
-                className={`mail-detail__priority-btn badge-${normalizePriorityCode(email.level).toLowerCase()}`}
-              >
-                <span>{formatPriorityLabel(email.level)}</span>
-                {!isSpam && isManualClassification && (
-                  <span aria-hidden="true" className="mail-detail__priority-manual-mark">✎</span>
-                )}
-                {!isSpam && (
-                  <UiIcon name="chevron-down" size={10} className="mail-detail__priority-chevron" />
-                )}
-              </button>
-              {!isSpam && showsClassificationReason && (
-                <span id={priorityReasonId} className="mail-detail__priority-reason sr-only">
-                  <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
-                  {hasClassificationReason && <span>：{classificationReason}</span>}
-                </span>
-              )}
-
-              {!isSpam && showOverrideMenu && (
-                <div
-                  ref={overrideMenuRef}
-                  role="menu"
-                  aria-label="改判邮件分类"
-                  className="mail-detail__override-menu"
-                >
-                  {showsClassificationReason && (
-                    <div role="presentation" className="mail-detail__priority-reason-menu">
-                      <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
-                      {hasClassificationReason && <span>{classificationReason}</span>}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleOverrideClassification("P0")}
-                    className={`mail-detail__override-item mail-detail__override-item--danger${email.level === "P0" ? " mail-detail__override-item--active" : ""}`}
-                  >
-                    改判为 紧急
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleOverrideClassification("P1")}
-                    className={`mail-detail__override-item mail-detail__override-item--warning${email.level === "P1" ? " mail-detail__override-item--active" : ""}`}
-                  >
-                    改判为 重要
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleOverrideClassification("P2")}
-                    className={`mail-detail__override-item mail-detail__override-item--neutral${email.level === "P2" ? " mail-detail__override-item--active" : ""}`}
-                  >
-                    改判为 常规
-                  </button>
-                  {isManualClassification && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleResetClassification}
-                      className="mail-detail__override-item mail-detail__override-item--reset"
-                    >
-                      恢复规则默认
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Triage state badge */}
-            {rawEmail.triage_state === "handled" && (
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 3,
-                  height: 24,
-                  boxSizing: "border-box",
-                  padding: "0 8px",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "var(--font-xs)",
-                  fontWeight: "var(--weight-semibold)",
-                  background: "var(--status-success-bg)",
-                  color: "var(--status-success-fg)",
-                  border: "1px solid var(--status-success-border)",
-                }}
-              >
-                ✓ 已处理
-              </span>
-            )}
-            {isSpam && (
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 3,
-                  height: 24,
-                  boxSizing: "border-box",
-                  padding: "0 8px",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "var(--font-xs)",
-                  fontWeight: "var(--weight-semibold)",
-                  background: "var(--status-danger-bg)",
-                  color: "var(--status-danger-fg)",
-                  border: "1px solid var(--status-danger-border)",
-                }}
-              >
-                <UiIcon name="ban" size={11} /> 垃圾邮件
-              </span>
-            )}
-          </div>
-
-          <h2 className="mail-detail__subject-title">
-            {renderHighlightedText(email.subject || "(无主题)", highlightTokens)}
-          </h2>
-          {embeddedInToday && todaySlot?.headerClose && (
-            <div className="mail-detail__embedded-close">{todaySlot.headerClose}</div>
-          )}
-        </div>
-
-        {/* Tier 2: Dedicated Action Bar (single-row compact: Reply ▾, Agent, Handled, More) */}
-        <div className="mail-detail__action-bar">
+      {/* 40px Flush Dual-Pane Toolbar (aligns horizontally with left list 40px SubToolbar) */}
+      <div className="mail-detail__native-header">
+        <div className="mail-detail__action-bar" role="toolbar" aria-label="邮件操作">
           {/* Primary Action Group: High frequency actions */}
           <div className="mail-detail__action-primary-group">
             <MailComposeActions
@@ -1715,6 +1575,7 @@ export function MailDetail({
               onOpenHumanCompose={onOpenHumanCompose}
               attachmentCount={attachments.length}
               merged
+              hideHint={isSpam}
             />
             {embeddedInToday && todaySlot?.primaryActions}
           </div>
@@ -1758,7 +1619,7 @@ export function MailDetail({
             {!embeddedInToday && email.direction === "outbound" && (
               <button
                 type="button"
-                className="btn btn-sm btn-secondary"
+                className="btn btn-sm btn-secondary mail-detail__btn--compact-narrow"
                 disabled={trackSubmitting}
                 onClick={() => {
                   const nextOpen = !trackProgressOpen;
@@ -1775,7 +1636,8 @@ export function MailDetail({
                 }}
                 title="记录对方回复期待并加入「今日 → 等待中」"
               >
-                <UiIcon name="clock" size={13} /> 跟踪进展
+                <UiIcon name="clock" size={13} />
+                <span className="mail-detail__btn-label">跟踪进展</span>
               </button>
             )}
 
@@ -1806,7 +1668,7 @@ export function MailDetail({
               >
                 <button
                   type="button"
-                  className="btn btn-sm btn-secondary mail-detail__overflow-trigger"
+                  className="btn btn-sm btn-ghost mail-detail__overflow-trigger"
                   aria-haspopup="menu"
                   aria-expanded={moreMenuOpen}
                   aria-label="更多邮件操作"
@@ -1882,247 +1744,358 @@ export function MailDetail({
             )}
           </div>
         </div>
+
+        {/* Integrated Segmented View Tabs + Copy Action (merged into 40px bar) */}
+        <div className={`mail-detail__body-tools${activeTab === "body" && !isLight ? " mail-detail__body-tools--dark" : ""}`}>
+          <div className="mail-detail__tablist" role="tablist" aria-label="邮件内容视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "body"}
+              onClick={() => setActiveTab("body")}
+              className={`mail-detail__tab ${activeTab === "body" ? "mail-detail__tab--active" : ""}`}
+            >
+              邮件正文
+            </button>
+
+            {(actions.length > 0 || activeTab === "actions") && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "actions"}
+                onClick={() => setActiveTab("actions")}
+                className={`mail-detail__tab ${activeTab === "actions" ? "mail-detail__tab--active" : ""}`}
+              >
+                行动项 ({actions.length})
+              </button>
+            )}
+
+            {(attachments.length > 0 || activeTab === "attachments") && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "attachments"}
+                onClick={() => setActiveTab("attachments")}
+                className={`mail-detail__tab ${activeTab === "attachments" ? "mail-detail__tab--active" : ""}`}
+              >
+                附件 ({attachments.length})
+              </button>
+            )}
+
+            {(!threadData || threadData.count > 1 || threadMails.length > 0 || activeTab === "thread") && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "thread"}
+                onClick={() => setActiveTab("thread")}
+                className={`mail-detail__tab ${activeTab === "thread" ? "mail-detail__tab--active" : ""}`}
+              >
+                {threadData || threadMails.length > 0
+                  ? `会话线程 (${threadData?.count ?? threadMails.length + 1})`
+                  : "会话线程"}
+              </button>
+            )}
+          </div>
+
+          <div className={`mail-detail__tab-tools-wrapper ${activeTab !== "body" ? "mail-detail__tab-tools-hidden" : ""}`}>
+            <button
+              type="button"
+              onClick={handleCopyBody}
+              aria-label={isSpam ? "复制纯文本正文" : "复制邮件正文"}
+              title={isSpam ? "安全隔离：仅复制纯文本正文" : "复制邮件正文"}
+              className="btn btn-xs btn-ghost mail-detail__copy-btn"
+            >
+              <UiIcon name="clipboard" size={13} />
+              <span className="mail-detail__copy-btn-label">
+                {copied ? "✓ 已复制" : (isSpam ? "复制纯文本" : "复制正文")}
+              </span>
+            </button>
+          </div>
+
+          {embeddedInToday && todaySlot?.headerClose && (
+            <div className="mail-detail__embedded-close">{todaySlot.headerClose}</div>
+          )}
         </div>
+      </div>
+
+      {/* Borderless 2-Row Reading Header: Row 1 (Subject + Priority), Row 2 (Compact ContactHeader) */}
+      <div className="mail-detail__subject-row">
+        <div className="mail-detail__header-top">
+          <div className="mail-detail__subject-tier">
+            <h2 className="mail-detail__subject-title">
+              {renderHighlightedText(email.subject || "(无主题)", highlightTokens)}
+            </h2>
+
+            <div className="mail-detail__priority-badges">
+              {rawEmail.triage_state === "handled" && (
+                <span className="mail-detail__state-badge mail-detail__state-badge--handled">
+                  ✓ 已处理
+                </span>
+              )}
+              {isSpam && (
+                <span className="mail-detail__state-badge mail-detail__state-badge--spam">
+                  <UiIcon name="ban" size={11} /> 垃圾邮件
+                </span>
+              )}
+
+              <div className="mail-detail__priority-anchor">
+                <button
+                  ref={priorityBtnRef}
+                  type="button"
+                  disabled={isSpam}
+                  onClick={() => {
+                    if (isSpam) return;
+                    setShowOverrideMenu((prev) => !prev);
+                  }}
+                  aria-haspopup={isSpam ? undefined : "menu"}
+                  aria-expanded={isSpam ? undefined : showOverrideMenu}
+                  aria-describedby={!isSpam && showsClassificationReason ? priorityReasonId : undefined}
+                  title={isSpam
+                    ? "垃圾邮件固定为常规级，请先移出垃圾后再调整优先级"
+                    : `调整优先级（当前：${formatPriorityLabel(email.level)}${isManualClassification ? "，已人工覆盖" : ""}${hasClassificationReason ? ` · ${isManualClassification ? "判级说明" : "自动判级依据"}：${classificationReason}` : ""}，点击直接改判）`}
+                  className={`mail-detail__priority-btn badge-${normalizePriorityCode(email.level).toLowerCase()}`}
+                >
+                  <span>{formatPriorityLabel(email.level)}</span>
+                  {!isSpam && isManualClassification && (
+                    <span aria-hidden="true" className="mail-detail__priority-manual-mark">✎</span>
+                  )}
+                  {!isSpam && (
+                    <UiIcon name="chevron-down" size={10} className="mail-detail__priority-chevron" />
+                  )}
+                </button>
+                {!isSpam && showsClassificationReason && (
+                  <span id={priorityReasonId} className="mail-detail__priority-reason sr-only">
+                    <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
+                    {hasClassificationReason && <span>：{classificationReason}</span>}
+                  </span>
+                )}
+
+                {!isSpam && showOverrideMenu && (
+                  <div
+                    ref={overrideMenuRef}
+                    role="menu"
+                    aria-label="改判邮件分类"
+                    className="mail-detail__override-menu"
+                  >
+                    {showsClassificationReason && (
+                      <div role="presentation" className="mail-detail__priority-reason-menu">
+                        <strong>{isManualClassification ? `手动判级：${formatPriorityLabel(email.level)}` : "自动判级依据"}</strong>
+                        {hasClassificationReason && <span>{classificationReason}</span>}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleOverrideClassification("P0")}
+                      className={`mail-detail__override-item mail-detail__override-item--danger${email.level === "P0" ? " mail-detail__override-item--active" : ""}`}
+                    >
+                      改判为 紧急
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleOverrideClassification("P1")}
+                      className={`mail-detail__override-item mail-detail__override-item--warning${email.level === "P1" ? " mail-detail__override-item--active" : ""}`}
+                    >
+                      改判为 重要
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleOverrideClassification("P2")}
+                      className={`mail-detail__override-item mail-detail__override-item--neutral${email.level === "P2" ? " mail-detail__override-item--active" : ""}`}
+                    >
+                      改判为 常规
+                    </button>
+                    {isManualClassification && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleResetClassification}
+                        className="mail-detail__override-item mail-detail__override-item--reset"
+                      >
+                        恢复规则默认
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="mail-detail__meta-strip">
-        {!embeddedInToday && email.direction === "outbound" && trackProgressOpen && (
-          <div className="mail-detail__inline-track-drawer">
-            <TrackProgressForm
-              defaultTitle={email.subject || ""}
-              defaultWaitingOn={(() => {
-                const list = rawEmail?.to_list;
-                if (Array.isArray(list) && list.length > 0) return String(list[0] || "").trim();
-                const raw = typeof email?.to_addr === "string" ? email.to_addr : "";
-                return raw.split(/[;,]/)[0]?.trim() || "";
-              })()}
-              defaultPriority={email.level === "P0" || email.level === "P1" || email.level === "P2" ? email.level : "P1"}
-              emailIds={[email.id]}
-              threadIds={email.thread_id ? [email.thread_id] : []}
-              existingSituation={matchedSituation}
-              submitting={trackSubmitting}
-              onCancel={() => setTrackProgressOpen(false)}
-              onSubmit={async (payload: TrackProgressPayload) => {
-                setTrackSubmitting(true);
-                try {
-                  const outcome = await upsertWaitingSituation(
-                    createWorkspaceApi(),
-                    payload,
-                    {
-                      reason: "Tracked from outbound mail detail",
-                      matchedSituation,
-                    },
-                  );
-                  setTrackProgressOpen(false);
-                  onTrackCreated?.();
-                  showTriageMessage(
-                    outcome.mode === "updated"
-                      ? "已更新「今日 → 等待中」跟进状态"
-                      : "已加入「今日 → 等待中」",
-                    3500,
-                  );
-                } catch (err) {
-                  showTriageMessage(err instanceof Error ? err.message : "跟踪创建失败", 5000);
-                } finally {
-                  setTrackSubmitting(false);
-                }
-              }}
-            />
-          </div>
-        )}
+          {!embeddedInToday && email.direction === "outbound" && trackProgressOpen && (
+            <div className="mail-detail__inline-track-drawer">
+              <TrackProgressForm
+                defaultTitle={email.subject || ""}
+                defaultWaitingOn={(() => {
+                  const list = rawEmail?.to_list;
+                  if (Array.isArray(list) && list.length > 0) return String(list[0] || "").trim();
+                  const raw = typeof email?.to_addr === "string" ? email.to_addr : "";
+                  return raw.split(/[;,]/)[0]?.trim() || "";
+                })()}
+                defaultPriority={email.level === "P0" || email.level === "P1" || email.level === "P2" ? email.level : "P1"}
+                emailIds={[email.id]}
+                threadIds={email.thread_id ? [email.thread_id] : []}
+                existingSituation={matchedSituation}
+                submitting={trackSubmitting}
+                onCancel={() => setTrackProgressOpen(false)}
+                onSubmit={async (payload: TrackProgressPayload) => {
+                  setTrackSubmitting(true);
+                  try {
+                    const outcome = await upsertWaitingSituation(
+                      createWorkspaceApi(),
+                      payload,
+                      {
+                        reason: "Tracked from outbound mail detail",
+                        matchedSituation,
+                      },
+                    );
+                    setTrackProgressOpen(false);
+                    onTrackCreated?.();
+                    showTriageMessage(
+                      outcome.mode === "updated"
+                        ? "已更新「今日 → 等待中」跟进状态"
+                        : "已加入「今日 → 等待中」",
+                      3500,
+                    );
+                  } catch (err) {
+                    showTriageMessage(err instanceof Error ? err.message : "跟踪创建失败", 5000);
+                  } finally {
+                    setTrackSubmitting(false);
+                  }
+                }}
+              />
+            </div>
+          )}
 
-        {embeddedInToday && todaySlot?.inlineDrawer}
+          {embeddedInToday && todaySlot?.inlineDrawer}
 
-        {isSpam && (
-          <div className="mail-detail__spam-banner" role="alert">
-            <div className="mail-detail__spam-banner-copy">
-              <UiIcon name="shield-alert" size={16} />
-              <div className="mail-detail__spam-banner-text">
-                <span>
-                  <strong>安全拦截：</strong>此邮件已被识别或标记为垃圾邮件。已自动禁用正文链接、附件预览与下载、回复转发及 Agent 操作。
+          {isSpam && (
+            <div className="mail-detail__spam-banner" role="alert">
+              <div className="mail-detail__spam-banner-copy">
+                <UiIcon name="shield-alert" size={16} />
+                <div className="mail-detail__spam-banner-text">
+                  <span>
+                    <strong>安全拦截：</strong>此邮件已被识别或标记为垃圾邮件。已自动禁用正文链接、附件预览与下载、回复转发及 Agent 操作。
+                  </span>
+                  {hasClassificationReason && (
+                    <span className="mail-detail__spam-banner-reason">
+                      拦截依据：{classificationReason}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-xs btn-secondary mail-detail__spam-banner-action"
+                disabled={triageLoading}
+                onClick={() => handleTriage("open")}
+                title="移出垃圾邮件并重新标为未处理"
+              >
+                <UiIcon name="reply" size={12} /> 移出垃圾以恢复
+              </button>
+            </div>
+          )}
+
+          {triageMessage && (
+            <div role="status" className="mail-detail__status-toast">
+              {triageMessage}
+            </div>
+          )}
+          {!embeddedInToday && canCombineWithPendingWork && (
+            <div role="status" className="mail-detail__linked-pending">
+              <div className="mail-detail__linked-pending-info">
+                <UiIcon name="clipboard" size={14} />
+                <span>关联 <strong>{pendingActionsFromDetail}</strong> 项待办未完成</span>
+                <span className="mail-detail__linked-pending-hint">
+                  （点击右上角「标记已处理」可一并结项）
                 </span>
-                {hasClassificationReason && (
-                  <span className="mail-detail__spam-banner-reason">
-                    拦截依据：{classificationReason}
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary mail-detail__linked-pending-btn"
+                onClick={() => onOpenActions ? onOpenActions(id) : setActiveTab("actions")}
+                title="切换至行动项面板查看待办详情"
+              >
+                查看待办
+              </button>
+            </div>
+          )}
+          {!embeddedInToday && showsSpamPendingNotice && (
+            <div role="status" className="mail-detail__linked-pending">
+              <div className="mail-detail__linked-pending-info">
+                <UiIcon name="clipboard" size={14} />
+                <span>还有 <strong>{visiblePendingCount}</strong> 项关联待办未完成</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary mail-detail__linked-pending-btn"
+                onClick={() => onOpenActions ? onOpenActions(id) : setActiveTab("actions")}
+              >
+                查看并完成待办
+              </button>
+            </div>
+          )}
+
+          {/* Polished Compact Contact Header */}
+          <ContactHeader
+            fromName={email.from_name}
+            fromAddr={email.from_addr}
+            toListRaw={rawEmail.to_list}
+            ccListRaw={rawEmail.cc_list}
+            toAddrRaw={email.to_addr}
+            dateStr={email.date}
+          />
+
+          {data.latest_daily_insight && (
+            <div
+              className={`mail-detail__daily-insight${dailyInsightExpanded ? "" : " mail-detail__daily-insight--collapsed"}`}
+              role="note"
+              aria-label="晨报研判"
+            >
+              <div className="mail-detail__daily-insight-head">
+                <span className="mail-detail__daily-insight-badge">
+                  <UiIcon name="sparkles" size={12} />
+                  <span>晨报研判 · {data.latest_daily_insight.report_date}</span>
+                </span>
+                {!dailyInsightExpanded && (
+                  <span className="mail-detail__daily-insight-preview">
+                    {data.latest_daily_insight.interpretation || (data.latest_daily_insight.risk ? `风险提示：${data.latest_daily_insight.risk}` : "点击展开查看摘要")}
                   </span>
                 )}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-xs btn-secondary mail-detail__spam-banner-action"
-              disabled={triageLoading}
-              onClick={() => handleTriage("open")}
-              title="移出垃圾邮件并重新标为未处理"
-            >
-              <UiIcon name="reply" size={12} /> 移出垃圾以恢复
-            </button>
-          </div>
-        )}
-
-        {triageMessage && (
-          <div role="status" className="mail-detail__status-toast">
-            {triageMessage}
-          </div>
-        )}
-        {!embeddedInToday && canCombineWithPendingWork && (
-          <div role="status" className="mail-detail__linked-pending">
-            <div className="mail-detail__linked-pending-info">
-              <UiIcon name="clipboard" size={14} />
-              <span>关联 <strong>{pendingActionsFromDetail}</strong> 项待办未完成</span>
-              <span className="mail-detail__linked-pending-hint">
-                （点击右上角「标记已处理」可一并结项）
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary mail-detail__linked-pending-btn"
-              onClick={() => onOpenActions ? onOpenActions(id) : setActiveTab("actions")}
-              title="切换至行动项面板查看待办详情"
-            >
-              查看待办
-            </button>
-          </div>
-        )}
-        {!embeddedInToday && showsSpamPendingNotice && (
-          <div role="status" className="mail-detail__linked-pending">
-            <div className="mail-detail__linked-pending-info">
-              <UiIcon name="clipboard" size={14} />
-              <span>还有 <strong>{visiblePendingCount}</strong> 项关联待办未完成</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary mail-detail__linked-pending-btn"
-              onClick={() => onOpenActions ? onOpenActions(id) : setActiveTab("actions")}
-            >
-              查看并完成待办
-            </button>
-          </div>
-        )}
-
-        {/* Polished Compact Contact Header */}
-        <ContactHeader
-          fromName={email.from_name}
-          fromAddr={email.from_addr}
-          toListRaw={rawEmail.to_list}
-          ccListRaw={rawEmail.cc_list}
-          toAddrRaw={email.to_addr}
-          dateStr={email.date}
-        />
-
-        {data.latest_daily_insight && (
-          <div
-            className={`mail-detail__daily-insight${dailyInsightExpanded ? "" : " mail-detail__daily-insight--collapsed"}`}
-            role="note"
-            aria-label="晨报研判"
-          >
-            <div className="mail-detail__daily-insight-head">
-              <span className="mail-detail__daily-insight-badge">
-                <UiIcon name="sparkles" size={12} />
-                <span>晨报研判 · {data.latest_daily_insight.report_date}</span>
-              </span>
-              {!dailyInsightExpanded && (
-                <span className="mail-detail__daily-insight-preview">
-                  {data.latest_daily_insight.interpretation || (data.latest_daily_insight.risk ? `风险提示：${data.latest_daily_insight.risk}` : "点击展开查看摘要")}
-                </span>
-              )}
-              <div className="mail-detail__daily-insight-actions">
-                <button
-                  type="button"
-                  className="mail-detail__daily-insight-toggle"
-                  aria-expanded={dailyInsightExpanded}
-                  onClick={() => setDailyInsightExpanded((prev) => !prev)}
-                >
-                  {dailyInsightExpanded ? "收起" : "展开"}
-                </button>
-                {onOpenDailyReport && (
+                <div className="mail-detail__daily-insight-actions">
                   <button
                     type="button"
-                    className="mail-detail__daily-insight-link"
-                    onClick={() => onOpenDailyReport(data.latest_daily_insight!.run_id)}
+                    className="mail-detail__daily-insight-toggle"
+                    aria-expanded={dailyInsightExpanded}
+                    onClick={() => setDailyInsightExpanded((prev) => !prev)}
                   >
-                    {dailyInsightExpanded ? "查看完整晨报 →" : "完整晨报 →"}
+                    {dailyInsightExpanded ? "收起" : "展开"}
                   </button>
-                )}
+                  {onOpenDailyReport && (
+                    <button
+                      type="button"
+                      className="mail-detail__daily-insight-link"
+                      onClick={() => onOpenDailyReport(data.latest_daily_insight!.run_id)}
+                    >
+                      {dailyInsightExpanded ? "查看完整晨报 →" : "完整晨报 →"}
+                    </button>
+                  )}
+                </div>
               </div>
+              {dailyInsightExpanded && data.latest_daily_insight.interpretation && (
+                <p className="mail-detail__daily-insight-text">{data.latest_daily_insight.interpretation}</p>
+              )}
+              {dailyInsightExpanded && data.latest_daily_insight.risk && (
+                <p className="mail-detail__daily-insight-risk">
+                  <UiIcon name="alert-triangle" size={12} />
+                  <span>风险提示：{data.latest_daily_insight.risk}</span>
+                </p>
+              )}
             </div>
-            {dailyInsightExpanded && data.latest_daily_insight.interpretation && (
-              <p className="mail-detail__daily-insight-text">{data.latest_daily_insight.interpretation}</p>
-            )}
-            {dailyInsightExpanded && data.latest_daily_insight.risk && (
-              <p className="mail-detail__daily-insight-risk">
-                <UiIcon name="alert-triangle" size={12} />
-                <span>风险提示：{data.latest_daily_insight.risk}</span>
-              </p>
-            )}
-          </div>
-        )}
-        </div>
-
-      </div>
-
-      {/* Tabs navigation with stable right tools layout (ISS-043) */}
-      <div className={`mail-detail__body-tools${activeTab === "body" && !isLight ? " mail-detail__body-tools--dark" : ""}`}>
-        <div className="mail-detail__tablist" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "body"}
-            onClick={() => setActiveTab("body")}
-            className={`mail-detail__tab ${activeTab === "body" ? "mail-detail__tab--active" : ""}`}
-          >
-            邮件正文
-          </button>
-
-          {(actions.length > 0 || activeTab === "actions") && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "actions"}
-              onClick={() => setActiveTab("actions")}
-              className={`mail-detail__tab ${activeTab === "actions" ? "mail-detail__tab--active" : ""}`}
-            >
-              行动项 ({actions.length})
-            </button>
           )}
-
-          {(attachments.length > 0 || activeTab === "attachments") && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "attachments"}
-              onClick={() => setActiveTab("attachments")}
-              className={`mail-detail__tab ${activeTab === "attachments" ? "mail-detail__tab--active" : ""}`}
-            >
-              附件 ({attachments.length})
-            </button>
-          )}
-
-          {(!threadData || threadData.count > 1 || threadMails.length > 0 || activeTab === "thread") && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "thread"}
-              onClick={() => setActiveTab("thread")}
-              className={`mail-detail__tab ${activeTab === "thread" ? "mail-detail__tab--active" : ""}`}
-            >
-              {threadData || threadMails.length > 0
-                ? `会话线程 (${threadData?.count ?? threadMails.length + 1})`
-                : "会话线程"}
-            </button>
-          )}
-        </div>
-
-        {/* Stable Right Tools (pure white canvas by default; dark toggle moved into More menu) */}
-        <div className={`mail-detail__tab-tools-wrapper ${activeTab !== "body" ? "mail-detail__tab-tools-hidden" : ""}`}>
-          <button
-            type="button"
-            onClick={handleCopyBody}
-            title={isSpam ? "安全隔离：仅复制纯文本正文" : "复制邮件正文"}
-            className="btn btn-xs btn-ghost mail-detail__copy-btn"
-          >
-            {copied ? "✓ 已复制" : (isSpam ? "复制纯文本" : "复制正文")}
-          </button>
         </div>
       </div>
 

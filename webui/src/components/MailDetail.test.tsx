@@ -1127,7 +1127,17 @@ test("renders two-tier header and maintains stable tab tools container across ta
     await Promise.resolve();
   });
 
-  // Verify two-tier layout presence
+  // Verify 40px flush top toolbar hosts action bar + view tabs, with borderless 2-row header below
+  const nativeHeader = container.querySelector(".mail-detail__native-header");
+  const subjectRow = container.querySelector(".mail-detail__subject-row");
+  expect(nativeHeader).not.toBeNull();
+  expect(subjectRow).not.toBeNull();
+  expect(nativeHeader?.contains(container.querySelector(".mail-detail__action-bar"))).toBe(true);
+  expect(nativeHeader?.contains(container.querySelector(".mail-detail__body-tools"))).toBe(true);
+  expect(subjectRow?.contains(container.querySelector(".mail-detail__subject-title"))).toBe(true);
+  expect(subjectRow?.contains(container.querySelector(".contact-header-shell"))).toBe(true);
+  expect(Boolean(nativeHeader!.compareDocumentPosition(subjectRow!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
   const subjectTitle = container.querySelector(".mail-detail__subject-title");
   expect(subjectTitle).not.toBeNull();
   expect(subjectTitle?.textContent).toBe("这是一个非常长且复杂的关于季度预算与架构重构的邮件主题用于测试换行排版和布局保护");
@@ -1836,8 +1846,8 @@ test("embeddedInToday unifies primary actions, Agent, overflow menu, close slot,
 
   const overflowTrigger = container.querySelector(".mail-detail__overflow-trigger") as HTMLButtonElement;
   expect(overflowTrigger).not.toBeNull();
-  expect(overflowTrigger.classList.contains("btn-secondary")).toBe(true);
-  expect(overflowTrigger.classList.contains("btn-ghost")).toBe(false);
+  expect(overflowTrigger.classList.contains("btn-ghost")).toBe(true);
+  expect(overflowTrigger.classList.contains("btn-secondary")).toBe(false);
   expect(overflowTrigger.querySelector("svg")).not.toBeNull();
   await act(async () => overflowTrigger.click());
   const menuItems = Array.from(container.querySelectorAll(".mail-detail__overflow-menu [role=\"menuitem\"]")).map((b) => b.textContent?.trim() || "");
