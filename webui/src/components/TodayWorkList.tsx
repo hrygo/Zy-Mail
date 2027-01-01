@@ -577,7 +577,7 @@ export function TodayWorkList({
       )}
       {!feed && !error && (
         <p className="today-list-state" role="status">
-          加载工作中...
+          加载工作中…
         </p>
       )}
       {feed && items.length === 0 && !error && !hideEmptyState && (
@@ -646,12 +646,13 @@ export function TodayWorkList({
         </>
       )}
       {hasMore && !error && (
-        <button
-          type="button"
-          className="btn btn-secondary today-load-more"
-          disabled={loadingMore}
-          onClick={onLoadMore}
-        >
+          <button
+            type="button"
+            className="btn btn-md btn-secondary today-load-more"
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            onClick={onLoadMore}
+          >
           {loadingMore ? "加载中…" : "加载更多"}
         </button>
       )}

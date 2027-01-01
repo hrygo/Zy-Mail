@@ -199,7 +199,7 @@ export function KnowledgeSourceDrawer({
             来源
             {entryTitle ? <small className="knowledge-source__context"> · {entryTitle}</small> : null}
           </h3>
-          <button type="button" className="knowledge-source__close" onClick={onClose}>关闭来源</button>
+          <button type="button" className="knowledge-source__close" aria-label="关闭来源" title="关闭来源" onClick={onClose}>关闭来源</button>
         </header>
       )}
 

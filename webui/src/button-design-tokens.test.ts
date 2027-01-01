@@ -274,4 +274,281 @@ describe("Shared button design tokens", () => {
     expect(buttonCoarse).toContain("min-height: var(--button-target-coarse)");
     expect(buttonCoarse).toContain("min-width: var(--button-target-coarse)");
   });
+
+  it("enforces unified touch-action, tokenized sizing, icon scaling, active, busy, and ghost-disabled states", () => {
+    const uiCss = readFileSync(resolve(process.cwd(), "webui/src/styles/ui.css"), "utf8");
+    const baseBtn = readCssRule(indexCss, ".btn");
+    expect(baseBtn).toContain("touch-action: manipulation");
+    expect(baseBtn).toContain("gap: var(--button-gap)");
+    expect(baseBtn).toContain("var(--native-transition-fast)");
+    expect(baseBtn).toContain("transform var(--native-transition-fast)");
+
+    // Variant rules inherit .btn's unified transition including transform
+    for (const variant of [".btn-primary", ".btn-secondary", ".btn-ghost"]) {
+      expect(readCssRule(indexCss, variant)).not.toMatch(/\btransition\s*:/);
+    }
+
+    expect(readCssRule(indexCss, ".btn-xs")).toContain("padding: 0 var(--button-padding-x-xs)");
+    expect(readCssRule(indexCss, ".btn-sm")).toContain("padding: 0 var(--button-padding-x-sm)");
+    expect(readCssRule(indexCss, ".btn-sm")).toContain("font-size: var(--font-sm)");
+    expect(readCssRule(indexCss, ".btn-md")).toContain("padding: 0 var(--button-padding-x-md)");
+    expect(readCssRule(indexCss, ".btn-lg")).toContain("padding: 0 var(--button-padding-x-lg)");
+
+    for (const size of ["xs", "sm", "md", "lg"]) {
+      const iconSized = readCssRule(indexCss, `.btn-icon.btn-${size}`);
+      expect(iconSized).toContain(`width: var(--button-height-${size})`);
+      expect(iconSized).toContain(`height: var(--button-height-${size})`);
+    }
+
+    for (const variant of ["blue", "green", "amber", "rose"]) {
+      expect(readCssRule(indexCss, `.btn-tint-${variant}:active:not(:disabled)`)).toContain("box-shadow: none");
+    }
+
+    expect(indexCss).toContain('.btn[aria-disabled="true"]');
+    expect(indexCss).toContain('.btn[aria-busy="true"]');
+    expect(indexCss).toMatch(/\.btn-ghost:disabled,[\s\S]*?background:\s*var\(--color-transparent\);[\s\S]*?color:\s*var\(--text-disabled\);/);
+
+    const reducedStart = indexCss.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    expect(reducedStart).toBeGreaterThan(-1);
+    const reducedBlock = indexCss.slice(reducedStart);
+    expect(reducedBlock).toContain(".btn:active");
+    expect(reducedBlock).toContain("transform: none");
+
+    const forcedStart = uiCss.indexOf("@media (forced-colors: active)");
+    expect(forcedStart).toBeGreaterThan(-1);
+    const forcedBlock = uiCss.slice(forcedStart);
+    expect(forcedBlock).toContain("border: 1px solid ButtonText");
+    expect(forcedBlock).toContain("background: Highlight");
+    expect(forcedBlock).toContain("color: GrayText");
+  });
+
+  it("removes blanket opacity washout on disabled buttons and inline/classless button markup", () => {
+    const desktopBridgeCss = readFileSync(resolve(process.cwd(), "webui/src/styles/desktop-bridge.css"), "utf8");
+    const workbenchCss = readFileSync(resolve(process.cwd(), "webui/src/styles/workbench.css"), "utf8");
+    const updateCss = readFileSync(resolve(process.cwd(), "webui/src/styles/update.css"), "utf8");
+    const dailyScheduleCss = readFileSync(resolve(process.cwd(), "webui/src/styles/daily-schedule-guide.css"), "utf8");
+
+    expect(readCssRule(desktopBridgeCss, ".zm-desktop-btn-secondary:disabled")).not.toMatch(/opacity\s*:/);
+    expect(readCssRule(workbenchCss, ".workspace-btn-create:disabled")).not.toMatch(/opacity\s*:/);
+    expect(readCssRule(workbenchCss, ".knowledge-detail-btn:disabled")).not.toMatch(/opacity\s*:/);
+    expect(readCssRule(updateCss, '.software-update .btn[aria-disabled="true"]')).not.toMatch(/opacity\s*:/);
+    expect(readCssRule(dailyScheduleCss, '.daily-schedule__actions .btn[aria-disabled="true"]')).not.toMatch(/opacity\s*:/);
+
+    expect(mailDetailSource).not.toMatch(/handleOverrideClassification\("P0"\)[\s\S]{0,180}style=\{\{/);
+    expect(mailDetailSource).toContain("mail-detail__override-item mail-detail__override-item--danger");
+    expect(mailDetailSource).not.toMatch(/打包下载已禁用[\s\S]{0,40}style=\{\{/);
+
+    const scanButtonOpenTags = (src: string): string[] => {
+      const tags: string[] = [];
+      let i = 0;
+      while (true) {
+        const idx = src.indexOf("<button", i);
+        if (idx === -1) break;
+        if (/[a-zA-Z0-9_-]/.test(src[idx + 7] || "")) { i = idx + 7; continue; }
+        let j = idx + 7;
+        let brace = 0;
+        let quote: string | null = null;
+        while (j < src.length) {
+          const ch = src[j];
+          if (quote) {
+            if (ch === "\\" && j + 1 < src.length) { j += 2; continue; }
+            if (ch === quote) quote = null;
+          } else {
+            if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+            else if (ch === "{") brace += 1;
+            else if (ch === "}") brace = Math.max(0, brace - 1);
+            else if (ch === ">" && brace === 0) break;
+          }
+          j += 1;
+        }
+        tags.push(src.slice(idx, j + 1));
+        i = j + 1;
+      }
+      return tags;
+    };
+
+    for (const rel of [
+      "webui/src/components/MailboxListPanel.tsx",
+      "webui/src/components/ThreadDetail.tsx",
+      "webui/src/components/ThreadTimeline.tsx",
+      "webui/src/workspace/KnowledgeEditor.tsx",
+      "webui/src/workspace/KnowledgeLibrary.tsx",
+    ]) {
+      const src = readFileSync(resolve(process.cwd(), rel), "utf8");
+      const bareButtons = scanButtonOpenTags(src).filter((tag) => !/\bclassName\s*=/.test(tag));
+      expect(bareButtons, `${rel} should not contain classless <button> elements`).toHaveLength(0);
+    }
+  });
+
+  it("ensures every primary custom button, tab, segmented, and menu-item class declares :focus-visible", () => {
+    const cssFiles = [
+      "webui/src/index.css",
+      "webui/src/styles/today.css",
+      "webui/src/styles/workbench.css",
+      "webui/src/styles/service-status.css",
+      "webui/src/styles/search.css",
+    ];
+    const allCss = cssFiles.map((rel) => readFileSync(resolve(process.cwd(), rel), "utf8")).join("\n");
+    const required = [
+      ".segmented-btn",
+      ".sync-segmented-btn",
+      ".today-pill-btn",
+      ".today-text-button",
+      ".today-subnav-tab",
+      ".today-drawer-tab",
+      ".today-report-tab",
+      ".today-report-more-item",
+      ".knowledge-detail-btn",
+      ".workspace-btn-warning",
+      ".workspace-analysis-editor__close",
+      ".mail-detail__tab",
+      ".mail-detail__override-item",
+      ".mailbox-filter-popover__item",
+      ".action-item-card__more-item",
+      ".zymail-header__sync-menu-item",
+      ".search-view__saved-apply",
+      ".search-view__saved-remove",
+    ];
+    for (const selector of required) {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      expect(allCss, `${selector} must declare :focus-visible`).toMatch(new RegExp(`${escaped}[^{]*:focus-visible`));
+    }
+  });
+
+  it("enforces zero button disabled opacity/cursor:wait and zero broken transition shorthands across all stylesheets", () => {
+    const cssRelFiles = [
+      "webui/src/index.css",
+      "webui/src/styles/command-palette.css",
+      "webui/src/styles/compose.css",
+      "webui/src/styles/daily-schedule-guide.css",
+      "webui/src/styles/desktop-bridge.css",
+      "webui/src/styles/drafts.css",
+      "webui/src/styles/mail-workspace.css",
+      "webui/src/styles/onboarding.css",
+      "webui/src/styles/protected-recipients.css",
+      "webui/src/styles/search.css",
+      "webui/src/styles/service-status.css",
+      "webui/src/styles/settings.css",
+      "webui/src/styles/today.css",
+      "webui/src/styles/ui.css",
+      "webui/src/styles/update.css",
+      "webui/src/styles/workbench.css",
+    ];
+    const allowedOpacityDisabledSelectors = [
+      ".priority-rules-toggle input:disabled + .priority-rules-switch",
+      ".protected-recipients-add-row:has(input:disabled)",
+    ];
+    const opacityViolations: string[] = [];
+    const waitViolations: string[] = [];
+    const brokenTransitions: string[] = [];
+
+    for (const rel of cssRelFiles) {
+      const raw = readFileSync(resolve(process.cwd(), rel), "utf8");
+      const masked = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+      const lines = masked.split("\n");
+      lines.forEach((line, i) => {
+        if (/var\(--transition-[^)]+\)\s+(ease|linear|cubic-bezier)/.test(line)) {
+          brokenTransitions.push(`${rel}:${i + 1}: ${line.trim()}`);
+        }
+      });
+
+      for (const match of masked.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].trim().replace(/\s+/g, " ");
+        const body = match[2];
+        if (!/:disabled\b/.test(selector)) continue;
+        if (allowedOpacityDisabledSelectors.some((allowed) => selector.includes(allowed))) continue;
+        const isInputOnly = selector.split(",").every((part) => /\b(input|select|textarea):disabled\b/.test(part.trim()));
+        if (isInputOnly) continue;
+        if (/\bopacity\s*:/.test(body)) opacityViolations.push(`${rel}: ${selector}`);
+        if (/\bcursor\s*:\s*wait\b/.test(body)) waitViolations.push(`${rel}: ${selector}`);
+      }
+    }
+
+    expect(brokenTransitions).toEqual([]);
+    expect(opacityViolations).toEqual([]);
+    expect(waitViolations).toEqual([]);
+  });
+
+  it("unifies all 8 segmented controls onto --native-action-height, --native-segmented-track-*, and --native-segmented-thumb-fg", () => {
+    const draftsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/drafts.css"), "utf8");
+    const settingsCss = readFileSync(resolve(process.cwd(), "webui/src/styles/settings.css"), "utf8");
+    const serviceStatusCss = readFileSync(resolve(process.cwd(), "webui/src/styles/service-status.css"), "utf8");
+    const todayCss = readFileSync(resolve(process.cwd(), "webui/src/styles/today.css"), "utf8");
+
+    const tracks: Array<[string, string, string]> = [
+      ["index.css", indexCss, ".segmented-control"],
+      ["index.css", indexCss, ".mailbox-mode-switch"],
+      ["index.css", indexCss, ".action-items-status-control"],
+      ["drafts.css", draftsCss, ".mail-drafts-filter-chips"],
+      ["drafts.css", draftsCss, ".mail-draft-view-tabs"],
+      ["settings.css", settingsCss, ".settings-segmented"],
+      ["service-status.css", serviceStatusCss, ".sync-segmented"],
+      ["today.css", todayCss, ".today-segmented"],
+    ];
+    const readTopLevelRule = (css: string, selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = css.match(new RegExp(`^${escaped}\\s*\\{([^}]*)\\}`, "m"));
+      if (!match) throw new Error(`Top-level CSS rule not found: ${selector}`);
+      return match[1];
+    };
+    for (const [name, css, selector] of tracks) {
+      const rule = readTopLevelRule(css, selector);
+      expect(rule, `${name} ${selector} height`).toContain("height: var(--native-action-height)");
+      expect(rule, `${name} ${selector} track bg`).toContain("var(--native-segmented-track-bg)");
+      expect(rule, `${name} ${selector} track border`).toContain("var(--native-segmented-track-border)");
+    }
+
+    const activeThumbs: Array<[string, string, string]> = [
+      ["index.css", indexCss, ".segmented-btn--active"],
+      ["index.css", indexCss, ".mailbox-mode-switch__option--active"],
+      ["index.css", indexCss, ".action-items-status-option--active,\n.action-items-status-option--active:hover"],
+      ["drafts.css", draftsCss, ".mail-drafts-filter-chip.active"],
+      ["drafts.css", draftsCss, ".mail-draft-view-tabs .mail-draft-tab-btn.active"],
+      ["settings.css", settingsCss, ".settings-segmented__item--active"],
+      ["service-status.css", serviceStatusCss, ".sync-segmented-btn.is-active"],
+      ["today.css", todayCss, ".today-segmented-btn--active"],
+    ];
+    for (const [name, css, selector] of activeThumbs) {
+      const rule = readCssRule(css, selector);
+      expect(rule, `${name} ${selector} thumb fg`).toContain("color: var(--native-segmented-thumb-fg)");
+    }
+
+    // Remove stale duplicated Drafts segmented/tab blocks from index.css
+    expect(indexCss).not.toMatch(/^\.mail-drafts-filter-chips\s*\{/m);
+    expect(indexCss).not.toMatch(/^\.mail-drafts-filter-chip\s*\{/m);
+    expect(indexCss).not.toMatch(/^\.mail-draft-tabs-nav\s*\{/m);
+    expect(indexCss).not.toMatch(/^\.mail-draft-tab-btn\s*\{/m);
+  });
+
+  it("ensures all sub-page stylesheets declare coarse-pointer targets, key :focus-visible rules, and clean TSX button semantics", () => {
+    const coarseRequired = [
+      "webui/src/index.css",
+      "webui/src/styles/ui.css",
+      "webui/src/styles/today.css",
+      "webui/src/styles/drafts.css",
+      "webui/src/styles/mail-workspace.css",
+      "webui/src/styles/workbench.css",
+      "webui/src/styles/compose.css",
+      "webui/src/styles/search.css",
+      "webui/src/styles/settings.css",
+      "webui/src/styles/service-status.css",
+      "webui/src/styles/command-palette.css",
+      "webui/src/styles/onboarding.css",
+      "webui/src/styles/protected-recipients.css",
+    ];
+    for (const rel of coarseRequired) {
+      const css = readFileSync(resolve(process.cwd(), rel), "utf8");
+      expect(css, `${rel} must declare @media (pointer: coarse)`).toContain("@media (pointer: coarse)");
+    }
+
+    const agentPromptTsx = readFileSync(resolve(process.cwd(), "webui/src/components/AgentPromptAction.tsx"), "utf8");
+    expect(agentPromptTsx).not.toMatch(/<button[^>]*\bstyle=\{\{/);
+    expect(agentPromptTsx).toContain('compact ? "btn-xs" : "btn-sm"');
+
+    const knowledgeSourceTsx = readFileSync(resolve(process.cwd(), "webui/src/workspace/KnowledgeSourceDrawer.tsx"), "utf8");
+    expect(knowledgeSourceTsx).toContain('aria-label="关闭来源" title="关闭来源"');
+
+    const todayWorkListTsx = readFileSync(resolve(process.cwd(), "webui/src/components/TodayWorkList.tsx"), "utf8");
+    expect(todayWorkListTsx).not.toContain("加载工作中...");
+  });
 });

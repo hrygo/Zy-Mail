@@ -325,6 +325,7 @@ export function DesktopPreferencesSection({
                   type="button"
                   className="btn btn-sm btn-secondary"
                   data-testid="standalone-dnd-toggle"
+                  aria-pressed={dndActive}
                   onClick={handleToggleDndOneHour}
                 >
                   {dndActive ? "取消免打扰" : "免打扰 1 小时"}

@@ -187,7 +187,7 @@ export function Header({
             aria-expanded={false}
             aria-label="展开导航"
             title="展开导航"
-            className="btn btn-ghost sidebar-nav__collapse zymail-header__sidebar-expand"
+            className="btn btn-icon btn-ghost sidebar-nav__collapse zymail-header__sidebar-expand"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect width="18" height="18" x="3" y="3" rx="3" />

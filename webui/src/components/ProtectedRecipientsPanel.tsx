@@ -598,6 +598,7 @@ export function ProtectedRecipientsPanel({
         type="button"
         className="btn btn-sm btn-primary protected-recipients-save-button"
         disabled={!canEdit || !isDirty}
+        aria-busy={saving}
         onClick={() => void save()}
       >
         {saving && <span className="protected-recipients-spinner" aria-hidden="true" />}
@@ -967,6 +968,7 @@ export function ProtectedRecipientsPanel({
                         type="button"
                         className="btn btn-xs btn-secondary protected-recipients-restore"
                         disabled={!canEdit || restoring !== null}
+                        aria-busy={restoring === version}
                         onClick={() => void restore(version)}
                       >
                         {restoring === version ? "恢复中…" : "恢复到此版本"}

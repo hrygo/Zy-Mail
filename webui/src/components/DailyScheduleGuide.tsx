@@ -367,7 +367,7 @@ export function DailyScheduleGuide({
       onClick={() => {
         if (setup) setRequestedCheck(true);
         void checkStatus();
-      }} aria-disabled={checking}>
+      }} aria-disabled={checking} aria-busy={checking || undefined}>
       {readFailed ? "重试" : notConfirmed ? "再次检查" : "检查设置结果"}
     </button>
   );

@@ -1025,7 +1025,7 @@ export function KnowledgePolicySettings({
                 放弃未保存更改
               </button>
             )}
-            <button type="submit" className="btn btn-md btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-md btn-primary" disabled={busy} aria-busy={busy}>
               {busy ? "正在保存…" : "保存来源设置"}
             </button>
           </div>

@@ -454,6 +454,9 @@
 .sync-segmented {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-0-5);
+  height: var(--native-action-height);
+  box-sizing: border-box;
   padding: var(--space-0-5);
   border-radius: var(--radius-md);
   background: var(--native-segmented-track-bg);
@@ -461,24 +464,44 @@
 }
 
 .sync-segmented-btn {
-  border: none;
+  height: 100%;
+  border: var(--border-width) solid var(--color-transparent);
   background: var(--color-transparent);
   color: var(--text-secondary);
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
-  padding: var(--space-1) var(--space-2-5);
+  padding: 0 var(--space-2-5);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+  touch-action: manipulation;
+  transition: background var(--native-transition-fast), color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.sync-segmented-btn:hover {
+.sync-segmented-btn:hover:not(.is-active):not(:disabled) {
   color: var(--text-primary);
+  background: var(--surface-segmented-hover);
+}
+
+.sync-segmented-btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.sync-segmented-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.sync-segmented-btn:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  transform: none;
 }
 
 .sync-segmented-btn.is-active {
   background: var(--native-segmented-thumb-bg);
+  border-color: var(--native-segmented-thumb-border);
   color: var(--native-segmented-thumb-fg);
+  font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-segmented-active);
 }
 
@@ -513,12 +536,22 @@
   padding: var(--space-3) var(--space-4);
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
   color: inherit;
-  transition: background var(--transition-fast);
+  transition: background var(--native-transition-fast);
 }
 
 .sync-activity-row:hover {
   background: var(--surface-subtle);
+}
+
+.sync-activity-row:active {
+  background: var(--surface-hover);
+}
+
+.sync-activity-row:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
 }
 
 .sync-activity-dot {
@@ -730,13 +763,41 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   cursor: pointer;
+  touch-action: manipulation;
   text-align: left;
   color: inherit;
-  transition: background var(--transition-fast);
+  transition: background var(--native-transition-fast);
 }
 
-.sync-disclosure-trigger:hover {
+.sync-disclosure-trigger:hover:not(:disabled) {
   background: var(--surface-subtle);
+}
+
+.sync-disclosure-trigger:active:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.sync-disclosure-trigger:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.sync-disclosure-trigger:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .sync-segmented {
+    height: auto;
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
+  }
+
+  .sync-segmented-btn,
+  .sync-disclosure-trigger,
+  .sync-activity-row {
+    min-height: var(--button-target-coarse);
+  }
 }
 
 .sync-disclosure-lead {

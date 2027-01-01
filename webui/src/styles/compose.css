@@ -786,7 +786,7 @@
 }
 
 .compose-field--collapsible {
-  animation: compose-slide-down var(--transition-fast) ease-out;
+  animation: compose-slide-down var(--native-transition-fast);
 }
 
 @keyframes compose-slide-down {
@@ -1014,8 +1014,11 @@
 }
 
 .compose-toggle-btn:disabled {
-  opacity: 0.5;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
   cursor: not-allowed;
+  transform: none;
 }
 
 .compose-field__collapse-btn {
@@ -1767,8 +1770,10 @@
 }
 
 .compose-empty-dropzone:disabled {
-  opacity: 0.6;
-  cursor: default;
+  color: var(--text-disabled);
+  border-color: var(--border-subtle);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
 }
 
 .compose-attachments__drop-hint {
@@ -2505,7 +2510,7 @@
 }
 
 .compose-toolbar-more-item:disabled {
-  opacity: 0.48;
+  color: var(--text-disabled);
   cursor: not-allowed;
 }
 
@@ -4537,5 +4542,107 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   .compose-slash-menu,
   .compose-template-sheet {
     animation: none;
+  }
+}
+
+/* Button UX polish — compose */
+.compose-toggle-btn,
+.compose-field__collapse-btn,
+.compose-recipient-chip__remove,
+.recipient-picker__option,
+.compose-dedup-btn,
+.compose-subject-clear,
+.compose-subject-tag-chip,
+.compose-toolbar__button,
+.compose-toolbar-more-item,
+.compose-toolbar__attach-btn,
+.compose-toolbar__snippets-btn,
+.compose-zen-exit-btn,
+.compose-snippets-popover__close,
+.compose-snippet-btn,
+.compose-shortcuts-popover__close,
+.compose-slash-item,
+.compose-empty-dropzone,
+.compose-attachment-pill__preview,
+.compose-attachment-pill__remove,
+.compose-status-retry-btn,
+.compose-template-sheet__close,
+.compose-template-card,
+.compose-drafts-popover__item,
+.compose-drafts-popover__discard-btn,
+.compose-undo-bar__btn {
+  touch-action: manipulation;
+}
+
+.compose-toggle-btn:active:not(:disabled),
+.compose-dedup-btn:active:not(:disabled),
+.compose-toolbar__button:active:not(:disabled),
+.compose-toolbar__attach-btn:active:not(:disabled),
+.compose-toolbar__snippets-btn:active:not(:disabled),
+.compose-zen-exit-btn:active:not(:disabled),
+.compose-status-retry-btn:active:not(:disabled),
+.compose-drafts-popover__discard-btn:active:not(:disabled),
+.compose-undo-bar__btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.compose-toolbar-more-item:active:not(:disabled),
+.recipient-picker__option:active,
+.compose-slash-item:active,
+.compose-snippet-btn:active,
+.compose-drafts-popover__item:active,
+.compose-empty-dropzone:active:not(:disabled),
+.compose-template-card:active:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.compose-field__collapse-btn:focus-visible,
+.compose-recipient-chip__remove:focus-visible,
+.compose-subject-clear:focus-visible,
+.compose-subject-tag-chip:focus-visible,
+.compose-snippets-popover__close:focus-visible,
+.compose-shortcuts-popover__close:focus-visible,
+.compose-attachment-pill__preview:focus-visible,
+.compose-attachment-pill__remove:focus-visible,
+.compose-template-sheet__close:focus-visible,
+.compose-template-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (pointer: coarse) {
+  .compose-toggle-btn,
+  .compose-field__collapse-btn,
+  .compose-dedup-btn,
+  .compose-toolbar__button,
+  .compose-toolbar-more-item,
+  .compose-toolbar__attach-btn,
+  .compose-toolbar__snippets-btn,
+  .compose-zen-exit-btn,
+  .compose-snippets-popover__close,
+  .compose-snippet-btn,
+  .compose-shortcuts-popover__close,
+  .compose-slash-item,
+  .compose-empty-dropzone,
+  .compose-status-retry-btn,
+  .compose-template-sheet__close,
+  .compose-drafts-popover__item,
+  .compose-drafts-popover__discard-btn,
+  .compose-undo-bar__btn {
+    min-height: var(--button-target-coarse);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compose-toggle-btn:active,
+  .compose-dedup-btn:active,
+  .compose-toolbar__button:active,
+  .compose-toolbar__attach-btn:active,
+  .compose-toolbar__snippets-btn:active,
+  .compose-zen-exit-btn:active,
+  .compose-status-retry-btn:active,
+  .compose-drafts-popover__discard-btn:active,
+  .compose-undo-bar__btn:active {
+    transform: none;
   }
 }

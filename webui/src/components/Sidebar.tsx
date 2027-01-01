@@ -497,7 +497,7 @@ export function Sidebar({
               aria-expanded={!isCollapsed}
               aria-label={isCollapsed ? "展开导航" : "折叠导航"}
               title={isCollapsed ? "展开导航 (⌘\\)" : "折叠导航 (⌘\\)"}
-              className="btn btn-ghost sidebar-nav__collapse"
+              className="btn btn-icon btn-ghost sidebar-nav__collapse"
             >
               {isCollapsed ? (
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

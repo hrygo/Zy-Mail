@@ -564,6 +564,7 @@ export function RecipientPicker({
                 className="compose-recipient-chip__remove"
                 type="button"
                 aria-label={contactName ? `移除${contactName} (${address})` : `移除${address}`}
+                title={contactName ? `移除${contactName}` : `移除${address}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   onChange(values.filter((item) => item !== address));

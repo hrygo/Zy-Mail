@@ -409,13 +409,13 @@ export function SoftwareUpdateModal({
   };
 
   const checkButton = canCheck && !applying && !ready && !needsHelp && !migrationPending && (!handoff || checkFirst) && (
-    <button type="button" className={`btn ${canStart || canResume ? "btn-secondary" : "btn-primary"}`}
-      aria-disabled={checkRunning} onClick={() => { if (!checkRunning) onCheckUpdate(); }}>
+    <button type="button" className={`btn btn-md ${canStart || canResume ? "btn-secondary" : "btn-primary"}`}
+      aria-disabled={checkRunning} aria-busy={checkRunning || undefined} onClick={() => { if (!checkRunning) onCheckUpdate(); }}>
       {checkRunning ? "检查中…" : presentation.kind === "failed_not_resumable" ? "重新检查更新" : retryCheck ? "重试检查" : "检查更新"}
     </button>
   );
   const laterButton = (label: string, primary = false) => (
-    <button type="button" className={`btn ${primary ? "btn-primary" : "btn-ghost"}`} onClick={onLater}>{label}</button>
+    <button type="button" className={`btn btn-md ${primary ? "btn-primary" : "btn-ghost"}`} onClick={onLater}>{label}</button>
   );
 
   return (
@@ -432,7 +432,7 @@ export function SoftwareUpdateModal({
           </span>
           <h2 id="software-update-title" ref={titleRef} tabIndex={-1}>软件更新</h2>
         </div>
-        <button type="button" className="btn btn-icon btn-secondary" aria-label="关闭软件更新" onClick={onClose}>×</button>
+        <button type="button" className="btn btn-icon btn-secondary" aria-label="关闭软件更新" title="关闭软件更新" onClick={onClose}>×</button>
       </header>
       <div className="software-update__body">
         <section className="update-card__hero" data-tone={presentation.tone}>
@@ -556,7 +556,7 @@ export function SoftwareUpdateModal({
                       <p>点击按钮复制命令，或者手动选中下方命令。</p>
                       <div className="update-card__login-command">
                         <code>{loginCommand}</code>
-                        <button type="button" className="btn btn-secondary" onClick={() => void copyLoginCommand()}>
+                        <button type="button" className="btn btn-sm btn-secondary" onClick={() => void copyLoginCommand()}>
                           {loginCommandCopied ? "已复制，去终端运行" : "复制登录命令"}
                         </button>
                       </div>
@@ -598,29 +598,29 @@ export function SoftwareUpdateModal({
       </div>
       <footer className="software-update__footer">
         {applying && (reconnectDelayed
-          ? <button type="button" className="btn btn-primary" onClick={onReconnectUpdate}>立即重连</button>
-          : <button type="button" className="btn btn-secondary" onClick={onClose}>在后台继续</button>)}
+          ? <button type="button" className="btn btn-md btn-primary" onClick={onReconnectUpdate}>立即重连</button>
+          : <button type="button" className="btn btn-md btn-secondary" onClick={onClose}>在后台继续</button>)}
         {ready && (
           <>
             {laterButton("稍后刷新", composing)}
-            {!composing && <button type="button" className="btn btn-primary" onClick={onReloadPage}>刷新工作台</button>}
+            {!composing && <button type="button" className="btn btn-md btn-primary" onClick={onReloadPage}>刷新工作台</button>}
           </>
         )}
         {migrationPending && (
           <>
             {laterButton("稍后处理")}
-            <button type="button" className="btn btn-primary" onClick={() => void copyMigrationPrompt()}>复制迁移提示词</button>
+            <button type="button" className="btn btn-md btn-primary" onClick={() => void copyMigrationPrompt()}>复制迁移提示词</button>
           </>
         )}
         {checkButton}
         {canResume && apply && (
           requiresLogin && !showLogin
-            ? <button type="button" className="btn btn-primary" onClick={() => {
+            ? <button type="button" className="btn btn-md btn-primary" onClick={() => {
               setClipboardStatus("");
               setLoginCommandCopied(false);
               setLoginInstructionsFor(loginKey);
             }}>完成邮箱登录</button>
-            : <button type="button" className="btn btn-primary" aria-disabled={checkRunning}
+            : <button type="button" className="btn btn-md btn-primary" aria-disabled={checkRunning} aria-busy={checkRunning || undefined}
               onClick={() => { if (!checkRunning) onApplyUpdate(apply.candidate_id, apply.target_version); }}>
               {requiresLogin ? "登录完成，检查并继续更新" : handoff ? "已完成操作，继续更新" : "继续更新"}
             </button>
@@ -628,7 +628,7 @@ export function SoftwareUpdateModal({
         {!canResume && canStart && candidate && (
           <>
             {laterButton("稍后处理")}
-            <button type="button" className="btn btn-primary" aria-disabled={checkRunning}
+            <button type="button" className="btn btn-md btn-primary" aria-disabled={checkRunning} aria-busy={checkRunning || undefined}
               onClick={() => { if (!checkRunning) onApplyUpdate(candidate.candidate_id, candidate.version); }}>
               开始更新
             </button>

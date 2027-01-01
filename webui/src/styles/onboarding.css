@@ -111,13 +111,18 @@
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
+  touch-action: manipulation;
   outline: none;
   text-align: left;
-  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
 .onboarding-step-tab:hover:not(.onboarding-step-tab--active) {
   background: var(--desktop-step-bg);
+}
+
+.onboarding-step-tab:active {
+  transform: scale(var(--button-press-scale));
 }
 
 .onboarding-step-tab--active {

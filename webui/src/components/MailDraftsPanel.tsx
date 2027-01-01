@@ -1358,6 +1358,7 @@ function AgentApprovalSection({
                   data-testid="mail-draft-agent-approval-approve"
                   onClick={handleApprove}
                   disabled={busy || readOnly || !detail.actionable || (forceRequired && !forceAck)}
+                  aria-busy={busy}
                 >
                   {busy ? "处理中…" : "同意由 AI 助手发送"}
                 </button>
@@ -3817,6 +3818,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     type="submit"
                     className="btn btn-primary btn-sm"
                     disabled={personalSaving}
+                    aria-busy={personalSaving}
                     title="快捷键：⌘ + S / Ctrl + S"
                   >
                     {personalSaving ? "保存中…" : "保存修改"}
@@ -3866,6 +3868,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       className="btn btn-secondary btn-sm"
                       title="打开独立全屏写信台进行大画布富文本编辑与附件管理"
                       data-testid="mail-draft-personal-open-compose"
+                      aria-busy={personalSaving}
                       onClick={async () => {
                         const composeId = personalEditor.composeId;
                         if (personalDirtyFields.length > 0) {
@@ -4168,6 +4171,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                           type="button"
                           className="btn btn-ghost btn-xs"
                           data-testid="mail-draft-toggle-expand"
+                          aria-expanded={bodyExpanded}
                           onClick={() => setBodyExpanded((prev) => !prev)}
                         >
                           {bodyExpanded ? "收起正文" : "展开阅读"}
@@ -4627,6 +4631,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     type="submit"
                     className="btn btn-primary btn-sm"
                     disabled={busy}
+                    aria-busy={busy}
                     title="快捷键：⌘ + S / Ctrl + S"
                   >
                     {busy ? "保存中…" : editor.draftId ? "保存修改" : "保存草稿"}
@@ -4779,6 +4784,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                             data-testid="mail-draft-cancel-confirm"
                             onClick={handleCancelDraft}
                             disabled={busy}
+                            aria-busy={busy}
                           >
                             {busy ? "删除中…" : "确认删除"}
                           </button>
@@ -4841,6 +4847,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                                 data-testid="mail-draft-review-verify-btn"
                                 onClick={handleVerifyDelivery}
                                 disabled={busy}
+                                aria-busy={busy}
                               >
                                 {busy ? "检查中…" : "再检查一次"}
                               </button>
@@ -4879,6 +4886,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                                 data-testid="mail-draft-resolve-confirm-btn"
                                 onClick={() => void handleResolveUnverified(pendingUnverifiedResolution)}
                                 disabled={busy}
+                                aria-busy={busy}
                               >
                                 {busy ? "处理中…" : RESOLUTION_LABELS[pendingUnverifiedResolution].label}
                               </button>
@@ -5142,6 +5150,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                             type="button"
                             className="btn btn-ghost btn-xs"
                             data-testid="mail-draft-toggle-expand"
+                            aria-expanded={bodyExpanded}
                             onClick={() => setBodyExpanded((prev) => !prev)}
                           >
                             {bodyExpanded ? "收起正文" : "展开阅读"}
@@ -5388,6 +5397,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                       className="btn btn-primary btn-md mail-draft-dock-btn-send"
                       onClick={handleSend}
                       disabled={busy || (preview?.force_required && !forceConfirmed)}
+                      aria-busy={busy}
                       title="快捷键：⌘ + Enter / Ctrl + Enter"
                     >
                       <UiIcon name="send" size={14} />
@@ -5401,6 +5411,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                     className="btn btn-primary btn-md mail-draft-dock-btn-preview"
                     onClick={handlePreview}
                     disabled={busy}
+                    aria-busy={busy}
                     title="快捷键：⌘⇧↵ / Ctrl+Shift+Enter"
                   >
                     <UiIcon name="shield-check" size={14} />
@@ -5416,6 +5427,7 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                         data-testid="mail-draft-verify-btn"
                         onClick={handleVerifyDelivery}
                         disabled={busy}
+                        aria-busy={busy}
                       >
                         <UiIcon name="check-circle" size={14} />
                         {busy ? "检查中…" : "再检查一次"}

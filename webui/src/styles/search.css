@@ -824,7 +824,13 @@ html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondar
 }
 
 .sidebar-update-ready:disabled {
-  opacity: 0.65;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  cursor: not-allowed;
+}
+
+.sidebar-update-ready[aria-busy="true"] {
   cursor: progress;
 }
 
@@ -1547,15 +1553,18 @@ html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondar
 
 .search-view__saved-apply {
   min-width: 0;
+  min-height: var(--button-height-xs);
   padding: var(--space-0-5) var(--space-2);
   border: 0;
   background: var(--color-transparent);
   color: var(--text-primary);
   font-size: var(--font-xs);
   cursor: pointer;
+  touch-action: manipulation;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .search-view__saved-apply:hover {
@@ -1563,17 +1572,39 @@ html[data-embed="dsh"] .sidebar-nav__secondary-toggle:not(.sidebar-nav__secondar
   color: var(--status-info-fg);
 }
 
+.search-view__saved-apply:active {
+  background: var(--status-info-hover-bg);
+}
+
+.search-view__saved-apply:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+
 .search-view__saved-remove {
+  min-height: var(--button-height-xs);
   padding: var(--space-0-5) var(--space-1-5) var(--space-0-5) var(--space-0-5);
   border: 0;
   background: var(--color-transparent);
   color: var(--text-muted);
   font-size: var(--font-xs);
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .search-view__saved-remove:hover {
   color: var(--status-danger-fg);
+}
+
+.search-view__saved-remove:active {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+}
+
+.search-view__saved-remove:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
 }
 
 .search-view__attachment-card {
@@ -2713,8 +2744,8 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
 
 .zymail-header__sync-compact-main:disabled,
 .zymail-header__sync-compact-caret:disabled {
-  opacity: 0.65;
-  cursor: default;
+  color: var(--text-disabled);
+  cursor: not-allowed;
 }
 
 .zymail-header__sync-menu {
@@ -2747,6 +2778,7 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   align-items: center;
   gap: var(--space-2);
   width: 100%;
+  min-height: var(--button-height-sm);
   padding: var(--space-1-5) var(--space-2-5);
   border: 0;
   border-radius: var(--radius-sm);
@@ -2755,15 +2787,26 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   font-size: var(--font-xs);
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .zymail-header__sync-menu-item:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
+.zymail-header__sync-menu-item:active:not(:disabled) {
+  background: var(--native-toolbar-btn-active-bg);
+}
+
+.zymail-header__sync-menu-item:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+
 .zymail-header__sync-menu-item:disabled {
-  opacity: 0.55;
-  cursor: default;
+  color: var(--text-disabled);
+  cursor: not-allowed;
 }
 
 /* Windows 10/11 Fluent caption buttons (46px x titlebar height) */
@@ -2927,6 +2970,23 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
   }
 }
 
+@media (pointer: coarse) {
+  .zymail-header__sync-menu-item,
+  .search-view__saved-apply,
+  .search-view__saved-remove,
+  .zymail-header__sync-compact-main,
+  .zymail-header__sync-compact-caret,
+  .sidebar-hub__status-trigger,
+  .sidebar-hub__settings-trigger,
+  .sidebar-update-ready,
+  .search-view__exit-btn,
+  .search-view__filter-chip,
+  .search-view__more-item,
+  .global-mail-search__suggestion {
+    min-height: var(--button-target-coarse);
+  }
+}
+
 @media (max-width: 480px) {
   .brand-banner-silver,
   .zymail-header > .brand-banner-silver {
@@ -2969,5 +3029,75 @@ html[data-embed="desktop"][data-window-focused="false"] .sidebar-compose-cta {
 
   .global-mail-search__suggestions {
     animation: none;
+  }
+}
+
+/* Button UX polish — search & chrome */
+.zymail-header__session-alert,
+.zymail-header__sidebar-expand,
+.zymail-header__sync-compact-main,
+.zymail-header__sync-compact-caret,
+.zymail-win-caption-btn,
+.global-mail-search__clear,
+.global-mail-search__cancel,
+.global-mail-search__submit,
+.global-mail-search__cmdk-btn,
+.global-mail-search__suggestion,
+.sidebar-hub__status-trigger,
+.sidebar-hub__settings-trigger,
+.sidebar-nav__secondary-toggle,
+.sidebar-update-ready,
+.search-view__exit-btn,
+.search-view__filter-chip,
+.search-view__more-item {
+  touch-action: manipulation;
+}
+
+.zymail-header__session-alert:active:not(:disabled),
+.zymail-header__sidebar-expand:active:not(:disabled),
+.zymail-header__sync-compact-main:active:not(:disabled),
+.zymail-header__sync-compact-caret:active:not(:disabled),
+.global-mail-search__clear:active,
+.global-mail-search__cancel:active,
+.global-mail-search__submit:active,
+.global-mail-search__cmdk-btn:active,
+.sidebar-update-ready:active:not(:disabled),
+.search-view__exit-btn:active:not(:disabled),
+.search-view__filter-chip:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.sidebar-hub__status-trigger:active,
+.sidebar-hub__settings-trigger:active,
+.sidebar-nav__secondary-toggle:active,
+.global-mail-search__suggestion:active,
+.search-view__more-item:active:not(:disabled) {
+  background: var(--surface-sidebar-item-active);
+}
+
+.zymail-header__session-alert:focus-visible,
+.zymail-header__sidebar-expand:focus-visible,
+.zymail-header__sync-compact-main:focus-visible,
+.zymail-header__sync-compact-caret:focus-visible,
+.zymail-win-caption-btn:focus-visible,
+.search-view__exit-btn:focus-visible,
+.global-mail-search__suggestion:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zymail-header__session-alert:active,
+  .zymail-header__sidebar-expand:active,
+  .zymail-header__sync-compact-main:active,
+  .zymail-header__sync-compact-caret:active,
+  .global-mail-search__clear:active,
+  .global-mail-search__cancel:active,
+  .global-mail-search__submit:active,
+  .global-mail-search__cmdk-btn:active,
+  .sidebar-update-ready:active,
+  .search-view__exit-btn:active,
+  .search-view__filter-chip:active {
+    transform: none;
   }
 }

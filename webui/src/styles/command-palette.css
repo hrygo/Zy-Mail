@@ -75,12 +75,23 @@ dialog.command-palette::backdrop {
   line-height: var(--leading-tight);
   padding: var(--space-0-5) var(--space-2);
   cursor: pointer;
+  touch-action: manipulation;
   flex-shrink: 0;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
 .command-palette__clear:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
+}
+
+.command-palette__clear:active {
+  transform: scale(var(--button-press-scale));
+}
+
+.command-palette__clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .command-palette__kbd,
@@ -143,6 +154,8 @@ dialog.command-palette::backdrop {
   line-height: var(--leading-snug);
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .command-palette__item:hover,
@@ -150,6 +163,15 @@ dialog.command-palette::backdrop {
   background: var(--status-info-bg);
   border-color: var(--status-info-border);
   color: var(--status-info-fg);
+}
+
+.command-palette__item:active {
+  background: var(--status-info-hover-bg);
+}
+
+.command-palette__item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .command-palette__item-lead {
@@ -228,5 +250,12 @@ dialog.command-palette::backdrop {
   .command-palette__item--active {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .command-palette__clear,
+  .command-palette__item {
+    min-height: var(--button-target-coarse);
   }
 }

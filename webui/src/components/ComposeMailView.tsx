@@ -3890,6 +3890,7 @@ export function ComposeMailView({
                   type="button"
                   onClick={() => void handleExit()}
                   disabled={locked || attachmentBusy}
+                  aria-busy={exitBusy}
                   aria-label={isEditableStatus(session.status) && (dirty || saveState === "saving") ? "保存并返回" : "返回"}
                   title="保存当前修改后返回上一视图"
                   data-testid="compose-exit"
@@ -4959,6 +4960,7 @@ export function ComposeMailView({
                           requestAnimationFrame(() => snippetsBtnRef.current?.focus());
                         }}
                         aria-label="关闭常用语面板"
+                        title="关闭常用语面板"
                       >
                         ×
                       </button>
@@ -5046,6 +5048,7 @@ export function ComposeMailView({
                           requestAnimationFrame(() => shortcutsBtnRef.current?.focus());
                         }}
                         aria-label="关闭快捷键面板"
+                        title="关闭快捷键面板"
                       >
                         ×
                       </button>
@@ -5214,6 +5217,7 @@ export function ComposeMailView({
                       className="compose-attachment-pill__remove"
                       type="button"
                       aria-label={`移除 ${attachment.filename}`}
+                      title={`移除 ${attachment.filename}`}
                       onClick={() => void handleRemoveAttachment(attachment.attachment_id)}
                       disabled={!editable || attachmentBusy}
                     >
@@ -5333,6 +5337,7 @@ export function ComposeMailView({
                     data-testid="compose-send"
                     onMouseDown={(event) => event.preventDefault()}
                     disabled={!editable || emailTemplateBusy || !readyToSend || saveState === "conflict" || attachmentBusy || sendPreparing}
+                    aria-busy={undoCountdown !== null || sendPreparing}
                     aria-describedby={isEditableStatus(session.status) ? "compose-send-hint" : undefined}
                     title={sendHint}
                   >
@@ -5392,6 +5397,7 @@ export function ComposeMailView({
                       className="compose-template-sheet__close"
                       onClick={closeEmailTemplates}
                       aria-label="关闭邮件版式面板"
+                      title="关闭邮件版式面板"
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                         <path d="M18 6 6 18M6 6l12 12" />
@@ -5558,6 +5564,7 @@ export function ComposeMailView({
                       type="button"
                       onClick={emailTemplatePreview ? applyEmailTemplatePreview : previewCurrentBodyWithTemplate}
                       disabled={!editable || emailTemplateBusy || !selectedEmailTemplateId}
+                      aria-busy={emailTemplateBusy}
                     >
                       {emailTemplateBusy ? (
                         <>

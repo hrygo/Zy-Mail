@@ -274,7 +274,7 @@ export function ThreadDetail({
       <section className="thread-detail mailbox-state mailbox-state--error" role="alert">
         <NarrowBackAction onBackToList={onBackToList} />
         <p>{error}</p>
-        <button type="button" onClick={() => setRetryVersion((value) => value + 1)}>重新加载线程</button>
+        <button type="button" className="btn btn-sm btn-secondary" onClick={() => setRetryVersion((value) => value + 1)}>重新加载线程</button>
       </section>
     );
   }
@@ -447,6 +447,7 @@ export function ThreadDetail({
             type="button"
             className="btn btn-xs btn-secondary mail-detail__spam-banner-action"
             disabled={spamRestoreBusy}
+            aria-busy={spamRestoreBusy}
             onClick={() => void handleRestoreSpamThread()}
             title="将此会话中的垃圾邮件移出并恢复至收件箱"
           >
@@ -457,7 +458,7 @@ export function ThreadDetail({
       {readStateError && (
         <div className="thread-summary__read-error" role="alert">
           <span>{readStateError}</span>
-          <button type="button" onClick={() => setRetryVersion((value) => value + 1)}>重试保存已读状态</button>
+          <button type="button" className="btn btn-xs btn-secondary" onClick={() => setRetryVersion((value) => value + 1)}>重试保存已读状态</button>
         </div>
       )}
       {data.count === 1 && <p className="thread-summary__singleton">当前仅有一封邮件</p>}

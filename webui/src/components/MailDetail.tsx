@@ -1619,69 +1619,34 @@ export function MailDetail({
                   )}
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => handleOverrideClassification("P0")}
-                    style={{
-                      padding: "5px 8px",
-                      textAlign: "left",
-                      background: email.level === "P0" ? "var(--status-danger-bg)" : "var(--color-transparent)",
-                      border: 0,
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "var(--font-xs)",
-                      fontWeight: "var(--weight-semibold)",
-                      color: "var(--status-danger-fg)",
-                      cursor: "pointer",
-                    }}
+                    className={`mail-detail__override-item mail-detail__override-item--danger${email.level === "P0" ? " mail-detail__override-item--active" : ""}`}
                   >
                     改判为 紧急
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => handleOverrideClassification("P1")}
-                    style={{
-                      padding: "5px 8px",
-                      textAlign: "left",
-                      background: email.level === "P1" ? "var(--status-warning-bg)" : "var(--color-transparent)",
-                      border: 0,
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "var(--font-xs)",
-                      fontWeight: "var(--weight-semibold)",
-                      color: "var(--status-warning-fg)",
-                      cursor: "pointer",
-                    }}
+                    className={`mail-detail__override-item mail-detail__override-item--warning${email.level === "P1" ? " mail-detail__override-item--active" : ""}`}
                   >
                     改判为 重要
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => handleOverrideClassification("P2")}
-                    style={{
-                      padding: "5px 8px",
-                      textAlign: "left",
-                      background: email.level === "P2" ? "var(--surface-app)" : "var(--color-transparent)",
-                      border: 0,
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "var(--font-xs)",
-                      fontWeight: "var(--weight-semibold)",
-                      color: "var(--text-muted)",
-                      cursor: "pointer",
-                    }}
+                    className={`mail-detail__override-item mail-detail__override-item--neutral${email.level === "P2" ? " mail-detail__override-item--active" : ""}`}
                   >
                     改判为 常规
                   </button>
                   {isManualClassification && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={handleResetClassification}
-                      style={{
-                        padding: "5px 8px",
-                        textAlign: "left",
-                        background: "var(--color-transparent)",
-                        borderTop: "1px solid var(--border-subtle)",
-                        borderRadius: "var(--radius-sm)",
-                        fontSize: "var(--font-xs)",
-                        color: "var(--link-color)",
-                        cursor: "pointer",
-                      }}
+                      className="mail-detail__override-item mail-detail__override-item--reset"
                     >
                       恢复规则默认
                     </button>
@@ -1871,6 +1836,7 @@ export function MailDetail({
                           type="button"
                           role="menuitem"
                           disabled={triageLoading || readLoading}
+                          aria-busy={readLoading}
                           onClick={handleToggleRead}
                           className="mail-detail__overflow-item"
                         >
@@ -2298,18 +2264,7 @@ export function MailDetail({
                   <button
                     type="button"
                     disabled
-                    className="btn btn-sm"
-                    style={{
-                      padding: "5px 11px",
-                      borderRadius: "var(--radius-sm)",
-                      border: "1px solid var(--border-card)",
-                      background: "var(--surface-subtle)",
-                      color: "var(--text-disabled)",
-                      fontSize: "var(--font-xs)",
-                      fontWeight: "var(--weight-bold)",
-                      cursor: "not-allowed",
-                      opacity: 0.6,
-                    }}
+                    className="btn btn-sm btn-secondary"
                     title="垃圾邮件已禁用附件打包下载"
                   >
                     打包下载已禁用
@@ -2321,7 +2276,7 @@ export function MailDetail({
                   <a
                     href={`/api/emails/${email.id}/attachments/archive`}
                     download
-                    style={{ padding: "5px 11px", borderRadius: "var(--radius-sm)", border: "1px solid var(--action-primary-border)", background: "var(--action-primary-bg)", color: "var(--color-white)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-bold)", textDecoration: "none" }}
+                    className="btn btn-sm btn-primary"
                   >
                     打包下载全部
                   </a>
@@ -2412,18 +2367,8 @@ export function MailDetail({
                         <button
                           type="button"
                           disabled={isSpam}
-                          className="btn btn-sm"
+                          className={isSpam ? "btn btn-sm btn-secondary" : "btn btn-sm btn-tint-blue"}
                           onClick={isSpam ? undefined : () => setPreviewAttId(showingPreview ? null : att.id)}
-                          style={{
-                            padding: "4px 10px",
-                            border: isSpam ? "1px solid var(--border-card)" : "1px solid var(--status-info-hover-border)",
-                            background: isSpam ? "var(--surface-subtle)" : "var(--status-info-bg)",
-                            color: isSpam ? "var(--text-disabled)" : "var(--status-info-fg)",
-                            fontSize: "var(--font-xs)",
-                            fontWeight: "var(--weight-bold)",
-                            cursor: isSpam ? "not-allowed" : "pointer",
-                            opacity: isSpam ? 0.6 : 1,
-                          }}
                           title={isSpam ? "垃圾邮件已禁用附件预览" : (showingPreview ? "收起预览" : "预览")}
                         >
                           {isSpam ? "预览（已禁用）" : (showingPreview ? "收起预览" : "预览")}
@@ -2434,18 +2379,7 @@ export function MailDetail({
                           <button
                             type="button"
                             disabled
-                            className="btn btn-sm"
-                            style={{
-                              padding: "4px 10px",
-                              borderRadius: "var(--radius-sm)",
-                              border: "1px solid var(--border-card)",
-                              background: "var(--surface-subtle)",
-                              color: "var(--text-disabled)",
-                              fontSize: "var(--font-xs)",
-                              fontWeight: "var(--weight-bold)",
-                              cursor: "not-allowed",
-                              opacity: 0.6,
-                            }}
+                            className="btn btn-sm btn-secondary"
                             title="垃圾邮件已禁用附件下载"
                           >
                             下载（已禁用）
@@ -2454,7 +2388,7 @@ export function MailDetail({
                           <a
                             href={att.download_url}
                             download={att.filename}
-                            style={{ padding: "4px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--control-border)", background: "var(--surface-default)", color: "var(--text-primary)", fontSize: "var(--font-xs)", fontWeight: "var(--weight-bold)", textDecoration: "none" }}
+                            className="btn btn-sm btn-secondary"
                           >
                             下载
                           </a>

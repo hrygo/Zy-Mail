@@ -183,7 +183,7 @@ describe("UI/UX layout consistency contract", () => {
     const draftsCoarse = /@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/.exec(draftsCss)?.[1] ?? "";
     expectRuleProps(uiCoarse, ".zy-subtoolbar", ["height: auto;"]);
     expectRuleProps(mailWorkspaceCoarse, ".mail-draft-detail-toolbar", ["height: auto;"]);
-    expectRuleProps(draftsCoarse, ".mail-drafts-filter-chips", ["height: auto;"]);
+    expectRuleProps(draftsCoarse, ".mail-drafts-filter-chips,\n  .mail-draft-view-tabs", ["height: auto;"]);
 
     // Token-only pill & clean overrides (ui.css is single source of truth)
     expectRuleProps(uiCss, ".ui-header-pill", ["gap: var(--space-1);", "height: var(--header-pill-height);"]);

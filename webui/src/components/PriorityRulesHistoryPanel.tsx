@@ -243,7 +243,7 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
               />
             </label>
           )}
-          <button type="submit" className="btn btn-sm btn-secondary priority-rules-history-submit" disabled={!canPreview || state.status === "previewing"}>
+          <button type="submit" className="btn btn-sm btn-secondary priority-rules-history-submit" disabled={!canPreview || state.status === "previewing"} aria-busy={state.status === "previewing"}>
             <HistoryIcon kind="history" size={14} />
             {state.status === "previewing" ? "正在预览…" : "预览历史重算"}
           </button>
@@ -268,6 +268,7 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
                 type="button"
                 className="btn btn-xs btn-primary"
                 disabled={applying || savingAndPreviewing || (request.sender !== undefined && (request.sender.length === 0 || request.sender.length > MAX_SENDER_LENGTH || !MAILBOX_ADDRESS.test(request.sender)))}
+                aria-busy={savingAndPreviewing}
                 onClick={() => void handleSaveAndPreview()}
               >
                 {savingAndPreviewing ? "正在保存并预览…" : "保存并预览历史影响"}

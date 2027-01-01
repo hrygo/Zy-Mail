@@ -494,11 +494,17 @@
   background: var(--color-transparent);
   color: var(--text-muted);
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .zy-filter-popover__clear:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
+}
+
+.zy-filter-popover__clear:active {
+  background: var(--native-toolbar-btn-active-bg);
 }
 
 .zy-filter-popover__clear:focus-visible {
@@ -681,14 +687,23 @@
   line-height: var(--leading-none);
   font-weight: var(--weight-medium);
   cursor: pointer;
+  touch-action: manipulation;
   box-shadow: var(--shadow-none);
   white-space: nowrap;
-  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .agent-prompt-action__btn:hover:not(:disabled) {
   background: var(--action-agent-hover-bg);
   color: var(--action-agent-fg);
+}
+
+.agent-prompt-action__btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.agent-prompt-action__btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .agent-prompt-action__btn--copied,
@@ -811,6 +826,7 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
@@ -818,6 +834,10 @@
 .zy-row-context-menu__item:focus-visible {
   background: var(--surface-hover);
   outline: none;
+}
+
+.zy-row-context-menu__item:active:not(:disabled) {
+  background: var(--native-toolbar-btn-active-bg);
 }
 
 .zy-row-context-menu__item:focus-visible {
@@ -850,6 +870,50 @@
   .sync-toast,
   .zm-desktop-card {
     border: 1px solid CanvasText;
+  }
+
+  .btn {
+    border: 1px solid ButtonText;
+  }
+
+  .btn-primary {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  .btn-ghost:disabled,
+  .btn-ghost[aria-disabled="true"] {
+    border-color: var(--color-transparent);
+    color: GrayText;
+  }
+
+  .btn[aria-pressed="true"],
+  .segmented-btn--active,
+  .mailbox-mode-switch__option--active,
+  .action-items-status-option--active,
+  .mail-drafts-filter-chip.active,
+  .mail-draft-view-tabs .mail-draft-tab-btn.active,
+  .settings-segmented__item--active,
+  .sync-segmented-btn.is-active,
+  .today-segmented-btn--active {
+    border: 1px solid Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .today-subnav-tab--active,
+  .today-drawer-tab--active,
+  .today-report-tab--active,
+  .mail-detail__tab--active {
+    border-bottom: 2px solid Highlight;
+    color: Highlight;
   }
 
   :is(button, a, input, select, textarea, [tabindex]):focus-visible {

@@ -642,6 +642,7 @@ export function PriorityRulesPanel({
         type="button"
         onClick={() => void save()}
         disabled={!canEdit || !isDirty || pendingDeleteId !== null || hasRuleErrors}
+        aria-busy={saving}
         className="btn btn-sm btn-primary priority-rules-save-button"
       >
         {saving && <span className="priority-rules-spinner" aria-hidden="true" />}
