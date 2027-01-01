@@ -1,7 +1,7 @@
 {
-  "version": "2.6.0",
-  "previous_version": "2.5.0",
-  "tag": "v2.6.0",
-  "released_at": "2027-01-01",
+  "version": "2.7.0",
+  "previous_version": "2.6.0",
+  "tag": "v2.7.0",
+  "released_at": "2027-01-02",
   "notes": "仅正式分发（GitHub Release 已发布并交付用户）更新本文件；本地构建不算分发。"
 }
