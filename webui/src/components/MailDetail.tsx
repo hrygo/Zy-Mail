@@ -372,6 +372,7 @@ export function MailDetail({
   const autoReadIdRef = useRef<number | null>(null);
   const pendingReadMutationRef = useRef<{ emailId: number; isRead: 0 | 1 } | null>(null);
   const triageMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showTriageMessage = (message: string | null, durationMs = 3000) => {
     if (triageMessageTimerRef.current !== null) {
@@ -519,6 +520,11 @@ export function MailDetail({
       clearTimeout(triageMessageTimerRef.current);
       triageMessageTimerRef.current = null;
     }
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopied(false);
     setTriageMessage(null);
   }, [id]);
 
@@ -709,11 +715,33 @@ export function MailDetail({
 
   const handleCopyBody = () => {
     const textToCopy = isSpam ? (email.text_body || "") : (email.html_body || email.text_body || "");
-    if (textToCopy) {
-      navigator.clipboard.writeText(textToCopy);
+    if (!textToCopy) return;
+    const markCopied = () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
       setCopied(true);
       showTriageMessage(isSpam ? "已复制纯文本正文" : "已复制邮件正文", 2000);
-      setTimeout(() => setCopied(false), 2000);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
+    };
+    const markFailed = () => {
+      showTriageMessage("复制失败，请手动复制", 3000);
+    };
+    try {
+      const writeText = typeof navigator !== "undefined" ? navigator.clipboard?.writeText : undefined;
+      if (!writeText) {
+        markFailed();
+        return;
+      }
+      const result = writeText.call(navigator.clipboard, textToCopy);
+      if (result && typeof (result as Promise<unknown>).then === "function") {
+        void (result as Promise<unknown>).then(markCopied, markFailed);
+      } else {
+        markCopied();
+      }
+    } catch {
+      markFailed();
     }
   };
 

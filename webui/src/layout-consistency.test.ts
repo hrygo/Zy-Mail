@@ -234,7 +234,10 @@ describe("UI/UX layout consistency contract", () => {
     expectRuleProps(todayCoarse, ".today-detail-heading", ["height: auto;"]);
     expectRuleProps(todayCoarse, ".today-reader-nav", ["height: auto;"]);
     expectRuleProps(todayCoarse, ".today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCss, ".mail-detail__action-bar", ["flex: 0 1 auto;"]);
     expectRuleProps(indexCss, ".mail-detail__body-tools", ["flex: 0 1 auto;", "min-width: 0;"]);
+    expect(readCssRuleBodies(indexCss, ".mail-row--checked")).not.toContain("border: 0;");
+    expectRuleProps(draftsCss, ".mail-draft-detail-body--simple > .mail-draft-error,\n.mail-draft-detail-body--simple > .mail-draft-message,\n.mail-draft-detail-body--simple > .mail-draft-agent-approval", ["max-width: 960px;", "flex: 0 0 auto;"]);
     const searchRowRule = readCssRuleBodies(searchCss, ".search-view__list-pane .mail-row");
     expect(searchRowRule).toContain("padding-block: var(--space-2);");
     expect(searchRowRule).not.toMatch(/(?:^|[;\s])padding\s*:/);

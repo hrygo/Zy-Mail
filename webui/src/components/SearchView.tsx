@@ -882,7 +882,7 @@ export function SearchView({
             <>
               <div className="search-view__result-count">
                 <span>第 {context.page} / {Math.max(1, pageCount)} 页</span>
-                {onToggleBulkSelect && (
+                {onToggleBulkSelect && context.filters.direction !== "outbound" && !loading && !error && results.length > 0 && (
                   <button
                     type="button"
                     data-testid="mailbox-bulk-select-toggle"
@@ -904,7 +904,7 @@ export function SearchView({
                   mails={results}
                   selectedId={selectedEmailId ?? undefined}
                   selectedIds={selectedIds}
-                  batchModeActive={bulkSelectOpen || Boolean(selectedIds && selectedIds.size > 0)}
+                  batchModeActive={context.filters.direction !== "outbound" && (bulkSelectOpen || Boolean(selectedIds && selectedIds.size > 0))}
                   onSelect={onSelect}
                   onToggleSelect={loading ? undefined : onToggleSelect}
                   onToggleRead={loading ? undefined : onReadRequest}

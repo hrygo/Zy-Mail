@@ -245,11 +245,17 @@ export function ContactHeader({
                     }}
                     className={`btn btn-xs contact-header-action-btn ${expanded ? "btn-tint-blue" : "btn-ghost"}`}
                   >
-                    <span className="contact-header-recipient-summary">
-                      {expanded
-                        ? "收起联系人 ▴"
-                        : `${toContacts[0] ? `至 ${toContacts[0].name}` : `抄送 ${ccContacts[0]?.name || "抄送人"}`}${totalRecipients > 1 ? ` 等 ${totalRecipients} 人` : ""} ▾`}
-                    </span>
+                    {expanded ? (
+                      <span>收起联系人 ▴</span>
+                    ) : (
+                      <>
+                        <span className="contact-header-recipient-summary">
+                          {toContacts[0] ? `至 ${toContacts[0].name}` : `抄送 ${ccContacts[0]?.name || "抄送人"}`}
+                        </span>
+                        {totalRecipients > 1 && <span className="contact-header-recipient-count">{` 等 ${totalRecipients} 人`}</span>}
+                        <span aria-hidden="true"> ▾</span>
+                      </>
+                    )}
                   </button>
                 </>
               )}

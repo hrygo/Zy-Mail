@@ -1671,6 +1671,13 @@
   .mail-drafts-filter-chip:focus-visible {
     outline-offset: -2px;
   }
+
+  .mail-draft-view-tabs .mail-draft-tab-btn:focus-visible,
+  .today-page .today-subnav-tab:focus-visible,
+  .today-page .mail-detail__tab:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

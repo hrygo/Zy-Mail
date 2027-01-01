@@ -796,7 +796,8 @@
 }
 
 .mail-draft-detail-body--simple > .mail-draft-error,
-.mail-draft-detail-body--simple > .mail-draft-message {
+.mail-draft-detail-body--simple > .mail-draft-message,
+.mail-draft-detail-body--simple > .mail-draft-agent-approval {
   flex: 0 0 auto;
   width: 100%;
   max-width: 960px;
@@ -880,8 +881,9 @@
 }
 
 .mail-draft-view-tabs .mail-draft-tab-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .mail-draft-detail-body--simple > .mail-draft-tab-content {

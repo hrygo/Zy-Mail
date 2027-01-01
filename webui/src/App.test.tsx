@@ -4518,6 +4518,25 @@ test("spam search restore shows Undo toast, non-spam views suppress stale spam t
       container!.querySelector<HTMLInputElement>(".mail-row__checkbox")?.click();
       await flush();
     });
+    expect(container!.querySelector(".mail-batch-bar")).not.toBeNull();
+    expect(container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.getAttribute("aria-pressed")).toBe("true");
+    // Clicking the toggle again while rows are checked clears selection and collapses bulk mode cleanly
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.click();
+      await flush();
+    });
+    expect(container!.querySelector(".mail-batch-bar")).toBeNull();
+    expect(container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.getAttribute("aria-pressed")).toBe("false");
+    expect(container!.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(false);
+    // Re-open bulk mode and select row for restore-toast check
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="mailbox-bulk-select-toggle"]')?.click();
+      await flush();
+    });
+    await act(async () => {
+      container!.querySelector<HTMLInputElement>(".mail-row__checkbox")?.click();
+      await flush();
+    });
     const restoreBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".mail-batch-bar__actions button"))
       .find((b) => b.textContent?.trim() === "移出垃圾");
     expect(restoreBtn).toBeDefined();

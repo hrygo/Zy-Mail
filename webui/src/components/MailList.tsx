@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { isSpamEmail, Mail } from "../types";
 import { PriorityBadge } from "./Badge";
 import { cleanSnippet, formatThreadTimestamp } from "../thread-view";
@@ -73,12 +73,25 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
   onMoveToSpam,
   onRestoreFromSpam,
 }: MailListProps) {
+  const listRef = useRef<HTMLUListElement>(null);
   const [contextMenu, setContextMenu] = useState<{
     mail: Mail;
     x: number;
     y: number;
     triggerEl: HTMLElement | null;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLInputElement) || !active.classList.contains("mail-row__checkbox")) return;
+    if (!listRef.current?.contains(active)) return;
+    if (active.getAttribute("aria-hidden") === "true") {
+      const rowSelect = active.closest("li.mail-row")?.querySelector<HTMLButtonElement>(".mail-row__select");
+      if (rowSelect) rowSelect.focus();
+      else active.blur();
+    }
+  }, [batchModeActive, selectedIds]);
 
   const contextMenuItems = useMemo<RowContextMenuItem[]>(() => {
     if (!contextMenu) return [];
@@ -198,7 +211,7 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
 
   return (
     <>
-    <ul className={batchModeActive ? "mail-list mail-list--batch-active" : "mail-list"} role="list" aria-label={ariaLabel}>
+    <ul ref={listRef} className={batchModeActive ? "mail-list mail-list--batch-active" : "mail-list"} role="list" aria-label={ariaLabel}>
       {mails.map((mail) => {
         const isSelected = selectedId === mail.id;
         const isChecked = Boolean(selectedIds?.has(mail.id));

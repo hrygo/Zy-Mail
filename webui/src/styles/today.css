@@ -201,13 +201,44 @@
 
 .today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) .btn.btn-icon {
   width: var(--native-action-height);
+  min-width: var(--native-action-height);
   height: var(--native-action-height);
   min-height: var(--native-action-height);
+}
+
+.today-page .mail-detail__native-header .mail-detail__overflow-trigger {
+  width: var(--native-action-height);
+  min-width: var(--native-action-height);
+  padding: 0;
 }
 
 .today-page :is(.mail-detail__native-header, .thread-detail__topbar) :is(.btn.btn-sm.mail-compose-split__main, .btn.btn-sm.mail-compose-split__toggle) {
   height: calc(var(--native-action-height) - 2px);
   min-height: calc(var(--native-action-height) - 2px);
+}
+
+@container mail-detail (max-width: 840px) {
+  .today-page .mail-detail__action-primary-group .btn,
+  .today-page .mail-detail__action-secondary-group .btn {
+    padding: 0 var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .today-page .mail-detail__native-header .btn.btn-xs.mail-detail__copy-btn {
+    width: var(--native-action-height);
+    min-width: var(--native-action-height);
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@container mail-detail (max-width: 560px) {
+  .today-page .mail-detail__native-header .btn.btn-sm.mail-detail__btn--compact-narrow {
+    width: var(--native-action-height);
+    min-width: var(--native-action-height);
+    padding: 0;
+    justify-content: center;
+  }
 }
 
 .today-page .btn.btn-sm.mail-compose-split__main {
@@ -530,6 +561,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
 }
 
 .today-page .today-subnav-tab:focus-visible,
+.today-page .mail-detail__tab:focus-visible,
 .today-subnav-tab:focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: -2px;
@@ -5846,6 +5878,14 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .today-page :is(.mail-detail__native-header, .thread-detail__topbar, .today-detail-heading, .today-reader-nav) :is(.btn, .btn.btn-sm, .btn.btn-xs),
   .today-page :is(.mail-detail__native-header, .thread-detail__topbar) :is(.btn.btn-sm.mail-compose-split__main, .btn.btn-sm.mail-compose-split__toggle) {
     height: auto;
+    min-height: var(--button-target-coarse);
+  }
+
+  .today-page .mail-detail__native-header .btn.btn-xs.mail-detail__copy-btn,
+  .today-page .mail-detail__native-header .btn.btn-sm.mail-detail__btn--compact-narrow,
+  .today-page .mail-detail__native-header .mail-detail__overflow-trigger {
+    width: auto;
+    min-width: var(--button-target-coarse);
     min-height: var(--button-target-coarse);
   }
 

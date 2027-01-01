@@ -2021,6 +2021,11 @@ time, .tabular-nums, [data-tabular="true"] {
   vertical-align: bottom;
 }
 
+.contact-header-recipient-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .contact-header-avatar {
   width: 28px;
   height: 28px;
@@ -3176,7 +3181,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   justify-content: flex-start;
   gap: var(--space-1-5);
   margin: 0;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   flex-wrap: nowrap;
   min-width: 0;
 }
@@ -3453,6 +3458,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .mail-detail__overflow-trigger {
@@ -3638,7 +3644,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mail-detail__status-toast {
   position: absolute;
-  top: var(--space-3);
+  top: calc(var(--shell-subtoolbar-height) + var(--space-2));
   right: var(--space-4);
   z-index: var(--layer-dropdown);
   max-width: min(360px, calc(100% - 32px));
@@ -9721,7 +9727,6 @@ li:has(+ li > .thread-row--selected) > .thread-row {
 }
 
 .mail-row--checked {
-  border: 0;
   border-bottom-color: var(--color-transparent);
   outline: var(--border-width) solid var(--status-info-border);
   outline-offset: calc(-1 * var(--border-width));
@@ -10566,8 +10571,23 @@ li:has(+ li > .thread-row--selected) > .thread-row {
   }
 }
 
-/* Detail pane <= 560px (narrow split-screen): compact handle button too so 1 row still holds */
+/* Detail pane <= 640px: allow embedded Today toolbar to wrap rather than clipping close/nav */
+@container mail-detail (max-width: 640px) {
+  .mail-detail--embedded .mail-detail__native-header {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: var(--space-1);
+  }
+}
+
+/* Detail pane <= 560px (narrow split-screen): compact handle button too and allow wrap */
 @container mail-detail (max-width: 560px) {
+  .mail-detail__native-header {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: var(--space-1);
+  }
+
   .mail-detail__btn--compact-narrow {
     width: var(--native-action-height);
     min-width: var(--native-action-height);
@@ -10732,6 +10752,11 @@ li:has(+ li > .thread-row--selected) > .thread-row {
 }
 
 @media (pointer: coarse) {
+  .mail-detail__native-header,
+  .mail-detail--embedded .mail-detail__native-header {
+    flex-wrap: wrap;
+  }
+
   .mail-detail__native-header,
   .mail-detail--embedded .mail-detail__native-header,
   .mail-detail__tablist,

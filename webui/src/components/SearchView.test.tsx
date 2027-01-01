@@ -803,5 +803,32 @@ describe("SearchView", () => {
     });
     expect(container?.querySelector('.search-view__result-count [data-testid="mailbox-bulk-select-toggle"]')?.getAttribute("aria-pressed")).toBe("true");
     expect(container?.querySelector("ul.mail-list")?.classList.contains("mail-list--batch-active")).toBe(true);
+
+    // Outbound search and loading empty state hide the bulk-select toggle
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({
+        query: "测试",
+        filters: { ...DEFAULT_MAIL_SEARCH_FILTERS, direction: "outbound" },
+      }),
+      results: [{ ...mailItem, direction: "outbound" as const }],
+      total: 1,
+      bulkSelectOpen: false,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('[data-testid="mailbox-bulk-select-toggle"]')).toBeNull();
+
+    await act(async () => root?.unmount());
+    root = undefined;
+    await renderSearch({
+      context: createEmptyMailSearchContext({ query: "测试" }),
+      results: [],
+      total: 0,
+      loading: true,
+      bulkSelectOpen: false,
+      onToggleBulkSelect,
+    });
+    expect(container?.querySelector('[data-testid="mailbox-bulk-select-toggle"]')).toBeNull();
   });
 });

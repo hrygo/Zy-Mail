@@ -235,13 +235,14 @@ describe("ContactHeader interactions and accessibility", () => {
       fromName: "王明",
       fromAddr: "wang@example.com",
       toListRaw: "[]",
-      ccListRaw: JSON.stringify(["李四 <lisi@example.com>"]),
+      ccListRaw: JSON.stringify(["李四 <lisi@example.com>", "王五 <wangwu@example.com>"]),
     });
     const senderRow = el.querySelector(".contact-header-sender-row");
     expect(senderRow?.querySelector(".contact-header-sep")).not.toBeNull();
     const toggle = senderRow?.querySelector<HTMLButtonElement>("button[aria-expanded]");
     expect(toggle).not.toBeNull();
-    expect(toggle?.textContent).toContain("抄送 李四 ▾");
+    expect(toggle?.querySelector(".contact-header-recipient-summary")?.textContent).toBe("抄送 李四");
+    expect(toggle?.querySelector(".contact-header-recipient-count")?.textContent).toBe(" 等 2 人");
     expect(el.querySelector(".contact-header-meta button[aria-expanded]")).toBeNull();
   });
 });

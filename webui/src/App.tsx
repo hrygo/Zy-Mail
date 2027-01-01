@@ -2944,7 +2944,21 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
 
   useEffect(() => {
     setMailBulkSelectOpen(false);
-  }, [folder, listMode, triageFilter, view]);
+    if (view === "search" && searchContext.filters.direction === "outbound" && selectedMailIds.size > 0) {
+      handleClearBatchSelection();
+    }
+  }, [folder, listMode, triageFilter, view, searchContext.filters.direction]);
+
+  const effectiveBulkSelectOpen = mailBulkSelectOpen || selectedMailIds.size > 0;
+  const handleToggleBulkSelect = () => {
+    if (effectiveBulkSelectOpen) {
+      if (selectedMailIds.size > 0) handleClearBatchSelection();
+      setMailBulkSelectOpen(false);
+    } else {
+      setMailBulkSelectOpen(true);
+    }
+  };
+  const searchAllowsBulkSelect = searchContext.filters.direction !== "outbound";
 
   const activeSelectionBar = activeMailList.length > 0 && (selectedMailIds.size > 0 || mailBulkSelectOpen) ? (
     <MailSelectionBar
@@ -3688,12 +3702,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 setSearchRetryVersion((value) => value + 1);
               }}
               onSelect={selectSearchMail}
-              selectedIds={selectedMailIds}
-              bulkSelectOpen={mailBulkSelectOpen}
-              onToggleBulkSelect={() => setMailBulkSelectOpen((v) => !v)}
-              onToggleSelect={handleToggleMailSelect}
-              selectionBar={activeSelectionBar}
-              batchBar={activeBatchBar}
+              selectedIds={searchAllowsBulkSelect ? selectedMailIds : undefined}
+              bulkSelectOpen={searchAllowsBulkSelect ? effectiveBulkSelectOpen : false}
+              onToggleBulkSelect={searchAllowsBulkSelect ? handleToggleBulkSelect : undefined}
+              onToggleSelect={searchAllowsBulkSelect ? handleToggleMailSelect : undefined}
+              selectionBar={searchAllowsBulkSelect ? activeSelectionBar : null}
+              batchBar={searchAllowsBulkSelect ? activeBatchBar : null}
               onBackToResults={backToSearchResults}
               onReadRequest={handleSearchReadRequest}
               onTriageRequest={handleSearchTriageRequest}
@@ -3804,13 +3818,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 isVisible={!narrowMailboxViewport || !selection}
                 initialScrollTop={mailboxScrollRef.current.key === mailboxViewKey(viewRef.current) ? mailboxScrollRef.current.top : 0}
                 onScrollTopChange={(top) => { mailboxScrollRef.current = { key: mailboxViewKey(viewRef.current), top }; }}
-                bulkSelectOpen={mailBulkSelectOpen || selectedMailIds.size > 0}
-                onToggleBulkSelect={() => {
-                  setMailBulkSelectOpen((open) => {
-                    if (open && selectedMailIds.size > 0) handleClearBatchSelection();
-                    return !open;
-                  });
-                }}
+                bulkSelectOpen={effectiveBulkSelectOpen}
+                onToggleBulkSelect={handleToggleBulkSelect}
                 selectionBar={listMode === "mail" && folder !== "outbound" ? activeSelectionBar : null}
                 batchBar={listMode === "mail" && folder !== "outbound" ? activeBatchBar : null}
               >
