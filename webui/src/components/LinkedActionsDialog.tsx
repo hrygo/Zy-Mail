@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionItem } from "../types";
-import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 
 /** Explicitly resolve pending actions before handling their source email. */
 export function LinkedActionsDialog({
@@ -32,6 +32,7 @@ export function LinkedActionsDialog({
   useEffect(() => {
     const handleCaptureKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229 || event.key !== "Escape") return;
+      if (!isTopmostModalDialog(dialogRef.current)) return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();

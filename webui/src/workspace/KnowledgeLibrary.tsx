@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FilterPopover, SideDrawer, SubToolbar } from "../components/ui";
-import { getFocusableElements, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { getFocusableElements, isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { UiIcon } from "../components/ui/SvgIcon";
 import { WorkspaceBadge } from "../components/workspace/WorkspaceBadge";
 import { WorkspaceDetail } from "../components/workspace/WorkspaceDetail";
@@ -271,6 +271,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
       (focusable[0] ?? container).focus({ preventScroll: true });
     });
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isTopmostModalDialog(activeModalRef.current)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();

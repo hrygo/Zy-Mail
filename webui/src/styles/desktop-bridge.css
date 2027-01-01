@@ -438,10 +438,21 @@
   background: var(--desktop-input-hover-bg);
 }
 
-.zm-desktop-input:focus {
+.zm-desktop-input:focus-visible {
   background: var(--surface-default);
   border-color: var(--color-transparent);
   box-shadow: var(--focus-ring);
+}
+
+.zm-desktop-input[aria-invalid="true"] {
+  border-color: var(--input-border-error);
+}
+
+.zm-desktop-input:disabled {
+  background: var(--input-disabled-bg);
+  border-color: var(--input-disabled-border);
+  color: var(--input-disabled-fg);
+  cursor: not-allowed;
 }
 
 .zm-desktop-input::placeholder {
@@ -458,7 +469,7 @@
   transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast);
 }
 
-.zm-desktop-email-suffix-group:hover {
+.zm-desktop-email-suffix-group:not(.zm-desktop-email-suffix-group--disabled):hover {
   background: var(--desktop-input-hover-bg);
 }
 
@@ -476,11 +487,29 @@
   box-shadow: none;
 }
 
+.zm-desktop-email-suffix-group--disabled {
+  background: var(--input-disabled-bg);
+  border-color: var(--input-disabled-border);
+  color: var(--input-disabled-fg);
+  cursor: not-allowed;
+}
+
+.zm-desktop-email-suffix-group--disabled .zm-desktop-email-suffix {
+  color: var(--input-disabled-fg);
+}
+
 .zm-desktop-email-suffix-group .zm-desktop-input:hover:not(:disabled),
 .zm-desktop-email-suffix-group .zm-desktop-input:focus {
   background: var(--color-transparent);
   border-color: var(--color-transparent);
   box-shadow: none;
+}
+
+.zm-desktop-email-suffix-group .zm-desktop-input:disabled {
+  background: var(--color-transparent);
+  border-color: var(--color-transparent);
+  color: var(--input-disabled-fg);
+  cursor: not-allowed;
 }
 
 .zm-desktop-email-suffix {
@@ -634,7 +663,8 @@
 
 @media (pointer: coarse) {
   .zm-desktop-btn-primary,
-  .zm-desktop-btn-secondary {
+  .zm-desktop-btn-secondary,
+  .zm-desktop-input {
     height: auto;
     min-height: var(--button-target-coarse);
   }

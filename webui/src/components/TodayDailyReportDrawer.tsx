@@ -9,7 +9,7 @@ import type {
 import { createWorkspaceApi } from "../workspace/api";
 import { TodaySnoozeMenu } from "./TodaySnoozeMenu";
 import { TrackProgressForm, type TrackProgressPayload } from "./TrackProgressForm";
-import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { formatFocusDate, getCstTodayDateStr } from "./today-presentation";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
@@ -538,6 +538,7 @@ export function TodayDailyReportDrawer({
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isTopmostModalDialog(drawerRef.current)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();

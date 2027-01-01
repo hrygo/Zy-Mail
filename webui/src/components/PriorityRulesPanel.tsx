@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Callout, EmptyState, Switch } from "./ui";
 
 type RuleIconKind =
   | "alert"
@@ -734,73 +735,116 @@ export function PriorityRulesPanel({
         {/* Feedback Banners */}
         <div className="priority-rules-feedback" data-rules-feedback aria-live="polite" aria-atomic="true">
           {serverSnapshot?.recovered_from_backup && (
-            <div className="priority-rules-banner priority-rules-banner--warning" role="alert">
-              <RuleIcon kind="alert" size={15} />
-              <span>规则文件已从备份恢复，请核对后再保存。</span>
-            </div>
+            <Callout
+              tone="warning"
+              live="assertive"
+              compact
+              className="priority-rules-banner priority-rules-banner--warning"
+              icon={<RuleIcon kind="alert" size={15} />}
+            >
+              规则文件已从备份恢复，请核对后再保存。
+            </Callout>
           )}
           {serverSnapshot?.degraded && (
-            <div className="priority-rules-banner priority-rules-banner--error" role="alert">
-              <RuleIcon kind="alert" size={15} />
-              <span>规则文件处于降级状态，当前不可编辑。</span>
-            </div>
+            <Callout
+              tone="danger"
+              live="assertive"
+              compact
+              className="priority-rules-banner priority-rules-banner--error"
+              icon={<RuleIcon kind="alert" size={15} />}
+            >
+              规则文件处于降级状态，当前不可编辑。
+            </Callout>
           )}
           {errorMessage && (
-            <div className="priority-rules-banner priority-rules-banner--error" role="alert">
-              <RuleIcon kind="alert" size={15} />
+            <Callout
+              tone="danger"
+              live="assertive"
+              compact
+              className="priority-rules-banner priority-rules-banner--error"
+              icon={<RuleIcon kind="alert" size={15} />}
+              action={
+                <button
+                  type="button"
+                  className="priority-rules-banner-dismiss"
+                  aria-label="关闭提示"
+                  onClick={() => setErrorMessage(null)}
+                >
+                  <RuleIcon kind="x" size={13} />
+                </button>
+              }
+            >
               <span className="priority-rules-banner__text">{errorMessage}</span>
-              <button
-                type="button"
-                className="priority-rules-banner-dismiss"
-                aria-label="关闭提示"
-                onClick={() => setErrorMessage(null)}
-              >
-                <RuleIcon kind="x" size={13} />
-              </button>
-            </div>
+            </Callout>
           )}
           {hasRuleErrors && !errorMessage && (
-            <div className="priority-rules-banner priority-rules-banner--error" role="alert">
-              <RuleIcon kind="alert" size={15} />
+            <Callout
+              tone="danger"
+              live="assertive"
+              compact
+              className="priority-rules-banner priority-rules-banner--error"
+              icon={<RuleIcon kind="alert" size={15} />}
+            >
               <span className="priority-rules-banner__text">存在 {ruleErrors.size} 条规则配置有误或重复，请先修正后再保存。</span>
-            </div>
+            </Callout>
           )}
           {conflictMessage && (
-            <div className="priority-rules-banner priority-rules-banner--conflict" role="alert">
-              <RuleIcon kind="refresh" size={15} />
+            <Callout
+              tone="warning"
+              live="assertive"
+              compact
+              className="priority-rules-banner priority-rules-banner--conflict"
+              icon={<RuleIcon kind="refresh" size={15} />}
+              action={
+                <button type="button" className="priority-rules-banner-action" onClick={() => void loadSnapshot()}>
+                  重新加载最新规则
+                </button>
+              }
+            >
               <span className="priority-rules-banner__text">{conflictMessage}</span>
-              <button type="button" className="priority-rules-banner-action" onClick={() => void loadSnapshot()}>
-                重新加载最新规则
-              </button>
-            </div>
+            </Callout>
           )}
           {successMessage && (
-            <div className="priority-rules-banner priority-rules-banner--success" role="status">
-              <RuleIcon kind="check" size={15} />
+            <Callout
+              tone="success"
+              live="polite"
+              compact
+              className="priority-rules-banner priority-rules-banner--success"
+              icon={<RuleIcon kind="check" size={15} />}
+              action={
+                <button
+                  type="button"
+                  className="priority-rules-banner-dismiss"
+                  aria-label="关闭提示"
+                  onClick={() => setSuccessMessage(null)}
+                >
+                  <RuleIcon kind="x" size={13} />
+                </button>
+              }
+            >
               <span className="priority-rules-banner__text">{successMessage}</span>
-              <button
-                type="button"
-                className="priority-rules-banner-dismiss"
-                aria-label="关闭提示"
-                onClick={() => setSuccessMessage(null)}
-              >
-                <RuleIcon kind="x" size={13} />
-              </button>
-            </div>
+            </Callout>
           )}
           {draftMessage && (
-            <div className="priority-rules-banner priority-rules-banner--info" role="status">
-              <RuleIcon kind="info" size={15} />
+            <Callout
+              tone="info"
+              live="polite"
+              compact
+              className="priority-rules-banner priority-rules-banner--info"
+              icon={<RuleIcon kind="info" size={15} />}
+              action={
+                <button
+                  type="button"
+                  className="priority-rules-banner-dismiss"
+                  aria-label="关闭提示"
+                  onClick={() => setDraftMessage(null)}
+                >
+                  <RuleIcon kind="x" size={13} />
+                </button>
+              }
+            >
               <span className="priority-rules-banner__text">{draftMessage}</span>
-              <button
-                type="button"
-                className="priority-rules-banner-dismiss"
-                aria-label="关闭提示"
-                onClick={() => setDraftMessage(null)}
-              >
-                <RuleIcon kind="x" size={13} />
-              </button>
-            </div>
+            </Callout>
           )}
         </div>
 
@@ -828,7 +872,7 @@ export function PriorityRulesPanel({
                 <span>匹配内容</span>
                 <input
                   ref={newRulePatternRef}
-                  className="priority-rules-control"
+                  className="zy-input zy-input--sm priority-rules-control"
                   data-new-rule-field="pattern"
                   type="text"
                   inputMode={newRuleDraft.type === "sender" ? "email" : undefined}
@@ -836,7 +880,7 @@ export function PriorityRulesPanel({
                   spellCheck={newRuleDraft.type === "sender" ? false : undefined}
                   value={newRuleDraft.pattern}
                   placeholder={newRuleGuidance?.placeholder}
-                  aria-describedby="priority-new-rule-pattern-help"
+                  aria-describedby={newRuleError ? "priority-new-rule-pattern-error priority-new-rule-pattern-help" : "priority-new-rule-pattern-help"}
                   aria-invalid={newRuleError ? "true" : "false"}
                   disabled={!canEdit}
                   onChange={(event) => {
@@ -850,6 +894,7 @@ export function PriorityRulesPanel({
                     setNewRuleError(null);
                   }}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Escape") {
                       event.preventDefault();
                       closeNewRule();
@@ -881,7 +926,7 @@ export function PriorityRulesPanel({
               </label>
             </div>
             <p className="priority-rules-new-rule-preview" aria-live="polite">{newRulePreview(newRuleDraft)}</p>
-            {newRuleError && <p className="priority-rules-new-rule-error" role="alert">{newRuleError}</p>}
+            {newRuleError && <p id="priority-new-rule-pattern-error" className="priority-rules-new-rule-error" role="alert">{newRuleError}</p>}
             <div className="priority-rules-new-rule-footer">
               <span>新规则默认启用；添加后仍需点击“保存更改”才会真正生效。</span>
               <div className="priority-rules-new-rule-actions">
@@ -929,13 +974,13 @@ export function PriorityRulesPanel({
               </div>
 
               {draftRules.length === 0 ? (
-                <div className="priority-rules-empty-state" role="status">
-                  <div className="priority-rules-empty-icon" aria-hidden="true">
-                    <RuleIcon kind="sliders" size={20} />
-                  </div>
-                  <strong>暂无优先级规则</strong>
-                  <span>添加发件人或关键词规则，让新同步的邮件自动进入合适的优先级。</span>
-                </div>
+                <EmptyState
+                  role="status"
+                  className="priority-rules-empty-state"
+                  icon={<RuleIcon kind="sliders" size={20} />}
+                  title="暂无优先级规则"
+                  description="添加发件人或关键词规则，让新同步的邮件自动进入合适的优先级。"
+                />
               ) : (
                 <div className="priority-rules-inset-group">
                   <ol aria-label="优先级规则列表" className="priority-rules-list">
@@ -985,18 +1030,13 @@ export function PriorityRulesPanel({
                             <span className="priority-rules-position" data-rule-position aria-label={`第 ${index + 1} 条`}>
                               {String(index + 1).padStart(2, "0")}
                             </span>
-                            <label className="priority-rules-toggle">
-                              <input
-                                type="checkbox"
-                                checked={rule.enabled}
-                                disabled={!canEdit}
-                                aria-label="启用规则"
-                                data-rule-field="enabled"
-                                onChange={(event) => updateRule(rule.id, "enabled", event.target.checked)}
-                              />
-                              <span className="priority-rules-switch" aria-hidden="true" />
-                              <span className="sr-only">启用</span>
-                            </label>
+                            <Switch
+                              checked={rule.enabled}
+                              disabled={!canEdit}
+                              aria-label="启用规则"
+                              data-rule-field="enabled"
+                              onChange={(event) => updateRule(rule.id, "enabled", event.target.checked)}
+                            />
                             <span
                               className={`priority-rules-level-badge priority-rules-level-badge--${rule.level}`}
                               data-priority-level={rule.level}
@@ -1093,7 +1133,7 @@ export function PriorityRulesPanel({
                           <label className="priority-rules-field priority-rules-field--pattern">
                             <span>匹配内容</span>
                             <input
-                              className="priority-rules-control"
+                              className="zy-input zy-input--sm priority-rules-control"
                               aria-label="规则模式"
                               aria-describedby={rowError ? `priority-rule-pattern-error-${rule.id}` : `priority-rule-pattern-help-${rule.id}`}
                               aria-invalid={rowError ? "true" : "false"}

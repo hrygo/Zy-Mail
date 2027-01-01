@@ -118,7 +118,9 @@ test("keeps a degraded snapshot visibly read-only", async () => {
 
   const senderButton = Array.from(container?.querySelectorAll<HTMLButtonElement>("button") || []).find((button) => button.textContent?.includes("新增发件人规则"));
   expect(senderButton?.disabled).toBe(true);
-  expect(container?.querySelector('[data-rule-row="legacy-sender"] [data-rule-field="enabled"]')).toHaveProperty("disabled", true);
+  const toggle = container?.querySelector('[data-rule-row="legacy-sender"] [data-rule-field="enabled"]');
+  expect(toggle?.getAttribute("role")).toBe("switch");
+  expect(toggle).toHaveProperty("disabled", true);
 });
 
 test("connects primary actions and pattern guidance for keyboard and assistive technology users", async () => {
@@ -727,12 +729,46 @@ test("validates exact sender emails, duplicate semantic keys, and clears stale e
   }));
   await renderPanel();
 
-  // New sender rule rejects invalid email
+  // New sender rule rejects invalid email and wires error id into aria-describedby
   await clickButton("＋新增发件人规则");
   await changeField('[data-new-rule-field="pattern"]', "invalid-sender");
+  // IME composing Enter/Escape must not submit or close the composer
+  const newPatternInput = container!.querySelector<HTMLInputElement>('[data-new-rule-field="pattern"]')!;
+  const composingEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  Object.defineProperty(composingEnter, "isComposing", { value: true });
+  await act(async () => {
+    newPatternInput.dispatchEvent(composingEnter);
+  });
+  expect(container?.querySelector("[data-new-rule]")).not.toBeNull();
+  expect(container?.querySelector("#priority-new-rule-pattern-error")).toBeNull();
+  const composingEsc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  Object.defineProperty(composingEsc, "isComposing", { value: true });
+  await act(async () => {
+    newPatternInput.dispatchEvent(composingEsc);
+  });
+  expect(container?.querySelector("[data-new-rule]")).not.toBeNull();
+
+  // Even with a valid email, IME composition (isComposing and keyCode 229) must not submit the rule
+  await changeField('[data-new-rule-field="pattern"]', "valid@example.com");
+  const validComposingEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  Object.defineProperty(validComposingEnter, "isComposing", { value: true });
+  await act(async () => {
+    newPatternInput.dispatchEvent(validComposingEnter);
+  });
+  const legacyComposingEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  Object.defineProperty(legacyComposingEnter, "keyCode", { value: 229 });
+  await act(async () => {
+    newPatternInput.dispatchEvent(legacyComposingEnter);
+  });
+  expect(container?.querySelector("[data-new-rule]")).not.toBeNull();
+  expect(container?.querySelector("#priority-new-rule-pattern-error")).toBeNull();
+  expect(ruleRows()).toHaveLength(2);
+  await changeField('[data-new-rule-field="pattern"]', "invalid-sender");
+
   await clickButton("添加规则");
   expect(container?.querySelector('[data-new-rule-field="pattern"]')?.getAttribute("aria-invalid")).toBe("true");
-  expect(container?.querySelector(".priority-rules-new-rule-error")?.getAttribute("role")).toBe("alert");
+  expect(container?.querySelector('[data-new-rule-field="pattern"]')?.getAttribute("aria-describedby")).toContain("priority-new-rule-pattern-error");
+  expect(container?.querySelector("#priority-new-rule-pattern-error")?.getAttribute("role")).toBe("alert");
   expect(ruleRows()).toHaveLength(2);
 
   // Duplicate sender rule rejected case-insensitively

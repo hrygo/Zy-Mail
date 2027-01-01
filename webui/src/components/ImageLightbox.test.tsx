@@ -554,7 +554,58 @@ test("captures Escape so lower listeners do not run and closes on Space outside 
     });
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(lowerListener).not.toHaveBeenCalled();
+    expect(dialog().getAttribute("tabindex")).toBe("-1");
+    expect(dialog().querySelector(".zymail-lightbox-toolbar")).toBeNull();
+    expect(dialog().querySelector(".zymail-lightbox-hint")).toBeNull();
   } finally {
     document.removeEventListener("keydown", lowerListener);
+  }
+});
+
+test("yields Escape/Tab to a higher stacked modal and recaptures focus only on interior mousedown", () => {
+  const onClose = vi.fn();
+  renderLightbox(onClose);
+  loadImage(800, 600);
+
+  const lightbox = dialog();
+  const focusSpy = vi.spyOn(lightbox, "focus");
+  const img = lightbox.querySelector<HTMLImageElement>("img")!;
+  const hint = lightbox.querySelector<HTMLElement>(".zy-lightbox__hint")!;
+  const viewport = lightbox.querySelector<HTMLElement>(".zy-lightbox__viewport")!;
+
+  act(() => {
+    img.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    hint.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  });
+  expect(focusSpy).toHaveBeenCalledTimes(2);
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Clicking the viewport backdrop closes without bubbling to focus the lightbox container.
+  focusSpy.mockClear();
+  act(() => {
+    viewport.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(focusSpy).not.toHaveBeenCalled();
+
+  // Mounting a higher Top-Layer <dialog open> blocks ImageLightbox Escape and Tab interception.
+  const topLayer = document.createElement("dialog");
+  topLayer.setAttribute("open", "");
+  const topBtn = document.createElement("button");
+  topLayer.append(topBtn);
+  document.body.append(topLayer);
+  try {
+    topBtn.focus();
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    act(() => {
+      topBtn.dispatchEvent(esc);
+      topBtn.dispatchEvent(tab);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(topBtn);
+  } finally {
+    topLayer.remove();
   }
 });

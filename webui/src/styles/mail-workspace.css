@@ -408,7 +408,7 @@
   }
 
   .mail-drafts-list .mailbox-panel__footer {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 
   .mail-draft-detail {
@@ -460,7 +460,7 @@
   }
 
   .mail-drafts-list .mailbox-panel__footer {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 
   .mail-drafts-panel .mailbox-pagination .btn {
@@ -520,6 +520,24 @@
   border-color: var(--focus-color);
   background: var(--surface-default);
   box-shadow: var(--focus-ring);
+}
+
+.thread-quick-reply__input[aria-invalid="true"] {
+  border-color: var(--input-border-error);
+}
+
+.thread-quick-reply__input:disabled {
+  background: var(--input-disabled-bg);
+  border-color: var(--input-disabled-border);
+  color: var(--input-disabled-fg);
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .thread-quick-reply__input {
+    height: auto;
+    min-height: var(--button-target-coarse);
+  }
 }
 
 .thread-quick-reply__actions {

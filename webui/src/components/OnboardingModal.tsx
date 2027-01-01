@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import "../styles/onboarding.css";
-import { getFocusableElements, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { getFocusableElements, isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { ONBOARDING_STORAGE_KEY } from "../onboarding-state";
 import { UiIcon } from "./ui/SvgIcon";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
@@ -121,6 +121,7 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onOpenSet
     focusable[0]?.focus({ preventScroll: true });
 
     const trapTabKey = (event: KeyboardEvent) => {
+      if (!isTopmostModalDialog(cardRef.current)) return;
       trapFocusInContainer(cardRef.current, event);
     };
 
@@ -135,6 +136,7 @@ export function OnboardingModal({ isOpen, manualOpen = false, onClose, onOpenSet
     if (!modalVisible) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isTopmostModalDialog(cardRef.current)) return;
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         e.preventDefault();

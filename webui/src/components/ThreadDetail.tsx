@@ -419,6 +419,7 @@ export function ThreadDetail({
               prompt={prompt}
               resetKey={`${data.thread_id || "thread"}:${anchorEmailId}`}
               compact
+              align="start"
               sourceKind="thread"
               meta={{ title: data.summary.subject || undefined, emailId: anchorEmailId, threadId: data.thread_id || undefined }}
             />

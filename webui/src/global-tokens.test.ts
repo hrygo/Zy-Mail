@@ -2,6 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAst } from "vite";
+import {
+  lineAt,
+  listManagedCssFiles,
+  maskAtRuleBlocksPreserveLines,
+  parseCssRules,
+  stripPseudoNot,
+} from "./test-utils/css-parser";
 
 const root = resolve(process.cwd(), "webui/src");
 const tokensCss = readFileSync(join(root, "styles/tokens.css"), "utf8");
@@ -26,39 +33,11 @@ type JsxStyleVisualFinding = {
   value: string;
 };
 
-const jsxAuditRelativeFiles = [
-  "App.tsx",
-  "components/ActionItemsPanel.tsx",
-  "components/AgentPromptAction.tsx",
-  "components/Badge.tsx",
-  "components/CommandPalette.tsx",
-  "components/ComposeMailView.tsx",
-  "components/ConfirmModal.tsx",
-  "components/ContactHeader.tsx",
-  "components/Header.tsx",
-  "components/ImageLightbox.tsx",
-  "components/MailboxListPanel.tsx",
-  "components/MailDetail.tsx",
-  "components/MailComposeActions.tsx",
-  "components/MailDraftsPanel.tsx",
-  "components/SearchView.tsx",
-  "components/SoftwareUpdateModal.tsx",
-  "components/ThreadDetail.tsx",
-  "components/TodayPanel.tsx",
-  "components/TodayWorkDetail.tsx",
-  "components/RecipientPicker.tsx",
-  "components/ServiceStatusPanel.tsx",
-  "components/SettingsPanel.tsx",
-  "components/SyncToast.tsx",
-  "components/ThreadTimeline.tsx",
-  "components/TodaySnoozeMenu.tsx",
-  "components/TodayPlanDrawer.tsx",
-  "components/TodayWorkList.tsx",
-  "components/TrackProgressForm.tsx",
-  "workspace/KnowledgeLibrary.tsx",
-  "workspace/KnowledgePolicySettings.tsx",
-  "workspace/KnowledgeWorkbench.tsx",
-];
+const jsxAuditRelativeFiles = readdirSync(root, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => `${entry.parentPath}/${entry.name}`.slice(root.length + 1))
+  .filter((rel) => rel.endsWith(".tsx") && !rel.endsWith(".test.tsx"))
+  .sort();
 
 const cssColorNames = new Set(`
   aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood
@@ -176,11 +155,10 @@ function findCssVisualViolations(css: string, file: string): CssVisualFinding[] 
       const value = declaration[2].trim();
       if (isEmailContentDeclaration(selector, property)) continue;
       const offset = bodyStart + declaration.index + declaration[0].indexOf(declaration[1]);
-      const line = source.slice(0, offset).split("\n").length;
       const push = (category: CssVisualFinding["category"]) => findings.push({
         category,
         file,
-        line,
+        line: source.slice(0, offset).split("\n").length,
         selector,
         property,
         value,
@@ -852,13 +830,10 @@ describe("Global Design Token Architecture & System Integrity", () => {
     for (const file of cssFiles) {
       const content = readFileSync(file, "utf8");
       const lines = content.split("\n");
-      const isProtectedRecipients = file.endsWith("protected-recipients.css");
-
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         const matches = [...line.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
         for (const token of matches) {
-          if (isProtectedRecipients && token.startsWith("--pr-")) continue;
           if (!allDeclaredTokens.has(token)) {
             undeclaredUsages.push({
               file: file.replace(`${root}/`, ""),
@@ -1022,16 +997,24 @@ describe("Global Design Token Architecture & System Integrity", () => {
     const dropdown = getLayerVal("--layer-dropdown");
     const header = getLayerVal("--layer-header");
     const popover = getLayerVal("--layer-popover");
+    const drawer = getLayerVal("--layer-drawer");
+    const drawerPopover = getLayerVal("--layer-drawer-popover");
     const modal = getLayerVal("--layer-modal");
     const toast = getLayerVal("--layer-toast");
+    const lightbox = getLayerVal("--layer-lightbox");
+    const skipLink = getLayerVal("--layer-skip-link");
 
     expect(base).toBe(0);
     expect(raised).toBeGreaterThan(base);
     expect(dropdown).toBeGreaterThan(raised);
     expect(header).toBeGreaterThan(dropdown);
     expect(popover).toBeGreaterThan(header);
-    expect(modal).toBeGreaterThan(popover);
+    expect(drawer).toBeGreaterThan(popover);
+    expect(drawerPopover).toBeGreaterThan(drawer);
+    expect(modal).toBeGreaterThan(drawerPopover);
     expect(toast).toBeGreaterThan(modal);
+    expect(lightbox).toBeGreaterThan(toast);
+    expect(skipLink).toBeGreaterThan(lightbox);
   });
 
   it("defines global custom properties only in the canonical tokens stylesheet", () => {
@@ -1059,19 +1042,16 @@ describe("Global Design Token Architecture & System Integrity", () => {
 
 
   it("keeps Compose, Drafts, Onboarding, Protected Recipients, Today, and Workbench CSS on semantic visual tokens", () => {
-    const files = [
-      join(root, "styles/compose.css"),
-      join(root, "styles/mail-workspace.css"),
-      join(root, "styles/drafts.css"),
-      join(root, "styles/onboarding.css"),
-      join(root, "styles/protected-recipients.css"),
-      join(root, "styles/today.css"),
-      join(root, "styles/workbench.css"),
-    ];
+    const files = listManagedCssFiles(root)
+      .filter((rel) => rel !== "index.css")
+      .map((rel) => join(root, rel));
     const violations: Array<{ file: string; line: number; kind: string; value: string }> = [];
 
     for (const file of files) {
-      const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+      const source = maskAtRuleBlocksPreserveLines(
+        readFileSync(file, "utf8"),
+        "@media (forced-colors: active)",
+      );
       const relativeFile = file.replace(`${root}/`, "");
       const declarations = /([\w-]+)\s*:\s*([^;{}]+);/g;
 
@@ -1079,43 +1059,46 @@ describe("Global Design Token Architecture & System Integrity", () => {
         const property = match[1].toLowerCase();
         const value = match[2].trim();
         const normalizedValue = value.replace(/\s*!important\s*$/i, "").trim();
-        const line = source.slice(0, match.index).split("\n").length;
+        const lineOf = () => source.slice(0, match.index).split("\n").length;
 
         if (property !== "box-shadow" && /#(?:[0-9a-f]{3,8})\b|rgba?\s*\(|hsla?\s*\(/i.test(value)) {
-          violations.push({ file: relativeFile, line, kind: "color literal", value });
+          violations.push({ file: relativeFile, line: lineOf(), kind: "color literal", value });
         }
 
         if (property === "border-radius") {
           const parts = normalizedValue.split(/\s+/);
           const isTokenizedRadius = parts.every((part) => part === "0" || /^var\(--radius-(?:xs|sm|md|lg|xl|full)\)$/.test(part));
           if (!isTokenizedRadius) {
-            violations.push({ file: relativeFile, line, kind: "radius literal", value });
+            violations.push({ file: relativeFile, line: lineOf(), kind: "radius literal", value });
           }
         }
 
         if (property === "box-shadow") {
           const isTokenizedShadow = normalizedValue === "none" || normalizedValue
             .split(",")
-            .every((shadow) => /^\s*var\(--(?:shadow-[\w-]+|focus-ring|indicator-ring)\)\s*$/.test(shadow));
+            .every((shadow) => /^\s*var\(--(?:shadow-[\w-]+|focus-ring|indicator-ring|native-toolbar-kbd-shadow)\)\s*$/.test(shadow));
           if (!isTokenizedShadow) {
-            violations.push({ file: relativeFile, line, kind: "shadow literal", value });
+            violations.push({ file: relativeFile, line: lineOf(), kind: "shadow literal", value });
           }
         }
       }
 
-      for (const match of source.matchAll(/([^{}]+:focus-visible)\s*\{([^}]*)\}/g)) {
-        const selector = match[1].trim();
-        const rule = match[2];
+      for (const parsedRule of parseCssRules(source, { topLevelOnly: false })) {
+        const targetsFocusVisible = parsedRule.selectors.some((part) =>
+          /:focus-visible\b/.test(stripPseudoNot(part)),
+        );
+        if (!targetsFocusVisible) continue;
+        const rule = parsedRule.body;
         const usesSharedFocusRing = /box-shadow\s*:\s*var\(--focus-ring\)\s*;/.test(rule);
         const usesSharedFocusOutline = /outline\s*:\s*2px\s+solid\s+var\(--focus-color\)\s*;/.test(rule)
-          && /outline-offset\s*:\s*2px\s*;/.test(rule);
+          && /outline-offset\s*:\s*-?2px\s*;/.test(rule);
 
         if (!usesSharedFocusRing && !usesSharedFocusOutline) {
           violations.push({
             file: relativeFile,
-            line: source.slice(0, match.index).split("\n").length,
+            line: lineAt(source, parsedRule.headerIndex),
             kind: "focus indicator",
-            value: `${selector} { ${rule.trim()} }`,
+            value: `${parsedRule.header} { ${rule.trim()} }`,
           });
         }
       }

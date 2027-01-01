@@ -1,5 +1,5 @@
 import React, { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PageHeaderPortal } from "./ui";
+import { Kbd, PageHeaderPortal } from "./ui";
 import { UiIcon } from "./ui/SvgIcon";
 import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 
@@ -5359,7 +5359,7 @@ export function ComposeMailView({
                     ) : (
                       <>
                         <span>发送</span>
-                        <kbd className="compose-kbd-hint">⌘↵</kbd>
+                        <Kbd size="sm" variant="inverted" className="compose-kbd-hint">⌘↵</Kbd>
                       </>
                     )}
                   </button>
@@ -5651,7 +5651,7 @@ export function ComposeMailView({
                   data-testid="compose-undo-btn"
                   onClick={handleUndoSend}
                 >
-                  取消发送 <kbd className="compose-undo-bar__kbd">Z / Esc</kbd>
+                  取消发送 <Kbd size="sm" variant="inverted" className="compose-undo-bar__kbd">Z / Esc</Kbd>
                 </button>
                 <button
                   className="btn btn-sm compose-undo-bar__btn compose-undo-bar__btn--send-now"

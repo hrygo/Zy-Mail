@@ -760,7 +760,7 @@ export function StandaloneDesktopStatusBanner({
                   邮箱账号
                 </label>
                 {usesBuiltinMailDefaults ? (
-                  <div className="zm-desktop-email-suffix-group">
+                  <div className={`zm-desktop-email-suffix-group${busy ? " zm-desktop-email-suffix-group--disabled" : ""}`}>
                     <input
                       ref={emailInputRef}
                       id={emailFieldId}

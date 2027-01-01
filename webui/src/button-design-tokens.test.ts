@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  extractMediaBlocks,
+  lineAt,
+  listManagedCssFiles,
+  maskAtRuleBlocksPreserveLines,
+  parseCssRules,
+  stripCssCommentsPreserveLines,
+  stripPseudoNot,
+} from "./test-utils/css-parser";
 
 const indexCss = readFileSync(resolve(process.cwd(), "webui/src/index.css"), "utf8");
 const tokensCss = readFileSync(resolve(process.cwd(), "webui/src/styles/tokens.css"), "utf8");
@@ -119,9 +128,8 @@ describe("Shared button design tokens", () => {
   });
 
   it("expands button hit areas to 44 by 44 pixels for coarse pointers", () => {
-    const mediaStart = indexCss.indexOf("@media (pointer: coarse)");
-    expect(mediaStart).toBeGreaterThan(-1);
-    const coarseRules = indexCss.slice(mediaStart);
+    const coarseRules = extractMediaBlocks(indexCss, "@media (pointer: coarse)");
+    expect(coarseRules.length).toBeGreaterThan(0);
     expect(readCssRule(coarseRules, ".btn")).toContain("min-width: var(--button-target-coarse)");
     expect(readCssRule(coarseRules, ".btn")).toContain("min-height: var(--button-target-coarse)");
     const iconRule = readCssRule(coarseRules, ".btn-icon");
@@ -163,14 +171,18 @@ describe("Shared button design tokens", () => {
   });
 
   it("uses shared focus color and geometry across every app-shell focus-visible rule", () => {
-    const source = indexCss.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
-    const focusRules = [...source.matchAll(/([^{}]+:focus-visible[^{}]*)\s*\{([^{}]*)\}/g)];
+    const source = maskAtRuleBlocksPreserveLines(indexCss, "@media (forced-colors: active)");
+    const rules = parseCssRules(source, { topLevelOnly: false });
     const declarationsBySelector = new Map<string, string[]>();
-    for (const match of focusRules) {
-      const selectors = match[1].split(",").map((selector) => selector.trim())
-        .filter((selector) => selector.includes(":focus-visible"));
-      for (const selector of selectors) {
-        declarationsBySelector.set(selector, [...(declarationsBySelector.get(selector) ?? []), match[2]]);
+    let matchedRuleCount = 0;
+    for (const rule of rules) {
+      const focusSelectors = rule.selectors.filter((selector) =>
+        /:focus-visible\b/.test(stripPseudoNot(selector)),
+      );
+      if (focusSelectors.length === 0) continue;
+      matchedRuleCount += 1;
+      for (const selector of focusSelectors) {
+        declarationsBySelector.set(selector, [...(declarationsBySelector.get(selector) ?? []), rule.body]);
       }
     }
 
@@ -178,17 +190,14 @@ describe("Shared button design tokens", () => {
       const rule = declarations.join("\n");
       const usesSharedRing = /box-shadow\s*:\s*var\(--focus-ring\)\s*;/.test(rule);
       const usesSharedOutline = /outline\s*:\s*2px\s+solid\s+var\(--focus-color\)\s*;/.test(rule)
-        && /outline-offset\s*:\s*2px\s*;/.test(rule);
-      const keepsDraftFocusInsideScrollViewport = /\.mail-draft-item:focus-visible/.test(selector)
-        && /outline\s*:\s*2px\s+solid\s+var\(--focus-color\)\s*;/.test(rule)
-        && /outline-offset\s*:\s*-2px\s*;/.test(rule);
+        && /outline-offset\s*:\s*-?2px\s*;/.test(rule);
 
-      return usesSharedRing || usesSharedOutline || keepsDraftFocusInsideScrollViewport
+      return usesSharedRing || usesSharedOutline
         ? []
         : [{ selector, rule: rule.trim() }];
     });
 
-    expect(focusRules.length).toBeGreaterThan(10);
+    expect(matchedRuleCount).toBeGreaterThan(10);
     expect(violations).toEqual([]);
   });
 
@@ -216,9 +225,7 @@ describe("Shared button design tokens", () => {
     expect(actionItemsPanelSource).toContain('className="action-item-card__more-item action-item-card__more-item--danger action-item__delete-button"');
     expect(actionItemsPanelSource).toContain('aria-label={`删除行动项“${item.description || item.task}”`}');
 
-    const coarseStart = indexCss.indexOf("@media (pointer: coarse)");
-    expect(coarseStart).toBeGreaterThan(-1);
-    const coarseRules = indexCss.slice(coarseStart);
+    const coarseRules = extractMediaBlocks(indexCss, "@media (pointer: coarse)");
     const actionFilterCoarse = coarseRules.match(/\.action-items-status-control,\s*\.action-items-status-option,\s*\.action-items-filter-toggle,\s*\.action-items-select-field,\s*\.action-items-select[^{]*\{([^}]*)\}/)?.[1] ?? "";
     expect(actionFilterCoarse).toContain("min-height: var(--button-target-coarse)");
   });
@@ -233,9 +240,7 @@ describe("Shared button design tokens", () => {
     expect(chip).toContain("color: var(--text-muted)");
     expect(readCssRule(todayCss, ".today-filter-chip:hover")).toContain("border-color: var(--control-border-hover)");
 
-    const chipCoarseStart = todayCss.indexOf("@media (pointer: coarse)");
-    expect(chipCoarseStart).toBeGreaterThan(-1);
-    const chipCoarse = todayCss.slice(chipCoarseStart).match(/\.today-filter-chip\s*\{([^}]*)\}/)?.[1] ?? "";
+    const chipCoarse = extractMediaBlocks(todayCss, "@media (pointer: coarse)").match(/\.today-filter-chip\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(chipCoarse).toContain("min-height: var(--button-target-coarse)");
     expect(chipCoarse).toContain("height: var(--button-target-coarse)");
   });
@@ -308,15 +313,13 @@ describe("Shared button design tokens", () => {
     expect(indexCss).toContain('.btn[aria-busy="true"]');
     expect(indexCss).toMatch(/\.btn-ghost:disabled,[\s\S]*?background:\s*var\(--color-transparent\);[\s\S]*?color:\s*var\(--text-disabled\);/);
 
-    const reducedStart = indexCss.lastIndexOf("@media (prefers-reduced-motion: reduce)");
-    expect(reducedStart).toBeGreaterThan(-1);
-    const reducedBlock = indexCss.slice(reducedStart);
+    const reducedBlock = extractMediaBlocks(indexCss, "@media (prefers-reduced-motion: reduce)");
+    expect(reducedBlock.length).toBeGreaterThan(0);
     expect(reducedBlock).toContain(".btn:active");
     expect(reducedBlock).toContain("transform: none");
 
-    const forcedStart = uiCss.indexOf("@media (forced-colors: active)");
-    expect(forcedStart).toBeGreaterThan(-1);
-    const forcedBlock = uiCss.slice(forcedStart);
+    const forcedBlock = extractMediaBlocks(uiCss, "@media (forced-colors: active)");
+    expect(forcedBlock.length).toBeGreaterThan(0);
     expect(forcedBlock).toContain("border: 1px solid ButtonText");
     expect(forcedBlock).toContain("background: Highlight");
     expect(forcedBlock).toContain("color: GrayText");
@@ -416,35 +419,16 @@ describe("Shared button design tokens", () => {
   });
 
   it("enforces zero button disabled opacity/cursor:wait and zero broken transition shorthands across all stylesheets", () => {
-    const cssRelFiles = [
-      "webui/src/index.css",
-      "webui/src/styles/command-palette.css",
-      "webui/src/styles/compose.css",
-      "webui/src/styles/daily-schedule-guide.css",
-      "webui/src/styles/desktop-bridge.css",
-      "webui/src/styles/drafts.css",
-      "webui/src/styles/mail-workspace.css",
-      "webui/src/styles/onboarding.css",
-      "webui/src/styles/protected-recipients.css",
-      "webui/src/styles/search.css",
-      "webui/src/styles/service-status.css",
-      "webui/src/styles/settings.css",
-      "webui/src/styles/today.css",
-      "webui/src/styles/ui.css",
-      "webui/src/styles/update.css",
-      "webui/src/styles/workbench.css",
-    ];
-    const allowedOpacityDisabledSelectors = [
-      ".priority-rules-toggle input:disabled + .priority-rules-switch",
-      ".protected-recipients-add-row:has(input:disabled)",
-    ];
+    const srcRoot = resolve(process.cwd(), "webui/src");
+    const cssRelFiles = listManagedCssFiles(srcRoot).map((rel) => `webui/src/${rel}`);
+    const disabledSelectorPattern = /:disabled\b|\[disabled\]|\[aria-disabled=["']true["']\]|\.(?:is-disabled|[\w-]+--disabled)\b/;
     const opacityViolations: string[] = [];
     const waitViolations: string[] = [];
     const brokenTransitions: string[] = [];
 
     for (const rel of cssRelFiles) {
       const raw = readFileSync(resolve(process.cwd(), rel), "utf8");
-      const masked = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+      const masked = stripCssCommentsPreserveLines(raw);
       const lines = masked.split("\n");
       lines.forEach((line, i) => {
         if (/var\(--transition-[^)]+\)\s+(ease|linear|cubic-bezier)/.test(line)) {
@@ -452,15 +436,18 @@ describe("Shared button design tokens", () => {
         }
       });
 
-      for (const match of masked.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        const selector = match[1].trim().replace(/\s+/g, " ");
-        const body = match[2];
-        if (!/:disabled\b/.test(selector)) continue;
-        if (allowedOpacityDisabledSelectors.some((allowed) => selector.includes(allowed))) continue;
-        const isInputOnly = selector.split(",").every((part) => /\b(input|select|textarea):disabled\b/.test(part.trim()));
-        if (isInputOnly) continue;
-        if (/\bopacity\s*:/.test(body)) opacityViolations.push(`${rel}: ${selector}`);
-        if (/\bcursor\s*:\s*wait\b/.test(body)) waitViolations.push(`${rel}: ${selector}`);
+      for (const rule of parseCssRules(masked, { topLevelOnly: false })) {
+        const disabledSelectors = rule.selectors.filter((selector) =>
+          disabledSelectorPattern.test(stripPseudoNot(selector)),
+        );
+        if (disabledSelectors.length === 0) continue;
+        const line = lineAt(masked, rule.headerIndex);
+        if (/\bopacity\s*:/.test(rule.body)) {
+          opacityViolations.push(`${rel}:${line}: ${rule.header}`);
+        }
+        if (/\bcursor\s*:\s*wait\b/.test(rule.body)) {
+          waitViolations.push(`${rel}:${line}: ${rule.header}`);
+        }
       }
     }
 

@@ -11,6 +11,7 @@
   background: var(--native-dialog-scrim);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(var(--native-dialog-blur));
+  overscroll-behavior: contain;
   animation: onboarding-fade-in var(--native-transition-fast);
 }
 
@@ -28,13 +29,15 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 740px;
+  max-width: var(--modal-width-lg);
+  max-height: min(90vh, calc(100vh - var(--space-6)));
   max-height: min(90dvh, calc(100dvh - var(--space-6)));
   background: var(--native-dialog-bg);
   border: var(--border-width) solid var(--native-dialog-border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-native-dialog);
   overflow: hidden;
+  overscroll-behavior: contain;
   animation: onboarding-pop-up var(--native-transition-normal);
 }
 

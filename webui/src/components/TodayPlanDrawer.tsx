@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionItem, FocusAction, FocusCard } from "../types";
-import { restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
+import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { formatRelativeDeadline, getCstTodayDateStr, toCstDateStr } from "./today-presentation";
 
 export interface TodayPlanDrawerProps {
@@ -63,6 +63,7 @@ export function TodayPlanDrawer({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isTopmostModalDialog(drawerRef.current)) return;
       if (event.key === "Escape") {
         if (event.defaultPrevented) return;
         event.preventDefault();

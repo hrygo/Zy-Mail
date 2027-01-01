@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { isGlobalSearchShortcut } from "../search-state";
+import { hasOpenModalDialog, isTopmostModalDialog } from "../utils/focusTrap";
 
 export type MailboxHotkeysHandlers = {
   /** Whether a non-help modal is currently blocking keyboard shortcuts. */
@@ -61,19 +62,32 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (current.disabled) return;
 
+      const helpEl = current.helpOpen ? document.querySelector<HTMLElement>(".hotkeys-modal") : null;
+      const helpIsTopmost = !helpEl || isTopmostModalDialog(helpEl);
+
       if (current.helpOpen && event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (!helpIsTopmost) return;
         event.preventDefault();
         current.onToggleHelp();
         return;
       }
 
+      const modalOpen = hasOpenModalDialog();
       const isCommandK = (event.metaKey || event.ctrlKey)
         && !event.altKey
         && !event.shiftKey
         && event.key.toLowerCase() === "k";
       if (isCommandK && current.onOpenCommandPalette) {
-        if (current.helpOpen) return;
-        if (current.commandPaletteOpen || (!isEditableElement(event.target) && !isInsideDialog(event.target))) {
+        if (current.commandPaletteOpen) {
+          const paletteEl = document.querySelector<HTMLElement>("dialog.command-palette[open], .command-palette[aria-modal='true']");
+          if (!paletteEl || isTopmostModalDialog(paletteEl)) {
+            event.preventDefault();
+            current.onOpenCommandPalette();
+          }
+          return;
+        }
+        if (current.helpOpen || modalOpen) return;
+        if (!isEditableElement(event.target) && !isInsideDialog(event.target)) {
           event.preventDefault();
           current.onOpenCommandPalette();
           return;
@@ -83,14 +97,14 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
       if (current.commandPaletteOpen) return;
 
       if (isGlobalSearchShortcut(event)) {
-        if (current.helpOpen || current.commandPaletteOpen) return;
+        if (current.helpOpen || current.commandPaletteOpen || modalOpen) return;
         event.preventDefault();
         current.onFocusSearch();
         return;
       }
 
       const mod = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-      if (mod && !current.helpOpen && !isInsideDialog(event.target)) {
+      if (mod && !current.helpOpen && !modalOpen && !isInsideDialog(event.target)) {
         const lowerKey = event.key.toLowerCase();
         if (event.key === "," && current.onOpenSettings) {
           event.preventDefault();
@@ -126,6 +140,7 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
       if (
         current.mailboxActive
         && !current.helpOpen
+        && !modalOpen
         && !isInsideDialog(event.target)
         && !isInsideDetailPane(event.target)
         && (event.metaKey || event.ctrlKey)
@@ -142,12 +157,17 @@ export function useMailboxHotkeys(handlers: MailboxHotkeysHandlers) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (event.key === "?") {
+        if (current.helpOpen) {
+          if (!helpIsTopmost) return;
+        } else if (modalOpen || isInsideDialog(event.target)) {
+          return;
+        }
         event.preventDefault();
         current.onToggleHelp();
         return;
       }
 
-      if (current.helpOpen || isInsideDialog(event.target)) return;
+      if (current.helpOpen || modalOpen || isInsideDialog(event.target)) return;
 
       if (event.key === "/" && !event.shiftKey) {
         event.preventDefault();

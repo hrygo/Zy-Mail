@@ -4,7 +4,7 @@ import { APP_VERSION } from "../version";
 import { BRAND_DISPLAY_NAME } from "../brand";
 import type { SystemStatus } from "../types";
 import type { HeaderUpdateBadge } from "./Header";
-import { PageHeaderPortal } from "./ui";
+import { Callout, Kbd, PageHeaderPortal, StatusBadge } from "./ui";
 import { HOTKEY_SECTIONS } from "./HotkeysHelpModal";
 import { ServiceStatusPanel } from "./ServiceStatusPanel";
 import { PriorityRulesPanel } from "./PriorityRulesPanel";
@@ -496,14 +496,14 @@ export function SettingsPanel({
                         桌面端默认启用纯黑 Alpha 模板图标，自动适配浅色/深色菜单栏；存在会话或连接异常时在右上角渲染镂空警示圆点。
                       </span>
                     </div>
-                    <span className="settings-pill settings-pill--success">已启用</span>
+                    <StatusBadge tone="success" size="md" shape="pill">已启用</StatusBadge>
                   </div>
                 )}
                 <div className="settings-info-row">
                   <div className="settings-info-row__meta">
                     <span className="settings-info-row__label">交互引导与快捷键</span>
                     <span className="settings-info-row__hint">
-                      上手指南仅保留工作流教学，不再内置重复的桌面偏好与诊断导出表单；可按 <kbd className="settings-kbd">?</kbd> 查看全部快捷键。
+                      上手指南仅保留工作流教学，不再内置重复的桌面偏好与诊断导出表单；可按 <Kbd size="sm">?</Kbd> 查看全部快捷键。
                     </span>
                   </div>
                   <div className="settings-pref-actions">
@@ -692,9 +692,9 @@ export function SettingsPanel({
                     </div>
 
                     {integrationError && (
-                      <p className="settings-card__error" role="alert">
+                      <Callout tone="danger" live="assertive" compact className="settings-card__error">
                         {integrationError}
-                      </p>
+                      </Callout>
                     )}
 
                     {integrationLoading && !integrationStatus ? (
@@ -708,9 +708,9 @@ export function SettingsPanel({
                               宿主激活：{integrationStatus.hostActivation || "unknown"}
                             </span>
                           </div>
-                          <span className={`settings-pill settings-pill--${getIntegrationTone(integrationStatus.status)}`}>
+                          <StatusBadge tone={getIntegrationTone(integrationStatus.status)} size="md" shape="pill">
                             {formatIntegrationState(integrationStatus.status)}
-                          </span>
+                          </StatusBadge>
                         </div>
                         <div className="settings-info-row">
                           <div className="settings-info-row__meta">
@@ -719,9 +719,9 @@ export function SettingsPanel({
                               {integrationStatus.cli.detail || (integrationStatus.cli.inPath ? "已在 PATH 中可用" : "等待加入 PATH 或重新检查")}
                             </span>
                           </div>
-                          <span className={`settings-pill settings-pill--${getIntegrationTone(integrationStatus.cli.status)}`}>
+                          <StatusBadge tone={getIntegrationTone(integrationStatus.cli.status)} size="md" shape="pill">
                             {formatIntegrationState(integrationStatus.cli.status)}
-                          </span>
+                          </StatusBadge>
                         </div>
                         <div className="settings-info-row">
                           <div className="settings-info-row__meta">
@@ -732,9 +732,9 @@ export function SettingsPanel({
                                 : integrationStatus.skills.detail || "暂未检测到需同步的宿主副本"}
                             </span>
                           </div>
-                          <span className={`settings-pill settings-pill--${getIntegrationTone(integrationStatus.skills.status)}`}>
+                          <StatusBadge tone={getIntegrationTone(integrationStatus.skills.status)} size="md" shape="pill">
                             {formatIntegrationState(integrationStatus.skills.status)}
-                          </span>
+                          </StatusBadge>
                         </div>
                         <div className="settings-info-row">
                           <div className="settings-info-row__meta">
@@ -745,9 +745,9 @@ export function SettingsPanel({
                                 : integrationStatus.dshPlugin.detail || "宿主重启后生效"}
                             </span>
                           </div>
-                          <span className={`settings-pill settings-pill--${getIntegrationTone(integrationStatus.dshPlugin.status)}`}>
+                          <StatusBadge tone={getIntegrationTone(integrationStatus.dshPlugin.status)} size="md" shape="pill">
                             {formatIntegrationState(integrationStatus.dshPlugin.status)}
-                          </span>
+                          </StatusBadge>
                         </div>
                       </div>
                     ) : (
@@ -923,9 +923,9 @@ export function SettingsPanel({
                           <div className="settings-hotkey-row" key={item.keys.join("+")}>
                             <dt className="settings-hotkey-keys">
                               {item.keys.map((key) => (
-                                <kbd className="settings-kbd" key={key}>
+                                <Kbd key={key}>
                                   {key}
-                                </kbd>
+                                </Kbd>
                               ))}
                             </dt>
                             <dd className="settings-hotkey-desc">{item.description}</dd>

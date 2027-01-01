@@ -1,25 +1,18 @@
-import React from "react";
+import React, { type HTMLAttributes } from "react";
 import { formatPriorityLabel, normalizePriorityCode } from "../utils/priority-labels";
 
-export function PriorityBadge({ level }: { level?: string }) {
+export interface PriorityBadgeProps extends HTMLAttributes<HTMLSpanElement> {
+  level?: string;
+}
+
+export function PriorityBadge({ level, className, ...props }: PriorityBadgeProps) {
   if (!level) return null;
   const upper = normalizePriorityCode(level);
   const label = formatPriorityLabel(upper);
   const cls = upper === "P0" ? "badge-p0" : upper === "P1" ? "badge-p1" : "badge-p2";
+  const classes = ["zy-priority-badge", cls, className ?? ""].filter(Boolean).join(" ");
   return (
-    <span
-      data-priority-level={upper}
-      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold tracking-wide ${cls}`}
-      style={{
-        padding: "2px 8px",
-        borderRadius: "var(--radius-sm)",
-        fontSize: "var(--font-xs)",
-        fontWeight: "var(--weight-bold)",
-        letterSpacing: "var(--tracking-wide)",
-        display: "inline-flex",
-        alignItems: "center",
-      }}
-    >
+    <span {...props} data-priority-level={upper} className={classes}>
       {label}
     </span>
   );
