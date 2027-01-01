@@ -239,6 +239,21 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   delivery_unverified: "已发出，待确认",
   delivery_failed: "发送失败",
   draft_cancelled: "删除草稿",
+  created: "起草邮件",
+  revised: "修改内容",
+  approval_confirmed: "确认发送许可",
+  confirmation_invalidated: "旧确认已失效",
+  sending: "开始发送",
+  sent: "发送成功",
+  sent_unverified: "已发出，待确认",
+  failed: "发送未完成",
+  cancelled: "删除草稿",
+};
+
+const FALLBACK_MODE_LABELS: Record<string, string> = {
+  new: "新邮件（new）",
+  reply: "线程回复（reply）",
+  "threaded-forward": "线程转发（threaded-forward）",
 };
 
 const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -559,6 +574,8 @@ const DRAFT_ERROR_MESSAGES: Record<string, string> = {
   APPROVAL_CONTENT_MISMATCH: "邮件内容有变化，请重新核对后再发送。",
   APPROVAL_FORCE_REQUIRED: "这个收件人需要额外确认，请先勾选确认项再发送。",
   DRAFT_APPROVAL_ALREADY_CONFIRMED: "这次发送确认已经用过，请重新核对后再发送。",
+  DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE: "云端原邮件已删除或无法定位，无法继续按原线程回复。",
+  DRAFT_DELIVERY_REPLY_TARGET_CHANGED: "云端原邮件标识发生变化，请核对后重新准备发送。",
 };
 
 function safeErrorMessage(error: unknown, fallback: string): string {
@@ -2574,6 +2591,67 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
       const result = await api.sendMailDraft(draftId, sendInput);
       if (requestGenerationRef.current !== requestGeneration) return;
       setDelivery(result);
+      if (result.status === "failed" && result.fallback?.applied) {
+        setApprovalToken(null);
+        setPreview(null);
+        setForceConfirmed(false);
+        setOriginalEmail(null);
+        setOriginalEmailLoading(false);
+        let refreshedDraft: MailDraft | null = null;
+        try {
+          refreshedDraft = await api.mailDraft(draftId);
+        } catch {
+          refreshedDraft = null;
+        }
+        if (requestGenerationRef.current !== requestGeneration) return;
+        let nextPreview: MailDraftPreview | null = null;
+        try {
+          nextPreview = await api.previewMailDraft(draftId, {});
+        } catch {
+          nextPreview = null;
+        }
+        if (requestGenerationRef.current !== requestGeneration) return;
+        if (api.mailDraftEvents) {
+          try {
+            const eventPage = await api.mailDraftEvents(draftId);
+            if (requestGenerationRef.current !== requestGeneration) return;
+            setEvents(eventPage.data || []);
+          } catch {
+            // Non-blocking audit refresh.
+          }
+        }
+        if (refreshedDraft) {
+          const updatedDraft: MailDraft = nextPreview
+            ? {
+              ...refreshedDraft,
+              status: nextPreview.status,
+              approved_revision_id: nextPreview.revision_id,
+              approved_content_hash: nextPreview.content_hash,
+              approval_expires_at: nextPreview.approval_expires_at,
+              approval_confirmed_at: null,
+            }
+            : refreshedDraft;
+          setDraft(updatedDraft);
+          const nextSummary = summaryFromDraft(updatedDraft);
+          setSummaries((current) =>
+            current.map((item) => (item.draft_id === draftId ? nextSummary : item)),
+          );
+        }
+        if (nextPreview) {
+          setPreview(nextPreview);
+          setApprovalToken(nextPreview.approval_token);
+          setForceConfirmed(false);
+          setMessage(
+            nextPreview.force_required
+              ? "云端原邮件已删除或无法定位，已自动改为新邮件方式并保留收件人、正文与附件；请先勾选下方受保护收件人确认项，再点击「确认发送」。"
+              : "云端原邮件已删除或无法定位，已自动改为新邮件方式并保留收件人、正文与附件；核对无误后点击「确认发送」即可发出。",
+          );
+        } else {
+          setMessage("云端原邮件已删除或无法定位，已自动改为新邮件方式并保留收件人、正文与附件；请点击「准备发送」重新核对后发出。");
+        }
+        onDashboardUpdate?.();
+        return;
+      }
       if (result.status !== "failed") {
         setApprovalToken(null);
         setPreview(null);
@@ -2604,12 +2682,25 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
             : item
         )
       );
+      if (api.mailDraftEvents) {
+        void api
+          .mailDraftEvents(draftId)
+          .then((res) => {
+            if (requestGenerationRef.current !== requestGeneration) return;
+            setEvents(res.data || []);
+          })
+          .catch(() => {
+            // Non-blocking audit refresh.
+          });
+      }
       setMessage(
         result.status === "sent"
           ? "邮件已发送完成。"
           : result.status === "sent_unverified"
             ? "邮件已经交给邮箱发出，但还需要一步确认。请不要重发，按页面提示处理即可。"
-            : "邮件没有发送成功，请检查草稿状态。"
+            : result.last_error_code === "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE"
+              ? "云端原邮件已删除或无法定位，邮件尚未发出；请编辑改为新邮件方式后重新准备发送。"
+              : "邮件没有发送成功，请检查草稿状态。"
       );
       onDashboardUpdate?.();
     } catch (caught) {
@@ -3183,6 +3274,14 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
           description: "请稍候，发送完成前请勿关闭或切换页面。",
         };
       case "failed":
+        if (draft.last_error_code === "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE") {
+          return {
+            tone: "attention",
+            icon: "alert-triangle",
+            title: "云端原邮件已删除或无法定位",
+            description: "原邮件在邮箱服务端已不存在，邮件尚未发出；可编辑改为新邮件方式后重新准备发送。",
+          };
+        }
         return {
           tone: "danger",
           icon: "alert-triangle",
@@ -5297,51 +5396,110 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
 
                     <div className="mail-draft-audit-timeline">
                       {events.length > 0 ? (
-                        events.map((evt) => (
-                          <div key={evt.event_id} className="mail-draft-timeline-item">
-                            <div className="mail-draft-timeline-bullet" />
-                            <div className="mail-draft-timeline-content">
-                              <div className="mail-draft-timeline-header">
-                                <span className="mail-draft-timeline-type">
-                                  {EVENT_TYPE_LABELS[evt.event_type] ?? "更新了邮件"}
-                                </span>
-                                <span className="mail-draft-timeline-time">{formatDate(evt.created_at)}</span>
-                              </div>
-                              <p className="mail-draft-timeline-actor">
-                                {isAgentActor(evt.actor) ? "AI 助手" : actorLabel(evt.actor)}
-                              </p>
-                              {evt.revision_id && api.mailDraftRevision && (
-                                <div className="mail-draft-timeline-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-xs"
-                                    data-testid={`mail-draft-view-revision-${evt.revision_id}`}
-                                    onClick={() => void handleInspectRevision(evt.revision_id!)}
-                                    disabled={revisionLoading}
-                                  >
-                                    {inspectedRevision?.revision_id === evt.revision_id ? "收起这一版内容" : "查看这一版内容"}
-                                  </button>
+                        events.map((evt) => {
+                          const isFallbackRevision = evt.event_type === "revised" && evt.payload?.fallback_applied === true;
+                          const errorCode = typeof evt.payload?.error_code === "string" ? evt.payload.error_code : null;
+                          const mappedFailureReason = errorCode && Object.hasOwn(DRAFT_ERROR_MESSAGES, errorCode)
+                            ? DRAFT_ERROR_MESSAGES[errorCode]
+                            : null;
+                          const fallbackReasonCode = typeof evt.payload?.fallback_reason === "string"
+                            ? evt.payload.fallback_reason
+                            : "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE";
+                          const previousModeLabel = typeof evt.payload?.previous_mode === "string"
+                            ? (FALLBACK_MODE_LABELS[evt.payload.previous_mode] ?? evt.payload.previous_mode)
+                            : FALLBACK_MODE_LABELS.reply;
+                          const nextModeLabel = typeof evt.payload?.next_mode === "string"
+                            ? (FALLBACK_MODE_LABELS[evt.payload.next_mode] ?? evt.payload.next_mode)
+                            : FALLBACK_MODE_LABELS.new;
+                          const fallbackApprovalLabel = (() => {
+                            if (!isFallbackRevision) return null;
+                            if ((draft.status === "sent" || draft.status === "sent_unverified")
+                              && draft.current_revision_id === evt.revision_id) {
+                              return "已重新确认并发送";
+                            }
+                            if ((hasPreviewConfirmation && preview?.revision_id === evt.revision_id)
+                              || (draft.status === "awaiting_confirmation" && draft.approved_revision_id === evt.revision_id)) {
+                              return "已生成新修订预览，待确认发送";
+                            }
+                            if (draft.current_revision_id && evt.revision_id && draft.current_revision_id !== evt.revision_id) {
+                              return "已被更新修订替代";
+                            }
+                            return "旧审批已失效，需重新确认发送";
+                          })();
+                          const replyTargetClue = typeof evt.payload?.reply_target_clue === "string"
+                            ? evt.payload.reply_target_clue
+                            : null;
+                          return (
+                            <div key={evt.event_id} className="mail-draft-timeline-item">
+                              <div className="mail-draft-timeline-bullet" />
+                              <div className="mail-draft-timeline-content">
+                                <div className="mail-draft-timeline-header">
+                                  <span className="mail-draft-timeline-type">
+                                    {isFallbackRevision
+                                      ? "自动切换为新邮件模式"
+                                      : (EVENT_TYPE_LABELS[evt.event_type] ?? "更新了邮件")}
+                                  </span>
+                                  <span className="mail-draft-timeline-time">{formatDate(evt.created_at)}</span>
                                 </div>
-                              )}
-                              <details className="mail-draft-meta-disclosure mail-draft-tech-details">
-                                <summary>技术详情（排查问题时使用）</summary>
-                                <div className="mail-draft-tech-details__body">
-                                  <p className="mail-draft-timeline-hash">
-                                    操作账号：<code>{evt.actor}</code>
-                                  </p>
-                                  {evt.revision_id && (
-                                    <p className="mail-draft-timeline-hash">
-                                      修订编号：<code>{evt.revision_id}</code>
+                                <p className="mail-draft-timeline-actor">
+                                  {isAgentActor(evt.actor) ? "AI 助手" : actorLabel(evt.actor)}
+                                </p>
+                                {isFallbackRevision && (
+                                  <div className="mail-draft-timeline-fallback" data-testid="mail-draft-event-fallback-detail">
+                                    <p className="mail-draft-muted">
+                                      回退原因：云端原邮件已删除或无法定位（{fallbackReasonCode}）
                                     </p>
-                                  )}
-                                  <p className="mail-draft-timeline-hash">
-                                    记录校验：<code>{evt.payload_hash}</code>
+                                    <p className="mail-draft-muted">
+                                      模式变化：{previousModeLabel} → {nextModeLabel}
+                                    </p>
+                                    <p className="mail-draft-muted">
+                                      审批绑定：{fallbackApprovalLabel}
+                                    </p>
+                                  </div>
+                                )}
+                                {!isFallbackRevision && (evt.event_type === "failed" || evt.event_type === "delivery_failed") && errorCode && (
+                                  <p className="mail-draft-muted" data-testid="mail-draft-event-error-detail">
+                                    {mappedFailureReason ? `${mappedFailureReason}（${errorCode}）` : `错误代码：${errorCode}`}
                                   </p>
-                                </div>
-                              </details>
+                                )}
+                                {evt.revision_id && api.mailDraftRevision && (
+                                  <div className="mail-draft-timeline-actions">
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-xs"
+                                      data-testid={`mail-draft-view-revision-${evt.revision_id}`}
+                                      onClick={() => void handleInspectRevision(evt.revision_id!)}
+                                      disabled={revisionLoading}
+                                    >
+                                      {inspectedRevision?.revision_id === evt.revision_id ? "收起这一版内容" : "查看这一版内容"}
+                                    </button>
+                                  </div>
+                                )}
+                                <details className="mail-draft-meta-disclosure mail-draft-tech-details">
+                                  <summary>技术详情（排查问题时使用）</summary>
+                                  <div className="mail-draft-tech-details__body">
+                                    <p className="mail-draft-timeline-hash">
+                                      操作账号：<code>{evt.actor}</code>
+                                    </p>
+                                    {evt.revision_id && (
+                                      <p className="mail-draft-timeline-hash">
+                                        修订编号：<code>{evt.revision_id}</code>
+                                      </p>
+                                    )}
+                                    {replyTargetClue && (
+                                      <p className="mail-draft-timeline-hash">
+                                        原回复目标线索：<code>{replyTargetClue}</code>
+                                      </p>
+                                    )}
+                                    <p className="mail-draft-timeline-hash">
+                                      记录校验：<code>{evt.payload_hash}</code>
+                                    </p>
+                                  </div>
+                                </details>
+                              </div>
                             </div>
-                          </div>
-                        ))
+                          );
+                        })
                       ) : (
                         <div className="mail-draft-timeline-item">
                           <div className="mail-draft-timeline-bullet active" />
@@ -5382,7 +5540,10 @@ export function MailDraftsPanel({ api: providedApi, initialComposeNew, initialSt
                 <div className="mail-draft-dock-stage">
                   {hasPreviewConfirmation ? (
                     <span className="mail-draft-dock-status-text mail-draft-dock-status-text--ready">
-                      <UiIcon name="shield-check" size={14} /> 核对无误后，点击右侧「确认发送」
+                      <UiIcon name="shield-check" size={14} />{" "}
+                      {delivery?.fallback?.applied && delivery.fallback.revision_id === preview?.revision_id
+                        ? "云端原邮件已删除，已切换为新邮件模式 · 核对后点击右侧「确认发送」"
+                        : "核对无误后，点击右侧「确认发送」"}
                     </span>
                   ) : draft.status === "awaiting_confirmation" ? (
                     <span className="mail-draft-dock-status-text mail-draft-dock-status-text--pending">

@@ -1,5 +1,7 @@
+import { hashCanonical, stableStringify } from "../../domain/canonical.js";
+import { addThreadSubjectPrefix } from "../../domain/draft/thread-subject.js";
 import { WorkspaceError } from "../../domain/errors.js";
-import { newPublicId } from "../../domain/ids.js";
+import { isPublicId, newPublicId } from "../../domain/ids.js";
 import { redactText } from "../../domain/redaction.js";
 
 /**
@@ -49,6 +51,16 @@ function assertAuthorizedInputObject(input) {
 }
 const SAFE_IDENTIFIER = /^[A-Za-z0-9@._:+<>=-]{1,512}$/u;
 const SAFE_FAILURE = /^[A-Za-z0-9_.:-]{1,120}$/u;
+const REPLY_TARGET_FALLBACK_REASON = "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE";
+const REPLY_TARGET_FALLBACK_RETRY_HINT =
+  '云端原邮件已删除或无法定位，已自动生成新邮件修订（mode: "new"），请重新预览并在 UI 确认后发送';
+const FALLBACK_APPROVAL_STATUSES = new Set([
+  "reconfirmation_required",
+  "awaiting_confirmation",
+  "approved",
+  "confirmed_and_sent",
+  "superseded_by_newer_revision",
+]);
 
 function deliveryError(code, message, status = 500, cause) {
   return new WorkspaceError(code, message, {
@@ -123,6 +135,32 @@ function classifyDeliveryFailure(error) {
   };
 }
 
+function isTransientReplyTargetReadFailure(error) {
+  if (!error) return false;
+  if (error.retryable === true) return true;
+  if (Number.isInteger(error.status) && error.status >= 500) return true;
+  if (error.name === "SessionExpiredError") return true;
+  if (classifyDeliveryFailure(error).recoverable) return true;
+  const text = String(error instanceof Error ? error.message : error ?? "");
+  return /429|rate.?limit|temporar|timeout|timed out|service unavailable|bad gateway|gateway timeout/i.test(text);
+}
+
+function lookupLocalReplyTarget(db, replyTo) {
+  if (typeof replyTo !== "string" || replyTo.trim() === "") return null;
+  try {
+    const row = db.prepare(
+      "SELECT id, subject FROM emails WHERE api_mid = ? ORDER BY id DESC LIMIT 1",
+    ).get(replyTo.trim());
+    if (!row || !Number.isSafeInteger(Number(row.id)) || Number(row.id) < 1) return null;
+    return {
+      id: Number(row.id),
+      subject: typeof row.subject === "string" ? row.subject : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 function deliveryMessage(error) {
   return redactText(stripUnpersistableCharacters(error instanceof Error ? error.message : error ?? ""))
     .replace(/(^|[\s("'=])\/[^\s"'`,;)]*/g, "$1[path]")
@@ -148,12 +186,333 @@ const UNPERSISTABLE_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-
 const MAX_ERROR_DETAIL = 2000;
 // Must match the bound `safeText` enforces on `retry_hint`.
 const MAX_RETRY_HINT = 500;
+const MAX_SUBJECT_LENGTH = 998;
 
 function stripUnpersistableCharacters(value) {
   // A space rather than a deletion: control bytes carry nothing a reader
   // needs, and gluing the surrounding words together would corrupt them. The
   // existing whitespace collapse then normalises the result.
   return String(value ?? "").replace(UNPERSISTABLE_CHARACTERS, " ");
+}
+
+function maskReplyTargetMid(replyTo) {
+  if (typeof replyTo !== "string") return null;
+  const cleaned = redactText(stripUnpersistableCharacters(replyTo))
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[email]")
+    .replace(/[\\/\s]+/g, "_")
+    .trim();
+  if (!cleaned) return null;
+  if (cleaned.length <= 6) return `${cleaned.slice(0, 2)}***`;
+  if (cleaned.length <= 10) return `${cleaned.slice(0, 3)}…${cleaned.slice(-2)}`;
+  return `${cleaned.slice(0, 4)}…${cleaned.slice(-3)}`;
+}
+
+function sanitizeFallbackEventPayload(value) {
+  if (Array.isArray(value)) return value.map(sanitizeFallbackEventPayload);
+  if (!value || typeof value !== "object") return value;
+  const forbidden = new Set([
+    "absolute_path",
+    "file_path",
+    "object_key",
+    "path",
+    "staging_path",
+    "temporary_path",
+    "token",
+    "approval_token",
+    "password",
+    "secret",
+    "cookie",
+    "sid",
+  ]);
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !forbidden.has(key.toLowerCase()))
+      .map(([key, child]) => [key, sanitizeFallbackEventPayload(child)]),
+  );
+}
+
+function publicFallback(value) {
+  if (!value || typeof value !== "object" || value.applied !== true) return null;
+  if (typeof value.previous_revision_id !== "string" || !isPublicId(value.previous_revision_id, "dv")) return null;
+  if (typeof value.revision_id !== "string" || !isPublicId(value.revision_id, "dv")) return null;
+  if (!Number.isSafeInteger(value.revision_no) || value.revision_no < 2) return null;
+  const approvalStatus = FALLBACK_APPROVAL_STATUSES.has(value.approval_status)
+    ? value.approval_status
+    : "reconfirmation_required";
+  return {
+    applied: true,
+    reason: typeof value.reason === "string" && SAFE_FAILURE.test(value.reason)
+      ? value.reason
+      : REPLY_TARGET_FALLBACK_REASON,
+    previous_mode: value.previous_mode === "threaded-forward" ? "threaded-forward" : "reply",
+    next_mode: "new",
+    previous_revision_id: value.previous_revision_id,
+    revision_id: value.revision_id,
+    revision_no: value.revision_no,
+    approval_status: approvalStatus,
+  };
+}
+
+function deriveFallbackSubject(existingSubject, cachedSubject) {
+  const current = typeof existingSubject === "string"
+    ? stripUnpersistableCharacters(existingSubject).replace(/[\r\n]+/g, " ").trim()
+    : "";
+  const cached = typeof cachedSubject === "string"
+    ? stripUnpersistableCharacters(cachedSubject).replace(/[\r\n]+/g, " ").trim()
+    : "";
+  const source = current || cached;
+  const prefixed = addThreadSubjectPrefix(source, "reply") || current || "Re:";
+  return prefixed.slice(0, MAX_SUBJECT_LENGTH);
+}
+
+function deriveFallbackApprovalStatus(db, draftId, fallbackRevisionId) {
+  try {
+    const draft = db.prepare(
+      `SELECT status, current_revision_id, approved_revision_id, approval_confirmed_at
+       FROM mail_drafts WHERE draft_id = ?`,
+    ).get(draftId);
+    if (!draft) return "reconfirmation_required";
+    if (draft.current_revision_id && draft.current_revision_id !== fallbackRevisionId) {
+      return "superseded_by_newer_revision";
+    }
+    if ((draft.status === "sent" || draft.status === "sent_unverified")
+      && draft.current_revision_id === fallbackRevisionId) {
+      return "confirmed_and_sent";
+    }
+    if (draft.status === "awaiting_confirmation" && draft.approved_revision_id === fallbackRevisionId) {
+      if (draft.approval_confirmed_at) return "approved";
+      const approvedGrant = db.prepare(
+        `SELECT 1 AS ok FROM mail_approval_requests
+         WHERE draft_id = ? AND revision_id = ? AND status = 'approved' LIMIT 1`,
+      ).get(draftId, fallbackRevisionId);
+      return approvedGrant ? "approved" : "awaiting_confirmation";
+    }
+    return "reconfirmation_required";
+  } catch {
+    return "reconfirmation_required";
+  }
+}
+
+function lookupPersistedFallback(db, draftId, previousRevisionId) {
+  if (!isPublicId(draftId, "dr") || !isPublicId(previousRevisionId, "dv")) return null;
+  try {
+    const rows = db.prepare(
+      `SELECT revision_id, payload_json
+       FROM mail_draft_events
+       WHERE draft_id = ? AND event_type = 'revised'
+       ORDER BY rowid DESC`,
+    ).all(draftId);
+    for (const row of rows) {
+      let payload;
+      try {
+        payload = JSON.parse(row.payload_json || "{}");
+      } catch {
+        continue;
+      }
+      if (payload?.fallback_applied !== true || payload?.previous_revision_id !== previousRevisionId) {
+        continue;
+      }
+      const nextRevisionId = typeof payload.revision_id === "string" ? payload.revision_id : row.revision_id;
+      return publicFallback({
+        applied: true,
+        reason: payload.fallback_reason || REPLY_TARGET_FALLBACK_REASON,
+        previous_mode: payload.previous_mode || "reply",
+        next_mode: payload.next_mode || "new",
+        previous_revision_id: previousRevisionId,
+        revision_id: nextRevisionId,
+        revision_no: Number(payload.revision_no),
+        approval_status: deriveFallbackApprovalStatus(db, draftId, nextRevisionId),
+      });
+    }
+  } catch {
+    // Non-fatal read fallback.
+  }
+  return null;
+}
+
+function parseRevisionAddressList(jsonText) {
+  try {
+    const parsed = JSON.parse(jsonText || "[]");
+    return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Append an immutable `mode: "new"` fallback revision after a reply draft has
+ * been provably settled as `failed` / `not_sent` due to a deleted cloud reply
+ * target while the original message exists in the local mailbox cache.
+ *
+ * Never consumes or carries over the prior approval: `mail_drafts` resets to
+ * `status = 'draft'` with cleared approval columns and a new canonical
+ * `content_hash`, so sending still requires fresh preview + human confirmation
+ * (including protected-recipient `force` confirmation).
+ */
+function appendReplyUnavailableFallbackRevision({
+  db,
+  draftId,
+  expectedRevisionId,
+  actor,
+  localTarget,
+  replyTo,
+}) {
+  if (!db || typeof db.transaction !== "function") return null;
+  try {
+    return db.transaction(() => {
+      const draftRow = db.prepare(
+        `SELECT draft_id, version, current_revision_id, status, updated_at
+         FROM mail_drafts WHERE draft_id = ?`,
+      ).get(draftId);
+      if (!draftRow
+        || draftRow.status !== "failed"
+        || draftRow.current_revision_id !== expectedRevisionId
+        || !Number.isSafeInteger(draftRow.version)) {
+        return null;
+      }
+      const revisionRow = db.prepare(
+        `SELECT revision_id, draft_id, revision_no, to_json, cc_json, bcc_json,
+                subject, html_body, mode
+         FROM mail_draft_revisions
+         WHERE revision_id = ? AND draft_id = ?`,
+      ).get(expectedRevisionId, draftId);
+      if (!revisionRow || revisionRow.mode !== "reply" || typeof revisionRow.html_body !== "string") {
+        return null;
+      }
+      const to = parseRevisionAddressList(revisionRow.to_json);
+      const cc = parseRevisionAddressList(revisionRow.cc_json);
+      const bcc = parseRevisionAddressList(revisionRow.bcc_json);
+      if (!to || to.length === 0 || !cc || !bcc) return null;
+
+      const attachments = db.prepare(
+        `SELECT attachment_order, resource_id, filename, media_type, size, content_hash
+         FROM mail_draft_revision_attachments
+         WHERE revision_id = ?
+         ORDER BY attachment_order ASC`,
+      ).all(expectedRevisionId);
+
+      const nextSubject = deriveFallbackSubject(revisionRow.subject, localTarget?.subject);
+      const nextRevisionId = newPublicId("dv");
+      const revisionNo = draftRow.version + 1;
+      const createdAt = typeof draftRow.updated_at === "string" && draftRow.updated_at
+        ? draftRow.updated_at
+        : new Date().toISOString();
+
+      const descriptor = {
+        schema_version: 1,
+        to,
+        cc,
+        bcc,
+        subject: nextSubject,
+        html_body: revisionRow.html_body,
+        mode: "new",
+        reply_to_api_mid: null,
+        reply_target_rfc_message_id: null,
+        attachments: attachments.map((attachment) => ({
+          resource_id: attachment.resource_id,
+          filename: attachment.filename,
+          media_type: attachment.media_type,
+          size: attachment.size,
+          content_hash: attachment.content_hash,
+        })),
+      };
+      const nextContentHash = hashCanonical("mail-draft-content", 1, descriptor);
+
+      db.prepare(
+        `INSERT INTO mail_draft_revisions
+         (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json,
+          subject, html_body, mode, reply_to_api_mid, reply_target_rfc_message_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, NULL, ?, ?)`,
+      ).run(
+        nextRevisionId,
+        draftId,
+        revisionNo,
+        nextContentHash,
+        stableStringify(to),
+        stableStringify(cc),
+        stableStringify(bcc),
+        nextSubject,
+        revisionRow.html_body,
+        actor,
+        createdAt,
+      );
+
+      for (const [index, attachment] of attachments.entries()) {
+        db.prepare(
+          `INSERT INTO mail_draft_revision_attachments
+           (revision_id, attachment_order, resource_id, filename, media_type, size, content_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          nextRevisionId,
+          index,
+          attachment.resource_id,
+          attachment.filename,
+          attachment.media_type,
+          attachment.size,
+          attachment.content_hash,
+        );
+      }
+
+      const updated = db.prepare(
+        `UPDATE mail_drafts
+         SET version = ?, current_revision_id = ?, status = 'draft',
+             approved_revision_id = NULL, approved_content_hash = NULL,
+             approval_expires_at = NULL, approval_confirmed_at = NULL,
+             updated_at = ?
+         WHERE draft_id = ? AND version = ? AND current_revision_id = ? AND status = 'failed'`,
+      ).run(
+        revisionNo,
+        nextRevisionId,
+        createdAt,
+        draftId,
+        draftRow.version,
+        expectedRevisionId,
+      );
+      if (Number(updated.changes) !== 1) {
+        throw new Error("Draft state changed while recording reply fallback revision");
+      }
+
+      const clue = maskReplyTargetMid(replyTo);
+      const eventPayload = sanitizeFallbackEventPayload({
+        previous_revision_id: expectedRevisionId,
+        revision_id: nextRevisionId,
+        revision_no: revisionNo,
+        content_hash: nextContentHash,
+        fallback_applied: true,
+        fallback_reason: REPLY_TARGET_FALLBACK_REASON,
+        previous_mode: "reply",
+        next_mode: "new",
+        approval_status: "reconfirmation_required",
+        ...(clue ? { reply_target_clue: clue } : {}),
+      });
+      db.prepare(
+        `INSERT INTO mail_draft_events
+         (event_id, draft_id, revision_id, event_type, payload_hash, payload_json, actor, created_at)
+         VALUES (?, ?, ?, 'revised', ?, ?, ?, ?)`,
+      ).run(
+        newPublicId("de"),
+        draftId,
+        nextRevisionId,
+        hashCanonical("mail-draft-event", 1, eventPayload),
+        stableStringify(eventPayload),
+        actor,
+        createdAt,
+      );
+
+      return publicFallback({
+        applied: true,
+        reason: REPLY_TARGET_FALLBACK_REASON,
+        previous_mode: "reply",
+        next_mode: "new",
+        previous_revision_id: expectedRevisionId,
+        revision_id: nextRevisionId,
+        revision_no: revisionNo,
+        approval_status: "reconfirmation_required",
+      });
+    })();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -559,6 +918,51 @@ export function createMailDraftDeliveryUseCase({
     let verification = null;
     let attachmentMaterialization = null;
 
+    const settleReplyTargetUnavailable = ({ replyTo: targetMid, causeError = null }) => {
+      if (isTransientReplyTargetReadFailure(causeError)) {
+        const classified = classifyDeliveryFailure(causeError);
+        return finish({
+          draftId,
+          actor: actor,
+          revisionId,
+          status: "failed",
+          errorCode: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+          errorDetail: deliveryMessage(causeError),
+          recoverable: true,
+          retryHint: classified.retryHint,
+          attachmentMaterialization: pendingMaterialization(request.attachments.length),
+        });
+      }
+      const revisionRow = revisionId
+        ? db.prepare("SELECT mode FROM mail_draft_revisions WHERE revision_id = ? AND draft_id = ?").get(revisionId, draftId)
+        : null;
+      const localTarget = !remoteStarted && revisionRow?.mode === "reply"
+        ? lookupLocalReplyTarget(db, targetMid)
+        : null;
+      const canFallback = Boolean(!remoteStarted && revisionRow?.mode === "reply" && localTarget);
+      const settled = finish({
+        draftId,
+        actor: actor,
+        revisionId,
+        status: "failed",
+        errorCode: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+        ...(causeError ? { errorDetail: deliveryMessage(causeError) } : {}),
+        recoverable: false,
+        ...(canFallback ? { retryHint: REPLY_TARGET_FALLBACK_RETRY_HINT } : {}),
+        attachmentMaterialization: pendingMaterialization(request.attachments.length),
+      });
+      if (!canFallback || settled.server_accepted) return settled;
+      const fallback = appendReplyUnavailableFallbackRevision({
+        db,
+        draftId,
+        expectedRevisionId: revisionId,
+        actor,
+        localTarget,
+        replyTo: targetMid,
+      });
+      return fallback ? { ...settled, fallback } : settled;
+    };
+
     try {
       let session;
       try {
@@ -590,14 +994,7 @@ export function createMailDraftDeliveryUseCase({
         if (replyTo !== null) {
           targetMessage = await session.readMessage(replyTo, { includeEmlFallback: false });
           if (!targetMessage?.messageId) {
-            return finish({
-              draftId,
-              actor: actor,
-              revisionId,
-              status: "failed",
-              errorCode: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
-              attachmentMaterialization: pendingMaterialization(request.attachments.length),
-            });
+            return settleReplyTargetUnavailable({ replyTo });
           }
           if (target.expectedMessageId !== null && targetMessage.messageId !== target.expectedMessageId) {
             return finish({
@@ -611,24 +1008,17 @@ export function createMailDraftDeliveryUseCase({
           }
         }
       } catch (error) {
-        if (error instanceof WorkspaceError) {
+        if (error instanceof WorkspaceError && error.code === "DRAFT_DELIVERY_REPLY_TARGET_INVALID") {
           return finish({
             draftId,
             actor: actor,
             revisionId,
             status: "failed",
-            errorCode: error.code === "DRAFT_DELIVERY_REPLY_TARGET_INVALID" ? error.code : "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+            errorCode: "DRAFT_DELIVERY_REPLY_TARGET_INVALID",
             attachmentMaterialization: pendingMaterialization(request.attachments.length),
           });
         }
-        return finish({
-          draftId,
-          actor: actor,
-          revisionId,
-          status: "failed",
-          errorCode: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
-          attachmentMaterialization: pendingMaterialization(request.attachments.length),
-        });
+        return settleReplyTargetUnavailable({ replyTo, causeError: error });
       }
 
       // Refuse the irreversible step when the stored revision would leave the
@@ -1031,7 +1421,7 @@ export function createMailDraftDeliveryUseCase({
 
   function replayResult(requestId, knownAttempt = null) {
     const attempt = knownAttempt ?? attemptsService.findByRequestId(requestId);
-    return deliveryResultForStage(attempt?.stage ?? null, {
+    const base = deliveryResultForStage(attempt?.stage ?? null, {
       delivery_id: attempt?.delivery_id ?? null,
       request_id: attempt?.request_id ?? requestId,
       draft_id: attempt?.draft_id ?? null,
@@ -1045,6 +1435,20 @@ export function createMailDraftDeliveryUseCase({
       // had just been handed.
       verification: attempt?.verification ?? null,
     });
+    if (attempt?.stage === "not_sent"
+      && attempt?.safe_error_code === REPLY_TARGET_FALLBACK_REASON
+      && attempt?.draft_id
+      && attempt?.revision_id) {
+      const fallback = lookupPersistedFallback(db, attempt.draft_id, attempt.revision_id);
+      if (fallback) {
+        return {
+          ...base,
+          retry_hint: REPLY_TARGET_FALLBACK_RETRY_HINT,
+          fallback,
+        };
+      }
+    }
+    return base;
   }
 
   return Object.freeze({

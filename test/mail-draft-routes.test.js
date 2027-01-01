@@ -793,3 +793,69 @@ test("POST /api/mail-drafts/:draft_id/resolve-unverified settles sent_unverified
   assert.equal(r3.statusCode, 200, r3.body);
   assert.equal(r3.json().status, "cancelled");
 });
+
+test("send route projects reply-unavailable fallback metadata within the OpenAPI allowlist", async (t) => {
+  const draftId = newPublicId("dr");
+  const prevRevId = newPublicId("dv");
+  const nextRevId = newPublicId("dv");
+  const token = `zat_v1_${"d".repeat(32)}`;
+  const { app } = await fixture(t, {
+    mailDraftApprovalGrantsService: unusedGrantsStub(),
+    mailDraftDeliveryService: {
+      async confirmAndSend() {
+        return {
+          draft_id: draftId,
+          revision_id: prevRevId,
+          status: "failed",
+          server_accepted: false,
+          sent_api_mid: null,
+          sent_rfc_message_id: null,
+          last_error_code: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+          verification: { ok: false, attempts: 0, failures: [] },
+          attachment_materialization: {
+            status: "pending",
+            total: 0,
+            materialized: 0,
+            pending_count: 0,
+            error_count: 0,
+            reasons: [],
+          },
+          fallback: {
+            applied: true,
+            reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+            previous_mode: "reply",
+            next_mode: "new",
+            previous_revision_id: prevRevId,
+            revision_id: nextRevId,
+            revision_no: 2,
+            approval_status: "reconfirmation_required",
+            reply_target_clue: "must-not-escape-route",
+            secret_path: "/private/file",
+          },
+        };
+      },
+    },
+  });
+  const cookie = await sessionCookie(app);
+  const response = await app.inject({
+    method: "POST",
+    url: `/api/mail-drafts/${draftId}/send`,
+    headers: requestHeaders(cookie),
+    payload: { approval_token: token },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  const json = response.json();
+  assert.equal(json.status, "failed");
+  assert.equal(json.server_accepted, false);
+  assert.deepEqual(json.fallback, {
+    applied: true,
+    reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+    previous_mode: "reply",
+    next_mode: "new",
+    previous_revision_id: prevRevId,
+    revision_id: nextRevId,
+    revision_no: 2,
+    approval_status: "reconfirmation_required",
+  });
+  assert.doesNotMatch(response.body, /must-not-escape-route|\/private\/file/);
+});

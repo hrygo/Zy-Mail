@@ -541,7 +541,7 @@ const schemas = {
     },
     send: {
       group: "data",
-      description: "消费 UI 已批准的持久化请求并通过共享投递链发送、回读验证。使用 `zy-mail draft send <draft_id> --actor <actor> --approval-request <approval_request_id> --request-id <request_id>`；批准请求 ID 仅为定位符，令牌或布尔参数不能授予发送权限。",
+      description: "消费 UI 已批准的持久化请求并通过共享投递链发送、回读验证。使用 `zy-mail draft send <draft_id> --actor <actor> --approval-request <approval_request_id> --request-id <request_id>`；批准请求 ID 仅为定位符，令牌或布尔参数不能授予发送权限。若 mode=reply 草稿在未发出前命中云端原邮件已删除（DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE）且本地缓存存在原件，会自动追加无损 mode=new 修订并返回 PREVIEW_DRAFT，须重新预览并在 UI 批准后方可发送。",
       input: {
         type: "object",
         additionalProperties: false,

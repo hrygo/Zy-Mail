@@ -29,9 +29,11 @@ import { createMailDeliveryAttemptsService } from "./mail-delivery-attempts.js";
 // A failure code is a short machine token. Anything else in `verification`
 // is server- or filesystem-shaped and never reaches an agent.
 const SAFE_FAILURE = /^[A-Za-z0-9_.:-]{1,120}$/u;
+const SAFE_REASON = /^[A-Z][A-Z0-9_]{0,80}$/u;
+const MODES = new Set(["new", "reply", "threaded-forward"]);
 
-const DRAFT_COLUMNS = `status, current_revision_id, sent_api_mid, sent_rfc_message_id,
-       last_error_code, updated_at`;
+const DRAFT_COLUMNS = `status, current_revision_id, approved_revision_id, approval_confirmed_at,
+       sent_api_mid, sent_rfc_message_id, last_error_code, updated_at`;
 
 function queryError(code, message, status, details, retryable = false) {
   return new WorkspaceError(code, message, { status, retryable, details });
@@ -113,8 +115,75 @@ export function createAgentMailDeliveryQueryService({ db, attemptsService } = {}
     return db.prepare(`SELECT ${DRAFT_COLUMNS} FROM mail_drafts WHERE draft_id = ?`).get(draftId) ?? null;
   }
 
+  function deriveApprovalStatus(draftId, draft, fallbackRevisionId) {
+    if (!draft) return "reconfirmation_required";
+    if (draft.current_revision_id && draft.current_revision_id !== fallbackRevisionId) {
+      return "superseded_by_newer_revision";
+    }
+    if ((draft.status === "sent" || draft.status === "sent_unverified")
+      && draft.current_revision_id === fallbackRevisionId) {
+      return "confirmed_and_sent";
+    }
+    if (draft.status === "awaiting_confirmation" && draft.approved_revision_id === fallbackRevisionId) {
+      if (draft.approval_confirmed_at) return "approved";
+      const approvedGrant = db.prepare(
+        `SELECT 1 AS ok FROM mail_approval_requests
+         WHERE draft_id = ? AND revision_id = ? AND status = 'approved' LIMIT 1`,
+      ).get(draftId, fallbackRevisionId);
+      return approvedGrant ? "approved" : "awaiting_confirmation";
+    }
+    return "reconfirmation_required";
+  }
+
+  function readFallback(draftId, draft, { previousRevisionId = null } = {}) {
+    const rows = db.prepare(
+      `SELECT revision_id, payload_json
+       FROM mail_draft_events
+       WHERE draft_id = ? AND event_type = 'revised'
+       ORDER BY rowid DESC`,
+    ).all(draftId);
+    for (const row of rows) {
+      let payload;
+      try {
+        payload = JSON.parse(row.payload_json || "{}");
+      } catch {
+        continue;
+      }
+      if (payload?.fallback_applied !== true) continue;
+      if (previousRevisionId && payload?.previous_revision_id !== previousRevisionId) continue;
+      const prevRev = typeof payload.previous_revision_id === "string" && isPublicId(payload.previous_revision_id, "dv")
+        ? payload.previous_revision_id
+        : null;
+      const nextRevCandidate = typeof payload.revision_id === "string" ? payload.revision_id : row.revision_id;
+      const nextRev = typeof nextRevCandidate === "string" && isPublicId(nextRevCandidate, "dv")
+        ? nextRevCandidate
+        : null;
+      const revisionNo = Number(payload.revision_no);
+      if (!prevRev || !nextRev || !Number.isSafeInteger(revisionNo) || revisionNo < 2) continue;
+      const reason = typeof payload.fallback_reason === "string" && SAFE_REASON.test(payload.fallback_reason)
+        ? payload.fallback_reason
+        : "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE";
+      const previousMode = MODES.has(payload.previous_mode) ? payload.previous_mode : "reply";
+      const nextMode = MODES.has(payload.next_mode) ? payload.next_mode : "new";
+      return {
+        applied: true,
+        reason,
+        previous_mode: previousMode,
+        next_mode: nextMode,
+        previous_revision_id: prevRev,
+        revision_id: nextRev,
+        revision_no: revisionNo,
+        approval_status: deriveApprovalStatus(draftId, draft, nextRev),
+      };
+    }
+    return null;
+  }
+
   function attemptDto(attempt) {
     const draft = readDraft(attempt.draft_id);
+    const fallback = attempt.stage === "not_sent"
+      ? readFallback(attempt.draft_id, draft, { previousRevisionId: attempt.revision_id })
+      : null;
     return {
       source: "attempt",
       delivery_id: attempt.delivery_id,
@@ -129,11 +198,14 @@ export function createAgentMailDeliveryQueryService({ db, attemptsService } = {}
       server_rfc_message_id: attempt.server_rfc_message_id,
       safe_error_code: attempt.safe_error_code,
       verification: publicVerification(attempt.verification),
+      ...(fallback ? { fallback } : {}),
       updated_at: attempt.updated_at,
     };
   }
 
   function legacyDto(draftId, draft) {
+    const serverAccepted = legacyServerAccepted(draft);
+    const fallback = serverAccepted === true ? null : readFallback(draftId, draft);
     return {
       source: "legacy_draft",
       delivery_id: null,
@@ -142,11 +214,12 @@ export function createAgentMailDeliveryQueryService({ db, attemptsService } = {}
       revision_id: draft.current_revision_id,
       stage: null,
       draft_status: draft.status,
-      server_accepted: legacyServerAccepted(draft),
+      server_accepted: serverAccepted,
       server_api_mid: draft.sent_api_mid,
       server_rfc_message_id: draft.sent_rfc_message_id,
       safe_error_code: draft.last_error_code,
       verification: null,
+      ...(fallback ? { fallback } : {}),
       updated_at: draft.updated_at,
     };
   }

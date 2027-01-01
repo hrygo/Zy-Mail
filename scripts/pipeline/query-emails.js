@@ -571,15 +571,20 @@ async function cmdDelivery() {
     output(reconcile ? { ...data, reconcile: reconcileSummary(reconcile) } : data);
     return;
   }
-  const nextActionCode = {
-    prepared: reconcile?.reason === "prepared_binding_unavailable"
-      ? "DELIVERY_PREPARED_DIAGNOSTIC_REQUIRED"
-      : reconcile?.reason === "prepared_lease_active" ? "DELIVERY_PREPARED_WAIT" : "DELIVERY_PREPARED_CHECK",
-    unknown: "DELIVERY_UNKNOWN_DO_NOT_RESEND",
-    remote_started: "DELIVERY_UNKNOWN_DO_NOT_RESEND",
-    accepted: "DELIVERY_READBACK_REQUIRED",
-    not_sent: "HUMAN_DECISION_REQUIRED",
-  }[data.stage];
+  const fallbackNeedsPreview = data.stage === "not_sent"
+    && data.fallback?.applied === true
+    && data.fallback?.approval_status === "reconfirmation_required";
+  const nextActionCode = fallbackNeedsPreview
+    ? "PREVIEW_DRAFT"
+    : {
+      prepared: reconcile?.reason === "prepared_binding_unavailable"
+        ? "DELIVERY_PREPARED_DIAGNOSTIC_REQUIRED"
+        : reconcile?.reason === "prepared_lease_active" ? "DELIVERY_PREPARED_WAIT" : "DELIVERY_PREPARED_CHECK",
+      unknown: "DELIVERY_UNKNOWN_DO_NOT_RESEND",
+      remote_started: "DELIVERY_UNKNOWN_DO_NOT_RESEND",
+      accepted: "DELIVERY_READBACK_REQUIRED",
+      not_sent: "HUMAN_DECISION_REQUIRED",
+    }[data.stage];
   const canReconcile = data.server_api_mid || nextActionCode === "DELIVERY_PREPARED_CHECK";
   const readCommand = `zy-mail query delivery ${data.delivery_id}${canReconcile ? " --reconcile" : ""} --agent-json`;
   writeAgentResult(createAgentResult({
@@ -588,12 +593,21 @@ async function cmdDelivery() {
     code: reconcile?.reconciled === true ? "DELIVERY_RECONCILED" : "DELIVERY_READY",
     message: reconcile?.reconciled === true
       ? (data.stage === "not_sent" ? "Expired prepared attempt recovered locally. Nothing was sent." : "Delivery verified and reconciled")
-      : reconcile ? `Delivery record read. Reconciliation left it unchanged (${reconcile.reason}).` : "Delivery record read",
+      : reconcile
+        ? `Delivery record read. Reconciliation left it unchanged (${reconcile.reason}).`
+        : data.fallback?.applied === true
+          ? 'Delivery not sent: cloud reply target unavailable; mode="new" fallback revision prepared'
+          : "Delivery record read",
     data: reconcile ? { ...data, reconcile: reconcileSummary(reconcile) } : data,
     nextAction: nextActionCode ? {
       code: nextActionCode,
       delivery_id: data.delivery_id,
-      ...(data.stage === "not_sent" ? { draft_id: data.draft_id } : { command: readCommand }),
+      ...(data.stage === "not_sent"
+        ? {
+          draft_id: data.draft_id,
+          ...(data.fallback?.revision_id ? { fallback_revision_id: data.fallback.revision_id } : {}),
+        }
+        : { command: readCommand }),
     } : null,
     sideEffects: { localRead: true, remoteRead: deliveryRemoteReadAttempted, localWrite: deliveryLocalWrite },
     // Reading a delivery never becomes retryable: a delivery is not resolved

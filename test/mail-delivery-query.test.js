@@ -135,4 +135,56 @@ describe("agent mail delivery query", () => {
     // a request id is not a valid draft id
     assert.throws(() => query.byDraftId(newPublicId("req")), (e) => e.code === "DELIVERY_ID_INVALID");
   });
+
+test("projects reply-unavailable fallback metadata and live approval binding status", () => {
+    const { db, query } = service();
+    const row = seed(db, "not_sent");
+    const fallbackRevId = newPublicId("dv");
+    const fallbackHash = `sha256:${createHash("sha256").update(fallbackRevId).digest("hex")}`;
+    const at = new Date().toISOString();
+    db.prepare("UPDATE mail_delivery_attempts SET safe_error_code = 'DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE' WHERE delivery_id = ?").run(row.deliveryId);
+    db.prepare("INSERT INTO mail_draft_revisions (revision_id, draft_id, revision_no, content_hash, to_json, cc_json, bcc_json, subject, html_body, mode, created_by, created_at) VALUES (?, ?, 2, ?, ?, '[]', '[]', 'Re: subject', '<p>body</p>', 'new', 'agent:compose', ?)").run(fallbackRevId, row.draftId, fallbackHash, JSON.stringify(["a@example.test"]), at);
+    db.prepare("UPDATE mail_drafts SET version = 2, current_revision_id = ?, status = 'draft', approved_revision_id = NULL, approved_content_hash = NULL, approval_confirmed_at = NULL WHERE draft_id = ?").run(fallbackRevId, row.draftId);
+    db.prepare("INSERT INTO mail_draft_events (event_id, draft_id, revision_id, event_type, payload_hash, payload_json, actor, created_at) VALUES (?, ?, ?, 'revised', ?, ?, 'agent:compose', ?)").run(
+      newPublicId("de"),
+      row.draftId,
+      fallbackRevId,
+      fallbackHash,
+      JSON.stringify({
+        previous_revision_id: row.revisionId,
+        revision_id: fallbackRevId,
+        revision_no: 2,
+        fallback_applied: true,
+        fallback_reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+        previous_mode: "reply",
+        next_mode: "new",
+        approval_status: "reconfirmation_required",
+        reply_target_clue: "targ…mid",
+      }),
+      at,
+    );
+
+    const initialDto = query.byDeliveryId(row.deliveryId);
+    assert.deepEqual(initialDto.fallback, {
+      applied: true,
+      reason: "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+      previous_mode: "reply",
+      next_mode: "new",
+      previous_revision_id: row.revisionId,
+      revision_id: fallbackRevId,
+      revision_no: 2,
+      approval_status: "reconfirmation_required",
+    });
+    assert.equal(JSON.stringify(initialDto).includes("targ…mid"), false);
+
+    // Move fallback revision to awaiting_confirmation, then approved, then sent
+    db.prepare("UPDATE mail_drafts SET status = 'awaiting_confirmation', approved_revision_id = ?, approved_content_hash = ? WHERE draft_id = ?").run(fallbackRevId, fallbackHash, row.draftId);
+    assert.equal(query.byDeliveryId(row.deliveryId).fallback.approval_status, "awaiting_confirmation");
+
+    db.prepare("UPDATE mail_drafts SET approval_confirmed_at = ? WHERE draft_id = ?").run(at, row.draftId);
+    assert.equal(query.byDeliveryId(row.deliveryId).fallback.approval_status, "approved");
+
+    db.prepare("UPDATE mail_drafts SET status = 'sent' WHERE draft_id = ?").run(row.draftId);
+    assert.equal(query.byDeliveryId(row.deliveryId).fallback.approval_status, "confirmed_and_sent");
+  });
 });

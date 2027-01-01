@@ -296,6 +296,36 @@ function publicReplyTarget(value) {
   };
 }
 
+const FALLBACK_MODES = new Set(["new", "reply", "threaded-forward"]);
+const FALLBACK_APPROVAL_STATUSES = new Set([
+  "reconfirmation_required",
+  "awaiting_confirmation",
+  "approved",
+  "confirmed_and_sent",
+  "superseded_by_newer_revision",
+]);
+
+function publicDeliveryFallback(value) {
+  if (!isPlainObject(value) || value.applied !== true) return null;
+  if (typeof value.previous_revision_id !== "string" || !isPublicId(value.previous_revision_id, "dv")) return null;
+  if (typeof value.revision_id !== "string" || !isPublicId(value.revision_id, "dv")) return null;
+  if (!Number.isSafeInteger(value.revision_no) || value.revision_no < 2) return null;
+  return {
+    applied: true,
+    reason: typeof value.reason === "string" && /^[A-Z][A-Z0-9_]{0,80}$/u.test(value.reason)
+      ? value.reason
+      : "DRAFT_DELIVERY_REPLY_TARGET_UNAVAILABLE",
+    previous_mode: FALLBACK_MODES.has(value.previous_mode) ? value.previous_mode : "reply",
+    next_mode: FALLBACK_MODES.has(value.next_mode) ? value.next_mode : "new",
+    previous_revision_id: value.previous_revision_id,
+    revision_id: value.revision_id,
+    revision_no: value.revision_no,
+    approval_status: FALLBACK_APPROVAL_STATUSES.has(value.approval_status)
+      ? value.approval_status
+      : "reconfirmation_required",
+  };
+}
+
 function publicDelivery(value) {
   if (!isPlainObject(value)) {
     throw routeError("MAIL_DRAFT_INTERNAL_ERROR", "Mail draft delivery result is unavailable", 500, undefined, true);
@@ -335,6 +365,10 @@ function publicDelivery(value) {
   // still needs an explicit done/skip decision.
   if (Object.hasOwn(value, "reply_target")) {
     result.reply_target = publicReplyTarget(value.reply_target);
+  }
+  if (Object.hasOwn(value, "fallback")) {
+    const fallback = publicDeliveryFallback(value.fallback);
+    if (fallback) result.fallback = fallback;
   }
   if (isPlainObject(value.verification)) {
     result.verification = {
