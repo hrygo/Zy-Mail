@@ -193,8 +193,12 @@
 }
 
 :where(.workspace-detail__actions button:disabled) {
-  opacity: 0.5;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
   cursor: not-allowed;
+  transform: none;
 }
 
 :where(.workspace-detail__actions button:focus-visible) {
@@ -495,8 +499,10 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-search__controls button:disabled {
-  color: var(--text-muted);
-  cursor: wait;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  cursor: not-allowed;
 }
 
 .workspace-master-detail {
@@ -1653,12 +1659,31 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   color: var(--text-muted);
   font-size: var(--font-sm);
   cursor: pointer;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.workspace-analysis-editor__close:hover {
+.workspace-analysis-editor__close:hover:not(:disabled) {
   background: var(--color-slate-100);
   color: var(--text-primary);
+}
+
+.workspace-analysis-editor__close:active:not(:disabled) {
+  background: var(--surface-hover);
+  transform: scale(var(--button-press-scale));
+}
+
+.workspace-analysis-editor__close:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.workspace-analysis-editor__close:disabled {
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  cursor: not-allowed;
+  transform: none;
 }
 
 .workspace-analysis-editor form {
@@ -1999,8 +2024,15 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-analysis-editor__actions button:disabled {
-  color: var(--text-muted);
-  cursor: wait;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.workspace-analysis-editor__actions button[aria-busy="true"] {
+  cursor: progress;
 }
 
 .workspace-analysis-editor__actions button[type="submit"] {
@@ -2034,14 +2066,35 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
+  touch-action: manipulation;
   box-shadow: var(--shadow-sm);
-  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.workspace-btn-warning:hover {
+.workspace-btn-warning:hover:not(:disabled) {
   background: var(--status-warning-hover-bg);
   border-color: var(--status-warning-hover-border);
   color: var(--status-warning-hover-fg);
+}
+
+.workspace-btn-warning:active:not(:disabled) {
+  background: var(--status-warning-hover-bg);
+  box-shadow: none;
+  transform: scale(var(--button-press-scale));
+}
+
+.workspace-btn-warning:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.workspace-btn-warning:disabled {
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
 }
 
 /* ==========================================================================
@@ -2198,7 +2251,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border: var(--border-width) solid var(--native-control-border);
   background: var(--surface-default);
   box-shadow: var(--shadow-native-control);
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
   cursor: pointer;
 }
 
@@ -2250,8 +2303,9 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
+  touch-action: manipulation;
   box-shadow: var(--shadow-sm);
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
 .workspace-btn-create::before {
@@ -2268,6 +2322,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 
 .workspace-btn-create:active:not(:disabled) {
   box-shadow: var(--shadow-action-primary-pressed);
+  transform: scale(var(--button-press-scale));
 }
 
 .workspace-btn-create:focus-visible {
@@ -2276,8 +2331,12 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-btn-create:disabled {
-  opacity: 0.5;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
   cursor: not-allowed;
+  transform: none;
 }
 
 /* Master-Detail Split Workspace (3-column on wide desktop >= 1040px) */
@@ -2455,7 +2514,9 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-list__more:disabled {
-  opacity: 0.6;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
   cursor: not-allowed;
 }
 
@@ -2472,7 +2533,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   box-shadow: none;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--transition-fast) ease-out, background var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out;
+  transition: border-color var(--native-transition-fast), background var(--native-transition-fast), box-shadow var(--native-transition-fast);
   overflow: hidden;
 }
 
@@ -2654,25 +2715,41 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   min-height: var(--button-height-sm);
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
-  border: var(--border-width) solid var(--control-border);
+  border: var(--border-width) solid var(--native-control-border);
   background: var(--surface-default);
   color: var(--text-primary);
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   box-shadow: var(--shadow-xs);
   cursor: pointer;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
 .knowledge-detail-btn:hover:not(:disabled) {
-  background: var(--color-blue-50);
-  border-color: var(--color-blue-400);
-  color: var(--color-blue-700);
+  background: var(--surface-subtle);
+  border-color: var(--native-control-border-hover);
+  color: var(--text-primary);
+}
+
+.knowledge-detail-btn:active:not(:disabled) {
+  background: var(--native-toolbar-btn-active-bg);
+  box-shadow: none;
+  transform: scale(var(--button-press-scale));
+}
+
+.knowledge-detail-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .knowledge-detail-btn:disabled {
-  opacity: 0.5;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
   cursor: not-allowed;
+  transform: none;
 }
 
 .knowledge-detail-btn--edit {
@@ -2923,7 +3000,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border: var(--border-width) solid var(--border-subtle);
   border-left: 3px solid var(--accent-blue);
   border-radius: var(--radius-lg);
-  transition: background-color var(--transition-fast) ease, border-color var(--transition-fast) ease, color var(--transition-fast) ease, box-shadow var(--transition-fast) ease, opacity var(--transition-fast) ease, transform var(--transition-fast) ease;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
 .workspace-analysis-sources li:hover {
@@ -3314,7 +3391,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   background: var(--bg-surface);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
   box-shadow: var(--shadow-xs);
 }
 
@@ -3585,7 +3662,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
   box-shadow: var(--shadow-xs);
 }
 
@@ -3596,7 +3673,10 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .knowledge-source__load-more:disabled {
-  opacity: 0.6;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -3675,7 +3755,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-xs);
   font-weight: var(--weight-bold);
   cursor: pointer;
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
   box-shadow: var(--shadow-xs);
 }
 
@@ -3686,7 +3766,10 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 }
 
 .workspace-knowledge-conflict__rebase-btn:disabled {
-  opacity: 0.6;
+  background: var(--action-disabled-bg);
+  border-color: var(--action-disabled-border);
+  color: var(--action-disabled-fg);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -3733,7 +3816,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   border-radius: var(--radius-md);
   border: var(--border-width) solid var(--border-subtle);
   background: var(--surface-subtle);
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
 .workspace-knowledge-history__item:hover {
@@ -3796,7 +3879,7 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   font-size: var(--font-2xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: background-color var(--transition-fast) ease-out, border-color var(--transition-fast) ease-out, color var(--transition-fast) ease-out, box-shadow var(--transition-fast) ease-out, opacity var(--transition-fast) ease-out, transform var(--transition-fast) ease-out;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
   flex-shrink: 0;
 }
 
@@ -4459,6 +4542,15 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
   .knowledge-policy-checkbox {
     min-height: var(--button-target-coarse);
   }
+
+  .knowledge-detail-btn,
+  .workspace-btn-create,
+  .workspace-btn-warning,
+  .workspace-analysis-editor__close {
+    height: auto;
+    min-height: var(--button-target-coarse);
+    min-width: var(--button-target-coarse);
+  }
 }
 
 
@@ -4527,4 +4619,98 @@ html[data-embed="desktop"] .workspace-surface[data-workspace-surface="knowledge-
 
 .knowledge-history-diff__line--same {
   color: var(--text-secondary);
+}
+
+/* Button UX polish — workbench */
+.workspace-search__filter-item,
+.knowledge-category-rail__item,
+.knowledge-source__close,
+.knowledge-source__copy-btn,
+.knowledge-source__load-more,
+.workspace-analysis-editor__citations-toggle,
+.workspace-analysis-editor__citation-remove,
+.workspace-analysis-editor__picker-item,
+.workspace-analysis-sources__open,
+.workspace-list__more,
+.workspace-knowledge-conflict__rebase-btn,
+.workspace-knowledge-history__restore-btn,
+.workspace-detail__back,
+.workspace-list__item,
+.workspace-merge-candidate-btn,
+.workspace-toast__dismiss {
+  touch-action: manipulation;
+}
+
+.knowledge-category-rail__item:active,
+.knowledge-source__close:active:not(:disabled),
+.knowledge-source__copy-btn:active:not(:disabled),
+.knowledge-source__load-more:active:not(:disabled),
+.workspace-analysis-editor__citations-toggle:active:not(:disabled),
+.workspace-analysis-editor__citation-remove:active:not(:disabled),
+.workspace-list__more:active:not(:disabled),
+.workspace-knowledge-conflict__rebase-btn:active:not(:disabled),
+.workspace-knowledge-history__restore-btn:active:not(:disabled),
+.workspace-detail__back:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.workspace-analysis-editor__picker-item:active,
+.workspace-list__item:active,
+.workspace-merge-candidate-btn:active,
+.workspace-toast__dismiss:active {
+  background: var(--surface-hover);
+}
+
+.workspace-detail__back:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.knowledge-category-rail__item:focus-visible,
+.knowledge-source__close:focus-visible,
+.knowledge-source__copy-btn:focus-visible,
+.knowledge-source__load-more:focus-visible,
+.workspace-analysis-editor__citations-toggle:focus-visible,
+.workspace-analysis-editor__citation-remove:focus-visible,
+.workspace-analysis-editor__picker-item:focus-visible,
+.workspace-analysis-sources__open:focus-visible,
+.workspace-list__more:focus-visible,
+.workspace-knowledge-conflict__rebase-btn:focus-visible,
+.workspace-knowledge-history__restore-btn:focus-visible,
+.workspace-toast__dismiss:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (pointer: coarse) {
+  .workspace-search__filter-item,
+  .knowledge-category-rail__item,
+  .knowledge-source__close,
+  .knowledge-source__copy-btn,
+  .knowledge-source__load-more,
+  .workspace-analysis-editor__citations-toggle,
+  .workspace-analysis-editor__citation-remove,
+  .workspace-list__more,
+  .workspace-knowledge-conflict__rebase-btn,
+  .workspace-knowledge-history__restore-btn,
+  .workspace-toast__dismiss,
+  .workspace-detail__back {
+    height: auto;
+    min-height: var(--button-target-coarse);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .knowledge-category-rail__item:active,
+  .knowledge-source__close:active,
+  .knowledge-source__copy-btn:active,
+  .knowledge-source__load-more:active,
+  .workspace-analysis-editor__citations-toggle:active,
+  .workspace-analysis-editor__citation-remove:active,
+  .workspace-list__more:active,
+  .workspace-knowledge-conflict__rebase-btn:active,
+  .workspace-knowledge-history__restore-btn:active,
+  .workspace-detail__back:active {
+    transform: none;
+  }
 }

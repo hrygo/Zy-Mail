@@ -303,8 +303,7 @@
 }
 
 .software-update .btn[aria-disabled="true"] {
-  opacity: 0.65;
-  cursor: wait;
+  cursor: progress;
 }
 
 .update-card__hero {

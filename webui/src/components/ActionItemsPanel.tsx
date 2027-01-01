@@ -797,7 +797,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           <div className="action-items-subtoolbar-trailing">
             <button
               type="button"
-              className={`btn btn-xs ${bulkMode ? "btn-primary" : "btn-secondary"} action-items-bulk-toggle`}
+              className={`btn btn-sm ${bulkMode ? "btn-primary" : "btn-secondary"} action-items-bulk-toggle`}
               data-testid="action-items-bulk-toggle"
               aria-pressed={bulkMode}
               onClick={() => {
@@ -849,6 +849,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
               type="button"
               className="action-items-message__dismiss"
               aria-label="关闭提示"
+              title="关闭提示"
               onClick={() => setBanner(null)}
             >
               ✕
@@ -1033,6 +1034,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
                         className="btn btn-icon btn-ghost action-item-card__more-btn"
                         data-testid={`action-item-more-${item.id}`}
                         aria-label={`更多操作：${item.description || item.task}`}
+                        title="更多操作"
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
                         disabled={itemBusy}
@@ -1248,6 +1250,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
             type="button"
             className="action-items-message__dismiss action-items-undo-toast__dismiss"
             aria-label="关闭撤销提示"
+            title="关闭撤销提示"
             onClick={() => {
               clearUndoTimer();
               setUndoToast(null);

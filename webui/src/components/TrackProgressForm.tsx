@@ -255,7 +255,7 @@ export function TrackProgressForm({
       </div>
 
       <div className="track-progress-form__actions">
-        <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={submitting} aria-busy={submitting}>
           {submitting ? "保存中…" : existingSituation ? "更新跟踪" : "加入等待中"}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" disabled={submitting} onClick={onCancel}>

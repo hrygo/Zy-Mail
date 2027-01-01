@@ -1,3 +1,4 @@
+export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { StatusBadge, type StatusTone } from "./StatusBadge";
 export { CountText, formatCount, type CountScope, type CountUnit } from "./CountText";
 export { PageHeaderPortal, type PageHeaderPortalProps } from "./PageHeaderPortal";

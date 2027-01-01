@@ -100,6 +100,7 @@
 
 .compose-template-import {
   min-height: var(--mail-workspace-control-height);
+  touch-action: manipulation;
 }
 
 .mail-drafts-panel {
@@ -342,10 +343,16 @@
   gap: var(--space-2);
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast);
 }
 
-.mail-compose-split__item:hover {
+.mail-compose-split__item:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.mail-compose-split__item:active:not(:disabled) {
+  background: var(--native-toolbar-btn-active-bg);
 }
 
 .mail-workspace-source-choice {
@@ -437,7 +444,8 @@
   .compose-template-sheet__close,
   .compose-readiness__item,
   .mail-drafts-panel .btn,
-  .mail-drafts-filter-chip {
+  .mail-drafts-filter-chip,
+  .mail-compose-split__item {
     min-height: var(--button-target-coarse);
   }
 

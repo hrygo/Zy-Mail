@@ -151,6 +151,7 @@ export function HotkeysHelpModal({ isOpen, onClose }: HotkeysHelpModalProps) {
             onClick={onClose}
             className="btn btn-icon btn-secondary"
             aria-label="关闭快捷键说明"
+            title="关闭快捷键说明"
           >
             ✕
           </button>

@@ -596,6 +596,7 @@ export function CommandPalette({
               type="button"
               className="command-palette__clear"
               aria-label="清空输入"
+              title="清空输入"
               onClick={() => {
                 setQuery("");
                 inputRef.current?.focus();

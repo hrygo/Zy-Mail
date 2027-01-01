@@ -964,6 +964,7 @@ export function ServiceStatusPanel({
                     type="button"
                     onClick={() => onRetrySync("fetch")}
                     disabled={isJobRunning}
+                    aria-busy={isJobRunning}
                     className="btn btn-sm btn-primary"
                   >
                     <StatusIcon
@@ -1231,6 +1232,7 @@ export function ServiceStatusPanel({
                     type="button"
                     className="btn btn-xs btn-ghost sync-activity-more-btn"
                     data-testid="sync-activity-toggle-more"
+                    aria-expanded={showAllJobs}
                     onClick={() => setShowAllJobs((prev) => !prev)}
                   >
                     {showAllJobs

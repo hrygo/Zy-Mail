@@ -44,9 +44,17 @@
   color: var(--text-secondary);
   border: var(--border-width) solid var(--color-transparent);
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
   box-sizing: border-box;
-  transition: box-shadow var(--native-transition-fast);
+  transition:
+    background-color var(--native-transition-fast),
+    border-color var(--native-transition-fast),
+    color var(--native-transition-fast),
+    box-shadow var(--native-transition-fast),
+    transform var(--native-transition-fast);
 }
 
 .mail-drafts-filter-chip[data-count]::after {
@@ -98,15 +106,30 @@
   }
 }
 
-.mail-drafts-filter-chip:hover {
+.mail-drafts-filter-chip:hover:not(.active):not(:disabled) {
   background: var(--surface-segmented-hover);
   color: var(--text-primary);
   border-color: var(--color-transparent);
 }
 
+.mail-drafts-filter-chip:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.mail-drafts-filter-chip:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.mail-drafts-filter-chip:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  transform: none;
+}
+
 .mail-drafts-filter-chip.active {
   background: var(--native-segmented-thumb-bg);
-  color: var(--mail-workspace-selected-fg);
+  color: var(--native-segmented-thumb-fg);
   border-color: var(--native-segmented-thumb-border);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-segmented-active);
@@ -517,11 +540,6 @@
   border-radius: var(--radius-md);
 }
 
-.mail-draft-tabs-nav {
-  gap: var(--space-1);
-  border-bottom-color: var(--mail-workspace-divider);
-}
-
 .mail-draft-tab-content--review {
   gap: var(--space-4);
 }
@@ -807,10 +825,19 @@
   padding: 0 var(--space-2-5);
   border: var(--border-width) solid var(--color-transparent);
   border-radius: var(--radius-sm);
+  background: var(--color-transparent);
   color: var(--text-secondary);
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
   line-height: var(--leading-none);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--native-transition-fast),
+    border-color var(--native-transition-fast),
+    color var(--native-transition-fast),
+    box-shadow var(--native-transition-fast),
+    transform var(--native-transition-fast);
 }
 
 @container (max-width: 760px) {
@@ -829,15 +856,25 @@
   }
 }
 
-.mail-draft-view-tabs .mail-draft-tab-btn:hover:not(:disabled) {
+.mail-draft-view-tabs .mail-draft-tab-btn:hover:not(.active):not(:disabled) {
   color: var(--text-primary);
   background: var(--surface-segmented-hover);
+}
+
+.mail-draft-view-tabs .mail-draft-tab-btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.mail-draft-view-tabs .mail-draft-tab-btn:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  transform: none;
 }
 
 .mail-draft-view-tabs .mail-draft-tab-btn.active {
   border-color: var(--native-segmented-thumb-border);
   background: var(--native-segmented-thumb-bg);
-  color: var(--text-primary);
+  color: var(--native-segmented-thumb-fg);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-segmented-active);
 }
@@ -1571,14 +1608,57 @@ details.mail-draft-tech-details[open] > summary {
 }
 
 @media (pointer: coarse) {
-  .mail-drafts-filter-chips {
+  .mail-drafts-filter-chips,
+  .mail-draft-view-tabs {
     height: auto;
     min-height: calc(var(--button-target-coarse) + var(--space-1));
     padding-block: var(--space-0-5);
   }
 
-  .mail-drafts-filter-chip {
+  .mail-drafts-filter-chip,
+  .mail-draft-view-tabs .mail-draft-tab-btn,
+  .mail-draft-approval-toggle {
     height: auto;
     min-height: var(--button-target-coarse);
+  }
+}
+
+/* Button UX polish — drafts */
+.mail-draft-approval-toggle,
+.mail-draft-chip,
+.mail-draft-item,
+.mail-draft-personal-discard-btn,
+.mail-draft-more__trigger,
+.mail-draft-dock-btn-send {
+  touch-action: manipulation;
+}
+
+.mail-draft-approval-toggle:active:not(:disabled),
+.mail-draft-personal-discard-btn:active:not(:disabled),
+.mail-draft-dock-btn-send:active:not(:disabled),
+.mail-draft-chip--contact:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.mail-draft-item:active {
+  background: var(--row-bg-hover);
+}
+
+.mail-draft-approval-toggle:focus-visible,
+.mail-draft-chip:focus-visible,
+.mail-draft-personal-discard-btn:focus-visible,
+.mail-draft-dock-btn-send:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mail-drafts-filter-chip:active,
+  .mail-draft-view-tabs .mail-draft-tab-btn:active,
+  .mail-draft-approval-toggle:active,
+  .mail-draft-personal-discard-btn:active,
+  .mail-draft-dock-btn-send:active,
+  .mail-draft-chip--contact:active {
+    transform: none;
   }
 }

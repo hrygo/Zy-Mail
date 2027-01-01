@@ -321,9 +321,9 @@ export function ThreadTimeline({
         <span className="thread-toolbar__count">共 {emails.length} 封邮件</span>
         {emails.length > 1 && (
           <div className="thread-toolbar__actions">
-            <button type="button" onClick={expandAll}>全部展开</button>
-            <button type="button" onClick={collapseAll}>全部收起</button>
-            <button type="button" onClick={locateLatest}>定位最新</button>
+            <button type="button" className="segmented-btn" onClick={expandAll}>全部展开</button>
+            <button type="button" className="segmented-btn" onClick={collapseAll}>全部收起</button>
+            <button type="button" className="segmented-btn" onClick={locateLatest}>定位最新</button>
           </div>
         )}
       </div>
@@ -423,7 +423,7 @@ export function ThreadTimeline({
                     {bodyState?.status === "error" && (
                       <div className="thread-message__body-error" role="alert">
                         <span>正文加载失败：{bodyState.error || "请稍后重试"}</span>
-                        <button type="button" onClick={() => loadMailBody(mail.id)}>重试正文</button>
+                        <button type="button" className="btn btn-xs btn-secondary" onClick={() => loadMailBody(mail.id)}>重试正文</button>
                       </div>
                     )}
                     {bodyState?.readState === "saving" && (
@@ -432,7 +432,7 @@ export function ThreadTimeline({
                     {bodyState?.readState === "error" && (
                       <div className="thread-message__body-error" role="alert">
                         <span>已读状态保存失败：{bodyState.readError || "请稍后重试"}</span>
-                        <button type="button" onClick={() => markReadForMessage(mail.id, bodyState.detail)}>重试标为已读</button>
+                        <button type="button" className="btn btn-xs btn-secondary" onClick={() => markReadForMessage(mail.id, bodyState.detail)}>重试标为已读</button>
                       </div>
                     )}
                     {bodyState?.detail ? (

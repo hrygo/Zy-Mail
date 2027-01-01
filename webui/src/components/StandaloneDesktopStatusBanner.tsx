@@ -809,6 +809,7 @@ export function StandaloneDesktopStatusBanner({
                 className="zm-desktop-btn-secondary"
                 data-testid="native-login-harvest-btn"
                 disabled={busy || !loginWindowOpened}
+                aria-busy={authFlowStage === "starting"}
                 onClick={() => void handleHarvestNativeLogin()}
               >
                 {authFlowStage === "starting" ? "正在启动邮箱…" : "已完成登录，启动邮箱"}
@@ -874,6 +875,7 @@ export function StandaloneDesktopStatusBanner({
               className="zm-desktop-btn-primary"
               data-testid="desktop-integration-retry-btn"
               disabled={integrationBusy}
+              aria-busy={integrationBusy}
               onClick={() => void handleRetryIntegration()}
             >
               {integrationBusy ? "正在重新检查…" : "重新检查"}

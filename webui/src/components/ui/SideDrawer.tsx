@@ -83,6 +83,7 @@ export function SideDrawer({
               type="button"
               className="btn btn-icon btn-ghost"
               aria-label={closeLabel}
+              title={closeLabel}
               onClick={onClose}
             >
               <UiIcon name="x" size={14} />

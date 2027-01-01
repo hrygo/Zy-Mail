@@ -386,6 +386,7 @@ export function KnowledgeEditor({
           onClick={requestClose}
           disabled={saving}
           aria-label="关闭"
+          title="关闭"
         >
           ✕
         </button>
@@ -399,10 +400,10 @@ export function KnowledgeEditor({
         >
           <span>有未保存的编辑内容，确定放弃并关闭吗？</span>
           <div className="workspace-analysis-editor__discard-actions">
-            <button type="button" onClick={() => setShowDiscardConfirm(false)} disabled={saving}>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setShowDiscardConfirm(false)} disabled={saving}>
               继续编辑
             </button>
-            <button type="button" className="workspace-btn-warning" onClick={onClose} disabled={saving}>
+            <button type="button" className="btn btn-sm btn-tint-amber workspace-btn-warning" onClick={onClose} disabled={saving}>
               放弃并关闭
             </button>
           </div>
@@ -551,6 +552,7 @@ export function KnowledgeEditor({
             <button
               type="button"
               className="workspace-analysis-editor__citations-toggle"
+              aria-expanded={pickerOpen}
               onClick={() => setPickerOpen((open) => !open)}
               disabled={saving}
             >
@@ -617,8 +619,8 @@ export function KnowledgeEditor({
                   placeholder="输入发件人、主题关键词…"
                   disabled={saving}
                 />
-                <button type="button" onClick={searchMail} disabled={saving || pickerLoading}>
-                  {pickerLoading ? "查找中" : "查找"}
+                <button type="button" className="btn btn-sm btn-secondary" onClick={searchMail} disabled={saving || pickerLoading} aria-busy={pickerLoading || undefined}>
+                  {pickerLoading ? "查找中…" : "查找"}
                 </button>
               </div>
               <ul className="workspace-analysis-editor__picker-results">
@@ -647,8 +649,8 @@ export function KnowledgeEditor({
         {error && <p role="alert" className="workspace-error">{error.message}</p>}
 
         <div className="workspace-analysis-editor__actions">
-          <button type="button" onClick={requestClose} disabled={saving}>取消</button>
-          <button type="submit" disabled={saving}>{saving ? "保存中" : "保存"}</button>
+          <button type="button" className="btn btn-md btn-secondary" onClick={requestClose} disabled={saving}>取消</button>
+          <button type="submit" className="btn btn-md btn-primary" disabled={saving} aria-busy={saving || undefined}>{saving ? "保存中…" : "保存"}</button>
         </div>
       </form>
     </section>

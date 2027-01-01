@@ -120,8 +120,12 @@
 }
 
 .today-page button:disabled {
-  opacity: 0.55;
-  cursor: wait;
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.today-page button[aria-busy="true"] {
+  cursor: progress;
 }
 
 .today-page :is(button, summary, select, input):focus-visible {
@@ -140,13 +144,12 @@
   font-size: var(--font-base);
   font-weight: var(--weight-medium);
   border-radius: var(--radius-md);
-  transition: background var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast);
 }
 
 .today-page .btn.btn-sm {
   height: var(--button-height-sm);
   min-height: var(--button-height-sm);
-  padding: 0 10px;
+  padding: 0 var(--button-padding-x-sm);
   font-size: var(--font-sm);
   border-radius: var(--radius-md);
 }
@@ -154,7 +157,7 @@
 .today-page .btn.btn-xs {
   height: var(--button-height-xs);
   min-height: var(--button-height-xs);
-  padding: 0 8px;
+  padding: 0 var(--button-padding-x-xs);
   font-size: var(--font-xs);
   border-radius: var(--radius-sm);
 }
@@ -283,15 +286,16 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   flex-wrap: nowrap;
   flex-shrink: 0;
   height: var(--native-action-height);
+  min-height: var(--native-action-height);
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: calc(var(--space-1) / 2);
-  gap: calc(var(--space-1) / 2);
-  background: var(--surface-app);
-  border: var(--border-width) solid var(--border-card);
+  padding: var(--space-0-5);
+  gap: var(--space-0-5);
+  background: var(--native-segmented-track-bg);
+  border: var(--border-width) solid var(--native-segmented-track-border);
   border-radius: var(--radius-md);
 }
 
@@ -308,7 +312,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   height: 100%;
   min-height: 0;
   padding: 0 var(--space-2-5);
-  border: 0;
+  border: var(--border-width) solid var(--color-transparent);
   background: var(--color-transparent);
   border-radius: var(--radius-sm);
   font: inherit;
@@ -316,17 +320,34 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-weight: var(--weight-medium);
   color: var(--text-muted);
   cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  touch-action: manipulation;
+  transition: background var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), box-shadow var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.today-segmented-btn:hover {
+.today-segmented-btn:hover:not(.today-segmented-btn--active):not(:disabled) {
   color: var(--text-primary);
+  background: var(--surface-segmented-hover);
+}
+
+.today-segmented-btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.today-segmented-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.today-segmented-btn:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  transform: none;
 }
 
 .today-segmented-btn--active {
-  background: var(--surface-default);
-  color: var(--status-info-fg);
+  background: var(--native-segmented-thumb-bg);
+  border-color: var(--native-segmented-thumb-border);
+  color: var(--native-segmented-thumb-fg);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-segmented-active);
 }
@@ -463,11 +484,21 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition: color var(--native-transition-fast), border-color var(--native-transition-fast);
 }
 
 .today-subnav-tab:hover {
   color: var(--text-primary);
+}
+
+.today-subnav-tab:active {
+  color: var(--text-primary);
+}
+
+.today-subnav-tab:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .today-subnav-tab--active {
@@ -552,11 +583,22 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
+  touch-action: manipulation;
   white-space: nowrap;
+  transition: color var(--native-transition-fast), border-color var(--native-transition-fast);
 }
 
 .today-drawer-tab:hover {
   color: var(--text-primary);
+}
+
+.today-drawer-tab:active {
+  color: var(--text-primary);
+}
+
+.today-drawer-tab:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .today-drawer-tab--active {
@@ -2115,13 +2157,24 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-weight: var(--weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+  touch-action: manipulation;
+  transition: background var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.today-pill-btn:hover {
+.today-pill-btn:hover:not(:disabled) {
   background: var(--surface-hover);
   border-color: var(--control-border-hover);
   color: var(--text-primary);
+}
+
+.today-pill-btn:active:not(:disabled) {
+  background: var(--native-toolbar-btn-active-bg);
+  transform: scale(var(--button-press-scale));
+}
+
+.today-pill-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .today-pill-btn--primary {
@@ -2131,7 +2184,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-weight: var(--weight-semibold);
 }
 
-.today-pill-btn--primary:hover {
+.today-pill-btn--primary:hover:not(:disabled) {
   background: var(--status-info-hover-bg);
   border-color: var(--status-info-hover-border);
   color: var(--status-info-hover-fg);
@@ -2148,7 +2201,24 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-weight: var(--weight-semibold);
   border: var(--border-width) solid var(--border-card);
   cursor: pointer;
+  touch-action: manipulation;
   white-space: nowrap;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
+}
+
+.today-expand-actions-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--native-control-border-hover);
+  color: var(--text-primary);
+}
+
+.today-expand-actions-btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.today-expand-actions-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .today-subactions {
@@ -2687,12 +2757,23 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-size: var(--font-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
+  touch-action: manipulation;
   text-align: left;
+  transition: background-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.today-text-button:hover {
+.today-text-button:hover:not(:disabled) {
   color: var(--status-info-fg);
   background: var(--status-info-bg);
+}
+
+.today-text-button:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.today-text-button:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 /* Floating Status Notice */
@@ -2784,7 +2865,7 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   max-width: min(560px, calc(100% - var(--space-8)));
   margin: 0;
   z-index: var(--layer-popover);
-  animation: todayNoticeRise var(--transition-fast) ease-out;
+  animation: todayNoticeRise var(--native-transition-fast);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3836,12 +3917,22 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-size: var(--font-sm);
   text-align: left;
   cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  touch-action: manipulation;
+  transition: background var(--native-transition-fast), color var(--native-transition-fast);
 }
 
 .today-report-more-item:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-primary);
+}
+
+.today-report-more-item:active:not(:disabled) {
+  background: var(--native-toolbar-btn-active-bg);
+}
+
+.today-report-more-item:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
 }
 
 .today-report-reviewed-btn--done {
@@ -4199,13 +4290,23 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   font-size: var(--font-xs);
   font-weight: var(--weight-medium);
   cursor: pointer;
+  touch-action: manipulation;
   white-space: nowrap;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+  transition: background var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.today-report-tab:hover {
+.today-report-tab:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-primary);
+}
+
+.today-report-tab:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.today-report-tab:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .today-report-tab--active {
@@ -5258,8 +5359,17 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .today-work-row,
   .today-filter-chip,
   .today-pill-btn,
+  .today-text-button,
+  .today-expand-actions-btn,
+  .today-report-tab,
   .today-row-quick-actions {
     transition: none;
+  }
+  .today-pill-btn:active,
+  .today-text-button:active,
+  .today-expand-actions-btn:active,
+  .today-report-tab:active {
+    transform: none;
   }
   .today-spin {
     animation: none;
@@ -5373,6 +5483,73 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   }
 }
 
+/* Button UX polish — today */
+.today-active-filter-chip,
+.today-progress-summary,
+.today-filter-chip,
+.today-collapsible-row,
+.today-upcoming-toggle,
+.today-p1-toggle,
+.today-row-checkbox,
+.today-row-select,
+.today-row-action-badge,
+.today-dropdown-item,
+.today-snooze-option,
+.today-empty-strip__cta,
+.today-done-popover-close,
+.today-queue-search__clear,
+.today-report-brief-bar__toggle,
+.today-report-risk-banner__toggle,
+.today-report-filter-toggle,
+.today-report-more-trigger,
+.today-report-quick-btn,
+.today-report-expand-btn {
+  touch-action: manipulation;
+}
+
+.today-active-filter-chip:hover:not(:disabled),
+.today-done-popover-close:hover:not(:disabled),
+.today-row-action-badge:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.today-active-filter-chip:active:not(:disabled),
+.today-progress-summary:active:not(:disabled),
+.today-filter-chip:active:not(:disabled),
+.today-p1-toggle:active:not(:disabled),
+.today-row-checkbox:active:not(:disabled),
+.today-empty-strip__cta:active:not(:disabled),
+.today-report-filter-toggle:active:not(:disabled),
+.today-report-quick-btn:active:not(:disabled),
+.today-report-expand-btn:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.today-collapsible-row:active,
+.today-upcoming-toggle:active,
+.today-row-select:active,
+.today-dropdown-item:active:not(:disabled),
+.today-snooze-option:active:not(:disabled),
+.today-report-brief-bar__toggle:active,
+.today-report-risk-banner__toggle:active,
+.today-report-more-trigger:active:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.today-done-popover-close:focus-visible,
+.today-queue-search__clear:focus-visible,
+.today-upcoming-toggle:focus-visible,
+.today-dropdown-item:focus-visible,
+.today-snooze-option:focus-visible,
+.today-report-expand-btn:focus-visible,
+.today-report-filter-toggle:focus-visible,
+.today-report-quick-btn:focus-visible,
+.today-report-more-trigger:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
 @media (pointer: coarse) {
   .today-filter-chip {
     min-height: var(--button-target-coarse);
@@ -5389,14 +5566,33 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   .today-page .btn.btn-sm,
   .today-page .today-header-actions .btn,
   .today-pill-btn,
+  .today-text-button,
+  .today-subnav-tab,
+  .today-drawer-tab,
+  .today-report-tab,
+  .today-report-more-item,
   .today-attention-chip,
   .today-detail-nav-btn,
   .today-segmented-btn,
   .today-row-checkbox,
   .today-row-action-badge,
-  .today-expand-actions-btn {
+  .today-expand-actions-btn,
+  .today-active-filter-chip,
+  .today-upcoming-toggle,
+  .today-queue-search__clear,
+  .today-report-filter-toggle,
+  .today-report-expand-btn,
+  .today-report-quick-btn,
+  .today-done-popover-close,
+  .today-dropdown-item,
+  .today-snooze-option {
     min-height: var(--button-target-coarse);
     min-width: var(--button-target-coarse);
+  }
+
+  .today-segmented {
+    height: auto;
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
   }
 }
 

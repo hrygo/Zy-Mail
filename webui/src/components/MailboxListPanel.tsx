@@ -455,8 +455,8 @@ export function MailboxListPanel({
             <strong>加载遇到问题</strong>
             <p>{error}</p>
             <div className="mailbox-state__actions">
-              <button type="button" onClick={onRetry}>重新加载</button>
-              <button type="button" onClick={onClearFilters}>清除筛选</button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={onRetry}>重新加载</button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={onClearFilters}>清除筛选</button>
             </div>
           </div>
         )}
@@ -468,7 +468,7 @@ export function MailboxListPanel({
                 <>
                   <strong>暂无符合条件的垃圾邮件</strong>
                   <p>清除筛选条件后查看全部隔离邮件。</p>
-                  <button type="button" onClick={onClearFilters}>清除筛选</button>
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={onClearFilters}>清除筛选</button>
                 </>
               ) : (
                 <>
@@ -480,7 +480,7 @@ export function MailboxListPanel({
               <>
                 <strong>{hasActiveFilters ? `暂无符合条件的${modeLabel(mode)}` : `暂无${modeLabel(mode)}`}</strong>
                 <p>{hasActiveFilters ? "调整或清除筛选条件后重试。" : "完成邮件同步后，这里会显示结果。"}</p>
-                {hasActiveFilters && <button type="button" onClick={onClearFilters}>清除筛选</button>}
+                {hasActiveFilters && <button type="button" className="btn btn-sm btn-secondary" onClick={onClearFilters}>清除筛选</button>}
               </>
             )}
           </div>

@@ -275,7 +275,7 @@ describe("TodayWorkList Component", () => {
     await act(async () => {
       root?.render(<TodayWorkList feed={null} loading={true} />);
     });
-    expect(container.textContent).toContain("加载工作中...");
+    expect(container.textContent).toContain("加载工作中…");
 
     // 2. Error state
     const onRetry = vi.fn();

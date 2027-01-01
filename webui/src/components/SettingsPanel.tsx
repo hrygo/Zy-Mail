@@ -683,6 +683,7 @@ export function SettingsPanel({
                           className="btn btn-sm btn-secondary"
                           data-testid="settings-integration-retry"
                           disabled={retryingIntegration || integrationLoading}
+                          aria-busy={retryingIntegration || integrationLoading}
                           onClick={() => void handleRetryIntegration()}
                         >
                           {retryingIntegration ? "正在检查…" : "重新检查接入"}
@@ -841,6 +842,7 @@ export function SettingsPanel({
                             className="btn btn-sm btn-primary"
                             data-testid="settings-restart-update"
                             disabled={desktopUpdateRestarting}
+                            aria-busy={desktopUpdateRestarting}
                             onClick={onRestartToUpdate}
                           >
                             {desktopUpdateRestarting ? "正在重启升级…" : "立即重启升级"}
@@ -871,6 +873,11 @@ export function SettingsPanel({
                             type="button"
                             className="btn btn-sm btn-secondary"
                             data-testid="settings-check-update"
+                            aria-busy={
+                              desktopUpdateState?.phase === "checking"
+                              || desktopUpdateState?.phase === "downloading"
+                              || desktopUpdateState?.phase === "staging"
+                            }
                             disabled={
                               desktopUpdateState?.phase === "checking"
                               || desktopUpdateState?.phase === "downloading"

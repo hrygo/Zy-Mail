@@ -1,8 +1,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRef } from "react";
 import { HeaderSlotContext } from "../HeaderSlotContext";
 import {
+  Button,
   CountText,
   FilterPopover,
   formatCount,
@@ -10,6 +12,8 @@ import {
   SideDrawer,
   StatusBadge,
   SubToolbar,
+  type ButtonSize,
+  type ButtonVariant,
   type CountUnit,
   type StatusTone,
 } from "./index";
@@ -271,5 +275,94 @@ describe("SideDrawer", () => {
 
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+});
+
+describe("Button", () => {
+  it("defaults to type='button', forwards ref, and maps every variant and size token class", async () => {
+    const variants: ButtonVariant[] = [
+      "primary",
+      "secondary",
+      "ghost",
+      "danger",
+      "tint-blue",
+      "tint-green",
+      "tint-amber",
+      "tint-rose",
+    ];
+    const sizes: ButtonSize[] = ["xs", "sm", "md", "lg"];
+    const ref = createRef<HTMLButtonElement>();
+
+    await act(async () => {
+      root.render(
+        <div>
+          <Button ref={ref} iconOnly pill>图标</Button>
+          {variants.map((variant) => (
+            <Button key={variant} variant={variant} size="md">
+              {variant}
+            </Button>
+          ))}
+          {sizes.map((size) => (
+            <Button key={size} size={size}>
+              {size}
+            </Button>
+          ))}
+        </div>,
+      );
+    });
+
+    expect(ref.current).toBeInstanceOf(HTMLButtonElement);
+    expect(ref.current?.getAttribute("type")).toBe("button");
+    expect(ref.current?.className).toBe("btn btn-sm btn-secondary btn-icon btn-pill");
+
+    for (const variant of variants) {
+      const btn = [...container.querySelectorAll("button")].find((el) => el.textContent === variant);
+      expect(btn?.className).toContain(`btn-${variant}`);
+      expect(btn?.className).toContain("btn-md");
+    }
+    for (const size of sizes) {
+      const btn = [...container.querySelectorAll("button")].find((el) => el.textContent === size);
+      expect(btn?.className).toContain(`btn-${size}`);
+    }
+  });
+
+  it("handles loading and focusableDisabled without firing click handlers", async () => {
+    const onNativeClick = vi.fn();
+    const onFocusableClick = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <div>
+          <Button data-testid="btn-loading-native" loading onClick={onNativeClick}>
+            保存中…
+          </Button>
+          <Button
+            data-testid="btn-loading-focusable"
+            loading
+            focusableDisabled
+            onClick={onFocusableClick}
+          >
+            检查中…
+          </Button>
+        </div>,
+      );
+    });
+
+    const nativeBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-loading-native"]')!;
+    const focusableBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-loading-focusable"]')!;
+
+    expect(nativeBtn.disabled).toBe(true);
+    expect(nativeBtn.getAttribute("aria-busy")).toBe("true");
+    expect(focusableBtn.disabled).toBe(false);
+    expect(focusableBtn.getAttribute("aria-disabled")).toBe("true");
+    expect(focusableBtn.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => {
+      nativeBtn.click();
+      focusableBtn.click();
+    });
+
+    expect(onNativeClick).not.toHaveBeenCalled();
+    expect(onFocusableClick).not.toHaveBeenCalled();
   });
 });

@@ -59,7 +59,6 @@ export function AgentPromptAction({
 
   const isSuccess = delivery === "copied" || delivery === "draft";
   const controlHeight = compact ? "var(--button-height-xs)" : "var(--button-height-sm)";
-  const fontSize = compact ? "var(--font-xs)" : "var(--font-sm)";
 
   return (
     <div style={{ position: "relative", display: "inline-flex", flexDirection: "column", alignItems: "flex-end", maxWidth: "100%" }}>
@@ -67,14 +66,7 @@ export function AgentPromptAction({
         type="button"
         onClick={() => void copyPrompt()}
         aria-label={label}
-        className={`btn btn-sm agent-prompt-action__btn${isSuccess ? " agent-prompt-action__btn--copied" : ""}`}
-        style={{
-          height: controlHeight,
-          minHeight: controlHeight,
-          padding: compact ? "0 var(--space-2)" : "0 var(--space-2-5)",
-          borderRadius: compact ? "var(--radius-sm)" : "var(--radius-md)",
-          fontSize,
-        }}
+        className={`btn ${compact ? "btn-xs" : "btn-sm"} agent-prompt-action__btn${isSuccess ? " agent-prompt-action__btn--copied" : ""}`}
       >
         <span
           data-copy-label

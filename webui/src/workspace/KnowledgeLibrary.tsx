@@ -709,6 +709,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             type="button"
             className="workspace-toast__dismiss"
             aria-label="关闭错误提示"
+            title="关闭错误提示"
             onClick={() => setActionError(null)}
           >
             ✕
@@ -843,8 +844,9 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 className="workspace-list__more"
                 onClick={loadMore}
                 disabled={loadingMore}
+                aria-busy={loadingMore || undefined}
               >
-                {loadingMore ? "加载中" : `加载更多（已显示 ${items.length} 条）`}
+                {loadingMore ? "加载中…" : `加载更多（已显示 ${items.length} 条）`}
               </button>
             )}
           </div>}
@@ -1075,6 +1077,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 onClick={() => setMergeTargets(false)}
                 disabled={Boolean(mergeTargetLoading)}
                 aria-label="关闭"
+                title="关闭"
               >
                 ✕
               </button>
@@ -1112,7 +1115,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             </div>
 
             <div className="workspace-analysis-editor__actions">
-              <button type="button" onClick={() => setMergeTargets(false)} disabled={Boolean(mergeTargetLoading)}>取消</button>
+              <button type="button" className="btn btn-md btn-secondary" onClick={() => setMergeTargets(false)} disabled={Boolean(mergeTargetLoading)}>取消</button>
             </div>
           </div>
         </div>
@@ -1142,6 +1145,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                   onClick={() => setPending(null)}
                   disabled={actionBusy}
                   aria-label="关闭"
+                  title="关闭"
                 >
                   ✕
                 </button>
@@ -1162,8 +1166,8 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 />
               </div>
               <div className="workspace-analysis-editor__actions">
-                <button type="button" onClick={() => setPending(null)} disabled={actionBusy}>取消</button>
-                <button type="button" className="workspace-btn-warning" onClick={runAction} disabled={actionBusy}>
+                <button type="button" className="btn btn-md btn-secondary" onClick={() => setPending(null)} disabled={actionBusy}>取消</button>
+                <button type="button" className="btn btn-md btn-tint-amber workspace-btn-warning" onClick={runAction} disabled={actionBusy} aria-busy={actionBusy || undefined}>
                   {actionBusy ? "执行中…" : "确认执行"}
                 </button>
               </div>

@@ -84,12 +84,22 @@
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  touch-action: manipulation;
+  transition: background-color var(--native-transition-fast), border-color var(--native-transition-fast), color var(--native-transition-fast), transform var(--native-transition-fast);
 }
 
-.settings-nav-item:hover {
+.settings-nav-item:hover:not(.settings-nav-item--active) {
   background: var(--surface-sidebar-item-hover);
   color: var(--text-primary);
+}
+
+.settings-nav-item:active {
+  transform: scale(var(--button-press-scale));
+}
+
+.settings-nav-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .settings-nav-item--active {
@@ -134,6 +144,18 @@
   margin: 0;
   padding: var(--space-5) var(--space-6);
   box-sizing: border-box;
+}
+
+@media (pointer: coarse) {
+  .settings-nav-item,
+  .settings-segmented__item {
+    min-height: var(--button-target-coarse);
+  }
+
+  .settings-segmented {
+    height: auto;
+    min-height: calc(var(--button-target-coarse) + var(--space-1));
+  }
 }
 
 .settings-canvas--wide {
@@ -430,9 +452,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .settings-pref-row,
+  .settings-nav-item,
+  .settings-segmented__item,
   .settings-switch__track,
   .settings-switch__track::after {
     transition: none;
+  }
+
+  .settings-nav-item:active,
+  .settings-segmented__item:active {
+    transform: none;
   }
 }
 
@@ -468,15 +497,28 @@
   font-weight: var(--weight-medium);
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition:
     background-color var(--native-transition-fast),
     color var(--native-transition-fast),
-    border-color var(--native-transition-fast);
+    border-color var(--native-transition-fast),
+    box-shadow var(--native-transition-fast),
+    transform var(--native-transition-fast);
 }
 
-.settings-segmented__item:hover {
+.settings-segmented__item:hover:not(.settings-segmented__item--active):not(:disabled) {
   color: var(--text-primary);
   background: var(--surface-segmented-hover);
+}
+
+.settings-segmented__item:active:not(:disabled) {
+  transform: scale(var(--button-press-scale));
+}
+
+.settings-segmented__item:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  transform: none;
 }
 
 .settings-segmented__item--active {

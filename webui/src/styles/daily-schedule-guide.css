@@ -148,7 +148,6 @@
 }
 
 .daily-schedule__actions .btn[aria-disabled="true"] {
-  opacity: 0.6;
   cursor: progress;
 }
 

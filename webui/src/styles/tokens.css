@@ -489,11 +489,18 @@
 
   /* Shared control geometry */
   --button-height-xs: 24px;
+  --button-height-toolbar: var(--native-action-height);
   --button-height-sm: 30px;
   --button-height-md: 36px;
   --button-height-lg: 44px;
+  --button-padding-x-xs: var(--space-2);
+  --button-padding-x-sm: var(--space-2-5);
+  --button-padding-x-md: 14px;
+  --button-padding-x-lg: 18px;
+  --button-gap: var(--space-1-5);
   --button-icon-size: 30px;
   --button-target-coarse: 44px;
+  --button-press-scale: 0.98;
 
   /* Action colors: pinned high-contrast fills keep white text >= 5.17:1 in both Light and Dark themes */
   --action-primary-fg: var(--color-white);
