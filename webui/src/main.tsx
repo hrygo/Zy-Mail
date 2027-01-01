@@ -68,7 +68,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
                 <div className="zm-desktop-actions">
                   <button
                     type="button"
-                    className="zm-desktop-btn-primary"
+                    className="btn btn-md btn-primary"
                     onClick={() => window.location.reload()}
                   >
                     重新加载

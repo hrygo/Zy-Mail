@@ -1407,11 +1407,11 @@ export function TodayDailyReportDrawer({
               ) : (
                 <button
                   type="button"
-                  className="btn btn-xs btn-ghost"
+                  className="btn btn-icon btn-xs btn-ghost"
                   aria-label="关闭错误提示"
                   onClick={() => setError(null)}
                 >
-                  ✕
+                  <UiIcon name="x" size={12} />
                 </button>
               )}
             </div>

@@ -445,7 +445,7 @@ export function DailyScheduleGuide({
             <div className="daily-schedule__actions">
               {MANAGEMENT_ACTIONS.map(({ id, label }) => (
                 <button type="button" key={id} aria-pressed={managementAction === id}
-                  className={`btn btn-md ${managementAction === id ? "btn-primary" : "btn-secondary"}`}
+                  className="btn btn-md btn-secondary"
                   onClick={() => { setManagementAction(id); setTransfer(undefined); }}>
                   {label}
                 </button>

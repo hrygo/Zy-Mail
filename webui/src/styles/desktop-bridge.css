@@ -534,83 +534,6 @@
   margin-top: var(--space-3);
 }
 
-.zm-desktop-btn-primary,
-.zm-desktop-btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--button-height-md);
-  min-height: var(--button-height-md);
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-md);
-  font-family: var(--font-sans);
-  font-size: var(--font-base);
-  cursor: pointer;
-  touch-action: manipulation;
-  white-space: nowrap;
-  transition: transform var(--native-transition-fast), background-color var(--native-transition-fast), border-color var(--native-transition-fast), box-shadow var(--native-transition-fast), color var(--native-transition-fast);
-}
-
-.zm-desktop-btn-primary {
-  border: 0;
-  background: var(--action-primary-bg);
-  color: var(--action-primary-fg);
-  font-weight: var(--weight-semibold);
-  box-shadow: var(--shadow-desktop-btn-primary);
-}
-
-.zm-desktop-btn-primary:hover:not(:disabled) {
-  background: var(--action-primary-hover-bg);
-}
-
-.zm-desktop-btn-primary:active:not(:disabled) {
-  background: var(--action-primary-pressed-bg);
-  transform: scale(var(--button-press-scale));
-}
-
-.zm-desktop-btn-primary:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
-}
-
-.zm-desktop-btn-primary:disabled {
-  background: var(--action-disabled-bg);
-  color: var(--action-disabled-fg);
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
-.zm-desktop-btn-secondary {
-  border: var(--border-width) solid var(--native-control-border);
-  background: var(--surface-default);
-  color: var(--text-primary);
-  font-weight: var(--weight-medium);
-  box-shadow: var(--shadow-native-control);
-}
-
-.zm-desktop-btn-secondary:hover:not(:disabled) {
-  background: var(--surface-subtle);
-  border-color: var(--native-control-border-hover);
-}
-
-.zm-desktop-btn-secondary:active:not(:disabled) {
-  background: var(--surface-hover);
-  transform: scale(var(--button-press-scale));
-}
-
-.zm-desktop-btn-secondary:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
-}
-
-.zm-desktop-btn-secondary:disabled {
-  background: var(--action-disabled-bg);
-  border-color: var(--action-disabled-border);
-  color: var(--action-disabled-fg);
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
 .zm-desktop-feedback {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -662,8 +585,6 @@
 }
 
 @media (pointer: coarse) {
-  .zm-desktop-btn-primary,
-  .zm-desktop-btn-secondary,
   .zm-desktop-input {
     height: auto;
     min-height: var(--button-target-coarse);
@@ -673,15 +594,8 @@
 @media (prefers-reduced-motion: reduce) {
   .zm-desktop-card,
   .zm-desktop-input,
-  .zm-desktop-email-suffix-group,
-  .zm-desktop-btn-primary,
-  .zm-desktop-btn-secondary {
+  .zm-desktop-email-suffix-group {
     transition: none;
-  }
-
-  .zm-desktop-btn-primary:active:not(:disabled),
-  .zm-desktop-btn-secondary:active:not(:disabled) {
-    transform: none;
   }
 
   .zm-desktop-spin,

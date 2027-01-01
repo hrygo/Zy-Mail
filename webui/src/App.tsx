@@ -3859,7 +3859,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                 />
               ) : selection?.kind === "mail" ? (
                 <>
-                  <button type="button" className="narrow-back" onClick={clearWorkspaceSelection}>返回邮件列表</button>
+                  <button type="button" className="btn btn-sm btn-secondary narrow-back" onClick={clearWorkspaceSelection}>返回邮件列表</button>
                   <MailDetail
                     key={`mail-${selection.emailId}-${selection.initialTab || "body"}${selection.historySample ? "-history-sample" : ""}`}
                     id={selection.emailId}

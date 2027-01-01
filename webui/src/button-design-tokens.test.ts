@@ -331,11 +331,20 @@ describe("Shared button design tokens", () => {
     const updateCss = readFileSync(resolve(process.cwd(), "webui/src/styles/update.css"), "utf8");
     const dailyScheduleCss = readFileSync(resolve(process.cwd(), "webui/src/styles/daily-schedule-guide.css"), "utf8");
 
-    expect(readCssRule(desktopBridgeCss, ".zm-desktop-btn-secondary:disabled")).not.toMatch(/opacity\s*:/);
-    expect(readCssRule(workbenchCss, ".workspace-btn-create:disabled")).not.toMatch(/opacity\s*:/);
-    expect(readCssRule(workbenchCss, ".knowledge-detail-btn:disabled")).not.toMatch(/opacity\s*:/);
     expect(readCssRule(updateCss, '.software-update .btn[aria-disabled="true"]')).not.toMatch(/opacity\s*:/);
     expect(readCssRule(dailyScheduleCss, '.daily-schedule__actions .btn[aria-disabled="true"]')).not.toMatch(/opacity\s*:/);
+    expect(desktopBridgeCss).not.toContain(".zm-desktop-btn-");
+    expect(workbenchCss).not.toContain(".workspace-btn-create");
+    expect(workbenchCss).not.toContain(".workspace-btn-warning");
+    expect(workbenchCss).not.toContain(".workspace-analysis-editor__close");
+    expect(workbenchCss).not.toContain(".workspace-knowledge-history__restore-btn");
+    expect(workbenchCss).not.toContain(".workspace-knowledge-conflict__rebase-btn");
+    expect(workbenchCss).not.toContain(".knowledge-source__close");
+    expect(workbenchCss).not.toContain(".knowledge-source__copy-btn");
+    expect(workbenchCss).not.toContain(".knowledge-source__load-more");
+    expect(workbenchCss).not.toContain(".workspace-analysis-sources__open");
+    expect(workbenchCss).not.toContain(".workspace-analysis-editor__citations-toggle");
+    expect(workbenchCss).not.toContain(".workspace-analysis-editor__citation-remove");
 
     expect(mailDetailSource).not.toMatch(/handleOverrideClassification\("P0"\)[\s\S]{0,180}style=\{\{/);
     expect(mailDetailSource).toContain("mail-detail__override-item mail-detail__override-item--danger");
@@ -401,9 +410,6 @@ describe("Shared button design tokens", () => {
       ".today-drawer-tab",
       ".today-report-tab",
       ".today-report-more-item",
-      ".knowledge-detail-btn",
-      ".workspace-btn-warning",
-      ".workspace-analysis-editor__close",
       ".mail-detail__tab",
       ".mail-detail__override-item",
       ".mailbox-filter-popover__item",
@@ -534,6 +540,38 @@ describe("Shared button design tokens", () => {
 
     const knowledgeSourceTsx = readFileSync(resolve(process.cwd(), "webui/src/workspace/KnowledgeSourceDrawer.tsx"), "utf8");
     expect(knowledgeSourceTsx).toContain('aria-label="关闭来源" title="关闭来源"');
+    expect(knowledgeSourceTsx).toContain("继续读取中…");
+
+    const toggleFiles: Array<[string, string[]]> = [
+      ["webui/src/workspace/KnowledgeLibrary.tsx", ['className="btn btn-sm btn-secondary knowledge-review-due-chip"']],
+      ["webui/src/components/ActionItemsPanel.tsx", ['className="btn btn-sm btn-secondary action-items-bulk-toggle"']],
+      ["webui/src/components/MailboxListPanel.tsx", ['isAll ? "btn-tint-blue" : "btn-secondary"']],
+      ["webui/src/components/JobModal.tsx", ['className="btn btn-xs btn-secondary"']],
+      ["webui/src/components/TrackProgressForm.tsx", ['aria-pressed={followUpDate === tomorrowDate}']],
+      ["webui/src/components/DailyScheduleGuide.tsx", ['className="btn btn-md btn-secondary"']],
+    ];
+    for (const [rel, needles] of toggleFiles) {
+      const src = readFileSync(resolve(process.cwd(), rel), "utf8");
+      for (const needle of needles) {
+        expect(src, `${rel} should include ${needle}`).toContain(needle);
+      }
+    }
+
+    const cleanButtonFiles: Array<[string, string[]]> = [
+      ["webui/src/workspace/KnowledgeLibrary.tsx", ["workspace-btn-create", "knowledge-detail-btn--edit", "workspace-btn-warning", "workspace-analysis-editor__close", "workspace-analysis-sources__open"]],
+      ["webui/src/workspace/KnowledgeEditor.tsx", ["workspace-analysis-editor__close", "workspace-btn-warning", "workspace-knowledge-conflict__rebase-btn", "workspace-analysis-editor__citations-toggle", "workspace-analysis-editor__citation-remove"]],
+      ["webui/src/workspace/KnowledgeHistory.tsx", ["workspace-knowledge-history__restore-btn"]],
+      ["webui/src/workspace/KnowledgeSourceDrawer.tsx", ["knowledge-source__close", "knowledge-source__copy-btn", "knowledge-source__load-more"]],
+      ["webui/src/components/StandaloneDesktopStatusBanner.tsx", ["zm-desktop-btn-primary", "zm-desktop-btn-secondary"]],
+      ["webui/src/main.tsx", ["zm-desktop-btn-primary", "zm-desktop-btn-secondary"]],
+      ["webui/src/components/MailboxListPanel.tsx", ["mailbox-error__button"]],
+    ];
+    for (const [rel, banned] of cleanButtonFiles) {
+      const src = readFileSync(resolve(process.cwd(), rel), "utf8");
+      for (const cls of banned) {
+        expect(src, `${rel} must not use obsolete class ${cls}`).not.toContain(cls);
+      }
+    }
 
     const todayWorkListTsx = readFileSync(resolve(process.cwd(), "webui/src/components/TodayWorkList.tsx"), "utf8");
     expect(todayWorkListTsx).not.toContain("加载工作中...");

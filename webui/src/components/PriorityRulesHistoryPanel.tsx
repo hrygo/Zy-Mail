@@ -338,7 +338,7 @@ export function PriorityRulesHistoryPanel({ revision, disabled, hasDraft, onSave
           <div className="priority-rules-banner priority-rules-banner--error" role="alert">
             <HistoryIcon kind="alert" size={15} />
             <span>{state.message}</span>
-            {state.stale && <button type="button" className="priority-rules-banner-action" onClick={onReloadRules}>重新加载规则</button>}
+            {state.stale && <button type="button" className="btn btn-xs btn-secondary" onClick={onReloadRules}>重新加载规则</button>}
           </div>
         )}
       </div>

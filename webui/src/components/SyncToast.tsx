@@ -1,4 +1,5 @@
 import React from "react";
+import { UiIcon } from "./ui/SvgIcon";
 
 export interface SyncToastInfo {
   id: string;
@@ -109,12 +110,12 @@ export function SyncToast({
           )}
           <button
             type="button"
-            className="sync-toast__close"
+            className="btn btn-icon btn-xs btn-ghost sync-toast__close"
             onClick={onClose}
             aria-label={closeAriaLabel}
             title="关闭提示"
           >
-            ✕
+            <UiIcon name="x" size={12} />
           </button>
         </div>
       </div>

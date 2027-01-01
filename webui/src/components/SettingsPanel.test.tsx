@@ -195,7 +195,7 @@ describe("SettingsPanel", () => {
       el.querySelector<HTMLButtonElement>('[data-testid="settings-tab-integration"]')?.click();
       await Promise.resolve();
     });
-    expect(el.textContent).toContain("需关注");
+    expect(el.textContent).toContain("需处理");
     expect(el.textContent).toContain("codex");
 
     await act(async () => {
@@ -591,5 +591,64 @@ describe("SettingsPanel", () => {
     });
     expect(browserEl.querySelector('[data-testid="settings-check-update"]')).toBeNull();
     expect(browserEl.querySelector('[data-testid="settings-check-update-btn"]')).not.toBeNull();
+  });
+
+  it("renders plain-Chinese copy for unchanged/unverified integration receipt with 4 up-to-date hosts and 8 DSH profiles", async () => {
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "get_desktop_integration_status") {
+        return {
+          schemaVersion: 1,
+          appVersion: "2.6.0",
+          status: "ready",
+          checkedAtEpochSeconds: 1798700000,
+          hostActivation: "unverified",
+          cli: {
+            status: "ready",
+            state: "installed",
+            wrapperPath: "/Users/test/.local/bin/zy-mail",
+            inPath: true,
+            pathIntegration: "unchanged",
+          },
+          skills: {
+            status: "unchanged",
+            code: "SKILL_ALREADY_CURRENT",
+            hosts: [],
+            unchanged: ["agents", "codex", "claude", "workbuddy"],
+            skippedHosts: ["dsh"],
+          },
+          dshPlugin: {
+            status: "unchanged",
+            code: "DSH_PLUGIN_CURRENT",
+            profiles: ["desktop", "web", "headless", "acp", "custom-desktop", "media", "ptc-static-ab", "sdk"],
+            hostActivation: "unverified",
+          },
+        };
+      }
+      return null;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: invokeMock } };
+
+    const el = await renderSettings({
+      initialSection: "integration",
+      surfaceOverride: DESKTOP_SURFACE,
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const text = el.textContent || "";
+    expect(text).toContain("已就绪");
+    expect(text).toContain("已是最新");
+    expect(text).toContain("agents");
+    expect(text).toContain("codex");
+    expect(text).toContain("claude");
+    expect(text).toContain("workbuddy");
+    expect(text).toContain("已关联 8 个 DSH 环境");
+    expect(text).toContain("完整重启后即可生效");
+    expect(text).not.toContain("unchanged");
+    expect(text).not.toContain("unverified");
+    expect(text).not.toContain("CLI Wrapper");
+    expect(text).not.toContain("暂未检测到需同步的宿主副本");
   });
 });

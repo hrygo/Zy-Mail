@@ -2358,33 +2358,6 @@
   margin: 0;
 }
 
-.compose-shortcuts-popover__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: var(--color-transparent);
-  color: var(--text-muted);
-  font-size: var(--font-md);
-  line-height: var(--leading-none);
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-
-.compose-shortcuts-popover__close:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.compose-shortcuts-popover__close:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .compose-shortcuts-list {
   display: flex;
   flex-direction: column;
@@ -2797,28 +2770,6 @@
   white-space: nowrap;
 }
 
-.compose-template-sheet__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--text-muted);
-  background: var(--color-transparent);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.compose-template-sheet__close:hover {
-  color: var(--text-primary);
-  background: var(--surface-hover);
-  border-color: var(--status-neutral-border);
-}
-
-.compose-template-sheet__close:focus-visible,
 .compose-template-card:focus-visible,
 .compose-template-import:focus-within {
   outline: none;
@@ -3404,22 +3355,6 @@
   margin: 0;
 }
 
-.compose-snippets-popover__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: var(--color-transparent);
-  color: var(--text-muted);
-  font-size: var(--font-lg);
-  line-height: var(--leading-none);
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-}
-
 .compose-snippets-search {
   position: relative;
   display: flex;
@@ -3493,16 +3428,6 @@
   font-size: var(--font-xs);
   text-align: center;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
-}
-
-.compose-snippets-popover__close:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.compose-snippets-popover__close:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .compose-snippets-popover__content {
@@ -4615,15 +4540,12 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 .compose-toolbar__attach-btn,
 .compose-toolbar__snippets-btn,
 .compose-zen-exit-btn,
-.compose-snippets-popover__close,
 .compose-snippet-btn,
-.compose-shortcuts-popover__close,
 .compose-slash-item,
 .compose-empty-dropzone,
 .compose-attachment-pill__preview,
 .compose-attachment-pill__remove,
 .compose-status-retry-btn,
-.compose-template-sheet__close,
 .compose-template-card,
 .compose-drafts-popover__item,
 .compose-drafts-popover__discard-btn,
@@ -4657,11 +4579,8 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
 .compose-recipient-chip__remove:focus-visible,
 .compose-subject-clear:focus-visible,
 .compose-subject-tag-chip:focus-visible,
-.compose-snippets-popover__close:focus-visible,
-.compose-shortcuts-popover__close:focus-visible,
 .compose-attachment-pill__preview:focus-visible,
 .compose-attachment-pill__remove:focus-visible,
-.compose-template-sheet__close:focus-visible,
 .compose-template-card:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -4676,13 +4595,10 @@ html[data-embed="desktop"] .compose-view--zen .compose-form {
   .compose-toolbar__attach-btn,
   .compose-toolbar__snippets-btn,
   .compose-zen-exit-btn,
-  .compose-snippets-popover__close,
   .compose-snippet-btn,
-  .compose-shortcuts-popover__close,
   .compose-slash-item,
   .compose-empty-dropzone,
   .compose-status-retry-btn,
-  .compose-template-sheet__close,
   .compose-drafts-popover__item,
   .compose-drafts-popover__discard-btn,
   .compose-undo-bar__btn,

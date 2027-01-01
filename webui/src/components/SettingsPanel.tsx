@@ -21,6 +21,13 @@ import {
   type RuntimeSurfaceInfo,
 } from "../utils/hostSurface";
 import {
+  describeCliIntegration,
+  describeDshPluginIntegration,
+  describeHostActivation,
+  describeSkillsIntegration,
+  formatIntegrationStatus,
+} from "../utils/desktopIntegrationCopy";
+import {
   applyAppearanceMode,
   getSystemTheme,
   readStoredAppearanceMode,
@@ -72,7 +79,7 @@ const SETTINGS_NAV: ReadonlyArray<{ id: SettingsSection; label: string; descript
   { id: "notifications", label: "通知与免打扰", description: "徽标、隐私模式与系统权限" },
   { id: "account", label: "账户与同步", description: "邮箱会话、增量同步与日志" },
   { id: "rules", label: "规则与保护", description: "优先级规则与收件人保护名单" },
-  { id: "integration", label: "AI 与宿主集成", description: "CLI Wrapper、Skills 与 DSH 插件" },
+  { id: "integration", label: "AI 与宿主集成", description: "命令行工具、AI 助手技能与 DSH 插件" },
   { id: "shortcuts", label: "快捷键与更新", description: "键盘速查、版本与发行信息" },
 ];
 
@@ -105,36 +112,11 @@ function getGeneralOverviewLinks(isStandaloneDesktop: boolean): ReadonlyArray<{
       id: "integration",
       label: "AI 与宿主集成",
       summary: isStandaloneDesktop
-        ? "CLI Wrapper、Skills、DSH 插件与脱敏诊断导出"
-        : "查看 CLI 与 DSH 接入说明（桌面 App 支持一键重检与诊断导出）",
+        ? "命令行工具、AI 助手技能、DSH 插件与脱敏诊断导出"
+        : "查看命令行与 DSH 接入说明（桌面 App 支持一键重检与诊断导出）",
       tone: "success",
     },
   ];
-}
-
-const INTEGRATION_STATE_LABEL: Record<string, string> = {
-  ready: "已就绪",
-  attention: "需关注",
-  degraded: "已降级",
-  conflict: "存在冲突",
-  missing: "未安装",
-  installed: "已安装",
-  synced: "已同步",
-  served_by_bundle: "随包提供",
-};
-
-function formatIntegrationState(status: string | undefined | null): string {
-  if (!status) return "未知";
-  return INTEGRATION_STATE_LABEL[status] ?? status;
-}
-
-function getIntegrationTone(status: string | undefined | null): "success" | "warning" | "danger" | "neutral" {
-  if (status === "ready" || status === "installed" || status === "synced" || status === "served_by_bundle") {
-    return "success";
-  }
-  if (status === "attention" || status === "degraded" || status === "missing") return "warning";
-  if (status === "conflict" || status === "failed" || status === "error") return "danger";
-  return "neutral";
 }
 
 function getUpdateSummary(updateBadge: HeaderUpdateBadge | null | undefined): string {
@@ -662,21 +644,21 @@ export function SettingsPanel({
             <div className="settings-canvas">
               <div className="settings-section-head">
                 <h2>AI 与宿主集成</h2>
-                <p>查看 {BRAND_DISPLAY_NAME} 随包 CLI Wrapper、宿主 Skill 与 DSH 插件绑定状态，支持一键重检与导出脱敏诊断日志</p>
+                <p>查看 {BRAND_DISPLAY_NAME} 命令行工具、AI 助手技能与 DSH 插件的连接状态，支持一键重新检查与导出脱敏诊断日志</p>
               </div>
 
               {!isStandaloneDesktop ? (
                 <section className="settings-card" data-testid="settings-integration-browser-notice">
                   <h3 className="settings-card__title">独立桌面 App 管理本机 AI 集成</h3>
                   <p className="settings-card__desc">
-                    在浏览器或纯 CLI 模式下不会调用桌面 Shell 的集成收敛接口。如需查看或重检 CLI Wrapper、Skills 与 DSH 插件绑定，请在终端运行 <code>zy-mail doctor --online --json</code> 或打开桌面 App。
+                    在浏览器或纯 CLI 模式下不会调用桌面端自动接入检查。如需核对本机命令行、AI 助手技能与 DSH 插件状态，请在终端运行 <code>zy-mail doctor --online --json</code> 或打开桌面 App。
                   </p>
                 </section>
               ) : (
                 <>
                   <section className="settings-card" aria-label="本机集成状态">
                     <div className="settings-card__head">
-                      <h3 className="settings-card__title">随包集成收敛状态</h3>
+                      <h3 className="settings-card__title">本机 AI 接入状态</h3>
                       <div className="settings-pref-actions">
                         <button
                           type="button"
@@ -699,58 +681,61 @@ export function SettingsPanel({
 
                     {integrationLoading && !integrationStatus ? (
                       <p className="settings-card__desc">正在读取本机集成状态…</p>
-                    ) : integrationStatus ? (
-                      <div className="settings-integration-grid">
-                        <div className="settings-info-row">
-                          <div className="settings-info-row__meta">
-                            <span className="settings-info-row__label">总体状态</span>
-                            <span className="settings-info-row__hint">
-                              宿主激活：{integrationStatus.hostActivation || "unknown"}
-                            </span>
+                    ) : integrationStatus ? (() => {
+                      const overallBadge = formatIntegrationStatus(integrationStatus.status);
+                      const cliBadge = formatIntegrationStatus(integrationStatus.cli.status);
+                      const skillsBadge = formatIntegrationStatus(integrationStatus.skills.status);
+                      const dshBadge = formatIntegrationStatus(integrationStatus.dshPlugin.status);
+                      const dshDesc = describeDshPluginIntegration(integrationStatus.dshPlugin);
+                      return (
+                        <div className="settings-integration-grid">
+                          <div className="settings-info-row">
+                            <div className="settings-info-row__meta">
+                              <span className="settings-info-row__label">总体状态</span>
+                              <span className="settings-info-row__hint">
+                                {describeHostActivation(integrationStatus)}
+                              </span>
+                            </div>
+                            <StatusBadge tone={overallBadge.tone} size="md" shape="pill">
+                              {overallBadge.label}
+                            </StatusBadge>
                           </div>
-                          <StatusBadge tone={getIntegrationTone(integrationStatus.status)} size="md" shape="pill">
-                            {formatIntegrationState(integrationStatus.status)}
-                          </StatusBadge>
-                        </div>
-                        <div className="settings-info-row">
-                          <div className="settings-info-row__meta">
-                            <span className="settings-info-row__label">CLI Wrapper（zy-mail）</span>
-                            <span className="settings-info-row__hint">
-                              {integrationStatus.cli.detail || (integrationStatus.cli.inPath ? "已在 PATH 中可用" : "等待加入 PATH 或重新检查")}
-                            </span>
+                          <div className="settings-info-row">
+                            <div className="settings-info-row__meta">
+                              <span className="settings-info-row__label">终端命令行（zy-mail）</span>
+                              <span className="settings-info-row__hint">
+                                {describeCliIntegration(integrationStatus.cli)}
+                              </span>
+                            </div>
+                            <StatusBadge tone={cliBadge.tone} size="md" shape="pill">
+                              {cliBadge.label}
+                            </StatusBadge>
                           </div>
-                          <StatusBadge tone={getIntegrationTone(integrationStatus.cli.status)} size="md" shape="pill">
-                            {formatIntegrationState(integrationStatus.cli.status)}
-                          </StatusBadge>
-                        </div>
-                        <div className="settings-info-row">
-                          <div className="settings-info-row__meta">
-                            <span className="settings-info-row__label">宿主 Skills</span>
-                            <span className="settings-info-row__hint">
-                              {integrationStatus.skills.hosts.length > 0
-                                ? `已识别宿主：${integrationStatus.skills.hosts.join("、")}`
-                                : integrationStatus.skills.detail || "暂未检测到需同步的宿主副本"}
-                            </span>
+                          <div className="settings-info-row">
+                            <div className="settings-info-row__meta">
+                              <span className="settings-info-row__label">AI 助手技能（Skills）</span>
+                              <span className="settings-info-row__hint">
+                                {describeSkillsIntegration(integrationStatus.skills)}
+                              </span>
+                            </div>
+                            <StatusBadge tone={skillsBadge.tone} size="md" shape="pill">
+                              {skillsBadge.label}
+                            </StatusBadge>
                           </div>
-                          <StatusBadge tone={getIntegrationTone(integrationStatus.skills.status)} size="md" shape="pill">
-                            {formatIntegrationState(integrationStatus.skills.status)}
-                          </StatusBadge>
-                        </div>
-                        <div className="settings-info-row">
-                          <div className="settings-info-row__meta">
-                            <span className="settings-info-row__label">DSH 插件（dsh-mail）</span>
-                            <span className="settings-info-row__hint">
-                              {integrationStatus.dshPlugin.profiles.length > 0
-                                ? `已收敛 profile：${integrationStatus.dshPlugin.profiles.join("、")}`
-                                : integrationStatus.dshPlugin.detail || "宿主重启后生效"}
-                            </span>
+                          <div className="settings-info-row">
+                            <div className="settings-info-row__meta">
+                              <span className="settings-info-row__label">DSH 桌面插件（dsh-mail）</span>
+                              <span className="settings-info-row__hint" title={dshDesc.tooltip}>
+                                {dshDesc.summary}
+                              </span>
+                            </div>
+                            <StatusBadge tone={dshBadge.tone} size="md" shape="pill">
+                              {dshBadge.label}
+                            </StatusBadge>
                           </div>
-                          <StatusBadge tone={getIntegrationTone(integrationStatus.dshPlugin.status)} size="md" shape="pill">
-                            {formatIntegrationState(integrationStatus.dshPlugin.status)}
-                          </StatusBadge>
                         </div>
-                      </div>
-                    ) : (
+                      );
+                    })() : (
                       <p className="settings-card__desc">暂无集成状态回执，可点击右上角「重新检查接入」生成。</p>
                     )}
                   </section>

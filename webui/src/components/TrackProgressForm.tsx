@@ -216,7 +216,8 @@ export function TrackProgressForm({
       <div className="track-progress-form__chips" role="group" aria-label="快捷跟进时间">
         <button
           type="button"
-          className={`btn btn-xs ${followUpDate === tomorrowDate ? "btn-primary" : "btn-secondary"}`}
+          className="btn btn-xs btn-secondary"
+          aria-pressed={followUpDate === tomorrowDate}
           disabled={submitting}
           onClick={() => setFollowUpDate(tomorrowDate)}
         >
@@ -224,7 +225,8 @@ export function TrackProgressForm({
         </button>
         <button
           type="button"
-          className={`btn btn-xs ${followUpDate === twoBizDate ? "btn-primary" : "btn-secondary"}`}
+          className="btn btn-xs btn-secondary"
+          aria-pressed={followUpDate === twoBizDate}
           disabled={submitting}
           onClick={() => setFollowUpDate(twoBizDate)}
         >
@@ -232,7 +234,8 @@ export function TrackProgressForm({
         </button>
         <button
           type="button"
-          className={`btn btn-xs ${followUpDate === nextMondayDate ? "btn-primary" : "btn-secondary"}`}
+          className="btn btn-xs btn-secondary"
+          aria-pressed={followUpDate === nextMondayDate}
           disabled={submitting}
           onClick={() => setFollowUpDate(nextMondayDate)}
         >

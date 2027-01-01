@@ -2224,7 +2224,7 @@ export function MailDetail({
                       </span>
                     )}
                     <span style={{ fontSize: "var(--font-xs)", color: "var(--text-primary)", padding: "2px 8px", borderRadius: "var(--radius-xs)", background: "var(--color-slate-200)", fontWeight: "var(--weight-semibold)" }}>
-                      {act.status === "pending" ? "待处理" : act.status === "done" ? "已完成" : act.status === "skipped" ? "已跳过" : act.status}
+                      {act.status === "pending" ? "待处理" : act.status === "done" ? "已完成" : act.status === "skipped" ? "已跳过" : "未知状态"}
                     </span>
                   </div>
                 </div>

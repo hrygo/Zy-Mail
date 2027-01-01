@@ -199,7 +199,7 @@ export function KnowledgeSourceDrawer({
             来源
             {entryTitle ? <small className="knowledge-source__context"> · {entryTitle}</small> : null}
           </h3>
-          <button type="button" className="knowledge-source__close" aria-label="关闭来源" title="关闭来源" onClick={onClose}>关闭来源</button>
+          <button type="button" className="btn btn-sm btn-secondary" aria-label="关闭来源" title="关闭来源" onClick={onClose}>关闭来源</button>
         </header>
       )}
 
@@ -221,7 +221,7 @@ export function KnowledgeSourceDrawer({
           <dl className="workspace-definition-list knowledge-source__facts">
             <div>
               <dt>来源类型</dt>
-              <dd>{SOURCE_KIND_LABELS[source.source_kind] || source.source_kind}</dd>
+              <dd>{SOURCE_KIND_LABELS[source.source_kind] || "其他来源"}</dd>
             </div>
             <div>
               <dt>核实状态</dt>
@@ -267,7 +267,7 @@ export function KnowledgeSourceDrawer({
                   <h4>来源原文</h4>
                   <button
                     type="button"
-                    className="knowledge-source__copy-btn"
+                    className="btn btn-xs btn-secondary"
                     onClick={() => {
                       void navigator.clipboard?.writeText(source.text);
                       setCopied(true);
@@ -344,11 +344,12 @@ export function KnowledgeSourceDrawer({
           {source.next_cursor && (
             <button
               type="button"
-              className="knowledge-source__load-more"
+              className="btn btn-md btn-secondary"
               onClick={loadMore}
               disabled={loadingMore}
+              aria-busy={loadingMore || undefined}
             >
-              {loadingMore ? "继续读取中" : "继续读取"}
+              {loadingMore ? "继续读取中…" : "继续读取"}
             </button>
           )}
 

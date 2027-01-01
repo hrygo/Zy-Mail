@@ -235,7 +235,7 @@ export function MailboxListPanel({
               type="button"
               data-filter-chip="all"
               onClick={() => handleQuickChip("all")}
-              className={`btn btn-xs mailbox-filter-chip ${isAll ? "btn-primary" : "btn-secondary"}`}
+              className={`btn btn-xs mailbox-filter-chip ${isAll ? "btn-tint-blue" : "btn-secondary"}`}
               aria-pressed={isAll}
             >
               全部
@@ -434,14 +434,14 @@ export function MailboxListPanel({
             <div className="mailbox-error__actions">
               <button
                 type="button"
-                className="mailbox-error__button mailbox-error__button--retry"
+                className="btn btn-xs btn-primary"
                 onClick={onRetry}
               >
                 重新加载
               </button>
               <button
                 type="button"
-                className="mailbox-error__button"
+                className="btn btn-xs btn-secondary"
                 onClick={onClearFilters}
               >
                 清除筛选

@@ -1167,12 +1167,6 @@ describe("Global Design Token Architecture & System Integrity", () => {
       [todayCss, ".today-more-dropdown summary.today-more-summary", "border-radius", "var(--radius-md)"],
       [todayCss, ".today-dropdown-association-row select", "min-height", "var(--control-sm)"],
       [todayCss, ".today-dropdown-association-row select", "border-radius", "var(--radius-md)"],
-      [workbenchCss, ".workspace-detail__actions button", "min-height", "var(--button-height-md)"],
-      [workbenchCss, ".workspace-detail__actions button", "height", "var(--button-height-md)"],
-      [workbenchCss, ".workspace-detail__actions button", "border-radius", "var(--radius-md)"],
-      [workbenchCss, ".workspace-detail__back", "min-height", "var(--button-height-sm)"],
-      [workbenchCss, ".workspace-detail__back", "height", "var(--button-height-sm)"],
-      [workbenchCss, ".workspace-detail__back", "border-radius", "var(--radius-md)"],
       [workbenchCss, ".workspace-search__controls button", "min-height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-search__controls button", "height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-search__controls button", "border-radius", "var(--radius-md)"],
@@ -1182,9 +1176,6 @@ describe("Global Design Token Architecture & System Integrity", () => {
       [workbenchCss, ".workspace-state button", "min-height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-state button", "height", "var(--button-height-md)"],
       [workbenchCss, ".workspace-state button", "border-radius", "var(--radius-md)"],
-      [workbenchCss, ".workspace-analysis-editor__actions button", "min-height", "var(--button-height-md)"],
-      [workbenchCss, ".workspace-analysis-editor__actions button", "height", "var(--button-height-md)"],
-      [workbenchCss, ".workspace-analysis-editor__actions button", "border-radius", "var(--radius-md)"],
       [workbenchCss, ".workspace-search__controls input", "border-radius", "var(--radius-md)"],
     ] as const;
 

@@ -83,7 +83,7 @@ async function readThreadResponse(response: Response): Promise<ThreadData> {
 function NarrowBackAction({ onBackToList }: Pick<ThreadDetailProps, "onBackToList">) {
   if (!onBackToList) return null;
   return (
-    <button type="button" className="narrow-back" onClick={onBackToList}>返回会话列表</button>
+    <button type="button" className="btn btn-sm btn-secondary narrow-back" onClick={onBackToList}>返回会话列表</button>
   );
 }
 

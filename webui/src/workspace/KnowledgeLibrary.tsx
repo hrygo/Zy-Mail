@@ -637,7 +637,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             </div>
             <button
               type="button"
-              className={`btn btn-sm ${reviewDueOnly ? "btn-primary" : "btn-secondary"} knowledge-review-due-chip`}
+              className="btn btn-sm btn-secondary knowledge-review-due-chip"
               aria-pressed={reviewDueOnly}
               onClick={() => setReviewDueOnly((value) => !value)}
             >
@@ -667,8 +667,14 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 </select>
               </div>
             </FilterPopover>
-            <button type="button" className="workspace-btn-create" onClick={startCreate} disabled={editing !== null}>
-              新建知识
+            <button
+              type="button"
+              className="btn btn-sm btn-primary knowledge-create-btn"
+              onClick={startCreate}
+              disabled={editing !== null}
+            >
+              <UiIcon name="plus" size={14} />
+              <span>新建知识</span>
             </button>
           </div>
         )}
@@ -708,12 +714,12 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
           <span className="workspace-toast__text">{actionError.message}</span>
           <button
             type="button"
-            className="workspace-toast__dismiss"
+            className="btn btn-icon btn-xs btn-ghost workspace-toast__dismiss"
             aria-label="关闭错误提示"
             title="关闭错误提示"
             onClick={() => setActionError(null)}
           >
-            ✕
+            <UiIcon name="x" size={12} />
           </button>
         </aside>
       )}
@@ -842,7 +848,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
             {nextCursor && (
               <button
                 type="button"
-                className="workspace-list__more"
+                className="btn btn-md btn-secondary workspace-list__more"
                 onClick={loadMore}
                 disabled={loadingMore}
                 aria-busy={loadingMore || undefined}
@@ -897,7 +903,15 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
               <div className="knowledge-detail-actions">
                 <button
                   type="button"
-                  className="knowledge-detail-btn knowledge-detail-btn--copy"
+                  className="btn btn-sm btn-tint-blue"
+                  onClick={startEdit}
+                  disabled={!document_ || editing !== null}
+                >
+                  修订
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
                   disabled={!document_}
                   onClick={() => {
                     if (!document_) return;
@@ -910,24 +924,18 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 </button>
                 <button
                   type="button"
-                  className="knowledge-detail-btn knowledge-detail-btn--history"
+                  className="btn btn-sm btn-secondary"
+                  aria-pressed={showHistory}
                   onClick={() => setShowHistory((shown) => !shown)}
                   disabled={detailLoading}
                 >
                   {showHistory ? "隐藏历史" : "修订历史"}
                 </button>
-                <button
-                  type="button"
-                  className="knowledge-detail-btn knowledge-detail-btn--edit"
-                  onClick={startEdit}
-                  disabled={!document_ || editing !== null}
-                >
-                  修订
-                </button>
+                <span className="knowledge-detail-actions__sep" aria-hidden="true" />
                 {selectedIsArchived ? (
                   <button
                     type="button"
-                    className="knowledge-detail-btn knowledge-detail-btn--restore"
+                    className="btn btn-sm btn-tint-green"
                     disabled={!document_}
                     onClick={() => {
                       if (!document_) return;
@@ -949,25 +957,25 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                   <>
                     <button
                       type="button"
-                      className="knowledge-detail-btn knowledge-detail-btn--archive"
-                      disabled={!document_}
-                      onClick={() => { setPending({ kind: "archive", reason: "" }); setActionReason(""); }}
-                    >
-                      归档
-                    </button>
-                    <button
-                      type="button"
-                      className="knowledge-detail-btn knowledge-detail-btn--verify"
+                      className="btn btn-sm btn-secondary"
                       disabled={!document_}
                       onClick={() => { setPending({ kind: "verify", reason: "" }); setActionReason(""); }}
                     >
                       标记已复核
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary knowledge-detail-btn--archive"
+                      disabled={!document_}
+                      onClick={() => { setPending({ kind: "archive", reason: "" }); setActionReason(""); }}
+                    >
+                      归档
+                    </button>
                   </>
                 )}
                 <button
                   type="button"
-                  className="knowledge-detail-btn knowledge-detail-btn--merge"
+                  className="btn btn-sm btn-secondary"
                   disabled={!document_ || items.length < 2 || Boolean(mergeTargetLoading)}
                   onClick={() => setMergeTargets((open) => !open)}
                 >
@@ -1029,7 +1037,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                       <li key={citation.id}>
                         <button
                           type="button"
-                          className="workspace-analysis-sources__open"
+                          className="btn btn-xs btn-tint-blue"
                           onClick={() => setOpenCitation(citation)}
                         >
                           查看来源
@@ -1074,13 +1082,13 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
               </div>
               <button
                 type="button"
-                className="workspace-analysis-editor__close"
+                className="btn btn-icon btn-ghost"
                 onClick={() => setMergeTargets(false)}
                 disabled={Boolean(mergeTargetLoading)}
                 aria-label="关闭"
                 title="关闭"
               >
-                ✕
+                <UiIcon name="x" size={14} />
               </button>
             </header>
 
@@ -1142,13 +1150,13 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
                 </div>
                 <button
                   type="button"
-                  className="workspace-analysis-editor__close"
+                  className="btn btn-icon btn-ghost"
                   onClick={() => setPending(null)}
                   disabled={actionBusy}
                   aria-label="关闭"
                   title="关闭"
                 >
-                  ✕
+                  <UiIcon name="x" size={14} />
                 </button>
               </header>
               {pending.kind === "merge" && document_ && (
@@ -1168,7 +1176,7 @@ export function KnowledgeLibrary({ api: providedApi, openEntryId = null, onSelec
               </div>
               <div className="workspace-analysis-editor__actions">
                 <button type="button" className="btn btn-md btn-secondary" onClick={() => setPending(null)} disabled={actionBusy}>取消</button>
-                <button type="button" className="btn btn-md btn-tint-amber workspace-btn-warning" onClick={runAction} disabled={actionBusy} aria-busy={actionBusy || undefined}>
+                <button type="button" className="btn btn-md btn-tint-amber" onClick={runAction} disabled={actionBusy} aria-busy={actionBusy || undefined}>
                   {actionBusy ? "执行中…" : "确认执行"}
                 </button>
               </div>

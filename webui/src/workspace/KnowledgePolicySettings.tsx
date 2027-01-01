@@ -59,13 +59,13 @@ export const DETERMINISTIC_REJECTION_REASONS: ReadonlyArray<{
     code: "trusted_original_channel_required",
     title: "未命中已启用的可信来源原件",
     explanation:
-      "正式规则（formal_rule）与已定决策（decision）单源沉淀时，必须来自已启用可信渠道的原始邮件（非转发），且发件邮箱与主题前缀同时匹配。",
+      "正式规则与已定决策单源沉淀时，必须来自已启用可信渠道的原始邮件（非转发），且发件邮箱与主题前缀同时匹配。",
   },
   {
     code: "independent_original_support_required",
     title: "日常观察缺少独立原件印证",
     explanation:
-      "日常观察（observation）不适用可信渠道单源放行，必须有至少 2 封不同邮件 ID 且跨不同线程或不同日期的原始邮件支持；同一通知多次转发只算 1 份依据。",
+      "日常观察不适用可信渠道单源放行，必须有至少 2 封不同邮件 ID 且跨不同线程或不同日期的原始邮件支持；同一通知多次转发只算 1 份依据。",
   },
   {
     code: "long_lived_basis_required",
@@ -238,7 +238,7 @@ export function evaluateKnowledgePolicyPreview(
       if (!effectiveOriginal) {
         detail = forwardedBySubject
           ? "邮件主题带有转发前缀（Fw:/Fwd:/转发:），按非原件处理，不能凭单封邮件触发可信渠道放行。"
-          : "当前邮件为转发或非原始邮件（original=false），不能触发单源可信渠道沉淀。";
+          : "当前邮件为转发或非原始邮件，不能触发单源可信渠道沉淀。";
       } else if (typeMismatchChannels.length > 0) {
         detail = `已命中发件人与主题前缀，但对应渠道未勾选「${input.type === "formal_rule" ? "正式规则" : "已定决策"}」类型。`;
       } else if (disabledMatches.length > 0) {
@@ -254,7 +254,7 @@ export function evaluateKnowledgePolicyPreview(
       reasons.push({
         code: "independent_original_support_required",
         label:
-          "日常观察（observation）不走可信来源单源名单，必须有至少 2 封跨线程或跨日期的独立原始邮件共同支持。",
+          "日常观察不走可信来源单源名单，必须有至少 2 封跨线程或跨日期的独立原始邮件共同支持。",
       });
     }
   }
@@ -281,7 +281,7 @@ function describeHindsightState(hindsight: HindsightRuntimeStatus | null): {
       badgeLabel: "未启用 · 本地权威",
       tone: undefined,
       detail:
-        "未配置外部记忆 bank 时完全按本地方案运行；本地 Knowledge V2 始终是正式知识权威，启用或停用 Hindsight 均不影响下方可信来源规则。",
+        "未配置外部记忆库时完全按本地方案运行；本地知识库始终是正式知识权威，启用或停用 Hindsight 均不影响下方可信来源规则。",
     };
   }
   if (!hindsight.allow_write) {
@@ -289,7 +289,7 @@ function describeHindsightState(hindsight: HindsightRuntimeStatus | null): {
       summary: "可选 Hindsight：仅背景召回",
       badgeLabel: "仅只读召回",
       tone: "info",
-      detail: "已配置外部记忆 bank 并开启只读背景召回，本地知识变更不会向外部同步写入。",
+      detail: "已配置外部记忆库并开启只读背景召回，本地知识变更不会向外部同步写入。",
     };
   }
   if (hindsight.state === "accepted") {
@@ -672,13 +672,13 @@ export function KnowledgePolicySettings({
         <div className="knowledge-policy-explainer-card">
           <strong className="knowledge-policy-explainer-card__title">1. 默认空配置与自动沉淀关系</strong>
           <p className="knowledge-policy-explainer-card__text">
-            本设置仅作用于个人知识空间（<code>personal</code>）的每日日报自动捕获。默认不信任任何渠道（空列表），此时单封邮件中的「正式规则」或「已定决策」不会自动入库；命中可信来源也不会使整封邮件自动成为知识，候选仍须满足 ≥30 天或持续有效依据、复用价值、完整查重及每日 3 条配额。
+            本设置仅作用于个人知识空间的每日日报自动捕获。默认不信任任何渠道（空列表），此时单封邮件中的「正式规则」或「已定决策」不会自动入库；命中可信来源也不会使整封邮件自动成为知识，候选仍须满足 ≥30 天或持续有效依据、复用价值、完整查重及每日 3 条配额。
           </p>
         </div>
         <div className="knowledge-policy-explainer-card">
           <strong className="knowledge-policy-explainer-card__title">2. 匹配规则与两类证据要求</strong>
           <p className="knowledge-policy-explainer-card__text">
-            发件邮箱按原始邮件（<code>original=true</code>）完整地址精确匹配（忽略大小写），主题前缀按开头精确匹配（<code>startsWith</code>）。「正式规则／已定决策」命中已启用渠道可凭单封原件沉淀；「日常观察」不走本名单，始终需要至少 2 封跨线程或跨日期的独立原件支持（转发重复不计独立证据）。
+            发件邮箱按原始邮件完整地址精确匹配（忽略大小写），主题前缀按开头精确匹配。「正式规则／已定决策」命中已启用渠道可凭单封原件沉淀；「日常观察」不走本名单，始终需要至少 2 封跨线程或跨日期的独立原件支持（转发重复不计独立证据）。
           </p>
         </div>
         <div className="knowledge-policy-explainer-card">
@@ -923,7 +923,7 @@ export function KnowledgePolicySettings({
                         }
                       />
                       <small className="knowledge-policy-field__help">
-                        填写后仅匹配主题以该前缀开头（startsWith）的原始邮件；留空匹配该发件人全部原件。
+                        填写后仅匹配主题以该前缀开头的原始邮件；留空匹配该发件人全部原件。
                       </small>
                     </div>
                   </div>
@@ -941,7 +941,7 @@ export function KnowledgePolicySettings({
                           checked={channel.knowledge_types.includes("formal_rule")}
                           onChange={() => toggleKnowledgeType(index, "formal_rule")}
                         />
-                        <span>正式规则（formal_rule）</span>
+                        <span>正式规则</span>
                       </label>
                       <label className="knowledge-policy-checkbox">
                         <input
@@ -949,7 +949,7 @@ export function KnowledgePolicySettings({
                           checked={channel.knowledge_types.includes("decision")}
                           onChange={() => toggleKnowledgeType(index, "decision")}
                         />
-                        <span>已定决策（decision）</span>
+                        <span>已定决策</span>
                       </label>
                     </div>
 
@@ -1098,9 +1098,9 @@ export function KnowledgePolicySettings({
                   }))
                 }
               >
-                <option value="formal_rule">正式规则（formal_rule）</option>
-                <option value="decision">已定决策（decision）</option>
-                <option value="observation">日常观察（observation）</option>
+                <option value="formal_rule">正式规则</option>
+                <option value="decision">已定决策</option>
+                <option value="observation">日常观察</option>
               </select>
             </div>
           </div>

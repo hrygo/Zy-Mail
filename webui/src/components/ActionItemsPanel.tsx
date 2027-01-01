@@ -797,7 +797,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           <div className="action-items-subtoolbar-trailing">
             <button
               type="button"
-              className={`btn btn-sm ${bulkMode ? "btn-primary" : "btn-secondary"} action-items-bulk-toggle`}
+              className="btn btn-sm btn-secondary action-items-bulk-toggle"
               data-testid="action-items-bulk-toggle"
               aria-pressed={bulkMode}
               onClick={() => {
@@ -847,12 +847,12 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
             <span className="action-items-message__text">{banner.text}</span>
             <button
               type="button"
-              className="action-items-message__dismiss"
+              className="btn btn-icon btn-xs btn-ghost action-items-message__dismiss"
               aria-label="关闭提示"
               title="关闭提示"
               onClick={() => setBanner(null)}
             >
-              ✕
+              <UiIcon name="x" size={12} />
             </button>
           </div>
         )}
@@ -1090,7 +1090,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
                   </button>
                   {status === "all" && (
                     <span className="action-item-card__status">
-                      {item.status === "pending" ? "待处理" : item.status === "done" ? "已完成" : item.status === "skipped" ? "已跳过" : item.status}
+                      {item.status === "pending" ? "待处理" : item.status === "done" ? "已完成" : item.status === "skipped" ? "已跳过" : "未知状态"}
                     </span>
                   )}
                 </div>
@@ -1248,7 +1248,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
           <Kbd size="sm" variant={undoToast.tone === "warning" ? "default" : "inverted"} aria-hidden="true">⌘Z</Kbd>
           <button
             type="button"
-            className="action-items-message__dismiss action-items-undo-toast__dismiss"
+            className="btn btn-icon btn-xs btn-ghost action-items-message__dismiss action-items-undo-toast__dismiss"
             aria-label="关闭撤销提示"
             title="关闭撤销提示"
             onClick={() => {
@@ -1256,7 +1256,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
               setUndoToast(null);
             }}
           >
-            ✕
+            <UiIcon name="x" size={12} />
           </button>
           <span
             key={`${undoToast.item.id}-${undoToast.nextVersion ?? 0}`}

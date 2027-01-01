@@ -2,6 +2,7 @@ import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } f
 
 import { WorkspaceBadge } from "../components/workspace/WorkspaceBadge";
 import { WorkspaceState } from "../components/workspace/WorkspaceState";
+import { UiIcon } from "../components/ui/SvgIcon";
 import { LOCAL_KNOWLEDGE_SCOPE, WorkspaceApi, WorkspaceApiError, createWorkspaceApi, newWorkspaceRequestId } from "./api";
 import {
   EditorDraft,
@@ -382,13 +383,13 @@ export function KnowledgeEditor({
         </div>
         <button
           type="button"
-          className="workspace-analysis-editor__close"
+          className="btn btn-icon btn-ghost"
           onClick={requestClose}
           disabled={saving}
           aria-label="关闭"
           title="关闭"
         >
-          ✕
+          <UiIcon name="x" size={14} />
         </button>
       </header>
 
@@ -403,7 +404,7 @@ export function KnowledgeEditor({
             <button type="button" className="btn btn-sm btn-secondary" onClick={() => setShowDiscardConfirm(false)} disabled={saving}>
               继续编辑
             </button>
-            <button type="button" className="btn btn-sm btn-tint-amber workspace-btn-warning" onClick={onClose} disabled={saving}>
+            <button type="button" className="btn btn-sm btn-tint-amber" onClick={onClose} disabled={saving}>
               放弃并关闭
             </button>
           </div>
@@ -445,7 +446,7 @@ export function KnowledgeEditor({
           </dl>
           <button
             type="button"
-            className="workspace-knowledge-conflict__rebase-btn"
+            className="btn btn-sm btn-tint-amber"
             onClick={rebaseOntoTheirs}
             disabled={saving}
           >
@@ -551,7 +552,7 @@ export function KnowledgeEditor({
             </h4>
             <button
               type="button"
-              className="workspace-analysis-editor__citations-toggle"
+              className="btn btn-sm btn-tint-blue"
               aria-expanded={pickerOpen}
               onClick={() => setPickerOpen((open) => !open)}
               disabled={saving}
@@ -572,7 +573,7 @@ export function KnowledgeEditor({
                   <span className="workspace-analysis-editor__citation-excerpt">{citation.excerpt}</span>
                   <button
                     type="button"
-                    className="workspace-analysis-editor__citation-remove"
+                    className="btn btn-xs btn-tint-rose"
                     onClick={() => update({ keptCitationIds: draft.keptCitationIds.filter((id) => id !== citation.id) })}
                     disabled={saving}
                     aria-label={`移除引用 ${citation.id}`}
@@ -586,7 +587,7 @@ export function KnowledgeEditor({
                 <span className="workspace-analysis-editor__citation-excerpt">{citation.excerpt}</span>
                 <button
                   type="button"
-                  className="workspace-analysis-editor__citation-remove"
+                  className="btn btn-xs btn-tint-rose"
                   onClick={() => update({ addedCitations: draft.addedCitations.filter((c) => c.id !== citation.id) })}
                   disabled={saving}
                   aria-label={`移除引用 ${citation.id}`}

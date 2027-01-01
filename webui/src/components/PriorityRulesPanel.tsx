@@ -766,7 +766,7 @@ export function PriorityRulesPanel({
               action={
                 <button
                   type="button"
-                  className="priority-rules-banner-dismiss"
+                  className="btn btn-icon btn-xs btn-ghost"
                   aria-label="关闭提示"
                   onClick={() => setErrorMessage(null)}
                 >
@@ -796,7 +796,7 @@ export function PriorityRulesPanel({
               className="priority-rules-banner priority-rules-banner--conflict"
               icon={<RuleIcon kind="refresh" size={15} />}
               action={
-                <button type="button" className="priority-rules-banner-action" onClick={() => void loadSnapshot()}>
+                <button type="button" className="btn btn-xs btn-secondary" onClick={() => void loadSnapshot()}>
                   重新加载最新规则
                 </button>
               }
@@ -814,7 +814,7 @@ export function PriorityRulesPanel({
               action={
                 <button
                   type="button"
-                  className="priority-rules-banner-dismiss"
+                  className="btn btn-icon btn-xs btn-ghost"
                   aria-label="关闭提示"
                   onClick={() => setSuccessMessage(null)}
                 >
@@ -835,7 +835,7 @@ export function PriorityRulesPanel({
               action={
                 <button
                   type="button"
-                  className="priority-rules-banner-dismiss"
+                  className="btn btn-icon btn-xs btn-ghost"
                   aria-label="关闭提示"
                   onClick={() => setDraftMessage(null)}
                 >
