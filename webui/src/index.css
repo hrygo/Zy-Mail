@@ -2894,6 +2894,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 }
 
 .mail-detail__subject-row {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -3644,7 +3645,7 @@ html[data-embed="desktop"] [data-window-drag] .global-mail-search {
 
 .mail-detail__status-toast {
   position: absolute;
-  top: calc(var(--shell-subtoolbar-height) + var(--space-2));
+  top: var(--space-2);
   right: var(--space-4);
   z-index: var(--layer-dropdown);
   max-width: min(360px, calc(100% - 32px));
@@ -5681,6 +5682,16 @@ li:has(+ li > .thread-row--selected) > .thread-row {
   .narrow-back {
     display: inline-flex;
     min-height: 44px;
+  }
+
+  .thread-detail__topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: var(--space-1);
+  }
+
+  .thread-detail__topbar-leading {
+    flex-wrap: wrap;
   }
 
   .mailbox-mode-switch {
@@ -10547,7 +10558,7 @@ li:has(+ li > .thread-row--selected) > .thread-row {
   }
 
   .mail-detail__action-primary-group .btn,
-  .mail-detail__action-secondary-group .btn {
+  .mail-detail__action-secondary-group .btn:not(.mail-detail__overflow-trigger) {
     padding: 0 var(--space-2);
     gap: var(--space-1);
   }
@@ -10588,7 +10599,7 @@ li:has(+ li > .thread-row--selected) > .thread-row {
     padding-block: var(--space-1);
   }
 
-  .mail-detail__btn--compact-narrow {
+  .mail-detail__action-secondary-group .mail-detail__btn--compact-narrow {
     width: var(--native-action-height);
     min-width: var(--native-action-height);
     padding: 0;
@@ -10753,7 +10764,9 @@ li:has(+ li > .thread-row--selected) > .thread-row {
 
 @media (pointer: coarse) {
   .mail-detail__native-header,
-  .mail-detail--embedded .mail-detail__native-header {
+  .mail-detail--embedded .mail-detail__native-header,
+  .thread-detail__topbar,
+  .thread-detail__topbar-leading {
     flex-wrap: wrap;
   }
 
@@ -10788,6 +10801,7 @@ li:has(+ li > .thread-row--selected) > .thread-row {
     min-height: var(--button-target-coarse);
   }
 
+  .mail-detail__action-secondary-group .mail-detail__btn--compact-narrow,
   .mail-detail__btn--compact-narrow {
     width: auto;
     min-width: var(--button-target-coarse);

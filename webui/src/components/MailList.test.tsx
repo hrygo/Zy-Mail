@@ -433,4 +433,13 @@ test("hides P2 常规 badge across normal mailbox views while retaining P0/P1 an
   });
   const firstRowSelect = container.querySelector<HTMLButtonElement>("li.mail-row .mail-row__select");
   expect(document.activeElement).toBe(firstRowSelect);
+
+  // Outbound rows in mixed folder="all" lists never render checkboxes even in batch mode
+  const outboundMail: Mail = { ...p2Mail, id: 504, direction: "outbound", subject: "发出的确认函" };
+  await act(async () => {
+    root?.render(<MailList folder="all" mails={[outboundMail, p1Mail]} batchModeActive onToggleSelect={onToggleSelect} onSelect={vi.fn()} />);
+  });
+  const rows = Array.from(container.querySelectorAll<HTMLLIElement>("li.mail-row"));
+  expect(rows[0]?.querySelector("input.mail-row__checkbox")).toBeNull();
+  expect(rows[1]?.querySelector("input.mail-row__checkbox")).not.toBeNull();
 });

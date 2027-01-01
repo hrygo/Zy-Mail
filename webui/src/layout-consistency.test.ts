@@ -234,6 +234,11 @@ describe("UI/UX layout consistency contract", () => {
     expectRuleProps(todayCoarse, ".today-detail-heading", ["height: auto;"]);
     expectRuleProps(todayCoarse, ".today-reader-nav", ["height: auto;"]);
     expectRuleProps(todayCoarse, ".today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    const todayContainer640 = extractAtRuleBlocks(todayCss, "@container mail-detail (max-width: 640px)");
+    expectRuleProps(todayContainer640, ".today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header", ["height: auto;"]);
+    expectRuleProps(indexCss, ".mail-detail__subject-row", ["position: relative;"]);
+    const uiForcedColors = extractMediaBlocks(uiCss, "@media (forced-colors: active)");
+    expect(uiForcedColors).toContain("outline: 2px solid HighlightText;");
     expectRuleProps(indexCss, ".mail-detail__action-bar", ["flex: 0 1 auto;"]);
     expectRuleProps(indexCss, ".mail-detail__body-tools", ["flex: 0 1 auto;", "min-width: 0;"]);
     expect(readCssRuleBodies(indexCss, ".mail-row--checked")).not.toContain("border: 0;");

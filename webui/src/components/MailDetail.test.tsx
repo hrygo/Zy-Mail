@@ -2196,3 +2196,57 @@ test("exposes aria-label/aria-expanded on outbound track button, hides non-spam 
   expect(container.querySelector(".mail-detail__native-header [data-testid='today-close']")).not.toBeNull();
   expect(container.querySelector(".mail-detail__state-badge--handled")).not.toBeNull();
 });
+
+test("ignores pending clipboard writeText settlement after unmount without leaking timers", async () => {
+  vi.useFakeTimers();
+  let resolveWrite: (() => void) | undefined;
+  const writeText = vi.fn(() => new Promise<void>((resolve) => { resolveWrite = resolve; }));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (String(url).includes("/thread")) {
+      return Promise.resolve({ ok: true, json: async () => ({ thread_id: "t-102", count: 1, emails: [] }) });
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({
+        email: {
+          id: 102,
+          message_id: "<m102@example.com>",
+          subject: "异步复制卸载守卫",
+          from_name: "发件人",
+          from_addr: "sender@example.com",
+          date: "2026-12-30T09:00:00+08:00",
+          direction: "inbound",
+          is_read: 1,
+          text_body: "待复制正文",
+        },
+        actions: [],
+        attachments: [],
+        threadMails: [],
+      }),
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<MailDetail id={102} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    container?.querySelector<HTMLButtonElement>(".mail-detail__copy-btn")?.click();
+  });
+  await act(async () => root?.unmount());
+  container.remove();
+  container = undefined;
+  root = undefined;
+  await act(async () => {
+    resolveWrite?.();
+    await Promise.resolve();
+  });
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
+});

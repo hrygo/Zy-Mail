@@ -215,8 +215,8 @@ export function MailList({ folder, mails, selectedId, selectedIds, onSelect,
       {mails.map((mail) => {
         const isSelected = selectedId === mail.id;
         const isChecked = Boolean(selectedIds?.has(mail.id));
-        const hasSelectControl = Boolean(onToggleSelect);
         const isOutbound = folder === "outbound" || (folder === "all" && mail.direction === "outbound");
+        const hasSelectControl = Boolean(onToggleSelect) && !isOutbound;
         const isSpamMail = isSpamEmail(mail);
         const recipientList = parseAddressList(mail.to_list);
         const primaryRecipient = (recipientList.length > 0 ? recipientList[0] : mail.to_addr) || "未知收件人";

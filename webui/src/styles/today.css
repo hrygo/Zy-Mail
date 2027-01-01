@@ -219,7 +219,7 @@
 
 @container mail-detail (max-width: 840px) {
   .today-page .mail-detail__action-primary-group .btn,
-  .today-page .mail-detail__action-secondary-group .btn {
+  .today-page .mail-detail__action-secondary-group .btn:not(.mail-detail__overflow-trigger) {
     padding: 0 var(--space-2);
     gap: var(--space-1);
   }
@@ -3175,6 +3175,14 @@ html[data-embed="desktop"] .today-page--detail .today-overview {
   padding: 0 var(--mail-detail-padding-x);
   background: var(--native-chrome-bg);
   border-bottom: var(--border-width) solid var(--native-chrome-border);
+}
+
+@container mail-detail (max-width: 640px) {
+  .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__native-header {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: var(--space-1);
+  }
 }
 
 .today-inline-mail-reader--flush > .mail-detail--embedded .mail-detail__subject-row {

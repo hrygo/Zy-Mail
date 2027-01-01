@@ -878,11 +878,13 @@ export function SearchView({
                 </div>
               )}
             </div>
-          ) : (
+          ) : (() => {
+            const canBulkSelect = context.filters.direction !== "outbound" && !loading && !error && results.some((item) => item.direction !== "outbound");
+            return (
             <>
               <div className="search-view__result-count">
                 <span>第 {context.page} / {Math.max(1, pageCount)} 页</span>
-                {onToggleBulkSelect && context.filters.direction !== "outbound" && !loading && !error && results.length > 0 && (
+                {onToggleBulkSelect && canBulkSelect && (
                   <button
                     type="button"
                     data-testid="mailbox-bulk-select-toggle"
@@ -896,23 +898,23 @@ export function SearchView({
                   </button>
                 )}
               </div>
-              {selectionBar}
+              {canBulkSelect ? selectionBar : null}
               <div ref={resultsScrollRef} className="search-view__results-scroll" onScroll={(event) => onScrollTopChange?.(event.currentTarget.scrollTop)}>
                 <MailList
                   folder="all"
                   ariaLabel="全局邮件搜索结果"
                   mails={results}
                   selectedId={selectedEmailId ?? undefined}
-                  selectedIds={selectedIds}
-                  batchModeActive={context.filters.direction !== "outbound" && (bulkSelectOpen || Boolean(selectedIds && selectedIds.size > 0))}
+                  selectedIds={canBulkSelect ? selectedIds : undefined}
+                  batchModeActive={canBulkSelect && (bulkSelectOpen || Boolean(selectedIds && selectedIds.size > 0))}
                   onSelect={onSelect}
-                  onToggleSelect={loading ? undefined : onToggleSelect}
+                  onToggleSelect={canBulkSelect ? onToggleSelect : undefined}
                   onToggleRead={loading ? undefined : onReadRequest}
                   onToggleTriage={loading ? undefined : onTriageRequest}
                   onOpenAttachmentMatch={(mail) => onSelectMailById?.(mail.id, "attachments")}
                 />
               </div>
-              {batchBar}
+              {canBulkSelect ? batchBar : null}
               <MailboxPagination
                 className="search-view__pagination"
                 page={context.page}
@@ -924,7 +926,8 @@ export function SearchView({
                 onPageChange={onPageChange}
               />
             </>
-          )}
+            );
+          })()}
         </div>
 
         <div className={`search-view__detail-pane${showList ? " search-view__detail-pane--empty" : ""}`}>

@@ -1678,6 +1678,18 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+
+  .mailbox-filter-chip--active:focus-visible,
+  .mailbox-filter-chip[aria-pressed="true"]:focus-visible,
+  .mail-detail__tab--active:focus-visible,
+  .today-page .mail-detail__tab--active:focus-visible,
+  .today-subnav-tab--active:focus-visible,
+  .today-page .today-subnav-tab--active:focus-visible,
+  .mail-drafts-filter-chip.active:focus-visible,
+  .mail-draft-view-tabs .mail-draft-tab-btn.active:focus-visible {
+    outline: 2px solid HighlightText;
+    outline-offset: -3px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

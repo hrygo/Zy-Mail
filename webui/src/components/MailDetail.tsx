@@ -373,6 +373,7 @@ export function MailDetail({
   const pendingReadMutationRef = useRef<{ emailId: number; isRead: 0 | 1 } | null>(null);
   const triageMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyGenerationRef = useRef(0);
 
   const showTriageMessage = (message: string | null, durationMs = 3000) => {
     if (triageMessageTimerRef.current !== null) {
@@ -524,6 +525,7 @@ export function MailDetail({
       clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
     }
+    copyGenerationRef.current += 1;
     setCopied(false);
     setTriageMessage(null);
   }, [id]);
@@ -716,7 +718,9 @@ export function MailDetail({
   const handleCopyBody = () => {
     const textToCopy = isSpam ? (email.text_body || "") : (email.html_body || email.text_body || "");
     if (!textToCopy) return;
+    const generation = ++copyGenerationRef.current;
     const markCopied = () => {
+      if (generation !== copyGenerationRef.current) return;
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
       setCopied(true);
       showTriageMessage(isSpam ? "已复制纯文本正文" : "已复制邮件正文", 2000);
@@ -726,6 +730,7 @@ export function MailDetail({
       }, 2000);
     };
     const markFailed = () => {
+      if (generation !== copyGenerationRef.current) return;
       showTriageMessage("复制失败，请手动复制", 3000);
     };
     try {
