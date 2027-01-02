@@ -85,7 +85,9 @@ describe("desktopIntegrationCopy", () => {
     expect(desc).toContain("codex");
     expect(desc).toContain("claude");
     expect(desc).toContain("workbuddy");
-    expect(desc).toContain("DSH 直接随插件提供");
+    expect(desc).toContain("DSH 的技能由 dsh-mail 插件内置提供，无需单独同步");
+    expect(desc).not.toContain("DSH 直接随插件提供");
+    expect(desc).not.toContain("重复写入");
     expect(desc).not.toContain("暂未检测到需同步的宿主副本");
 
     expect(describeSkillsIntegration({
@@ -93,7 +95,7 @@ describe("desktopIntegrationCopy", () => {
       hosts: [],
       unchanged: [],
       skippedHosts: ["dsh"],
-    })).toContain("已由随包插件直接提供（dsh）");
+    })).toBe("DSH 的技能由 dsh-mail 插件内置提供，无需单独同步");
 
     expect(describeSkillsIntegration({
       status: "skipped",
@@ -103,12 +105,19 @@ describe("desktopIntegrationCopy", () => {
     })).toContain("未检测到需要同步技能的 AI 工具");
   });
 
-  it("summarizes long DSH profile lists with tooltip and handles skipped/missing DSH", () => {
-    const many = describeDshPluginIntegration(BASE_INTEGRATION.dshPlugin);
-    expect(many.summary).toContain("已关联 8 个 DSH 环境（desktop、web、headless、acp 等）");
-    expect(many.summary).toContain("重启 DSH 后生效");
-    expect(many.tooltip).toContain("ptc-static-ab");
-    expect(many.tooltip).toContain("sdk");
+  it("summarizes long DSH profile lists with tooltip and omits restart wording", () => {
+    const manyUnverified = describeDshPluginIntegration(BASE_INTEGRATION.dshPlugin);
+    expect(manyUnverified.summary).toBe("已关联 8 个 DSH 环境（desktop、web、headless、acp 等）");
+    expect(manyUnverified.summary).not.toContain("重启");
+    expect(manyUnverified.tooltip).toContain("ptc-static-ab");
+    expect(manyUnverified.tooltip).toContain("sdk");
+
+    const manyRestart = describeDshPluginIntegration({
+      ...BASE_INTEGRATION.dshPlugin,
+      hostActivation: "restart_required",
+    });
+    expect(manyRestart.summary).toBe("已关联 8 个 DSH 环境（desktop、web、headless、acp 等）");
+    expect(manyRestart.summary).not.toContain("重启");
 
     const few = describeDshPluginIntegration({
       ...BASE_INTEGRATION.dshPlugin,
@@ -117,6 +126,14 @@ describe("desktopIntegrationCopy", () => {
     });
     expect(few.summary).toBe("已关联 2 个 DSH 环境（desktop、web）");
     expect(few.tooltip).toBeUndefined();
+
+    const fallback = describeDshPluginIntegration({
+      status: "ready",
+      profiles: [],
+      hostActivation: "unverified",
+    });
+    expect(fallback.summary).toBe("DSH 插件已就绪");
+    expect(fallback.summary).not.toContain("重启");
 
     const skipped = describeDshPluginIntegration({
       status: "skipped",
