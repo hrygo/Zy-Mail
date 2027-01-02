@@ -1696,8 +1696,16 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     const distDir = createDistDir(ctx);
     const baselineSigterm = process.listenerCount("SIGTERM");
     const baselineSigint = process.listenerCount("SIGINT");
+    const invokeAddedSigtermListener = (beforeSet) => {
+      // Trigger only the listener registered by startWebui rather than process.emit("SIGTERM"),
+      // which also fires node:test's own SIGTERM interruption handler on Node 22 CI runners.
+      const added = process.listeners("SIGTERM").filter((fn) => !beforeSet.has(fn));
+      assert.equal(added.length, 1, "startWebui should register exactly one SIGTERM listener");
+      added[0]("SIGTERM");
+    };
 
     // Case A: SIGTERM arrives while serverFactory is still awaiting
+    const beforeListenersA = new Set(process.listeners("SIGTERM"));
     let listenCallsA = 0;
     let closeCallsA = 0;
     let createdAppA = null;
@@ -1706,7 +1714,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       openBrowser: false,
       serverFactory: async () => {
         // Deliver SIGTERM while serverFactory is still pending
-        process.emit("SIGTERM");
+        invokeAddedSigtermListener(beforeListenersA);
         await sleep(20);
         const built = await buildWebuiServer({
           distDir,
@@ -1741,6 +1749,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     assert.equal(process.listenerCount("SIGINT"), baselineSigint);
 
     // Case B: SIGTERM arrives while app.listen is in flight
+    const beforeListenersB = new Set(process.listeners("SIGTERM"));
     let closeCallsB = 0;
     const appB = await startWebui({
       port: 0,
@@ -1759,7 +1768,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
         const origListen = built.listen.bind(built);
         built.listen = async (...args) => {
           const res = await origListen(...args);
-          process.emit("SIGTERM");
+          invokeAddedSigtermListener(beforeListenersB);
           return res;
         };
         const origClose = built.close.bind(built);
