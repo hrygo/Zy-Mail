@@ -3,12 +3,11 @@ import {
   computeActiveSlotKey,
   handoffAgentPrompt,
   useAgentHandoffContext,
+  type AgentHandoffContextValue,
   type AgentHandoffMeta,
   type AgentHandoffSourceKind,
   type AgentProviderId,
-  type DesktopCliWrapperStatus,
 } from "../agent-handoff";
-import { ConfirmModal } from "./ConfirmModal";
 
 export type AgentPromptActionProps = {
   prompt: string;
@@ -20,39 +19,30 @@ export type AgentPromptActionProps = {
   meta?: AgentHandoffMeta;
 };
 
-export function AgentPromptAction({
+function useClipboardCopyAction({
   prompt,
-  label = "交给 Agent",
   resetKey,
-  compact = false,
-  align = "end",
-  sourceKind = "email",
+  sourceKind,
   meta,
-}: AgentPromptActionProps) {
-  const ctx = useAgentHandoffContext();
+}: {
+  prompt: string;
+  resetKey: string | number;
+  sourceKind: AgentHandoffSourceKind;
+  meta?: AgentHandoffMeta;
+}) {
   const [delivery, setDelivery] = useState<"idle" | "copied">("idle");
   const [error, setError] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [quickBusy, setQuickBusy] = useState(false);
-  const [quickError, setQuickError] = useState<string | null>(null);
-  const [conflictModal, setConflictModal] = useState<{
-    status: DesktopCliWrapperStatus;
-    resolve: (confirmed: boolean) => void;
-  } | null>(null);
-
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyGeneration = useRef(0);
 
   useEffect(() => {
     copyGeneration.current += 1;
-    if (copyTimer.current) clearTimeout(copyTimer.current);
+    if (copyTimer.current) {
+      clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
     setDelivery("idle");
     setError(false);
-    setMenuOpen(false);
-    setQuickOpen(false);
-    setQuickError(null);
   }, [resetKey, prompt]);
 
   useEffect(() => () => {
@@ -62,6 +52,132 @@ export function AgentPromptAction({
       copyTimer.current = null;
     }
   }, []);
+
+  const copyPrompt = async () => {
+    const generation = ++copyGeneration.current;
+    if (copyTimer.current) {
+      clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+    setDelivery("idle");
+    setError(false);
+    try {
+      const result = await handoffAgentPrompt({ sourceKind, prompt, meta });
+      if (generation !== copyGeneration.current) return;
+      if (result.delivery === "clipboard") {
+        setDelivery("copied");
+        copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
+        return;
+      }
+      setError(true);
+      copyTimer.current = setTimeout(() => setError(false), 2600);
+    } catch {
+      if (generation !== copyGeneration.current) return;
+      setError(true);
+      copyTimer.current = setTimeout(() => setError(false), 2600);
+    }
+  };
+
+  return { delivery, error, copyPrompt };
+}
+
+function StandaloneClipboardAction({
+  prompt,
+  label,
+  resetKey,
+  compact,
+  align,
+  sourceKind,
+  meta,
+}: Required<Pick<AgentPromptActionProps, "prompt" | "label" | "resetKey" | "compact" | "align" | "sourceKind">> & {
+  meta?: AgentHandoffMeta;
+}) {
+  const { delivery, error, copyPrompt } = useClipboardCopyAction({ prompt, resetKey, sourceKind, meta });
+  const sizeClass = compact ? "btn-xs" : "btn-sm";
+  const isSuccess = delivery === "copied";
+
+  return (
+    <div className="agent-prompt-action__wrap">
+      <button
+        type="button"
+        onClick={() => void copyPrompt()}
+        aria-label={label}
+        className={`btn ${sizeClass} agent-prompt-action__btn${isSuccess ? " agent-prompt-action__btn--copied" : ""}`}
+      >
+        <span
+          data-copy-label
+          aria-hidden={isSuccess}
+          className="agent-prompt-action__label"
+          style={{ visibility: isSuccess ? "hidden" : "visible" }}
+        >
+          <span aria-hidden="true" className="agent-prompt-action__star">✦</span>
+          {label}
+        </span>
+        {isSuccess && (
+          <span
+            data-copy-success
+            aria-hidden="true"
+            className="agent-prompt-action__success"
+          >
+            ✓ 已复制
+          </span>
+        )}
+      </button>
+
+      <div
+        className="agent-prompt-action__feedback"
+        style={{
+          position: "absolute",
+          zIndex: "var(--layer-dropdown)",
+          top: "calc(100% + var(--space-1))",
+          ...(align === "start" ? { left: 0 } : { right: 0 }),
+        }}
+      >
+        <span role="status">
+          {delivery === "copied" && (
+            <span className="agent-prompt-action__toast">
+              已复制，可直接粘贴给 Agent
+            </span>
+          )}
+        </span>
+        <span role="alert">
+          {error && (
+            <span className="agent-prompt-action__toast agent-prompt-action__toast--warning">
+              复制失败，请重试
+            </span>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ConnectedAgentPromptAction({
+  ctx,
+  prompt,
+  label,
+  resetKey,
+  compact,
+  align,
+  sourceKind,
+  meta,
+}: Required<Pick<AgentPromptActionProps, "prompt" | "label" | "resetKey" | "compact" | "align" | "sourceKind">> & {
+  meta?: AgentHandoffMeta;
+  ctx: AgentHandoffContextValue;
+}) {
+  const { delivery, error, copyPrompt } = useClipboardCopyAction({ prompt, resetKey, sourceKind, meta });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setQuickOpen(false);
+    setQuickError(null);
+  }, [resetKey, prompt]);
 
   useEffect(() => {
     if (!menuOpen && !quickOpen) return undefined;
@@ -85,93 +201,9 @@ export function AgentPromptAction({
     };
   }, [menuOpen, quickOpen]);
 
-  const copyPrompt = async () => {
-    const generation = ++copyGeneration.current;
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-    setDelivery("idle");
-    setError(false);
-    try {
-      const result = await handoffAgentPrompt({ sourceKind, prompt, meta });
-      if (generation !== copyGeneration.current) return;
-      if (result.delivery === "clipboard") {
-        setDelivery("copied");
-        copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
-        return;
-      }
-      setError(true);
-      copyTimer.current = setTimeout(() => setError(false), 2600);
-      return;
-    } catch {
-      if (generation !== copyGeneration.current) return;
-      setError(true);
-      copyTimer.current = setTimeout(() => setError(false), 2600);
-    }
-  };
-
-  const sizeClass = compact ? "btn-xs" : "btn-sm";
-  const isSuccess = delivery === "copied";
-
-  // Fallback to pure clipboard-only mode when mounted outside AgentHandoffProvider
-  // (e.g., isolated unit tests like AgentPromptAction.test.tsx / MailDetailAgentPrompts.test.tsx).
-  if (!ctx) {
-    return (
-      <div className="agent-prompt-action__wrap">
-        <button
-          type="button"
-          onClick={() => void copyPrompt()}
-          aria-label={label}
-          className={`btn ${sizeClass} agent-prompt-action__btn${isSuccess ? " agent-prompt-action__btn--copied" : ""}`}
-        >
-          <span
-            data-copy-label
-            aria-hidden={isSuccess}
-            className="agent-prompt-action__label"
-            style={{ visibility: isSuccess ? "hidden" : "visible" }}
-          >
-            <span aria-hidden="true" className="agent-prompt-action__star">✦</span>
-            {label}
-          </span>
-          {isSuccess && (
-            <span
-              data-copy-success
-              aria-hidden="true"
-              className="agent-prompt-action__success"
-            >
-              ✓ 已复制
-            </span>
-          )}
-        </button>
-
-        <div
-          className="agent-prompt-action__feedback"
-          style={{
-            position: "absolute",
-            zIndex: "var(--layer-dropdown)",
-            top: "calc(100% + var(--space-1))",
-            ...(align === "start" ? { left: 0 } : { right: 0 }),
-          }}
-        >
-          <span role="status">
-            {delivery === "copied" && (
-              <span className="agent-prompt-action__toast">
-                已复制，可直接粘贴给 Agent
-              </span>
-            )}
-          </span>
-          <span role="alert">
-            {error && (
-              <span className="agent-prompt-action__toast agent-prompt-action__toast--warning">
-                复制失败，请重试
-              </span>
-            )}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
   const activeSlotKey = computeActiveSlotKey(sourceKind, meta, resetKey);
   const activeRun = ctx.activeRunsBySlot[activeSlotKey];
+  const isSlotStarting = Boolean(ctx.startingSlots?.[activeSlotKey]);
   const isSlotRunning = Boolean(
     activeRun && (activeRun.status === "running" || activeRun.status === "waiting_permission"),
   );
@@ -201,21 +233,32 @@ export function AgentPromptAction({
     [ctx.providers],
   );
 
+  const runningProviderName = useMemo(() => {
+    if (!activeRun) return defaultProvider?.displayName ?? "Agent";
+    return (
+      ctx.providers.find((p) => p.providerId === activeRun.providerId)?.displayName
+      ?? defaultProvider?.displayName
+      ?? "Agent"
+    );
+  }, [ctx.providers, activeRun, defaultProvider]);
+
   const primaryLabel = isSlotRunning
-    ? `${defaultProvider?.displayName ?? "Agent"} 运行中…`
+    ? `${runningProviderName} 运行中…`
     : defaultProvider
       ? (label === "交给 Agent" ? `交给 ${defaultProvider.displayName}` : label)
       : label;
 
-  const askConflictConfirmation = (status: DesktopCliWrapperStatus): Promise<boolean> =>
-    new Promise<boolean>((resolve) => {
-      setConflictModal({ status, resolve });
-    });
+  const sizeClass = compact ? "btn-xs" : "btn-sm";
+  const isSuccess = delivery === "copied";
+  const isBusy = isSlotRunning || isSlotStarting;
 
   const handlePrimaryClick = () => {
     setMenuOpen(false);
     if (isSlotRunning && activeRun) {
       ctx.openDrawerForRun(activeRun.runId, { sourceKind, meta, resetKey, prompt });
+      return;
+    }
+    if (isSlotStarting) {
       return;
     }
     if (defaultProvider) {
@@ -230,6 +273,7 @@ export function AgentPromptAction({
   const handleOneShotProvider = (providerId: AgentProviderId) => {
     setMenuOpen(false);
     setQuickOpen(false);
+    if (isSlotStarting) return;
     void ctx.startRun({ sourceKind, prompt, meta, resetKey, providerId });
   };
 
@@ -244,7 +288,7 @@ export function AgentPromptAction({
         prompt,
         meta,
         resetKey,
-        confirmConflict: askConflictConfirmation,
+        confirmConflict: ctx.confirmCliWrapperConflict,
       });
       if (result.connected) {
         setQuickOpen(false);
@@ -269,7 +313,7 @@ export function AgentPromptAction({
           type="button"
           onClick={handlePrimaryClick}
           aria-label={primaryLabel}
-          aria-busy={isSlotRunning || undefined}
+          aria-busy={isBusy || undefined}
           className={`btn ${sizeClass} agent-prompt-action__btn agent-prompt-action__btn--primary-split${isSuccess ? " agent-prompt-action__btn--copied" : ""}${isSlotRunning ? " agent-prompt-action__btn--running" : ""}`}
         >
           <span
@@ -457,24 +501,43 @@ export function AgentPromptAction({
           )}
         </span>
       </div>
-
-      <ConfirmModal
-        isOpen={conflictModal !== null}
-        title="检测到外部 zy-mail 命令行冲突"
-        message={`目标路径${conflictModal?.status.wrapperPath ? `（${conflictModal.status.wrapperPath}）` : ""}已存在未归属的 zy-mail 文件。是否先自动备份原文件并接管为当前桌面 App 托管命令？`}
-        confirmText="备份并接管"
-        cancelText="取消接入"
-        onConfirm={() => {
-          const current = conflictModal;
-          setConflictModal(null);
-          current?.resolve(true);
-        }}
-        onCancel={() => {
-          const current = conflictModal;
-          setConflictModal(null);
-          current?.resolve(false);
-        }}
-      />
     </div>
+  );
+}
+
+export function AgentPromptAction({
+  prompt,
+  label = "交给 Agent",
+  resetKey,
+  compact = false,
+  align = "end",
+  sourceKind = "email",
+  meta,
+}: AgentPromptActionProps) {
+  const ctx = useAgentHandoffContext();
+  if (!ctx) {
+    return (
+      <StandaloneClipboardAction
+        prompt={prompt}
+        label={label}
+        resetKey={resetKey}
+        compact={compact}
+        align={align}
+        sourceKind={sourceKind}
+        meta={meta}
+      />
+    );
+  }
+  return (
+    <ConnectedAgentPromptAction
+      ctx={ctx}
+      prompt={prompt}
+      label={label}
+      resetKey={resetKey}
+      compact={compact}
+      align={align}
+      sourceKind={sourceKind}
+      meta={meta}
+    />
   );
 }

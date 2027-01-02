@@ -82,6 +82,12 @@ export async function runAttachmentText(argv) {
   let db;
   let result;
   try {
+    if (isAgentHandoffCaller() && input.evidence_session) {
+      throw Object.assign(
+        new Error("--evidence-session is forbidden under desktop-agent-handoff"),
+        { code: "EVIDENCE_SESSION_FORBIDDEN" },
+      );
+    }
     db = openReadOnlyDb();
     if (isAgentHandoffCaller()) {
       const att = db.prepare("SELECT email_id FROM attachments WHERE id = ?").get(input.attachment_id);

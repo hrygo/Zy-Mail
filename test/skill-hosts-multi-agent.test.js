@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -14,6 +15,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
+import { generateSupportedUpgradeSources } from "../src/db/migrations/supported-upgrade-sources.js";
+import { createUpgradeJournal } from "../src/upgrade/journal.js";
+import { installUpgradeSkill } from "../src/install/upgrade-skill.js";
 import {
   BUNDLE_SERVED,
   detectSkillHosts,
@@ -516,5 +520,209 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     // Primary opencode (installed first) must be rolled back by exact path match
     assert.equal(existsSync(join(primaryParent, "skills", "zy-mail")), false);
     assert.equal(existsSync(join(secondaryParent, "skills", "zy-mail")), false);
+  });
+
+  it("installUpgradeSkill handles Windows dual-path opencode without UPGRADE_SKILL_CONFLICT", () => {
+    const userHome = realpathSync(ctx.home);
+    const zymailHome = realpathSync(ctx.zymailHome);
+    const bundle = createSyntheticBundle(ctx.caseRoot, "upgrade-win-dual");
+
+    const appDataDir = join(userHome, "AppData", "Roaming");
+    const primaryParent = join(appDataDir, "opencode");
+    const secondaryParent = join(userHome, ".config", "opencode");
+    mkdirSync(primaryParent, { recursive: true });
+    mkdirSync(secondaryParent, { recursive: true });
+
+    const jobRoot = join(zymailHome, "data", "upgrade", "jobs", "up_win_dual_opencode");
+    mkdirSync(jobRoot, { recursive: true });
+    const policy = generateSupportedUpgradeSources();
+    const build = {
+      build_id: `sha256:${"a".repeat(32)}`,
+      source_revision: "b".repeat(40),
+      target_version: policy.target_version,
+      package_sha256: `sha256:${"c".repeat(64)}`,
+      policy_hash: policy.policy_hash,
+      migration_bundle_hash: policy.migration_bundle_hash,
+    };
+    const input = {
+      from: {
+        version: null,
+        epoch: 0,
+        migration_head: null,
+        schema_hash: null,
+        runtime: null,
+        marker: null,
+        route: "fresh",
+        evidence: [],
+      },
+      to: build,
+      job_root: jobRoot,
+      policy_hash: policy.policy_hash,
+      package_sha256: build.package_sha256,
+      target_schema: policy.target_schema,
+      paths: {
+        home: zymailHome,
+        db: join(zymailHome, "data", "mail.db"),
+        config: join(zymailHome, "config.toml"),
+        activation_marker: join(zymailHome, "data", "migration", "activation-marker.json"),
+        maintenance_marker: join(zymailHome, "data", "upgrade", "maintenance.json"),
+        runtime_dir: null,
+        app_root: null,
+        backup_root: join(jobRoot, "backups"),
+        objects_root: join(jobRoot, "objects"),
+      },
+    };
+
+    const journal = createUpgradeJournal({ input, policy });
+    for (const phase of ["quiesced", "backed_up", "prepared", "verified", "db_switched"]) {
+      journal.begin(phase);
+      journal.complete(phase);
+    }
+    journal.begin("runtime_switched");
+
+    const hosts = detectSkillHosts({
+      home: userHome,
+      env: { APPDATA: appDataDir },
+      platform: "win32",
+      onlyHosts: ["opencode"],
+    });
+    assert.equal(hosts.length, 2);
+    assert.deepEqual(hosts.map((h) => h.id), ["opencode", "opencode"]);
+
+    const first = installUpgradeSkill({
+      sourceDir: bundle,
+      home: userHome,
+      platform: "win32",
+      manifest: null,
+      validate: false,
+      profile: "cli",
+      replaceProfile: false,
+      hosts,
+      upgrade: { input, policy },
+    });
+    assert.equal(first.status, "installed");
+    assert.equal(first.targets.length, 2);
+    assert.equal(existsSync(join(primaryParent, "skills", "zy-mail", "SKILL.md")), true);
+    assert.equal(existsSync(join(secondaryParent, "skills", "zy-mail", "SKILL.md")), true);
+
+    const completionFiles = readdirSync(jobRoot)
+      .filter((name) => name.startsWith("skill-opencode-") && name.endsWith(".json"));
+    assert.equal(completionFiles.length, 2);
+    assert.equal(existsSync(join(jobRoot, "skill-opencode.json")), false);
+
+    // Idempotent retry must succeed with zero UPGRADE_SKILL_CONFLICT.
+    const retried = installUpgradeSkill({
+      sourceDir: bundle,
+      home: userHome,
+      platform: "win32",
+      manifest: null,
+      validate: false,
+      profile: "cli",
+      replaceProfile: false,
+      hosts,
+      upgrade: { input, policy },
+    });
+    assert.equal(retried.status, "installed");
+
+    // Completed-phase verify_only check must also succeed with zero UPGRADE_SKILL_CONFLICT.
+    journal.complete("runtime_switched");
+    const verified = installUpgradeSkill({
+      sourceDir: bundle,
+      home: userHome,
+      platform: "win32",
+      manifest: null,
+      validate: false,
+      profile: "cli",
+      replaceProfile: false,
+      hosts,
+      upgrade: { input, policy, verify_only: true },
+    });
+    assert.equal(verified.status, "installed");
+  });
+
+  it("never ensures missing dsh parent, supports non-blocking lockTimeoutMs=0, and isolates per-host rollback/finalize lock failures", () => {
+    // 1. dsh has ensureAllowed: false
+    const dshMissing = detectSkillHosts({
+      home: ctx.home,
+      env: {},
+      onlyHosts: ["dsh"],
+      ensureHostParents: true,
+      exists: () => false,
+    });
+    assert.deepEqual(dshMissing, []);
+
+    // 2. Non-blocking lockTimeoutMs: 0 fails immediately and cleanupOrphanSkillBackups skips gracefully
+    const host0Parent = join(ctx.home, ".workbuddy");
+    const host1Parent = join(ctx.home, ".codebuddy");
+    mkdirSync(host0Parent, { recursive: true });
+    mkdirSync(host1Parent, { recursive: true });
+
+    const bundleV1 = createSyntheticBundle(ctx.caseRoot, "iso-v1");
+    const bundleV2 = createSyntheticBundle(ctx.caseRoot, "iso-v2");
+    installAgentSkill({
+      sourceDir: bundleV1,
+      home: ctx.home,
+      env: {},
+      platform: "darwin",
+      onlyHosts: ["workbuddy", "codebuddy"],
+    });
+    const updated = installAgentSkill({
+      sourceDir: bundleV2,
+      home: ctx.home,
+      env: {},
+      platform: "darwin",
+      onlyHosts: ["workbuddy", "codebuddy"],
+    });
+    assert.equal(updated.receipts.length, 2);
+
+    const lock0 = join(host0Parent, SKILL_HOST_LOCK_FILENAME);
+    writeFileSync(lock0, JSON.stringify({ pid: process.pid, createdAt: Date.now(), token: "ext-holder" }), "utf8");
+
+    assert.throws(
+      () => withSkillHostLock(
+        { id: "workbuddy", parent: host0Parent, path: join(host0Parent, "skills", "zy-mail") },
+        () => {},
+        { lockTimeoutMs: 0 },
+      ),
+      (error) => error?.code === "SKILL_HOST_LOCKED",
+    );
+
+    const cleanupSkipped = cleanupOrphanSkillBackups(host0Parent, { lockTimeoutMs: 0 });
+    assert.equal(cleanupSkipped.ok, true);
+    assert.equal(cleanupSkipped.skipped, true);
+    assert.equal(cleanupSkipped.code, "SKILL_HOST_LOCKED");
+
+    // 3. Rollback continues to host 1 even when host 0 is locked
+    const rollback = rollbackAgentSkill({ skill: updated, lockTimeoutMs: 0 });
+    assert.equal(rollback.ok, false);
+    assert.equal(rollback.results.length, 2);
+    assert.equal(rollback.results[0].ok, false);
+    assert.equal(rollback.results[0].code, "SKILL_HOST_LOCKED");
+    assert.equal(rollback.results[1].ok, true);
+    assert.match(
+      readFileSync(join(host1Parent, "skills", "zy-mail", "SKILL.md"), "utf8"),
+      /Zy-Mail iso-v1/,
+    );
+
+    // 4. Finalize continues to host 1 even when host 0 is locked
+    const updated2 = installAgentSkill({
+      sourceDir: bundleV2,
+      home: ctx.home,
+      env: {},
+      platform: "darwin",
+      onlyHosts: ["codebuddy"],
+    });
+    const combinedForFinalize = {
+      hosts: ["workbuddy", "codebuddy"],
+      targets: [updated.receipts[0].target, updated2.receipts[0].target],
+      receipts: [updated.receipts[0], updated2.receipts[0]],
+    };
+    const finalized = finalizeAgentSkill({ skill: combinedForFinalize, lockTimeoutMs: 0 });
+    assert.equal(finalized.ok, false);
+    assert.equal(finalized.results.length, 2);
+    assert.equal(finalized.results[0].ok, false);
+    assert.equal(finalized.results[0].code, "SKILL_HOST_LOCKED");
+    assert.equal(finalized.results[1].ok, true);
+    assert.equal(finalized.results[1].removed, true);
   });
 });

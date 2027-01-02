@@ -89,13 +89,9 @@ import {
   AgentHandoffProvider,
   useAgentHandoffContext,
 } from "./agent-handoff";
-import {
-  AgentRunDrawer,
-  commitReplyDraftBackfill,
-  prepareReplyDraftBackfill,
-  ReplyDraftBackfillDialog,
-  type ReplyDraftBackfillChoice,
-  type ReplyDraftBackfillPendingConfirm,
+import type {
+  ReplyDraftBackfillChoice,
+  ReplyDraftBackfillPendingConfirm,
 } from "./components/AgentRunDrawer";
 
 function lazyWithPreload<T extends React.ComponentType<any>>(loader: () => Promise<{ default: T }>) {
@@ -125,6 +121,8 @@ const ComposeMailView = lazyWithPreload(() => import("./components/ComposeMailVi
 const SearchView = lazyWithPreload(() => import("./components/SearchView").then((m) => ({ default: m.SearchView })));
 const KnowledgeWorkbench = lazyWithPreload(() => import("./workspace/KnowledgeWorkbench").then((m) => ({ default: m.KnowledgeWorkbench })));
 const SettingsPanel = lazyWithPreload(() => import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+const AgentRunDrawer = lazyWithPreload(() => import("./components/AgentRunDrawer").then((m) => ({ default: m.AgentRunDrawer })));
+const ReplyDraftBackfillDialog = lazyWithPreload(() => import("./components/AgentRunDrawer").then((m) => ({ default: m.ReplyDraftBackfillDialog })));
 import type { SettingsSection } from "./components/SettingsPanel";
 
 function AppAgentRunDrawerHost({
@@ -147,28 +145,30 @@ function AppAgentRunDrawerHost({
   onOpenAgentHub: () => void;
 }) {
   const ctx = useAgentHandoffContext();
-  if (!ctx) return null;
+  if (!ctx || !ctx.drawerState.open) return null;
   return (
-    <AgentRunDrawer
-      open={ctx.drawerState.open}
-      runId={ctx.drawerState.runId}
-      slotContext={ctx.drawerState.slotContext}
-      launchError={ctx.drawerState.launchError}
-      providers={ctx.providers}
-      defaultProviderId={ctx.defaultProviderId}
-      activeEmailId={activeEmailId}
-      activeThreadId={activeThreadId}
-      onClose={ctx.closeDrawer}
-      onSelectRunId={(nextRunId) => ctx.openDrawerForRun(nextRunId)}
-      onRunSummaryChange={ctx.syncRunSummary}
-      onStartNewRun={(params) => ctx.startRun(params)}
-      onSwitchToEmail={onSwitchToEmail}
-      onSwitchToThread={onSwitchToThread}
-      onOpenDraft={(draftId) => onOpenDraft(draftId, ctx.closeDrawer)}
-      onOpenTodo={(todoId) => onOpenTodo(todoId, ctx.closeDrawer)}
-      onInsertReplyDraft={({ emailId, extractedText }) => onInsertReplyDraft({ emailId, extractedText, closeDrawer: ctx.closeDrawer })}
-      onOpenAgentHub={onOpenAgentHub}
-    />
+    <Suspense fallback={null}>
+      <AgentRunDrawer
+        open={ctx.drawerState.open}
+        runId={ctx.drawerState.runId}
+        slotContext={ctx.drawerState.slotContext}
+        launchError={ctx.drawerState.launchError}
+        providers={ctx.providers}
+        defaultProviderId={ctx.defaultProviderId}
+        activeEmailId={activeEmailId}
+        activeThreadId={activeThreadId}
+        onClose={ctx.closeDrawer}
+        onSelectRunId={(nextRunId) => ctx.openDrawerForRun(nextRunId)}
+        onRunSummaryChange={ctx.syncRunSummary}
+        onStartNewRun={(params) => ctx.startRun(params)}
+        onSwitchToEmail={onSwitchToEmail}
+        onSwitchToThread={onSwitchToThread}
+        onOpenDraft={(draftId) => onOpenDraft(draftId, ctx.closeDrawer)}
+        onOpenTodo={(todoId) => onOpenTodo(todoId, ctx.closeDrawer)}
+        onInsertReplyDraft={({ emailId, extractedText }) => onInsertReplyDraft({ emailId, extractedText, closeDrawer: ctx.closeDrawer })}
+        onOpenAgentHub={onOpenAgentHub}
+      />
+    </Suspense>
   );
 }
 
@@ -485,8 +485,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
   }, []);
   const [actionSourceEmailId, setActionSourceEmailId] = useState<number | null>(initialNav.actionSourceEmailId ?? null);
-  const openActions = (sourceEmailId?: number) => {
+  const [pendingFocusTodoId, setPendingFocusTodoId] = useState<number | null>(null);
+  const openActions = (sourceEmailId?: number, focusTodoId?: number | null) => {
     setActionSourceEmailId(sourceEmailId ?? null);
+    setPendingFocusTodoId(focusTodoId ?? null);
     setView("actions");
   };
   const [workspaceEntry, setWorkspaceEntry] = useState<WorkspaceEntry>(
@@ -693,8 +695,10 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   const [pendingReplyBackfill, setPendingReplyBackfill] = useState<{
     pending: ReplyDraftBackfillPendingConfirm;
     closeDrawer: () => void;
+    error: string | null;
   } | null>(null);
   const [replyBackfillBusy, setReplyBackfillBusy] = useState(false);
+  const replyBackfillPreparingRef = useRef(false);
   const composeCountKeyRef = useRef<string | null>(null);
   const draftsNavigationRef = useRef<MailDraftsNavigationState | null>(null);
   const [draftsInstance, setDraftsInstance] = useState(0);
@@ -3824,11 +3828,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             />
           </Suspense>
         ) : view === "actions" ? (
-          <div className="workspace-single-pane">
+          <div className="workspace-single-pane" data-pending-focus-todo-id={pendingFocusTodoId ?? undefined}>
             <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
               <ActionItemsPanel
                 sourceEmailId={actionSourceEmailId}
-                onClearSource={() => setActionSourceEmailId(null)}
+                onClearSource={() => {
+                  setActionSourceEmailId(null);
+                  setPendingFocusTodoId(null);
+                }}
                 onSelectMailById={handleActionSourceSelect}
                 onOpenHumanCompose={openHumanCompose}
                 onCompleted={() => {
@@ -4187,15 +4194,20 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             if (navigated) closeDrawer();
           })();
         }}
-        onOpenTodo={(_todoId, closeDrawer) => {
-          void requestNavigation(() => openActions()).then((navigated) => {
+        onOpenTodo={(todoId, closeDrawer) => {
+          void requestNavigation(() => openActions(undefined, todoId)).then((navigated) => {
             if (navigated) closeDrawer();
           });
         }}
         onInsertReplyDraft={({ emailId, extractedText, closeDrawer }) => {
+          if (replyBackfillPreparingRef.current) return;
+          replyBackfillPreparingRef.current = true;
           void (async () => {
             try {
-              const { mergeReplyDraftHtml } = await import("./components/ComposeMailView");
+              const [{ mergeReplyDraftHtml }, { prepareReplyDraftBackfill }] = await Promise.all([
+                import("./components/ComposeMailView"),
+                import("./components/AgentRunDrawer"),
+              ]);
               const outcome = await prepareReplyDraftBackfill(
                 { emailId, extractedText },
                 {
@@ -4203,60 +4215,78 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                   getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
                   mergeHtml: mergeReplyDraftHtml,
                   openCompose: async (launch, resumeComposeId) => {
-                    await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
+                    const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
+                    if (!navigated) {
+                      throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+                    }
                   },
                 },
               );
               if (outcome.status === "needs_confirmation") {
-                setPendingReplyBackfill({ pending: outcome.pending, closeDrawer });
+                setPendingReplyBackfill({ pending: outcome.pending, closeDrawer, error: null });
               } else {
                 closeDrawer();
               }
             } catch (err) {
               setSyncMsg(err instanceof Error ? err.message : "填入回复草稿失败，请稍后重试");
+            } finally {
+              replyBackfillPreparingRef.current = false;
             }
           })();
         }}
         onOpenAgentHub={() => openSettingsRef.current("integration")}
       />
 
-      <ReplyDraftBackfillDialog
-        open={pendingReplyBackfill !== null}
-        busy={replyBackfillBusy}
-        subject={
-          pendingReplyBackfill?.pending.target === "mounted"
-            ? pendingReplyBackfill.pending.subject
-            : pendingReplyBackfill?.pending.session.subject
-        }
-        onCancel={() => {
-          if (!replyBackfillBusy) setPendingReplyBackfill(null);
-        }}
-        onChoose={(choice: ReplyDraftBackfillChoice) => {
-          const current = pendingReplyBackfill;
-          if (!current || replyBackfillBusy) return;
-          setReplyBackfillBusy(true);
-          void (async () => {
-            try {
-              const { mergeReplyDraftHtml } = await import("./components/ComposeMailView");
-              await commitReplyDraftBackfill(current.pending, choice, {
-                api: workspaceApi,
-                getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
-                mergeHtml: mergeReplyDraftHtml,
-                openCompose: async (launch, resumeComposeId) => {
-                  await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
-                },
-              });
-              setPendingReplyBackfill(null);
-              current.closeDrawer();
-            } catch (err) {
-              setSyncMsg(err instanceof Error ? err.message : "更新回复草稿失败，请稍后重试");
-              setPendingReplyBackfill(null);
-            } finally {
-              setReplyBackfillBusy(false);
+      {pendingReplyBackfill !== null && (
+        <Suspense fallback={null}>
+          <ReplyDraftBackfillDialog
+            open
+            busy={replyBackfillBusy}
+            error={pendingReplyBackfill.error}
+            subject={
+              pendingReplyBackfill.pending.target === "mounted"
+                ? pendingReplyBackfill.pending.subject
+                : pendingReplyBackfill.pending.session.subject
             }
-          })();
-        }}
-      />
+            onCancel={() => {
+              if (!replyBackfillBusy) setPendingReplyBackfill(null);
+            }}
+            onChoose={(choice: ReplyDraftBackfillChoice) => {
+              const current = pendingReplyBackfill;
+              if (!current || replyBackfillBusy) return;
+              setReplyBackfillBusy(true);
+              setPendingReplyBackfill((prev) => (prev ? { ...prev, error: null } : prev));
+              void (async () => {
+                try {
+                  const [{ mergeReplyDraftHtml }, { commitReplyDraftBackfill }] = await Promise.all([
+                    import("./components/ComposeMailView"),
+                    import("./components/AgentRunDrawer"),
+                  ]);
+                  await commitReplyDraftBackfill(current.pending, choice, {
+                    api: workspaceApi,
+                    getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
+                    mergeHtml: mergeReplyDraftHtml,
+                    openCompose: async (launch, resumeComposeId) => {
+                      const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
+                      if (!navigated) {
+                        throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+                      }
+                    },
+                  });
+                  setPendingReplyBackfill(null);
+                  current.closeDrawer();
+                } catch (err) {
+                  const message = err instanceof Error ? err.message : "更新回复草稿失败，请稍后重试";
+                  setSyncMsg(message);
+                  setPendingReplyBackfill((prev) => (prev ? { ...prev, error: message } : prev));
+                } finally {
+                  setReplyBackfillBusy(false);
+                }
+              })();
+            }}
+          />
+        </Suspense>
+      )}
 
     </div>
     </AgentHandoffProvider>

@@ -1,4 +1,6 @@
 import { bumpWebuiDataVersion } from "../db/index.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { hashCanonical } from "./canonical.js";
 import { WorkspaceError } from "./errors.js";
 import { createOperationIdempotencyAdapter } from "./operation-idempotency.js";
@@ -291,9 +293,33 @@ export function createSituationService({ db, audit, idempotencyStore, clock = ()
   }
 
   function getLinks(situationId) {
+    if (!isAgentHandoffCaller()) {
+      return {
+        email_ids: db.prepare("SELECT email_id FROM situation_emails WHERE situation_id = ? ORDER BY email_id ASC").all(situationId).map((row) => row.email_id),
+        thread_ids: db.prepare("SELECT thread_id FROM situation_threads WHERE situation_id = ? ORDER BY thread_id ASC").all(situationId).map((row) => row.thread_id),
+      };
+    }
     return {
-      email_ids: db.prepare("SELECT email_id FROM situation_emails WHERE situation_id = ? ORDER BY email_id ASC").all(situationId).map((row) => row.email_id),
-      thread_ids: db.prepare("SELECT thread_id FROM situation_threads WHERE situation_id = ? ORDER BY thread_id ASC").all(situationId).map((row) => row.thread_id),
+      email_ids: db.prepare(`
+        SELECT se.email_id
+        FROM situation_emails se
+        JOIN emails e ON e.id = se.email_id
+        WHERE se.situation_id = ?
+          AND ${nonSpamEmailSqlPredicate("e")}
+        ORDER BY se.email_id ASC
+      `).all(situationId).map((row) => row.email_id),
+      thread_ids: db.prepare(`
+        SELECT st.thread_id
+        FROM situation_threads st
+        WHERE st.situation_id = ?
+          AND NOT EXISTS (
+            SELECT 1
+            FROM emails e
+            WHERE e.thread_id = st.thread_id
+              AND NOT (${nonSpamEmailSqlPredicate("e")})
+          )
+        ORDER BY st.thread_id ASC
+      `).all(situationId).map((row) => row.thread_id),
     };
   }
 

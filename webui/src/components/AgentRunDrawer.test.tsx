@@ -2,6 +2,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRunDrawer, getRunContextPresentation } from "./AgentRunDrawer";
+import { BRAND_DISPLAY_NAME } from "../brand";
 import { extractMailReplyDraftText, SafeAgentMarkdown } from "../utils/safe-agent-markdown";
 import type { AgentRunDto, AgentTurnDto, PendingPermissionDto } from "../agent-handoff";
 
@@ -159,6 +160,17 @@ describe("SafeAgentMarkdown & extractMailReplyDraftText", () => {
     const withFence = "分析结论如下：\n\n```mail-reply\n您好，预算已核对无误。\n```\n\n以上。";
     expect(extractMailReplyDraftText(withFence)).toBe("您好，预算已核对无误。");
     expect(extractMailReplyDraftText("直接回复全文内容")).toBe("直接回复全文内容");
+  });
+
+  it("ignores Markdown reference link definitions (def tokens) without dumping raw syntax", () => {
+    const md = "请查看 [预算规范][spec-link]。\n\n[spec-link]: https://example.com/budget-spec";
+    act(() => {
+      root.render(<SafeAgentMarkdown markdown={md} />);
+    });
+    const link = container.querySelector<HTMLAnchorElement>("a");
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute("href")).toBe("https://example.com/budget-spec");
+    expect(container.textContent).not.toContain("[spec-link]:");
   });
 });
 
@@ -413,5 +425,273 @@ describe("AgentRunDrawer SSE streaming, permissions, gap recovery, and retry", (
     expect(postedBody!.prompt).toBe("失败轮次的原始提示词");
     expect(typeof postedBody!.clientRequestId).toBe("string");
     expect(String(postedBody!.clientRequestId).length).toBeGreaterThan(8);
+  });
+
+  it("preserves assistantMarkdown and reply backfill when backend replays persisted events after snapshot (B-04)", async () => {
+    const onInsertReplyDraft = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_replay"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "请草拟回复" }}
+          onClose={vi.fn()}
+          onInsertReplyDraft={onInsertReplyDraft}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const es = MockEventSource.instances[0];
+    // Real backend SSE order: snapshot with snapshotSeq=6 followed by replayed seq 1..6 persisted events
+    await act(async () => {
+      es.emit("snapshot", {
+        snapshotSeq: 6,
+        run: makeRun({
+          runId: "ar_replay",
+          status: "completed",
+          latestTurnIndex: 1,
+          artifacts: { draftIds: ["dr_1"], todoIds: [] },
+        }),
+        turns: [
+          makeTurn({
+            runId: "ar_replay",
+            turnIndex: 1,
+            status: "completed",
+            userPrompt: "请草拟回复",
+            assistantMarkdown: "```mail-reply\n这是完整的建议回复\n```",
+          }),
+        ],
+        pendingPermissions: [],
+      });
+
+      es.emit("run_started", { runId: "ar_replay" }, "1");
+      es.emit("turn_started", { turnId: "turn_1", turnIndex: 1, sessionReset: false }, "2");
+      es.emit("tool_call", { callId: "tc_1", title: "读取邮件", commandDisplay: "zy-mail read 12", level: "L1" }, "3");
+      es.emit("tool_result", { callId: "tc_1", ok: true, durationMs: 35, summary: "已读取" }, "4");
+      es.emit("turn_completed", { turnIndex: 1, stopReason: "end_turn" }, "5");
+      es.emit("run_completed", { latestTurnIndex: 1, artifacts: { draftIds: ["dr_1"], todoIds: [] } }, "6");
+    });
+
+    // assistantMarkdown must remain intact, trace reconstructed, and reply backfill enabled
+    expect(container.textContent).toContain("这是完整的建议回复");
+    expect(container.textContent).toContain("读取邮件");
+    expect(container.textContent).toContain("zy-mail read 12");
+
+    const insertBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-run-insert-reply-btn"]');
+    expect(insertBtn).not.toBeNull();
+    expect(insertBtn!.disabled).toBe(false);
+    await act(async () => {
+      insertBtn!.click();
+    });
+    expect(onInsertReplyDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        emailId: 12,
+        extractedText: "这是完整的建议回复",
+      }),
+    );
+
+    // Even a stray live turn_started (seq > snapshotSeq) must never wipe completed turn markdown or downgrade status
+    await act(async () => {
+      es.emit("turn_started", { turnId: "turn_1", turnIndex: 1, sessionReset: false }, "9");
+    });
+    expect(container.textContent).toContain("这是完整的建议回复");
+    expect(container.querySelector('[data-testid="agent-run-turn-1"]')?.textContent).toContain("已完成");
+  });
+
+  it("preserves userPrompt, assistantMarkdown, and traces in loadDetailFallback when EventSource is undefined", async () => {
+    vi.stubGlobal("EventSource", undefined);
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/agent-runs/ar_fallback")) {
+        return new Response(
+          JSON.stringify({
+            run: makeRun({ runId: "ar_fallback", status: "completed", latestTurnIndex: 1 }),
+            turns: [
+              makeTurn({
+                runId: "ar_fallback",
+                turnIndex: 1,
+                status: "completed",
+                userPrompt: "兜底模式的用户提示词",
+                assistantMarkdown: "兜底模式的助手回复结论",
+              }),
+            ],
+            events: [
+              { seq: 1, runId: "ar_fallback", turnIndex: 1, eventType: "turn_started", payload: { turnId: "turn_1", turnIndex: 1 }, createdAt: "2027-01-01T00:00:00.000Z" },
+              { seq: 2, runId: "ar_fallback", turnIndex: 1, eventType: "tool_call", payload: { callId: "c_fb", title: "查询正文", commandDisplay: "zy-mail show 12", level: "L1" }, createdAt: "2027-01-01T00:00:01.000Z" },
+              { seq: 3, runId: "ar_fallback", turnIndex: 1, eventType: "tool_result", payload: { callId: "c_fb", ok: true, durationMs: 18, summary: "OK" }, createdAt: "2027-01-01T00:00:02.000Z" },
+              { seq: 4, runId: "ar_fallback", turnIndex: 1, eventType: "turn_completed", payload: { turnIndex: 1 }, createdAt: "2027-01-01T00:00:03.000Z" },
+              { seq: 5, runId: "ar_fallback", turnIndex: 1, eventType: "run_completed", payload: { latestTurnIndex: 1 }, createdAt: "2027-01-01T00:00:04.000Z" },
+            ],
+            eventsHasMore: false,
+            pendingPermissions: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_fallback"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "兜底模式的用户提示词" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("兜底模式的用户提示词");
+    expect(container.textContent).toContain("兜底模式的助手回复结论");
+    expect(container.textContent).toContain("查询正文");
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="agent-run-insert-reply-btn"]')?.disabled).toBe(false);
+  });
+
+  it("attributes replayed multi-turn tool_call events without payload.turnIndex to the correct turn", async () => {
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_multi"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "多轮分析" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const es = MockEventSource.instances[0];
+    await act(async () => {
+      es.emit("snapshot", {
+        snapshotSeq: 6,
+        run: makeRun({ runId: "ar_multi", status: "completed", latestTurnIndex: 2 }),
+        turns: [
+          makeTurn({ runId: "ar_multi", turnId: "t_1", turnIndex: 1, status: "completed", assistantMarkdown: "第一轮回复" }),
+          makeTurn({ runId: "ar_multi", turnId: "t_2", turnIndex: 2, status: "completed", assistantMarkdown: "第二轮回复" }),
+        ],
+        pendingPermissions: [],
+      });
+
+      // Tool calls omit payload.turnIndex; must follow replayed turn_started turnIndex rather than latestTurnIndex=2
+      es.emit("turn_started", { turnId: "t_1", turnIndex: 1 }, "1");
+      es.emit("tool_call", { callId: "tc_t1", title: "第一轮工具", commandDisplay: "zy-mail show 12", level: "L1" }, "2");
+      es.emit("tool_result", { callId: "tc_t1", ok: true, durationMs: 10 }, "3");
+      es.emit("turn_started", { turnId: "t_2", turnIndex: 2 }, "4");
+      es.emit("tool_call", { callId: "tc_t2", title: "第二轮工具", commandDisplay: "zy-mail todo list", level: "L1" }, "5");
+      es.emit("tool_result", { callId: "tc_t2", ok: true, durationMs: 20 }, "6");
+    });
+
+    const turn1El = container.querySelector('[data-testid="agent-run-turn-1"]')!;
+    const turn2El = container.querySelector('[data-testid="agent-run-turn-2"]')!;
+    expect(turn1El.textContent).toContain("第一轮工具");
+    expect(turn1El.textContent).not.toContain("第二轮工具");
+    expect(turn2El.textContent).toContain("第二轮工具");
+    expect(turn2El.textContent).not.toContain("第一轮工具");
+  });
+
+  it("handles POST /cancel, follow-up submission, renders BRAND_DISPLAY_NAME, and stops reconnecting on 404 probe", async () => {
+    vi.useFakeTimers();
+    let followUpBody: Record<string, unknown> | null = null;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agent-runs/ar_ops/cancel" && init?.method === "POST") {
+        return new Response(JSON.stringify({ ok: true, status: "cancelled" }), { status: 200 });
+      }
+      if (url === "/api/agent-runs/ar_ops/messages" && init?.method === "POST") {
+        followUpBody = JSON.parse(String(init.body || "{}"));
+        return new Response(
+          JSON.stringify({
+            run: makeRun({ runId: "ar_ops", status: "running", latestTurnIndex: 2 }),
+            turn: makeTurn({ runId: "ar_ops", turnId: "turn_2", turnIndex: 2, userPrompt: String(followUpBody?.prompt || "") }),
+            sessionReset: false,
+            deduplicated: false,
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.startsWith("/api/agent-runs/ar_ops?")) {
+        return new Response(JSON.stringify({ code: "NOT_FOUND", message: "会话不存在", retryable: false }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_ops"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "初始分析" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const es1 = MockEventSource.instances[0];
+    await act(async () => {
+      es1.emit("snapshot", {
+        snapshotSeq: 1,
+        run: makeRun({ runId: "ar_ops", status: "running" }),
+        turns: [makeTurn({ runId: "ar_ops", status: "running", assistantMarkdown: "部分输出" })],
+        pendingPermissions: [],
+      });
+    });
+
+    // Verify BRAND_DISPLAY_NAME is rendered in composer hint
+    expect(container.textContent).toContain(`发信与撤回始终由你在 ${BRAND_DISPLAY_NAME} 人工确认`);
+
+    // 1. Cancel running task
+    const cancelBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-run-cancel-btn"]')!;
+    await act(async () => {
+      cancelBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent-runs/ar_ops/cancel",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(container.textContent).toContain("已取消");
+
+    // 2. Submit follow-up prompt on cancelled run -> posts /messages and opens new SSE stream
+    const textarea = container.querySelector<HTMLTextAreaElement>('[data-testid="agent-run-followup-input"]')!;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(textarea, "请补充截止日期");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submitBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-run-followup-submit"]')!;
+    expect(submitBtn.disabled).toBe(false);
+    await act(async () => {
+      submitBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect((followUpBody as Record<string, unknown> | null)?.prompt).toBe("请补充截止日期");
+    expect(textarea.value).toBe("");
+    expect(MockEventSource.instances).toHaveLength(2);
+
+    // 3. Trigger closed EventSource error -> probes GET /api/agent-runs/ar_ops?... -> 404 stops reconnecting!
+    const es2 = MockEventSource.instances[1];
+    await act(async () => {
+      es2.triggerError(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("会话不存在");
+    expect(container.querySelector('[data-testid="agent-run-reconnecting"]')).toBeNull();
+
+    // Advancing timers must NOT spawn another EventSource
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+    expect(MockEventSource.instances).toHaveLength(2);
   });
 });

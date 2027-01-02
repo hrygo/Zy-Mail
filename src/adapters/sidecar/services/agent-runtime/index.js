@@ -147,6 +147,8 @@ export class AgentRuntimeManager {
   #nowFn;
   #validateSkillOnConnect;
   #connectMutex = createSerialMutex();
+  #inFlightByClientRequestId = new Map();
+  #inFlightContinueRunIds = new Set();
   #activeExecutions = new Map();
   #subscribers = new Map();
   #retentionTimer = null;
@@ -171,7 +173,7 @@ export class AgentRuntimeManager {
     store = null,
     pool = null,
     nowFn = () => Date.now(),
-    validateSkillOnConnect = false,
+    validateSkillOnConnect = true,
   } = {}) {
     if (!db || typeof db.prepare !== "function") {
       throw new TypeError("AgentRuntimeManager requires an explicit SQLite db handle");
@@ -265,6 +267,7 @@ export class AgentRuntimeManager {
     const pruned = this.#pruneExpiredAndRemoveWorkspaces();
     const orphanWorkspaces = cleanupOrphanWorkspaces(new Set(this.#store.listSessionCwdKeys()), {
       tmpRoot: this.#ctx.tmpRoot,
+      platform: this.#ctx.platform,
     });
     const orphanSkillBackups = this.#cleanupAllOrphanSkillBackups();
 
@@ -293,8 +296,13 @@ export class AgentRuntimeManager {
       retentionDays: RUN_RETENTION_DAYS,
       maxTerminal: RUN_RETENTION_MAX_TERMINAL,
     });
+    for (const runId of pruned.deletedRunIds) {
+      if (this.#pool.getWorker(runId)) {
+        void this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+      }
+    }
     for (const cwdKey of pruned.deletedSessionCwdKeys) {
-      removeSessionWorkspace(cwdKey, { tmpRoot: this.#ctx.tmpRoot });
+      removeSessionWorkspace(cwdKey, { tmpRoot: this.#ctx.tmpRoot, platform: this.#ctx.platform });
     }
     return pruned;
   }
@@ -311,7 +319,7 @@ export class AgentRuntimeManager {
       if (!host?.parent || seenParents.has(host.parent)) continue;
       seenParents.add(host.parent);
       try {
-        results.push(cleanupOrphanSkillBackups(host.parent));
+        results.push(cleanupOrphanSkillBackups(host.parent, { lockTimeoutMs: 0 }));
       } catch {
         // Ignore transient lock or fs errors on startup sweep.
       }
@@ -367,11 +375,14 @@ export class AgentRuntimeManager {
           effectiveCustomBinaryPath = null;
         } else {
           // Step A: strict customBinaryPath validation -> 409 CUSTOM_BINARY_INVALID.
-          const validated = validateCustomBinaryPath(customBinaryPath, {
+          // Persist normalized user-supplied entry path (still re-validated with
+          // realpathSync on every probe/spawn) so symlink basenames like `codex`
+          // remain recognizable.
+          validateCustomBinaryPath(customBinaryPath, {
             zymailHome: this.#ctx.zymailHome,
             platform: this.#ctx.platform,
           });
-          effectiveCustomBinaryPath = validated.realPath;
+          effectiveCustomBinaryPath = resolve(customBinaryPath.trim());
         }
       } else {
         effectiveCustomBinaryPath = existingConn?.customBinaryPath ?? null;
@@ -559,28 +570,32 @@ export class AgentRuntimeManager {
   }
 
   async disconnectProvider(providerId) {
-    const spec = getProviderSpec(providerId);
-    if (!spec) {
-      throw new WorkspaceError("AGENT_PROVIDER_NOT_FOUND", `Unknown agent provider: ${String(providerId)}`, {
-        status: 404,
-      });
-    }
+    return this.#connectMutex(async () => {
+      const spec = getProviderSpec(providerId);
+      if (!spec) {
+        throw new WorkspaceError("AGENT_PROVIDER_NOT_FOUND", `Unknown agent provider: ${String(providerId)}`, {
+          status: 404,
+        });
+      }
 
-    // Cancel all active runs belonging to this provider first.
-    const activeRuns = this.#store.listActiveRuns({ providerId });
-    for (const run of activeRuns) {
-      await this.cancelRun(run.runId, { cancelledBy: "provider_disconnect" });
-    }
+      // Disable provider in DB FIRST so no new runs can start while disconnecting.
+      const res = this.#store.disconnectProvider(providerId);
+      this.#discovery.invalidateStaticCache();
 
-    // Evict all warm workers for this provider (clears allow_session).
-    await this.#pool.evictAllWorkersByProvider(providerId);
+      // Cancel all active runs belonging to this provider.
+      const activeRuns = this.#store.listActiveRuns({ providerId });
+      for (const run of activeRuns) {
+        await this.cancelRun(run.runId, { cancelledBy: "provider_disconnect" });
+      }
 
-    const res = this.#store.disconnectProvider(providerId);
-    this.#discovery.invalidateStaticCache();
-    return {
-      ok: true,
-      defaultProviderId: res.defaultProviderId,
-    };
+      // Evict all warm workers for this provider (clears allow_session).
+      await this.#pool.evictAllWorkersByProvider(providerId);
+
+      return {
+        ok: true,
+        defaultProviderId: res.defaultProviderId,
+      };
+    });
   }
 
   setDefaultProvider(providerId) {
@@ -614,6 +629,24 @@ export class AgentRuntimeManager {
       meta,
       prompt,
     });
+
+    const inFlight = this.#inFlightByClientRequestId.get(clientRequestId);
+    if (inFlight) {
+      if (inFlight.endpoint !== ENDPOINT_CREATE_RUN || inFlight.requestFingerprint !== requestFingerprint) {
+        throw new WorkspaceError(
+          "CLIENT_REQUEST_ID_CONFLICT",
+          "clientRequestId already used with a different request payload",
+          { status: 409, retryable: false },
+        );
+      }
+      const res = await inFlight.promise;
+      return {
+        run: this.#store.getRun(res.run.runId) ?? res.run,
+        turn: this.#overlayLiveTurnMarkdown(res.run.runId, this.#store.getTurn(res.run.runId, res.turn.turnIndex) ?? res.turn),
+        deduplicated: true,
+      };
+    }
+
     const lookup = this.#store.lookupIdempotentTurn({
       clientRequestId,
       requestFingerprint,
@@ -634,142 +667,181 @@ export class AgentRuntimeManager {
       };
     }
 
-    // Step 2: Resolve provider & check enabled.
-    const targetProviderId = providerId ?? this.#store.getDefaultProviderId();
-    if (!targetProviderId) {
-      throw new WorkspaceError("PROVIDER_NOT_ENABLED", "No enabled default agent provider configured", {
-        status: 409,
-        retryable: false,
-      });
-    }
-    const spec = getProviderSpec(targetProviderId);
-    if (!spec) {
-      throw new WorkspaceError("AGENT_PROVIDER_NOT_FOUND", `Unknown agent provider: ${String(targetProviderId)}`, {
-        status: 404,
-      });
-    }
-    const conn = this.#store.getConnection(targetProviderId);
-    if (!conn || !conn.enabled) {
-      throw new WorkspaceError("PROVIDER_NOT_ENABLED", `Agent provider '${targetProviderId}' is not enabled`, {
-        status: 409,
-        retryable: false,
-      });
-    }
+    const workPromise = (async () => {
+      // Step 2: Resolve provider & check enabled.
+      const targetProviderId = providerId ?? this.#store.getDefaultProviderId();
+      if (!targetProviderId) {
+        throw new WorkspaceError("PROVIDER_NOT_ENABLED", "No enabled default agent provider configured", {
+          status: 409,
+          retryable: false,
+        });
+      }
+      const spec = getProviderSpec(targetProviderId);
+      if (!spec) {
+        throw new WorkspaceError("AGENT_PROVIDER_NOT_FOUND", `Unknown agent provider: ${String(targetProviderId)}`, {
+          status: 404,
+        });
+      }
+      const conn = this.#store.getConnection(targetProviderId);
+      if (!conn || !conn.enabled) {
+        throw new WorkspaceError("PROVIDER_NOT_ENABLED", `Agent provider '${targetProviderId}' is not enabled`, {
+          status: 409,
+          retryable: false,
+        });
+      }
 
-    // Step 3: Check active concurrency cap.
-    if (!this.#pool.canAcceptNewRun()) {
-      throw new WorkspaceError(
-        "MAX_CONCURRENT_RUNS",
-        `Maximum concurrent agent runs (${this.#pool.maxConcurrentRuns}) reached`,
-        { status: 429, retryable: true },
-      );
-    }
+      // Step 3: Check active concurrency cap.
+      if (!this.#pool.canAcceptNewRun()) {
+        throw new WorkspaceError(
+          "MAX_CONCURRENT_RUNS",
+          `Maximum concurrent agent runs (${this.#pool.maxConcurrentRuns}) reached`,
+          { status: 429, retryable: true },
+        );
+      }
 
-    // Step 4: Dual-mode spam guard (`create`).
-    const resolvedSource = assertAgentRunSourceAllowed(this.#db, {
-      mode: "create",
-      sourceKind,
-      meta,
-    });
+      // Step 4: Dual-mode spam guard (`create`).
+      const resolvedSource = assertAgentRunSourceAllowed(this.#db, {
+        mode: "create",
+        sourceKind,
+        meta,
+      });
 
-    // Step 5: Re-validate executable binary (anti-TOCTOU).
-    if (conn.customBinaryPath) {
-      validateCustomBinaryPath(conn.customBinaryPath, {
-        zymailHome: this.#ctx.zymailHome,
+      // Step 5: Re-validate executable binary (anti-TOCTOU).
+      if (conn.customBinaryPath) {
+        validateCustomBinaryPath(conn.customBinaryPath, {
+          zymailHome: this.#ctx.zymailHome,
+          platform: this.#ctx.platform,
+        });
+      }
+      const executable = this.#discovery.resolveRuntimeExecutable(targetProviderId, {
+        customBinaryPath: conn.customBinaryPath,
+      });
+      if (!executable || !executable.binaryPath || !executable.transport) {
+        throw new WorkspaceError("AGENT_NOT_INSTALLED", `Agent provider '${targetProviderId}' binary is not installed`, {
+          status: 422,
+          retryable: false,
+        });
+      }
+      if (executable.outdated) {
+        throw new WorkspaceError("AGENT_OUTDATED_BINARY", `Agent provider '${targetProviderId}' binary is outdated`, {
+          status: 422,
+          retryable: false,
+        });
+      }
+
+      const skillHealth = probeSkillHealth({
+        spec,
+        sourceDir: this.#skillSourceDir,
+        home: this.#ctx.home,
+        env: this.#ctx.env,
         platform: this.#ctx.platform,
       });
-    }
-    const executable = this.#discovery.resolveRuntimeExecutable(targetProviderId, {
-      customBinaryPath: conn.customBinaryPath,
-    });
-    if (!executable || !executable.binaryPath || !executable.transport) {
-      throw new WorkspaceError("AGENT_NOT_INSTALLED", `Agent provider '${targetProviderId}' binary is not installed`, {
-        status: 422,
-        retryable: false,
+
+      const runId = generateRunId();
+      const turnId = generateTurnId();
+      const sessionCwdKey = `cwd_${randomBytes(12).toString("hex")}`;
+      const sessionCwd = ensureSessionWorkspace(sessionCwdKey, {
+        tmpRoot: this.#ctx.tmpRoot,
+        platform: this.#ctx.platform,
       });
-    }
-    if (executable.outdated) {
-      throw new WorkspaceError("AGENT_OUTDATED_BINARY", `Agent provider '${targetProviderId}' binary is outdated`, {
-        status: 422,
-        retryable: false,
-      });
-    }
 
-    const skillHealth = probeSkillHealth({
-      spec,
-      sourceDir: this.#skillSourceDir,
-      home: this.#ctx.home,
-      env: this.#ctx.env,
-      platform: this.#ctx.platform,
-    });
+      const title = typeof meta?.title === "string" ? meta.title.trim().slice(0, 200) : "";
 
-    const runId = generateRunId();
-    const turnId = generateTurnId();
-    const sessionCwdKey = `cwd_${randomBytes(12).toString("hex")}`;
-    const sessionCwd = ensureSessionWorkspace(sessionCwdKey, {
-      tmpRoot: this.#ctx.tmpRoot,
-      platform: this.#ctx.platform,
-    });
+      let slotAcquired = false;
+      let created;
+      try {
+        this.#pool.acquireActiveSlot(runId);
+        slotAcquired = true;
+        created = this.#store.createRunWithInitialTurn({
+          runId,
+          turnId,
+          clientRequestId,
+          requestFingerprint,
+          providerId: targetProviderId,
+          transport: executable.transport,
+          sessionCwdKey,
+          skillReady: skillHealth === "current",
+          sourceKind,
+          emailId: resolvedSource.emailId,
+          emailIds: resolvedSource.emailIds,
+          threadId: resolvedSource.threadId,
+          attachmentId: resolvedSource.attachmentId,
+          title,
+          prompt,
+        });
+      } catch (err) {
+        if (slotAcquired) this.#pool.releaseActiveSlot(runId);
+        throw err;
+      }
 
-    const title = typeof meta?.title === "string" ? meta.title.trim().slice(0, 200) : "";
-
-    this.#pool.acquireActiveSlot(runId);
-    let created;
-    try {
-      created = this.#store.createRunWithInitialTurn({
+      this.#startBackgroundTurn({
         runId,
         turnId,
-        clientRequestId,
-        requestFingerprint,
+        turnIndex: 1,
         providerId: targetProviderId,
         transport: executable.transport,
-        sessionCwdKey,
-        skillReady: skillHealth === "current",
-        sourceKind,
-        emailId: resolvedSource.emailId,
-        emailIds: resolvedSource.emailIds,
-        threadId: resolvedSource.threadId,
-        attachmentId: resolvedSource.attachmentId,
-        title,
-        prompt,
+        executable,
+        sessionCwd,
+        existingAcpSessionId: null,
+        promptText: prompt,
+        previousTurns: [],
+        preBoundWorker: null,
+        sessionResetAlreadyResolved: false,
       });
-    } catch (err) {
-      this.#pool.releaseActiveSlot(runId);
-      throw err;
-    }
 
-    this.#startBackgroundTurn({
-      runId,
-      turnId,
-      turnIndex: 1,
-      providerId: targetProviderId,
-      transport: executable.transport,
-      executable,
-      sessionCwd,
-      existingAcpSessionId: null,
-      promptText: prompt,
-      previousTurns: [],
-      preBoundWorker: null,
-      sessionResetAlreadyResolved: false,
+      return {
+        run: created.run,
+        turn: created.turn,
+        deduplicated: false,
+      };
+    })();
+
+    this.#inFlightByClientRequestId.set(clientRequestId, {
+      endpoint: ENDPOINT_CREATE_RUN,
+      runId: null,
+      requestFingerprint,
+      promise: workPromise,
     });
-
-    return {
-      run: created.run,
-      turn: created.turn,
-      deduplicated: false,
-    };
+    try {
+      return await workPromise;
+    } finally {
+      this.#inFlightByClientRequestId.delete(clientRequestId);
+    }
   }
 
   async continueRun(runId, { clientRequestId, prompt } = {}) {
     assertValidClientRequestId(clientRequestId);
     assertValidPrompt(prompt);
 
-    // Step 1: Pre-check idempotency FIRST.
+    // Step 1: Pre-check idempotency FIRST (including concurrent in-flight calls).
     const requestFingerprint = computeRequestFingerprint({
       endpointRouteTemplate: ENDPOINT_CREATE_MESSAGE,
       runId,
       prompt,
     });
+
+    const inFlight = this.#inFlightByClientRequestId.get(clientRequestId);
+    if (inFlight) {
+      if (
+        inFlight.endpoint !== ENDPOINT_CREATE_MESSAGE
+        || inFlight.runId !== runId
+        || inFlight.requestFingerprint !== requestFingerprint
+      ) {
+        throw new WorkspaceError(
+          "CLIENT_REQUEST_ID_CONFLICT",
+          "clientRequestId already used with a different request payload or run",
+          { status: 409, retryable: false },
+        );
+      }
+      const res = await inFlight.promise;
+      return {
+        run: this.#store.getRun(res.run.runId) ?? res.run,
+        turn: this.#overlayLiveTurnMarkdown(res.run.runId, this.#store.getTurn(res.run.runId, res.turn.turnIndex) ?? res.turn),
+        sessionReset: res.sessionReset,
+        deduplicated: true,
+      };
+    }
+
     const lookup = this.#store.lookupIdempotentTurn({
       clientRequestId,
       requestFingerprint,
@@ -792,12 +864,16 @@ export class AgentRuntimeManager {
       };
     }
 
-    // Step 2: Check run exists, not busy, concurrency cap, provider still enabled.
+    // Step 2: Check run exists, not busy (including concurrent continueRun), concurrency cap, provider still enabled.
     const runInternal = this.#store.getRunInternal(runId);
     if (!runInternal) {
       throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Agent run not found: ${runId}`, { status: 404 });
     }
-    if (ACTIVE_RUN_STATUSES.has(runInternal.status) || this.#activeExecutions.has(runId)) {
+    if (
+      ACTIVE_RUN_STATUSES.has(runInternal.status)
+      || this.#activeExecutions.has(runId)
+      || this.#inFlightContinueRunIds.has(runId)
+    ) {
       throw new WorkspaceError("RUN_BUSY", `Agent run ${runId} is currently ${runInternal.status}`, {
         status: 409,
         retryable: true,
@@ -854,81 +930,141 @@ export class AgentRuntimeManager {
     });
     const previousTurns = this.#store.getTurns(runId);
 
-    this.#pool.acquireActiveSlot(runId);
-    let sessionReset = false;
-    let preBoundWorker = null;
+    this.#inFlightContinueRunIds.add(runId);
+    const workPromise = (async () => {
+      let slotAcquired = false;
+      let sessionReset = false;
+      let preBoundWorker = null;
+      const effectiveTransport = executable.transport;
 
-    try {
-      if (runInternal.transport === "headless" || executable.transport === "headless") {
-        sessionReset = true;
-      } else {
-        const warmWorker = this.#pool.getWorker(runId);
-        if (warmWorker && warmWorker.acpSessionId) {
-          this.#pool.markWorkerBusy(runId);
-          preBoundWorker = warmWorker;
-          sessionReset = false;
-        } else {
-          // Spawn a fresh worker and resolve resume/load/new now so `session_reset`
-          // is deterministically persisted and returned in the HTTP response.
+      try {
+        this.#pool.acquireActiveSlot(runId);
+        slotAcquired = true;
+
+        if (effectiveTransport === "headless") {
+          sessionReset = true;
+        } else if (runInternal.transport === "headless") {
+          // B-16: Upgrading a previously headless run to ACP starts a fresh ACP
+          // session (`session/new`) with `sessionReset = true` + compacted history.
           const prepared = await this.#prepareAcpWorkerAndSession({
             runId,
             providerId: runInternal.providerId,
             executable,
             sessionCwd,
-            existingAcpSessionId: runInternal.acpSessionId,
+            existingAcpSessionId: null,
           });
           preBoundWorker = prepared.worker;
-          sessionReset = prepared.sessionReset;
+          sessionReset = true;
+        } else {
+          const warmWorker = this.#pool.getWorker(runId);
+          if (warmWorker && warmWorker.acpSessionId) {
+            this.#pool.markWorkerBusy(runId);
+            preBoundWorker = warmWorker;
+            sessionReset = false;
+          } else {
+            // Spawn a fresh worker and resolve resume/load/new now so `session_reset`
+            // is deterministically persisted and returned in the HTTP response.
+            const prepared = await this.#prepareAcpWorkerAndSession({
+              runId,
+              providerId: runInternal.providerId,
+              executable,
+              sessionCwd,
+              existingAcpSessionId: runInternal.acpSessionId,
+            });
+            preBoundWorker = prepared.worker;
+            sessionReset = prepared.sessionReset;
+          }
         }
+
+        if (effectiveTransport !== runInternal.transport) {
+          this.#store.setRunTransport(runId, effectiveTransport);
+        }
+
+        const turnId = generateTurnId();
+        const created = this.#store.createFollowUpTurn({
+          runId,
+          turnId,
+          clientRequestId,
+          requestFingerprint,
+          prompt,
+          sessionReset,
+        });
+
+        if (created.deduplicated) {
+          if (slotAcquired) this.#pool.releaseActiveSlot(runId);
+          if (preBoundWorker && preBoundWorker.alive) {
+            this.#pool.markWorkerIdle(runId);
+          }
+          return {
+            run: created.run,
+            turn: this.#overlayLiveTurnMarkdown(runId, created.turn),
+            sessionReset: created.sessionReset,
+            deduplicated: true,
+          };
+        }
+
+        // Broadcast the persisted `turn_started` event to any already-connected SSE clients.
+        this.#broadcastDiscreteEvent(runId, created.event);
+
+        // Headless driver prepends `<zymail_readonly_cli_guide>` + deterministic compacted history itself;
+        // only pre-prepend compacted history here for ACP `session/new` fallback / upgrade turns.
+        const effectivePrompt = (effectiveTransport !== "headless" && sessionReset)
+          ? this.#prependCompactedHistory(previousTurns, prompt)
+          : prompt;
+
+        this.#startBackgroundTurn({
+          runId,
+          turnId,
+          turnIndex: created.turn.turnIndex,
+          providerId: runInternal.providerId,
+          transport: effectiveTransport,
+          executable,
+          sessionCwd,
+          existingAcpSessionId: effectiveTransport === "acp" && runInternal.transport === "acp"
+            ? runInternal.acpSessionId
+            : null,
+          promptText: effectivePrompt,
+          previousTurns,
+          preBoundWorker,
+          sessionResetAlreadyResolved: true,
+        });
+
+        return {
+          run: created.run,
+          turn: created.turn,
+          sessionReset,
+          deduplicated: false,
+        };
+      } catch (error) {
+        if (slotAcquired) {
+          this.#pool.releaseActiveSlot(runId);
+        }
+        if (preBoundWorker && preBoundWorker.alive) {
+          this.#pool.markWorkerIdle(runId);
+        }
+        if (effectiveTransport === "acp") {
+          const classified = classifyAcpError(error, preBoundWorker?.stderr || "");
+          if (classified.code === "AGENT_AUTH_REQUIRED") {
+            this.#discovery.markAuthRequired(runInternal.providerId);
+          } else if (classified.code === "AGENT_OUTDATED_BINARY") {
+            this.#discovery.markBinaryOutdated(executable.binaryPath, executable.mtimeMs);
+          }
+        }
+        throw error;
       }
+    })();
 
-      const turnId = generateTurnId();
-      const created = this.#store.createFollowUpTurn({
-        runId,
-        turnId,
-        clientRequestId,
-        requestFingerprint,
-        prompt,
-        sessionReset,
-      });
-
-      // Broadcast the persisted `turn_started` event to any already-connected SSE clients.
-      this.#broadcastDiscreteEvent(runId, created.event);
-
-      const effectiveTransport = runInternal.transport === "headless" ? "headless" : executable.transport;
-      // Headless driver prepends `<zymail_readonly_cli_guide>` + deterministic compacted history itself;
-      // only pre-prepend compacted history here for ACP `session/new` fallback turns.
-      const effectivePrompt = (effectiveTransport !== "headless" && sessionReset)
-        ? this.#prependCompactedHistory(previousTurns, prompt)
-        : prompt;
-
-      this.#startBackgroundTurn({
-        runId,
-        turnId,
-        turnIndex: created.turn.turnIndex,
-        providerId: runInternal.providerId,
-        transport: effectiveTransport,
-        executable,
-        sessionCwd,
-        existingAcpSessionId: runInternal.acpSessionId,
-        promptText: effectivePrompt,
-        previousTurns,
-        preBoundWorker,
-        sessionResetAlreadyResolved: true,
-      });
-
-      return {
-        run: created.run,
-        turn: created.turn,
-        sessionReset,
-        deduplicated: false,
-      };
-    } catch (error) {
-      this.#pool.releaseActiveSlot(runId);
-      if (preBoundWorker && preBoundWorker.alive) {
-        this.#pool.markWorkerIdle(runId);
-      }
-      throw error;
+    this.#inFlightByClientRequestId.set(clientRequestId, {
+      endpoint: ENDPOINT_CREATE_MESSAGE,
+      runId,
+      requestFingerprint,
+      promise: workPromise,
+    });
+    try {
+      return await workPromise;
+    } finally {
+      this.#inFlightByClientRequestId.delete(clientRequestId);
+      this.#inFlightContinueRunIds.delete(runId);
     }
   }
 
@@ -957,6 +1093,12 @@ export class AgentRuntimeManager {
    * turn-bound `text_delta` filtering (04 §5.3 #2).
    */
   subscribeRunStream(runId, { afterSeq = 0, onEvent, onClose = null } = {}) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: false,
+      });
+    }
     if (typeof onEvent !== "function") {
       throw new TypeError("subscribeRunStream requires an onEvent callback");
     }
@@ -1104,13 +1246,16 @@ export class AgentRuntimeManager {
       active.abortController?.abort?.();
 
       // 3. Wait up to CANCEL_ACP_GRACE_MS (3000ms) for clean turn settlement.
+      let graceTimer = null;
       const settledInGrace = await Promise.race([
         active.donePromise.then(() => true),
         new Promise((r) => {
-          const t = setTimeout(() => r(false), Math.max(1, this.#timers.cancelAcpGraceMs));
-          t.unref?.();
+          graceTimer = setTimeout(() => r(false), Math.max(1, this.#timers.cancelAcpGraceMs));
+          graceTimer.unref?.();
         }),
-      ]);
+      ]).finally(() => {
+        if (graceTimer) clearTimeout(graceTimer);
+      });
 
       // 4. Escalate to process tree termination if agent ignored cancel / hung.
       if (!settledInGrace && !active.settled) {
@@ -1119,6 +1264,7 @@ export class AgentRuntimeManager {
         } else {
           await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
         }
+        await active.donePromise;
       }
 
       // 5. Ensure terminal DB state is committed atomically.
@@ -1147,7 +1293,7 @@ export class AgentRuntimeManager {
     };
   }
 
-  async close() {
+  async close({ graceMs = this.#timers.processKillGraceMs } = {}) {
     if (this.#closed) return;
     this.#closed = true;
 
@@ -1174,11 +1320,11 @@ export class AgentRuntimeManager {
     }
     this.#subscribers.clear();
 
-    this.#store.clearMarkdownFlushes({ flush: true });
     await Promise.allSettled([
-      this.#pool.close(),
-      this.#headlessDriver?.close?.({ graceMs: this.#timers.processKillGraceMs }),
+      this.#pool.close({ graceMs }),
+      this.#headlessDriver?.close?.({ graceMs }),
     ]);
+    this.#store.clearMarkdownFlushes({ flush: true });
     this.#activeExecutions.clear();
   }
 
@@ -1257,12 +1403,20 @@ export class AgentRuntimeManager {
       this.#store.setRunAcpSessionId(runId, sessionId);
       return { worker, sessionId, sessionReset };
     } catch (error) {
-      await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+      const evicted = await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+      if (!evicted && worker.alive) {
+        try {
+          await worker.close({ graceMs: this.#timers.processKillGraceMs });
+        } catch {
+          // Best-effort worker cleanup.
+        }
+      }
       throw error;
     }
   }
 
   #handleSkillReadyFromCommands(runId) {
+    if (this.#closed) return;
     try {
       const run = this.#store.getRun(runId);
       if (!run || run.skillReady) return;
@@ -1312,6 +1466,7 @@ export class AgentRuntimeManager {
       cancelling: false,
       cancelledBy: "user",
       timedOut: false,
+      timeoutCleanupPromise: null,
       cancelPromise: null,
       donePromise,
       remainingTurnBudgetMs: this.#timers.turnExecutionTimeoutMs,
@@ -1325,16 +1480,20 @@ export class AgentRuntimeManager {
     };
 
     const onTurnTimeout = () => {
-      if (active.settled || active.cancelling) return;
+      if (active.settled || active.cancelling || this.#closed) return;
       active.timedOut = true;
       active.clearTurnTimer();
       active.permissionController?.cancelAllPending();
       active.abortController.abort();
-      void (async () => {
-        if (active.transport === "headless") {
-          await this.#headlessDriver?.cancelRun?.(runId, { graceMs: this.#timers.processKillGraceMs });
-        } else {
-          await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+      active.timeoutCleanupPromise = (async () => {
+        try {
+          if (active.transport === "headless") {
+            await this.#headlessDriver?.cancelRun?.(runId, { graceMs: this.#timers.processKillGraceMs });
+          } else {
+            await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+          }
+        } catch {
+          // Best-effort process cleanup.
         }
         this.#finalizeFailed(active, {
           errorCode: "AGENT_TURN_TIMEOUT",
@@ -1433,10 +1592,12 @@ export class AgentRuntimeManager {
           permissionTimeoutMs: this.#timers.permissionWaitTimeoutMs,
           nowFn: this.#nowFn,
           onEnterWaitingPermission: () => {
+            if (this.#closed) return;
             active.pauseTurnTimer();
             this.#store.setWaitingPermission(runId, turnIndex);
           },
           onLeaveWaitingPermission: () => {
+            if (this.#closed) return;
             this.#store.setRunningFromPermission(runId, turnIndex);
             active.resumeTurnTimer();
           },
@@ -1453,11 +1614,13 @@ export class AgentRuntimeManager {
           promptText: effectivePrompt,
           turnIndex,
           onTextDelta: ({ turnIndex: ti, offset, delta, assistantMarkdown }) => {
+            if (this.#closed) return;
             active.assistantMarkdown = assistantMarkdown;
             this.#store.scheduleMarkdownFlush(runId, ti, assistantMarkdown, this.#timers.markdownFlushIntervalMs);
             this.#broadcastTextDelta(runId, { turnIndex: ti, offset, delta });
           },
           onToolCall: (info) => {
+            if (this.#closed) return;
             const classified = classifyToolCallPermission({
               toolCall: info,
               sessionCwd,
@@ -1470,6 +1633,7 @@ export class AgentRuntimeManager {
             info.scopeKey = classified.scopeKey;
             const level = classified.level === "L1" ? "L1" : "L2";
             const ev = this.#store.appendEvent(runId, turnIndex, "tool_call", {
+              turnIndex,
               callId: info.callId,
               title: info.title,
               commandDisplay: info.commandDisplay,
@@ -1478,6 +1642,7 @@ export class AgentRuntimeManager {
             this.#broadcastDiscreteEvent(runId, ev);
           },
           onToolResult: ({ callId, ok, durationMs, summary, toolInfo }) => {
+            if (this.#closed) return;
             const syncResult = this.#store.syncArtifacts(runId);
             const payload = {
               callId,
@@ -1525,6 +1690,10 @@ export class AgentRuntimeManager {
         });
       } catch (error) {
         active.clearTurnTimer();
+        active.permissionController?.cancelAllPending();
+        if (active.timeoutCleanupPromise) {
+          await active.timeoutCleanupPromise;
+        }
         if (active.cancelling) {
           this.#finalizeCancelled(active, active.cancelledBy);
           return;
@@ -1550,6 +1719,10 @@ export class AgentRuntimeManager {
         });
       } finally {
         active.clearTurnTimer();
+        active.permissionController?.cancelAllPending();
+        if (active.timeoutCleanupPromise) {
+          await active.timeoutCleanupPromise;
+        }
         this.#activeExecutions.delete(runId);
         this.#pool.releaseActiveSlot(runId);
         if (active.worker?.alive && !active.timedOut && !this.#closed) {
@@ -1605,15 +1778,21 @@ export class AgentRuntimeManager {
       signal: active.abortController.signal,
       processKillGraceMs: this.#timers.processKillGraceMs,
       onTextDelta: ({ turnIndex: ti, offset, delta, assistantMarkdown }) => {
+        if (this.#closed) return;
         active.assistantMarkdown = assistantMarkdown;
         this.#store.scheduleMarkdownFlush(active.runId, ti, assistantMarkdown, this.#timers.markdownFlushIntervalMs);
         this.#broadcastTextDelta(active.runId, { turnIndex: ti, offset, delta });
       },
       onToolCall: (payload) => {
-        const ev = this.#store.appendEvent(active.runId, active.turnIndex, "tool_call", payload);
+        if (this.#closed) return;
+        const ev = this.#store.appendEvent(active.runId, active.turnIndex, "tool_call", {
+          turnIndex: active.turnIndex,
+          ...payload,
+        });
         this.#broadcastDiscreteEvent(active.runId, ev);
       },
       onToolResult: ({ callId, ok, durationMs, summary }) => {
+        if (this.#closed) return;
         const syncResult = this.#store.syncArtifacts(active.runId);
         const payload = { callId, ok, durationMs, summary };
         if (syncResult.artifactsAdded.draftIds.length > 0 || syncResult.artifactsAdded.todoIds.length > 0) {

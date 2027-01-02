@@ -419,14 +419,14 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     assert.equal(okDesktop.statusCode, 200);
     assert.equal(okDesktop.json().isDesktopShell, true);
 
-    // Desktop POST still requires x-zymail-ui: 1 -> 403 ORIGIN_FORBIDDEN if omitted
-    const missingUi = await app.inject({
+    // Desktop POST with x-coremail-local-token on loopback is allowed without browser-only x-zymail-ui: 1
+    const okDisconnectNoUiHeader = await app.inject({
       method: "POST",
       url: "/api/agents/workbuddy/disconnect",
       headers: { host, "x-coremail-local-token": localApiToken },
     });
-    assert.equal(missingUi.statusCode, 403);
-    assertPublicErrorEnvelope(missingUi.json(), "ORIGIN_FORBIDDEN");
+    assert.equal(okDisconnectNoUiHeader.statusCode, 200);
+    assert.deepEqual(okDisconnectNoUiHeader.json(), { ok: true, defaultProviderId: null });
 
     // Desktop POST with x-coremail-local-token + x-zymail-ui: 1 -> 200
     const okDisconnect = await app.inject({
@@ -460,7 +460,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     assert.equal(cookieOnly.statusCode, 401);
     assertPublicErrorEnvelope(cookieOnly.json(), "LOCAL_SESSION_REQUIRED");
 
-    // Desktop cookie + browser session cookie -> 200
+    // Desktop cookie + browser session cookie -> 200 on GET, still requires x-zymail-ui: 1 on POST
     const sessionCookie = await bootstrapBrowserSession(app, host, { cookie: desktopCookie });
     const bothCookies = await app.inject({
       method: "GET",
@@ -468,6 +468,14 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       headers: { host, cookie: `${desktopCookie}; ${sessionCookie}` },
     });
     assert.equal(bothCookies.statusCode, 200);
+
+    const cookiePostMissingUi = await app.inject({
+      method: "POST",
+      url: "/api/agents/workbuddy/disconnect",
+      headers: { host, cookie: `${desktopCookie}; ${sessionCookie}` },
+    });
+    assert.equal(cookiePostMissingUi.statusCode, 403);
+    assertPublicErrorEnvelope(cookiePostMissingUi.json(), "ORIGIN_FORBIDDEN");
   });
 
   // -------------------------------------------------------------------------
@@ -969,7 +977,6 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       scenario: {
         turns: [
           {
-            delayMs: 80,
             chunkDelayMs: 30,
             chunks: ["Hello ", "world ", "🚀!"],
             permissions: [
@@ -1281,5 +1288,177 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       label: `worker PID ${workerPid} termination after app.close()`,
     });
     assert.equal(isPidAlive(workerPid), false, "child worker process must be terminated on app.close()");
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. Compose Sessions source_email_id Filter, Concurrent continueRun Race & Read-Only DB Startup
+  // -------------------------------------------------------------------------
+  it("filters GET /api/compose-sessions?source_email_id=..., serializes concurrent continueRun, and tolerates writesBlockedBy read-only DB startup", async () => {
+    const distDir = createDistDir(ctx);
+    const host = "127.0.0.1:12345";
+    const mockWb = createMockAgentBinary(ctx, "wb-conc", {
+      scenario: {
+        turns: [
+          { chunks: ["Turn 1 ok"] },
+          { chunks: ["Turn 2 ok"], delayBeforeEndMs: 250 },
+        ],
+      },
+    });
+    insertTestEmail(ctx.db, { id: 401, subject: "Compose filter email 401" });
+    insertTestEmail(ctx.db, { id: 402, subject: "Compose filter email 402" });
+    ctx.db.prepare("UPDATE emails SET api_mid = 'mid_401' WHERE id = 401").run();
+    ctx.db.prepare("UPDATE emails SET api_mid = 'mid_402' WHERE id = 402").run();
+
+    const app = trackApp(await buildWebuiServer({
+      distDir,
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      agentTmpRoot: ctx.caseRoot,
+      allowUpdateChecks: false,
+      strictHost: true,
+      localSessionHosts: [host],
+    }));
+
+    const sessionCookie = await bootstrapBrowserSession(app, host);
+    const authHeaders = { host, cookie: sessionCookie, "x-zymail-ui": "1", "content-type": "application/json" };
+
+    // A. GET /api/compose-sessions?source_email_id=... (matching, empty, invalid 400)
+    const createCompose = await app.inject({
+      method: "POST",
+      url: "/api/compose-sessions",
+      headers: authHeaders,
+      payload: {
+        request_id: "req_compose_401",
+        mode: "reply",
+        source_email_id: 401,
+        to: ["alice@example.com"],
+        subject: "Re: Compose filter email 401",
+        html_body: "<p>Reply body</p>",
+      },
+    });
+    assert.equal(createCompose.statusCode, 201, createCompose.body);
+    const composeId = createCompose.json().compose_id;
+
+    const matchRes = await app.inject({
+      method: "GET",
+      url: "/api/compose-sessions?source_email_id=401",
+      headers: { host, cookie: sessionCookie },
+    });
+    assert.equal(matchRes.statusCode, 200, matchRes.body);
+    const matchItems = matchRes.json().items ?? matchRes.json().sessions ?? [];
+    assert.equal(matchItems.length, 1);
+    assert.equal(matchItems[0].compose_id, composeId);
+
+    const emptyRes = await app.inject({
+      method: "GET",
+      url: "/api/compose-sessions?source_email_id=402",
+      headers: { host, cookie: sessionCookie },
+    });
+    assert.equal(emptyRes.statusCode, 200, emptyRes.body);
+    const emptyItems = emptyRes.json().items ?? emptyRes.json().sessions ?? [];
+    assert.equal(emptyItems.length, 0);
+
+    for (const invalidVal of ["0", "-5", "abc", "1.5", ""]) {
+      const badRes = await app.inject({
+        method: "GET",
+        url: `/api/compose-sessions?source_email_id=${encodeURIComponent(invalidVal)}`,
+        headers: { host, cookie: sessionCookie },
+      });
+      assert.equal(badRes.statusCode, 400, `expected 400 for source_email_id=${JSON.stringify(invalidVal)}`);
+    }
+
+    // B. Concurrent continueRun idempotency (same clientRequestId) and busy rejection (different clientRequestId)
+    const conn = await app.inject({
+      method: "POST",
+      url: "/api/agents/workbuddy/connect",
+      headers: authHeaders,
+      payload: { customBinaryPath: mockWb.binaryPath, setAsDefault: true },
+    });
+    assert.equal(conn.statusCode, 200, conn.body);
+
+    const r1 = await app.inject({
+      method: "POST",
+      url: "/api/agent-runs",
+      headers: authHeaders,
+      payload: {
+        clientRequestId: "cr-conc-1",
+        sourceKind: "email",
+        prompt: "Turn 1",
+        meta: { emailId: 401 },
+      },
+    });
+    assert.equal(r1.statusCode, 201);
+    const runId = r1.json().run.runId;
+    await waitUntil(async () => {
+      const d = await app.inject({
+        method: "GET",
+        url: `/api/agent-runs/${runId}`,
+        headers: { host, cookie: sessionCookie },
+      });
+      return d.json().run.status === "completed";
+    }, { label: "concurrent test turn 1 complete" });
+
+    // Evict worker so continueRun performs async worker spawn + session/resume, widening race window
+    await app.agentRuntimeManager.pool.evictWorker(runId);
+
+    const [sameA, sameB, diffC] = await Promise.all([
+      app.inject({
+        method: "POST",
+        url: `/api/agent-runs/${runId}/messages`,
+        headers: authHeaders,
+        payload: { clientRequestId: "cr-conc-2-same", prompt: "Turn 2 same" },
+      }),
+      app.inject({
+        method: "POST",
+        url: `/api/agent-runs/${runId}/messages`,
+        headers: authHeaders,
+        payload: { clientRequestId: "cr-conc-2-same", prompt: "Turn 2 same" },
+      }),
+      app.inject({
+        method: "POST",
+        url: `/api/agent-runs/${runId}/messages`,
+        headers: authHeaders,
+        payload: { clientRequestId: "cr-conc-2-diff", prompt: "Turn 2 different" },
+      }),
+    ]);
+
+    assert.deepEqual([sameA.statusCode, sameB.statusCode].sort(), [200, 201]);
+    assert.equal(sameA.json().turn.turnId, sameB.json().turn.turnId);
+    assert.equal(diffC.statusCode, 409);
+    assertPublicErrorEnvelope(diffC.json(), "RUN_BUSY");
+
+    await waitUntil(async () => {
+      const d = await app.inject({
+        method: "GET",
+        url: `/api/agent-runs/${runId}`,
+        headers: { host, cookie: sessionCookie },
+      });
+      return d.json().run.status === "completed";
+    }, { label: "concurrent test turn 2 complete" });
+
+    // C. Read-only DB (writesBlockedBy set) starts cleanly without running mutating init()
+    const roDb = Object.create(ctx.db);
+    roDb.writesBlockedBy = "thread-maintenance.lock";
+    const roApp = trackApp(await buildWebuiServer({
+      distDir,
+      db: roDb,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      agentTmpRoot: ctx.caseRoot,
+      allowUpdateChecks: false,
+      strictHost: false,
+      localSessionHosts: [host],
+    }));
+    const roCookie = await bootstrapBrowserSession(roApp, host);
+    const roList = await roApp.inject({
+      method: "GET",
+      url: "/api/agent-runs",
+      headers: { host, cookie: roCookie },
+    });
+    assert.equal(roList.statusCode, 200);
+    assert.ok(Array.isArray(roList.json().items));
   });
 });

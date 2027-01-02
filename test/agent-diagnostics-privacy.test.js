@@ -94,7 +94,7 @@ describe("T12: /api/status agent_runtime privacy, redaction & closed 7-state con
 
     const binDir = join(ctx.caseRoot, "bins");
     const scenarioPath = join(ctx.caseRoot, "wb.scenario.json");
-    writeFileSync(scenarioPath, JSON.stringify({ responseChunks: [secretMarkdown] }), "utf8");
+    writeFileSync(scenarioPath, JSON.stringify({ chunks: [secretMarkdown] }), "utf8");
     writeExecutable(
       join(binDir, "codebuddy-acp-server"),
       `#!/bin/sh\nexec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${scenarioPath}' "$@"\n`,
@@ -168,6 +168,10 @@ describe("T12: /api/status agent_runtime privacy, redaction & closed 7-state con
       () => manager.store.getRun(created.run.runId)?.status === "completed",
       { label: "privacy run completed" },
     );
+
+    // Verify the mock actually emitted the secret assistant markdown before asserting /api/status redacts it.
+    const detail = manager.getRunDetail(created.run.runId);
+    assert.ok(detail.turns[0].assistantMarkdown.includes(secretMarkdown));
 
     const afterRes = await app.inject({ method: "GET", url: "/api/status", headers });
     assert.equal(afterRes.statusCode, 200);

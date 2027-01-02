@@ -611,6 +611,25 @@ describe("Schema Epoch 2 v2-006-agent-handoff-runtime & RunStore", () => {
       assert.equal(cancelledAgain.event, null);
       assert.equal(cancelledAgain.run.status, "cancelled");
       assert.equal(store.getLatestEventSeq(run.runId), seqBefore);
+
+      // completeTurnAndRun and failTurnAndRun MUST NOT overwrite an already-terminal run/turn
+      const lateComplete = store.completeTurnAndRun(run.runId, 3, {
+        stopReason: "end_turn",
+        assistantMarkdown: "should not overwrite",
+      });
+      assert.equal(lateComplete.alreadyTerminal, true);
+      assert.deepEqual(lateComplete.events, []);
+      assert.equal(store.getRun(run.runId).status, "cancelled");
+      assert.equal(store.getTurn(run.runId, 3).assistantMarkdown, "Buffered turn 3 text");
+
+      const lateFail = store.failTurnAndRun(run.runId, 3, {
+        errorCode: "LATE_ERR",
+        errorMessage: "should not overwrite",
+      });
+      assert.equal(lateFail.alreadyTerminal, true);
+      assert.equal(lateFail.event, null);
+      assert.equal(store.getRun(run.runId).status, "cancelled");
+      assert.equal(store.getLatestEventSeq(run.runId), seqBefore);
     });
   });
 
@@ -659,14 +678,21 @@ describe("Schema Epoch 2 v2-006-agent-handoff-runtime & RunStore", () => {
       assert.deepEqual(sync2.artifactsAdded, { draftIds: [], todoIds: [] });
       assert.deepEqual(sync2.artifactsRemoved, { draftIds: ["dr_2"], todoIds: [todo2] });
 
-      // Cancel dr_1 AFTER sync without calling syncArtifacts -> read-time validation prunes & persists
+      // Cancel dr_1 AFTER sync without calling syncArtifacts -> read-time validation prunes in memory
+      // while staying strictly read-only (does NOT mutate agent_runs on GET).
       ctx.db.prepare("UPDATE mail_drafts SET status = 'cancelled' WHERE draft_id = 'dr_1'").run();
       const readRun = store.getRun(run.runId);
       assert.deepEqual(readRun.artifacts, { draftIds: [], todoIds: [todo1] });
 
-      // Persisted artifacts_json in DB was pruned
-      const rawRow = ctx.db.prepare("SELECT artifacts_json FROM agent_runs WHERE run_id = ?").get(run.runId);
-      assert.deepEqual(JSON.parse(rawRow.artifacts_json), { draftIds: [], todoIds: [todo1] });
+      // Persisted artifacts_json in DB remains untouched until explicit syncArtifacts()
+      const rawBeforeSync = ctx.db.prepare("SELECT artifacts_json FROM agent_runs WHERE run_id = ?").get(run.runId);
+      assert.deepEqual(JSON.parse(rawBeforeSync.artifacts_json), { draftIds: ["dr_1"], todoIds: [todo1] });
+
+      // Explicit syncArtifacts persists the pruned set
+      const sync3 = store.syncArtifacts(run.runId);
+      assert.deepEqual(sync3.artifacts, { draftIds: [], todoIds: [todo1] });
+      const rawAfterSync = ctx.db.prepare("SELECT artifacts_json FROM agent_runs WHERE run_id = ?").get(run.runId);
+      assert.deepEqual(JSON.parse(rawAfterSync.artifacts_json), { draftIds: [], todoIds: [todo1] });
     });
   });
 

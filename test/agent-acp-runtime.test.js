@@ -230,7 +230,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     assert.equal(fifth.providers[0].activeTransport, "acp");
   });
 
-  it("maps probeCliWrapperHealth 5 states -> 3 states accurately using lstatSync first (including dangling symlink)", () => {
+  it("maps probeCliWrapperHealth 5 states -> 3 states accurately using lstatSync first (including dangling symlink)", async () => {
     const localBin = join(ctx.home, ".local", "bin");
     const wrapperPath = join(localBin, "zy-mail");
     const metaPath = join(ctx.zymailHome, "cli-wrapper.json");
@@ -320,7 +320,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       assert.equal(s7.rawState, "installed");
       assert.equal(s7.cli, "ready");
     } finally {
-      void ctx2.cleanup();
+      await ctx2.cleanup();
     }
     void metaPath;
   });
@@ -412,13 +412,18 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     assert.equal(env.ZYMAIL_CALLER, "desktop-agent-handoff");
     assert.equal(env.ZYMAIL_HOME, ctx.zymailHome);
 
-    // Home path redaction
+    // Home path redaction (including Windows backslash / slash / JSON-escaped case-insensitive variants)
     assert.equal(redactHomePath(`Error at ${ctx.home}/secret/file.txt`, ctx.home), "Error at ~/secret/file.txt");
+    assert.equal(
+      redactHomePath("Failed at c:\\users\\Alice\\docs and C:/Users/Alice/file and C:\\\\Users\\\\Alice\\\\a.txt", "C:\\Users\\Alice"),
+      "Failed at ~\\docs and ~/file and ~\\\\a.txt",
+    );
 
-    // Windows cmd invocation safe quoting
-    const quoted = quoteWindowsCmdInvocation("C:\\Program Files\\Tool\\agent.cmd", ["--msg", "a & b %PATH%"]);
-    assert.ok(quoted.includes("%%PATH%%"));
-    assert.ok(quoted.includes("^&"));
+    // Windows cmd invocation safe quoting: NEVER inserts `^` inside `"..."` quotes, escapes `%` outside quotes
+    const quoted = quoteWindowsCmdInvocation("C:\\Users\\R&D\\Tool\\agent.cmd", ["--msg", "a & b %PATH%"]);
+    assert.ok(quoted.includes("\"C:\\Users\\R&D\\Tool\\agent.cmd\""), `path with & must not contain ^ inside quotes: ${quoted}`);
+    assert.ok(quoted.includes("\"a & b \"^%\"PATH\"^%"), `must escape % outside quotes without ^& inside quotes: ${quoted}`);
+    assert.equal(quoted.includes("^&"), false, `must never emit ^& inside quotes: ${quoted}`);
     assert.throws(() => quoteWindowsCmdInvocation("tool.cmd", ["bad\narg"]), (err) => err.code === "INVALID_AGENT_REQUEST");
   });
 
@@ -1323,5 +1328,359 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
 
     await mgr.close();
     assert.equal(mgr.pool.warmWorkerCount, 0);
+  });
+
+  // -------------------------------------------------------------------------
+  // 8. Issue #211 Regressions: -32000 Auth, schema_version: 1 Tool Summary,
+  //    Sparse ToolCallUpdate + command[], Missing Title, usage_update,
+  //    Dangling Symlink Write, move Tool Deny, Headless->ACP Upgrade, & Real CLI T09 E2E
+  // -------------------------------------------------------------------------
+  it("handles -32000 Chinese auth errors, real schema_version: 1 CLI summaries, dangling symlinks, move tool deny, and ambiguous commands", async () => {
+    // 1. -32000 Chinese auth error -> AGENT_AUTH_REQUIRED
+    const zhAuthBin = createMockAgentBinary(ctx, "wb-zh-auth", {
+      scenario: {
+        authRequired: true,
+        authErrorCode: -32000,
+        authErrorMessage: "请先登录账号后再继续使用",
+      },
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await assert.rejects(
+      () => mgr.connectProvider("workbuddy", { customBinaryPath: zhAuthBin.binaryPath }),
+      (err) => err.code === "AGENT_AUTH_REQUIRED" && err.status === 422,
+    );
+    assert.equal(mgr.listProviders().providers[0].health.auth, "auth_required");
+
+    // 2. Real schema_version: 1 + product: "zy-mail" CLI tool summary
+    const v1Summary = formatToolResultSummary({
+      stdout: JSON.stringify({
+        schema_version: 1,
+        product: "zy-mail",
+        command: "mail context",
+        status: "ready",
+        code: "MAIL_CONTEXT_READY",
+        data: { total: 5, text_body: "SECRET_BODY_MUST_NOT_LEAK" },
+      }),
+    });
+    assert.equal(v1Summary.includes("SECRET_BODY_MUST_NOT_LEAK"), false);
+    assert.deepEqual(JSON.parse(v1Summary), { code: "MAIL_CONTEXT_READY", status: "ready", count: 5 });
+
+    // 3. Dangling symlink write inside cwd -> L3 Default-Deny (B-09)
+    const sessionCwd = ensureSessionWorkspace("cwd_symlink_b09", { tmpRoot: ctx.caseRoot });
+    const outsideNonexistent = join(ctx.caseRoot, "outside-does-not-exist-target.txt");
+    const danglingLink = join(sessionCwd, "escape-link.txt");
+    symlinkSync(outsideNonexistent, danglingLink);
+    const danglingRes = classifyToolCallPermission({
+      toolCall: { kind: "write", locations: [{ path: danglingLink }] },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+    });
+    assert.equal(danglingRes.level, "L3");
+    assert.equal(danglingRes.decision, "deny");
+
+    // 4. `move` tool -> L3 Default-Deny (not allowed in WRITE_TOOL_KINDS)
+    const moveRes = classifyToolCallPermission({
+      toolCall: { kind: "move", rawInput: { source: "a.txt", destination: "b.txt" } },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+    });
+    assert.equal(moveRes.level, "L3");
+    assert.equal(moveRes.decision, "deny");
+
+    // 5. rawInput.command as string[] + rawInput.cmd + conflicting multiple command fields
+    const arrCmd = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: ["zy-mail", "draft", "prepare", "--input", "req.json"] } },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+    });
+    assert.equal(arrCmd.level, "L2");
+    assert.equal(arrCmd.scopeKey, "zy-mail:draft:prepare");
+
+    const ambiguousCmd = classifyToolCallPermission({
+      toolCall: {
+        kind: "execute",
+        rawInput: {
+          command: "zy-mail query stats",
+          argv: ["zy-mail", "draft", "send", "dr_1"],
+        },
+      },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+    });
+    assert.equal(ambiguousCmd.level, "L3");
+    assert.equal(ambiguousCmd.reason, "ambiguous_command_input");
+  });
+
+  it("merges sparse ToolCallUpdate permissions, tolerates tool_call missing title, and captures usage_update", async () => {
+    insertTestEmail(ctx.db, { id: 801, subject: "Sparse tool call mail" });
+    const bin = createMockAgentBinary(ctx, "wb-sparse-usage", {
+      scenario: {
+        toolCalls: [
+          {
+            toolCallId: "tc_notitle_1",
+            omitTitle: true,
+            kind: "execute",
+            rawInput: { command: ["zy-mail", "draft", "prepare", "--input", "draft.json"] },
+            requirePermission: { sparsePermissionToolCall: true },
+            rawOutput: {
+              stdout: JSON.stringify({
+                schema_version: 1,
+                product: "zy-mail",
+                status: "ready",
+                code: "DRAFT_PREPARED",
+                data: { count: 1 },
+              }),
+            },
+          },
+        ],
+        chunks: ["Sparse & usage OK."],
+        usageUpdate: { used: 320, size: 128000, cost: { amount: 0.005, currency: "USD" } },
+      },
+    });
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: bin.binaryPath });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_sparse_usage_1",
+      sourceKind: "email",
+      prompt: "Prepare draft with sparse permission",
+      meta: { emailId: 801 },
+    });
+
+    // Sparse permission request (`{ toolCallId }` only) MUST merge cached rawInput/kind from tool_call and prompt L2!
+    const pending = await waitUntil(() => {
+      const d = mgr.getRunDetail(created.run.runId);
+      return d.pendingPermissions[0] ?? null;
+    }, { label: "sparse L2 permission request" });
+    assert.equal(pending.scopeKey, "zy-mail:draft:prepare");
+
+    mgr.resolvePermission(created.run.runId, pending.reqId, "allow_once");
+    await waitUntil(() => mgr.store.getRun(created.run.runId)?.status === "completed", {
+      label: "sparse usage run completed",
+    });
+
+    const detail = mgr.getRunDetail(created.run.runId);
+    const tcEvents = detail.events.filter((e) => e.eventType === "tool_call");
+    const trEvents = detail.events.filter((e) => e.eventType === "tool_result");
+    assert.equal(tcEvents.length, 1, "tool_call missing title must NOT be dropped by Zod");
+    assert.equal(tcEvents[0].payload.turnIndex, 1);
+    assert.equal(trEvents.length, 1);
+    assert.deepEqual(JSON.parse(trEvents[0].payload.summary), {
+      code: "DRAFT_PREPARED",
+      status: "ready",
+      count: 1,
+    });
+    assert.deepEqual(detail.turns[0].usage, {
+      used: 320,
+      size: 128000,
+      cost: { amount: 0.005, currency: "USD" },
+    });
+  });
+
+  it("upgrades continueRun cleanly from Headless to ACP without poisoning outdatedBinaryMap (B-16)", async () => {
+    insertTestEmail(ctx.db, { id: 802, subject: "Upgrade transport test" });
+    const { MOCK_HEADLESS_CLI_PATH } = await import("./helpers/mock-headless-cli.js");
+    const binDir = join(ctx.caseRoot, "upgrade-bins");
+    mkdirSync(binDir, { recursive: true });
+
+    const headlessScenario = join(binDir, "codex-headless.scenario.json");
+    writeFileSync(headlessScenario, JSON.stringify({ responseText: "Turn 1 headless done." }), "utf8");
+    const codexHeadlessPath = join(binDir, "codex");
+    writeFileSync(
+      codexHeadlessPath,
+      `#!/bin/sh\nexec '${process.execPath}' '${MOCK_HEADLESS_CLI_PATH}' --mode codex --scenario-file '${headlessScenario}' "$@"\n`,
+      { encoding: "utf8", mode: 0o755 },
+    );
+    chmodSync(codexHeadlessPath, 0o755);
+
+    const envWithBin = { ...ctx.env, PATH: binDir };
+    const discovery = createDiscoveryService({
+      zymailHome: ctx.zymailHome,
+      home: ctx.home,
+      env: envWithBin,
+      platform: process.platform,
+      skillSourceDir: REAL_SKILL_DIR,
+      includeSystemDirs: false,
+      systemApplicationsDir: join(ctx.caseRoot, "NoApps"),
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: envWithBin,
+      home: ctx.home,
+      discovery,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+
+    const connRes = await mgr.connectProvider("codex", { setAsDefault: true });
+    assert.equal(connRes.handshake.transport, "headless");
+
+    const r1 = await mgr.createRun({
+      clientRequestId: "req_upgrade_t1",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "First turn on headless",
+      meta: { emailId: 802 },
+    });
+    await waitUntil(() => mgr.store.getRun(r1.run.runId)?.status === "completed", {
+      label: "headless turn 1 complete",
+    });
+    assert.equal(mgr.store.getRun(r1.run.runId).transport, "headless");
+
+    // Now install `codex-acp` on PATH (upgrading codex from headless -> ACP)!
+    const acpScenario = join(binDir, "codex-acp.scenario.json");
+    const acpAudit = join(binDir, "codex-acp.audit.jsonl");
+    writeFileSync(acpScenario, JSON.stringify({ chunks: ["Turn 2 upgraded to ACP!"] }), "utf8");
+    const codexAcpPath = join(binDir, "codex-acp");
+    writeFileSync(
+      codexAcpPath,
+      `#!/bin/sh\nexec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${acpScenario}' --audit-file '${acpAudit}' "$@"\n`,
+      { encoding: "utf8", mode: 0o755 },
+    );
+    chmodSync(codexAcpPath, 0o755);
+
+    const cont = await mgr.continueRun(r1.run.runId, {
+      clientRequestId: "req_upgrade_t2",
+      prompt: "Second turn after ACP upgrade",
+    });
+    assert.equal(cont.sessionReset, true);
+    await waitUntil(() => mgr.store.getRun(r1.run.runId)?.status === "completed", {
+      label: "upgraded ACP turn 2 complete",
+    });
+
+    const detail = mgr.getRunDetail(r1.run.runId);
+    assert.equal(detail.run.transport, "acp");
+    assert.equal(detail.turns[1].assistantMarkdown, "Turn 2 upgraded to ACP!");
+    const codexHealth = mgr.listProviders({ refresh: true }).providers.find((p) => p.providerId === "codex");
+    assert.equal(codexHealth.health.runtime, "acp_ready", "codex-acp must NOT be poisoned as outdated_binary");
+    const promptAudit = readMockAcpAudit(acpAudit).find((e) => e.type === "session/prompt");
+    assert.ok(promptAudit?.promptText?.includes("Turn 1 headless done."), "upgraded ACP turn must receive compacted history");
+  });
+
+  it("records real agent_run_artifacts end-to-end when ACP agent spawns bin/zy-mail.js draft prepare & todo done (T09 E2E)", async () => {
+    insertTestEmail(ctx.db, { id: 901, subject: "Real CLI E2E Mail" });
+    const todoInsert = ctx.db.prepare(
+      "INSERT INTO action_items (email_id, description, status) VALUES (901, 'Confirm delivery date', 'pending')",
+    ).run();
+    const todoId = Number(todoInsert.lastInsertRowid);
+
+    const draftInputPath = join(ctx.caseRoot, "draft-prepare-input.json");
+    writeFileSync(
+      draftInputPath,
+      JSON.stringify({
+        request_id: "req_e2e_draft_1",
+        actor: "workbuddy-agent",
+        mode: "new",
+        to: ["alice@example.com"],
+        subject: "Re: Real CLI E2E Mail",
+        html_body: "<p>Confirmed.</p>",
+      }),
+      "utf8",
+    );
+
+    const zymailBin = join(REPO_ROOT, "bin", "zy-mail.js");
+    const e2eBin = createMockAgentBinary(ctx, "wb-t09-e2e", {
+      scenario: {
+        toolCalls: [
+          {
+            toolCallId: "tc_real_draft",
+            title: "Prepare draft via real zy-mail CLI",
+            kind: "execute",
+            requirePermission: true,
+            rawInput: { command: `zy-mail draft prepare --input ${draftInputPath} --agent-json` },
+            exec: {
+              type: "command",
+              command: process.execPath,
+              args: [zymailBin, "draft", "prepare", "--input", draftInputPath, "--agent-json"],
+            },
+          },
+          {
+            toolCallId: "tc_real_todo",
+            title: "Complete todo via real zy-mail CLI",
+            kind: "execute",
+            requirePermission: true,
+            rawInput: { command: `zy-mail todo done ${todoId} --agent-json` },
+            exec: {
+              type: "command",
+              command: process.execPath,
+              args: [zymailBin, "todo", "done", String(todoId), "--outcome", "Handled via ACP", "--agent-json"],
+            },
+          },
+        ],
+        chunks: ["Draft and todo updated via real zy-mail CLI."],
+      },
+    });
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: e2eBin.binaryPath });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_t09_real_e2e",
+      sourceKind: "email",
+      prompt: "Prepare reply draft and complete todo",
+      meta: { emailId: 901 },
+    });
+
+    // Approve first L2 permission (draft prepare)
+    const p1 = await waitUntil(() => mgr.getRunDetail(created.run.runId).pendingPermissions[0] ?? null, {
+      label: "real draft prepare permission",
+    });
+    assert.equal(p1.scopeKey, "zy-mail:draft:prepare");
+    mgr.resolvePermission(created.run.runId, p1.reqId, "allow_once");
+
+    // Approve second L2 permission (todo done)
+    const p2 = await waitUntil(() => {
+      const pending = mgr.getRunDetail(created.run.runId).pendingPermissions;
+      return pending.find((p) => p.reqId !== p1.reqId) ?? null;
+    }, { label: "real todo done permission" });
+    assert.equal(p2.scopeKey, "zy-mail:todo:done");
+    mgr.resolvePermission(created.run.runId, p2.reqId, "allow_once");
+
+    await waitUntil(() => mgr.store.getRun(created.run.runId)?.status === "completed", {
+      label: "real T09 E2E run completed",
+    });
+
+    const detail = mgr.getRunDetail(created.run.runId);
+    assert.equal(detail.run.artifacts.draftIds.length, 1, "expected 1 draft artifact from real bin/zy-mail.js draft prepare");
+    assert.deepEqual(detail.run.artifacts.todoIds, [todoId], "expected todo artifact from real bin/zy-mail.js todo done");
+
+    const artifactRows = ctx.db.prepare(
+      "SELECT artifact_kind, artifact_id FROM agent_run_artifacts WHERE run_id = ? ORDER BY artifact_kind ASC",
+    ).all(created.run.runId);
+    assert.equal(artifactRows.length, 2);
+    assert.equal(artifactRows[0].artifact_kind, "draft");
+    assert.equal(artifactRows[1].artifact_kind, "todo");
+    assert.equal(artifactRows[1].artifact_id, String(todoId));
   });
 });

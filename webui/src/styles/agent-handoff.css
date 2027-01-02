@@ -64,7 +64,7 @@
   position: absolute;
   top: calc(100% + var(--space-1));
   min-width: 220px;
-  max-width: 320px;
+  max-width: min(320px, calc(100vw - 24px));
   padding: var(--space-1-5);
   border: var(--border-width) solid var(--native-popover-border);
   border-radius: var(--radius-md);
@@ -756,5 +756,14 @@
   .agent-hub__custom-path-toggle {
     min-height: var(--button-target-coarse);
     min-width: var(--button-target-coarse);
+  }
+}
+
+/* Forced colors / Windows High Contrast mode border fallback */
+@media (forced-colors: active) {
+  .agent-prompt-action__menu,
+  .agent-prompt-action__quick-connect,
+  .agent-run-drawer__permission-card {
+    border: var(--border-width) solid currentColor;
   }
 }

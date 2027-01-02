@@ -203,7 +203,7 @@ export function createRequireAgentRouteSecurity({
     }
 
     if (request.method === "POST" || request.method === "PATCH") {
-      if (request.headers["x-zymail-ui"] !== "1") {
+      if (!headerTokenValid && request.headers["x-zymail-ui"] !== "1") {
         throw new WorkspaceError("ORIGIN_FORBIDDEN", "Mutation requests require x-zymail-ui: 1 header", {
           status: 403,
           retryable: false,

@@ -291,8 +291,8 @@ describe("mergeReplyDraftHtml DOM boundary & XSS safety", () => {
     expect(replaced.indexOf("全新替换正文")).toBeLessThan(replaced.indexOf('data-mail-block="signature"'));
   });
 
-  it("handles blockquote before signature and signature nested inside blockquote without breaking quote boundary", () => {
-    const existing = '<p>本地内容</p><blockquote><p>引用正文</p><div data-mail-block="signature">对方签名</div></blockquote>';
+  it("handles ReferenceQuote before signature and signature nested inside ReferenceQuote without breaking quote boundary", () => {
+    const existing = '<p>本地内容</p><blockquote class="ReferenceQuote"><p>引用正文</p><div data-mail-block="signature">对方签名</div></blockquote>';
     expect(extractUserBodyRegionHtml(existing)).toBe("<p>本地内容</p>");
 
     const replaced = mergeReplyDraftHtml(existing, "更新内容", "replace");
@@ -300,7 +300,36 @@ describe("mergeReplyDraftHtml DOM boundary & XSS safety", () => {
     expect(replaced).toContain("更新内容");
     expect(replaced).toContain("引用正文");
     expect(replaced).toContain("对方签名");
-    expect(replaced.indexOf("更新内容")).toBeLessThan(replaced.indexOf("<blockquote"));
+    expect(replaced.indexOf("更新内容")).toBeLessThan(replaced.indexOf('<blockquote class="ReferenceQuote"'));
+  });
+
+  it("never misidentifies user <blockquote class=\"compose-callout\"> as original ReferenceQuote during append or replace backfill (M-06)", () => {
+    const calloutHtml = '<blockquote class="compose-callout"><p>用户重点提醒</p></blockquote>';
+    const existing = `<p>已有开场白</p>${calloutHtml}${SIGNATURE_HTML}${QUOTE_HTML}`;
+
+    // extractUserBodyRegionHtml must include compose-callout as part of user body
+    const userRegion = extractUserBodyRegionHtml(existing);
+    expect(userRegion).toContain("已有开场白");
+    expect(userRegion).toContain("用户重点提醒");
+    expect(userRegion).not.toContain("原始邮件正文内容");
+
+    // In append mode, compose-callout is preserved in user body BEFORE the appended AI text and BEFORE signature/ReferenceQuote
+    const appended = mergeReplyDraftHtml(existing, "AI 补充结论", "append");
+    expect(appended).toContain("用户重点提醒");
+    expect(appended).toContain("AI 补充结论");
+    expect(appended.indexOf("用户重点提醒")).toBeLessThan(appended.indexOf("AI 补充结论"));
+    expect(appended.indexOf("AI 补充结论")).toBeLessThan(appended.indexOf('data-mail-block="signature"'));
+    expect(appended.indexOf('data-mail-block="signature"')).toBeLessThan(appended.indexOf("ReferenceQuote"));
+
+    // In replace mode, user callout is replaced along with old user body rather than leaking as quoted mail,
+    // while signature and ReferenceQuote remain preserved.
+    const replaced = mergeReplyDraftHtml(existing, "全新替换正文", "replace");
+    expect(replaced).not.toContain("用户重点提醒");
+    expect(replaced).not.toContain("已有开场白");
+    expect(replaced).toContain("全新替换正文");
+    expect(replaced).toContain('data-mail-block="signature"');
+    expect(replaced).toContain("ReferenceQuote");
+    expect(replaced.indexOf("全新替换正文")).toBeLessThan(replaced.indexOf('data-mail-block="signature"'));
   });
 });
 
@@ -710,5 +739,143 @@ describe("AgentRunDrawer artifact jumps & per-turn reply extraction", () => {
     expect(onInsertReplyDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({ emailId: 42, extractedText: "第二轮修订正文" }),
     );
+  });
+
+  it("refetches fresh session version before PATCH and keeps modal/drawer open on save failure or blocked navigation (M-06)", async () => {
+    const staleSession = makeComposeSession({
+      compose_id: "hc_stale_1",
+      version: 5,
+      draft_value: "substantive",
+      html_body: `<p>旧草稿</p>${SIGNATURE_HTML}${QUOTE_HTML}`,
+    });
+    const freshSession = makeComposeSession({
+      compose_id: "hc_stale_1",
+      version: 8,
+      draft_value: "substantive",
+      html_body: `<p>已更新草稿</p>${SIGNATURE_HTML}${QUOTE_HTML}`,
+    });
+
+    const updateCalls: Array<{ id: string; expected_version: number }> = [];
+    const api = makeComposeApi({
+      humanComposeSessions: vi.fn(async () => ({
+        schema_version: 1 as const,
+        items: [freshSession],
+        total: 1,
+        next: null,
+      })),
+      updateHumanCompose: vi.fn(async (id, input) => {
+        updateCalls.push({ id, expected_version: input.expected_version });
+        return makeComposeSession({ ...freshSession, version: input.expected_version + 1, html_body: input.html_body ?? "" });
+      }),
+    });
+
+    // 1. commitReplyDraftBackfill refetches version 8 instead of sending stale version 5
+    const pending: ReplyDraftBackfillPendingConfirm = {
+      target: "unmounted",
+      session: staleSession,
+      emailId: 42,
+      extractedText: "最新建议",
+    };
+    const closeDrawer = vi.fn();
+    await commitReplyDraftBackfill(pending, "append", {
+      api,
+      getMountedController: () => null,
+      mergeHtml: mergeReplyDraftHtml,
+      openCompose: vi.fn(),
+    });
+    expect(updateCalls).toEqual([{ id: "hc_stale_1", expected_version: 8 }]);
+
+    // 2. Blocked navigation rejects prepareReplyDraftBackfill without closing drawer
+    const blockedNavApi = makeComposeApi({
+      humanComposeSessions: vi.fn(async () => ({ schema_version: 1 as const, items: [], total: 0, next: null })),
+    });
+    await expect(
+      prepareReplyDraftBackfill(
+        { emailId: 42, extractedText: "草稿内容" },
+        {
+          api: blockedNavApi,
+          getMountedController: () => null,
+          mergeHtml: mergeReplyDraftHtml,
+          openCompose: async () => {
+            throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+          },
+        },
+      ),
+    ).rejects.toThrow("当前页面有未完成的操作");
+    expect(closeDrawer).not.toHaveBeenCalled();
+
+    // 3. Mounted ComposeMailView save failure (409 conflict) throws from applyReplyBackfill
+    // so confirmation dialog stays open with error message and drawer is not closed.
+    const conflictApi = makeComposeApi({
+      humanComposeSession: vi.fn(async () => makeComposeSession({
+        compose_id: "hc_conflict_live",
+        version: 2,
+        draft_value: "substantive",
+        html_body: `<p>当前正文</p>${SIGNATURE_HTML}${QUOTE_HTML}`,
+      })),
+      updateHumanCompose: vi.fn(async () => {
+        throw new WorkspaceApiError("COMPOSE_VERSION_CONFLICT", "草稿版本冲突", 409, "req_409", false, {
+          current_version: 9,
+        });
+      }),
+    });
+
+    let liveController: ComposeMailLiveController | null = null;
+    await act(async () => {
+      root!.render(
+        <ComposeMailView
+          composeId="hc_conflict_live"
+          launch={{ mode: "reply", sourceEmailId: 42 }}
+          api={conflictApi}
+          onControllerReady={(ctrl) => { liveController = ctrl; }}
+        />,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(liveController).not.toBeNull();
+
+    let caughtError: string | null = null;
+    await act(async () => {
+      try {
+        await commitReplyDraftBackfill(
+          {
+            target: "mounted",
+            composeId: "hc_conflict_live",
+            emailId: 42,
+            extractedText: "冲突测试内容",
+            subject: "Re: 季度预算评审",
+          },
+          "append",
+          {
+            api: conflictApi,
+            getMountedController: () => liveController,
+            mergeHtml: mergeReplyDraftHtml,
+            openCompose: vi.fn(),
+          },
+        );
+        closeDrawer();
+      } catch (err) {
+        caughtError = err instanceof Error ? err.message : String(err);
+      }
+    });
+    expect(caughtError).not.toBeNull();
+    expect(closeDrawer).not.toHaveBeenCalled();
+
+    // Verify ReplyDraftBackfillDialog renders inline error Callout when kept open
+    await act(async () => {
+      root!.render(
+        <ReplyDraftBackfillDialog
+          open
+          subject="Re: 季度预算评审"
+          error={caughtError}
+          onChoose={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+    });
+    const errorEl = container.querySelector('[data-testid="reply-backfill-error"]');
+    expect(errorEl).not.toBeNull();
+    expect(errorEl!.textContent).toContain(caughtError!);
   });
 });

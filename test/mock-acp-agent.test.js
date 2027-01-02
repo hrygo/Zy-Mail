@@ -4,9 +4,18 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+  AGENT_METHODS,
+  CLIENT_METHODS,
+  ClientApp,
+  PROTOCOL_VERSION,
+  RequestError,
+  ndJsonStream,
+} from "@agentclientprotocol/sdk";
 
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH, readMockAcpAudit } from "./helpers/mock-acp-agent.js";
@@ -471,9 +480,10 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     assert.equal(toolEnds[1].params.update.status, "failed");
   });
 
-  it("handles single and concurrent session/request_permission (allow_once, reject_once, cancelled, flat cancelled)", async () => {
+  it("handles single and concurrent session/request_permission (allow_once, reject_once, cancelled, opt-in flat cancelled)", async () => {
     const client = spawnClient({
       scenario: {
+        allowFlatCancelled: true,
         permissions: [
           {
             toolCallId: "perm_single_allow",
@@ -661,8 +671,8 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     }
   });
 
-  it("simulates auth_required (-32001) on initialize and outdated_binary non-zero stderr exit", async () => {
-    // 1. auth_required (-32001)
+  it("simulates auth_required (-32000) on initialize and outdated_binary non-zero stderr exit", async () => {
+    // 1. auth_required (-32000)
     const authClient = spawnClient({
       scenario: {
         authRequired: true,
@@ -671,7 +681,7 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     });
     await assert.rejects(
       () => authClient.request("initialize", LOCKED_INITIALIZE_PARAMS),
-      (err) => err.code === -32001 && /Not logged in/.test(err.message),
+      (err) => err.code === -32000 && /Not logged in/.test(err.message),
     );
 
     // 2. outdated_binary
@@ -826,5 +836,85 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     assert.equal(parsedCli.status, "ready");
     assert.equal(parsedCli.code, "VERSION_READY");
     assert.ok(typeof parsedCli.data?.version === "string" && parsedCli.data.version.length > 0);
+  });
+
+  it("rejects flat cancelled by default, fails fast on unknown scenario keys, and interoperates with official @agentclientprotocol/sdk ClientApp", async () => {
+    // 1. Default allowFlatCancelled=false rejects flat `{ outcome: "cancelled" }`
+    const strictClient = spawnClient({
+      scenario: {
+        permissions: [{ toolCallId: "perm_flat_reject", rawInput: { command: "zy-mail draft prepare 1" } }],
+      },
+    });
+    strictClient.setServerRequestHandler((req) => {
+      if (req.method === "session/request_permission") {
+        strictClient.respondResult(req.id, { outcome: "cancelled" });
+      }
+    });
+    await strictClient.request("initialize", LOCKED_INITIALIZE_PARAMS);
+    const { sessionId: strictSid } = await strictClient.request("session/new", { cwd: strictClient.sessionCwd, mcpServers: [] });
+    await assert.rejects(
+      () => strictClient.request("session/prompt", { sessionId: strictSid, prompt: [{ type: "text", text: "test" }] }),
+      (err) => err.code === -32010 && err.message.includes("FLAT_CANCELLED_DISALLOWED"),
+    );
+
+    // 2. Unknown scenario key fails fast (non-zero exit, stderr reports unknown key)
+    const typoClient = spawnClient({
+      scenario: { responseChunks: ["should fail fast"] },
+    });
+    const typoExit = await typoClient.waitExit();
+    assert.notEqual(typoExit.code, 0);
+    assert.match(typoClient.stderr, /Unknown mock ACP scenario key.*responseChunks/);
+
+    // 3. Official @agentclientprotocol/sdk ClientApp interop
+    const sdkCwd = join(ctx.caseRoot, "sdk-interop-cwd");
+    mkdirSync(sdkCwd, { recursive: true });
+    const child = spawn(process.execPath, [MOCK_ACP_AGENT_PATH], {
+      cwd: sdkCwd,
+      env: {
+        ...ctx.env,
+        MOCK_ACP_SCENARIO: JSON.stringify({
+          chunks: ["SDK ", "interop ", "OK!"],
+          usageUpdate: { used: 120, size: 100000, cost: { amount: 0.01, currency: "USD" } },
+        }),
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    try {
+      const receivedText = [];
+      const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
+      const app = new ClientApp({ name: "zy-mail-test" })
+        .onRequest(CLIENT_METHODS.session_request_permission, (raw) => raw, async () => ({
+          outcome: { outcome: "cancelled" },
+        }))
+        .onNotification(CLIENT_METHODS.session_update, (raw) => raw, ({ params }) => {
+          if (params?.update?.sessionUpdate === "agent_message_chunk" && params.update.content?.type === "text") {
+            receivedText.push(params.update.content.text);
+          }
+        })
+        .onRequest("*", ({ method }) => {
+          throw RequestError.methodNotFound(method);
+        })
+        .onNotification("*", () => {});
+
+      const conn = app.connect(stream);
+      const initRes = await conn.agent.request(AGENT_METHODS.initialize, {
+        protocolVersion: PROTOCOL_VERSION,
+        clientInfo: { name: "zy-mail-test", version: "2.7.0" },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      });
+      assert.equal(initRes.protocolVersion, PROTOCOL_VERSION);
+      const sessRes = await conn.agent.request(AGENT_METHODS.session_new, { cwd: sdkCwd, mcpServers: [] });
+      assert.ok(sessRes.sessionId);
+      const promptRes = await conn.agent.request(AGENT_METHODS.session_prompt, {
+        sessionId: sessRes.sessionId,
+        prompt: [{ type: "text", text: "Hello SDK" }],
+      });
+      assert.equal(promptRes.stopReason, "end_turn");
+      assert.equal(receivedText.join(""), "SDK interop OK!");
+      conn.close();
+    } finally {
+      try { child.kill("SIGTERM"); } catch {}
+    }
   });
 });

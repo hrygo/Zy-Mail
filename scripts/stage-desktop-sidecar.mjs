@@ -49,14 +49,36 @@ export function stageProductionNodeModules(rootDir, outDir) {
     return { packages: 0, bytes: 0 };
   }
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  const queue = Object.keys(pkg.dependencies || {}).filter((name) => !PLAYWRIGHT_PKG_RE.test(name));
+  const queue = [];
+  const requiredNames = new Set();
   const visited = new Set();
+  const enqueue = (name, required) => {
+    if (!name || PLAYWRIGHT_PKG_RE.test(name)) return;
+    if (required) requiredNames.add(name);
+    if (!visited.has(name)) {
+      queue.push({ name, required });
+    }
+  };
+
+  for (const name of Object.keys(pkg.dependencies || {})) {
+    enqueue(name, true);
+  }
+  for (const name of Object.keys(pkg.optionalDependencies || {})) {
+    enqueue(name, false);
+  }
 
   while (queue.length > 0) {
-    const name = queue.shift();
+    const item = queue.shift();
+    const name = item?.name;
     if (!name || visited.has(name) || PLAYWRIGHT_PKG_RE.test(name)) continue;
+    const isRequired = Boolean(item.required || requiredNames.has(name));
     const srcDir = join(rootNm, name);
-    if (!existsSync(srcDir)) continue;
+    if (!existsSync(srcDir)) {
+      if (isRequired) {
+        throw new Error(`MISSING_REQUIRED_NODE_MODULE: ${name}`);
+      }
+      continue;
+    }
     visited.add(name);
     const subPkgPath = join(srcDir, "package.json");
     if (existsSync(subPkgPath)) {
@@ -67,11 +89,15 @@ export function stageProductionNodeModules(rootDir, outDir) {
         );
         for (const dep of [
           ...Object.keys(subPkg.dependencies || {}),
-          ...Object.keys(subPkg.optionalDependencies || {}),
           ...requiredPeers,
         ]) {
-          if (!visited.has(dep) && !PLAYWRIGHT_PKG_RE.test(dep)) {
-            queue.push(dep);
+          if (!existsSync(join(srcDir, "node_modules", dep))) {
+            enqueue(dep, true);
+          }
+        }
+        for (const dep of Object.keys(subPkg.optionalDependencies || {})) {
+          if (!existsSync(join(srcDir, "node_modules", dep))) {
+            enqueue(dep, false);
           }
         }
       } catch {
@@ -205,20 +231,27 @@ export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) 
     const guard = await import(pathToFileURL(process.argv[1]).href);
     const surface = await import(pathToFileURL(process.argv[2]).href);
     const checkNode = await import(pathToFileURL(process.argv[3]).href);
+    const acp = await import(pathToFileURL(process.argv[4]).href);
     if (typeof checkNode.classify !== "function") throw new Error("scripts/check-node.js missing classify()");
+    if (typeof acp.probeAcpHandshake !== "function") throw new Error("acp-driver.js missing probeAcpHandshake()");
     if (!guard.isPlaywrightDisabled()) throw new Error("ZYMAIL_DISABLE_PLAYWRIGHT not active");
     const res = surface.resolveRuntimeSurface({ handshake: { shellId: "coremail-standalone" } });
     if (res.surface !== "standalone-desktop") throw new Error("Unexpected surface: " + res.surface);
-    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled }));
+    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled, acpDriverLoaded: true }));
   `;
   const guardPath = join(stageDir, "src/auth/desktop-browser-guard.js");
   const surfacePath = join(stageDir, "src/webui/routes/runtime-surface.js");
   const checkNodePath = join(stageDir, "scripts/check-node.js");
-  const output = execFileSync(nodePath, ["--input-type=module", "-e", probe, guardPath, surfacePath, checkNodePath], {
-    cwd: stageDir,
-    encoding: "utf8",
-    env: { ...process.env, ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
-  });
+  const acpDriverPath = join(stageDir, "src/adapters/sidecar/services/agent-runtime/acp-driver.js");
+  const output = execFileSync(
+    nodePath,
+    ["--input-type=module", "-e", probe, guardPath, surfacePath, checkNodePath, acpDriverPath],
+    {
+      cwd: stageDir,
+      encoding: "utf8",
+      env: { ...process.env, ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
+    },
+  );
   return JSON.parse(output.trim());
 }
 

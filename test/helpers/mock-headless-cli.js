@@ -48,6 +48,26 @@ function sleep(ms) {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
+function readStdinUtf8() {
+  return new Promise((resolveStdin) => {
+    if (process.stdin.isTTY) {
+      resolveStdin("");
+      return;
+    }
+    const chunks = [];
+    process.stdin.on("data", (chunk) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8"));
+    });
+    process.stdin.on("end", () => {
+      resolveStdin(Buffer.concat(chunks).toString("utf8"));
+    });
+    process.stdin.on("error", () => {
+      resolveStdin(Buffer.concat(chunks).toString("utf8"));
+    });
+    process.stdin.resume();
+  });
+}
+
 function parseInvocation(argv) {
   let explicitMode = null;
   let scenarioJson = null;
@@ -79,7 +99,7 @@ function parseInvocation(argv) {
       passthroughArgs.push(arg);
       if (arg === "--version" || arg === "-V") {
         versionRequested = true;
-      } else if (arg === "-p" && i + 1 < argv.length) {
+      } else if (arg === "-p" && i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
         claudePrompt = argv[i + 1];
       }
     }
@@ -95,10 +115,20 @@ function parseInvocation(argv) {
   }
 
   let prompt = "";
+  let readFromStdin = false;
   if (detectedMode === "claude") {
-    prompt = claudePrompt ?? "";
-  } else if (detectedMode === "codex" && !versionRequested && passthroughArgs.length > 0) {
-    prompt = passthroughArgs[passthroughArgs.length - 1] ?? "";
+    if (claudePrompt !== null) {
+      prompt = claudePrompt;
+    } else if (!versionRequested) {
+      readFromStdin = true;
+    }
+  } else if (detectedMode === "codex" && !versionRequested) {
+    const last = passthroughArgs[passthroughArgs.length - 1];
+    if (!last || last === "-" || last.startsWith("-")) {
+      readFromStdin = true;
+    } else {
+      prompt = last;
+    }
   }
 
   return {
@@ -110,6 +140,7 @@ function parseInvocation(argv) {
     versionRequested,
     passthroughArgs,
     prompt,
+    readFromStdin,
   };
 }
 
@@ -484,12 +515,14 @@ async function main() {
     process.exit(versionExitCode);
   }
 
+  const resolvedPrompt = parsed.readFromStdin ? await readStdinUtf8() : parsed.prompt;
+
   appendAudit(auditFile, {
     event: "start",
     pid: process.pid,
     mode,
     argv: parsed.passthroughArgs,
-    prompt: parsed.prompt,
+    prompt: resolvedPrompt,
     env: {
       ZYMAIL_CALLER: process.env.ZYMAIL_CALLER ?? null,
       ZYMAIL_AGENT_TRANSPORT: process.env.ZYMAIL_AGENT_TRANSPORT ?? null,
@@ -498,6 +531,18 @@ async function main() {
       ZYMAIL_LOCAL_API_TOKEN: process.env.ZYMAIL_LOCAL_API_TOKEN ?? null,
     },
   });
+
+  if (Number.isInteger(scenario.oversizedLineBytes) && scenario.oversizedLineBytes > 0) {
+    const chunk = Buffer.alloc(64 * 1024, "a");
+    let remaining = scenario.oversizedLineBytes;
+    while (remaining > 0) {
+      const toWrite = remaining >= chunk.length ? chunk : chunk.subarray(0, remaining);
+      process.stdout.write(toWrite);
+      remaining -= toWrite.length;
+    }
+    setInterval(() => {}, 60_000);
+    return;
+  }
 
   if (scenario.hang) {
     if (scenario.ignoreSigterm) {
@@ -548,8 +593,8 @@ async function main() {
     : [];
 
   const events = mode === "claude"
-    ? buildClaudeEvents({ scenario, prompt: parsed.prompt, zyMailResults })
-    : buildCodexEvents({ scenario, prompt: parsed.prompt, zyMailResults });
+    ? buildClaudeEvents({ scenario, prompt: resolvedPrompt, zyMailResults })
+    : buildCodexEvents({ scenario, prompt: resolvedPrompt, zyMailResults });
 
   await writeLines(events, {
     splitUtf8Chunks: Boolean(scenario.splitUtf8Chunks),

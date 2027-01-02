@@ -284,7 +284,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     // Upgrade binary in place & bump mtimeMs -> cache invalidates automatically.
     writeMockAcpScript(ctx, pathAgy, {
       scenario: {
-        responseChunks: ["Antigravity ACP ready."],
+        chunks: ["Antigravity ACP ready."],
       },
     });
     const bumped = new Date(Date.now() + 10_000);
@@ -460,7 +460,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     );
 
     writeMockAcpScript(ctx, ocBin, {
-      scenario: { responseChunks: ["OpenCode ACP OK."] },
+      scenario: { chunks: ["OpenCode ACP OK."] },
     });
     const bumped = new Date(Date.now() + 10_000);
     utimesSync(ocBin, bumped, bumped);
@@ -491,11 +491,11 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     const binDir = join(ctx.caseRoot, "matrix-bins");
     const envClean = { ...ctx.env, PATH: binDir };
     const binaries = {
-      workbuddy: writeMockAcpScript(ctx, join(binDir, "codebuddy-acp-server"), { scenario: { responseChunks: ["wb"] } }),
-      codex: writeMockAcpScript(ctx, join(binDir, "codex-acp"), { scenario: { responseChunks: ["cx"] } }),
-      claude: writeMockAcpScript(ctx, join(binDir, "claude-agent-acp"), { scenario: { responseChunks: ["cl"] } }),
-      antigravity: writeMockAcpScript(ctx, join(binDir, "agy"), { scenario: { responseChunks: ["ag"] } }),
-      opencode: writeMockAcpScript(ctx, join(binDir, "opencode"), { scenario: { responseChunks: ["oc"] } }),
+      workbuddy: writeMockAcpScript(ctx, join(binDir, "codebuddy-acp-server"), { scenario: { chunks: ["wb"] } }),
+      codex: writeMockAcpScript(ctx, join(binDir, "codex-acp"), { scenario: { chunks: ["cx"] } }),
+      claude: writeMockAcpScript(ctx, join(binDir, "claude-agent-acp"), { scenario: { chunks: ["cl"] } }),
+      antigravity: writeMockAcpScript(ctx, join(binDir, "agy"), { scenario: { chunks: ["ag"] } }),
+      opencode: writeMockAcpScript(ctx, join(binDir, "opencode"), { scenario: { chunks: ["oc"] } }),
     };
 
     const discovery = createDiscoveryService({

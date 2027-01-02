@@ -437,8 +437,9 @@ function probeProviderBinary(spec, {
   // 1. Explicit custom binary path takes top priority.
   if (typeof customBinaryPath === "string" && customBinaryPath.trim() !== "") {
     try {
-      const validated = validateCustomBinaryPath(customBinaryPath, { zymailHome, platform });
-      const invocation = resolveInvocationForCustomBinary(spec, validated.realPath);
+      const trimmedCustom = customBinaryPath.trim();
+      const validated = validateCustomBinaryPath(trimmedCustom, { zymailHome, platform });
+      const invocation = resolveInvocationForCustomBinary(spec, trimmedCustom, validated.realPath);
       return {
         runtime: invocation.transport === "headless" ? "headless_ready" : "acp_ready",
         transport: invocation.transport,

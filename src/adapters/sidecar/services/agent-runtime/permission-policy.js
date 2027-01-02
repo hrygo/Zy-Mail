@@ -20,6 +20,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CLI_POLICY_LEVELS,
   parseAndClassifyZyMailCommand,
+  tokenizeShellCommand,
 } from "../../../../domain/agent-handoff/cli-command-policy.js";
 import { WorkspaceError } from "../../../../domain/errors.js";
 import { isStoredAttachmentPathAllowed } from "../../../../services/agent-spam-guard.js";
@@ -29,29 +30,112 @@ import {
   PERMISSION_WAIT_TIMEOUT_MS,
 } from "./constants.js";
 import { isPathInsideOrEqual, redactHomePath } from "./env-builder.js";
+import { truncateByCodePoints } from "./utils.js";
 
 const VALID_USER_DECISIONS = new Set(["allow_once", "allow_session", "deny"]);
 const READ_TOOL_KINDS = new Set(["read"]);
-const WRITE_TOOL_KINDS = new Set(["edit", "write", "create", "delete", "move"]);
+const WRITE_TOOL_KINDS = new Set(["edit", "write", "create", "delete"]);
 
-function truncateChars(value, maxChars) {
-  const str = String(value ?? "");
-  if (str.length <= maxChars) return str;
-  const codePoints = Array.from(str);
-  if (codePoints.length <= maxChars) return str;
-  return codePoints.slice(0, maxChars).join("");
+function extractCommandFieldCandidate(value) {
+  if (typeof value === "string" && value.trim().length > 0) {
+    return { raw: value.trim(), display: value.trim() };
+  }
+  if (Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === "string")) {
+    return { raw: value, display: value.join(" ") };
+  }
+  return null;
+}
+
+function normalizeCandidateTokens(raw) {
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  const lexed = tokenizeShellCommand(raw);
+  return lexed.ok ? lexed.tokens : null;
+}
+
+function extractCommandInputs(rawInput) {
+  if (!rawInput || typeof rawInput !== "object") {
+    return { hasCommandInput: false, ambiguous: false, commandInput: null, display: "" };
+  }
+
+  const candidates = [];
+  for (const key of ["command", "argv", "cmd"]) {
+    const hasField = Object.hasOwn(rawInput, key)
+      && rawInput[key] !== undefined
+      && rawInput[key] !== null
+      && !(typeof rawInput[key] === "string" && rawInput[key].trim() === "")
+      && !(Array.isArray(rawInput[key]) && rawInput[key].length === 0);
+    if (!hasField) continue;
+
+    if (key === "argv" && !Array.isArray(rawInput[key])) {
+      candidates.push({ key, invalid: true, raw: rawInput[key], display: String(rawInput[key]) });
+      continue;
+    }
+    const extracted = extractCommandFieldCandidate(rawInput[key]);
+    if (!extracted) {
+      candidates.push({ key, invalid: true, raw: rawInput[key], display: String(rawInput[key]) });
+    } else {
+      candidates.push({ key, invalid: false, ...extracted });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { hasCommandInput: false, ambiguous: false, commandInput: null, display: "" };
+  }
+
+  if (candidates.length === 1) {
+    const only = candidates[0];
+    if (only.invalid) {
+      return { hasCommandInput: true, ambiguous: true, commandInput: null, display: only.display };
+    }
+    return { hasCommandInput: true, ambiguous: false, commandInput: only.raw, display: only.display };
+  }
+
+  // Multiple command fields present (e.g., command + argv or command + cmd):
+  // fail-closed unless every field parses to the exact same token array.
+  if (candidates.some((c) => c.invalid)) {
+    return {
+      hasCommandInput: true,
+      ambiguous: true,
+      commandInput: null,
+      display: candidates.map((c) => c.display).filter(Boolean).join(" | "),
+    };
+  }
+
+  const tokenLists = candidates.map((c) => normalizeCandidateTokens(c.raw));
+  const firstTokens = tokenLists[0];
+  const allMatch = Boolean(firstTokens)
+    && tokenLists.every(
+      (tokens) => Array.isArray(tokens)
+        && tokens.length === firstTokens.length
+        && tokens.every((tok, idx) => tok === firstTokens[idx]),
+    );
+
+  if (!allMatch) {
+    return {
+      hasCommandInput: true,
+      ambiguous: true,
+      commandInput: null,
+      display: candidates.map((c) => c.display).filter(Boolean).join(" | "),
+    };
+  }
+
+  return {
+    hasCommandInput: true,
+    ambiguous: false,
+    commandInput: candidates[0].raw,
+    display: candidates[0].display,
+  };
 }
 
 function formatCommandDisplay(rawInput, fallback, home) {
-  let raw = "";
-  if (typeof rawInput?.command === "string" && rawInput.command.trim()) {
-    raw = rawInput.command.trim();
-  } else if (Array.isArray(rawInput?.argv) && rawInput.argv.length > 0) {
-    raw = rawInput.argv.map((part) => String(part)).join(" ");
-  } else if (typeof fallback === "string") {
+  const extracted = extractCommandInputs(rawInput);
+  let raw = extracted.display;
+  if (!raw && typeof fallback === "string") {
     raw = fallback;
   }
-  return truncateChars(redactHomePath(raw, home), COMMAND_DISPLAY_MAX_CHARS);
+  return truncateByCodePoints(redactHomePath(raw, home), COMMAND_DISPLAY_MAX_CHARS);
 }
 
 /**
@@ -108,7 +192,23 @@ function collectCandidatePaths(toolCall) {
   }
 
   if (rawInput) {
-    for (const key of ["path", "file_path", "filePath", "targetPath", "destination"]) {
+    for (const key of [
+      "path",
+      "file_path",
+      "filePath",
+      "targetPath",
+      "destination",
+      "source",
+      "sourcePath",
+      "source_path",
+      "from",
+      "oldPath",
+      "old_path",
+      "src",
+      "newPath",
+      "new_path",
+      "to",
+    ]) {
       if (typeof rawInput[key] === "string" && rawInput[key].trim()) {
         paths.push(rawInput[key].trim());
       }
@@ -147,28 +247,44 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
   let current = resolvedTarget;
   const missingSegments = [];
   while (true) {
+    let lstat;
     try {
-      const lstat = lstatSync(current);
-      if (lstat.isSymbolicLink()) {
-        // Symlink must resolve inside realCwd.
-        const realLink = realpathSync(current);
-        if (!isPathInsideOrEqual(realLink, realCwd, platform)) return false;
-      }
-      const realAncestor = realpathSync(current);
-      if (!isPathInsideOrEqual(realAncestor, realCwd, platform)) return false;
-      const finalPath = missingSegments.length > 0
-        ? resolve(realAncestor, ...missingSegments.reverse())
-        : realAncestor;
-      const rel = relative(realCwd, finalPath);
-      // Must be strictly inside realCwd (or a file inside it, not escaping).
-      return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+      lstat = lstatSync(current);
     } catch (err) {
       if (err?.code !== "ENOENT") return false;
       const parent = dirname(current);
       if (parent === current) return false;
       missingSegments.push(current.slice(parent.length).replace(/^[\\/]+/u, ""));
       current = parent;
+      continue;
     }
+
+    // lstatSync succeeded: fail-closed on any symlink resolution error (including
+    // ENOENT dangling symlinks) or escape outside realCwd.
+    if (lstat.isSymbolicLink()) {
+      let realLink;
+      try {
+        realLink = realpathSync(current);
+      } catch {
+        return false;
+      }
+      if (!isPathInsideOrEqual(realLink, realCwd, platform)) return false;
+    }
+
+    let realAncestor;
+    try {
+      realAncestor = realpathSync(current);
+    } catch {
+      return false;
+    }
+    if (!isPathInsideOrEqual(realAncestor, realCwd, platform)) return false;
+
+    const finalPath = missingSegments.length > 0
+      ? resolve(realAncestor, ...missingSegments.reverse())
+      : realAncestor;
+    const rel = relative(realCwd, finalPath);
+    // Must be strictly inside realCwd (or a file inside it, not escaping).
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
   }
 }
 
@@ -241,9 +357,8 @@ export function classifyToolCallPermission({
 
   const kind = typeof toolCall.kind === "string" ? toolCall.kind.toLowerCase() : "";
   const rawInput = toolCall.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : null;
-  const hasCommandStr = typeof rawInput?.command === "string" && rawInput.command.trim().length > 0;
-  const hasArgvArr = Array.isArray(rawInput?.argv) && rawInput.argv.length > 0;
-  const hasCommandInput = hasCommandStr || hasArgvArr;
+  const commandExtracted = extractCommandInputs(rawInput);
+  const hasCommandInput = commandExtracted.hasCommandInput;
   const candidatePaths = collectCandidatePaths(toolCall);
 
   // Reject ambiguous mixed operations (e.g. read/write tool carrying shell command).
@@ -259,7 +374,7 @@ export function classifyToolCallPermission({
     };
   }
 
-  // Case 1: Command execution (`execute` or explicit command/argv input).
+  // Case 1: Command execution (`execute` or explicit command/argv/cmd input).
   if (hasCommandInput || kind === "execute") {
     if (!hasCommandInput) {
       return {
@@ -273,9 +388,20 @@ export function classifyToolCallPermission({
       };
     }
 
-    const commandInput = hasCommandStr ? rawInput.command : rawInput.argv;
-    const classified = parseAndClassifyZyMailCommand(commandInput);
     const commandDisplay = formatCommandDisplay(rawInput, "", home);
+    if (commandExtracted.ambiguous) {
+      return {
+        level: CLI_POLICY_LEVELS.L3,
+        decision: "deny",
+        scopeKey: "default:deny",
+        title: String(toolCall.title || "Blocked ambiguous command"),
+        commandDisplay,
+        reason: "ambiguous_command_input",
+        hint: null,
+      };
+    }
+
+    const classified = parseAndClassifyZyMailCommand(commandExtracted.commandInput);
 
     if (!classified.ok || classified.level === CLI_POLICY_LEVELS.L3) {
       return {
@@ -314,7 +440,7 @@ export function classifyToolCallPermission({
 
   // Case 2: Pure read-only file access (`kind === "read"`).
   if (READ_TOOL_KINDS.has(kind)) {
-    const display = truncateChars(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
+    const display = truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
     if (candidatePaths.length === 0) {
       return {
         level: CLI_POLICY_LEVELS.L3,
@@ -353,7 +479,7 @@ export function classifyToolCallPermission({
 
   // Case 3: Controlled file write strictly inside the session's 0700 cwd.
   if (WRITE_TOOL_KINDS.has(kind)) {
-    const display = truncateChars(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
+    const display = truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
     if (candidatePaths.length === 0) {
       return {
         level: CLI_POLICY_LEVELS.L3,
@@ -396,7 +522,7 @@ export function classifyToolCallPermission({
     decision: "deny",
     scopeKey: "default:deny",
     title: String(toolCall.title || "Blocked request"),
-    commandDisplay: truncateChars(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS),
+    commandDisplay: truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS),
     reason: "unknown_tool_kind",
     hint: null,
   };
@@ -426,6 +552,7 @@ export class TurnPermissionController {
   #nowFn;
   #pending = new Map();
   #interactiveCount = 0;
+  #closed = false;
 
   constructor({
     runId,
@@ -473,6 +600,9 @@ export class TurnPermissionController {
 
   handlePermissionRequest(params) {
     const options = Array.isArray(params?.options) ? params.options : [];
+    if (this.#closed) {
+      return Promise.resolve(selectPermissionOption(options, "cancelled"));
+    }
     const classified = classifyToolCallPermission({
       toolCall: params?.toolCall,
       sessionCwd: this.#sessionCwd,
@@ -585,6 +715,7 @@ export class TurnPermissionController {
   }
 
   cancelAllPending() {
+    this.#closed = true;
     const ids = [...this.#pending.keys()];
     for (const reqId of ids) {
       this.#settle(reqId, "deny", "cancelled");

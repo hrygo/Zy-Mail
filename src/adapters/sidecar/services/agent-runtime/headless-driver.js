@@ -31,36 +31,37 @@ import {
   spawnAgentProcess,
   terminateProcessTree,
 } from "./env-builder.js";
+import { getProviderSpec } from "./registry.js";
+import {
+  AUTH_REQUIRED_RE,
+  OUTDATED_BINARY_RE,
+  isCommandResultEnvelope,
+  isHighSurrogateCodeUnit,
+  truncateByCodePoints,
+} from "./utils.js";
 
 export const HEADLESS_SUPPORTED_PROVIDERS = Object.freeze(new Set(["codex", "claude"]));
+
+const MAX_LINE_BUFFER_BYTES = 8 * 1024 * 1024;
+const MAX_STDERR_CHARS = 16_384;
+const MAX_NON_JSON_STDOUT_CHARS = 4096;
 
 const HEADLESS_FORBIDDEN_FLAGS = Object.freeze([
   "--full-auto",
   ...FORBIDDEN_BYPASS_FLAGS,
 ]);
 
-const AUTH_ERROR_RE = /unauthorized|not logged in|authentication|login required|api key|invalid_api_key|please run.*login|\b401\b/i;
-const OUTDATED_BINARY_RE = /unknown (?:option|flag|command|subcommand)|unrecognized (?:option|argument|subcommand)|invalid (?:option|subcommand)/i;
-
 export const ZYMAIL_READONLY_CLI_GUIDE = [
   "<zymail_readonly_cli_guide>",
   "You are running inside Zy-Mail in L1 read-only headless mode.",
   "Use `zy-mail` read-only CLI commands with `--agent-json` to inspect local email data:",
-  "- `zy-mail mail context --id <emailId> --agent-json`: read single email or thread context",
-  "- `zy-mail context bundle --email-id <emailId> --agent-json`: gather related context bundle",
+  "- `zy-mail mail context --email <emailId> --agent-json`: read single email or thread context",
+  "- `zy-mail context bundle --email <emailId> --agent-json`: gather related context bundle",
   "- `zy-mail query <stats|search|show|thread|actions> ... --agent-json`: search and query local mail/todos",
   "- `zy-mail attachment text --id <attachmentId> --agent-json`: extract parsed text of an attachment",
   "Local write commands (draft/todo mutations) and sending/recalling are blocked in headless mode.",
   "</zymail_readonly_cli_guide>",
 ].join("\n");
-
-function truncateByCodePoints(text, maxChars) {
-  const str = String(text ?? "");
-  if (str.length <= maxChars) return str;
-  const codePoints = Array.from(str);
-  if (codePoints.length <= maxChars) return str;
-  return codePoints.slice(0, maxChars).join("");
-}
 
 function assertSupportedHeadlessProvider(providerId) {
   if (typeof providerId !== "string" || !HEADLESS_SUPPORTED_PROVIDERS.has(providerId)) {
@@ -72,47 +73,14 @@ function assertSupportedHeadlessProvider(providerId) {
   }
 }
 
-/**
- * Build the exact read-only CLI argument vector for Codex or Claude headless
- * mode (02 §3.1-3.2).
- */
-export function buildHeadlessArgs(providerId, promptText) {
-  assertSupportedHeadlessProvider(providerId);
-  const prompt = String(promptText ?? "");
-  let args;
-  if (providerId === "codex") {
-    args = [
-      "exec",
-      "--json",
-      "--sandbox",
-      "read-only",
-      "--skip-git-repo-check",
-      prompt,
-    ];
-  } else {
-    args = [
-      "-p",
-      prompt,
-      "--output-format",
-      "stream-json",
-      "--verbose",
-      "--permission-mode",
-      "dontAsk",
-      "--tools",
-      "Bash",
-      "--allowedTools",
-      "Bash(zy-mail:*)",
-      "--disallowedTools",
-      "Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch",
-    ];
-  }
-
-  for (let i = 0; i < args.length; i += 1) {
-    // Skip the prompt payload slot itself; validate every option token.
-    if ((providerId === "codex" && i === args.length - 1) || (providerId === "claude" && i === 1)) {
-      continue;
+function assertHeadlessArgsSafe(args) {
+  for (const token of args) {
+    if (typeof token !== "string") {
+      throw new WorkspaceError("INVALID_AGENT_REQUEST", "Headless CLI args must be strings", {
+        status: 400,
+        retryable: false,
+      });
     }
-    const token = args[i];
     for (const forbidden of HEADLESS_FORBIDDEN_FLAGS) {
       if (token === forbidden || token.startsWith(`${forbidden}=`)) {
         throw new WorkspaceError(
@@ -123,7 +91,25 @@ export function buildHeadlessArgs(providerId, promptText) {
       }
     }
   }
+}
 
+/**
+ * Build the exact read-only CLI argument vector for Codex or Claude headless
+ * mode directly from the provider registry (single source of truth).
+ * Prompts are always delivered over stdin, never via argv.
+ */
+export function buildHeadlessArgs(providerId) {
+  assertSupportedHeadlessProvider(providerId);
+  const spec = getProviderSpec(providerId);
+  if (!spec?.headlessCommand || !Array.isArray(spec.headlessCommand.args)) {
+    throw new WorkspaceError(
+      "INVALID_AGENT_REQUEST",
+      `Headless command specification missing for provider: ${String(providerId)}`,
+      { status: 400, retryable: false },
+    );
+  }
+  const args = [...spec.headlessCommand.args];
+  assertHeadlessArgsSafe(args);
   return args;
 }
 
@@ -199,40 +185,12 @@ function extractCommandString(value) {
 
 function isCommandResultV1Envelope(parsed) {
   return Boolean(
-    parsed
-    && typeof parsed === "object"
-    && !Array.isArray(parsed)
-    && (
-      (parsed.schema_version === 1 && parsed.product === "zy-mail")
-      || parsed.schema_version === "command-result-v1"
-    )
+    isCommandResultEnvelope(parsed)
     && typeof parsed.status === "string"
     && typeof parsed.code === "string",
   );
 }
 
-function normalizeRawOutputForSummary(rawOutput) {
-  const textCandidate = typeof rawOutput === "string"
-    ? rawOutput
-    : (typeof rawOutput?.stdout === "string" ? rawOutput.stdout : null);
-  if (textCandidate) {
-    const trimmed = textCandidate.trim();
-    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (isCommandResultV1Envelope(parsed)) {
-          return {
-            ...parsed,
-            schema_version: "command-result-v1",
-          };
-        }
-      } catch {
-        // Fall through to rawOutput.
-      }
-    }
-  }
-  return rawOutput;
-}
 function extractTextFromContentBlocks(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -251,7 +209,7 @@ function classifyHeadlessError(message, stderr = "", stdoutFallback = "") {
   const primary = String(message || "").trim();
   const combined = `${primary}\n${stderr || ""}\n${stdoutFallback || ""}`;
 
-  if (AUTH_ERROR_RE.test(combined)) {
+  if (AUTH_REQUIRED_RE.test(combined)) {
     return new WorkspaceError(
       "AGENT_AUTH_REQUIRED",
       primary || "Agent authentication required",
@@ -289,6 +247,13 @@ function runProbeCommand(binary, args, {
     let settled = false;
     let timedOut = false;
 
+    child.stdin?.on?.("error", () => {});
+    try {
+      child.stdin?.end?.();
+    } catch {
+      // Ignore stdin close errors.
+    }
+
     const finish = (err, res) => {
       if (settled) return;
       settled = true;
@@ -309,11 +274,13 @@ function runProbeCommand(binary, args, {
 
     child.stdout?.on("data", (chunk) => {
       const decoded = stdoutDecoder.write(chunk);
-      if (stdout.length < 65_536) stdout += decoded;
+      const remaining = 65_536 - stdout.length;
+      if (remaining > 0) stdout += decoded.slice(0, remaining);
     });
     child.stderr?.on("data", (chunk) => {
       const decoded = stderrDecoder.write(chunk);
-      if (stderr.length < 16_384) stderr += decoded;
+      const remaining = MAX_STDERR_CHARS - stderr.length;
+      if (remaining > 0) stderr += decoded.slice(0, remaining);
     });
     child.once("error", (err) => {
       if (timedOut) return;
@@ -323,8 +290,10 @@ function runProbeCommand(binary, args, {
       if (timedOut) return;
       const tailOut = stdoutDecoder.end();
       const tailErr = stderrDecoder.end();
-      if (tailOut && stdout.length < 65_536) stdout += tailOut;
-      if (tailErr && stderr.length < 16_384) stderr += tailErr;
+      const remOut = 65_536 - stdout.length;
+      if (tailOut && remOut > 0) stdout += tailOut.slice(0, remOut);
+      const remErr = MAX_STDERR_CHARS - stderr.length;
+      if (tailErr && remErr > 0) stderr += tailErr.slice(0, remErr);
       finish(null, { code, signal, stdout, stderr });
     });
   });
@@ -412,10 +381,6 @@ export async function probeHeadlessHandshake({
   };
 }
 
-function isHighSurrogateCodeUnit(codeUnit) {
-  return codeUnit >= 0xD800 && codeUnit <= 0xDBFF;
-}
-
 /**
  * Create a stateful, cancel-aware Headless CLI driver supporting Codex and
  * Claude Code read-only execution.
@@ -427,9 +392,13 @@ export function createHeadlessDriver({
 } = {}) {
   const activeChildren = new Map();
 
-  async function terminateEntry(entry, graceMs) {
+  async function terminateEntry(entry, graceMs, { userCancel = true } = {}) {
     if (!entry) return;
-    entry.aborted = true;
+    if (userCancel) {
+      entry.aborted = true;
+    } else {
+      entry.abortedForError = true;
+    }
     if (!entry.terminatePromise) {
       entry.terminatePromise = terminateProcessTree(entry.child, {
         graceMs: graceMs ?? entry.graceMs,
@@ -443,12 +412,12 @@ export function createHeadlessDriver({
   async function cancelRun(runId, { graceMs } = {}) {
     const entry = activeChildren.get(runId);
     if (!entry) return;
-    await terminateEntry(entry, graceMs);
+    await terminateEntry(entry, graceMs, { userCancel: true });
   }
 
   async function close({ graceMs } = {}) {
     const entries = [...activeChildren.values()];
-    await Promise.allSettled(entries.map((entry) => terminateEntry(entry, graceMs)));
+    await Promise.allSettled(entries.map((entry) => terminateEntry(entry, graceMs, { userCancel: true })));
     activeChildren.clear();
   }
 
@@ -457,6 +426,7 @@ export function createHeadlessDriver({
     turnIndex = 1,
     providerId,
     binary,
+    args: providedArgs = null,
     cwd,
     env,
     home = "",
@@ -490,7 +460,11 @@ export function createHeadlessDriver({
       historyAlreadyIncluded,
     });
 
-    const args = buildHeadlessArgs(providerId, effectivePrompt);
+    const args = Array.isArray(providedArgs) && providedArgs.length > 0
+      ? [...providedArgs]
+      : buildHeadlessArgs(providerId);
+    assertHeadlessArgsSafe(args);
+
     const child = spawnAgentProcess(binary, args, {
       cwd,
       env,
@@ -565,7 +539,7 @@ export function createHeadlessDriver({
     };
 
     const emitToolResultEvent = ({ callId, ok, durationMs, rawOutput }) => {
-      const summary = formatToolResultSummary(normalizeRawOutputForSummary(rawOutput), { ok, durationMs });
+      const summary = formatToolResultSummary(rawOutput, { ok, durationMs });
       onToolResult?.({
         callId,
         ok,
@@ -865,8 +839,9 @@ export function createHeadlessDriver({
       try {
         parsed = JSON.parse(trimmed);
       } catch {
-        if (nonJsonStdout.length < 4096) {
-          nonJsonStdout += `${trimmed}\n`;
+        const remaining = MAX_NON_JSON_STDOUT_CHARS - nonJsonStdout.length;
+        if (remaining > 0) {
+          nonJsonStdout += `${trimmed}\n`.slice(0, remaining);
         }
         return;
       }
@@ -877,37 +852,6 @@ export function createHeadlessDriver({
         handleClaudeEvent(parsed);
       }
     };
-
-    const drainCompleteLines = () => {
-      let newlineIndex = lineBuffer.indexOf("\n");
-      while (newlineIndex !== -1) {
-        const line = lineBuffer.slice(0, newlineIndex);
-        lineBuffer = lineBuffer.slice(newlineIndex + 1);
-        processLine(line);
-        newlineIndex = lineBuffer.indexOf("\n");
-      }
-    };
-
-    child.stdout?.on("data", (chunk) => {
-      const text = stdoutDecoder.write(chunk);
-      if (!text) return;
-      lineBuffer += text;
-      drainCompleteLines();
-    });
-
-    child.stderr?.on("data", (chunk) => {
-      const text = stderrDecoder.write(chunk);
-      if (stderr.length < 16_384) {
-        stderr += text;
-      }
-    });
-
-    // Close stdin immediately; headless CLI receives the prompt via argv.
-    try {
-      child.stdin?.end?.();
-    } catch {
-      // Ignore stdin close error.
-    }
 
     let resolveExit;
     const exitPromise = new Promise((resolveFn) => {
@@ -920,6 +864,7 @@ export function createHeadlessDriver({
       platform,
       graceMs: processKillGraceMs,
       aborted: false,
+      abortedForError: false,
       terminatePromise: null,
       exitPromise,
     };
@@ -927,8 +872,68 @@ export function createHeadlessDriver({
       activeChildren.set(runId, entry);
     }
 
+    const drainCompleteLines = () => {
+      let offset = 0;
+      let newlineIndex = lineBuffer.indexOf("\n", offset);
+      while (newlineIndex !== -1) {
+        const line = lineBuffer.slice(offset, newlineIndex);
+        offset = newlineIndex + 1;
+        processLine(line);
+        newlineIndex = lineBuffer.indexOf("\n", offset);
+      }
+      if (offset > 0) {
+        lineBuffer = lineBuffer.slice(offset);
+      }
+    };
+
+    child.stdout?.on("data", (chunk) => {
+      if (entry.aborted || entry.abortedForError) return;
+      try {
+        const text = stdoutDecoder.write(chunk);
+        if (!text) return;
+        lineBuffer += text;
+        drainCompleteLines();
+        if (
+          lineBuffer.length > MAX_LINE_BUFFER_BYTES / 3
+          && Buffer.byteLength(lineBuffer, "utf8") > MAX_LINE_BUFFER_BYTES
+        ) {
+          lineBuffer = "";
+          detectedError = new WorkspaceError(
+            "AGENT_EXECUTION_FAILED",
+            `Headless CLI stdout line exceeded ${MAX_LINE_BUFFER_BYTES} byte limit`,
+            { status: 500, retryable: true },
+          );
+          void terminateEntry(entry, processKillGraceMs, { userCancel: false });
+        }
+      } catch (err) {
+        lineBuffer = "";
+        detectedError = classifyHeadlessError(
+          err?.message || "Failed to process headless CLI stdout",
+          stderr,
+          nonJsonStdout,
+        );
+        void terminateEntry(entry, processKillGraceMs, { userCancel: false });
+      }
+    });
+
+    child.stderr?.on("data", (chunk) => {
+      const text = stderrDecoder.write(chunk);
+      const remaining = MAX_STDERR_CHARS - stderr.length;
+      if (remaining > 0) {
+        stderr += text.slice(0, remaining);
+      }
+    });
+
+    // Deliver the prompt over stdin to avoid Windows argv length limits and cmd.exe escaping issues.
+    child.stdin?.on?.("error", () => {});
+    try {
+      child.stdin?.end?.(effectivePrompt, "utf8");
+    } catch {
+      // Ignore stdin write/close error.
+    }
+
     const onAbort = () => {
-      void terminateEntry(entry, processKillGraceMs);
+      void terminateEntry(entry, processKillGraceMs, { userCancel: true });
     };
     if (signal) {
       if (signal.aborted) {
@@ -955,22 +960,33 @@ export function createHeadlessDriver({
       // 2. flush residual non-empty lineBuffer
       // 3. flush any pending lone surrogate
       // 4. return final assistantMarkdown for synchronous DB UPDATE before turn_completed
-      const stdoutTail = stdoutDecoder.end();
-      if (stdoutTail) {
-        lineBuffer += stdoutTail;
-      }
-      drainCompleteLines();
-      if (lineBuffer.trim().length > 0) {
-        processLine(lineBuffer);
-        lineBuffer = "";
+      if (!entry.abortedForError) {
+        const stdoutTail = stdoutDecoder.end();
+        if (stdoutTail) {
+          lineBuffer += stdoutTail;
+        }
+        drainCompleteLines();
+        if (lineBuffer.trim().length > 0) {
+          if (Buffer.byteLength(lineBuffer, "utf8") > MAX_LINE_BUFFER_BYTES) {
+            detectedError = new WorkspaceError(
+              "AGENT_EXECUTION_FAILED",
+              `Headless CLI stdout line exceeded ${MAX_LINE_BUFFER_BYTES} byte limit`,
+              { status: 500, retryable: true },
+            );
+          } else {
+            processLine(lineBuffer);
+          }
+          lineBuffer = "";
+        }
       }
       if (pendingHighSurrogate) {
         emitTextDelta("", { finalFlush: true });
       }
 
       const stderrTail = stderrDecoder.end();
-      if (stderrTail && stderr.length < 16_384) {
-        stderr += stderrTail;
+      const remErr = MAX_STDERR_CHARS - stderr.length;
+      if (stderrTail && remErr > 0) {
+        stderr += stderrTail.slice(0, remErr);
       }
 
       if (entry.aborted || signal?.aborted) {

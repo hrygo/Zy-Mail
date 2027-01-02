@@ -57,30 +57,63 @@ function inspectLockFile(lockPath, staleLockMs) {
     stat = lstatSync(lockPath);
   } catch (error) {
     if (error?.code === "ENOENT") return { exists: false };
-    return { exists: true, stale: false, pid: null };
+    return { exists: true, stale: false, pid: null, token: null, mtimeMs: null };
   }
   const now = Date.now();
   try {
     const raw = readFileSync(lockPath, "utf8");
     const parsed = JSON.parse(raw);
     const pid = Number.isInteger(parsed?.pid) ? parsed.pid : null;
+    const token = typeof parsed?.token === "string" ? parsed.token : null;
     const createdAt = typeof parsed?.createdAt === "number" && Number.isFinite(parsed.createdAt)
       ? parsed.createdAt
       : null;
     if (pid !== null && isPidDead(pid)) {
-      return { exists: true, stale: true, pid, createdAt };
+      return { exists: true, stale: true, pid, createdAt, token, mtimeMs: stat.mtimeMs };
     }
     if (createdAt !== null && (now - createdAt > staleLockMs)) {
-      return { exists: true, stale: true, pid, createdAt };
+      return { exists: true, stale: true, pid, createdAt, token, mtimeMs: stat.mtimeMs };
     }
     if (pid === null || createdAt === null) {
-      return { exists: true, stale: now - stat.mtimeMs > staleLockMs, pid, createdAt };
+      return { exists: true, stale: now - stat.mtimeMs > staleLockMs, pid, createdAt, token, mtimeMs: stat.mtimeMs };
     }
-    return { exists: true, stale: false, pid, createdAt };
+    return { exists: true, stale: false, pid, createdAt, token, mtimeMs: stat.mtimeMs };
   } catch (error) {
     if (error?.code === "ENOENT") return { exists: false };
-    return { exists: true, stale: now - stat.mtimeMs > staleLockMs, pid: null };
+    return { exists: true, stale: now - stat.mtimeMs > staleLockMs, pid: null, token: null, mtimeMs: stat.mtimeMs };
   }
+}
+
+function isRetryableLockFsError(error) {
+  return error?.code === "EBUSY" || error?.code === "EPERM" || error?.code === "EACCES";
+}
+
+function reclaimStaleLockFile(lockPath, staleInfo, staleLockMs) {
+  const current = inspectLockFile(lockPath, staleLockMs);
+  if (!current.exists) return { reclaimed: true, busy: false };
+  if (!current.stale) return { reclaimed: false, busy: false };
+  if (staleInfo.token !== null && current.token !== staleInfo.token) {
+    return { reclaimed: false, busy: false };
+  }
+  if (staleInfo.token === null && staleInfo.mtimeMs !== null && current.mtimeMs !== staleInfo.mtimeMs) {
+    return { reclaimed: false, busy: false };
+  }
+  const tmpPath = `${lockPath}.stale-${process.pid}-${randomBytes(4).toString("hex")}`;
+  try {
+    renameSync(lockPath, tmpPath);
+  } catch (renameError) {
+    if (renameError?.code === "ENOENT") return { reclaimed: true, busy: false };
+    if (isRetryableLockFsError(renameError)) return { reclaimed: false, busy: true };
+    throw renameError;
+  }
+  try {
+    unlinkSync(tmpPath);
+  } catch (unlinkError) {
+    if (unlinkError?.code !== "ENOENT" && !isRetryableLockFsError(unlinkError)) {
+      throw unlinkError;
+    }
+  }
+  return { reclaimed: true, busy: false };
 }
 
 function releaseLockFile(lockPath, token) {
@@ -88,12 +121,12 @@ function releaseLockFile(lockPath, token) {
     const parsed = JSON.parse(readFileSync(lockPath, "utf8"));
     if (parsed?.token && parsed.token !== token) return;
   } catch (error) {
-    if (error?.code === "ENOENT") return;
+    if (error?.code === "ENOENT" || isRetryableLockFsError(error)) return;
   }
   try {
     unlinkSync(lockPath);
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
+  } catch {
+    // Best-effort cleanup; never throw out of finally (e.g. Windows EBUSY/EPERM).
   }
 }
 
@@ -114,7 +147,7 @@ export function withSkillHostLock(host, fn, {
     mkdirSync(parent, { recursive: true });
   }
   const lockPath = join(parent, SKILL_HOST_LOCK_FILENAME);
-  const lockKey = resolve(lockPath);
+  const lockKey = process.platform === "win32" ? resolve(lockPath).toLowerCase() : resolve(lockPath);
   const existing = heldSkillHostLocks.get(lockKey);
   if (existing) {
     existing.depth += 1;
@@ -126,6 +159,7 @@ export function withSkillHostLock(host, fn, {
   }
 
   const token = randomBytes(8).toString("hex");
+  const nonBlocking = lockTimeoutMs <= 0;
   const deadline = Date.now() + Math.max(0, lockTimeoutMs);
   let delayMs = 20;
   let acquired = false;
@@ -148,14 +182,10 @@ export function withSkillHostLock(host, fn, {
       const info = inspectLockFile(lockPath, staleLockMs);
       if (!info.exists) continue;
       if (info.stale) {
-        try {
-          unlinkSync(lockPath);
-        } catch (unlinkError) {
-          if (unlinkError?.code !== "ENOENT") throw unlinkError;
-        }
-        continue;
+        const reclaimed = reclaimStaleLockFile(lockPath, info, staleLockMs);
+        if (reclaimed.reclaimed) continue;
       }
-      const remaining = deadline - Date.now();
+      const remaining = nonBlocking ? 0 : deadline - Date.now();
       if (remaining <= 0) {
         const lockError = new Error(
           `SKILL_HOST_LOCKED: skill host lock is held by pid ${info.pid ?? "unknown"} (${lockPath})`,
@@ -203,26 +233,40 @@ export function cleanupOrphanSkillBackups(parentDir, {
     parent: parentDir,
     path: join(parentDir, "skills", skillName),
   };
-  return withSkillHostLock(syntheticHost, () => {
-    const removed = [];
-    const retained = [];
-    if (!existsSync(backupRoot)) {
-      return { ok: true, parent: parentDir, removed, retained };
-    }
-    for (const entry of readdirSync(backupRoot, { withFileTypes: true })) {
-      const match = /^(\d+)-[0-9a-f]+$/u.exec(entry.name);
-      if (!match) continue;
-      const pid = Number(match[1]);
-      const fullPath = join(backupRoot, entry.name);
-      if (isPidDead(pid)) {
-        rmSync(fullPath, { recursive: true, force: true });
-        removed.push(fullPath);
-      } else {
-        retained.push(fullPath);
+  try {
+    return withSkillHostLock(syntheticHost, () => {
+      const removed = [];
+      const retained = [];
+      if (!existsSync(backupRoot)) {
+        return { ok: true, parent: parentDir, removed, retained };
       }
+      for (const entry of readdirSync(backupRoot, { withFileTypes: true })) {
+        const match = /^(\d+)-[0-9a-f]+$/u.exec(entry.name);
+        if (!match) continue;
+        const pid = Number(match[1]);
+        const fullPath = join(backupRoot, entry.name);
+        if (isPidDead(pid)) {
+          rmSync(fullPath, { recursive: true, force: true });
+          removed.push(fullPath);
+        } else {
+          retained.push(fullPath);
+        }
+      }
+      return { ok: true, parent: parentDir, removed, retained };
+    }, { createParent: false, lockTimeoutMs, staleLockMs });
+  } catch (error) {
+    if (lockTimeoutMs <= 0 && error?.code === "SKILL_HOST_LOCKED") {
+      return {
+        ok: true,
+        skipped: true,
+        code: "SKILL_HOST_LOCKED",
+        parent: parentDir,
+        removed: [],
+        retained: [],
+      };
     }
-    return { ok: true, parent: parentDir, removed, retained };
-  }, { createParent: false, lockTimeoutMs, staleLockMs });
+    throw error;
+  }
 }
 
 function hostPath(host) {
@@ -500,22 +544,32 @@ export function rollbackSkillBundle({
 } = {}) {
   const target = hostPath(host);
   if (!receipt || receipt.target !== target) return { ok: false, code: "SKILL_ROLLBACK_TARGET_MISMATCH" };
-  return withSkillHostLock(host, () => {
-    try {
-      if (existsSync(target) || lstatExists(target)) rmSync(target, { recursive: true, force: true });
-      if (receipt.previous?.type === "directory" && receipt.backup_path && existsSync(receipt.backup_path)) {
-        renameSync(receipt.backup_path, target);
-      } else if (receipt.previous?.type === "symlink" && receipt.previous.link) {
-        mkdirSync(dirname(target), { recursive: true });
-        if (receipt.backup_path && lstatExists(receipt.backup_path) && lstatSync(receipt.backup_path).isSymbolicLink()) {
+  try {
+    return withSkillHostLock(host, () => {
+      try {
+        if (existsSync(target) || lstatExists(target)) rmSync(target, { recursive: true, force: true });
+        if (receipt.previous?.type === "directory" && receipt.backup_path && existsSync(receipt.backup_path)) {
           renameSync(receipt.backup_path, target);
-        } else symlinkSync(receipt.previous.link, target, receipt.previous.link_type || linkTypeForPlatform(platform));
+        } else if (receipt.previous?.type === "symlink" && receipt.previous.link) {
+          mkdirSync(dirname(target), { recursive: true });
+          if (receipt.backup_path && lstatExists(receipt.backup_path) && lstatSync(receipt.backup_path).isSymbolicLink()) {
+            renameSync(receipt.backup_path, target);
+          } else symlinkSync(receipt.previous.link, target, receipt.previous.link_type || linkTypeForPlatform(platform));
+        }
+        return { ok: true, host: hostId(host), target };
+      } catch (error) {
+        return { ok: false, host: hostId(host), target, code: "SKILL_ROLLBACK_FAILED", error: error?.message };
       }
-      return { ok: true, host: hostId(host), target };
-    } catch {
-      return { ok: false, host: hostId(host), code: "SKILL_ROLLBACK_FAILED" };
-    }
-  }, { createParent: false, lockTimeoutMs, staleLockMs });
+    }, { createParent: false, lockTimeoutMs, staleLockMs });
+  } catch (error) {
+    return {
+      ok: false,
+      host: hostId(host),
+      target,
+      code: error?.code || "SKILL_ROLLBACK_FAILED",
+      error: error?.message,
+    };
+  }
 }
 
 /** Remove a rollback copy after the enclosing installation transaction commits. */
@@ -535,14 +589,24 @@ export function finalizeSkillBundle({
   if (!isContainedBy(receipt.backup_path, stateRoot)) {
     return { ok: false, code: "SKILL_FINALIZE_BACKUP_PATH_INVALID" };
   }
-  return withSkillHostLock(host, () => {
-    try {
-      rmSync(receipt.backup_path, { recursive: true, force: true });
-      return { ok: true, host: hostId(host), target, removed: true };
-    } catch {
-      return { ok: false, host: hostId(host), target, code: "SKILL_FINALIZE_FAILED" };
-    }
-  }, { createParent: false, lockTimeoutMs, staleLockMs });
+  try {
+    return withSkillHostLock(host, () => {
+      try {
+        rmSync(receipt.backup_path, { recursive: true, force: true });
+        return { ok: true, host: hostId(host), target, removed: true };
+      } catch (error) {
+        return { ok: false, host: hostId(host), target, code: "SKILL_FINALIZE_FAILED", error: error?.message };
+      }
+    }, { createParent: false, lockTimeoutMs, staleLockMs });
+  } catch (error) {
+    return {
+      ok: false,
+      host: hostId(host),
+      target,
+      code: error?.code || "SKILL_FINALIZE_FAILED",
+      error: error?.message,
+    };
+  }
 }
 
 /**

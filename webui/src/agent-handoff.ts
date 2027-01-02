@@ -8,6 +8,12 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
+import { ConfirmModal } from "./components/ConfirmModal";
+import {
+  fallbackRuntimeSurface,
+  hasTauriBridge,
+  invokeDesktopCommand,
+} from "./utils/hostSurface";
 
 export type AgentHandoffSourceKind =
   | "email"
@@ -422,13 +428,9 @@ export function generateClientRequestId(): string {
 }
 
 export function getTauriInvoke(): DesktopInvokeFn | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    __TAURI__?: { core?: { invoke?: DesktopInvokeFn } };
-    __TAURI_INTERNALS__?: { invoke?: DesktopInvokeFn };
-  };
-  const fn = w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke;
-  return typeof fn === "function" ? fn : null;
+  if (!hasTauriBridge()) return null;
+  return <T = unknown>(cmd: string, args?: Record<string, unknown>) =>
+    invokeDesktopCommand<T>(cmd, args, fallbackRuntimeSurface()) as Promise<T>;
 }
 
 /**
@@ -887,7 +889,7 @@ export interface StartAgentRunParams {
 
 export interface QuickConnectAndRunParams extends StartAgentRunParams {
   providerId: AgentProviderId;
-  confirmConflict: (status: DesktopCliWrapperStatus) => Promise<boolean>;
+  confirmConflict?: (status: DesktopCliWrapperStatus) => Promise<boolean>;
 }
 
 export interface AgentHandoffContextValue {
@@ -897,12 +899,14 @@ export interface AgentHandoffContextValue {
   loading: boolean;
   error: string | null;
   activeRunsBySlot: Record<string, AgentRunSummaryDto>;
+  startingSlots: Record<string, boolean>;
   drawerState: AgentDrawerState;
   refreshAgents: (refresh?: boolean) => Promise<AgentsListResponse | null>;
   startRun: (params: StartAgentRunParams) => Promise<{ ok: boolean; run?: AgentRunDto; error?: AgentApiError }>;
   quickConnectAndRun: (
     params: QuickConnectAndRunParams,
   ) => Promise<{ ok: boolean; connected: boolean; cancelled?: boolean; error?: string }>;
+  confirmCliWrapperConflict: (status: DesktopCliWrapperStatus) => Promise<boolean>;
   openDrawerForRun: (runId: string, slotContext?: AgentDrawerSlotContext | null) => void;
   openDrawerForSlot: (slotContext: AgentDrawerSlotContext) => void;
   closeDrawer: () => void;
@@ -956,20 +960,50 @@ export function AgentHandoffProvider({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [activeRunsBySlot, setActiveRunsBySlot] = useState<Record<string, AgentRunSummaryDto>>({});
+  const [startingSlots, setStartingSlots] = useState<Record<string, boolean>>({});
   const [drawerState, setDrawerState] = useState<AgentDrawerState>({
     open: false,
     runId: null,
     slotContext: null,
     launchError: null,
   });
+  const [conflictModal, setConflictModal] = useState<{
+    status: DesktopCliWrapperStatus;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
 
   const mountedRef = useRef(true);
+  const startingSlotsRef = useRef<Set<string>>(new Set());
+  const inflightRefreshRef = useRef<Promise<AgentsListResponse | null> | null>(null);
+  const hydratedActiveRunsRef = useRef(false);
+  const conflictModalRef = useRef(conflictModal);
+  conflictModalRef.current = conflictModal;
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      const pending = conflictModalRef.current;
+      if (pending) {
+        conflictModalRef.current = null;
+        pending.resolve(false);
+      }
     };
   }, []);
+
+  const confirmCliWrapperConflict = useCallback(
+    (status: DesktopCliWrapperStatus): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        const previous = conflictModalRef.current;
+        if (previous) {
+          previous.resolve(false);
+        }
+        const entry = { status, resolve };
+        conflictModalRef.current = entry;
+        setConflictModal(entry);
+      }),
+    [],
+  );
 
   const applyAgentsResponse = useCallback((res: AgentsListResponse) => {
     if (!mountedRef.current) return;
@@ -982,22 +1016,35 @@ export function AgentHandoffProvider({
 
   const refreshAgents = useCallback(
     async (refresh = false): Promise<AgentsListResponse | null> => {
-      if (mountedRef.current) setLoading(true);
-      try {
-        const res = await fetchAgents({ refresh });
-        if (res && Array.isArray(res.providers)) {
-          applyAgentsResponse(res);
-          return res;
-        }
-        return null;
-      } catch (err) {
-        if (mountedRef.current) {
-          setError(err instanceof Error ? err.message : "无法读取 AI Agent 状态");
-        }
-        return null;
-      } finally {
-        if (mountedRef.current) setLoading(false);
+      if (!refresh && inflightRefreshRef.current) {
+        return inflightRefreshRef.current;
       }
+      if (mountedRef.current) setLoading(true);
+      let task: Promise<AgentsListResponse | null> | null = null;
+      task = (async (): Promise<AgentsListResponse | null> => {
+        try {
+          const res = await fetchAgents({ refresh });
+          if (res && Array.isArray(res.providers)) {
+            applyAgentsResponse(res);
+            return res;
+          }
+          return null;
+        } catch (err) {
+          if (mountedRef.current) {
+            setError(err instanceof Error ? err.message : "无法读取 AI Agent 状态");
+          }
+          return null;
+        } finally {
+          if (mountedRef.current) setLoading(false);
+          if (inflightRefreshRef.current === task) {
+            inflightRefreshRef.current = null;
+          }
+        }
+      })();
+      if (!refresh) {
+        inflightRefreshRef.current = task;
+      }
+      return task;
     },
     [applyAgentsResponse],
   );
@@ -1006,6 +1053,40 @@ export function AgentHandoffProvider({
     if (disableInitialFetch || initialAgents) return;
     void refreshAgents(false);
   }, [disableInitialFetch, initialAgents, refreshAgents]);
+
+  const hasEnabledProvider = useMemo(
+    () => providers.some((provider) => provider.enabled),
+    [providers],
+  );
+
+  // Hydrate currently active runs once on mount when at least one provider is enabled.
+  useEffect(() => {
+    if (disableInitialFetch || hydratedActiveRunsRef.current || !hasEnabledProvider) return undefined;
+    hydratedActiveRunsRef.current = true;
+    const controller = new AbortController();
+    void listAgentRuns({ limit: 10 }, controller.signal)
+      .then((res) => {
+        if (!mountedRef.current || controller.signal.aborted || !Array.isArray(res?.items)) return;
+        const activeItems = res.items.filter((item) => isActiveRunStatus(item.status));
+        if (activeItems.length === 0) return;
+        setActiveRunsBySlot((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const run of activeItems) {
+            const key = computeSlotKeyFromRun(run);
+            if (!next[key]) {
+              next[key] = run;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {
+        // Ignore transient hydration errors.
+      });
+    return () => controller.abort();
+  }, [disableInitialFetch, hasEnabledProvider]);
 
   const syncRunSummary = useCallback((run: AgentRunSummaryDto) => {
     if (!mountedRef.current) return;
@@ -1026,6 +1107,60 @@ export function AgentHandoffProvider({
       return next;
     });
   }, []);
+
+  const activeTrackedRuns = useMemo(
+    () => Object.values(activeRunsBySlot).filter((run) => isActiveRunStatus(run.status)),
+    [activeRunsBySlot],
+  );
+  const activeTrackedRunIdsKey = activeTrackedRuns
+    .map((run) => run.runId)
+    .sort()
+    .join(",");
+
+  // Background slot tracker: when drawer is closed and slots still have active runs,
+  // poll lightweight detail every 3s until all reach terminal status and clear from activeRunsBySlot.
+  useEffect(() => {
+    if (drawerState.open || activeTrackedRuns.length === 0) return undefined;
+    let cancelled = false;
+    const runIds = activeTrackedRuns.map((run) => run.runId);
+    const poll = async () => {
+      for (const id of runIds) {
+        if (cancelled || !mountedRef.current) return;
+        try {
+          const detail = await getAgentRunDetail(id, { afterSeq: 0, eventLimit: 1 });
+          if (!cancelled && mountedRef.current && detail?.run) {
+            syncRunSummary(detail.run);
+          }
+        } catch (err) {
+          if (
+            !cancelled
+            && mountedRef.current
+            && err instanceof AgentApiError
+            && (err.status === 404 || err.status === 403)
+          ) {
+            setActiveRunsBySlot((prev) => {
+              let changed = false;
+              const next = { ...prev };
+              for (const [key, item] of Object.entries(next)) {
+                if (item.runId === id) {
+                  delete next[key];
+                  changed = true;
+                }
+              }
+              return changed ? next : prev;
+            });
+          }
+        }
+      }
+    };
+    const timer = setInterval(() => {
+      void poll();
+    }, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [drawerState.open, activeTrackedRunIdsKey, syncRunSummary]);
 
   const openDrawerForRun = useCallback(
     (runId: string, slotContext?: AgentDrawerSlotContext | null) => {
@@ -1055,6 +1190,13 @@ export function AgentHandoffProvider({
   const startRun = useCallback(
     async (params: StartAgentRunParams): Promise<{ ok: boolean; run?: AgentRunDto; error?: AgentApiError }> => {
       const slotKey = computeActiveSlotKey(params.sourceKind, params.meta, params.resetKey);
+      if (startingSlotsRef.current.has(slotKey)) {
+        return { ok: false };
+      }
+      startingSlotsRef.current.add(slotKey);
+      if (mountedRef.current) {
+        setStartingSlots((prev) => (prev[slotKey] ? prev : { ...prev, [slotKey]: true }));
+      }
       const slotContext: AgentDrawerSlotContext = {
         sourceKind: params.sourceKind,
         meta: params.meta,
@@ -1103,6 +1245,16 @@ export function AgentHandoffProvider({
           });
         }
         return { ok: false, error: apiError };
+      } finally {
+        startingSlotsRef.current.delete(slotKey);
+        if (mountedRef.current) {
+          setStartingSlots((prev) => {
+            if (!prev[slotKey]) return prev;
+            const next = { ...prev };
+            delete next[slotKey];
+            return next;
+          });
+        }
       }
     },
     [],
@@ -1113,7 +1265,7 @@ export function AgentHandoffProvider({
       params: QuickConnectAndRunParams,
     ): Promise<{ ok: boolean; connected: boolean; cancelled?: boolean; error?: string }> => {
       const wrapperCheck = await ensureDesktopCliWrapperReady({
-        confirmConflict: params.confirmConflict,
+        confirmConflict: params.confirmConflict ?? confirmCliWrapperConflict,
       });
       if (!wrapperCheck.ok) {
         return {
@@ -1166,7 +1318,7 @@ export function AgentHandoffProvider({
         error: runResult.error?.message,
       };
     },
-    [refreshAgents, startRun],
+    [confirmCliWrapperConflict, refreshAgents, startRun],
   );
 
   const openAgentHub = useCallback(() => {
@@ -1181,10 +1333,12 @@ export function AgentHandoffProvider({
       loading,
       error,
       activeRunsBySlot,
+      startingSlots,
       drawerState,
       refreshAgents,
       startRun,
       quickConnectAndRun,
+      confirmCliWrapperConflict,
       openDrawerForRun,
       openDrawerForSlot,
       closeDrawer,
@@ -1198,10 +1352,12 @@ export function AgentHandoffProvider({
       loading,
       error,
       activeRunsBySlot,
+      startingSlots,
       drawerState,
       refreshAgents,
       startRun,
       quickConnectAndRun,
+      confirmCliWrapperConflict,
       openDrawerForRun,
       openDrawerForSlot,
       closeDrawer,
@@ -1210,5 +1366,28 @@ export function AgentHandoffProvider({
     ],
   );
 
-  return React.createElement(AgentHandoffContext.Provider, { value }, children);
+  return React.createElement(
+    AgentHandoffContext.Provider,
+    { value },
+    children,
+    React.createElement(ConfirmModal, {
+      isOpen: conflictModal !== null,
+      title: "检测到外部 zy-mail 命令行冲突",
+      message: `目标路径${conflictModal?.status.wrapperPath ? `（${conflictModal.status.wrapperPath}）` : ""}已存在未归属的 zy-mail 文件。是否先自动备份原文件并接管为当前桌面 App 托管命令？`,
+      confirmText: "备份并接管",
+      cancelText: "取消接入",
+      onConfirm: () => {
+        const current = conflictModalRef.current;
+        conflictModalRef.current = null;
+        setConflictModal(null);
+        current?.resolve(true);
+      },
+      onCancel: () => {
+        const current = conflictModalRef.current;
+        conflictModalRef.current = null;
+        setConflictModal(null);
+        current?.resolve(false);
+      },
+    }),
+  );
 }

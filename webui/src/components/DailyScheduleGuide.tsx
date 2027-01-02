@@ -172,7 +172,7 @@ function PromptCopy({
   checkButton?: ReactNode;
 }) {
   const [showText, setShowText] = useState(false);
-  const [feedback, setFeedback] = useState<"clipboard" | "draft" | "cancelled" | "manual" | undefined>();
+  const [feedback, setFeedback] = useState<"clipboard" | "agent_run" | "cancelled" | "manual" | undefined>();
   const generation = useRef(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const textId = useId();
@@ -219,7 +219,7 @@ function PromptCopy({
       resetKey: "daily_schedule",
     });
     if (result.ok) {
-      setFeedback("draft");
+      setFeedback("agent_run");
       onTransferred?.();
     }
   };
@@ -276,7 +276,9 @@ function PromptCopy({
       </div>
       <div className="daily-schedule__message" role="status">
         {feedback === "manual" && showText && <p>剪贴板不可用，可以全选并手动复制。</p>}
-        {feedback === "draft" && <p>已填入对话草稿，请前往对话框核对并发送。</p>}
+        {feedback === "agent_run" && (
+          <p>已启动 {defaultAgent?.displayName ?? "Agent"} 协作分析，请在右侧实时会话抽屉中查看进度并按需审批。</p>
+        )}
         {feedback === "cancelled" && <p>已取消填入对话。</p>}
         {feedback === "clipboard" && (
           <p>{onTransferred ? "已复制。打开 Agent 的聊天框，粘贴并发送这条消息。" : "已复制每次任务正文"}</p>

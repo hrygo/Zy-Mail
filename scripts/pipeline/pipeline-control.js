@@ -4,6 +4,7 @@ import { createAgentResult, errorAgentResult, writeAgentResult } from "../../src
 import { config } from "../../src/config.js";
 import { closeDb, getDb, initSchema } from "../../src/db/index.js";
 import { openReadOnlyDb, withReadSnapshot } from "../../src/db/read-only.js";
+import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
 import { ArgumentError, parseStrictArgs } from "../../src/operations/args.js";
 import { readCommandJson } from '../../src/cli/json-input.js';
 import { schemaForSubcommand } from '../../src/cli/command-schemas.js';
@@ -251,6 +252,12 @@ async function main() {
   const jsonCommand = ['analysis-read', 'context-read', 'evidence-read', 'evidence-open', 'analysis-submit', 'run-session'].includes(subcommand);
   const input = jsonCommand ? await readCommandJson('pipeline', subcommand, args.slice(1),
     { rejectDuplicateKeys: ['analysis-read', 'analysis-submit', 'run-session', 'evidence-open'].includes(subcommand) }) : null;
+  if (isAgentHandoffCaller() && input && typeof input === "object" && input.evidence_session) {
+    throw Object.assign(
+      new Error("evidence_session is forbidden under desktop-agent-handoff"),
+      { code: "EVIDENCE_SESSION_FORBIDDEN" },
+    );
+  }
   if ((subcommand === 'analysis-read' || subcommand === 'evidence-open') && !isValidDailyReportDate(input.report_date)) {
     throw Object.assign(new TypeError('Invalid report date'), { code: 'INVALID_ARGUMENT' });
   }

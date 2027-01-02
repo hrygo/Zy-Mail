@@ -23,6 +23,7 @@ export class AcpSessionPool {
   #nowFn;
   #activeRuns = new Set();
   #workersByRunId = new Map();
+  #closed = false;
 
   constructor({
     maxConcurrentRuns = MAX_CONCURRENT_RUNS,
@@ -63,7 +64,13 @@ export class AcpSessionPool {
   }
 
   acquireActiveSlot(runId) {
-    if (this.#activeRuns.has(runId)) return;
+    if (this.#activeRuns.has(runId)) {
+      throw new WorkspaceError(
+        "RUN_BUSY",
+        `Agent run ${runId} is already active`,
+        { status: 409, retryable: true },
+      );
+    }
     if (this.#activeRuns.size >= this.#maxConcurrentRuns) {
       throw new WorkspaceError(
         "MAX_CONCURRENT_RUNS",
@@ -96,6 +103,12 @@ export class AcpSessionPool {
    * worker (LRU) first if the warm pool is at `MAX_WARM_WORKERS`.
    */
   async registerWorker(runId, providerId, worker) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
+        status: 503,
+        retryable: false,
+      });
+    }
     const existing = this.#workersByRunId.get(runId);
     if (existing) {
       if (existing.worker === worker) return worker;
@@ -112,6 +125,18 @@ export class AcpSessionPool {
         );
       }
       await this.evictWorker(victim.runId);
+    }
+
+    if (this.#closed) {
+      try {
+        await worker?.close?.({ graceMs: this.#processKillGraceMs });
+      } catch {
+        // Best-effort worker cleanup.
+      }
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
+        status: 503,
+        retryable: false,
+      });
     }
 
     const entry = {
@@ -196,9 +221,10 @@ export class AcpSessionPool {
     return victims;
   }
 
-  async close() {
+  async close({ graceMs = this.#processKillGraceMs } = {}) {
+    this.#closed = true;
     const runIds = [...this.#workersByRunId.keys()];
-    await Promise.allSettled(runIds.map((runId) => this.evictWorker(runId)));
+    await Promise.allSettled(runIds.map((runId) => this.evictWorker(runId, { graceMs })));
     this.#activeRuns.clear();
   }
 

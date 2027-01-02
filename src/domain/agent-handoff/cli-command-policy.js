@@ -6,6 +6,8 @@
  * and the CLI router caller guard.
  */
 
+import { posix as posixPath, win32 as win32Path } from "node:path";
+
 export const AGENT_HANDOFF_CALLER = "desktop-agent-handoff";
 export const AGENT_TRANSPORT_ACP = "acp";
 export const AGENT_TRANSPORT_HEADLESS = "headless";
@@ -122,6 +124,9 @@ export const CLI_COMMAND_POLICY = freezeDeep({
       import: "L2",
       repair: "L3",
     },
+    flagOverrides: {
+      "--evidence-session": "L3",
+    },
   },
   draft: {
     defaultLevel: "L3",
@@ -227,6 +232,9 @@ export const CLI_COMMAND_POLICY = freezeDeep({
       "evidence-open": "L3",
       "analysis-submit": "L3",
       "run-session": "L3",
+    },
+    flagOverrides: {
+      "--evidence-session": "L3",
     },
   },
   "search-index": {
@@ -350,10 +358,10 @@ const SHELL_METACHARACTER_CHECKS = Object.freeze([
   { name: "semicolon", pattern: /;/ },
   { name: "ampersand", pattern: /&/ },
   { name: "pipe", pattern: /\|/ },
-  { name: "command_substitution", pattern: /\$\(/ },
-  { name: "parameter_expansion", pattern: /\$\{/ },
+  { name: "dollar_expansion", pattern: /\$/ },
   { name: "backtick", pattern: /`/ },
-  { name: "windows_env_expansion", pattern: /%[^%\s]+%/ },
+  { name: "bang_expansion", pattern: /!/ },
+  { name: "percent_expansion", pattern: /%/ },
   { name: "redirection", pattern: /[<>]/ },
 ]);
 
@@ -445,19 +453,12 @@ export function tokenizeShellCommand(rawCommand) {
       continue;
     }
 
+    if (ch === "~" || ch === "*" || ch === "?" || ch === "[" || ch === "]") {
+      return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "glob_or_tilde" };
+    }
+
     if (ch === "\\") {
-      const next = rawCommand[index + 1];
-      if (next === undefined) {
-        return { ok: false, tokens: [], reason: "unclosed_quote", detail: "trailing_escape" };
-      }
-      if (next === " " || next === "\t" || next === "'" || next === "\"" || next === "\\") {
-        current += next;
-        index += 1;
-      } else {
-        current += ch;
-      }
-      inToken = true;
-      continue;
+      return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "backslash_escape" };
     }
 
     current += ch;
@@ -474,16 +475,75 @@ export function tokenizeShellCommand(rawCommand) {
   return { ok: true, tokens, reason: null };
 }
 
+function normalizeAllowedExecutablePath(rawPath, { platform = process.platform, resolvePath = null } = {}) {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.endsWith("/") || trimmed.endsWith("\\")) return null;
+
+  let candidate = trimmed;
+  if (typeof resolvePath === "function") {
+    try {
+      const resolved = resolvePath(trimmed);
+      if (typeof resolved !== "string" || !resolved.trim()) return null;
+      candidate = resolved.trim();
+    } catch {
+      return null;
+    }
+  }
+
+  const isWinStyle = platform === "win32" || /^[A-Za-z]:[\\/]/.test(candidate) || candidate.startsWith("\\\\");
+  const isAbsolute = isWinStyle ? win32Path.isAbsolute(candidate) : posixPath.isAbsolute(candidate);
+  if (!isAbsolute) return null;
+
+  const rawSegments = candidate.split(/[\\/]/);
+  if (typeof resolvePath !== "function" && rawSegments.some((seg) => seg === "." || seg === "..")) {
+    return null;
+  }
+
+  const normalized = isWinStyle ? win32Path.normalize(candidate) : posixPath.normalize(candidate);
+  return platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
 /**
  * Check whether the first token names the `zy-mail` CLI executable.
+ *
+ * Bare executable names (`zy-mail`, `zy-mail.cmd`, `zy-mail.js`) are allowed.
+ * Any path-qualified token (`/` or `\`) is rejected by default unless it
+ * matches an explicit entry in `allowedExecutablePaths` (and has a valid
+ * zy-mail basename).
  */
-export function isZyMailExecutableToken(token) {
+export function isZyMailExecutableToken(
+  token,
+  { allowedExecutablePaths = null, platform = process.platform, resolvePath = null } = {},
+) {
   if (typeof token !== "string") return false;
   const trimmed = token.trim();
   if (!trimmed || trimmed.endsWith("/") || trimmed.endsWith("\\")) return false;
+
+  const hasSeparator = trimmed.includes("/") || trimmed.includes("\\");
+  if (!hasSeparator) {
+    return ZYMAIL_EXECUTABLES.has(trimmed.toLowerCase());
+  }
+
   const segments = trimmed.split(/[\\/]/);
   const basename = segments[segments.length - 1].toLowerCase();
-  return ZYMAIL_EXECUTABLES.has(basename);
+  if (!ZYMAIL_EXECUTABLES.has(basename)) return false;
+
+  const allowedEntries = Array.isArray(allowedExecutablePaths)
+    ? allowedExecutablePaths
+    : (allowedExecutablePaths instanceof Set ? [...allowedExecutablePaths] : null);
+  if (!allowedEntries || allowedEntries.length === 0) return false;
+
+  const normalizedToken = normalizeAllowedExecutablePath(trimmed, { platform, resolvePath });
+  if (!normalizedToken) return false;
+
+  for (const entry of allowedEntries) {
+    const normalizedAllowed = normalizeAllowedExecutablePath(entry, { platform, resolvePath });
+    if (normalizedAllowed && normalizedAllowed === normalizedToken) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -688,7 +748,7 @@ export function classifyZyMailArgv(argv) {
  * Parse and classify either a raw shell command string or an argv array
  * whose first token must identify the `zy-mail` executable.
  */
-export function parseAndClassifyZyMailCommand(commandOrArgv) {
+export function parseAndClassifyZyMailCommand(commandOrArgv, options = {}) {
   let tokens;
   if (typeof commandOrArgv === "string") {
     const lexed = tokenizeShellCommand(commandOrArgv);
@@ -709,7 +769,8 @@ export function parseAndClassifyZyMailCommand(commandOrArgv) {
   }
 
   const [executable, ...restArgv] = tokens;
-  if (!isZyMailExecutableToken(executable)) {
+  const { allowedExecutablePaths = null, platform = process.platform, resolvePath = null } = options ?? {};
+  if (!isZyMailExecutableToken(executable, { allowedExecutablePaths, platform, resolvePath })) {
     return makeDenyResult("not_zymail_command");
   }
 

@@ -9,7 +9,8 @@
  * remote mail delivery itself.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 
 import {
@@ -18,6 +19,8 @@ import {
   safeErrorMessage,
   writeAgentResult,
 } from "../../src/cli/agent-result.js";
+import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
+import { recordAgentRunArtifact } from "../../src/services/agent-artifact-recorder.js";
 import { closeDb, getDb, initSchema } from "../../src/db/index.js";
 import { openReadOnlyDb } from "../../src/db/read-only.js";
 import { paths } from "../../src/paths.js";
@@ -89,6 +92,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   DRAFT_TEMPLATE_SOURCE_REQUIRED: "a template source file is required",
   DRAFT_TEMPLATE_SOURCE_UNREADABLE: "template source file could not be read",
   DRAFT_TEMPLATE_SOURCE_SYMLINK: "template source cannot be a symbolic link",
+  DRAFT_TEMPLATE_SOURCE_FORBIDDEN: "template source path is outside the allowed working directory",
   DRAFT_TEMPLATE_SOURCE_INVALID: "template source must be a regular file",
   DRAFT_TEMPLATE_SOURCE_TOO_LARGE: "template source exceeds the 512 KiB limit",
   DRAFT_TEMPLATE_SOURCE_ENCODING_INVALID: "template source must be UTF-8",
@@ -212,6 +216,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   APPROVAL_ACTOR_INVALID: "UI approval actor is invalid",
   DRAFT_NOT_PREVIEWABLE: "Draft cannot be previewed in its current state",
   DRAFT_DELIVERY_AUTHORIZATION_UNAVAILABLE: "Draft delivery authorization is unavailable",
+  SPAM_BLOCKED: "Blocked: target email or attachment is classified as spam",
   DB_NOT_INITIALIZED: "Local database is not initialized; run zy-mail doctor",
   DB_SCHEMA_NOT_READY: "Local database schema is not ready; run zy-mail migrate --dry-run",
   DB_OPEN_FAILED: "Cannot open the local database for reading",
@@ -781,6 +786,96 @@ function parseInputFile(inputPath) {
   }
 }
 
+function resolveCanonicalPath(rawPath) {
+  const abs = resolve(rawPath);
+  try {
+    return realpathSync(abs);
+  } catch {
+    const trailing = [];
+    let current = abs;
+    while (true) {
+      const parent = dirname(current);
+      if (parent === current) return abs;
+      trailing.unshift(basename(current));
+      current = parent;
+      try {
+        return join(realpathSync(current), ...trailing);
+      } catch {
+        // Walk up to nearest existing ancestor.
+      }
+    }
+  }
+}
+
+function isWithinOrEqual(candidate, rootDir) {
+  const rel = relative(rootDir, candidate);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function isStrictlyInside(candidate, rootDir) {
+  const rel = relative(rootDir, candidate);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+function hasSymlinkSegmentInsideCwd(realCwd, absTarget) {
+  let cursor = absTarget;
+  while (true) {
+    const parent = dirname(cursor);
+    if (parent === cursor) return true;
+    try {
+      if (lstatSync(cursor).isSymbolicLink()) return true;
+    } catch {
+      return true;
+    }
+    cursor = parent;
+    try {
+      if (realpathSync(cursor) === realCwd) return false;
+    } catch {
+      return true;
+    }
+  }
+}
+
+function assertAgentTemplateSourcePathAllowed(inputPath) {
+  if (!isAgentHandoffCaller() || !inputPath || inputPath === "-") return;
+
+  let realCwd;
+  try {
+    realCwd = realpathSync(process.cwd());
+  } catch {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path could not be verified against working directory");
+  }
+  const zymailHomeCanonical = resolveCanonicalPath(paths.home);
+  const absTarget = resolve(inputPath);
+
+  let stat;
+  try {
+    stat = lstatSync(absTarget);
+  } catch {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
+  }
+  if (stat.isSymbolicLink()) {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_SYMLINK", "template source cannot be a symbolic link");
+  }
+
+  let realTarget;
+  try {
+    realTarget = realpathSync(absTarget);
+  } catch {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
+  }
+
+  if (!isStrictlyInside(realTarget, realCwd)) {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path must stay strictly inside the working directory");
+  }
+  if (isWithinOrEqual(realTarget, zymailHomeCanonical)) {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path inside ZYMAIL_HOME is forbidden");
+  }
+  if (hasSymlinkSegmentInsideCwd(realCwd, absTarget)) {
+    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path must stay inside the working directory without symlinks");
+  }
+}
+
 function readTemplateSource(inputPath) {
   let bytes;
   let inferredFormat = null;
@@ -794,6 +889,7 @@ function readTemplateSource(inputPath) {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }
   } else {
+    assertAgentTemplateSourcePathAllowed(inputPath);
     let stat;
     try {
       stat = lstatSync(inputPath);
@@ -1089,29 +1185,8 @@ function invocationWrites(subcommand) {
   return ["prepare", "prepare-template", "create", "revise", "preview", "send", "cancel"].includes(subcommand);
 }
 
-const AGENT_RUN_ID_PATTERN = /^ar_[A-Za-z0-9_-]+$/;
-
-function isIgnorableArtifactRecordError(error) {
-  const code = String(error?.code || "");
-  const errcode = Number(error?.errcode);
-  const message = String(error?.message || "");
-  if (code.includes("READONLY") || /readonly/i.test(message)) return false;
-  if (code === "SQLITE_CONSTRAINT_FOREIGNKEY" || errcode === 787) return true;
-  if (/FOREIGN KEY constraint failed/i.test(message)) return true;
-  if (/no such table:\s*agent_run_artifacts/i.test(message)) return true;
-  return false;
-}
-
 function recordDraftArtifactIfPersisted(db, draftId) {
-  const runId = process.env.ZYMAIL_AGENT_RUN_ID;
-  if (!runId || !AGENT_RUN_ID_PATTERN.test(runId) || !draftId) return;
-  try {
-    db.prepare(
-      "INSERT OR IGNORE INTO agent_run_artifacts (run_id, artifact_kind, artifact_id, created_at) VALUES (?, 'draft', ?, ?)",
-    ).run(runId, String(draftId), new Date().toISOString());
-  } catch (error) {
-    if (!isIgnorableArtifactRecordError(error)) throw error;
-  }
+  recordAgentRunArtifact(db, { kind: "draft", ids: draftId ? [draftId] : [] });
 }
 
 async function run() {
@@ -1270,9 +1345,9 @@ async function run() {
           sideEffects: sideEffects({ localRead: true, localWrite: false }),
         }), 10);
       }
+      recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id);
       preparationReplayed = prepared.replayed === true;
       if (!invocation.preview) {
-        recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id);
         return emit(resultFor("prepare-template", { ...prepared, template: templateArtifact }, { write: !prepared.replayed }), 0);
       }
       const { grants } = createMailDraftWorkflow({ db, objectStore: createObjectStore() });
@@ -1294,7 +1369,6 @@ async function run() {
           recipients: prepared.recipients,
         },
       };
-      recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id ?? data?.draft_id);
       return emit(previewResult(data, draftPreviewWarnings({ db, preview: preview.preview }), !prepared.replayed || !preview.replayed), 0);
     } else if (invocation.subcommand === "revise") {
       data = await service.appendRevision(invocation.draftId, input);

@@ -13,6 +13,8 @@
 import { getDb, initSchema, closeDb } from "../../src/db/index.js";
 import { openReadOnlyDb } from "../../src/db/read-only.js";
 import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
+import { assertEmailNotSpam, nonSpamEmailSqlPredicate } from "../../src/services/agent-spam-guard.js";
+import { recordAgentRunArtifact } from "../../src/services/agent-artifact-recorder.js";
 import { execLarkCli } from "../../src/constants.js";
 import { config } from "../../src/config.js";
 import { paths } from "../../src/paths.js";
@@ -29,37 +31,9 @@ const args = argv.slice(1);
 // Agent call has to read the env var or it would print human text into a pipe.
 const AGENT_JSON = argv.includes("--agent-json") || process.env.ZYMAIL_AGENT_JSON === "1";
 const DEFAULT_OUTCOME = "完成（未记录结果）";
-const AGENT_RUN_ID_PATTERN = /^ar_[A-Za-z0-9_-]+$/;
-
-function isIgnorableArtifactRecordError(error) {
-  const code = String(error?.code || "");
-  const errcode = Number(error?.errcode);
-  const message = String(error?.message || "");
-  if (code.includes("READONLY") || /readonly/i.test(message)) return false;
-  if (code === "SQLITE_CONSTRAINT_FOREIGNKEY" || errcode === 787) return true;
-  if (/FOREIGN KEY constraint failed/i.test(message)) return true;
-  if (/no such table:\s*agent_run_artifacts/i.test(message)) return true;
-  return false;
-}
 
 function recordTodoArtifactsIfChanged(writableDb, todoIds) {
-  const runId = process.env.ZYMAIL_AGENT_RUN_ID;
-  if (!runId || !AGENT_RUN_ID_PATTERN.test(runId) || !writableDb) return;
-  const ids = Array.isArray(todoIds) ? todoIds : [];
-  if (ids.length === 0) return;
-  const now = new Date().toISOString();
-  try {
-    const stmt = writableDb.prepare(
-      "INSERT OR IGNORE INTO agent_run_artifacts (run_id, artifact_kind, artifact_id, created_at) VALUES (?, 'todo', ?, ?)",
-    );
-    for (const rawId of ids) {
-      const id = Number(rawId);
-      if (!Number.isSafeInteger(id) || id < 1) continue;
-      stmt.run(runId, String(id), now);
-    }
-  } catch (error) {
-    if (!isIgnorableArtifactRecordError(error)) throw error;
-  }
+  recordAgentRunArtifact(writableDb, { kind: "todo", ids: todoIds });
 }
 
 const C = {
@@ -74,8 +48,13 @@ const C = {
 
 function main() {
   if (AGENT_JSON) return runAgent();
-  const db = getDb();
-  initSchema(db);
+  if (!["list", "unclosed", "done", "complete", "skip", "close-replied", "clear"].includes(cmd)) {
+    console.error(C.red(`Unknown todo command: ${cmd}`));
+    process.exit(1);
+  }
+  const readOnly = cmd === "list" || cmd === "unclosed";
+  const db = readOnly ? openReadOnlyDb(paths.db) : getDb();
+  if (!readOnly) initSchema(db);
 
   try {
     switch (cmd) {
@@ -98,12 +77,10 @@ function main() {
       case "clear":
         clearExpiredTodos(db);
         break;
-      default:
-        console.error(C.red(`Unknown todo command: ${cmd}`));
-        process.exit(1);
     }
   } finally {
-    closeDb();
+    if (readOnly) db.close();
+    else closeDb();
   }
 }
 
@@ -270,7 +247,17 @@ function agentJson(db, parsed) {
 
   if (cmd === "done" || cmd === "complete" || cmd === "skip") {
     const id = parsed.positionals.id;
-    const item = readActionItem(db, id);
+    let item;
+    try {
+      item = readActionItem(db, id);
+    } catch (error) {
+      finish(errorAgentResult({
+        command: "todo",
+        error,
+        sideEffects: { localRead: true },
+      }), 1);
+      return;
+    }
     if (!item) {
       finish(errorAgentResult({
         command: "todo",
@@ -356,10 +343,25 @@ function agentJson(db, parsed) {
 
 function selectBulkTodoItems(db, { emailId, cutoff }) {
   if (cutoff !== null) {
+    if (isAgentHandoffCaller()) {
+      return db.prepare(`
+        SELECT ai.id, ai.version, ai.feishu_task_id
+        FROM action_items ai
+        JOIN emails e ON e.id = ai.email_id
+        WHERE ai.status = 'pending'
+          AND ai.deadline IS NOT NULL
+          AND ai.deadline < ?
+          AND ${nonSpamEmailSqlPredicate("e")}
+        ORDER BY ai.id
+      `).all(cutoff);
+    }
     return db.prepare("SELECT id, version, feishu_task_id FROM action_items WHERE status = 'pending' AND deadline IS NOT NULL AND deadline < ? ORDER BY id").all(cutoff);
   }
   const source = db.prepare("SELECT id FROM emails WHERE id = ?").get(emailId);
   if (!source) throw Object.assign(new Error(`Email ${emailId} not found`), { code: "NOT_FOUND" });
+  if (isAgentHandoffCaller()) {
+    assertEmailNotSpam(db, emailId);
+  }
   const replied = db.prepare(`SELECT 1 FROM email_triage et JOIN emails src ON src.id = et.email_id
     WHERE et.email_id = ? AND et.state = 'handled' AND src.direction = 'inbound'
       AND EXISTS (SELECT 1 FROM emails sent WHERE sent.thread_id = src.thread_id
@@ -369,12 +371,13 @@ function selectBulkTodoItems(db, { emailId, cutoff }) {
 }
 
 function listTodos(db) {
+  const spamClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
   const rows = db.prepare(`
     SELECT ai.id, ai.description, ai.deadline, ai.priority, ai.status,
            e.subject, e.date
     FROM action_items ai
     JOIN emails e ON e.id = ai.email_id
-    WHERE ai.status = 'pending'
+    WHERE ai.status = 'pending'${spamClause}
     ORDER BY ai.deadline ASC, ai.priority DESC
   `).all();
 
@@ -476,6 +479,14 @@ function closeReplied(db, args) {
     console.error(C.red(`Error: Email ${emailId} not found.`));
     process.exit(1);
   }
+  if (isAgentHandoffCaller()) {
+    try {
+      assertEmailNotSpam(db, emailId);
+    } catch (error) {
+      console.error(C.red(`Error: [${error.code}] ${error.message}`));
+      process.exit(1);
+    }
+  }
   const replied = db.prepare(`
     SELECT 1
       FROM email_triage et
@@ -549,13 +560,21 @@ function markTodo(db, rawArgs, status) {
   const id = parsed.positionals.id;
   const outcome = status === "done" ? (parsed.values["--outcome"] ?? null) : null;
 
-  const todo = db.prepare("SELECT description, feishu_task_id, version, status FROM action_items WHERE id = ?").get(id);
+  const todo = db.prepare("SELECT description, feishu_task_id, version, status, email_id FROM action_items WHERE id = ?").get(id);
   if (!todo) {
     console.error(C.red(`Error: Action item with ID ${id} not found.`));
     process.exit(1);
   }
 
   const agentHandoffCaller = isAgentHandoffCaller();
+  if (agentHandoffCaller) {
+    try {
+      assertEmailNotSpam(db, todo.email_id);
+    } catch (error) {
+      console.error(C.red(`Error: [${error.code}] ${error.message}`));
+      process.exit(1);
+    }
+  }
   if (status === "done") {
     try {
       const result = completeActionItem(db, id, {
@@ -611,9 +630,12 @@ function clearExpiredTodos(db) {
   const sevenDaysAgo = getCstDate(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
   
   // Find pending items past their deadline by more than 7 days
+  const spamClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
   const expired = db.prepare(`
-    SELECT id, description, deadline, version FROM action_items
-    WHERE status = 'pending' AND deadline IS NOT NULL AND deadline < ?
+    SELECT ai.id, ai.description, ai.deadline, ai.version
+    FROM action_items ai
+    JOIN emails e ON e.id = ai.email_id
+    WHERE ai.status = 'pending' AND ai.deadline IS NOT NULL AND ai.deadline < ?${spamClause}
   `).all(sevenDaysAgo);
 
   if (expired.length === 0) {

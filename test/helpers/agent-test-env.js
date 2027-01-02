@@ -13,7 +13,9 @@ import { join } from "node:path";
 export const ORIGINAL_HOST_HOME = process.env.HOME || process.env.USERPROFILE || "";
 export const ORIGINAL_ZYMAIL_HOME = process.env.ZYMAIL_HOME || "";
 
-export const AGENT_TEST_PROCESS_ROOT = mkdtempSync(join(tmpdir(), "zymail-agent-test-"));
+const initialTmpDir = tmpdir();
+mkdirSync(initialTmpDir, { recursive: true });
+export const AGENT_TEST_PROCESS_ROOT = mkdtempSync(join(initialTmpDir, "zymail-agent-test-"));
 
 const processDirs = {
   HOME: join(AGENT_TEST_PROCESS_ROOT, "home"),
@@ -23,6 +25,9 @@ const processDirs = {
   XDG_DATA_HOME: join(AGENT_TEST_PROCESS_ROOT, "xdg-data"),
   APPDATA: join(AGENT_TEST_PROCESS_ROOT, "appdata"),
   LOCALAPPDATA: join(AGENT_TEST_PROCESS_ROOT, "localappdata"),
+  TMPDIR: join(AGENT_TEST_PROCESS_ROOT, "tmp"),
+  TMP: join(AGENT_TEST_PROCESS_ROOT, "tmp"),
+  TEMP: join(AGENT_TEST_PROCESS_ROOT, "tmp"),
 };
 
 for (const dir of new Set(Object.values(processDirs))) {
@@ -76,8 +81,9 @@ export function createIsolatedAgentTestContext({ dbMode = "file" } = {}) {
   const xdgDataHome = join(caseRoot, "xdg-data");
   const appData = join(caseRoot, "appdata");
   const localAppData = join(caseRoot, "localappdata");
+  const tmpDir = join(caseRoot, "tmp");
 
-  for (const dir of [home, zymailHome, dataDir, attachmentRoot, xdgConfigHome, xdgDataHome, appData, localAppData]) {
+  for (const dir of [home, zymailHome, dataDir, attachmentRoot, xdgConfigHome, xdgDataHome, appData, localAppData, tmpDir]) {
     mkdirSync(dir, { recursive: true });
   }
 
@@ -96,6 +102,9 @@ export function createIsolatedAgentTestContext({ dbMode = "file" } = {}) {
   env.XDG_DATA_HOME = xdgDataHome;
   env.APPDATA = appData;
   env.LOCALAPPDATA = localAppData;
+  env.TMPDIR = tmpDir;
+  env.TMP = tmpDir;
+  env.TEMP = tmpDir;
 
   let cleaned = false;
   const ctx = {
@@ -105,6 +114,7 @@ export function createIsolatedAgentTestContext({ dbMode = "file" } = {}) {
     dbPath,
     zymailHome,
     attachmentRoot,
+    tmpDir,
     env,
     async cleanup() {
       if (cleaned) return;

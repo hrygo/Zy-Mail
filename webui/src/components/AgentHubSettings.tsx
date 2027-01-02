@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AGENT_PROVIDER_ORDER,
   connectAgent,
@@ -6,7 +6,6 @@ import {
   disconnectAgent,
   ensureDesktopCliWrapperReady,
   fetchAgents,
-  getTauriInvoke,
   openAgentInstallPage,
   setDefaultAgent,
   useAgentHandoffContext,
@@ -19,6 +18,7 @@ import {
   type ProviderSkillHealth,
   type ProviderStatusDto,
 } from "../agent-handoff";
+import { hasTauriBridge } from "../utils/hostSurface";
 import { ConfirmModal } from "./ConfirmModal";
 import { Callout, StatusBadge, type StatusTone } from "./ui";
 
@@ -127,14 +127,29 @@ export function AgentHubSettings({
     resolve: (confirmed: boolean) => void;
   } | null>(null);
 
+  const refreshAgents = ctx?.refreshAgents;
+  const ctxHasProviders = Boolean(ctx && ctx.providers.length > 0);
+  const providerConfirmConflict = ctx?.confirmCliWrapperConflict;
+  const didInitLoadRef = useRef(false);
+  const conflictModalRef = useRef(conflictModal);
+  conflictModalRef.current = conflictModal;
+
+  useEffect(() => () => {
+    const pending = conflictModalRef.current;
+    if (pending) {
+      conflictModalRef.current = null;
+      pending.resolve(false);
+    }
+  }, []);
+
   const loadList = useCallback(
     async (refresh = false) => {
       if (refresh) setScanning(true);
       else setLoading(true);
       setFeedbackError(null);
       try {
-        if (ctx) {
-          const res = await ctx.refreshAgents(refresh);
+        if (refreshAgents) {
+          const res = await refreshAgents(refresh);
           if (res?.providers) {
             setLocalProviders(sortInFixedOrder(res.providers));
             setLocalIsDesktopShell(Boolean(res.isDesktopShell));
@@ -153,12 +168,15 @@ export function AgentHubSettings({
         setScanning(false);
       }
     },
-    [ctx],
+    [refreshAgents],
   );
 
   useEffect(() => {
+    if (didInitLoadRef.current) return;
+    didInitLoadRef.current = true;
+    if (ctxHasProviders) return;
     void loadList(false);
-  }, [loadList]);
+  }, [ctxHasProviders, loadList]);
 
   const providers = useMemo(() => {
     if (ctx && ctx.providers.length > 0) {
@@ -167,15 +185,22 @@ export function AgentHubSettings({
     return localProviders;
   }, [ctx, localProviders]);
 
-  const hasTauri = Boolean(getTauriInvoke());
-  const effectiveDesktop = isStandaloneDesktop ?? (hasTauri || localIsDesktopShell);
+  const effectiveError = feedbackError || ctx?.error || null;
+  const hasTauri = hasTauriBridge();
+  const effectiveDesktop = isStandaloneDesktop ?? (hasTauri || localIsDesktopShell || Boolean(ctx?.isDesktopShell));
 
   const askConflictConfirmation = useCallback(
-    (status: DesktopCliWrapperStatus): Promise<boolean> =>
-      new Promise<boolean>((resolve) => {
-        setConflictModal({ status, resolve });
-      }),
-    [],
+    (status: DesktopCliWrapperStatus): Promise<boolean> => {
+      if (providerConfirmConflict) {
+        return providerConfirmConflict(status);
+      }
+      return new Promise<boolean>((resolve) => {
+        const entry = { status, resolve };
+        conflictModalRef.current = entry;
+        setConflictModal(entry);
+      });
+    },
+    [providerConfirmConflict],
   );
 
   const handleConnect = async (
@@ -338,9 +363,9 @@ export function AgentHubSettings({
         </div>
       </div>
 
-      {feedbackError && (
+      {effectiveError && (
         <Callout tone="danger" live="assertive" compact data-testid="agent-hub-error">
-          {feedbackError}
+          {effectiveError}
         </Callout>
       )}
       {feedbackNotice && (
@@ -669,23 +694,27 @@ export function AgentHubSettings({
         </div>
       )}
 
-      <ConfirmModal
-        isOpen={conflictModal !== null}
-        title="检测到外部 zy-mail 命令行冲突"
-        message={`目标路径${conflictModal?.status.wrapperPath ? `（${conflictModal.status.wrapperPath}）` : ""}已存在未归属的 zy-mail 文件。是否先自动备份原文件并接管为当前桌面 App 托管命令？`}
-        confirmText="备份并接管"
-        cancelText="取消接入"
-        onConfirm={() => {
-          const current = conflictModal;
-          setConflictModal(null);
-          current?.resolve(true);
-        }}
-        onCancel={() => {
-          const current = conflictModal;
-          setConflictModal(null);
-          current?.resolve(false);
-        }}
-      />
+      {!providerConfirmConflict && (
+        <ConfirmModal
+          isOpen={conflictModal !== null}
+          title="检测到外部 zy-mail 命令行冲突"
+          message={`目标路径${conflictModal?.status.wrapperPath ? `（${conflictModal.status.wrapperPath}）` : ""}已存在未归属的 zy-mail 文件。是否先自动备份原文件并接管为当前桌面 App 托管命令？`}
+          confirmText="备份并接管"
+          cancelText="取消接入"
+          onConfirm={() => {
+            const current = conflictModalRef.current;
+            conflictModalRef.current = null;
+            setConflictModal(null);
+            current?.resolve(true);
+          }}
+          onCancel={() => {
+            const current = conflictModalRef.current;
+            conflictModalRef.current = null;
+            setConflictModal(null);
+            current?.resolve(false);
+          }}
+        />
+      )}
     </section>
   );
 }

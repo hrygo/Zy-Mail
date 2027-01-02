@@ -20,6 +20,7 @@ import {
   hasShellMetacharacters,
   isAgentHandoffCaller,
   isHeadlessAgentTransport,
+  isZyMailExecutableToken,
   parseAndClassifyZyMailCommand,
   stripLeadingGlobalFlags,
   tokenizeShellCommand,
@@ -48,7 +49,13 @@ import {
 import { readContextBundle } from "../src/services/agent-context-bundle.js";
 import { createAgentContextService } from "../src/workspace/agent-context.js";
 import { createContextPackService } from "../src/workspace/context-pack.js";
+import { createSituationService } from "../src/workspace/situations.js";
+import { createContextService } from "../src/workspace/contexts.js";
 import { newPublicId } from "../src/workspace/ids.js";
+import { dailyActionCandidates, listActionItems, readActionItem } from "../src/infrastructure/sqlite/action-item-store.js";
+import { resolveContactQuery } from "../src/services/contact-directory.js";
+import { lookupTargetSubject } from "../src/services/thread-subject-advisory.js";
+import { recordAgentRunArtifact } from "../src/services/agent-artifact-recorder.js";
 import { evaluateAgentCallerGuard, enforceAgentCallerGuard } from "../src/adapters/cli/agent-caller-guard.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,6 +65,9 @@ const SCRIPT_MAIL_CONTEXT = join(REPO_ROOT, "scripts/pipeline/mail-context.js");
 const SCRIPT_CONTEXT_PACK = join(REPO_ROOT, "scripts/pipeline/context-pack.js");
 const SCRIPT_ATTACHMENT_REGISTER = join(REPO_ROOT, "scripts/pipeline/attachment-register.js");
 const SCRIPT_TODO_MANAGER = join(REPO_ROOT, "scripts/pipeline/todo-manager.js");
+const SCRIPT_EMAIL_TEMPLATES = join(REPO_ROOT, "scripts/pipeline/email-templates.js");
+const SCRIPT_DRAFTS = join(REPO_ROOT, "scripts/pipeline/drafts.js");
+const SCRIPT_PIPELINE_CONTROL = join(REPO_ROOT, "scripts/pipeline/pipeline-control.js");
 
 const REMOTE_OR_EXTERNAL_EFFECTS = new Set([
   "WRITE_REMOTE",
@@ -66,11 +76,12 @@ const REMOTE_OR_EXTERNAL_EFFECTS = new Set([
   "DESTRUCTIVE_REMOTE",
 ]);
 
-function runNodeScript(scriptPath, args, env) {
+function runNodeScript(scriptPath, args, env, { cwd = REPO_ROOT, input = undefined } = {}) {
   try {
     const stdout = execFileSync(process.execPath, [scriptPath, ...args], {
-      cwd: REPO_ROOT,
+      cwd,
       env,
+      input,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -299,8 +310,17 @@ describe("CLI command policy & COMMAND_CATALOG anti-drift gate", () => {
       "zy-mail query search $(whoami)",
       "zy-mail query search $(unclosed",
       "zy-mail query search ${HOME}",
+      "zy-mail query search $OPENAI_API_KEY",
+      "zy-mail doctor $'--online'",
       "zy-mail query search `id`",
+      "zy-mail query search !VAR!",
       "zy-mail query search %USERPROFILE%",
+      "zy-mail query search %MY VAR%",
+      "zy-mail query search ~",
+      "zy-mail query search ~/.ssh/*",
+      "zy-mail query search foo?",
+      "zy-mail query search [a-z]",
+      "zy-mail doctor --\\online",
       "zy-mail query stats > /tmp/out",
       "zy-mail query stats < /etc/passwd",
       "zy-mail query stats\necho hi",
@@ -321,9 +341,20 @@ describe("CLI command policy & COMMAND_CATALOG anti-drift gate", () => {
     assert.deepEqual(tokenizeShellCommand("zy-mail query search --keyword \"hello world\"").tokens, [
       "zy-mail", "query", "search", "--keyword", "hello world",
     ]);
+
+    // --evidence-session escalates attachment text & pipeline evidence-read to L3.
+    const attEvidence = parseAndClassifyZyMailCommand("zy-mail attachment text --id 1 --run-id run_1 --evidence-session ref_1");
+    assert.equal(attEvidence.ok, true);
+    assert.equal(attEvidence.level, "L3");
+    assert.equal(attEvidence.matchedFlag, "--evidence-session");
+
+    const pipeEvidence = parseAndClassifyZyMailCommand("zy-mail pipeline evidence-read --evidence-session=ref_1");
+    assert.equal(pipeEvidence.ok, true);
+    assert.equal(pipeEvidence.level, "L3");
+    assert.equal(pipeEvidence.matchedFlag, "--evidence-session");
   });
 
-  it("strips whitelisted leading global flags and rejects unknown leading options or --", () => {
+  it("strips whitelisted leading global flags and rejects unknown leading options, --, and unauthorized executable paths", () => {
     assert.deepEqual(stripLeadingGlobalFlags(["--agent-json", "--json", "query", "stats"]), {
       ok: true,
       strippedFlags: ["--agent-json", "--json"],
@@ -347,16 +378,64 @@ describe("CLI command policy & COMMAND_CATALOG anti-drift gate", () => {
       "sqlite3 ~/.zymail/data/mail.db 'SELECT 1'",
       "zy-mail nonexistent-cmd",
       "zy-mail query unknown-sub",
+      "./zy-mail help",
+      ".\\zy-mail.cmd help",
+      "/tmp/zy-mail help",
+      "/usr/local/bin/zy-mail --json draft prepare --input req.json",
     ]) {
       const res = parseAndClassifyZyMailCommand(bad);
       assert.equal(res.ok, false, `Expected default-deny for: ${bad}`);
       assert.equal(res.level, "L3", `Expected L3 for: ${bad}`);
     }
 
-    // Executable basename forms & argv array support.
-    assert.equal(parseAndClassifyZyMailCommand("/usr/local/bin/zy-mail --json draft prepare --input req.json").level, "L2");
-    assert.equal(parseAndClassifyZyMailCommand(["C:\\Users\\a\\zy-mail.cmd", "--agent-json", "todo", "complete", "3"]).scopeKey, "zy-mail:todo:done");
-    assert.equal(parseAndClassifyZyMailCommand(["/opt/zy/bin/zy-mail.js", "mail", "context", "--email", "1"]).level, "L1");
+    // Bare executable forms pass by default.
+    assert.equal(isZyMailExecutableToken("zy-mail"), true);
+    assert.equal(isZyMailExecutableToken("zy-mail.cmd"), true);
+    assert.equal(isZyMailExecutableToken("zy-mail.js"), true);
+    assert.equal(parseAndClassifyZyMailCommand("zy-mail --json draft prepare --input req.json").level, "L2");
+    assert.equal(parseAndClassifyZyMailCommand(["zy-mail.cmd", "--agent-json", "todo", "complete", "3"]).scopeKey, "zy-mail:todo:done");
+
+    // Path-qualified executable tokens are rejected by default even in argv arrays.
+    for (const badArgv of [
+      ["./zy-mail", "help"],
+      [".\\zy-mail.cmd", "help"],
+      ["/tmp/zy-mail", "help"],
+      ["/usr/local/bin/zy-mail", "--json", "draft", "prepare", "--input", "req.json"],
+      ["C:\\Users\\a\\zy-mail.cmd", "--agent-json", "todo", "complete", "3"],
+      ["/opt/zy/bin/zy-mail.js", "mail", "context", "--email", "1"],
+    ]) {
+      const res = parseAndClassifyZyMailCommand(badArgv);
+      assert.equal(res.ok, false, `Expected default-deny for argv: ${badArgv.join(" ")}`);
+      assert.equal(res.level, "L3");
+      assert.equal(res.reason, "not_zymail_command");
+    }
+
+    // Explicit allowedExecutablePaths match passes (strictly exact normalized match + valid basename).
+    assert.equal(
+      parseAndClassifyZyMailCommand(
+        "/usr/local/bin/zy-mail --json draft prepare --input req.json",
+        { allowedExecutablePaths: ["/usr/local/bin/zy-mail"] },
+      ).level,
+      "L2",
+    );
+    assert.equal(
+      parseAndClassifyZyMailCommand(
+        ["C:\\Users\\a\\zy-mail.cmd", "--agent-json", "todo", "complete", "3"],
+        { allowedExecutablePaths: ["c:\\users\\a\\zy-mail.cmd"], platform: "win32" },
+      ).scopeKey,
+      "zy-mail:todo:done",
+    );
+    assert.equal(
+      parseAndClassifyZyMailCommand(
+        ["/opt/zy/bin/zy-mail.js", "mail", "context", "--email", "1"],
+        { allowedExecutablePaths: new Set(["/opt/zy/bin/zy-mail.js"]) },
+      ).level,
+      "L1",
+    );
+    // Relative path, .. traversal, and non-zymail basename stay rejected even if listed.
+    assert.equal(isZyMailExecutableToken("./zy-mail", { allowedExecutablePaths: ["./zy-mail"] }), false);
+    assert.equal(isZyMailExecutableToken("/usr/local/bin/../bin/zy-mail", { allowedExecutablePaths: ["/usr/local/bin/zy-mail"] }), false);
+    assert.equal(isZyMailExecutableToken("/usr/local/bin/sh", { allowedExecutablePaths: ["/usr/local/bin/sh"] }), false);
 
     // Send commands return L3 with draft prepare hint.
     const draftSend = parseAndClassifyZyMailCommand("zy-mail draft send dr_1");
@@ -931,5 +1010,418 @@ webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test"
     const l2HeadlessTodo = runNodeScript(BIN_ZYMAIL, ["todo", "done", "1", "--agent-json"], headlessEnv);
     assert.equal(l2HeadlessTodo.status, 1);
     assert.equal(JSON.parse(l2HeadlessTodo.stdout).code, "HEADLESS_READONLY_VIOLATION");
+  });
+
+  it("enforces spam isolation in todo list/unclosed/done/skip/close-replied (agent-json & human CLI) and action-item-store", () => {
+    const { db, env } = ctx;
+    // Normal email 50 + replied outbound 51
+    insertEmail(db, { id: 50, threadId: "th_todo_ok", subject: "Normal task mail", direction: "inbound" });
+    insertEmail(db, { id: 51, threadId: "th_todo_ok", subject: "Re: Normal task mail", direction: "outbound", date: "2026-12-20T12:00:00+08:00" });
+    insertTriage(db, { emailId: 50, state: "handled" });
+    // Spam email 52 (via classification) + spam email 53 (via triage)
+    insertEmail(db, { id: 52, threadId: "th_todo_spam", subject: "Spam task mail", direction: "inbound" });
+    insertClassification(db, { emailId: 52, level: "P2", intent: "spam" });
+    insertEmail(db, { id: 53, threadId: "th_todo_spam2", subject: "Triage spam task mail", direction: "inbound" });
+    insertTriage(db, { emailId: 53, state: "spam" });
+
+    insertActionItem(db, { id: 501, emailId: 50, description: "Visible normal task" });
+    insertActionItem(db, { id: 502, emailId: 52, description: "Hidden spam task classified" });
+    insertActionItem(db, { id: 503, emailId: 53, description: "Hidden spam task triaged" });
+
+    // Direct store checks under desktop-agent-handoff vs human
+    withCallerEnv(undefined, () => {
+      assert.deepEqual(listActionItems(db, { status: "pending" }).map((r) => r.id), [501, 502, 503]);
+      assert.equal(readActionItem(db, 502).id, 502);
+    });
+    withCallerEnv("desktop-agent-handoff", () => {
+      assert.deepEqual(listActionItems(db, { status: "pending" }).map((r) => r.id), [501]);
+      assert.throws(() => readActionItem(db, 502), (err) => err.code === "SPAM_BLOCKED" && err.status === 403);
+      assert.throws(() => readActionItem(db, 503), (err) => err.code === "SPAM_BLOCKED" && err.status === 403);
+      const cand = dailyActionCandidates(db, {
+        briefing: { emails: [{ db_id: 50, thread_id: "th_todo_ok" }, { db_id: 52, thread_id: "th_todo_spam" }] },
+        principal: { scopes: ["personal"], capabilities: ["knowledge_read"] },
+        query: "task",
+      });
+      assert.deepEqual(cand.items.map((r) => r.action_id), [501]);
+    });
+
+    const handoffEnv = { ...env, ZYMAIL_CALLER: "desktop-agent-handoff" };
+
+    // --agent-json todo list & unclosed hide spam tasks
+    const listAgent = runNodeScript(SCRIPT_TODO_MANAGER, ["list", "--agent-json"], handoffEnv);
+    assert.equal(listAgent.status, 0, listAgent.stderr);
+    assert.deepEqual(JSON.parse(listAgent.stdout).data.items.map((i) => i.action_id), [501]);
+
+    const unclosedAgent = runNodeScript(SCRIPT_TODO_MANAGER, ["unclosed", "--agent-json"], handoffEnv);
+    assert.equal(unclosedAgent.status, 0, unclosedAgent.stderr);
+    assert.deepEqual(JSON.parse(unclosedAgent.stdout).data.items.map((i) => i.action_id), [501]);
+
+    // Human mode todo list & unclosed hide spam tasks (and open read-only)
+    const listHuman = runNodeScript(SCRIPT_TODO_MANAGER, ["list"], handoffEnv);
+    assert.equal(listHuman.status, 0, listHuman.stderr);
+    assert.match(listHuman.stdout, /Visible normal task/);
+    assert.doesNotMatch(listHuman.stdout, /Hidden spam task/);
+
+    const unclosedHuman = runNodeScript(SCRIPT_TODO_MANAGER, ["unclosed"], handoffEnv);
+    assert.equal(unclosedHuman.status, 0, unclosedHuman.stderr);
+    assert.match(unclosedHuman.stdout, /Visible normal task/);
+    assert.doesNotMatch(unclosedHuman.stdout, /Hidden spam task/);
+
+    // --agent-json todo done / skip / close-replied fail closed with SPAM_BLOCKED
+    const doneSpamAgent = runNodeScript(SCRIPT_TODO_MANAGER, ["done", "502", "--agent-json"], handoffEnv);
+    assert.equal(doneSpamAgent.status, 1);
+    assert.equal(JSON.parse(doneSpamAgent.stdout).code, "SPAM_BLOCKED");
+
+    const skipSpamAgent = runNodeScript(SCRIPT_TODO_MANAGER, ["skip", "503", "--agent-json"], handoffEnv);
+    assert.equal(skipSpamAgent.status, 1);
+    assert.equal(JSON.parse(skipSpamAgent.stdout).code, "SPAM_BLOCKED");
+
+    const closeRepliedSpamAgent = runNodeScript(SCRIPT_TODO_MANAGER, ["close-replied", "52", "--done", "--agent-json"], handoffEnv);
+    assert.equal(closeRepliedSpamAgent.status, 1);
+    assert.equal(JSON.parse(closeRepliedSpamAgent.stdout).code, "SPAM_BLOCKED");
+
+    // Human mode todo done / skip / close-replied fail closed with SPAM_BLOCKED
+    const doneSpamHuman = runNodeScript(SCRIPT_TODO_MANAGER, ["done", "502"], handoffEnv);
+    assert.equal(doneSpamHuman.status, 1);
+    assert.match(doneSpamHuman.stderr, /SPAM_BLOCKED/);
+
+    const closeRepliedSpamHuman = runNodeScript(SCRIPT_TODO_MANAGER, ["close-replied", "53", "--skip"], handoffEnv);
+    assert.equal(closeRepliedSpamHuman.status, 1);
+    assert.match(closeRepliedSpamHuman.stderr, /SPAM_BLOCKED/);
+
+    // Verify spam tasks remain pending in DB
+    const spamStatuses = db.prepare("SELECT id, status FROM action_items WHERE id IN (502, 503) ORDER BY id").all();
+    assert.deepEqual(spamStatuses.map((r) => r.status), ["pending", "pending"]);
+  });
+
+  it("enforces spam isolation in situations, contexts (topics), contacts (with cache isolation), thread-subject-advisory, and daily-analysis-read", () => {
+    const { db, caseRoot } = ctx;
+    // Normal email 60 (clean thread)
+    insertEmail(db, {
+      id: 60,
+      apiMid: "mid_60",
+      threadId: "th_sit_clean",
+      subject: "Clean Budget Plan",
+      fromAddr: "clean.contact@example.com",
+      fromName: "Clean Contact",
+      toAddr: "me@example.com, Clean Peer <clean.peer@example.com>",
+    });
+    // Spam email 61 (standalone)
+    insertEmail(db, {
+      id: 61,
+      apiMid: "mid_61",
+      threadId: "th_sit_spam",
+      subject: "Secret Spam Promo",
+      fromAddr: "spammer.unique@example.com",
+      fromName: "Spammy Sender",
+      toAddr: "me@example.com, Spam Victim <spam.victim@example.com>",
+    });
+    insertTriage(db, { emailId: 61, state: "spam" });
+    // Mixed thread: 62 (normal) + 63 (spam)
+    insertEmail(db, { id: 62, apiMid: "mid_62", threadId: "th_sit_mixed", subject: "Mixed Clean" });
+    insertEmail(db, { id: 63, apiMid: "mid_63", threadId: "th_sit_mixed", subject: "Mixed Spam" });
+    insertClassification(db, { emailId: 63, level: "P2", intent: "spam" });
+
+    // 1. situation show & topic show
+    const audit = { record: () => ({ event_id: newPublicId("ae") }) };
+    const sitSvc = createSituationService({ db, audit });
+    const ctxSvc = createContextService({ db, audit });
+
+    const createdSit = withCallerEnv(undefined, () => sitSvc.create({
+      request_id: "req_sit_spam_test_01",
+      actor: "tester",
+      title: "Budget review",
+      email_ids: [60, 61],
+      thread_ids: ["th_sit_clean", "th_sit_spam", "th_sit_mixed"],
+    }));
+    const createdCtx = withCallerEnv(undefined, () => ctxSvc.create({
+      request_id: "req_ctx_spam_test_01",
+      actor: "tester",
+      kind: "topic",
+      title: "Budget topic",
+    }));
+    withCallerEnv(undefined, () => ctxSvc.link({
+      context_id: createdCtx.context.context_id,
+      request_id: "req_ctx_link_spam_01",
+      actor: "tester",
+      expected_version: 1,
+      target: { type: "situation", id: createdSit.situation.situation_id },
+    }));
+
+    // Human mode sees all links
+    withCallerEnv(undefined, () => {
+      const sitHuman = sitSvc.get(createdSit.situation.situation_id);
+      assert.deepEqual(sitHuman.links.email_ids, [60, 61]);
+      assert.deepEqual(sitHuman.links.thread_ids, ["th_sit_clean", "th_sit_mixed", "th_sit_spam"]);
+
+      const ctxHuman = ctxSvc.get({ context_id: createdCtx.context.context_id });
+      assert.deepEqual(ctxHuman.derived_mail_thread_evidence.email_ids, [60, 61]);
+      assert.equal(ctxHuman.derived_mail_thread_evidence.email_count, 2);
+      assert.equal(ctxHuman.derived_mail_thread_evidence.thread_count, 3);
+    });
+
+    // Agent handoff mode excludes spam email and spam-contaminated threads from both lists and counts
+    withCallerEnv("desktop-agent-handoff", () => {
+      const sitAgent = sitSvc.get(createdSit.situation.situation_id);
+      assert.deepEqual(sitAgent.links.email_ids, [60]);
+      assert.deepEqual(sitAgent.links.thread_ids, ["th_sit_clean"]);
+
+      const ctxAgent = ctxSvc.get({ context_id: createdCtx.context.context_id });
+      assert.deepEqual(ctxAgent.derived_mail_thread_evidence.email_ids, [60]);
+      assert.deepEqual(ctxAgent.derived_mail_thread_evidence.thread_ids, ["th_sit_clean"]);
+      assert.equal(ctxAgent.derived_mail_thread_evidence.email_count, 1);
+      assert.equal(ctxAgent.derived_mail_thread_evidence.thread_count, 1);
+    });
+
+    // 2. query contacts (contact-directory-store cache isolation between human & agent)
+    withCallerEnv(undefined, () => {
+      const humanSpamSender = resolveContactQuery({ db, query: "spammer.unique" });
+      assert.equal(humanSpamSender.contacts.some((c) => c.email === "spammer.unique@example.com"), true);
+    });
+    withCallerEnv("desktop-agent-handoff", () => {
+      const agentSpamSender = resolveContactQuery({ db, query: "spammer.unique" });
+      assert.equal(agentSpamSender.contacts.some((c) => c.email === "spammer.unique@example.com"), false);
+      const agentSpamRecipient = resolveContactQuery({ db, query: "spam.victim" });
+      assert.equal(agentSpamRecipient.contacts.some((c) => c.email === "spam.victim@example.com"), false);
+      const agentCleanSender = resolveContactQuery({ db, query: "clean.contact" });
+      assert.equal(agentCleanSender.contacts.some((c) => c.email === "clean.contact@example.com"), true);
+    });
+
+    // 3. thread-subject-advisory lookupTargetSubject
+    withCallerEnv(undefined, () => {
+      assert.equal(lookupTargetSubject(db, "mid_61"), "Secret Spam Promo");
+    });
+    withCallerEnv("desktop-agent-handoff", () => {
+      assert.equal(lookupTargetSubject(db, "mid_60"), "Clean Budget Plan");
+      assert.equal(lookupTargetSubject(db, "mid_61"), null);
+    });
+
+    // 4. pipeline analysis-read (real daily run -> mark email 61 spam -> verify CLI analysis-read filters spam under agent handoff)
+    const reportDate = "2026-12-20";
+    // Start with email 61 NOT spam so `daily` includes both 60 and 61 in the committed run.
+    db.prepare("DELETE FROM email_triage WHERE email_id = 61").run();
+    writeFileSync(join(ctx.zymailHome, "config.toml"), '[user]\nemail = "me@example.com"\n[hindsight]\nmode = "off"\n');
+    const dailyRunRes = runNodeScript(
+      BIN_ZYMAIL,
+      ["daily", reportDate, "--agent-json"],
+      { ...ctx.env, ZYMAIL_TEST_NOW: `${reportDate}T18:00:00+08:00` },
+    );
+    assert.equal(dailyRunRes.status, 0, dailyRunRes.stderr || dailyRunRes.stdout);
+    const dailyRunId = JSON.parse(dailyRunRes.stdout).data.run_id;
+    assert.ok(dailyRunId);
+
+    // Now mark email 61 as spam AFTER the daily snapshot was committed.
+    insertTriage(db, { emailId: 61, state: "spam" });
+
+    // Human mode still sees email 61 in the committed run.
+    const analysisHuman = runNodeScript(
+      SCRIPT_PIPELINE_CONTROL,
+      ["analysis-read", "--input", "-", "--agent-json"],
+      ctx.env,
+      {
+        input: JSON.stringify({
+          run_id: dailyRunId,
+          report_date: reportDate,
+          section: "content",
+          max_bytes: 32768,
+        }),
+      },
+    );
+    assert.equal(analysisHuman.status, 0, analysisHuman.stderr || analysisHuman.stdout);
+    const humanEnv = JSON.parse(analysisHuman.stdout);
+    assert.equal(humanEnv.code, "PIPELINE_ANALYSIS_INPUT_READY");
+    const humanText = humanEnv.data.fragments.map((f) => f.json).join("\n");
+    assert.match(humanText, /Clean Budget Plan/);
+    assert.match(humanText, /Secret Spam Promo/);
+
+    // Agent handoff mode filters out spam email 61 (and spam email 63) from the committed run.
+    const analysisAgent = runNodeScript(
+      SCRIPT_PIPELINE_CONTROL,
+      ["analysis-read", "--input", "-", "--agent-json"],
+      { ...ctx.env, ZYMAIL_CALLER: "desktop-agent-handoff" },
+      {
+        input: JSON.stringify({
+          run_id: dailyRunId,
+          report_date: reportDate,
+          section: "content",
+          max_bytes: 32768,
+        }),
+      },
+    );
+    assert.equal(analysisAgent.status, 0, analysisAgent.stderr || analysisAgent.stdout);
+    const agentEnv = JSON.parse(analysisAgent.stdout);
+    assert.equal(agentEnv.code, "PIPELINE_ANALYSIS_INPUT_READY");
+    const agentText = agentEnv.data.fragments.map((f) => f.json).join("\n");
+    assert.match(agentText, /Clean Budget Plan/);
+    assert.doesNotMatch(agentText, /Secret Spam Promo/);
+    assert.doesNotMatch(agentText, /Mixed Spam/);
+  });
+
+  it("enforces path boundary on template render & draft prepare-template, --evidence-session blocking, SPAM_BLOCKED in drafts.js, and shared artifact recorder", () => {
+    const { db, zymailHome, caseRoot, attachmentRoot, env } = ctx;
+    const handoffEnv = { ...env, ZYMAIL_CALLER: "desktop-agent-handoff" };
+
+    // Workspace cwd separate from outside dir and ZYMAIL_HOME
+    const workDir = join(caseRoot, "workspace");
+    const outsideDir = join(caseRoot, "outside");
+    mkdirSync(workDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+
+    const insideMd = join(workDir, "body.md");
+    const outsideMd = join(outsideDir, "secret.md");
+    const zymailMd = join(zymailHome, "inside-home.md");
+    const symlinkMd = join(workDir, "link-body.md");
+    writeFileSync(insideMd, "# Hello\n\nValid body text.\n");
+    writeFileSync(outsideMd, "# Secret\n\nOutside cwd.\n");
+    writeFileSync(zymailMd, "# Home Secret\n\nInside ZYMAIL_HOME.\n");
+    symlinkSync(insideMd, symlinkMd);
+
+    // 1. template render rejects --input outside cwd, symlink, and inside ZYMAIL_HOME
+    const tplOutside = runNodeScript(
+      SCRIPT_EMAIL_TEMPLATES,
+      ["render", "professional-formal", "--input", outsideMd, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(tplOutside.status, 1);
+    assert.equal(JSON.parse(tplOutside.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
+
+    const tplSymlink = runNodeScript(
+      SCRIPT_EMAIL_TEMPLATES,
+      ["render", "professional-formal", "--input", symlinkMd, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(tplSymlink.status, 1);
+    assert.match(JSON.parse(tplSymlink.stdout).code, /^TEMPLATE_(PATH_FORBIDDEN|INPUT_SYMLINK)$/);
+
+    // Even when cwd IS ZYMAIL_HOME, files inside ZYMAIL_HOME are rejected
+    const tplInsideZymailHome = runNodeScript(
+      SCRIPT_EMAIL_TEMPLATES,
+      ["render", "professional-formal", "--input", zymailMd, "--agent-json"],
+      handoffEnv,
+      { cwd: zymailHome },
+    );
+    assert.equal(tplInsideZymailHome.status, 1);
+    assert.equal(JSON.parse(tplInsideZymailHome.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
+
+    // --output outside cwd is rejected
+    const outsideOut = join(outsideDir, "rendered.html");
+    const tplOutOutside = runNodeScript(
+      SCRIPT_EMAIL_TEMPLATES,
+      ["render", "professional-formal", "--input", insideMd, "--output", outsideOut, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(tplOutOutside.status, 1);
+    assert.equal(JSON.parse(tplOutOutside.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
+    assert.equal(existsSync(outsideOut), false);
+
+    // Valid --input and --output inside workDir succeed
+    const insideOut = join(workDir, "rendered.html");
+    const tplInsideOk = runNodeScript(
+      SCRIPT_EMAIL_TEMPLATES,
+      ["render", "professional-formal", "--input", insideMd, "--output", insideOut, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(tplInsideOk.status, 0, tplInsideOk.stderr || tplInsideOk.stdout);
+    assert.equal(JSON.parse(tplInsideOk.stdout).code, "TEMPLATE_RENDER_READY");
+    assert.equal(existsSync(insideOut), true);
+
+    // 2. draft prepare-template rejects --input outside cwd and inside ZYMAIL_HOME
+    const draftOutside = runNodeScript(
+      SCRIPT_DRAFTS,
+      ["prepare-template", "professional-formal", "--input", outsideMd, "--to", "bob@example.com", "--subject", "Hi", "--actor", "tester", "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(draftOutside.status, 1);
+    assert.equal(JSON.parse(draftOutside.stdout).code, "DRAFT_TEMPLATE_SOURCE_FORBIDDEN");
+
+    const draftInsideZymail = runNodeScript(
+      SCRIPT_DRAFTS,
+      ["prepare-template", "professional-formal", "--input", zymailMd, "--to", "bob@example.com", "--subject", "Hi", "--actor", "tester", "--agent-json"],
+      handoffEnv,
+      { cwd: zymailHome },
+    );
+    assert.equal(draftInsideZymail.status, 1);
+    assert.equal(JSON.parse(draftInsideZymail.stdout).code, "DRAFT_TEMPLATE_SOURCE_FORBIDDEN");
+
+    // 3. --evidence-session rejected under desktop-agent-handoff in attachment-text and pipeline-control
+    insertEmail(db, { id: 70, subject: "Normal att email", hasAttachment: 1 });
+    mkdirSync(join(attachmentRoot, "2026"), { recursive: true });
+    writeFileSync(join(attachmentRoot, "2026", "att70.txt"), "hello attachment");
+    insertAttachment(db, { id: 700, emailId: 70, filename: "att70.txt", parsedPath: "2026/att70.txt" });
+
+    const attEvRes = runNodeScript(
+      SCRIPT_ATTACHMENT_REGISTER,
+      ["text", "--id", "700", "--run-id", "run_1", "--evidence-session", "fake_session_ref", "--agent-json"],
+      handoffEnv,
+    );
+    assert.equal(attEvRes.status, 1);
+    assert.equal(JSON.parse(attEvRes.stdout).code, "EVIDENCE_SESSION_FORBIDDEN");
+
+    const pipeEvRes = runNodeScript(
+      SCRIPT_PIPELINE_CONTROL,
+      ["evidence-read", "--input", "-", "--agent-json"],
+      handoffEnv,
+      {
+        input: JSON.stringify({
+          run_id: "run_1",
+          message_id: "<msg-70@example.com>",
+          evidence_session: "fake_session_ref",
+        }),
+      },
+    );
+    assert.equal(pipeEvRes.status, 1);
+    assert.equal(JSON.parse(pipeEvRes.stdout).code, "EVIDENCE_SESSION_FORBIDDEN");
+
+    // 4. drafts.js preserves SPAM_BLOCKED when attaching a spam email's attachment
+    insertEmail(db, { id: 71, subject: "Spam att email", hasAttachment: 1 });
+    insertTriage(db, { emailId: 71, state: "spam" });
+    writeFileSync(join(attachmentRoot, "2026", "att71.txt"), "spam attachment");
+    insertAttachment(db, { id: 701, emailId: 71, filename: "att71.txt", parsedPath: "2026/att71.txt" });
+
+    const spamDraftReq = join(workDir, "spam-draft.json");
+    writeFileSync(spamDraftReq, JSON.stringify({
+      request_id: "req_spam_draft_test_01",
+      actor: "tester",
+      to: ["bob@example.com"],
+      subject: "Forward spam attachment",
+      html_body: "<p>test</p>",
+      mode: "new",
+      attachments: ["email_attachment:701"],
+    }));
+    const draftSpamRes = runNodeScript(
+      SCRIPT_DRAFTS,
+      ["create", "--input", spamDraftReq, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(draftSpamRes.status, 1);
+    const draftSpamEnv = JSON.parse(draftSpamRes.stdout);
+    assert.equal(draftSpamEnv.code, "SPAM_BLOCKED");
+
+    // 5. Shared recordAgentRunArtifact helper records draft & todo artifacts when run exists
+    const runId = "ar_test_shared_helper_1";
+    db.prepare(`
+      INSERT INTO agent_runs (
+        run_id, client_request_id, request_fingerprint, provider_id, transport,
+        session_cwd_key, source_kind, status, created_at, updated_at
+      ) VALUES (?, 'creq_shared_helper_1', 'fp_1', 'claude', 'acp', 'cwd_1', 'email', 'running', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z')
+    `).run(runId);
+
+    const recDraft = recordAgentRunArtifact(db, { kind: "draft", ids: ["dr_test_1"] }, { env: { ZYMAIL_AGENT_RUN_ID: runId } });
+    const recTodo = recordAgentRunArtifact(db, { kind: "todo", ids: [501, "bad", -1] }, { env: { ZYMAIL_AGENT_RUN_ID: runId } });
+    assert.equal(recDraft, 1);
+    assert.equal(recTodo, 1);
+    const recordedRows = db.prepare(
+      "SELECT artifact_kind, artifact_id FROM agent_run_artifacts WHERE run_id = ? ORDER BY artifact_kind, artifact_id",
+    ).all(runId);
+    assert.deepEqual(recordedRows.map((r) => ({ kind: r.artifact_kind, id: r.artifact_id })), [
+      { kind: "draft", id: "dr_test_1" },
+      { kind: "todo", id: "501" },
+    ]);
   });
 });

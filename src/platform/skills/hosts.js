@@ -67,7 +67,7 @@ function canonicalPathKey(targetPath, platform) {
 function expandHostCandidates({ entry, home, resolvedDshHome, env, exists, platform }) {
   const [id, directory, profile, servedBy = null] = entry;
   if (id === "dsh") {
-    return [{ id, parent: resolvedDshHome, profile, servedBy, ensureAllowed: true }];
+    return [{ id, parent: resolvedDshHome, profile, servedBy, ensureAllowed: false }];
   }
   if (id === "opencode") {
     const xdgConfigHome = effectiveEnvValue(env, "XDG_CONFIG_HOME", home);

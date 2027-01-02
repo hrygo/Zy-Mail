@@ -4,6 +4,9 @@
  * Infrastructure layer: external adapters (config, contact bindings, pinyin)
  * are injected by the legacy facade src/services/contact-directory.js.
  */
+import { nonSpamEmailSqlPredicate } from "./mail-query-sql.js";
+import { isAgentHandoffCaller } from "../../domain/agent-handoff/cli-command-policy.js";
+
 let contactDirectoryDeps = {};
 export function configureContactDirectoryStore(dependencies) {
   contactDirectoryDeps = { ...contactDirectoryDeps, ...dependencies };
@@ -640,6 +643,8 @@ function getCachedHistoryContacts(db) {
   const empty = { entities: [], senders: [], recipients: [] };
   if (!db) return empty;
 
+  const agentHandoff = isAgentHandoffCaller();
+
   let entityKey = "ent:none";
   let hasEntities = false;
   try {
@@ -662,7 +667,26 @@ function getCachedHistoryContacts(db) {
     hasEmails = false;
   }
 
-  const fingerprint = `${entityKey}|${emailKey}`;
+  let spamKey = "|ah:0";
+  if (agentHandoff) {
+    let triagePart = "t:none";
+    try {
+      const row = db.prepare("SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS u FROM email_triage").get();
+      triagePart = `t:${row?.c ?? 0}:${row?.u ?? ""}`;
+    } catch {
+      triagePart = "t:none";
+    }
+    let classPart = "cl:none";
+    try {
+      const row = db.prepare("SELECT COUNT(*) AS c, COALESCE(MAX(id), 0) AS m FROM classifications").get();
+      classPart = `cl:${row?.c ?? 0}:${row?.m ?? 0}`;
+    } catch {
+      classPart = "cl:none";
+    }
+    spamKey = `|ah:1|${triagePart}|${classPart}`;
+  }
+
+  const fingerprint = `${entityKey}|${emailKey}${spamKey}`;
   const now = Date.now();
   const cached = dbHistoryContactsCache.get(db);
   if (cached && cached.fingerprint === fingerprint && (now - cached.timestamp < SELECTION_CACHE_TTL_MS)) {
@@ -686,15 +710,15 @@ function getCachedHistoryContacts(db) {
     const historyBudget = Number.isFinite(emailTotal) && emailTotal > HISTORY_FULL_SCAN_MAX_ROWS
       ? HISTORY_RECENT_ROW_BUDGET
       : null;
+    const spamFilter = agentHandoff ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
 
     // 历史发件人：SQL 侧按地址去重，MAX(id) 取最近一条姓名
     try {
       const source = historyBudget
-        ? `(SELECT id, from_addr, from_name FROM emails WHERE from_addr IS NOT NULL ORDER BY id DESC LIMIT ${historyBudget})`
-        : "emails";
-      const filter = historyBudget ? "" : " WHERE from_addr IS NOT NULL";
+        ? `(SELECT e.id, e.from_addr, e.from_name FROM emails e WHERE e.from_addr IS NOT NULL${spamFilter} ORDER BY e.id DESC LIMIT ${historyBudget})`
+        : `(SELECT e.id, e.from_addr, e.from_name FROM emails e WHERE e.from_addr IS NOT NULL${spamFilter})`;
       for (const contact of db.prepare(
-        `SELECT from_addr AS email, from_name AS name, MAX(id) FROM ${source}${filter} GROUP BY from_addr`,
+        `SELECT from_addr AS email, from_name AS name, MAX(id) FROM ${source} GROUP BY from_addr`,
       ).all()) {
         senders.push({ name: contact.name, email: contact.email });
       }
@@ -706,8 +730,8 @@ function getCachedHistoryContacts(db) {
     try {
       const rows = db.prepare(
         historyBudget
-          ? `SELECT to_addr, cc_addr FROM emails WHERE to_addr IS NOT NULL OR cc_addr IS NOT NULL ORDER BY id DESC LIMIT ${historyBudget}`
-          : "SELECT to_addr, cc_addr FROM emails ORDER BY id DESC",
+          ? `SELECT e.to_addr, e.cc_addr FROM emails e WHERE (e.to_addr IS NOT NULL OR e.cc_addr IS NOT NULL)${spamFilter} ORDER BY e.id DESC LIMIT ${historyBudget}`
+          : `SELECT e.to_addr, e.cc_addr FROM emails e WHERE 1=1${spamFilter} ORDER BY e.id DESC`,
       ).all();
       const addresses = new Map();
       for (const row of rows) {

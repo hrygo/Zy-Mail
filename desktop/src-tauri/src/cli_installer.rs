@@ -320,7 +320,14 @@ fn read_metadata(
     context: &CliInstallContext,
 ) -> Result<Option<CliWrapperMetadata>, CliWrapperError> {
     match fs::symlink_metadata(&context.metadata_path) {
-        Ok(_) => {}
+        Ok(meta) => {
+            if !meta.file_type().is_file() {
+                return Err(CliWrapperError::new(
+                    "CLI_WRAPPER_CORRUPT",
+                    "CLI wrapper metadata path is not a regular file",
+                ));
+            }
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
             return Err(CliWrapperError::new(
@@ -638,21 +645,66 @@ pub fn install_cli_wrapper(
             "an existing zy-mail CLI is installed and was not created by the desktop app; pass force=true only after explicit user confirmation",
         ));
     }
+    let mut moved_to_backup: Option<PathBuf> = None;
     if (before.state == CliWrapperState::Conflict || before.state == CliWrapperState::Corrupt)
         && force
     {
         let backup = backup_path_for(&context.wrapper_path);
-        let _ = fs::remove_file(&backup);
-        fs::copy(&context.wrapper_path, &backup).map_err(|error| {
+        match fs::symlink_metadata(&backup) {
+            Ok(meta) => {
+                let remove_res = if meta.file_type().is_dir() {
+                    fs::remove_dir_all(&backup)
+                } else {
+                    fs::remove_file(&backup).or_else(|_| fs::remove_dir(&backup))
+                };
+                if let Err(error) = remove_res {
+                    return Err(CliWrapperError::new(
+                        "CLI_WRAPPER_WRITE_FAILED",
+                        format!("cannot clean existing CLI backup before replacing it: {error}"),
+                    ));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(CliWrapperError::new(
+                    "CLI_WRAPPER_WRITE_FAILED",
+                    format!("cannot inspect existing CLI backup: {error}"),
+                ));
+            }
+        }
+        let existing_meta = fs::symlink_metadata(&context.wrapper_path).map_err(|error| {
             CliWrapperError::new(
                 "CLI_WRAPPER_WRITE_FAILED",
-                format!("cannot back up the existing CLI before replacing it: {error}"),
+                format!("cannot inspect the existing CLI before replacing it: {error}"),
             )
         })?;
+        if existing_meta.file_type().is_file() {
+            fs::copy(&context.wrapper_path, &backup).map_err(|error| {
+                CliWrapperError::new(
+                    "CLI_WRAPPER_WRITE_FAILED",
+                    format!("cannot back up the existing CLI before replacing it: {error}"),
+                )
+            })?;
+        } else {
+            // Symlinks (including dangling symlinks) and non-regular entries must be
+            // moved with rename so symlink targets are never dereferenced.
+            fs::rename(&context.wrapper_path, &backup).map_err(|error| {
+                CliWrapperError::new(
+                    "CLI_WRAPPER_WRITE_FAILED",
+                    format!("cannot back up the existing CLI before replacing it: {error}"),
+                )
+            })?;
+            moved_to_backup = Some(backup);
+        }
     }
 
     let content = render_cli_wrapper_content(context);
-    write_atomic(&context.wrapper_path, content.as_bytes(), Some(0o755))?;
+    if let Err(error) = write_atomic(&context.wrapper_path, content.as_bytes(), Some(0o755)) {
+        if let Some(backup) = moved_to_backup {
+            let _ = fs::rename(&backup, &context.wrapper_path);
+        }
+        return Err(error);
+    }
     let metadata = metadata_for(context);
     let metadata_bytes = serde_json::to_vec_pretty(&metadata).map_err(|error| {
         CliWrapperError::new(
@@ -1442,6 +1494,102 @@ mod tests {
         assert_eq!(
             metadata.wrapper_path,
             context.wrapper_path.to_string_lossy()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn force_install_replaces_dangling_symlink_and_preserves_it_in_backup() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir("force-dangling-symlink");
+        let context = context_for(&root);
+        write_runtime(&context);
+        fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
+        let nonexistent_target = root.join("deleted-external-zy-mail");
+        symlink(&nonexistent_target, &context.wrapper_path).unwrap();
+
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::Conflict
+        );
+        let status = install_cli_wrapper(&context, true).unwrap();
+        assert_eq!(status.state, CliWrapperState::Installed);
+
+        let wrapper_meta = fs::symlink_metadata(&context.wrapper_path).unwrap();
+        assert!(wrapper_meta.file_type().is_file());
+        assert!(fs::read_to_string(&context.wrapper_path)
+            .unwrap()
+            .contains(CLI_WRAPPER_MARKER));
+
+        let backup = backup_path_for(&context.wrapper_path);
+        let backup_meta = fs::symlink_metadata(&backup).unwrap();
+        assert!(backup_meta.file_type().is_symlink());
+        assert_eq!(fs::read_link(&backup).unwrap(), nonexistent_target);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn force_install_replaces_external_valid_symlink_without_mutating_target() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir("force-valid-symlink");
+        let context = context_for(&root);
+        write_runtime(&context);
+        fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
+        let external_target = root.join("external-zy-mail");
+        let external_body = "#!/bin/sh\necho external target\n";
+        fs::write(&external_target, external_body).unwrap();
+        symlink(&external_target, &context.wrapper_path).unwrap();
+
+        // Also place a stale directory at the backup path to verify backup cleanup.
+        let backup = backup_path_for(&context.wrapper_path);
+        fs::create_dir_all(backup.join("nested")).unwrap();
+
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::Conflict
+        );
+        let status = install_cli_wrapper(&context, true).unwrap();
+        assert_eq!(status.state, CliWrapperState::Installed);
+
+        let wrapper_meta = fs::symlink_metadata(&context.wrapper_path).unwrap();
+        assert!(wrapper_meta.file_type().is_file());
+        assert!(fs::read_to_string(&context.wrapper_path)
+            .unwrap()
+            .contains(CLI_WRAPPER_MARKER));
+
+        let backup_meta = fs::symlink_metadata(&backup).unwrap();
+        assert!(backup_meta.file_type().is_symlink());
+        assert_eq!(fs::read_link(&backup).unwrap(), external_target);
+        assert_eq!(fs::read_to_string(&external_target).unwrap(), external_body);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_metadata_file_is_rejected_as_corrupt() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir("symlink-metadata");
+        let context = context_for(&root);
+        write_runtime(&context);
+        install_cli_wrapper(&context, false).unwrap();
+
+        let external_meta = root.join("external-meta.json");
+        fs::copy(&context.metadata_path, &external_meta).unwrap();
+        fs::remove_file(&context.metadata_path).unwrap();
+        symlink(&external_meta, &context.metadata_path).unwrap();
+
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::Corrupt
+        );
+        assert_eq!(
+            read_metadata(&context).unwrap_err().code,
+            "CLI_WRAPPER_CORRUPT"
         );
         let _ = fs::remove_dir_all(&root);
     }

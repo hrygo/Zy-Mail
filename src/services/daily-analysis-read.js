@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import { assertContract } from '../contracts/index.js';
+import { isAgentHandoffCaller } from '../domain/agent-handoff/cli-command-policy.js';
+import { isEmailSpam, isThreadSpam } from './agent-spam-guard.js';
 import { buildAnalysisScaffold, buildDailyAnalysisPack, assertDailyAnalysisPack } from './daily-analysis-pack.js';
 import { DAILY_WORKFLOW_PREVIEW_CHARS, planDailyAnalysisShards, planDailyRunShards } from './daily-analysis-shards.js';
 import { verifyDailyContext } from './daily-analysis-context.js';
@@ -208,6 +210,107 @@ function checkPack({ db, briefing, pack, scaffold, context, pages, principal, si
   }
 }
 
+function filterDailyAnalysisForAgentHandoff({ db, briefing, pack, scaffold, context, plan, fingerprint }) {
+  if (!isAgentHandoffCaller() || !db || typeof db.prepare !== 'function' || !Array.isArray(briefing?.emails)) {
+    return { briefing, pack, scaffold, context, plan, fingerprint };
+  }
+
+  const lookupByMessageId = db.prepare('SELECT id FROM emails WHERE message_id = ? LIMIT 1');
+  const spamIndices = new Set();
+  const spamEmailIds = new Set();
+  const spamMessageIds = new Set();
+  const spamAttachmentIds = new Set();
+
+  for (let index = 0; index < briefing.emails.length; index += 1) {
+    const email = briefing.emails[index];
+    let emailId = email?.db_id ?? email?.mail_index ?? email?.id ?? null;
+    if ((!Number.isSafeInteger(emailId) || emailId < 1) && typeof email?.message_id === 'string' && email.message_id) {
+      const row = lookupByMessageId.get(email.message_id);
+      if (row && Number.isSafeInteger(Number(row.id))) emailId = Number(row.id);
+    }
+    if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) {
+      spamIndices.add(index);
+      spamEmailIds.add(emailId);
+      if (typeof email?.message_id === 'string' && email.message_id) spamMessageIds.add(email.message_id);
+      for (const att of email?.attachments ?? []) {
+        if (att?.attachment_id !== undefined && att?.attachment_id !== null) {
+          spamAttachmentIds.add(att.attachment_id);
+        }
+      }
+    }
+  }
+
+  if (spamIndices.size === 0) {
+    return { briefing, pack, scaffold, context, plan, fingerprint };
+  }
+
+  const filteredBriefingEmails = briefing.emails.filter((_, index) => !spamIndices.has(index));
+  const filteredPackEmails = Array.isArray(pack?.emails)
+    ? pack.emails.filter((_, index) => !spamIndices.has(index))
+    : [];
+  const counts = { total: filteredPackEmails.length, p0: 0, p1: 0, p2: 0 };
+  for (const email of filteredPackEmails) {
+    const level = String(email?.level || 'P2').toLowerCase();
+    if (Object.hasOwn(counts, level) && level !== 'total') counts[level] += 1;
+  }
+
+  const filteredEvidenceRefs = Array.isArray(pack?.evidence_refs)
+    ? pack.evidence_refs.filter((ref) => {
+      if (ref?.message_id && spamMessageIds.has(ref.message_id)) return false;
+      if (ref?.attachment_id !== undefined && ref?.attachment_id !== null && spamAttachmentIds.has(ref.attachment_id)) return false;
+      return true;
+    })
+    : undefined;
+
+  const filteredThreads = Array.isArray(pack?.threads)
+    ? pack.threads.filter((thread) => !(thread?.thread_id && isThreadSpam(db, thread.thread_id)))
+    : pack?.threads;
+
+  const filteredBriefing = {
+    ...briefing,
+    emails: filteredBriefingEmails,
+    ...(briefing.meta ? { meta: { ...briefing.meta, total: filteredBriefingEmails.length } } : {}),
+  };
+  const filteredPack = {
+    ...pack,
+    counts,
+    emails: filteredPackEmails,
+    ...(filteredThreads !== undefined ? { threads: filteredThreads } : {}),
+    ...(filteredEvidenceRefs !== undefined ? { evidence_refs: filteredEvidenceRefs } : {}),
+  };
+  const filteredScaffold = {
+    ...scaffold,
+    counts,
+    messages: Array.isArray(scaffold?.messages)
+      ? scaffold.messages.filter((_, index) => !spamIndices.has(index))
+      : [],
+  };
+  let filteredContext = context;
+  if (context && typeof context === 'object' && Array.isArray(context?.tasks?.items)) {
+    filteredContext = {
+      ...context,
+      tasks: {
+        ...context.tasks,
+        items: context.tasks.items.filter((item) => !spamEmailIds.has(Number(item?.email_id))),
+      },
+    };
+  }
+  const filteredPlan = planDailyRunShards(filteredPack);
+  const filteredFingerprint = `sha256:${createHash('sha256').update(JSON.stringify({
+    base: fingerprint,
+    excluded_spam_email_ids: [...spamEmailIds].sort((a, b) => a - b),
+  })).digest('hex')}`;
+
+  return {
+    briefing: filteredBriefing,
+    pack: filteredPack,
+    scaffold: filteredScaffold,
+    context: filteredContext,
+    plan: filteredPlan,
+    fingerprint: filteredFingerprint,
+  };
+}
+
 /**
  * Read a committed run as a byte-bounded sequence of JSON record fragments.
  * The caller supplies the envelope measurement so the budget includes the
@@ -232,8 +335,9 @@ export function readDailyAnalysisInput({ db, input, principal, signer, runContex
     fail('INVALID_ARGUMENT', 'A valid report date and local principal are required');
   }
 
+  const loaded = loadVerifiedDailyAnalysisInput({ db, input, principal, signer, runContext, runtimePaths });
   const { briefing, pack, scaffold, context, plan, fingerprint } =
-    loadVerifiedDailyAnalysisInput({ db, input, principal, signer, runContext, runtimePaths });
+    filterDailyAnalysisForAgentHandoff({ db, ...loaded });
 
   return pageDailyAnalysisInput({ input, principal, signer, measure, clock, section, projection,
     maxBytes, briefing, pack, scaffold, context, plan, fingerprint, runContext });

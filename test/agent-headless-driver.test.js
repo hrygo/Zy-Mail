@@ -130,23 +130,22 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
   // -------------------------------------------------------------------------
   // 1. Exact CLI Args, Provider Restriction & Prompt Construction
   // -------------------------------------------------------------------------
-  it("enforces exact read-only CLI args for codex/claude and rejects unsupported providers", () => {
-    const codexArgs = buildHeadlessArgs("codex", "summarize email");
+  it("enforces exact read-only CLI args for codex/claude (stdin prompt delivery) and rejects unsupported providers", () => {
+    const codexArgs = buildHeadlessArgs("codex");
     assert.deepEqual(codexArgs, [
       "exec",
       "--json",
       "--sandbox",
       "read-only",
       "--skip-git-repo-check",
-      "summarize email",
+      "-",
     ]);
     assert.ok(!codexArgs.includes("--full-auto"));
     assert.ok(!codexArgs.includes("--yolo"));
 
-    const claudeArgs = buildHeadlessArgs("claude", "summarize email");
+    const claudeArgs = buildHeadlessArgs("claude");
     assert.deepEqual(claudeArgs, [
       "-p",
-      "summarize email",
       "--output-format",
       "stream-json",
       "--verbose",
@@ -162,16 +161,16 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
 
     for (const unsupported of ["workbuddy", "antigravity", "opencode", "unknown"]) {
       assert.throws(
-        () => buildHeadlessArgs(unsupported, "hi"),
+        () => buildHeadlessArgs(unsupported),
         (err) => err.code === "INVALID_AGENT_REQUEST" && err.status === 400,
       );
     }
 
     assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("<zymail_readonly_cli_guide>"));
-    assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail mail context"));
-    assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail context bundle"));
+    assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail mail context --email <emailId> --agent-json"));
+    assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail context bundle --email <emailId> --agent-json"));
     assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail query"));
-    assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail attachment text"));
+    assert.ok(ZYMAIL_READONLY_CLI_GUIDE.includes("zy-mail attachment text --id <attachmentId> --agent-json"));
 
     const turn1Prompt = buildHeadlessPrompt({ promptText: "请总结这封邮件", turnIndex: 1 });
     assert.ok(turn1Prompt.startsWith("<zymail_readonly_cli_guide>"));
@@ -209,6 +208,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: ctx.env,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
     }));
@@ -310,6 +310,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: ctx.env,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       timers: { handshakeTimeoutMs: 5000, processKillGraceMs: 200 },
     }));
@@ -330,6 +331,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: ctx.env,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       timers: { handshakeTimeoutMs: 400, processKillGraceMs: 200 },
     }));
@@ -366,6 +368,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
         attachmentRoot: ctx.attachmentRoot,
         home: ctx.home,
         env: ctx.env,
+        tmpRoot: ctx.caseRoot,
         skillSourceDir: REAL_SKILL_DIR,
       }));
 
@@ -429,18 +432,19 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       assert.ok(startAudit);
       assert.ok(startAudit.prompt.includes("<zymail_readonly_cli_guide>"));
       assert.ok(startAudit.prompt.includes("原始用户提示词"));
-      // Verify exact CLI flags received by child
+      // Verify exact CLI flags received by child (prompt delivered via stdin, NOT argv)
       if (providerId === "codex") {
-        assert.deepEqual(startAudit.argv.slice(0, 5), [
+        assert.deepEqual(startAudit.argv, [
           "exec",
           "--json",
           "--sandbox",
           "read-only",
           "--skip-git-repo-check",
+          "-",
         ]);
       } else {
-        assert.equal(startAudit.argv[0], "-p");
-        assert.deepEqual(startAudit.argv.slice(2), [
+        assert.deepEqual(startAudit.argv, [
+          "-p",
           "--output-format",
           "stream-json",
           "--verbose",
@@ -509,6 +513,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
         attachmentRoot: ctx.attachmentRoot,
         home: ctx.home,
         env: ctx.env,
+        tmpRoot: ctx.caseRoot,
         skillSourceDir: REAL_SKILL_DIR,
       }));
       await mgr.connectProvider(providerId, { customBinaryPath: mock.binaryPath, setAsDefault: true });
@@ -582,6 +587,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: ctx.env,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
     }));
     await mgr.connectProvider("codex", { customBinaryPath: codexMock.binaryPath, setAsDefault: true });
@@ -681,23 +687,23 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
   // -------------------------------------------------------------------------
   // 6. End-to-End Readonly Hard Blocking via Headless PATH Shim + CLI Guard
   // -------------------------------------------------------------------------
-  it("hard-blocks L2 writes and shell metacharacters via headless PATH readonly shim + CLI guard", async () => {
-    insertTestEmail(ctx.db, { id: 501 });
+  it("hard-blocks L2 writes and unknown subcommands via headless PATH readonly shim + CLI guard without falsely blocking 'R&D'", async () => {
+    insertTestEmail(ctx.db, { id: 501, subject: "R&D Quarterly Plan" });
     const mock = createMockHeadlessBinary(ctx, "codex", {
       mode: "codex",
       scenario: {
         execZyMailCommands: [
-          // L1 allowed commands
+          // L1 allowed commands (including literal `&` in argv such as "R&D")
           { callId: "c_caps", argv: ["capabilities", "--agent-json"] },
           { callId: "c_stats", argv: ["query", "stats", "--agent-json"] },
+          { callId: "c_rd", argv: ["query", "search", "--keyword", "R&D", "--agent-json"] },
           // L2 write commands -> blocked by CLI agent-caller-guard with HEADLESS_READONLY_VIOLATION
           { callId: "c_draft", argv: ["draft", "create", "--agent-json"] },
           { callId: "c_todo", argv: ["todo", "done", "1", "--agent-json"] },
-          // Shell metacharacters -> blocked at readonly shim before reaching CLI
-          { callId: "c_semi", argv: ["query", "stats; echo pwned"] },
-          { callId: "c_amp", argv: ["query", "stats & echo pwned"] },
-          { callId: "c_sub", argv: ["query", "$(whoami)"] },
-          { callId: "c_winenv", argv: ["query", "%USERPROFILE%"] },
+          // Unknown/injected subcommands passed as argv -> blocked cleanly by CLI policy (no shell execution)
+          { callId: "c_semi", argv: ["query", "stats; echo pwned", "--agent-json"] },
+          { callId: "c_amp", argv: ["query", "stats & echo pwned", "--agent-json"] },
+          { callId: "c_sub", argv: ["query", "$(whoami)", "--agent-json"] },
         ],
         responseText: "只读边界核验完成",
       },
@@ -714,6 +720,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: envWithSecrets,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
     }));
     await mgr.connectProvider("codex", { customBinaryPath: mock.binaryPath, setAsDefault: true });
@@ -741,7 +748,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       audit.filter((e) => e.event === "zymail_exec").map((e) => [e.callId, e]),
     );
 
-    // L1 allowed
+    // L1 allowed (including literal "R&D")
     assert.equal(execByCallId.get("c_caps").status, 0);
     const capsJson = JSON.parse(execByCallId.get("c_caps").stdout);
     assert.equal(capsJson.schema_version, 1);
@@ -751,6 +758,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     const statsJson = JSON.parse(execByCallId.get("c_stats").stdout);
     assert.equal(statsJson.schema_version, 1);
     assert.equal(statsJson.product, "zy-mail");
+    assert.equal(execByCallId.get("c_rd").status, 0, "literal 'R&D' argv must NOT be falsely blocked by readonly shim");
 
     // L2 draft create blocked with HEADLESS_READONLY_VIOLATION
     const draftRes = execByCallId.get("c_draft");
@@ -768,11 +776,11 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     assert.equal(todoJson.product, "zy-mail");
     assert.equal(todoJson.code, "HEADLESS_READONLY_VIOLATION");
 
-    // Shell metacharacters blocked at readonly shim
-    for (const key of ["c_semi", "c_amp", "c_sub", "c_winenv"]) {
+    // Injected subcommand tokens are rejected cleanly without shell execution
+    for (const key of ["c_semi", "c_amp", "c_sub"]) {
       const res = execByCallId.get(key);
-      assert.equal(res.status, 126, `${key} must be rejected with exit code 126`);
-      assert.match(res.stderr, /HEADLESS_READONLY_VIOLATION/);
+      assert.notEqual(res.status, 0, `${key} must be rejected`);
+      assert.equal(res.stdout.includes("pwned"), false);
     }
   });
 
@@ -796,6 +804,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: ctx.env,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       timers: {
         cancelAcpGraceMs: 300,
@@ -857,6 +866,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       attachmentRoot: ctx.attachmentRoot,
       home: ctx.home,
       env: ctx.env,
+      tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       timers: {
         turnExecutionTimeoutMs: 350,
@@ -886,5 +896,87 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     // Direct driver sanity check: activeCount is 0 after teardown
     const directDriver = createHeadlessDriver();
     assert.equal(directDriver.activeCount, 0);
+  });
+
+  // -------------------------------------------------------------------------
+  // 8. Large Multi-Line 30 KiB Prompt via Stdin (Windows .cmd Safe) & >8 MiB Line Overflow Guard
+  // -------------------------------------------------------------------------
+  it("delivers multi-line 30 KiB prompts over stdin (even for Windows .cmd shims) and fails cleanly on >8 MiB stdout line overflow", async () => {
+    insertTestEmail(ctx.db, { id: 701 });
+
+    // 1. Multi-line 30 KiB prompt with special chars (`&`, `%PATH%`, quotes, newlines)
+    const multiline30k = Array.from({ length: 700 }, (_, i) => `Line #${i}: R&D %PATH% "quoted" 中文段落 🚀`).join("\n");
+    assert.ok(Buffer.byteLength(multiline30k, "utf8") > 30_000);
+
+    const codexMock = createMockHeadlessBinary(ctx, "codex", {
+      mode: "codex",
+      scenario: { echoPrompt: true, responseText: "STDIN_OK" },
+      auditFile: join(ctx.caseRoot, "codex-30k.audit.jsonl"),
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      home: ctx.home,
+      env: ctx.env,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("codex", { customBinaryPath: codexMock.binaryPath, setAsDefault: true });
+
+    const runLarge = await mgr.createRun({
+      clientRequestId: "req_30k_stdin",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: multiline30k,
+      meta: { emailId: 701 },
+    });
+    await waitUntil(() => mgr.getRunDetail(runLarge.run.runId).run.status === "completed", {
+      label: "30k stdin prompt completed",
+    });
+
+    const startAudit = codexMock.readAudit().find((e) => e.event === "start");
+    assert.ok(startAudit);
+    assert.equal(startAudit.argv.some((a) => a.includes("Line #0")), false, "prompt must NEVER be passed in argv");
+    assert.ok(startAudit.prompt.includes("Line #0: R&D %PATH% \"quoted\" 中文段落 🚀"));
+    assert.ok(startAudit.prompt.includes("Line #699: R&D %PATH% \"quoted\" 中文段落 🚀"));
+
+    // 2. Windows `.cmd` npm shim resolution (`%~dp0\` and `%dp0%\` forms)
+    const { resolveWindowsNodeScriptTarget } = await import("../src/adapters/sidecar/services/agent-runtime/env-builder.js");
+    const winShimDir = join(ctx.caseRoot, "win-npm-shim");
+    mkdirSync(join(winShimDir, "node_modules", "codex"), { recursive: true });
+    const winEntry = join(winShimDir, "node_modules", "codex", "cli.mjs");
+    writeFileSync(winEntry, "console.log('ok');\n", "utf8");
+    const winCmdTilde = join(winShimDir, "codex-tilde.cmd");
+    writeFileSync(winCmdTilde, '@echo off\r\n"%~dp0\\node_modules\\codex\\cli.mjs" %*\r\n', "utf8");
+    assert.equal(resolveWindowsNodeScriptTarget(winCmdTilde), winEntry);
+    const winCmdDp0 = join(winShimDir, "codex-dp0.cmd");
+    writeFileSync(winCmdDp0, '@echo off\r\n"%dp0%\\node_modules\\codex\\cli.mjs" %*\r\n', "utf8");
+    assert.equal(resolveWindowsNodeScriptTarget(winCmdDp0), winEntry);
+
+    // 3. Large stdout line (>8 MiB without newline) fails cleanly with AGENT_EXECUTION_FAILED and kills child
+    const overflowMock = createMockHeadlessBinary(ctx, "claude", {
+      mode: "claude",
+      scenario: { oversizedLineBytes: 9 * 1024 * 1024 },
+      auditFile: join(ctx.caseRoot, "claude-overflow.audit.jsonl"),
+    });
+    await mgr.connectProvider("claude", { customBinaryPath: overflowMock.binaryPath });
+    const runOverflow = await mgr.createRun({
+      clientRequestId: "req_line_overflow",
+      providerId: "claude",
+      sourceKind: "email",
+      prompt: "Trigger line overflow",
+      meta: { emailId: 701 },
+    });
+    await waitUntil(() => mgr.getRunDetail(runOverflow.run.runId).run.status === "failed", {
+      label: "line overflow run failed",
+    });
+    const overflowDetail = mgr.getRunDetail(runOverflow.run.runId);
+    assert.equal(overflowDetail.run.errorCode, "AGENT_EXECUTION_FAILED");
+    assert.match(overflowDetail.run.errorMessage, /8388608|buffer limit|exceeded/i);
+    const overflowStart = overflowMock.readAudit().find((e) => e.event === "start");
+    if (overflowStart?.pid) {
+      await waitUntil(() => !isPidAlive(overflowStart.pid), { label: "overflow child killed" });
+    }
   });
 });

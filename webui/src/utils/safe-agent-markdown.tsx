@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { marked, type Token, type Tokens } from "marked";
 import { copyPromptToClipboard } from "../agent-handoff";
 
@@ -231,6 +231,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
     const key = `${keyPrefix}-b-${index}`;
     switch (token.type) {
       case "space":
+      case "def":
         break;
       case "heading": {
         const headingToken = token as Tokens.Heading;
@@ -420,13 +421,19 @@ export interface SafeAgentMarkdownProps {
  * Pure-React AST Markdown renderer built on `marked.lexer()`.
  * Zero `dangerouslySetInnerHTML`, zero remote image fetches, allowlisted link protocols only.
  */
-export function SafeAgentMarkdown({ markdown, className }: SafeAgentMarkdownProps) {
+export const SafeAgentMarkdown = React.memo(function SafeAgentMarkdown({
+  markdown,
+  className,
+}: SafeAgentMarkdownProps) {
   const source = typeof markdown === "string" ? markdown : "";
+  const tokens = useMemo(
+    () => (source.trim() ? marked.lexer(source, { gfm: true, breaks: true }) : []),
+    [source],
+  );
   if (!source.trim()) return null;
-  const tokens = marked.lexer(source, { gfm: true, breaks: true });
   return (
     <div className={className ? `agent-md ${className}` : "agent-md"}>
       {renderBlockTokens(tokens, "root")}
     </div>
   );
-}
+});

@@ -1,3 +1,5 @@
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { compactSearchText, compactSqlExpression } from "../services/search-normalize.js";
 import { hashCanonical } from "./canonical.js";
 import { WorkspaceError } from "./errors.js";
@@ -434,22 +436,35 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
   }
 
   function derivedEvidence(contextId, limit) {
+    const filterSpam = isAgentHandoffCaller();
+    const emailJoin = filterSpam ? "JOIN emails e ON e.id = se.email_id" : "";
+    const emailSpamClause = filterSpam ? `AND ${nonSpamEmailSqlPredicate("e")}` : "";
+    const threadSpamClause = filterSpam
+      ? `AND NOT EXISTS (
+          SELECT 1
+          FROM emails e
+          WHERE e.thread_id = st.thread_id
+            AND NOT (${nonSpamEmailSqlPredicate("e")})
+        )`
+      : "";
     const emailTotalCount = Number(db.prepare(`SELECT COUNT(DISTINCT se.email_id) AS count
       FROM context_situations cs
       JOIN situation_emails se ON se.situation_id = cs.situation_id
-      WHERE cs.context_id = ?`).get(contextId).count || 0);
+      ${emailJoin}
+      WHERE cs.context_id = ? ${emailSpamClause}`).get(contextId).count || 0);
     const emailIds = db.prepare(`SELECT DISTINCT se.email_id
       FROM context_situations cs
       JOIN situation_emails se ON se.situation_id = cs.situation_id
-      WHERE cs.context_id = ? ORDER BY se.email_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.email_id);
+      ${emailJoin}
+      WHERE cs.context_id = ? ${emailSpamClause} ORDER BY se.email_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.email_id);
     const threadTotalCount = Number(db.prepare(`SELECT COUNT(DISTINCT st.thread_id) AS count
       FROM context_situations cs
       JOIN situation_threads st ON st.situation_id = cs.situation_id
-      WHERE cs.context_id = ?`).get(contextId).count || 0);
+      WHERE cs.context_id = ? ${threadSpamClause}`).get(contextId).count || 0);
     const threadIds = db.prepare(`SELECT DISTINCT st.thread_id
       FROM context_situations cs
       JOIN situation_threads st ON st.situation_id = cs.situation_id
-      WHERE cs.context_id = ? ORDER BY st.thread_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.thread_id);
+      WHERE cs.context_id = ? ${threadSpamClause} ORDER BY st.thread_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.thread_id);
     return {
       email_ids: emailIds,
       thread_ids: threadIds,

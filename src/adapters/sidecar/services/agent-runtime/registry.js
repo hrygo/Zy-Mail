@@ -43,7 +43,7 @@ export const AGENT_PROVIDER_SPECS = freezeDeep([
     ],
     headlessCommand: {
       binary: "codex",
-      args: ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"],
+      args: ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-"],
     },
     hostIds: ["codex", "agents"],
     minVersionHint: "codex-acp >= 0.9.0 或 codex >= 0.42.0",
@@ -294,32 +294,39 @@ export function resolvePlatformCandidateEntries(spec, {
   return [];
 }
 
-/**
- * Determine transport & CLI args when a user supplies an explicit `customBinaryPath`.
- */
-export function resolveInvocationForCustomBinary(spec, binaryPath) {
-  const name = basename(String(binaryPath || "")).toLowerCase();
+function matchInvocationByBasename(spec, binaryPath) {
+  if (!binaryPath) return null;
+  const name = basename(String(binaryPath)).toLowerCase();
   const stem = name.replace(/\.(?:exe|cmd|bat|mjs|cjs|js)$/u, "");
 
   if (spec.providerId === "workbuddy") {
     if (stem === "codebuddy-acp-server") {
       return { transport: "acp", args: [] };
     }
-    return { transport: "acp", args: ["--acp"] };
+    if (stem === "codebuddy" || stem === "cbc") {
+      return { transport: "acp", args: ["--acp"] };
+    }
+    return null;
   }
 
   if (spec.providerId === "codex") {
     if (stem === "codex" && spec.headlessCommand) {
       return { transport: "headless", args: [...spec.headlessCommand.args] };
     }
-    return { transport: "acp", args: [] };
+    if (stem === "codex-acp") {
+      return { transport: "acp", args: [] };
+    }
+    return null;
   }
 
   if (spec.providerId === "claude") {
     if (stem === "claude" && spec.headlessCommand) {
       return { transport: "headless", args: [...spec.headlessCommand.args] };
     }
-    return { transport: "acp", args: [] };
+    if (stem === "claude-agent-acp") {
+      return { transport: "acp", args: [] };
+    }
+    return null;
   }
 
   if (spec.providerId === "antigravity") {
@@ -330,6 +337,27 @@ export function resolveInvocationForCustomBinary(spec, binaryPath) {
     return { transport: "acp", args: ["acp"] };
   }
 
+  return null;
+}
+
+/**
+ * Determine transport & CLI args when a user supplies an explicit `customBinaryPath`.
+ * Checks `basename(rawPath)` first so symlinks like `codex -> cli.js` preserve
+ * the user-facing binary name, then falls back to `basename(realPath)`.
+ */
+export function resolveInvocationForCustomBinary(spec, rawPath, realPath = null) {
+  const fromRaw = matchInvocationByBasename(spec, rawPath);
+  if (fromRaw) return fromRaw;
+
+  const fromReal = matchInvocationByBasename(spec, realPath);
+  if (fromReal) return fromReal;
+
+  if (spec.providerId === "workbuddy") {
+    return { transport: "acp", args: ["--acp"] };
+  }
+  if (spec.providerId === "antigravity" || spec.providerId === "opencode") {
+    return { transport: "acp", args: ["acp"] };
+  }
   return { transport: "acp", args: [] };
 }
 

@@ -175,6 +175,7 @@ export async function buildWebuiServer({
   agentRuntimeManager,
   zymailHome,
   env,
+  agentTmpRoot,
   agentStreamHeartbeatMs,
 } = {}) {
   // Ensure static assets exist; auto-build if index.html is missing but source is present
@@ -236,6 +237,7 @@ export async function buildWebuiServer({
     allowedHosts: localSessionHosts,
     localApiToken: effectiveLocalApiToken,
   });
+  const ownsRuntimeManager = !agentRuntimeManager;
   const runtimeManager = agentRuntimeManager || createAgentRuntimeManager({
     db: appDb,
     zymailHome,
@@ -243,9 +245,20 @@ export async function buildWebuiServer({
     env,
     realtimeBus,
     isDesktopShell: Boolean(effectiveLocalApiToken),
+    validateSkillOnConnect: true,
+    ...(agentTmpRoot !== undefined ? { tmpRoot: agentTmpRoot } : {}),
   });
-  if (!agentRuntimeManager) {
-    runtimeManager.init();
+  if (ownsRuntimeManager && !appDb.writesBlockedBy) {
+    try {
+      const hasAgentRuns = appDb.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'",
+      ).get();
+      if (hasAgentRuns) {
+        runtimeManager.init();
+      }
+    } catch {
+      // Skip startup maintenance on read-only or partially initialized DBs.
+    }
   }
   const {
     paths: updatePaths = resolveUpdateInstallPaths(),
@@ -538,14 +551,12 @@ export async function buildWebuiServer({
   await app.register(agentsRoutes, {
     agentRuntimeManager: runtimeManager,
     sessionService,
-    strictHost,
     localApiToken: effectiveLocalApiToken,
     expectedDesktopCookie,
   });
   await app.register(agentRunsRoutes, {
     agentRuntimeManager: runtimeManager,
     sessionService,
-    strictHost,
     localApiToken: effectiveLocalApiToken,
     expectedDesktopCookie,
     ...(agentStreamHeartbeatMs !== undefined ? { streamHeartbeatMs: agentStreamHeartbeatMs } : {}),
@@ -792,7 +803,9 @@ export async function buildWebuiServer({
   });
 
   app.addHook("preClose", async () => {
-    await runtimeManager.close();
+    if (ownsRuntimeManager) {
+      await runtimeManager.close({ graceMs: 1500 });
+    }
     desktopEvents.close();
     realtimeBus.close();
     await updateScheduler?.stop();
@@ -860,10 +873,26 @@ export async function startWebui({
   let app;
   let closing;
 
+  function removeSignalListeners() {
+    process.off("SIGTERM", onSignal);
+    process.off("SIGINT", onSignal);
+  }
+
   function stop() {
+    removeSignalListeners();
     closing ??= app.close();
     return closing;
   }
+
+  function onSignal() {
+    removeSignalListeners();
+    if (app) {
+      void stop().catch(() => {});
+    }
+  }
+
+  process.once("SIGTERM", onSignal);
+  process.once("SIGINT", onSignal);
 
   try {
     app = await serverFactory({
@@ -872,6 +901,9 @@ export async function startWebui({
       allowUpdateChecks: true,
       strictHost: true,
       localApiToken,
+    });
+    app.addHook("onClose", async () => {
+      removeSignalListeners();
     });
     await app.listen({ host: "127.0.0.1", port });
 
@@ -889,6 +921,7 @@ export async function startWebui({
     if (openBrowser) openLocalUrl(url);
     return app;
   } catch (error) {
+    removeSignalListeners();
     if (app) await stop().catch(() => {});
     throw error;
   }

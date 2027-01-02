@@ -21,15 +21,40 @@ pub const SENSITIVE_KEYS: &[&str] = &[
     "ZYMAIL_LOCAL_API_TOKEN",
     "ZYMAIL_SESSION_IMPORT_TOKEN",
     "x-coremail-local-token",
+    "x-coremail-session-import-token",
     "zymail_desktop_token",
     "zymail_local_session",
+    "authorization",
+    "set-cookie",
+    "cookie",
+    "openai_api_key",
+    "anthropic_api_key",
     "user_prompt",
+    "userPrompt",
     "assistant_markdown",
+    "assistantMarkdown",
+    "text_body",
+    "html_body",
+    "\"token\":",
+    "token:",
+];
+
+const MULTILINE_PAYLOAD_KEYS: &[&str] = &[
+    "user_prompt",
+    "userPrompt",
+    "assistant_markdown",
+    "assistantMarkdown",
     "text_body",
     "html_body",
 ];
 
-fn is_home_path_boundary(next: Option<char>) -> bool {
+fn is_home_path_boundary(next: Option<char>, rest_after_variant: &str) -> bool {
+    if rest_after_variant.len() >= 3 {
+        let prefix = &rest_after_variant[..3];
+        if prefix.eq_ignore_ascii_case("%2f") || prefix.eq_ignore_ascii_case("%5c") {
+            return true;
+        }
+    }
     match next {
         None => true,
         Some(ch) => {
@@ -38,78 +63,236 @@ fn is_home_path_boundary(next: Option<char>) -> bool {
                 || ch.is_whitespace()
                 || matches!(
                     ch,
-                    '"' | '\'' | ')' | ']' | '}' | ',' | ':' | ';' | '='
+                    '"' | '\'' | ')' | ']' | '}' | ',' | ':' | ';' | '=' | '?' | '#' | '&'
                 )
         }
     }
 }
 
-fn replace_home_variant(input: &str, variant: &str) -> String {
-    if variant.is_empty() || !input.contains(variant) {
+fn is_windows_drive_path(path_str: &str) -> bool {
+    let stripped = path_str.strip_prefix(r"\\?\").unwrap_or(path_str);
+    let bytes = stripped.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn replace_home_variant(input: &str, variant: &str, case_insensitive: bool) -> String {
+    if variant.is_empty() {
+        return input.to_string();
+    }
+    if !case_insensitive {
+        if !input.contains(variant) {
+            return input.to_string();
+        }
+        let mut result = String::with_capacity(input.len());
+        let mut rest = input;
+        while let Some(pos) = rest.find(variant) {
+            result.push_str(&rest[..pos]);
+            let after = &rest[pos + variant.len()..];
+            if is_home_path_boundary(after.chars().next(), after) {
+                result.push('~');
+            } else {
+                result.push_str(&rest[pos..pos + variant.len()]);
+            }
+            rest = after;
+        }
+        result.push_str(rest);
+        return result;
+    }
+
+    // ASCII case-insensitive match: `to_ascii_lowercase` preserves exact byte
+    // length and UTF-8 char boundaries for every valid UTF-8 string.
+    let lower_input = input.to_ascii_lowercase();
+    let lower_variant = variant.to_ascii_lowercase();
+    if !lower_input.contains(&lower_variant) {
         return input.to_string();
     }
     let mut result = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(pos) = rest.find(variant) {
-        result.push_str(&rest[..pos]);
-        let after = &rest[pos + variant.len()..];
-        let next_char = after.chars().next();
-        if is_home_path_boundary(next_char) {
+    let mut offset = 0usize;
+    while let Some(rel_pos) = lower_input[offset..].find(&lower_variant) {
+        let pos = offset + rel_pos;
+        let end = pos + variant.len();
+        result.push_str(&input[offset..pos]);
+        let after = &input[end..];
+        if is_home_path_boundary(after.chars().next(), after) {
             result.push('~');
         } else {
-            result.push_str(variant);
+            result.push_str(&input[pos..end]);
         }
-        rest = after;
+        offset = end;
     }
-    result.push_str(rest);
+    result.push_str(&input[offset..]);
     result
 }
 
-/// Replaces occurrences of `home_dir` (POSIX, Windows backslash, forward-slash, and
-/// JSON-escaped backslash forms) with `~` when aligned on a path/token boundary.
+fn push_home_variants_for_root(native: &str, out: &mut Vec<(String, bool)>) {
+    let trimmed = native.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty()
+        || trimmed == "/"
+        || trimmed == "\\"
+        || (trimmed.len() == 2 && trimmed.ends_with(':'))
+    {
+        return;
+    }
+
+    let case_insensitive = is_windows_drive_path(trimmed) || trimmed.contains('\\');
+    let mut add = |candidate: String, ci: bool| {
+        if !candidate.is_empty() && !out.iter().any(|(v, c)| v == &candidate && *c == ci) {
+            out.push((candidate, ci));
+        }
+    };
+
+    if trimmed.contains('\\') {
+        // Double JSON-escaped (`\\\\`), single JSON-escaped (`\\`), native (`\`),
+        // and forward-slash (`/`) forms.
+        add(trimmed.replace('\\', "\\\\\\\\"), case_insensitive);
+        add(trimmed.replace('\\', "\\\\"), case_insensitive);
+        add(trimmed.to_string(), case_insensitive);
+        let fwd = trimmed.replace('\\', "/");
+        add(fwd.clone(), case_insensitive);
+        if fwd.contains(' ') {
+            add(fwd.replace(' ', "%20"), case_insensitive);
+        }
+        // Full slash/space percent-encoded forms.
+        let pct_fwd = fwd.replace('/', "%2F").replace(' ', "%20");
+        add(pct_fwd.replace(':', "%3A"), case_insensitive);
+        add(pct_fwd, case_insensitive);
+        let pct_back = trimmed.replace('\\', "%5C").replace(' ', "%20");
+        add(pct_back.replace(':', "%3A"), case_insensitive);
+        add(pct_back, case_insensitive);
+    } else {
+        add(trimmed.to_string(), case_insensitive);
+        if trimmed.contains(' ') {
+            add(trimmed.replace(' ', "%20"), case_insensitive);
+        }
+        let pct_upper = trimmed.replace('/', "%2F").replace(' ', "%20");
+        let pct_lower = trimmed.replace('/', "%2f").replace(' ', "%20");
+        add(pct_upper, case_insensitive);
+        add(pct_lower, case_insensitive);
+    }
+}
+
+/// Replaces occurrences of `home_dir` (including canonicalized, Windows
+/// backslash/forward-slash/case-insensitive, JSON-escaped `\\`/`\\\\`, and
+/// URL-encoded forms) with `~` when aligned on a path/token boundary.
 pub fn redact_home_dir_paths(raw: &str, home_dir: Option<&Path>) -> String {
     let Some(home) = home_dir else {
         return raw.to_string();
     };
-    let native = home
-        .to_string_lossy()
-        .trim_end_matches(['/', '\\'])
-        .to_string();
-    if native.is_empty()
-        || native == "/"
-        || native == "\\"
-        || (native.len() == 2 && native.ends_with(':'))
-    {
+
+    let mut variants: Vec<(String, bool)> = Vec::new();
+    let native = home.to_string_lossy().to_string();
+    push_home_variants_for_root(&native, &mut variants);
+
+    if let Ok(canon) = fs::canonicalize(home) {
+        let canon_str = canon.to_string_lossy().to_string();
+        if canon_str != native {
+            push_home_variants_for_root(&canon_str, &mut variants);
+            if let Some(stripped) = canon_str.strip_prefix(r"\\?\") {
+                push_home_variants_for_root(stripped, &mut variants);
+            }
+        }
+    }
+
+    if variants.is_empty() {
         return raw.to_string();
     }
 
-    let mut variants = Vec::with_capacity(3);
-    if native.contains('\\') {
-        // Replace JSON-escaped backslash form before single-backslash form.
-        variants.push(native.replace('\\', "\\\\"));
-        variants.push(native.clone());
-        variants.push(native.replace('\\', "/"));
-    } else {
-        variants.push(native);
-    }
+    // Apply longest variants first so `\\\\` beats `\\` beats `\`, and
+    // `%2F`/`%20` or `/private/var/...` beat shorter prefixes.
+    variants.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
     let mut out = raw.to_string();
-    for variant in &variants {
-        out = replace_home_variant(&out, variant);
+    for (variant, case_insensitive) in &variants {
+        out = replace_home_variant(&out, variant, *case_insensitive);
     }
     out
+}
+
+fn find_earliest_sensitive_key(line: &str) -> Option<(usize, usize)> {
+    let lower = line.to_ascii_lowercase();
+    let mut best: Option<(usize, usize)> = None;
+    for key in SENSITIVE_KEYS {
+        let lower_key = key.to_ascii_lowercase();
+        if let Some(pos) = lower.find(&lower_key) {
+            let candidate = (pos, key.len());
+            best = match best {
+                None => Some(candidate),
+                Some((best_pos, best_len)) => {
+                    if pos < best_pos || (pos == best_pos && key.len() > best_len) {
+                        Some(candidate)
+                    } else {
+                        Some((best_pos, best_len))
+                    }
+                }
+            };
+        }
+    }
+    best
+}
+
+fn line_matches_multiline_payload_key(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    MULTILINE_PAYLOAD_KEYS
+        .iter()
+        .any(|key| lower.contains(&key.to_ascii_lowercase()))
+}
+
+fn is_multiline_payload_boundary(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.starts_with("=== ")
+        || trimmed.starts_with("{\"")
+        || trimmed.starts_with("[20")
+        || trimmed.starts_with("202")
+    {
+        return true;
+    }
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        if let Some(close) = rest.find(']') {
+            let inside = &rest[..close];
+            if !inside.is_empty()
+                && inside.bytes().all(|b| {
+                    b.is_ascii_digit()
+                        || matches!(b, b'-' | b':' | b'T' | b'Z' | b'.' | b'+' | b' ')
+                })
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Redacts sensitive credential/payload keys and user home directory paths with an
 /// explicit `home_dir` for deterministic cross-platform testing.
 pub fn redact_sensitive_log_lines_with_home(raw: &str, home_dir: Option<&Path>) -> String {
     let mut sanitized = Vec::new();
+    let mut in_multiline_payload = false;
+
     for line in raw.lines() {
+        if in_multiline_payload {
+            if is_multiline_payload_boundary(line) {
+                in_multiline_payload = false;
+            } else {
+                sanitized.push("[REDACTED]".to_string());
+                continue;
+            }
+        }
+
         let mut out = line.to_string();
-        for key in SENSITIVE_KEYS {
-            if let Some(pos) = out.find(key) {
-                out.truncate(pos + key.len());
-                out.push_str("[REDACTED]");
+        let multiline_hit = line_matches_multiline_payload_key(&out);
+        if let Some((pos, len)) = find_earliest_sensitive_key(&out) {
+            out.truncate(pos + len);
+            out.push_str("[REDACTED]");
+        }
+        if multiline_hit {
+            let trimmed = line.trim();
+            let closed_single_line_json =
+                trimmed.starts_with('{') && (trimmed.ends_with('}') || trimmed.ends_with("},"));
+            if !closed_single_line_json {
+                in_multiline_payload = true;
             }
         }
         sanitized.push(redact_home_dir_paths(&out, home_dir));
@@ -305,5 +488,118 @@ mod diagnostics_export_tests {
         assert!(!content.contains("TOK123"));
         assert!(!content.contains("PRIVATE_PROMPT"));
         assert!(content.contains("spawn ~/.local/bin/zy-mail"));
+    }
+
+    #[test]
+    fn redacts_case_insensitive_headers_api_keys_and_camel_case_payload_keys() {
+        let cases = [
+            ("X-Coremail-Local-Token: SECRET_HDR_1", "SECRET_HDR_1"),
+            (
+                "X-Coremail-Session-Import-Token: SECRET_HDR_2",
+                "SECRET_HDR_2",
+            ),
+            ("Authorization: Bearer sk-live-SECRET_HDR_3", "SECRET_HDR_3"),
+            ("Cookie: Coremail.sid=SECRET_COOKIE", "SECRET_COOKIE"),
+            ("Set-Cookie: session=SECRET_SET_COOKIE", "SECRET_SET_COOKIE"),
+            ("OPENAI_API_KEY=sk-SECRET_OAI", "SECRET_OAI"),
+            ("ANTHROPIC_API_KEY=sk-ant-SECRET_ANT", "SECRET_ANT"),
+            ("{\"userPrompt\":\"SECRET_CAMEL_PROMPT\"}", "SECRET_CAMEL_PROMPT"),
+            (
+                "{\"assistantMarkdown\":\"SECRET_CAMEL_MD\"}",
+                "SECRET_CAMEL_MD",
+            ),
+            ("{\"token\":\"SECRET_JSON_TOKEN\"}", "SECRET_JSON_TOKEN"),
+            ("token: SECRET_YAML_TOKEN", "SECRET_YAML_TOKEN"),
+            ("日志中文 X-Coremail-Local-Token: SECRET_UTF8", "SECRET_UTF8"),
+        ];
+        for (line, secret) in cases {
+            let redacted = redact_sensitive_log_lines_with_home(line, None);
+            assert!(
+                !redacted.contains(secret),
+                "secret {secret} leaked in {redacted}"
+            );
+            assert!(
+                redacted.contains("[REDACTED]"),
+                "missing marker in {redacted}"
+            );
+        }
+    }
+
+    #[test]
+    fn redacts_multiline_sensitive_payload_blocks_until_boundary() {
+        let sample = [
+            "[2027-01-02T08:00:00Z] start",
+            "text_body: Line 1 CONFIDENTIAL_BODY_1",
+            "Line 2 CONFIDENTIAL_BODY_2",
+            "Line 3 CONFIDENTIAL_BODY_3",
+            "[2027-01-02T08:00:01Z] safe after timestamp",
+            "userPrompt: CONFIDENTIAL_PROMPT_1",
+            "CONFIDENTIAL_PROMPT_2",
+            "",
+            "safe after blank line",
+            "{\"assistantMarkdown\":\"MULTILINE_MD_1",
+            "MULTILINE_MD_2\"}",
+            "{\"event\":\"safe_json_boundary\"}",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            "CONFIDENTIAL_BODY_1",
+            "CONFIDENTIAL_BODY_2",
+            "CONFIDENTIAL_BODY_3",
+            "CONFIDENTIAL_PROMPT_1",
+            "CONFIDENTIAL_PROMPT_2",
+            "MULTILINE_MD_1",
+            "MULTILINE_MD_2",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("[2027-01-02T08:00:00Z] start"));
+        assert!(redacted.contains("[2027-01-02T08:00:01Z] safe after timestamp"));
+        assert!(redacted.contains("safe after blank line"));
+        assert!(redacted.contains("{\"event\":\"safe_json_boundary\"}"));
+    }
+
+    #[test]
+    fn redacts_windows_case_insensitive_double_escaped_url_encoded_and_query_boundaries() {
+        let win_home = Path::new(r"C:\Users\Alice");
+        assert_eq!(
+            redact_home_dir_paths(r"path=c:\users\alice\AppData\Local", Some(win_home)),
+            r"path=~\AppData\Local"
+        );
+        assert_eq!(
+            redact_home_dir_paths(r#"{"p":"C:\\\\Users\\\\Alice\\\\work"}"#, Some(win_home)),
+            r#"{"p":"~\\\\work"}"#
+        );
+
+        let spaced_win_home = Path::new(r"C:\Users\John Doe");
+        assert_eq!(
+            redact_home_dir_paths(
+                "open file:///C:/Users/John%20Doe/.zymail/logs?a=1",
+                Some(spaced_win_home)
+            ),
+            "open file:///~/.zymail/logs?a=1"
+        );
+        assert_eq!(
+            redact_home_dir_paths(
+                "open file:///c:/users/john%20doe?foo=1",
+                Some(spaced_win_home)
+            ),
+            "open file:///~?foo=1"
+        );
+
+        let posix_home = Path::new("/Users/alice");
+        assert_eq!(
+            redact_home_dir_paths(
+                "q=https://127.0.0.1/?dir=/Users/alice&k=1 ref=/Users/alice#top enc=%2FUsers%2Falice%2F.zymail",
+                Some(posix_home)
+            ),
+            "q=https://127.0.0.1/?dir=~&k=1 ref=~#top enc=~%2F.zymail"
+        );
+        assert_eq!(
+            redact_home_dir_paths("keep=%2FUsers%2Falice2%2Ffile", Some(posix_home)),
+            "keep=%2FUsers%2Falice2%2Ffile"
+        );
     }
 }

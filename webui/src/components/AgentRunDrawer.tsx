@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  AgentApiError,
   buildAgentRunsQueryForSlot,
   buildAgentRunStreamUrl,
   cancelAgentRun,
@@ -24,6 +25,8 @@ import {
   type SourceKind,
   type AgentHandoffMeta,
 } from "../agent-handoff";
+import { BRAND_DISPLAY_NAME } from "../brand";
+import { ensureLocalSession } from "../local-session";
 import { extractMailReplyDraftText, SafeAgentMarkdown } from "../utils/safe-agent-markdown";
 import { isTopmostModalDialog, restoreFocusSafely, trapFocusInContainer } from "../utils/focusTrap";
 import { newWorkspaceRequestId, type WorkspaceApi } from "../workspace/api";
@@ -176,14 +179,21 @@ export async function commitReplyDraftBackfill(
   }
 
   const existing = pending.session;
-  const mergedHtml = deps.mergeHtml(existing.html_body, pending.extractedText, choice);
-  const updated = await deps.api.updateHumanCompose(existing.compose_id, {
+  // Re-fetch fresh session version right before PATCH to avoid stale optimistic-lock 409s
+  // while the user was deciding in the confirmation dialog.
+  const list = await deps.api.humanComposeSessions(["editing", "failed"], deps.signal, { sourceEmailId: pending.emailId });
+  const latest = (list?.items ?? []).find((item) => item.compose_id === existing.compose_id);
+  if (!latest) {
+    throw new Error("原草稿已关闭或不可编辑，请重新点击填入回复草稿");
+  }
+  const mergedHtml = deps.mergeHtml(latest.html_body, pending.extractedText, choice);
+  const updated = await deps.api.updateHumanCompose(latest.compose_id, {
     request_id: newWorkspaceRequestId(),
-    expected_version: existing.version,
-    to: existing.to,
-    cc: existing.cc,
-    bcc: existing.bcc,
-    subject: existing.subject,
+    expected_version: latest.version,
+    to: latest.to,
+    cc: latest.cc,
+    bcc: latest.bcc,
+    subject: latest.subject,
     html_body: mergedHtml,
   });
   await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id);
@@ -194,6 +204,7 @@ export interface ReplyDraftBackfillDialogProps {
   open: boolean;
   busy?: boolean;
   subject?: string;
+  error?: string | null;
   onChoose: (choice: ReplyDraftBackfillChoice) => void;
   onCancel: () => void;
 }
@@ -202,6 +213,7 @@ export function ReplyDraftBackfillDialog({
   open,
   busy = false,
   subject = "",
+  error = null,
   onChoose,
   onCancel,
 }: ReplyDraftBackfillDialogProps) {
@@ -276,6 +288,11 @@ export function ReplyDraftBackfillDialog({
             ? `「${subject}」已有正在编辑的回复草稿。请选择将建议内容追加到正文末尾或替换当前草稿正文（签名、原文引用块和已暂存附件将被完整保留）。`
             : "当前邮件已有正在编辑的回复草稿。请选择将建议内容追加到正文末尾或替换当前草稿正文（签名、原文引用块和已暂存附件将被完整保留）。"}
         </p>
+        {error && (
+          <Callout tone="danger" live="assertive" compact data-testid="reply-backfill-error">
+            {error}
+          </Callout>
+        )}
         <div className="zy-modal__footer">
           <button
             ref={cancelRef}
@@ -547,6 +564,246 @@ function mergeArtifacts(
   return { draftIds: Array.from(draftSet), todoIds: Array.from(todoSet) };
 }
 
+const MAX_SSE_RECONNECT_ATTEMPTS = 5;
+const INITIAL_SSE_RECONNECT_DELAY_MS = 1200;
+const EMPTY_TRACES: ToolTraceEntry[] = [];
+
+function toPositiveTurnIndex(value: unknown): number | null {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+function isNonRetryableStreamProbeError(err: unknown): err is AgentApiError {
+  if (!(err instanceof AgentApiError)) return false;
+  if (err.status === 404 || err.status === 403) return true;
+  if (!err.retryable && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 408 && err.status !== 429) {
+    return true;
+  }
+  return false;
+}
+
+const PermissionApprovalList = React.memo(function PermissionApprovalList({
+  open,
+  pendingPermissions,
+  submittingPermissionId,
+  onDecision,
+}: {
+  open: boolean;
+  pendingPermissions: PendingPermissionDto[];
+  submittingPermissionId: string | null;
+  onDecision: (reqId: string, decision: PermissionDecision) => void;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!open || pendingPermissions.length === 0) return undefined;
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [open, pendingPermissions.length]);
+
+  if (pendingPermissions.length === 0) return null;
+
+  return (
+    <>
+      {pendingPermissions.map((perm) => (
+        <section
+          key={perm.reqId}
+          className="agent-run-drawer__permission-card"
+          role="region"
+          aria-label="待审批操作"
+          data-testid={`agent-permission-card-${perm.reqId}`}
+        >
+          <div className="agent-run-drawer__permission-head">
+            <h4 className="agent-run-drawer__permission-title">{perm.title}</h4>
+            <span
+              className="agent-run-drawer__permission-countdown"
+              data-testid="agent-permission-countdown"
+            >
+              剩余 {formatRemainingSeconds(perm.expiresAt, nowMs)}
+            </span>
+          </div>
+          <code className="agent-run-drawer__permission-cmd">{perm.commandDisplay}</code>
+          <div className="agent-run-drawer__permission-actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={submittingPermissionId === perm.reqId}
+              aria-busy={submittingPermissionId === perm.reqId || undefined}
+              onClick={() => onDecision(perm.reqId, "allow_once")}
+            >
+              允许一次
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              disabled={submittingPermissionId === perm.reqId}
+              onClick={() => onDecision(perm.reqId, "allow_session")}
+            >
+              本会话允许同类命令
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={submittingPermissionId === perm.reqId}
+              onClick={() => onDecision(perm.reqId, "deny")}
+            >
+              拒绝
+            </button>
+          </div>
+        </section>
+      ))}
+    </>
+  );
+});
+
+const FollowUpComposer = React.memo(function FollowUpComposer({
+  runId,
+  isBusyRun,
+  submitting,
+  onSubmitPrompt,
+}: {
+  runId: string;
+  isBusyRun: boolean;
+  submitting: boolean;
+  onSubmitPrompt: (prompt: string) => Promise<boolean>;
+}) {
+  const [followUpText, setFollowUpText] = useState("");
+
+  useEffect(() => {
+    setFollowUpText("");
+  }, [runId]);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = followUpText.trim();
+    if (!trimmed || isBusyRun || submitting) return;
+    const ok = await onSubmitPrompt(trimmed);
+    if (ok) {
+      setFollowUpText("");
+    }
+  };
+
+  return (
+    <form className="agent-run-drawer__composer" onSubmit={(event) => void handleSubmit(event)}>
+      <textarea
+        className="agent-run-drawer__textarea"
+        aria-label="继续追问 Agent"
+        data-testid="agent-run-followup-input"
+        placeholder={isBusyRun ? "等待当前轮次完成后可继续追问…" : "输入追问指令，如：把回复语气改得更委婉并补充截止日期"}
+        value={followUpText}
+        disabled={isBusyRun || submitting}
+        onChange={(event) => setFollowUpText(event.target.value)}
+      />
+      <div className="agent-run-drawer__composer-actions">
+        <span className="agent-hub__hint">
+          发信与撤回始终由你在 {BRAND_DISPLAY_NAME} 人工确认，Agent 仅生成建议与草稿。
+        </span>
+        <button
+          type="submit"
+          className="btn btn-sm btn-primary"
+          data-testid="agent-run-followup-submit"
+          disabled={isBusyRun || submitting || !followUpText.trim()}
+          aria-busy={submitting || undefined}
+        >
+          {submitting ? "发送中…" : "发送追问"}
+        </button>
+      </div>
+    </form>
+  );
+});
+
+const AgentTurnCard = React.memo(function AgentTurnCard({
+  turn,
+  turnTraces,
+  replyDraft,
+  onInsertTurnReply,
+}: {
+  turn: AgentTurnDto;
+  turnTraces: ToolTraceEntry[];
+  replyDraft: RunContextPresentation["replyDraft"] | null;
+  onInsertTurnReply?: (turn: AgentTurnDto) => void;
+}) {
+  return (
+    <article
+      className="agent-run-drawer__turn"
+      data-testid={`agent-run-turn-${turn.turnIndex}`}
+    >
+      <header className="agent-run-drawer__turn-head">
+        <span>
+          第 {turn.turnIndex} 轮
+          {turn.sessionReset ? " · 已重放上下文摘要" : ""}
+        </span>
+        <StatusBadge tone={formatRunStatusBadge(turn.status).tone} size="xs" shape="pill">
+          {formatRunStatusBadge(turn.status).label}
+        </StatusBadge>
+      </header>
+
+      {turn.userPrompt && (
+        <div className="agent-run-drawer__user-prompt">{turn.userPrompt}</div>
+      )}
+
+      {turnTraces.length > 0 && (
+        <div className="agent-run-drawer__traces" data-testid="agent-run-traces">
+          {turnTraces.map((trace) => (
+            <details key={trace.callId} className="agent-run-drawer__trace-item">
+              <summary className="agent-run-drawer__trace-summary">
+                <span>
+                  [{trace.level}] {trace.title}
+                </span>
+                <span>
+                  {trace.status === "running"
+                    ? "执行中…"
+                    : trace.status === "ok"
+                      ? `完成${trace.durationMs != null ? ` (${trace.durationMs}ms)` : ""}`
+                      : "失败"}
+                </span>
+              </summary>
+              <div className="agent-run-drawer__trace-body">
+                {trace.commandDisplay && (
+                  <code className="agent-run-drawer__trace-cmd">{trace.commandDisplay}</code>
+                )}
+                {trace.summary && <span>{trace.summary}</span>}
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
+
+      <div className="agent-run-drawer__assistant">
+        {turn.assistantMarkdown.trim() ? (
+          <SafeAgentMarkdown markdown={turn.assistantMarkdown} />
+        ) : turn.status === "running" ? (
+          <div className="agent-run-drawer__loading" role="status">
+            <span>正在分析并生成结论…</span>
+            <div className="agent-run-drawer__skeleton agent-run-drawer__skeleton--short" />
+          </div>
+        ) : null}
+      </div>
+      {replyDraft?.visible && turn.status === "completed" && turn.assistantMarkdown.trim().length > 0 && (
+        <div className="agent-run-drawer__error-actions">
+          <button
+            type="button"
+            className="btn btn-xs btn-secondary"
+            data-testid={`agent-run-turn-${turn.turnIndex}-insert-reply-btn`}
+            disabled={!replyDraft.enabled}
+            title={replyDraft.disabledReason}
+            onClick={() => onInsertTurnReply?.(turn)}
+          >
+            填入此轮回复
+          </button>
+        </div>
+      )}
+    </article>
+  );
+});
+
 export function AgentRunDrawer({
   open,
   runId,
@@ -575,23 +832,52 @@ export function AgentRunDrawer({
   const [loading, setLoading] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [followUpText, setFollowUpText] = useState("");
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
   const [submittingPermissionId, setSubmittingPermissionId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [reconnectNonce, setReconnectNonce] = useState(0);
 
   const lastSeqRef = useRef<number>(0);
+  const snapshotSeqRef = useRef<number>(0);
+  const replayTurnIndexRef = useRef<number | null>(null);
+  const reconnectAttemptsRef = useRef<number>(0);
   const seenSeqsRef = useRef<Set<number>>(new Set());
+  const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runRef = useRef<AgentRunDto | null>(null);
   runRef.current = run;
   const turnsRef = useRef<AgentTurnDto[]>(turns);
   turnsRef.current = turns;
   const onRunSummaryChangeRef = useRef(onRunSummaryChange);
   onRunSummaryChangeRef.current = onRunSummaryChange;
+
+  const updateRun = useCallback(
+    (updater: AgentRunDto | null | ((prev: AgentRunDto | null) => AgentRunDto | null)) => {
+      const next = typeof updater === "function" ? updater(runRef.current) : updater;
+      runRef.current = next;
+      setRun(next);
+      return next;
+    },
+    [],
+  );
+
+  const updateTurns = useCallback(
+    (updater: AgentTurnDto[] | ((prev: AgentTurnDto[]) => AgentTurnDto[])) => {
+      const next = typeof updater === "function" ? updater(turnsRef.current) : updater;
+      turnsRef.current = next;
+      setTurns(next);
+      return next;
+    },
+    [],
+  );
+
+  useEffect(() => () => {
+    if (copyFeedbackTimerRef.current) {
+      clearTimeout(copyFeedbackTimerRef.current);
+      copyFeedbackTimerRef.current = null;
+    }
+  }, []);
 
   const activeProvider = useMemo(() => {
     const pid = run?.providerId ?? defaultProviderId;
@@ -613,8 +899,9 @@ export function AgentRunDrawer({
   }, [slotContext, run?.sourceKind, run?.emailId, run?.threadId, run?.attachmentId]);
 
   const effectiveSlotQueryKey = effectiveSlotQuery ? JSON.stringify(effectiveSlotQuery) : "";
+  const terminalStatusKey = run && isTerminalStatus(run.status) ? `${run.runId}:${run.status}` : "";
 
-  // Load historical runs for current slot
+  // Load historical runs for current slot only on open, slot/runId change, or transition into terminal status.
   useEffect(() => {
     if (!open || !effectiveSlotQuery) return undefined;
     const controller = new AbortController();
@@ -628,26 +915,21 @@ export function AgentRunDrawer({
         // Ignore transient history list errors.
       });
     return () => controller.abort();
-  }, [open, effectiveSlotQueryKey, run?.runId, run?.status]);
-
-  // Countdown tick while permissions are pending
-  useEffect(() => {
-    if (!open || pendingPermissions.length === 0) return undefined;
-    setNowMs(Date.now());
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [open, pendingPermissions.length]);
+  }, [open, effectiveSlotQueryKey, runId, terminalStatusKey]);
 
   const resetRunViewState = useCallback(() => {
-    setRun(null);
-    setTurns([]);
+    updateRun(null);
+    updateTurns([]);
     setPendingPermissions([]);
     setTraces([]);
     setReconnecting(false);
     setStreamError(null);
     lastSeqRef.current = 0;
+    snapshotSeqRef.current = 0;
+    replayTurnIndexRef.current = null;
+    reconnectAttemptsRef.current = 0;
     seenSeqsRef.current.clear();
-  }, []);
+  }, [updateRun, updateTurns]);
 
   // Reset when runId changes or drawer closes
   useEffect(() => {
@@ -660,225 +942,302 @@ export function AgentRunDrawer({
     setLoading(true);
   }, [open, runId, resetRunViewState]);
 
-  const applyPersistedEvent = useCallback((eventType: string, seq: number | null, payload: Record<string, unknown>) => {
-    if (seq !== null) {
-      if (seenSeqsRef.current.has(seq)) return;
-      seenSeqsRef.current.add(seq);
-      if (seq > lastSeqRef.current) lastSeqRef.current = seq;
-    }
-
-    switch (eventType) {
-      case "turn_started": {
-        const turnIndex = Number(payload.turnIndex ?? 1);
-        const turnId = String(payload.turnId ?? `turn_${turnIndex}`);
-        const sessionReset = Boolean(payload.sessionReset);
-        const prevTurns = turnsRef.current;
-        const exists = prevTurns.some((t) => t.turnIndex === turnIndex);
-        const now = new Date().toISOString();
-        const nextTurns: AgentTurnDto[] = exists
-          ? prevTurns.map((t) =>
-              t.turnIndex === turnIndex
-                ? { ...t, turnId, sessionReset, status: "running", assistantMarkdown: "" }
-                : t,
-            )
-          : [
-              ...prevTurns,
-              {
-                turnId,
-                runId: runRef.current?.runId ?? "",
-                turnIndex,
-                sessionReset,
-                userPrompt: "",
-                assistantMarkdown: "",
-                status: "running",
-                stopReason: null,
-                usage: null,
-                errorCode: null,
-                errorMessage: null,
-                createdAt: now,
-                updatedAt: now,
-                completedAt: null,
-              },
-            ];
-        turnsRef.current = nextTurns;
-        setTurns(nextTurns);
-        setRun((prev) => {
-          if (!prev) return prev;
-          const next = { ...prev, status: "running" as RunStatus, latestTurnIndex: Math.max(prev.latestTurnIndex, turnIndex) };
-          onRunSummaryChangeRef.current?.(next);
-          return next;
-        });
-        break;
+  const applyPersistedEvent = useCallback(
+    (
+      eventType: string,
+      seq: number | null,
+      payload: Record<string, unknown>,
+      explicitTurnIndex?: number,
+    ) => {
+      if (seq !== null) {
+        if (seenSeqsRef.current.has(seq)) return;
+        seenSeqsRef.current.add(seq);
+        if (seq > lastSeqRef.current) lastSeqRef.current = seq;
       }
 
-      case "skill_status_updated": {
-        const skillReady = Boolean(payload.skillReady);
-        setRun((prev) => (prev ? { ...prev, skillReady } : prev));
-        break;
-      }
+      const isReplayed = seq !== null && seq <= snapshotSeqRef.current;
 
-      case "tool_call": {
-        const callId = String(payload.callId ?? `call_${seq ?? Date.now()}`);
-        const title = String(payload.title ?? "执行工具");
-        const commandDisplay = String(payload.commandDisplay ?? "");
-        const level = payload.level === "L2" ? "L2" : "L1";
-        const turnIndex = Number(payload.turnIndex ?? runRef.current?.latestTurnIndex ?? 1);
-        setTraces((prev) => {
-          if (prev.some((t) => t.callId === callId)) return prev;
-          return [...prev, { callId, turnIndex, title, commandDisplay, level, status: "running" }];
-        });
-        break;
-      }
-
-      case "tool_result": {
-        const callId = String(payload.callId ?? "");
-        const ok = Boolean(payload.ok);
-        const durationMs = typeof payload.durationMs === "number" ? payload.durationMs : undefined;
-        const summary = typeof payload.summary === "string" ? payload.summary : undefined;
-        const artifactsAdded = payload.artifactsAdded as Partial<{ draftIds: string[]; todoIds: number[] }> | undefined;
-        setTraces((prev) =>
-          prev.map((item) =>
-            item.callId === callId
-              ? { ...item, status: ok ? "ok" : "error", durationMs, summary }
-              : item,
-          ),
-        );
-        if (artifactsAdded) {
-          setRun((prev) => (prev ? { ...prev, artifacts: mergeArtifacts(prev.artifacts, artifactsAdded) } : prev));
-        }
-        break;
-      }
-
-      case "permission_request": {
-        const perm = payload as unknown as PendingPermissionDto;
-        if (!perm?.reqId) break;
-        setPendingPermissions((prev) => {
-          if (prev.some((p) => p.reqId === perm.reqId)) return prev;
-          return [...prev, perm];
-        });
-        setRun((prev) => {
-          if (!prev) return prev;
-          const next = { ...prev, status: "waiting_permission" as RunStatus };
-          onRunSummaryChangeRef.current?.(next);
-          return next;
-        });
-        break;
-      }
-
-      case "permission_resolved": {
-        const reqId = String(payload.reqId ?? "");
-        setPendingPermissions((prev) => {
-          const remaining = prev.filter((p) => p.reqId !== reqId);
-          if (remaining.length === 0) {
-            setRun((current) => {
-              if (!current || current.status !== "waiting_permission") return current;
-              const next = { ...current, status: "running" as RunStatus };
-              onRunSummaryChangeRef.current?.(next);
-              return next;
-            });
+      if (isReplayed) {
+        switch (eventType) {
+          case "turn_started": {
+            const resolvedTurn = toPositiveTurnIndex(explicitTurnIndex) ?? toPositiveTurnIndex(payload.turnIndex);
+            if (resolvedTurn !== null) {
+              replayTurnIndexRef.current = resolvedTurn;
+            }
+            break;
           }
-          return remaining;
-        });
-        break;
-      }
-
-      case "turn_completed": {
-        const turnIndex = Number(payload.turnIndex ?? 0);
-        const stopReason = typeof payload.stopReason === "string" ? payload.stopReason : null;
-        const usage = (payload.usage as AgentTurnDto["usage"]) ?? null;
-        const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-        setTurns((prev) =>
-          prev.map((t) =>
-            t.turnIndex === turnIndex
-              ? { ...t, status: "completed", stopReason, usage, completedAt: new Date().toISOString() }
-              : t,
-          ),
-        );
-        if (artifacts) {
-          setRun((prev) => (prev ? { ...prev, artifacts } : prev));
+          case "tool_call": {
+            const callId = String(payload.callId ?? `call_${seq ?? Date.now()}`);
+            const title = String(payload.title ?? "执行工具");
+            const commandDisplay = String(payload.commandDisplay ?? "");
+            const level = payload.level === "L2" ? "L2" : "L1";
+            const turnIndex =
+              toPositiveTurnIndex(explicitTurnIndex)
+              ?? toPositiveTurnIndex(payload.turnIndex)
+              ?? replayTurnIndexRef.current
+              ?? runRef.current?.latestTurnIndex
+              ?? 1;
+            setTraces((prev) => {
+              if (prev.some((t) => t.callId === callId)) return prev;
+              return [...prev, { callId, turnIndex, title, commandDisplay, level, status: "running" }];
+            });
+            break;
+          }
+          case "tool_result": {
+            const callId = String(payload.callId ?? "");
+            const ok = Boolean(payload.ok);
+            const durationMs = typeof payload.durationMs === "number" ? payload.durationMs : undefined;
+            const summary = typeof payload.summary === "string" ? payload.summary : undefined;
+            setTraces((prev) =>
+              prev.map((item) =>
+                item.callId === callId
+                  ? { ...item, status: ok ? "ok" : "error", durationMs, summary }
+                  : item,
+              ),
+            );
+            break;
+          }
+          default:
+            // Snapshot is already authoritative for run/turn/permission state up to snapshotSeq.
+            break;
         }
-        break;
+        return;
       }
 
-      case "run_completed": {
-        const latestTurnIndex = typeof payload.latestTurnIndex === "number" ? payload.latestTurnIndex : undefined;
-        const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-        setPendingPermissions([]);
-        setRun((prev) => {
-          if (!prev) return prev;
-          const next: AgentRunDto = {
-            ...prev,
-            status: "completed",
-            latestTurnIndex: latestTurnIndex ?? prev.latestTurnIndex,
-            artifacts: artifacts ?? prev.artifacts,
-            completedAt: new Date().toISOString(),
-          };
-          onRunSummaryChangeRef.current?.(next);
-          return next;
-        });
-        break;
+      switch (eventType) {
+        case "turn_started": {
+          const turnIndex = toPositiveTurnIndex(explicitTurnIndex) ?? toPositiveTurnIndex(payload.turnIndex) ?? 1;
+          const turnId = String(payload.turnId ?? `turn_${turnIndex}`);
+          const sessionReset = Boolean(payload.sessionReset);
+          replayTurnIndexRef.current = turnIndex;
+          const now = new Date().toISOString();
+          updateTurns((prevTurns) => {
+            const exists = prevTurns.some((t) => t.turnIndex === turnIndex);
+            if (!exists) {
+              return [
+                ...prevTurns,
+                {
+                  turnId,
+                  runId: runRef.current?.runId ?? "",
+                  turnIndex,
+                  sessionReset,
+                  userPrompt: "",
+                  assistantMarkdown: "",
+                  status: "running",
+                  stopReason: null,
+                  usage: null,
+                  errorCode: null,
+                  errorMessage: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  completedAt: null,
+                },
+              ];
+            }
+            return prevTurns.map((t) => {
+              if (t.turnIndex !== turnIndex) return t;
+              // Never downgrade a terminal turn back to running or wipe non-empty assistantMarkdown.
+              if (isTerminalStatus(t.status)) return t;
+              return {
+                ...t,
+                turnId: t.turnId || turnId,
+                sessionReset,
+                status: "running",
+                assistantMarkdown: t.assistantMarkdown || "",
+              };
+            });
+          });
+          updateRun((prev) => {
+            if (!prev) return prev;
+            if (isTerminalStatus(prev.status) && turnIndex <= prev.latestTurnIndex) {
+              return prev;
+            }
+            const next: AgentRunDto = {
+              ...prev,
+              status: "running",
+              latestTurnIndex: Math.max(prev.latestTurnIndex, turnIndex),
+            };
+            onRunSummaryChangeRef.current?.(next);
+            return next;
+          });
+          break;
+        }
+
+        case "skill_status_updated": {
+          const skillReady = Boolean(payload.skillReady);
+          updateRun((prev) => (prev ? { ...prev, skillReady } : prev));
+          break;
+        }
+
+        case "tool_call": {
+          const callId = String(payload.callId ?? `call_${seq ?? Date.now()}`);
+          const title = String(payload.title ?? "执行工具");
+          const commandDisplay = String(payload.commandDisplay ?? "");
+          const level = payload.level === "L2" ? "L2" : "L1";
+          const turnIndex =
+            toPositiveTurnIndex(explicitTurnIndex)
+            ?? toPositiveTurnIndex(payload.turnIndex)
+            ?? replayTurnIndexRef.current
+            ?? runRef.current?.latestTurnIndex
+            ?? 1;
+          setTraces((prev) => {
+            if (prev.some((t) => t.callId === callId)) return prev;
+            return [...prev, { callId, turnIndex, title, commandDisplay, level, status: "running" }];
+          });
+          break;
+        }
+
+        case "tool_result": {
+          const callId = String(payload.callId ?? "");
+          const ok = Boolean(payload.ok);
+          const durationMs = typeof payload.durationMs === "number" ? payload.durationMs : undefined;
+          const summary = typeof payload.summary === "string" ? payload.summary : undefined;
+          const artifactsAdded = payload.artifactsAdded as Partial<{ draftIds: string[]; todoIds: number[] }> | undefined;
+          setTraces((prev) =>
+            prev.map((item) =>
+              item.callId === callId
+                ? { ...item, status: ok ? "ok" : "error", durationMs, summary }
+                : item,
+            ),
+          );
+          if (artifactsAdded) {
+            updateRun((prev) => (prev ? { ...prev, artifacts: mergeArtifacts(prev.artifacts, artifactsAdded) } : prev));
+          }
+          break;
+        }
+
+        case "permission_request": {
+          const perm = payload as unknown as PendingPermissionDto;
+          if (!perm?.reqId) break;
+          setPendingPermissions((prev) => {
+            if (prev.some((p) => p.reqId === perm.reqId)) return prev;
+            return [...prev, perm];
+          });
+          updateRun((prev) => {
+            if (!prev) return prev;
+            const next: AgentRunDto = { ...prev, status: "waiting_permission" };
+            onRunSummaryChangeRef.current?.(next);
+            return next;
+          });
+          break;
+        }
+
+        case "permission_resolved": {
+          const reqId = String(payload.reqId ?? "");
+          setPendingPermissions((prev) => {
+            const remaining = prev.filter((p) => p.reqId !== reqId);
+            if (remaining.length === 0) {
+              updateRun((current) => {
+                if (!current || current.status !== "waiting_permission") return current;
+                const next: AgentRunDto = { ...current, status: "running" };
+                onRunSummaryChangeRef.current?.(next);
+                return next;
+              });
+            }
+            return remaining;
+          });
+          break;
+        }
+
+        case "turn_completed": {
+          const turnIndex = toPositiveTurnIndex(explicitTurnIndex) ?? toPositiveTurnIndex(payload.turnIndex) ?? 0;
+          const stopReason = typeof payload.stopReason === "string" ? payload.stopReason : null;
+          const usage = (payload.usage as AgentTurnDto["usage"]) ?? null;
+          const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
+          updateTurns((prev) =>
+            prev.map((t) =>
+              t.turnIndex === turnIndex
+                ? { ...t, status: "completed", stopReason, usage, completedAt: new Date().toISOString() }
+                : t,
+            ),
+          );
+          if (artifacts) {
+            updateRun((prev) => (prev ? { ...prev, artifacts } : prev));
+          }
+          break;
+        }
+
+        case "run_completed": {
+          const latestTurnIndex = typeof payload.latestTurnIndex === "number" ? payload.latestTurnIndex : undefined;
+          const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
+          setPendingPermissions([]);
+          updateRun((prev) => {
+            if (!prev) return prev;
+            const next: AgentRunDto = {
+              ...prev,
+              status: "completed",
+              latestTurnIndex: latestTurnIndex ?? prev.latestTurnIndex,
+              artifacts: artifacts ?? prev.artifacts,
+              completedAt: new Date().toISOString(),
+            };
+            onRunSummaryChangeRef.current?.(next);
+            return next;
+          });
+          break;
+        }
+
+        case "run_failed": {
+          const turnIndex = toPositiveTurnIndex(explicitTurnIndex) ?? toPositiveTurnIndex(payload.turnIndex) ?? runRef.current?.latestTurnIndex ?? 1;
+          const errorCode = typeof payload.errorCode === "string" ? payload.errorCode : "AGENT_RUN_FAILED";
+          const errorMessage = typeof payload.errorMessage === "string" ? payload.errorMessage : "执行失败";
+          const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
+          setPendingPermissions([]);
+          updateTurns((prev) =>
+            prev.map((t) =>
+              t.turnIndex === turnIndex
+                ? { ...t, status: "failed", errorCode, errorMessage, completedAt: new Date().toISOString() }
+                : t,
+            ),
+          );
+          updateRun((prev) => {
+            if (!prev) return prev;
+            const next: AgentRunDto = {
+              ...prev,
+              status: "failed",
+              errorCode,
+              errorMessage,
+              artifacts: artifacts ?? prev.artifacts,
+              completedAt: new Date().toISOString(),
+            };
+            onRunSummaryChangeRef.current?.(next);
+            return next;
+          });
+          break;
+        }
+
+        case "run_cancelled": {
+          const turnIndex = toPositiveTurnIndex(explicitTurnIndex) ?? toPositiveTurnIndex(payload.turnIndex) ?? runRef.current?.latestTurnIndex ?? 1;
+          const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
+          setPendingPermissions([]);
+          updateTurns((prev) =>
+            prev.map((t) =>
+              t.turnIndex === turnIndex
+                ? { ...t, status: "cancelled", completedAt: new Date().toISOString() }
+                : t,
+            ),
+          );
+          updateRun((prev) => {
+            if (!prev) return prev;
+            const next: AgentRunDto = {
+              ...prev,
+              status: "cancelled",
+              artifacts: artifacts ?? prev.artifacts,
+              completedAt: new Date().toISOString(),
+            };
+            onRunSummaryChangeRef.current?.(next);
+            return next;
+          });
+          break;
+        }
+
+        default:
+          break;
       }
+    },
+    [updateRun, updateTurns],
+  );
 
-      case "run_failed": {
-        const turnIndex = Number(payload.turnIndex ?? runRef.current?.latestTurnIndex ?? 1);
-        const errorCode = typeof payload.errorCode === "string" ? payload.errorCode : "AGENT_RUN_FAILED";
-        const errorMessage = typeof payload.errorMessage === "string" ? payload.errorMessage : "执行失败";
-        const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-        setPendingPermissions([]);
-        setTurns((prev) =>
-          prev.map((t) =>
-            t.turnIndex === turnIndex
-              ? { ...t, status: "failed", errorCode, errorMessage, completedAt: new Date().toISOString() }
-              : t,
-          ),
-        );
-        setRun((prev) => {
-          if (!prev) return prev;
-          const next: AgentRunDto = {
-            ...prev,
-            status: "failed",
-            errorCode,
-            errorMessage,
-            artifacts: artifacts ?? prev.artifacts,
-            completedAt: new Date().toISOString(),
-          };
-          onRunSummaryChangeRef.current?.(next);
-          return next;
-        });
-        break;
-      }
-
-      case "run_cancelled": {
-        const turnIndex = Number(payload.turnIndex ?? runRef.current?.latestTurnIndex ?? 1);
-        const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-        setPendingPermissions([]);
-        setTurns((prev) =>
-          prev.map((t) =>
-            t.turnIndex === turnIndex
-              ? { ...t, status: "cancelled", completedAt: new Date().toISOString() }
-              : t,
-          ),
-        );
-        setRun((prev) => {
-          if (!prev) return prev;
-          const next: AgentRunDto = {
-            ...prev,
-            status: "cancelled",
-            artifacts: artifacts ?? prev.artifacts,
-            completedAt: new Date().toISOString(),
-          };
-          onRunSummaryChangeRef.current?.(next);
-          return next;
-        });
-        break;
-      }
-
-      default:
-        break;
-    }
-  }, []);
-
-  // EventSource SSE streaming with gap recovery & fallback to detail API
+  // EventSource SSE streaming with gap recovery, session ensure, error probe & fallback to detail API
   useEffect(() => {
     if (!open || !runId) return undefined;
 
@@ -892,18 +1251,27 @@ export function AgentRunDrawer({
       try {
         const detail = await getAgentRunDetail(runId, { afterSeq: 0, eventLimit: 200 }, fallbackController.signal);
         if (closed) return;
-        setRun(detail.run);
-        setTurns(detail.turns);
-        setPendingPermissions(detail.pendingPermissions);
+        const maxSeq = detail.events.reduce(
+          (max, ev) => (typeof ev.seq === "number" && ev.seq > max ? ev.seq : max),
+          0,
+        );
+        // Synchronously establish authoritative snapshot state & snapshotSeq BEFORE replaying events.
+        snapshotSeqRef.current = Math.max(snapshotSeqRef.current, maxSeq);
+        if (maxSeq > lastSeqRef.current) lastSeqRef.current = maxSeq;
+        replayTurnIndexRef.current = null;
+        updateRun(detail.run);
+        updateTurns(detail.turns);
+        setPendingPermissions(detail.pendingPermissions ?? []);
         onRunSummaryChangeRef.current?.(detail.run);
         for (const ev of detail.events) {
-          applyPersistedEvent(ev.eventType, ev.seq, ev.payload);
+          applyPersistedEvent(ev.eventType, ev.seq, ev.payload, ev.turnIndex);
         }
         setLoading(false);
         setReconnecting(false);
       } catch (err) {
         if (!closed) {
           setLoading(false);
+          setReconnecting(false);
           setStreamError(err instanceof Error ? err.message : "无法读取会话详情");
         }
       }
@@ -916,9 +1284,6 @@ export function AgentRunDrawer({
         fallbackController?.abort();
       };
     }
-
-    const url = buildAgentRunStreamUrl(runId, lastSeqRef.current);
-    source = new EventSource(url, { withCredentials: true });
 
     const parseData = <T,>(raw: string): T | null => {
       try {
@@ -933,12 +1298,18 @@ export function AgentRunDrawer({
       const msg = event as MessageEvent<string>;
       const payload = parseData<AgentStreamSnapshotPayload>(msg.data);
       if (!payload) return;
-      if (typeof payload.snapshotSeq === "number" && payload.snapshotSeq > lastSeqRef.current) {
-        lastSeqRef.current = payload.snapshotSeq;
+      if (typeof payload.snapshotSeq === "number") {
+        if (payload.snapshotSeq > snapshotSeqRef.current) {
+          snapshotSeqRef.current = payload.snapshotSeq;
+        }
+        if (payload.snapshotSeq > lastSeqRef.current) {
+          lastSeqRef.current = payload.snapshotSeq;
+        }
       }
-      setRun(payload.run);
-      turnsRef.current = payload.turns;
-      setTurns(payload.turns);
+      replayTurnIndexRef.current = null;
+      reconnectAttemptsRef.current = 0;
+      updateRun(payload.run);
+      updateTurns(payload.turns);
       setPendingPermissions(payload.pendingPermissions ?? []);
       setLoading(false);
       setReconnecting(false);
@@ -963,13 +1334,16 @@ export function AgentRunDrawer({
       const current = currentTurns[idx];
       const currentLen = current.assistantMarkdown.length;
       if (payload.offset === currentLen) {
-        const updated = [...currentTurns];
-        updated[idx] = {
-          ...current,
-          assistantMarkdown: current.assistantMarkdown + payload.delta,
-        };
-        turnsRef.current = updated;
-        setTurns(updated);
+        updateTurns((prev) => {
+          const targetIdx = prev.findIndex((t) => t.turnIndex === payload.turnIndex);
+          if (targetIdx === -1) return prev;
+          const updated = [...prev];
+          updated[targetIdx] = {
+            ...updated[targetIdx],
+            assistantMarkdown: updated[targetIdx].assistantMarkdown + payload.delta,
+          };
+          return updated;
+        });
         return;
       }
       if (payload.offset > currentLen) {
@@ -1003,26 +1377,66 @@ export function AgentRunDrawer({
       applyPersistedEvent(eventType, seq, payload);
     };
 
-    source.addEventListener("snapshot", handleSnapshot);
-    source.addEventListener("text_delta", handleTextDelta);
-    for (const type of persistedTypes) {
-      source.addEventListener(type, handlePersisted(type));
-    }
-
-    source.onerror = () => {
+    const connectStream = async () => {
+      await ensureLocalSession().catch(() => false);
       if (closed) return;
-      const currentRun = runRef.current;
-      if (currentRun && isTerminalStatus(currentRun.status)) {
-        source?.close();
-        return;
+      const url = buildAgentRunStreamUrl(runId, lastSeqRef.current);
+      source = new EventSource(url, { withCredentials: true });
+
+      source.addEventListener("snapshot", handleSnapshot);
+      source.addEventListener("text_delta", handleTextDelta);
+      for (const type of persistedTypes) {
+        source.addEventListener(type, handlePersisted(type));
       }
-      setReconnecting(true);
-      if (source && source.readyState === 2) {
-        reconnectTimer = setTimeout(() => {
-          if (!closed) setReconnectNonce((n) => n + 1);
-        }, 1200);
-      }
+
+      source.onerror = () => {
+        if (closed) return;
+        const currentRun = runRef.current;
+        if (currentRun && isTerminalStatus(currentRun.status)) {
+          source?.close();
+          return;
+        }
+        if (source && source.readyState === 2) {
+          source.close();
+          void (async () => {
+            try {
+              const probe = await getAgentRunDetail(runId, { afterSeq: lastSeqRef.current, eventLimit: 1 });
+              if (closed) return;
+              if (probe?.run && isTerminalStatus(probe.run.status)) {
+                await loadDetailFallback();
+                return;
+              }
+            } catch (err) {
+              if (closed) return;
+              if (isNonRetryableStreamProbeError(err)) {
+                setLoading(false);
+                setReconnecting(false);
+                setStreamError(err.message || "会话不存在或无权访问");
+                return;
+              }
+            }
+            if (closed) return;
+            const attempt = reconnectAttemptsRef.current;
+            if (attempt >= MAX_SSE_RECONNECT_ATTEMPTS) {
+              setReconnecting(false);
+              setLoading(false);
+              setStreamError("实时连接多次中断，请稍后重试或重新打开抽屉");
+              return;
+            }
+            reconnectAttemptsRef.current = attempt + 1;
+            setReconnecting(true);
+            const delayMs = INITIAL_SSE_RECONNECT_DELAY_MS * Math.pow(2, attempt);
+            reconnectTimer = setTimeout(() => {
+              if (!closed) setReconnectNonce((n) => n + 1);
+            }, delayMs);
+          })();
+        } else {
+          setReconnecting(true);
+        }
+      };
     };
+
+    void connectStream();
 
     return () => {
       closed = true;
@@ -1030,12 +1444,22 @@ export function AgentRunDrawer({
       fallbackController?.abort();
       source?.close();
     };
-  }, [open, runId, reconnectNonce, applyPersistedEvent]);
+  }, [open, runId, reconnectNonce, applyPersistedEvent, updateRun, updateTurns]);
 
   const contextPresentation = useMemo(
     () => (run ? getRunContextPresentation(run, activeEmailId, activeThreadId) : null),
     [run, activeEmailId, activeThreadId],
   );
+
+  const tracesByTurn = useMemo(() => {
+    const map = new Map<number, ToolTraceEntry[]>();
+    for (const trace of traces) {
+      const list = map.get(trace.turnIndex);
+      if (list) list.push(trace);
+      else map.set(trace.turnIndex, [trace]);
+    }
+    return map;
+  }, [traces]);
 
   const lastCompletedTurn = useMemo(() => {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -1055,27 +1479,28 @@ export function AgentRunDrawer({
     return turns[turns.length - 1] ?? null;
   }, [turns]);
 
-  const handlePermissionDecision = async (reqId: string, decision: PermissionDecision) => {
-    if (!run || submittingPermissionId) return;
+  const handlePermissionDecision = useCallback(async (reqId: string, decision: PermissionDecision) => {
+    const currentRun = runRef.current;
+    if (!currentRun) return;
     setSubmittingPermissionId(reqId);
     try {
-      await resolveAgentPermission(run.runId, reqId, decision);
+      await resolveAgentPermission(currentRun.runId, reqId, decision);
       setPendingPermissions((prev) => prev.filter((p) => p.reqId !== reqId));
     } catch (err) {
       setStreamError(err instanceof Error ? err.message : "提交审批结果失败");
     } finally {
       setSubmittingPermissionId(null);
     }
-  };
+  }, []);
 
   const handleCancelRun = async () => {
     if (!run || cancelling) return;
     setCancelling(true);
     try {
       const res = await cancelAgentRun(run.runId);
-      setRun((prev) => {
+      updateRun((prev) => {
         if (!prev) return prev;
-        const next = { ...prev, status: res.status };
+        const next: AgentRunDto = { ...prev, status: res.status };
         onRunSummaryChangeRef.current?.(next);
         return next;
       });
@@ -1086,32 +1511,33 @@ export function AgentRunDrawer({
     }
   };
 
-  const handleFollowUpSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const trimmed = followUpText.trim();
-    if (!run || !trimmed || submittingFollowUp) return;
+  const handleFollowUpSubmit = useCallback(async (trimmedPrompt: string): Promise<boolean> => {
+    const currentRun = runRef.current;
+    if (!currentRun || !trimmedPrompt) return false;
     setSubmittingFollowUp(true);
     setStreamError(null);
     try {
-      const res = await continueAgentRun(run.runId, {
+      const res = await continueAgentRun(currentRun.runId, {
         clientRequestId: generateClientRequestId(),
-        prompt: trimmed,
+        prompt: trimmedPrompt,
       });
-      setFollowUpText("");
-      setRun(res.run);
+      reconnectAttemptsRef.current = 0;
+      updateRun(res.run);
       onRunSummaryChangeRef.current?.(res.run);
-      setTurns((prev) => {
+      updateTurns((prev) => {
         const exists = prev.some((t) => t.turnIndex === res.turn.turnIndex);
         return exists ? prev.map((t) => (t.turnIndex === res.turn.turnIndex ? res.turn : t)) : [...prev, res.turn];
       });
       // Reconnect SSE if previous connection closed on terminal run.
       setReconnectNonce((n) => n + 1);
+      return true;
     } catch (err) {
       setStreamError(err instanceof Error ? err.message : "发送追问失败");
+      return false;
     } finally {
       setSubmittingFollowUp(false);
     }
-  };
+  }, [updateRun, updateTurns]);
 
   const handleRetryFailedTurn = async () => {
     if (!run || retrying) return;
@@ -1124,9 +1550,10 @@ export function AgentRunDrawer({
         clientRequestId: generateClientRequestId(),
         prompt: retryPrompt,
       });
-      setRun(res.run);
+      reconnectAttemptsRef.current = 0;
+      updateRun(res.run);
       onRunSummaryChangeRef.current?.(res.run);
-      setTurns((prev) => {
+      updateTurns((prev) => {
         const exists = prev.some((t) => t.turnIndex === res.turn.turnIndex);
         return exists ? prev.map((t) => (t.turnIndex === res.turn.turnIndex ? res.turn : t)) : [...prev, res.turn];
       });
@@ -1142,8 +1569,35 @@ export function AgentRunDrawer({
     if (!text) return;
     const ok = await copyPromptToClipboard(text);
     setCopyFeedback(ok ? "已复制到剪贴板" : "复制失败，请重试");
-    setTimeout(() => setCopyFeedback(null), 2000);
+    if (copyFeedbackTimerRef.current) {
+      clearTimeout(copyFeedbackTimerRef.current);
+    }
+    copyFeedbackTimerRef.current = setTimeout(() => {
+      copyFeedbackTimerRef.current = null;
+      setCopyFeedback(null);
+    }, 2000);
   };
+
+  const handleInsertTurnReply = useCallback(
+    (turn: AgentTurnDto) => {
+      const currentRun = runRef.current;
+      if (
+        !currentRun
+        || !contextPresentation?.replyDraft.enabled
+        || contextPresentation.replyDraft.targetEmailId === null
+      ) {
+        return;
+      }
+      const extractedText = extractMailReplyDraftText(turn.assistantMarkdown);
+      onInsertReplyDraft?.({
+        emailId: contextPresentation.replyDraft.targetEmailId,
+        extractedText,
+        run: currentRun,
+        turn,
+      });
+    },
+    [contextPresentation?.replyDraft, onInsertReplyDraft],
+  );
 
   const handleStartNewAnalysis = () => {
     if (!slotContext?.prompt || !onStartNewRun) return;
@@ -1354,93 +1808,15 @@ export function AgentRunDrawer({
               </div>
             )}
 
-            {turns.map((turn) => {
-              const turnTraces = traces.filter((tr) => tr.turnIndex === turn.turnIndex);
-              return (
-                <article
-                  key={turn.turnId || `turn-${turn.turnIndex}`}
-                  className="agent-run-drawer__turn"
-                  data-testid={`agent-run-turn-${turn.turnIndex}`}
-                >
-                  <header className="agent-run-drawer__turn-head">
-                    <span>
-                      第 {turn.turnIndex} 轮
-                      {turn.sessionReset ? " · 已重放上下文摘要" : ""}
-                    </span>
-                    <StatusBadge tone={formatRunStatusBadge(turn.status).tone} size="xs" shape="pill">
-                      {formatRunStatusBadge(turn.status).label}
-                    </StatusBadge>
-                  </header>
-
-                  {turn.userPrompt && (
-                    <div className="agent-run-drawer__user-prompt">{turn.userPrompt}</div>
-                  )}
-
-                  {turnTraces.length > 0 && (
-                    <div className="agent-run-drawer__traces" data-testid="agent-run-traces">
-                      {turnTraces.map((trace) => (
-                        <details key={trace.callId} className="agent-run-drawer__trace-item">
-                          <summary className="agent-run-drawer__trace-summary">
-                            <span>
-                              [{trace.level}] {trace.title}
-                            </span>
-                            <span>
-                              {trace.status === "running"
-                                ? "执行中…"
-                                : trace.status === "ok"
-                                  ? `完成${trace.durationMs != null ? ` (${trace.durationMs}ms)` : ""}`
-                                  : "失败"}
-                            </span>
-                          </summary>
-                          <div className="agent-run-drawer__trace-body">
-                            {trace.commandDisplay && (
-                              <code className="agent-run-drawer__trace-cmd">{trace.commandDisplay}</code>
-                            )}
-                            {trace.summary && <span>{trace.summary}</span>}
-                          </div>
-                        </details>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="agent-run-drawer__assistant">
-                    {turn.assistantMarkdown.trim() ? (
-                      <SafeAgentMarkdown markdown={turn.assistantMarkdown} />
-                    ) : turn.status === "running" ? (
-                      <div className="agent-run-drawer__loading" role="status">
-                        <span>正在分析并生成结论…</span>
-                        <div className="agent-run-drawer__skeleton agent-run-drawer__skeleton--short" />
-                      </div>
-                    ) : null}
-                  </div>
-                  {contextPresentation?.replyDraft.visible && turn.status === "completed" && turn.assistantMarkdown.trim().length > 0 && (
-                    <div className="agent-run-drawer__error-actions">
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-secondary"
-                        data-testid={`agent-run-turn-${turn.turnIndex}-insert-reply-btn`}
-                        disabled={!contextPresentation.replyDraft.enabled}
-                        title={contextPresentation.replyDraft.disabledReason}
-                        onClick={() => {
-                          if (!contextPresentation.replyDraft.enabled || contextPresentation.replyDraft.targetEmailId === null) {
-                            return;
-                          }
-                          const extractedText = extractMailReplyDraftText(turn.assistantMarkdown);
-                          onInsertReplyDraft?.({
-                            emailId: contextPresentation.replyDraft.targetEmailId,
-                            extractedText,
-                            run,
-                            turn,
-                          });
-                        }}
-                      >
-                        填入此轮回复
-                      </button>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+            {turns.map((turn) => (
+              <AgentTurnCard
+                key={turn.turnId || `turn-${turn.turnIndex}`}
+                turn={turn}
+                turnTraces={tracesByTurn.get(turn.turnIndex) ?? EMPTY_TRACES}
+                replyDraft={contextPresentation?.replyDraft ?? null}
+                onInsertTurnReply={handleInsertTurnReply}
+              />
+            ))}
           </div>
         )}
 
@@ -1479,53 +1855,12 @@ export function AgentRunDrawer({
         )}
 
         {/* Inline WCAG AA Permission Approval Cards */}
-        {pendingPermissions.map((perm) => (
-          <section
-            key={perm.reqId}
-            className="agent-run-drawer__permission-card"
-            role="region"
-            aria-label="待审批操作"
-            data-testid={`agent-permission-card-${perm.reqId}`}
-          >
-            <div className="agent-run-drawer__permission-head">
-              <h4 className="agent-run-drawer__permission-title">{perm.title}</h4>
-              <span
-                className="agent-run-drawer__permission-countdown"
-                data-testid="agent-permission-countdown"
-              >
-                剩余 {formatRemainingSeconds(perm.expiresAt, nowMs)}
-              </span>
-            </div>
-            <code className="agent-run-drawer__permission-cmd">{perm.commandDisplay}</code>
-            <div className="agent-run-drawer__permission-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                disabled={submittingPermissionId === perm.reqId}
-                aria-busy={submittingPermissionId === perm.reqId || undefined}
-                onClick={() => void handlePermissionDecision(perm.reqId, "allow_once")}
-              >
-                允许一次
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                disabled={submittingPermissionId === perm.reqId}
-                onClick={() => void handlePermissionDecision(perm.reqId, "allow_session")}
-              >
-                本会话允许同类命令
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                disabled={submittingPermissionId === perm.reqId}
-                onClick={() => void handlePermissionDecision(perm.reqId, "deny")}
-              >
-                拒绝
-              </button>
-            </div>
-          </section>
-        ))}
+        <PermissionApprovalList
+          open={open}
+          pendingPermissions={pendingPermissions}
+          submittingPermissionId={submittingPermissionId}
+          onDecision={(reqId, decision) => void handlePermissionDecision(reqId, decision)}
+        />
 
         {/* Artifacts & Reply Backfill Bar */}
         {run && (
@@ -1590,31 +1925,12 @@ export function AgentRunDrawer({
 
         {/* Follow-up Composer */}
         {run && (
-          <form className="agent-run-drawer__composer" onSubmit={(event) => void handleFollowUpSubmit(event)}>
-            <textarea
-              className="agent-run-drawer__textarea"
-              aria-label="继续追问 Agent"
-              data-testid="agent-run-followup-input"
-              placeholder={isBusyRun ? "等待当前轮次完成后可继续追问…" : "输入追问指令，如：把回复语气改得更委婉并补充截止日期"}
-              value={followUpText}
-              disabled={isBusyRun || submittingFollowUp}
-              onChange={(event) => setFollowUpText(event.target.value)}
-            />
-            <div className="agent-run-drawer__composer-actions">
-              <span className="agent-hub__hint">
-                发信与撤回始终由你在小原 Mail 人工确认，Agent 仅生成建议与草稿。
-              </span>
-              <button
-                type="submit"
-                className="btn btn-sm btn-primary"
-                data-testid="agent-run-followup-submit"
-                disabled={isBusyRun || submittingFollowUp || !followUpText.trim()}
-                aria-busy={submittingFollowUp || undefined}
-              >
-                {submittingFollowUp ? "发送中…" : "发送追问"}
-              </button>
-            </div>
-          </form>
+          <FollowUpComposer
+            runId={run.runId}
+            isBusyRun={isBusyRun}
+            submitting={submittingFollowUp}
+            onSubmitPrompt={handleFollowUpSubmit}
+          />
         )}
       </div>
     </SideDrawer>

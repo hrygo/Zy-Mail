@@ -11,6 +11,8 @@
  * surfaces cannot drift apart the way they did before 1.15.11.
  */
 import { addThreadSubjectPrefix, threadSubjectDrift } from "../domain/draft/thread-subject.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 
 export const SUBJECT_BREAKS_THREAD = "SUBJECT_BREAKS_THREAD";
 
@@ -63,13 +65,16 @@ export function lookupTargetSubject(db, apiMid) {
   const raw = String(apiMid || "").trim();
   if (!raw) return null;
   const bare = raw.replace(/^\d+:/, "");
+  const spamFilter = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
   const row = db.prepare(`
-    SELECT subject
-      FROM emails
-     WHERE api_mid = ?
-        OR api_mid = ?
-        OR (instr(api_mid, ':') > 0 AND substr(api_mid, instr(api_mid, ':') + 1) = ?)
-     ORDER BY id ASC
+    SELECT e.subject
+      FROM emails e
+     WHERE (
+       e.api_mid = ?
+       OR e.api_mid = ?
+       OR (instr(e.api_mid, ':') > 0 AND substr(e.api_mid, instr(e.api_mid, ':') + 1) = ?)
+     )${spamFilter}
+     ORDER BY e.id ASC
      LIMIT 1
   `).get(raw, bare, bare);
   return typeof row?.subject === "string" && row.subject.trim() ? row.subject : null;

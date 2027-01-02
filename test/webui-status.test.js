@@ -1,3 +1,5 @@
+import "./helpers/agent-test-env.js";
+
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,12 +12,20 @@ import { getSystemStatus } from "../src/webui/services/status-service.js";
 import { createPrincipal } from "../src/knowledge/policy.js";
 import { createWriteService } from "../src/knowledge/write.js";
 import { randomBytes } from "node:crypto";
+import { AGENT_TEST_PROCESS_ROOT } from "./helpers/agent-test-env.js";
+
+function isolatedServerOptions() {
+  return {
+    zymailHome: join(AGENT_TEST_PROCESS_ROOT, "zymail"),
+    agentTmpRoot: join(AGENT_TEST_PROCESS_ROOT, "tmp"),
+  };
+}
 
 describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
   it("GET /api/health maintains backward compatible contract", async () => {
     const db = createDatabase(":memory:");
     initSchema(db);
-    const app = await buildWebuiServer({ db, backgroundSync: false });
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
 
     try {
       const res = await app.inject({ method: "GET", url: "/api/health" });
@@ -59,7 +69,7 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
   it("GET /api/status returns structured components and data flow disclosure table", async () => {
     const db = createDatabase(":memory:");
     initSchema(db);
-    const app = await buildWebuiServer({ db, backgroundSync: false });
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
 
     try {
       const res = await app.inject({ method: "GET", url: "/api/status" });
@@ -438,7 +448,7 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
     const ALLOWED_STATES = new Set(["healthy", "unknown", "not_started", "stale", "failed", "needs_action", "disabled"]);
     const db = createDatabase(":memory:");
     initSchema(db);
-    const app = await buildWebuiServer({ db, backgroundSync: false });
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
     try {
       // 1. No enabled providers -> not_started
       const res = await app.inject({ method: "GET", url: "/api/status" });

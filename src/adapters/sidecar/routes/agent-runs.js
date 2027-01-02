@@ -343,7 +343,17 @@ export async function agentRunsRoutes(app, {
       },
     });
 
-    if (request.raw.destroyed || raw.destroyed || raw.writableEnded) {
+    if (cleaned) {
+      if (typeof unsubscribe === "function") {
+        const fn = unsubscribe;
+        unsubscribe = null;
+        try {
+          fn();
+        } catch {
+          // Ignore cleanup errors.
+        }
+      }
+    } else if (request.raw.destroyed || raw.destroyed || raw.writableEnded) {
       cleanup({ endStream: false });
     }
 

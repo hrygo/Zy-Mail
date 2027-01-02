@@ -11,16 +11,18 @@ import {
   chmodSync,
   constants as fsConstants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { AGENT_HANDOFF_CALLER } from "../../../../domain/agent-handoff/cli-command-policy.js";
@@ -45,6 +47,12 @@ const WINDOWS_EXEC_EXTENSIONS = new Set([".exe", ".cmd", ".bat"]);
 const STRIPPED_EXACT_ENV_KEYS = new Set([
   "ZYMAIL_LOCAL_API_TOKEN",
   "ZYMAIL_SESSION_IMPORT_TOKEN",
+  "ZYMAIL_AGENT_JSON",
+  "ZYMAIL_STDIN_HANDSHAKE",
+  "ZYMAIL_DESKTOP_TOKEN",
+  "ZYMAIL_LOCAL_SESSION",
+  "ZYMAIL_SESSION_KEY",
+  "ZYMAIL_BROKER_TOKEN",
   "NODE_OPTIONS",
   "ZYMAIL_AGENT_RUN_ID",
 ]);
@@ -98,22 +106,35 @@ export function redactHomePath(text, home = homedir()) {
   if (!home || typeof home !== "string") return text;
 
   const variants = new Set();
+  const addHomeVariants = (raw) => {
+    const normalized = String(raw || "").replace(/[\\/]+$/u, "");
+    if (!normalized) return;
+    variants.add(normalized);
+    if (normalized.includes("\\")) {
+      variants.add(normalized.replace(/\\/g, "/"));
+      variants.add(normalized.replace(/\\/g, "\\\\"));
+    }
+  };
+
   const normalizedHome = home.replace(/[\\/]+$/u, "");
   if (normalizedHome) {
-    variants.add(normalizedHome);
+    addHomeVariants(normalizedHome);
     try {
       const realHome = realpathSync(normalizedHome).replace(/[\\/]+$/u, "");
-      if (realHome) variants.add(realHome);
+      if (realHome) addHomeVariants(realHome);
     } catch {
       // Ignore if home does not exist yet.
     }
   }
 
+  const caseInsensitive = process.platform === "win32" || normalizedHome.includes("\\");
+  const flags = caseInsensitive ? "gi" : "g";
+
   let output = text;
   const sorted = [...variants].sort((a, b) => b.length - a.length);
   for (const prefix of sorted) {
     const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`${escaped}(?=$|[\\\\/\\s:'"\\)\\],;])`, "g");
+    const re = new RegExp(`${escaped}(?=$|[\\\\/\\s:'"\\)\\],;])`, flags);
     output = output.replace(re, "~");
   }
   return output;
@@ -189,8 +210,61 @@ export function validateExecutableBinaryPath(rawPath, {
   return { realPath, mtimeMs: stat.mtimeMs };
 }
 
-export function getWorkspaceTmpRoot(tmpRoot = tmpdir()) {
-  return join(resolve(tmpRoot), WORKSPACE_TMP_ROOT_NAME);
+function getScopedTmpDirName(baseName, platform = process.platform) {
+  if (platform !== "win32" && typeof process.getuid === "function") {
+    return `${baseName}-${process.getuid()}`;
+  }
+  return baseName;
+}
+
+function validateExistingPrivateDir(dirPath, platform = process.platform) {
+  let stat;
+  try {
+    stat = lstatSync(dirPath);
+  } catch (err) {
+    throw new WorkspaceError("AGENT_WORKSPACE_INVALID", `Failed to inspect private directory: ${err?.message || String(err)}`, {
+      status: 500,
+      retryable: false,
+      cause: err,
+    });
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new WorkspaceError("AGENT_WORKSPACE_INVALID", "Private agent directory must be a non-symlink directory", {
+      status: 500,
+      retryable: false,
+    });
+  }
+  if (platform !== "win32") {
+    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) {
+      throw new WorkspaceError("AGENT_WORKSPACE_INVALID", "Private agent directory is not owned by the current user", {
+        status: 500,
+        retryable: false,
+      });
+    }
+    chmodSync(dirPath, 0o700);
+    const verified = lstatSync(dirPath);
+    if ((verified.mode & 0o777) !== 0o700) {
+      throw new WorkspaceError("AGENT_WORKSPACE_INVALID", "Failed to enforce 0700 mode on private agent directory", {
+        status: 500,
+        retryable: false,
+      });
+    }
+  }
+  return stat;
+}
+
+function ensureSecurePrivateDir(dirPath, platform = process.platform) {
+  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+  validateExistingPrivateDir(dirPath, platform);
+  return dirPath;
+}
+
+export function getWorkspaceTmpRoot(tmpRoot = tmpdir(), platform = process.platform) {
+  return join(resolve(tmpRoot), getScopedTmpDirName(WORKSPACE_TMP_ROOT_NAME, platform));
+}
+
+export function getShimTmpRoot(tmpRoot = tmpdir(), platform = process.platform) {
+  return join(resolve(tmpRoot), getScopedTmpDirName(SHIM_TMP_ROOT_NAME, platform));
 }
 
 /**
@@ -200,18 +274,10 @@ export function ensureSessionWorkspace(sessionCwdKey, { tmpRoot = tmpdir(), plat
   if (typeof sessionCwdKey !== "string" || !SAFE_CWD_KEY_RE.test(sessionCwdKey)) {
     throw new WorkspaceError("INVALID_AGENT_REQUEST", "Invalid session_cwd_key format", { status: 400 });
   }
-  const root = getWorkspaceTmpRoot(tmpRoot);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const root = getWorkspaceTmpRoot(tmpRoot, platform);
+  ensureSecurePrivateDir(root, platform);
   const cwd = join(root, sessionCwdKey);
-  mkdirSync(cwd, { recursive: true, mode: 0o700 });
-  if (platform !== "win32") {
-    try {
-      chmodSync(root, 0o700);
-      chmodSync(cwd, 0o700);
-    } catch {
-      // Best-effort mode enforcement.
-    }
-  }
+  ensureSecurePrivateDir(cwd, platform);
   return cwd;
 }
 
@@ -235,9 +301,9 @@ export function createProbeWorkspace({ tmpRoot = tmpdir(), platform = process.pl
   };
 }
 
-export function removeSessionWorkspace(sessionCwdKey, { tmpRoot = tmpdir() } = {}) {
+export function removeSessionWorkspace(sessionCwdKey, { tmpRoot = tmpdir(), platform = process.platform } = {}) {
   if (typeof sessionCwdKey !== "string" || !SAFE_CWD_KEY_RE.test(sessionCwdKey)) return false;
-  const target = join(getWorkspaceTmpRoot(tmpRoot), sessionCwdKey);
+  const target = join(getWorkspaceTmpRoot(tmpRoot, platform), sessionCwdKey);
   try {
     rmSync(target, { recursive: true, force: true });
     return true;
@@ -247,12 +313,26 @@ export function removeSessionWorkspace(sessionCwdKey, { tmpRoot = tmpdir() } = {
 }
 
 /**
- * Remove orphan session workspace directories under `<tmpRoot>/zymail-agent-ws/`
+ * Remove orphan session workspace directories under `<tmpRoot>/zymail-agent-ws[-<uid>]/`
  * that no longer correspond to any `agent_runs.session_cwd_key`.
  */
-export function cleanupOrphanWorkspaces(activeCwdKeys, { tmpRoot = tmpdir() } = {}) {
-  const root = getWorkspaceTmpRoot(tmpRoot);
-  if (!existsSync(root)) return { removed: [] };
+export function cleanupOrphanWorkspaces(activeCwdKeys, { tmpRoot = tmpdir(), platform = process.platform } = {}) {
+  const root = getWorkspaceTmpRoot(tmpRoot, platform);
+  let rootStat;
+  try {
+    rootStat = lstatSync(root);
+  } catch (err) {
+    if (err?.code === "ENOENT") return { removed: [] };
+    throw err;
+  }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw new WorkspaceError("AGENT_WORKSPACE_INVALID", "Workspace root is not a valid private directory", {
+      status: 500,
+      retryable: false,
+    });
+  }
+  validateExistingPrivateDir(root, platform);
+
   const keepSet = activeCwdKeys instanceof Set ? activeCwdKeys : new Set(activeCwdKeys || []);
   const removed = [];
 
@@ -283,12 +363,49 @@ export function cleanupOrphanWorkspaces(activeCwdKeys, { tmpRoot = tmpdir() } = 
   return { removed };
 }
 
+function writeFileAtomicallyIfChanged(filePath, content, { mode = 0o600, platform = process.platform } = {}) {
+  try {
+    const stat = lstatSync(filePath);
+    if (!stat.isSymbolicLink() && stat.isFile()) {
+      const existing = readFileSync(filePath, "utf8");
+      if (existing === content) {
+        if (platform !== "win32" && (stat.mode & 0o777) !== mode) {
+          chmodSync(filePath, mode);
+        }
+        return false;
+      }
+    }
+  } catch (err) {
+    if (err?.code !== "ENOENT") {
+      // Fall through to atomic replacement.
+    }
+  }
+
+  const tmpPath = `${filePath}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+  try {
+    writeFileSync(tmpPath, content, { encoding: "utf8", mode });
+    if (platform !== "win32") {
+      chmodSync(tmpPath, mode);
+    }
+    renameSync(tmpPath, filePath);
+    return true;
+  } catch (err) {
+    try {
+      rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore cleanup errors.
+    }
+    throw err;
+  }
+}
+
 /**
  * Build a managed `zy-mail` shim directory placed first on agent child `PATH`.
  *
  * - `acp`: forwards straight to `nodePath` + `bin/zy-mail.js`.
- * - `headless`: enforces pure argv (rejects shell metacharacters) and forces
- *   `ZYMAIL_CALLER=desktop-agent-handoff` and `ZYMAIL_AGENT_TRANSPORT=headless`.
+ * - `headless`: enforces structured caller env (`ZYMAIL_CALLER=desktop-agent-handoff`
+ *   and `ZYMAIL_AGENT_TRANSPORT=headless`) and delegates directly to `bin/zy-mail.js`
+ *   via `spawnSync` (no shell interpretation, so literal argv values like `"R&D"` work).
  */
 export function ensureManagedCliShimDir({
   transport = "acp",
@@ -310,9 +427,10 @@ export function ensureManagedCliShimDir({
     .digest("hex")
     .slice(0, 16);
 
-  const shimRoot = join(resolve(tmpRoot), SHIM_TMP_ROOT_NAME);
+  const shimRoot = getShimTmpRoot(tmpRoot, platform);
+  ensureSecurePrivateDir(shimRoot, platform);
   const shimDir = join(shimRoot, `${transport}-${keyHash}`);
-  mkdirSync(shimDir, { recursive: true, mode: 0o700 });
+  ensureSecurePrivateDir(shimDir, platform);
 
   const resolvedNode = resolve(nodePath);
 
@@ -320,26 +438,19 @@ export function ensureManagedCliShimDir({
     const guardScriptPath = join(shimDir, "zy-mail-readonly-shim.mjs");
     const guardSource = [
       `import { spawnSync } from "node:child_process";`,
-      `const METACHAR_RE = /[\\0\\r\\n;&|\`<>]|\\$\\(|\\$\\{|%[^%\\s]+%/;`,
       `const args = process.argv.slice(2);`,
-      `for (const token of args) {`,
-      `  if (METACHAR_RE.test(token)) {`,
-      `    process.stderr.write("HEADLESS_READONLY_VIOLATION: shell metacharacter rejected by readonly shim\\n");`,
-      `    process.exit(126);`,
-      `  }`,
-      `}`,
       `const env = { ...process.env, ZYMAIL_CALLER: ${JSON.stringify(AGENT_HANDOFF_CALLER)}, ZYMAIL_AGENT_TRANSPORT: "headless" };`,
       `const res = spawnSync(${JSON.stringify(resolvedNode)}, ["--disable-warning=ExperimentalWarning", ${JSON.stringify(resolvedEntry)}, ...args], { env, stdio: "inherit", windowsHide: true });`,
       `if (res.error) { process.stderr.write(String(res.error.message || res.error) + "\\n"); process.exit(1); }`,
       `process.exit(res.status ?? 1);`,
       ``,
     ].join("\n");
-    writeFileSync(guardScriptPath, guardSource, { encoding: "utf8", mode: 0o700 });
+    writeFileAtomicallyIfChanged(guardScriptPath, guardSource, { mode: 0o700, platform });
 
     if (platform === "win32") {
       const shimPath = join(shimDir, "zy-mail.cmd");
       const cmdBody = `@echo off\r\n"${resolvedNode}" --disable-warning=ExperimentalWarning "${guardScriptPath}" %*\r\n`;
-      writeFileSync(shimPath, cmdBody, "utf8");
+      writeFileAtomicallyIfChanged(shimPath, cmdBody, { mode: 0o755, platform });
       return { shimDir, shimPath, cliEntryPath: resolvedEntry };
     }
 
@@ -349,15 +460,14 @@ export function ensureManagedCliShimDir({
       `exec ${shellSingleQuote(resolvedNode)} --disable-warning=ExperimentalWarning ${shellSingleQuote(guardScriptPath)} "$@"`,
       "",
     ].join("\n");
-    writeFileSync(shimPath, shBody, { encoding: "utf8", mode: 0o755 });
-    chmodSync(shimPath, 0o755);
+    writeFileAtomicallyIfChanged(shimPath, shBody, { mode: 0o755, platform });
     return { shimDir, shimPath, cliEntryPath: resolvedEntry };
   }
 
   if (platform === "win32") {
     const shimPath = join(shimDir, "zy-mail.cmd");
     const cmdBody = `@echo off\r\n"${resolvedNode}" --disable-warning=ExperimentalWarning "${resolvedEntry}" %*\r\n`;
-    writeFileSync(shimPath, cmdBody, "utf8");
+    writeFileAtomicallyIfChanged(shimPath, cmdBody, { mode: 0o755, platform });
     return { shimDir, shimPath, cliEntryPath: resolvedEntry };
   }
 
@@ -367,8 +477,7 @@ export function ensureManagedCliShimDir({
     `exec ${shellSingleQuote(resolvedNode)} --disable-warning=ExperimentalWarning ${shellSingleQuote(resolvedEntry)} "$@"`,
     "",
   ].join("\n");
-  writeFileSync(shimPath, shBody, { encoding: "utf8", mode: 0o755 });
-  chmodSync(shimPath, 0o755);
+  writeFileAtomicallyIfChanged(shimPath, shBody, { mode: 0o755, platform });
   return { shimDir, shimPath, cliEntryPath: resolvedEntry };
 }
 
@@ -409,9 +518,10 @@ export function buildAgentChildEnv({
     result[key] = value;
   }
 
+  const pathDelimiter = platform === "win32" ? ";" : ":";
   const resolvedHome = home || result.HOME || result.USERPROFILE || homedir();
   const existingPath = String(result[pathKey] ?? result.PATH ?? "");
-  const existingParts = existingPath ? existingPath.split(delimiter).filter(Boolean) : [];
+  const existingParts = existingPath ? existingPath.split(pathDelimiter).filter(Boolean) : [];
   const extendedDirs = resolveExtendedPathDirs({ home: resolvedHome, env: result, platform });
 
   const combinedPath = [];
@@ -424,7 +534,7 @@ export function buildAgentChildEnv({
     combinedPath.push(dir);
   }
 
-  result[pathKey] = combinedPath.join(delimiter);
+  result[pathKey] = combinedPath.join(pathDelimiter);
   if (pathKey !== "PATH") {
     delete result.PATH;
   }
@@ -444,6 +554,12 @@ export function buildAgentChildEnv({
 /**
  * Safely quote a Windows `.cmd`/`.bat` command invocation for
  * `cmd.exe /d /s /c` with `windowsVerbatimArguments: true` (CVE-2024-27980).
+ *
+ * Inside `"..."`, `cmd.exe` treats `&|<>()^` as literal characters (NEVER
+ * inserts `^` inside quotes). Characters that `cmd.exe` still interprets inside
+ * double quotes (`%`, `!`, `"`) are emitted outside double quotes using caret
+ * escapes (`^%`, `^!`, `\^"`), and trailing backslashes before a closing `"`
+ * are doubled for MSVC CRT `CommandLineToArgvW` compatibility.
  */
 export function quoteWindowsCmdInvocation(binary, args = []) {
   const tokens = [binary, ...(Array.isArray(args) ? args : [])];
@@ -459,15 +575,32 @@ export function quoteWindowsCmdInvocation(binary, args = []) {
   }
 
   const escapeToken = (token) => {
-    // Double any internal quotes and escape `%` / `!` / `^` / `&` / `|` / `<` / `>`
-    // so cmd.exe cannot expand env vars or break out of quoting.
-    const escaped = token
-      .replace(/\^/g, "^^")
-      .replace(/"/g, "\"\"")
-      .replace(/%/g, "%%")
-      .replace(/!/g, "^!")
-      .replace(/[&|<>]/g, (ch) => `^${ch}`);
-    return `"${escaped}"`;
+    if (token.length === 0) return "\"\"";
+    let out = "";
+    let segment = "";
+
+    const flushSegment = () => {
+      if (segment.length === 0) return;
+      // Double trailing backslashes before closing quote for CommandLineToArgvW.
+      const safeSegment = segment.replace(/(\\+)$/u, "$1$1");
+      out += `"${safeSegment}"`;
+      segment = "";
+    };
+
+    for (let i = 0; i < token.length; i += 1) {
+      const ch = token[i];
+      if (ch === "%" || ch === "!") {
+        flushSegment();
+        out += `^${ch}`;
+      } else if (ch === "\"") {
+        flushSegment();
+        out += "\\^\"";
+      } else {
+        segment += ch;
+      }
+    }
+    flushSegment();
+    return out;
   };
 
   return `"${tokens.map(escapeToken).join(" ")}"`;
@@ -481,9 +614,10 @@ export function resolveWindowsNodeScriptTarget(cmdPath) {
   if (typeof cmdPath !== "string" || !/\.(?:cmd|bat)$/iu.test(cmdPath)) return null;
   try {
     const content = readFileSync(cmdPath, "utf8");
-    const match = /"%dp0%\\([^"\r\n]+\.(?:js|mjs|cjs))"/iu.exec(content);
+    const match = /"%(?:dp0%|~dp0%?)\\([^"\r\n]+\.(?:js|mjs|cjs))"/iu.exec(content);
     if (!match) return null;
-    const candidate = resolve(dirname(cmdPath), match[1]);
+    const relTarget = match[1].replace(/\\/g, "/");
+    const candidate = resolve(dirname(cmdPath), relTarget);
     if (existsSync(candidate) && statSync(candidate).isFile()) {
       return candidate;
     }

@@ -204,6 +204,7 @@ import {
   buildAgentRunsQueryForSlot,
   computeActiveSlotKey,
   normalizeDailyScheduleEmailIds,
+  useAgentHandoffContext,
   type AgentRunDto,
   type AgentsListResponse,
   type ProviderStatusDto,
@@ -479,4 +480,139 @@ test("Quick Connect popover connects ready provider and preserves connection whe
   // Even though POST /api/agent-runs returned 403 SPAM_BLOCKED, WorkBuddy stays connected!
   expect(container.textContent).toContain("交给 WorkBuddy");
   expect(container.querySelector('[data-testid="agent-quick-connect-popover"]')).toBeNull();
+});
+
+test("deduplicates double-clicks before createAgentRun resolves and shows active non-default provider label (N-02)", async () => {
+  let resolveRunCreate: ((resp: Response) => void) | null = null;
+  let createCalls = 0;
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    if (url === "/api/agent-runs" && init?.method === "POST") {
+      createCalls += 1;
+      const body = JSON.parse(String(init.body || "{}"));
+      return new Promise<Response>((resolve) => {
+        resolveRunCreate = resolve;
+      }).then((resp) => resp ?? new Response(JSON.stringify({ run: makeRun({ providerId: body.providerId || "workbuddy" }) }), { status: 201 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: "workbuddy",
+    isDesktopShell: false,
+    providers: [
+      makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", priority: 0, enabled: true, isDefault: true }),
+      makeProvider({ providerId: "codex", displayName: "Codex", priority: 1, enabled: true, isDefault: false }),
+    ],
+  };
+
+  await renderAction(
+    <AgentHandoffProvider initialAgents={initialAgents}>
+      <AgentPromptAction prompt="DOUBLE CLICK" resetKey={55} sourceKind="email" meta={{ emailId: 55 }} />
+    </AgentHandoffProvider>,
+  );
+
+  const primaryBtn = container.querySelector<HTMLButtonElement>("button.agent-prompt-action__btn")!;
+  // Synchronous double-click before POST resolves must issue only 1 request
+  await act(async () => {
+    primaryBtn.click();
+    primaryBtn.click();
+    await Promise.resolve();
+  });
+  expect(createCalls).toBe(1);
+
+  // Resolve with a non-default providerId ("codex") to verify N-02 active provider label
+  await act(async () => {
+    resolveRunCreate?.(
+      new Response(
+        JSON.stringify({
+          run: makeRun({ runId: "ar_codex_55", providerId: "codex", emailId: 55, status: "running" }),
+          turn: {
+            turnId: "t_55",
+            runId: "ar_codex_55",
+            turnIndex: 1,
+            sessionReset: false,
+            userPrompt: "DOUBLE CLICK",
+            assistantMarkdown: "",
+            status: "running",
+            stopReason: null,
+            usage: null,
+            errorCode: null,
+            errorMessage: null,
+            createdAt: "2027-01-01T00:00:00.000Z",
+            updatedAt: "2027-01-01T00:00:00.000Z",
+            completedAt: null,
+          },
+          deduplicated: false,
+        }),
+        { status: 201 },
+      ),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(primaryBtn.textContent).toContain("Codex 运行中…");
+  expect(primaryBtn.textContent).not.toContain("WorkBuddy 运行中…");
+});
+
+test("surfaces 429 and 403 launch errors in drawerState when POST /api/agent-runs fails", async () => {
+  const responses = [
+    new Response(JSON.stringify({ code: "RATE_LIMITED", message: "并发任务数已达上限", retryable: true }), { status: 429 }),
+    new Response(JSON.stringify({ code: "SPAM_BLOCKED", message: "垃圾邮件禁止分析", retryable: false }), { status: 403 }),
+  ];
+  let idx = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agent-runs" && init?.method === "POST") {
+        return responses[idx++];
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    }),
+  );
+
+  function LaunchErrorProbe() {
+    const ctx = useAgentHandoffContext();
+    return (
+      <div data-testid="launch-error-probe">
+        {ctx?.drawerState.open ? "OPEN:" : "CLOSED:"}
+        {ctx?.drawerState.launchError?.code ?? ""}
+        {":"}
+        {ctx?.drawerState.launchError?.message ?? ""}
+      </div>
+    );
+  }
+
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: "workbuddy",
+    isDesktopShell: false,
+    providers: [makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", enabled: true, isDefault: true })],
+  };
+
+  await renderAction(
+    <AgentHandoffProvider initialAgents={initialAgents}>
+      <AgentPromptAction prompt="ERR PROMPT" resetKey={66} sourceKind="email" meta={{ emailId: 66 }} />
+      <LaunchErrorProbe />
+    </AgentHandoffProvider>,
+  );
+
+  const primaryBtn = container.querySelector<HTMLButtonElement>("button.agent-prompt-action__btn")!;
+  await act(async () => {
+    primaryBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector('[data-testid="launch-error-probe"]')?.textContent).toBe(
+    "OPEN:RATE_LIMITED:并发任务数已达上限",
+  );
+
+  await act(async () => {
+    primaryBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector('[data-testid="launch-error-probe"]')?.textContent).toBe(
+    "OPEN:SPAM_BLOCKED:垃圾邮件禁止分析",
+  );
 });

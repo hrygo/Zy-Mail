@@ -574,9 +574,8 @@ export class RunStore {
     };
   }
 
-  validateArtifactsOnRead(runRow) {
+  validateArtifactsOnRead(runRow, { liveDraftIds = null, liveTodoIds = null } = {}) {
     if (!runRow) return { draftIds: [], todoIds: [] };
-    const runId = runRow.run_id ?? runRow.runId;
     const raw = runRow.artifacts_json !== undefined ? runRow.artifacts_json : runRow.artifacts;
     const prev = parseArtifactsJson(raw);
 
@@ -586,44 +585,42 @@ export class RunStore {
 
     let validDraftIds = [];
     if (prev.draftIds.length > 0) {
-      const placeholders = prev.draftIds.map(() => "?").join(", ");
-      const rows = this.#db.prepare(
-        `SELECT draft_id FROM mail_drafts WHERE status <> 'cancelled' AND draft_id IN (${placeholders})`,
-      ).all(...prev.draftIds);
-      const liveSet = new Set(rows.map((r) => r.draft_id));
-      validDraftIds = prev.draftIds.filter((id) => liveSet.has(id));
+      if (liveDraftIds instanceof Set) {
+        validDraftIds = prev.draftIds.filter((id) => liveDraftIds.has(id));
+      } else {
+        const placeholders = prev.draftIds.map(() => "?").join(", ");
+        const rows = this.#db.prepare(
+          `SELECT draft_id FROM mail_drafts WHERE status <> 'cancelled' AND draft_id IN (${placeholders})`,
+        ).all(...prev.draftIds);
+        const liveSet = new Set(rows.map((r) => r.draft_id));
+        validDraftIds = prev.draftIds.filter((id) => liveSet.has(id));
+      }
     }
 
     let validTodoIds = [];
     if (prev.todoIds.length > 0) {
-      const placeholders = prev.todoIds.map(() => "?").join(", ");
-      const rows = this.#db.prepare(
-        `SELECT id FROM action_items WHERE id IN (${placeholders})`,
-      ).all(...prev.todoIds);
-      const liveSet = new Set(rows.map((r) => Number(r.id)));
-      validTodoIds = prev.todoIds.filter((id) => liveSet.has(id));
+      if (liveTodoIds instanceof Set) {
+        validTodoIds = prev.todoIds.filter((id) => liveTodoIds.has(id));
+      } else {
+        const placeholders = prev.todoIds.map(() => "?").join(", ");
+        const rows = this.#db.prepare(
+          `SELECT id FROM action_items WHERE id IN (${placeholders})`,
+        ).all(...prev.todoIds);
+        const liveSet = new Set(rows.map((r) => Number(r.id)));
+        validTodoIds = prev.todoIds.filter((id) => liveSet.has(id));
+      }
     }
 
-    const pruned = normalizeArtifacts({ draftIds: validDraftIds, todoIds: validTodoIds });
-    const prunedJson = JSON.stringify(pruned);
-    const changed = validDraftIds.length !== prev.draftIds.length
-      || validTodoIds.length !== prev.todoIds.length;
-
-    if (changed && runId) {
-      this.#db.prepare(
-        "UPDATE agent_runs SET artifacts_json = ? WHERE run_id = ?",
-      ).run(prunedJson, runId);
-    }
-
-    return pruned;
+    // Keep read paths strictly read-only (never execute UPDATE on GET).
+    return normalizeArtifacts({ draftIds: validDraftIds, todoIds: validTodoIds });
   }
 
   // ---------------------------------------------------------------------------
   // Mapping helpers
   // ---------------------------------------------------------------------------
 
-  #mapRunSummaryRow(row) {
-    const artifacts = this.validateArtifactsOnRead(row);
+  #mapRunSummaryRow(row, liveArtifacts = undefined) {
+    const artifacts = this.validateArtifactsOnRead(row, liveArtifacts);
     return {
       runId: row.run_id,
       providerId: row.provider_id,
@@ -806,69 +803,103 @@ export class RunStore {
     const ts = formatIsoUtc(now);
     const sessionResetInt = sessionReset ? 1 : 0;
 
-    return this.#db.transaction(() => {
-      const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
-      if (!runRow) {
-        throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Agent run not found: ${runId}`, { status: 404 });
-      }
-      if (ACTIVE_RUN_STATUSES.has(runRow.status)) {
-        throw new WorkspaceError("RUN_BUSY", `Agent run ${runId} is currently ${runRow.status}`, {
-          status: 409,
-          retryable: true,
+    try {
+      return this.#db.transaction(() => {
+        const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
+        if (!runRow) {
+          throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Agent run not found: ${runId}`, { status: 404 });
+        }
+        if (ACTIVE_RUN_STATUSES.has(runRow.status)) {
+          throw new WorkspaceError("RUN_BUSY", `Agent run ${runId} is currently ${runRow.status}`, {
+            status: 409,
+            retryable: true,
+          });
+        }
+
+        const nextTurnIndex = Number(runRow.latest_turn_index) + 1;
+
+        this.#db.prepare(`
+          INSERT INTO agent_run_turns (
+            turn_id, run_id, turn_index, session_reset,
+            client_request_id, request_fingerprint, user_prompt, assistant_markdown,
+            status, stop_reason, usage_json, error_code, error_message,
+            created_at, updated_at, completed_at
+          ) VALUES (
+            ?, ?, ?, ?,
+            ?, ?, ?, '',
+            'running', NULL, NULL, NULL, NULL,
+            ?, ?, NULL
+          )
+        `).run(
+          turnId,
+          runId,
+          nextTurnIndex,
+          sessionResetInt,
+          clientRequestId,
+          requestFingerprint,
+          prompt,
+          ts,
+          ts,
+        );
+
+        this.#db.prepare(`
+          UPDATE agent_runs
+          SET status = 'running',
+              latest_turn_index = ?,
+              error_code = NULL,
+              error_message = NULL,
+              updated_at = ?,
+              completed_at = NULL
+          WHERE run_id = ?
+        `).run(nextTurnIndex, ts, runId);
+
+        const event = this.#appendEventInternal(runId, nextTurnIndex, "turn_started", {
+          turnId,
+          turnIndex: nextTurnIndex,
+          sessionReset: Boolean(sessionReset),
+        }, ts);
+
+        const updatedRunRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
+        const createdTurnRow = this.#db.prepare("SELECT * FROM agent_run_turns WHERE turn_id = ?").get(turnId);
+        return {
+          run: this.#mapRunRow(updatedRunRow),
+          turn: mapTurnRow(createdTurnRow),
+          event,
+          deduplicated: false,
+          sessionReset: Boolean(sessionReset),
+        };
+      })();
+    } catch (error) {
+      const msg = String(error?.message || "");
+      const isClientReqUnique = (error?.errcode === 2067 || error?.code === "SQLITE_CONSTRAINT_UNIQUE" || error?.code === "ERR_SQLITE_ERROR")
+        && /UNIQUE constraint failed/i.test(msg)
+        && /client_request_id/i.test(msg);
+      if (isClientReqUnique) {
+        const lookup = this.lookupIdempotentTurn({
+          clientRequestId,
+          requestFingerprint,
+          endpointRouteTemplate: ENDPOINT_CREATE_MESSAGE,
+          runId,
         });
+        if (lookup.kind === "hit") {
+          return {
+            run: lookup.run,
+            turn: lookup.turn,
+            event: null,
+            deduplicated: true,
+            sessionReset: lookup.sessionReset,
+          };
+        }
+        if (lookup.kind === "conflict") {
+          throw new WorkspaceError(
+            "CLIENT_REQUEST_ID_CONFLICT",
+            "clientRequestId already used with a different request payload or run",
+            { status: 409, retryable: false },
+          );
+        }
       }
-
-      const nextTurnIndex = Number(runRow.latest_turn_index) + 1;
-
-      this.#db.prepare(`
-        INSERT INTO agent_run_turns (
-          turn_id, run_id, turn_index, session_reset,
-          client_request_id, request_fingerprint, user_prompt, assistant_markdown,
-          status, stop_reason, usage_json, error_code, error_message,
-          created_at, updated_at, completed_at
-        ) VALUES (
-          ?, ?, ?, ?,
-          ?, ?, ?, '',
-          'running', NULL, NULL, NULL, NULL,
-          ?, ?, NULL
-        )
-      `).run(
-        turnId,
-        runId,
-        nextTurnIndex,
-        sessionResetInt,
-        clientRequestId,
-        requestFingerprint,
-        prompt,
-        ts,
-        ts,
-      );
-
-      this.#db.prepare(`
-        UPDATE agent_runs
-        SET status = 'running',
-            latest_turn_index = ?,
-            error_code = NULL,
-            error_message = NULL,
-            updated_at = ?,
-            completed_at = NULL
-        WHERE run_id = ?
-      `).run(nextTurnIndex, ts, runId);
-
-      const event = this.#appendEventInternal(runId, nextTurnIndex, "turn_started", {
-        turnId,
-        turnIndex: nextTurnIndex,
-        sessionReset: Boolean(sessionReset),
-      }, ts);
-
-      const updatedRunRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
-      const createdTurnRow = this.#db.prepare("SELECT * FROM agent_run_turns WHERE turn_id = ?").get(turnId);
-      return {
-        run: this.#mapRunRow(updatedRunRow),
-        turn: mapTurnRow(createdTurnRow),
-        event,
-      };
-    })();
+      throw error;
+    }
   }
 
   appendEvent(runId, turnIndex, eventType, payload, { now = null } = {}) {
@@ -939,6 +970,14 @@ export class RunStore {
     ).run(acpSessionId ?? null, ts, runId);
   }
 
+  setRunTransport(runId, transport, { now = null } = {}) {
+    assertTransport(transport);
+    const ts = formatIsoUtc(now);
+    this.#db.prepare(
+      "UPDATE agent_runs SET transport = ?, updated_at = ? WHERE run_id = ?",
+    ).run(transport, ts, runId);
+  }
+
   setRunSkillReady(runId, skillReady, { now = null } = {}) {
     const ts = formatIsoUtc(now);
     this.#db.prepare(
@@ -989,13 +1028,27 @@ export class RunStore {
     const finalMarkdown = assistantMarkdown !== undefined ? String(assistantMarkdown) : pendingMarkdown;
 
     return this.#db.transaction(() => {
+      const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
       const turnRow = this.#db.prepare(
         "SELECT * FROM agent_run_turns WHERE run_id = ? AND turn_index = ?",
       ).get(runId, turnIndex);
-      if (!turnRow) {
+      if (!runRow || !turnRow) {
         throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Turn ${turnIndex} not found for run ${runId}`, {
           status: 404,
         });
+      }
+
+      if (TERMINAL_RUN_STATUSES.has(turnRow.status) || TERMINAL_RUN_STATUSES.has(runRow.status)) {
+        const existingRun = this.#mapRunRow(runRow);
+        return {
+          run: existingRun,
+          turn: mapTurnRow(turnRow),
+          events: [],
+          alreadyTerminal: true,
+          artifacts: existingRun.artifacts,
+          artifactsAdded: { draftIds: [], todoIds: [] },
+          artifactsRemoved: { draftIds: [], todoIds: [] },
+        };
       }
 
       const syncResult = this.syncArtifacts(runId, { now: ts });
@@ -1074,13 +1127,27 @@ export class RunStore {
     const message = errorMessage == null ? "" : String(errorMessage);
 
     return this.#db.transaction(() => {
+      const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
       const turnRow = this.#db.prepare(
         "SELECT * FROM agent_run_turns WHERE run_id = ? AND turn_index = ?",
       ).get(runId, turnIndex);
-      if (!turnRow) {
+      if (!runRow || !turnRow) {
         throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Turn ${turnIndex} not found for run ${runId}`, {
           status: 404,
         });
+      }
+
+      if (TERMINAL_RUN_STATUSES.has(turnRow.status) || TERMINAL_RUN_STATUSES.has(runRow.status)) {
+        const existingRun = this.#mapRunRow(runRow);
+        return {
+          run: existingRun,
+          turn: mapTurnRow(turnRow),
+          event: null,
+          alreadyTerminal: true,
+          artifacts: existingRun.artifacts,
+          artifactsAdded: { draftIds: [], todoIds: [] },
+          artifactsRemoved: { draftIds: [], todoIds: [] },
+        };
       }
 
       const syncResult = this.syncArtifacts(runId, { now: ts });
@@ -1338,7 +1405,39 @@ export class RunStore {
 
     const hasMore = rows.length > parsedLimit;
     const pageRows = hasMore ? rows.slice(0, parsedLimit) : rows;
-    const items = pageRows.map((row) => this.#mapRunSummaryRow(row));
+
+    // Batch-validate referenced draftIds and todoIds in at most 2 queries across
+    // the entire page (eliminates N+1 queries and stays strictly read-only).
+    const allDraftIds = new Set();
+    const allTodoIds = new Set();
+    for (const row of pageRows) {
+      const parsed = parseArtifactsJson(row.artifacts_json);
+      for (const draftId of parsed.draftIds) allDraftIds.add(draftId);
+      for (const todoId of parsed.todoIds) allTodoIds.add(todoId);
+    }
+
+    const liveDraftIds = new Set();
+    if (allDraftIds.size > 0) {
+      const list = [...allDraftIds];
+      const placeholders = list.map(() => "?").join(", ");
+      const liveRows = this.#db.prepare(
+        `SELECT draft_id FROM mail_drafts WHERE status <> 'cancelled' AND draft_id IN (${placeholders})`,
+      ).all(...list);
+      for (const r of liveRows) liveDraftIds.add(r.draft_id);
+    }
+
+    const liveTodoIds = new Set();
+    if (allTodoIds.size > 0) {
+      const list = [...allTodoIds];
+      const placeholders = list.map(() => "?").join(", ");
+      const liveRows = this.#db.prepare(
+        `SELECT id FROM action_items WHERE id IN (${placeholders})`,
+      ).all(...list);
+      for (const r of liveRows) liveTodoIds.add(Number(r.id));
+    }
+
+    const batchLive = { liveDraftIds, liveTodoIds };
+    const items = pageRows.map((row) => this.#mapRunSummaryRow(row, batchLive));
     const lastRow = pageRows.at(-1);
     const nextCursor = hasMore && lastRow
       ? encodeRunCursor({ createdAt: lastRow.created_at, runId: lastRow.run_id })
@@ -1357,6 +1456,7 @@ export class RunStore {
     if (!row) return null;
     return {
       ...this.#mapRunRow(row),
+      emailIdsJson: row.email_ids_json ?? null,
       acpSessionId: row.acp_session_id ?? null,
       sessionCwdKey: row.session_cwd_key,
       clientRequestId: row.client_request_id,
@@ -1563,21 +1663,13 @@ export class RunStore {
         return { deletedRunIds: [], deletedSessionCwdKeys: [] };
       }
 
-      this.#db.prepare(`
-        DELETE FROM agent_runs
-        WHERE status IN ('completed', 'failed', 'cancelled')
-          AND completed_at IS NOT NULL
-          AND (
-            completed_at < ?
-            OR run_id NOT IN (
-              SELECT run_id FROM agent_runs
-              WHERE status IN ('completed', 'failed', 'cancelled')
-                AND completed_at IS NOT NULL
-              ORDER BY completed_at DESC, run_id DESC
-              LIMIT ?
-            )
-          )
-      `).run(cutoffIso, limit);
+      const deletedRunIds = candidates.map((r) => r.run_id);
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < deletedRunIds.length; i += CHUNK_SIZE) {
+        const chunk = deletedRunIds.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => "?").join(", ");
+        this.#db.prepare(`DELETE FROM agent_runs WHERE run_id IN (${placeholders})`).run(...chunk);
+      }
 
       const remainingKeys = new Set(
         this.#db.prepare("SELECT DISTINCT session_cwd_key FROM agent_runs")
@@ -1585,7 +1677,6 @@ export class RunStore {
           .map((r) => r.session_cwd_key),
       );
 
-      const deletedRunIds = candidates.map((r) => r.run_id);
       const deletedSessionCwdKeys = [
         ...new Set(candidates.map((r) => r.session_cwd_key).filter((k) => !remainingKeys.has(k))),
       ];

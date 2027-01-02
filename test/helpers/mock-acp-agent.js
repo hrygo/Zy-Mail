@@ -32,6 +32,81 @@ export const DEFAULT_PERMISSION_OPTIONS = Object.freeze([
 
 export const FORBIDDEN_PERMISSION_KINDS = new Set(["allow_always", "reject_always"]);
 
+const VALID_TURN_SCENARIO_KEYS = new Set([
+  "allowFlatCancelled",
+  "authErrorCode",
+  "authErrorMessage",
+  "authRequired",
+  "availableCommands",
+  "availableCommandsDelayMs",
+  "chunkCodePoints",
+  "chunkDelayMs",
+  "chunks",
+  "codebuddyMeta",
+  "concurrentPermissions",
+  "delayBeforeEndMs",
+  "echoPrompt",
+  "execCommands",
+  "hang",
+  "permissions",
+  "preChunks",
+  "privateMetaEvents",
+  "stopReason",
+  "strictPermissionValidation",
+  "text",
+  "toolCalls",
+  "unauthorizedCalls",
+  "usage",
+  "usageUpdate",
+  "writeFiles",
+]);
+
+const VALID_ROOT_SCENARIO_KEYS = new Set([
+  ...VALID_TURN_SCENARIO_KEYS,
+  "agentCapabilities",
+  "agentInfo",
+  "auditFile",
+  "authMethods",
+  "authRequiredOn",
+  "availableCommandsOnNew",
+  "configOptions",
+  "hangOnInitialize",
+  "hangOnSessionNew",
+  "ignoreSigterm",
+  "loadSession",
+  "mode",
+  "outdatedBinary",
+  "rejectSessionLoad",
+  "rejectSessionResume",
+  "sessionId",
+  "startupDelayMs",
+  "strictInitialize",
+  "supportsResume",
+  "turns",
+  "versionOutput",
+]);
+
+function assertValidScenarioKeys(scenario) {
+  if (!scenario || typeof scenario !== "object" || Array.isArray(scenario)) {
+    throw new Error("Mock ACP scenario must be a plain JSON object");
+  }
+  const unknownRoot = Object.keys(scenario).filter((key) => !VALID_ROOT_SCENARIO_KEYS.has(key));
+  if (unknownRoot.length > 0) {
+    throw new Error(`Unknown mock ACP scenario key(s): ${unknownRoot.join(", ")}`);
+  }
+  if (Array.isArray(scenario.turns)) {
+    scenario.turns.forEach((turn, idx) => {
+      if (!turn || typeof turn !== "object" || Array.isArray(turn)) {
+        throw new Error(`Mock ACP scenario turns[${idx}] must be an object`);
+      }
+      const unknownTurn = Object.keys(turn).filter((key) => !VALID_TURN_SCENARIO_KEYS.has(key));
+      if (unknownTurn.length > 0) {
+        throw new Error(`Unknown mock ACP turn[${idx}] key(s): ${unknownTurn.join(", ")}`);
+      }
+    });
+  }
+}
+
 /**
  * Parse a JSONL audit log written by `mock-acp-agent.js`.
  * @param {string} auditFilePath
@@ -94,8 +169,10 @@ function loadConfig(argv, env) {
     scenario = { ...scenario, ...JSON.parse(scenarioJson) };
   }
   if (!auditFile && typeof scenario.auditFile === "string" && scenario.auditFile) {
+    assertValidScenarioKeys(scenario);
     return { scenario, auditFile: scenario.auditFile, cli };
   }
+  assertValidScenarioKeys(scenario);
   return { scenario, auditFile, cli };
 }
 
@@ -149,7 +226,7 @@ function validateInitializeParams(params) {
   };
 }
 
-function validatePermissionResponse(rawResult, options, { allowFlatCancelled = true } = {}) {
+function validatePermissionResponse(rawResult, options, { allowFlatCancelled = false } = {}) {
   const violations = [];
   if (!rawResult || typeof rawResult !== "object") {
     violations.push("PERMISSION_RESPONSE_NOT_OBJECT");
@@ -457,7 +534,7 @@ function startMockAcpAgent() {
       : DEFAULT_PERMISSION_OPTIONS.map((o) => ({ ...o }));
     const toolCall = {
       toolCallId,
-      title: permSpec.title || "Execute command",
+      ...(permSpec.omitTitle ? {} : { title: permSpec.title || "Execute command" }),
       kind: permSpec.kind || "execute",
       status: permSpec.status || "pending",
       ...(permSpec.rawInput !== undefined ? { rawInput: permSpec.rawInput } : {}),
@@ -474,11 +551,15 @@ function startMockAcpAgent() {
       });
     }
 
+    const permissionToolCall = permSpec.sparsePermissionToolCall
+      ? { toolCallId }
+      : toolCall;
+
     const rpcResponse = await sendClientRequest(
       "session/request_permission",
       {
         sessionId: session.sessionId,
-        toolCall,
+        toolCall: permissionToolCall,
         options,
       },
       { signal },
@@ -517,7 +598,7 @@ function startMockAcpAgent() {
     }
 
     const validation = validatePermissionResponse(rpcResponse.result, options, {
-      allowFlatCancelled: turnCfg.allowFlatCancelled !== false,
+      allowFlatCancelled: turnCfg.allowFlatCancelled === true,
     });
 
     recordAudit({
@@ -579,7 +660,7 @@ function startMockAcpAgent() {
     if (scenario.authRequired === true || scenario.authRequiredOn === "initialize") {
       sendError(
         id,
-        scenario.authErrorCode ?? -32001,
+        scenario.authErrorCode ?? -32000,
         scenario.authErrorMessage || "Authentication required: not logged in",
         { reason: "auth_required" },
       );
@@ -620,7 +701,7 @@ function startMockAcpAgent() {
     if (scenario.authRequiredOn === "session/new") {
       sendError(
         id,
-        scenario.authErrorCode ?? -32001,
+        scenario.authErrorCode ?? -32000,
         scenario.authErrorMessage || "Authentication required: unauthorized",
         { reason: "auth_required" },
       );
@@ -712,7 +793,7 @@ function startMockAcpAgent() {
     if (turnCfg.authRequired === true && scenario.authRequiredOn !== "initialize" && scenario.authRequiredOn !== "session/new") {
       sendError(
         id,
-        turnCfg.authErrorCode ?? -32001,
+        turnCfg.authErrorCode ?? -32000,
         turnCfg.authErrorMessage || "Authentication required: login required",
         { reason: "auth_required" },
       );
@@ -721,7 +802,7 @@ function startMockAcpAgent() {
     if (scenario.authRequiredOn === "session/prompt") {
       sendError(
         id,
-        scenario.authErrorCode ?? -32001,
+        scenario.authErrorCode ?? -32000,
         scenario.authErrorMessage || "Authentication required: login required",
         { reason: "auth_required" },
       );
@@ -869,7 +950,7 @@ function startMockAcpAgent() {
             update: {
               sessionUpdate: "tool_call",
               toolCallId,
-              title: tc.title || "Tool call",
+              ...(tc.omitTitle ? {} : { title: tc.title || "Tool call" }),
               kind: tc.kind || "execute",
               status: "pending",
               ...(tc.rawInput !== undefined ? { rawInput: tc.rawInput } : {}),
@@ -974,6 +1055,17 @@ function startMockAcpAgent() {
         if (turnCfg.chunkDelayMs > 0) {
           await sleepAbortable(turnCfg.chunkDelayMs, signal);
         }
+      }
+
+      // 10b. Optional standard usage_update notification
+      if (turnCfg.usageUpdate && typeof turnCfg.usageUpdate === "object" && !signal.aborted) {
+        sendNotification("session/update", {
+          sessionId,
+          update: {
+            sessionUpdate: "usage_update",
+            ...turnCfg.usageUpdate,
+          },
+        });
       }
 
       // 11. Optional cancellable delay before turn completion

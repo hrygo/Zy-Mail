@@ -227,20 +227,42 @@ export function installAgentSkill({
   };
 }
 
-export function rollbackAgentSkill({ skill } = {}) {
+export function rollbackAgentSkill({ skill, lockTimeoutMs, staleLockMs } = {}) {
   const hosts = Array.isArray(skill?.hosts) ? skill.hosts : [];
   const receipts = Array.isArray(skill?.receipts) ? skill.receipts : [];
   const targets = Array.isArray(skill?.targets) ? skill.targets : [];
+  const lockOpts = {
+    ...(lockTimeoutMs !== undefined ? { lockTimeoutMs } : {}),
+    ...(staleLockMs !== undefined ? { staleLockMs } : {}),
+  };
   const results = receipts.map((receipt, index) => {
     const candidate = hosts[index];
     const host = candidate && typeof candidate === "object"
       ? candidate
       : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
-    return rollbackSkillBundle({ host, receipt });
+    try {
+      return rollbackSkillBundle({ host, receipt, ...lockOpts });
+    } catch (error) {
+      return {
+        ok: false,
+        host: host?.id || "unknown",
+        target: host?.path || receipt?.target || null,
+        code: error?.code || "SKILL_ROLLBACK_FAILED",
+        error: error?.message || String(error),
+      };
+    }
   });
-  const dshRollback = skill?.dsh_plugin
-    ? rollbackDshPlugin({ dshPlugin: skill.dsh_plugin })
-    : { ok: true, results: [] };
+  let dshRollback = { ok: true, results: [] };
+  if (skill?.dsh_plugin) {
+    try {
+      dshRollback = rollbackDshPlugin({ dshPlugin: skill.dsh_plugin });
+    } catch (error) {
+      dshRollback = {
+        ok: false,
+        results: [{ ok: false, profile: "dsh", code: error?.code || "DSH_ROLLBACK_FAILED", error: error?.message }],
+      };
+    }
+  }
   const combinedResults = [
     ...results,
     ...dshRollback.results.map((item) => ({ ...item, host: `dsh:${item.profile}` })),
@@ -249,17 +271,33 @@ export function rollbackAgentSkill({ skill } = {}) {
 }
 
 /** Commit a successful multi-host Skill installation and discard rollback copies. */
-export function finalizeAgentSkill({ skill } = {}) {
+export function finalizeAgentSkill({ skill, lockTimeoutMs, staleLockMs } = {}) {
   const hosts = Array.isArray(skill?.hosts) ? skill.hosts : [];
   const receipts = Array.isArray(skill?.receipts) ? skill.receipts : [];
   const targets = Array.isArray(skill?.targets) ? skill.targets : [];
+  const lockOpts = {
+    ...(lockTimeoutMs !== undefined ? { lockTimeoutMs } : {}),
+    ...(staleLockMs !== undefined ? { staleLockMs } : {}),
+  };
   const results = receipts.map((receipt, index) => {
     const candidate = hosts[index];
     const host = candidate && typeof candidate === "object"
       ? candidate
       : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
-    return finalizeSkillBundle({ host, receipt });
+    try {
+      return finalizeSkillBundle({ host, receipt, ...lockOpts });
+    } catch (error) {
+      return {
+        ok: false,
+        host: host?.id || "unknown",
+        target: host?.path || receipt?.target || null,
+        code: error?.code || "SKILL_FINALIZE_FAILED",
+        error: error?.message || String(error),
+      };
+    }
   });
-  if (skill?.dsh_plugin) finalizeDshPlugin({ dshPlugin: skill.dsh_plugin });
+  if (skill?.dsh_plugin) {
+    try { finalizeDshPlugin({ dshPlugin: skill.dsh_plugin }); } catch { /* best-effort finalize */ }
+  }
   return { ok: results.every((result) => result.ok === true), results };
 }

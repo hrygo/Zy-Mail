@@ -2,7 +2,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHubSettings } from "./AgentHubSettings";
-import type { AgentsListResponse, ProviderStatusDto } from "../agent-handoff";
+import { AgentHandoffProvider, type AgentsListResponse, type ProviderStatusDto } from "../agent-handoff";
 
 function makeProvider(overrides: Partial<ProviderStatusDto>): ProviderStatusDto {
   return {
@@ -245,14 +245,10 @@ describe("AgentHubSettings", () => {
         });
       }
 
-      expect(invokeMock).toHaveBeenCalledWith("get_cli_wrapper_status");
+      expect(invokeMock).toHaveBeenCalledWith("get_cli_wrapper_status", undefined);
       if (scenario.expectInstallCall) {
         const [cmd, args] = scenario.expectInstallCall;
-        if (args === undefined) {
-          expect(invokeMock).toHaveBeenCalledWith(cmd);
-        } else {
-          expect(invokeMock).toHaveBeenCalledWith(cmd, args);
-        }
+        expect(invokeMock).toHaveBeenCalledWith(cmd, args);
       } else {
         expect(invokeMock).not.toHaveBeenCalledWith("install_cli_wrapper", expect.anything());
         expect(invokeMock).not.toHaveBeenCalledWith("renew_cli_wrapper", expect.anything());
@@ -658,5 +654,75 @@ describe("AgentHubSettings", () => {
       await Promise.resolve();
     });
     expect(connectRequests[3]).toEqual({ customBinaryPath: null });
+  });
+
+  it("does not loop GET /api/agents when mounted inside AgentHandoffProvider and surfaces ctx.error (B-05)", async () => {
+    let agentGetCount = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/agents" || url === "/api/agents?refresh=1") {
+        agentGetCount += 1;
+        return new Response(JSON.stringify(makeAllFiveResponse()), { status: 200 });
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      root.render(
+        <AgentHandoffProvider>
+          <AgentHubSettings isStandaloneDesktop={false} />
+        </AgentHandoffProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Stable loadList dependency ([refreshAgents]) + in-flight dedup prevents infinite GET loops.
+    expect(agentGetCount).toBeLessThanOrEqual(2);
+    expect(container.querySelectorAll('[data-testid^="agent-provider-card-"]')).toHaveLength(5);
+
+    // When Provider already holds initialAgents, mounting AgentHubSettings skips redundant GET /api/agents.
+    agentGetCount = 0;
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <AgentHandoffProvider initialAgents={makeAllFiveResponse()}>
+          <AgentHubSettings isStandaloneDesktop={false} />
+        </AgentHandoffProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(agentGetCount).toBe(0);
+
+    // When GET /api/agents fails inside AgentHandoffProvider, ctx.error must be visible in AgentHubSettings.
+    const failingFetch = vi.fn(async (url: string) => {
+      if (url === "/api/agents" || url === "/api/agents?refresh=1") {
+        return new Response(
+          JSON.stringify({ code: "AGENTS_UNAVAILABLE", message: "无法探测本机 Agent 服务" }),
+          { status: 500 },
+        );
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", failingFetch);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <AgentHandoffProvider>
+          <AgentHubSettings isStandaloneDesktop={false} />
+        </AgentHandoffProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const errCallout = container.querySelector('[data-testid="agent-hub-error"]');
+    expect(errCallout).not.toBeNull();
+    expect(errCallout!.textContent).toContain("无法探测本机 Agent 服务");
   });
 });
