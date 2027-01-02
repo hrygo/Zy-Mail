@@ -69,12 +69,13 @@ function safeColor(value) {
 function safeUrl(tagName, attribute, value) {
   const normalized = String(value || "").trim();
   if (!normalized || normalized.length > 2_048 || CONTROL_CHARACTER_PATTERN.test(normalized)) return false;
+  if (/[\t\n\r\\]/u.test(normalized)) return false;
   if (/^(?:javascript|vbscript|data|file):/iu.test(normalized)) return false;
   if (normalized.startsWith("//")) return false;
   if (tagName === "a" && attribute === "href") {
-    return /^(?:https?:|mailto:|tel:|\/|\.\.?\/|#)/iu.test(normalized);
+    return /^(?:https?:|mailto:|tel:|\/(?!\/)|\.\.?\/|#)/iu.test(normalized);
   }
-  return /^(?:\/|\.\.?\/|#)/u.test(normalized);
+  return /^(?:\/(?!\/)|\.\.?\/|#)/u.test(normalized);
 }
 
 function safeStyle(value) {
@@ -95,6 +96,8 @@ const SAFE_CLASSES = new Set([
   "compose-code-block",
   "compose-inline-code",
   "compose-callout",
+  // `human_compose_sessions.html_body` must never persist `ReferenceQuote`;
+  // Coremail injects it at send time and reply-merge.js/send-verification.js rely on that boundary.
 ]);
 
 function sanitizeAttributes(node, tagName) {
@@ -110,7 +113,9 @@ function sanitizeAttributes(node, tagName) {
     }
     if (name.startsWith("on") || name === "srcdoc" || name.startsWith("data-")) continue;
     if (name === "class") {
-      const classes = value.split(/\s+/).filter((className) => SAFE_CLASSES.has(className));
+      const classes = value
+        .split(/\s+/)
+        .filter((className) => SAFE_CLASSES.has(className));
       if (classes.length > 0) attributes.push({ name: "class", value: classes.join(" ") });
       continue;
     }
@@ -134,8 +139,26 @@ function sanitizeAttributes(node, tagName) {
     if (name === "role" && !/^[a-z][a-z0-9 _:-]{0,63}$/iu.test(value)) continue;
     attributes.push({ name, value });
   }
-  if (tagName === "a" && targetBlank && !attributes.some((attribute) => attribute.name === "rel")) {
-    attributes.push({ name: "rel", value: "noreferrer noopener" });
+  if (tagName === "a" && targetBlank) {
+    const relIndex = attributes.findIndex((attribute) => attribute.name === "rel");
+    if (relIndex === -1) {
+      attributes.push({ name: "rel", value: "noreferrer noopener" });
+    } else {
+      const tokens = attributes[relIndex].value.split(/\s+/).filter(Boolean);
+      const lower = new Set(tokens.map((token) => token.toLowerCase()));
+      if (!lower.has("noreferrer") || !lower.has("noopener")) {
+        const merged = [];
+        const seen = new Set();
+        for (const token of ["noreferrer", "noopener", ...tokens]) {
+          const key = token.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(token);
+          }
+        }
+        attributes[relIndex] = { name: "rel", value: merged.join(" ") };
+      }
+    }
   }
   return attributes;
 }

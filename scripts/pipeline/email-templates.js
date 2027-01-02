@@ -15,6 +15,7 @@ import {
   errorAgentResult,
   writeAgentResult,
 } from "../../src/cli/agent-result.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import {
   createSharedEmailSignature,
   emailTemplateStore,
@@ -168,6 +169,37 @@ function decodeSource(bytes, maxBytes) {
   } catch {
     throw new TemplateCliError("TEMPLATE_INPUT_ENCODING_INVALID", "source input is not valid UTF-8");
   }
+}
+
+function assertAgentTemplatePathAllowed(targetPath, { kind = "input" } = {}) {
+  const guard = assertAgentWorkspacePath(targetPath, {
+    kind,
+    onError: (reason, message) => {
+      if (kind === "input") {
+        if (reason === "symlink") {
+          return new TemplateCliError("TEMPLATE_INPUT_SYMLINK", "source input cannot be a symbolic link", { localRead: false });
+        }
+        if (reason === "unreadable") {
+          return new TemplateCliError("TEMPLATE_INPUT_UNREADABLE", "source input file could not be read", { localRead: false });
+        }
+        if (reason === "not_file") {
+          return new TemplateCliError("TEMPLATE_INPUT_INVALID", "source input must be a regular file", { localRead: false });
+        }
+        return new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", message, { localRead: false });
+      }
+      if (reason === "symlink") {
+        return new TemplateCliError("TEMPLATE_OUTPUT_SYMLINK", "output path cannot be a symbolic link", { localRead: false });
+      }
+      if (reason === "exists") {
+        return new TemplateCliError("TEMPLATE_OUTPUT_EXISTS", "output path already exists", { localRead: false });
+      }
+      if (reason === "unreadable") {
+        return new TemplateCliError("TEMPLATE_OUTPUT_UNREADABLE", "output path could not be inspected", { localRead: false });
+      }
+      return new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", message, { localRead: false });
+    },
+  });
+  return guard?.canonicalPath || targetPath;
 }
 
 function readSourceText(inputPath, maxBytes) {
@@ -419,6 +451,9 @@ async function run() {
 
   if (subcommand === "validate") {
     const { id, inputPath } = parseValidateArgs(rest);
+    const effectiveInputPath = inputPath !== null
+      ? assertAgentTemplatePathAllowed(inputPath, { kind: "input" })
+      : null;
     if (id === null) {
       const data = await validateAll();
       return emit(createAgentResult({
@@ -432,7 +467,7 @@ async function run() {
       }), data.valid ? 0 : 1);
     }
 
-    const data = await validateOne(id, inputPath);
+    const data = await validateOne(id, effectiveInputPath);
     return emit(createAgentResult({
       command: "template",
       status: data.valid ? "ready" : "failed",
@@ -446,10 +481,12 @@ async function run() {
 
   if (subcommand === "render") {
     const { id, inputPath, outputPath, format: requestedFormat } = parseRenderArgs(rest);
+    const effectiveInputPath = assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
+    const effectiveOutputPath = assertAgentTemplatePathAllowed(outputPath, { kind: "output" });
     const profile = emailTemplateStore.load(id);
     let source;
     try {
-      source = readSourceText(inputPath, MAX_RENDER_INPUT_BYTES);
+      source = readSourceText(effectiveInputPath, MAX_RENDER_INPUT_BYTES);
     } catch (error) {
       throw markLocalRead(error);
     }
@@ -469,7 +506,7 @@ async function run() {
         String(error?.message || "email template could not be rendered").replace(/^[A-Z_]+:\s*/, ""),
       );
     }
-    const wroteOutput = writeRenderOutput(outputPath, rendered.html);
+    const wroteOutput = writeRenderOutput(effectiveOutputPath, rendered.html);
     const data = {
       id,
       format,
@@ -515,9 +552,10 @@ async function run() {
     } catch (error) {
       return fail(new TemplateCliError("INPUT_INVALID", error.message), { localRead: false });
     }
+    const effectiveInputPath = assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
     let html;
     try {
-      html = readSourceText(inputPath, MAX_EMAIL_SIGNATURE_BYTES);
+      html = readSourceText(effectiveInputPath, MAX_EMAIL_SIGNATURE_BYTES);
     } catch (error) {
       throw markLocalRead(error);
     }

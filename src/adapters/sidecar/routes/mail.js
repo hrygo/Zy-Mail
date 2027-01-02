@@ -122,6 +122,7 @@ export async function mailRoutes(app, {
   priorityRuleStore,
   situationTodayService,
   todayFocusService,
+  agentRuntimeManager = null,
 } = {}) {
   const db = providedDb || getDb();
   initSchema(db);
@@ -137,8 +138,31 @@ export async function mailRoutes(app, {
       return sendTodayServiceError(reply, error);
     }
 
+    let agentRuntimeSummary = null;
+    let agentRuntimeProviders = null;
+    let agentRuntimeInitError = null;
+    if (agentRuntimeManager) {
+      try {
+        agentRuntimeSummary = typeof agentRuntimeManager.getSanitizedStatusSummary === "function"
+          ? agentRuntimeManager.getSanitizedStatusSummary()
+          : null;
+        agentRuntimeProviders = typeof agentRuntimeManager.listProviders === "function"
+          ? (agentRuntimeManager.listProviders({ refresh: false })?.providers ?? null)
+          : null;
+      } catch (err) {
+        agentRuntimeInitError = err?.code || "AGENT_RUNTIME_STORAGE_ERROR";
+      }
+    }
+
     return {
-      ...getTodaySummary(db, { systemStatus: getSystemStatus({ db }) }),
+      ...getTodaySummary(db, {
+        systemStatus: getSystemStatus({
+          db,
+          agentRuntimeSummary,
+          agentRuntimeProviders,
+          agentRuntimeInitError,
+        }),
+      }),
       situations,
     };
   });
@@ -193,8 +217,10 @@ export async function mailRoutes(app, {
     }
 
     const systemStatus = getSystemStatus({ db });
-    const sessionComponent = systemStatus?.components?.find((c) => c.id === "session" || c.state === "needs_action");
-    const sessionNeedsAction = systemStatus?.overall === "needs_action" || sessionComponent?.state === "needs_action";
+    const sessionComponent = systemStatus?.components?.find((c) => c.id === "coremail.session" || c.id === "session");
+    const sessionNeedsAction = sessionComponent
+      ? sessionComponent.state === "needs_action"
+      : systemStatus?.overall === "needs_action";
 
     return reply.header("Cache-Control", "no-store").send({
       pending_actions_total: pending,

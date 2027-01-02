@@ -90,6 +90,13 @@ export const AUXILIARY_TABLE_NAMES = Object.freeze(["oab_contacts"]);
 export const V2_INCREMENTAL_TABLES = Object.freeze({
   "v2-003-daily-reports": Object.freeze(["daily_reports", "daily_report_emails"]),
   "v2-005-priority-rule-history": Object.freeze(["priority_rule_history_receipts"]),
+  "v2-006-agent-handoff-runtime": Object.freeze([
+    "agent_connections",
+    "agent_runs",
+    "agent_run_events",
+    "agent_run_turns",
+    "agent_run_artifacts",
+  ]),
 });
 
 export function isAuxiliaryTable(name) {

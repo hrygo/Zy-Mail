@@ -65,10 +65,16 @@ export function missingAgentScriptResult(command, effects) {
 }
 
 function runAgentScript(scriptPath, commandName, extraArgs = [], stdin = null) {
+  const callerCwd = process.env.ZYMAIL_CALLER_CWD || process.cwd();
   return new Promise((resolveRun) => {
     const child = spawn(process.execPath, [...isolationExecArgv(), scriptPath, ...resolveCallerPaths(extraArgs, commandName).filter((value) => value !== "--agent-json")], {
       cwd: PKG_ROOT,
-      env: { ...process.env, ZYMAIL_AGENT_JSON: "1", ZYMAIL_COMMAND: commandName },
+      env: {
+        ...process.env,
+        ZYMAIL_AGENT_JSON: "1",
+        ZYMAIL_COMMAND: commandName,
+        ZYMAIL_CALLER_CWD: callerCwd,
+      },
       stdio: [stdin === null ? "inherit" : "pipe", "pipe", "pipe"],
     });
     if (stdin !== null) {
@@ -178,7 +184,15 @@ export function canRunAgentScriptInProcess(entry, invocationArgs) {
 }
 
 export async function runInProcessAgentScript(scriptPath, commandName, extraArgs = []) {
+  const prevCwd = process.cwd();
+  const prevCallerCwd = process.env.ZYMAIL_CALLER_CWD;
+  const prevAgentJson = process.env.ZYMAIL_AGENT_JSON;
+  const prevCommand = process.env.ZYMAIL_COMMAND;
+  const prevArgv = process.argv.slice();
   const resolvedArgs = resolveCallerPaths(extraArgs, commandName).filter((value) => value !== "--agent-json");
+  if (!process.env.ZYMAIL_CALLER_CWD) {
+    process.env.ZYMAIL_CALLER_CWD = prevCwd;
+  }
   process.env.ZYMAIL_AGENT_JSON = "1";
   process.env.ZYMAIL_COMMAND = commandName;
   process.chdir(PKG_ROOT);
@@ -195,6 +209,19 @@ export async function runInProcessAgentScript(scriptPath, commandName, extraArgs
   } catch (error) {
     console.error(safeErrorMessage(error?.message || error));
     return writeAgentResult(missingAgentScriptResult(commandName, invocationSideEffects(commandName, extraArgs)), { exitCode: 1 });
+  } finally {
+    try {
+      process.chdir(prevCwd);
+    } catch {
+      // Ignore if previous cwd was removed.
+    }
+    if (prevCallerCwd === undefined) delete process.env.ZYMAIL_CALLER_CWD;
+    else process.env.ZYMAIL_CALLER_CWD = prevCallerCwd;
+    if (prevAgentJson === undefined) delete process.env.ZYMAIL_AGENT_JSON;
+    else process.env.ZYMAIL_AGENT_JSON = prevAgentJson;
+    if (prevCommand === undefined) delete process.env.ZYMAIL_COMMAND;
+    else process.env.ZYMAIL_COMMAND = prevCommand;
+    process.argv = prevArgv;
   }
   return null;
 }

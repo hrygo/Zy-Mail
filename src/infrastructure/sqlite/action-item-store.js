@@ -6,6 +6,8 @@
  */
 import { LEVEL_SUBQUERY } from "./level-subquery.js";
 import { ACTION_ITEM_ORDER_SQL } from "./action-item-order.js";
+import { nonSpamEmailSqlPredicate } from "./mail-query-sql.js";
+import { isAgentHandoffCaller } from "../../domain/agent-handoff/cli-command-policy.js";
 import {
   ACTION_ITEM_TRANSITIONS, STATUSES, TRANSITION_EVENT_TYPES, actionError,
   assertActionItemTransition, auditSnapshot, normalizeFilter, normalizeRequiredVersion,
@@ -71,10 +73,11 @@ export function dailyActionCandidates(db,{briefing,principal,query=''}) {
   const words=query.split(/\s+/).filter(Boolean).slice(0,8);
   const keyword=words.length?words.map(()=>"ai.description LIKE ? ESCAPE '\\'").join(' OR '):'0';
   const args=[...ids,...threads,...words.map(w=>`%${w.replace(/[\\%_]/g,'\\$&')}%`)];
+  const spamClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
   const rows=db.prepare(`SELECT ai.id AS action_id,ai.version,ai.status,ai.description,ai.deadline,ai.priority,
       ai.situation_id,ai.email_id,e.thread_id,CASE WHEN (${exact}) THEN 0 ELSE 1 END AS match_rank
     FROM action_items ai JOIN emails e ON e.id=ai.email_id
-    WHERE (${exact}) OR (ai.status='pending' AND (${keyword}))
+    WHERE ((${exact}) OR (ai.status='pending' AND (${keyword})))${spamClause}
     ORDER BY match_rank,ai.id LIMIT 61`).all(...ids,...threads,...args);
   return {items:rows.slice(0,60).map(r=>({...r,source:'local_task',as_of:briefing.generated_at??null})),complete:rows.length<=60};
 }
@@ -114,6 +117,9 @@ export function listActionItems(db, filters = {}) {
   } else if (filters.repliedOnly !== undefined && filters.repliedOnly !== false) {
     throw actionError("INVALID_FILTER", "Invalid replied filter");
   }
+  if (isAgentHandoffCaller()) {
+    clauses.push(nonSpamEmailSqlPredicate("e"));
+  }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   return db.prepare(`
     SELECT
@@ -131,7 +137,7 @@ export function listActionItems(db, filters = {}) {
 }
 
 export function readActionItem(db, id) {
-  return db.prepare(`
+  const row = db.prepare(`
     SELECT
       ai.id, ai.email_id, ai.description, ai.outcome, ai.deadline, ai.priority, ai.status,
       ai.feishu_task_id, ai.situation_id, ai.planned_for, ai.snoozed_until,
@@ -143,6 +149,19 @@ export function readActionItem(db, id) {
     LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
     WHERE ai.id = ?
   `).get(id);
+  if (row && isAgentHandoffCaller()) {
+    const allowed = db.prepare(`
+      SELECT 1 AS ok
+      FROM emails e
+      WHERE e.id = ?
+        AND ${nonSpamEmailSqlPredicate("e")}
+      LIMIT 1
+    `).get(row.email_id);
+    if (!allowed) {
+      throw actionError("SPAM_BLOCKED", "Action item belongs to a spam email and is blocked from agent access", 403);
+    }
+  }
+  return row;
 }
 
 export function createActionItem(db, {

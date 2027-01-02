@@ -1,3 +1,5 @@
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { isKnowledgeEntrySpam, nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { compactSearchText, compactSqlExpression } from "../services/search-normalize.js";
 import { hashCanonical } from "./canonical.js";
 import { WorkspaceError } from "./errors.js";
@@ -301,15 +303,34 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
     return row;
   }
 
-  function countsFor(contextId) {
+  function countsFor(contextId, { knowledgeCount } = {}) {
+    const situationCount = Number(db.prepare("SELECT COUNT(*) AS count FROM context_situations WHERE context_id = ?").get(contextId).count || 0);
+    if (knowledgeCount !== undefined) {
+      return {
+        situation_count: situationCount,
+        knowledge_count: knowledgeCount,
+      };
+    }
+    if (isAgentHandoffCaller()) {
+      const rows = db.prepare(`SELECT k.entry_id, r.revision_id, r.citations_json
+        FROM context_knowledge ck
+        JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+        LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
+        WHERE ck.context_id = ?`).all(contextId);
+      const count = rows.filter((row) => !isKnowledgeEntrySpam(db, row)).length;
+      return {
+        situation_count: situationCount,
+        knowledge_count: count,
+      };
+    }
     return {
-      situation_count: Number(db.prepare("SELECT COUNT(*) AS count FROM context_situations WHERE context_id = ?").get(contextId).count || 0),
+      situation_count: situationCount,
       knowledge_count: Number(db.prepare("SELECT COUNT(*) AS count FROM context_knowledge WHERE context_id = ?").get(contextId).count || 0),
     };
   }
 
-  function contextDto(row) {
-    return baseContextDto(row, countsFor(row.context_id));
+  function contextDto(row, options) {
+    return baseContextDto(row, countsFor(row.context_id, options));
   }
 
   function list(filters) {
@@ -388,25 +409,12 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
   }
 
   function linkedKnowledge(contextId, limit) {
-    const totalCount = Number(db.prepare(`SELECT COUNT(*) AS count
-      FROM context_knowledge ck
-      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
-      WHERE ck.context_id = ?`).get(contextId).count || 0);
+    const filterSpam = isAgentHandoffCaller();
     // `merged_into_id`, `valid_until` and `review_due_at` arrive with the V2
     // knowledge schema. The product still initialises through the V1 migration
     // chain, so a consumer that hard-coded them would break the running app
     // before the cutover rather than after it. Read whichever exist.
-    const items = db.prepare(`SELECT k.entry_id, k.version, k.kind, k.sensitivity, k.status, k.updated_at,
-        ${entryColumn("k.merged_into_id")} AS merged_into_id,
-        ${entryColumn("k.valid_until")} AS valid_until,
-        ${entryColumn("k.review_due_at")} AS review_due_at,
-        r.revision_id, r.revision_no, r.title, r.created_at AS revision_created_at
-      FROM context_knowledge ck
-      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
-      LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
-      WHERE ck.context_id = ?
-      ORDER BY k.entry_id ASC
-      LIMIT ?`).all(contextId, limit).map((row) => ({
+    const mapRow = (row) => ({
       schema_version: 1,
       entry_id: row.entry_id,
       version: row.version,
@@ -424,7 +432,42 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
         title: row.title,
         created_at: row.revision_created_at,
       } : null,
-    }));
+    });
+    if (filterSpam) {
+      const allRows = db.prepare(`SELECT k.entry_id, k.version, k.kind, k.sensitivity, k.status, k.updated_at,
+          ${entryColumn("k.merged_into_id")} AS merged_into_id,
+          ${entryColumn("k.valid_until")} AS valid_until,
+          ${entryColumn("k.review_due_at")} AS review_due_at,
+          r.revision_id, r.revision_no, r.title, r.created_at AS revision_created_at, r.citations_json
+        FROM context_knowledge ck
+        JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+        LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
+        WHERE ck.context_id = ?
+        ORDER BY k.entry_id ASC`).all(contextId);
+      const filtered = allRows.filter((row) => !isKnowledgeEntrySpam(db, row));
+      const items = filtered.slice(0, limit).map(mapRow);
+      return {
+        items,
+        total_count: filtered.length,
+        returned_count: items.length,
+        truncated: filtered.length > items.length,
+      };
+    }
+    const totalCount = Number(db.prepare(`SELECT COUNT(*) AS count
+      FROM context_knowledge ck
+      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+      WHERE ck.context_id = ?`).get(contextId).count || 0);
+    const items = db.prepare(`SELECT k.entry_id, k.version, k.kind, k.sensitivity, k.status, k.updated_at,
+        ${entryColumn("k.merged_into_id")} AS merged_into_id,
+        ${entryColumn("k.valid_until")} AS valid_until,
+        ${entryColumn("k.review_due_at")} AS review_due_at,
+        r.revision_id, r.revision_no, r.title, r.created_at AS revision_created_at
+      FROM context_knowledge ck
+      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+      LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
+      WHERE ck.context_id = ?
+      ORDER BY k.entry_id ASC
+      LIMIT ?`).all(contextId, limit).map(mapRow);
     return {
       items,
       total_count: totalCount,
@@ -434,22 +477,35 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
   }
 
   function derivedEvidence(contextId, limit) {
+    const filterSpam = isAgentHandoffCaller();
+    const emailJoin = filterSpam ? "JOIN emails e ON e.id = se.email_id" : "";
+    const emailSpamClause = filterSpam ? `AND ${nonSpamEmailSqlPredicate("e")}` : "";
+    const threadSpamClause = filterSpam
+      ? `AND NOT EXISTS (
+          SELECT 1
+          FROM emails e
+          WHERE e.thread_id = st.thread_id
+            AND NOT (${nonSpamEmailSqlPredicate("e")})
+        )`
+      : "";
     const emailTotalCount = Number(db.prepare(`SELECT COUNT(DISTINCT se.email_id) AS count
       FROM context_situations cs
       JOIN situation_emails se ON se.situation_id = cs.situation_id
-      WHERE cs.context_id = ?`).get(contextId).count || 0);
+      ${emailJoin}
+      WHERE cs.context_id = ? ${emailSpamClause}`).get(contextId).count || 0);
     const emailIds = db.prepare(`SELECT DISTINCT se.email_id
       FROM context_situations cs
       JOIN situation_emails se ON se.situation_id = cs.situation_id
-      WHERE cs.context_id = ? ORDER BY se.email_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.email_id);
+      ${emailJoin}
+      WHERE cs.context_id = ? ${emailSpamClause} ORDER BY se.email_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.email_id);
     const threadTotalCount = Number(db.prepare(`SELECT COUNT(DISTINCT st.thread_id) AS count
       FROM context_situations cs
       JOIN situation_threads st ON st.situation_id = cs.situation_id
-      WHERE cs.context_id = ?`).get(contextId).count || 0);
+      WHERE cs.context_id = ? ${threadSpamClause}`).get(contextId).count || 0);
     const threadIds = db.prepare(`SELECT DISTINCT st.thread_id
       FROM context_situations cs
       JOIN situation_threads st ON st.situation_id = cs.situation_id
-      WHERE cs.context_id = ? ORDER BY st.thread_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.thread_id);
+      WHERE cs.context_id = ? ${threadSpamClause} ORDER BY st.thread_id ASC LIMIT ?`).all(contextId, limit).map((row) => row.thread_id);
     return {
       email_ids: emailIds,
       thread_ids: threadIds,
@@ -493,7 +549,7 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
     const evidence = derivedEvidence(contextId, normalized.limit);
     const timelineResult = timelineDetail(contextId, normalized.limit);
     return {
-      context: contextDto(row),
+      context: contextDto(row, { knowledgeCount: knowledge.total_count }),
       linked_situations: situations.items,
       linked_knowledge: knowledge.items,
       derived_mail_thread_evidence: {

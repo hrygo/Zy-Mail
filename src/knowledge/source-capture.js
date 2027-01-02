@@ -28,6 +28,8 @@
  * workspace catalog: the 51-table baseline carries `workspace_resources` and
  * none of the retired catalog's source or key/value tables.
  */
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { KnowledgeError } from "./errors.js";
 import { buildSourceKey, emailSnapshotPayload, EMAIL_SNAPSHOT_MEDIA_TYPE } from "./source-resolver.js";
 import { readAttachmentText } from '../services/agent-attachment-read.js';
@@ -51,20 +53,33 @@ export function createKnowledgeSourceCapture({ db, resources, accountNamespace }
   const namespace = typeof accountNamespace === "string" ? accountNamespace : "";
 
   const emailByApiMid = db.prepare(
-    `SELECT id, api_mid, message_id, subject, from_addr, from_name, to_addr, cc_addr,
-            date, direction, to_list, cc_list, in_reply_to, references_hdr,
-            thread_id, thread_source, thread_root_api_mid, thread_updated_at,
-            text_body, html_body
-       FROM emails
-      WHERE api_mid = ?
+    `SELECT e.id, e.api_mid, e.message_id, e.subject, e.from_addr, e.from_name, e.to_addr, e.cc_addr,
+            e.date, e.direction, e.to_list, e.cc_list, e.in_reply_to, e.references_hdr,
+            e.thread_id, e.thread_source, e.thread_root_api_mid, e.thread_updated_at,
+            e.text_body, e.html_body
+       FROM emails e
+      WHERE e.api_mid = ?
+      LIMIT 2`,
+  );
+
+  const nonSpamEmailByApiMid = db.prepare(
+    `SELECT e.id, e.api_mid, e.message_id, e.subject, e.from_addr, e.from_name, e.to_addr, e.cc_addr,
+            e.date, e.direction, e.to_list, e.cc_list, e.in_reply_to, e.references_hdr,
+            e.thread_id, e.thread_source, e.thread_root_api_mid, e.thread_updated_at,
+            e.text_body, e.html_body
+       FROM emails e
+      WHERE e.api_mid = ?
+        AND ${nonSpamEmailSqlPredicate("e")}
       LIMIT 2`,
   );
 
   function localEmail(apiMid) {
-    const rows = emailByApiMid.all(apiMid);
-    // Zero rows means the mail is not here. More than one means the api_mid is
-    // ambiguous locally, and picking one of them is how a citation ends up
-    // naming a different mail than the writer meant.
+    const rows = isAgentHandoffCaller()
+      ? nonSpamEmailByApiMid.all(apiMid)
+      : emailByApiMid.all(apiMid);
+    // Zero rows means the mail is not here (or filtered out as spam under agent handoff).
+    // More than one means the api_mid is ambiguous locally, and picking one of them is how
+    // a citation ends up naming a different mail than the writer meant.
     return rows.length === 1 ? rows[0] : null;
   }
 
@@ -123,7 +138,8 @@ export function createKnowledgeSourceCapture({ db, resources, accountNamespace }
   }
 
   async function captureAttachment(request){
-    const rows=db.prepare(`SELECT a.id FROM attachments a JOIN emails e ON e.id=a.email_id WHERE e.api_mid=? AND a.remote_id=? LIMIT 2`).all(request.apiMid,request.remoteId);
+    const spamClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
+    const rows=db.prepare(`SELECT a.id FROM attachments a JOIN emails e ON e.id=a.email_id WHERE e.api_mid=? AND a.remote_id=?${spamClause} LIMIT 2`).all(request.apiMid,request.remoteId);
     if(rows.length!==1)return null;
     const result=readAttachmentText(db,{attachment_id:rows[0].id,max_chars:1},{includeFullText:true});
     if(result.availability!=='ready'||result.parse_complete===false)return null;

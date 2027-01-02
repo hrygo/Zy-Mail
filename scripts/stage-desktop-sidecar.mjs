@@ -34,9 +34,21 @@ export const MAX_JS_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15 MB uncompressed (exc
 const STATIC_PLAYWRIGHT_IMPORT_RE = /^\s*import\s+[^'"]*?\s+from\s+["']playwright-core(?:\/[^"']*)?["']/m;
 
 const STAGE_COPY_DIRS = ["bin", "src", "contracts", "packages/dsh-mail", "skill", "templates", "schemas", "scripts/pipeline"];
-const STAGE_OPTIONAL_DIRS = ["webui/dist", "config"];
+const STAGE_OPTIONAL_DIRS = ["webui/dist"];
+const STAGE_OPTIONAL_CONFIG_FILES = [
+  "config/user.example.toml",
+  "config/brand.public.json",
+  "config/brand.schema.json",
+  "config/update-channel.json",
+  "config/update-channel-ca.pem",
+];
 const STAGE_COPY_FILES = ["package.json"];
-const STAGE_HELPER_FILES = ["scripts/check-node.js", "scripts/install-skill.js", "scripts/validate-skill.js"];
+const STAGE_HELPER_FILES = [
+  "scripts/check-node.js",
+  "scripts/install-skill.js",
+  "scripts/validate-skill.js",
+  "scripts/sensitive-name-list.js",
+];
 const DSH_PACKAGE_EXCLUDED_ROOTS = new Set(["test", "tests", "node_modules", "bootstrap", "offline"]);
 const PLAYWRIGHT_PKG_RE = /^(?:@playwright\/|playwright(?:-|$))/i;
 const TRIM_EXT_RE = /\.(?:map|d\.ts|d\.mts|d\.cts|md|markdown|ts)$/i;
@@ -49,31 +61,99 @@ export function stageProductionNodeModules(rootDir, outDir) {
     return { packages: 0, bytes: 0 };
   }
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  const queue = Object.keys(pkg.dependencies || {}).filter((name) => !PLAYWRIGHT_PKG_RE.test(name));
+  const queue = [];
+  const requiredNames = new Set();
   const visited = new Set();
+  const visitedRequired = new Map();
+  const scannedDirs = new Map();
+  const enqueue = (name, required) => {
+    if (!name || PLAYWRIGHT_PKG_RE.test(name)) return;
+    if (required) requiredNames.add(name);
+    const prevRequired = visitedRequired.get(name);
+    if (prevRequired === true || (prevRequired === false && !required)) return;
+    queue.push({ name, required });
+  };
+
+  const scanPackageDir = (pkgDir, isRequired) => {
+    let canonicalPkgDir;
+    try {
+      canonicalPkgDir = realpathSync(pkgDir);
+    } catch {
+      canonicalPkgDir = resolve(pkgDir);
+    }
+    const prevScanned = scannedDirs.get(canonicalPkgDir);
+    if (prevScanned === true || (prevScanned === false && !isRequired)) return;
+    scannedDirs.set(canonicalPkgDir, isRequired);
+
+    const subPkgPath = join(pkgDir, "package.json");
+    if (!existsSync(subPkgPath)) return;
+    let subPkg;
+    try {
+      subPkg = JSON.parse(readFileSync(subPkgPath, "utf8"));
+    } catch {
+      // ignore malformed optional sub-package manifests
+      return;
+    }
+
+    const resolveDep = (dep, depRequired) => {
+      if (!dep || PLAYWRIGHT_PKG_RE.test(dep)) return;
+      let cursor = pkgDir;
+      let nestedDir = null;
+      while (cursor !== rootNm && cursor.startsWith(rootNm)) {
+        const candidate = join(cursor, "node_modules", dep);
+        if (existsSync(candidate)) {
+          nestedDir = candidate;
+          break;
+        }
+        const parent = dirname(cursor);
+        if (parent === cursor) break;
+        cursor = parent;
+      }
+      if (nestedDir) {
+        scanPackageDir(nestedDir, depRequired);
+      } else {
+        enqueue(dep, depRequired);
+      }
+    };
+
+    const requiredPeers = Object.keys(subPkg.peerDependencies || {}).filter(
+      (dep) => subPkg.peerDependenciesMeta?.[dep]?.optional !== true,
+    );
+    for (const dep of [
+      ...Object.keys(subPkg.dependencies || {}),
+      ...requiredPeers,
+    ]) {
+      resolveDep(dep, isRequired);
+    }
+    for (const dep of Object.keys(subPkg.optionalDependencies || {})) {
+      resolveDep(dep, false);
+    }
+  };
+
+  for (const name of Object.keys(pkg.dependencies || {})) {
+    enqueue(name, true);
+  }
+  for (const name of Object.keys(pkg.optionalDependencies || {})) {
+    enqueue(name, false);
+  }
 
   while (queue.length > 0) {
-    const name = queue.shift();
-    if (!name || visited.has(name) || PLAYWRIGHT_PKG_RE.test(name)) continue;
+    const item = queue.shift();
+    const name = item?.name;
+    if (!name || PLAYWRIGHT_PKG_RE.test(name)) continue;
+    const isRequired = Boolean(item.required || requiredNames.has(name));
+    const prevRequired = visitedRequired.get(name);
+    if (prevRequired === true || (prevRequired === false && !isRequired)) continue;
     const srcDir = join(rootNm, name);
-    if (!existsSync(srcDir)) continue;
-    visited.add(name);
-    const subPkgPath = join(srcDir, "package.json");
-    if (existsSync(subPkgPath)) {
-      try {
-        const subPkg = JSON.parse(readFileSync(subPkgPath, "utf8"));
-        for (const dep of [
-          ...Object.keys(subPkg.dependencies || {}),
-          ...Object.keys(subPkg.optionalDependencies || {}),
-        ]) {
-          if (!visited.has(dep) && !PLAYWRIGHT_PKG_RE.test(dep)) {
-            queue.push(dep);
-          }
-        }
-      } catch {
-        // ignore malformed optional sub-package manifests
+    if (!existsSync(srcDir)) {
+      if (isRequired) {
+        throw new Error(`MISSING_REQUIRED_NODE_MODULE: ${name}`);
       }
+      continue;
     }
+    visited.add(name);
+    visitedRequired.set(name, isRequired);
+    scanPackageDir(srcDir, isRequired);
   }
 
   const outNm = join(outDir, "node_modules");
@@ -90,11 +170,22 @@ export function stageProductionNodeModules(rootDir, outDir) {
         if (!rel) return true;
         const parts = rel.split(/[/\\]/);
         for (const seg of parts) {
-          if (TRIM_DIR_SEGMENTS.has(seg.toLowerCase()) || PLAYWRIGHT_PKG_RE.test(seg)) {
+          const lowerSeg = seg.toLowerCase();
+          if (
+            lowerSeg === ".bin"
+            || lowerSeg === "@playwright"
+            || TRIM_DIR_SEGMENTS.has(lowerSeg)
+            || PLAYWRIGHT_PKG_RE.test(seg)
+          ) {
             return false;
           }
         }
-        const st = statSync(src);
+        let st;
+        try {
+          st = statSync(src);
+        } catch {
+          return false;
+        }
         if (st.isFile() && TRIM_EXT_RE.test(rel)) {
           return false;
         }
@@ -148,6 +239,7 @@ export function directorySizeBytes(dir, { excludeNames = new Set() } = {}) {
 export function stripPlaywrightFromDir(stageDir) {
   const removed = [];
   const candidates = [
+    join(stageDir, "node_modules", "@playwright"),
     join(stageDir, "node_modules", "playwright-core"),
     join(stageDir, "node_modules", "playwright"),
     join(stageDir, "node_modules", ".bin", "playwright-core"),
@@ -196,25 +288,49 @@ export function resolveDefaultBundleNodeBinary(rootDir = ROOT, target = `${proce
 }
 
 export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) {
+  const absStageDir = resolve(stageDir);
   const probe = `
     import { pathToFileURL } from "node:url";
     const guard = await import(pathToFileURL(process.argv[1]).href);
     const surface = await import(pathToFileURL(process.argv[2]).href);
     const checkNode = await import(pathToFileURL(process.argv[3]).href);
+    const acp = await import(pathToFileURL(process.argv[4]).href);
+    const validateSkill = await import(pathToFileURL(process.argv[5]).href);
+    const sensitiveNames = await import(pathToFileURL(process.argv[6]).href);
     if (typeof checkNode.classify !== "function") throw new Error("scripts/check-node.js missing classify()");
+    if (typeof acp.probeAcpHandshake !== "function") throw new Error("acp-driver.js missing probeAcpHandshake()");
+    if (typeof validateSkill.validatePublishedArtifact !== "function") throw new Error("scripts/validate-skill.js missing validatePublishedArtifact()");
+    if (typeof sensitiveNames.loadDeniedNames !== "function") throw new Error("scripts/sensitive-name-list.js missing loadDeniedNames()");
     if (!guard.isPlaywrightDisabled()) throw new Error("ZYMAIL_DISABLE_PLAYWRIGHT not active");
     const res = surface.resolveRuntimeSurface({ handshake: { shellId: "coremail-standalone" } });
     if (res.surface !== "standalone-desktop") throw new Error("Unexpected surface: " + res.surface);
-    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled }));
+    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled, acpDriverLoaded: true, helpersLoaded: true }));
   `;
-  const guardPath = join(stageDir, "src/auth/desktop-browser-guard.js");
-  const surfacePath = join(stageDir, "src/webui/routes/runtime-surface.js");
-  const checkNodePath = join(stageDir, "scripts/check-node.js");
-  const output = execFileSync(nodePath, ["--input-type=module", "-e", probe, guardPath, surfacePath, checkNodePath], {
-    cwd: stageDir,
-    encoding: "utf8",
-    env: { ...process.env, ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
-  });
+  const guardPath = join(absStageDir, "src/auth/desktop-browser-guard.js");
+  const surfacePath = join(absStageDir, "src/webui/routes/runtime-surface.js");
+  const checkNodePath = join(absStageDir, "scripts/check-node.js");
+  const acpDriverPath = join(absStageDir, "src/adapters/sidecar/services/agent-runtime/acp-driver.js");
+  const validateSkillPath = join(absStageDir, "scripts/validate-skill.js");
+  const sensitiveNamesPath = join(absStageDir, "scripts/sensitive-name-list.js");
+  const output = execFileSync(
+    nodePath,
+    [
+      "--input-type=module",
+      "-e",
+      probe,
+      guardPath,
+      surfacePath,
+      checkNodePath,
+      acpDriverPath,
+      validateSkillPath,
+      sensitiveNamesPath,
+    ],
+    {
+      cwd: absStageDir,
+      encoding: "utf8",
+      env: { ...process.env, ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
+    },
+  );
   return JSON.parse(output.trim());
 }
 
@@ -245,13 +361,24 @@ export function stageDesktopSidecar({
     const src = resolve(rootDir, rel);
     if (!existsSync(src)) throw new Error(`MISSING_REQUIRED_STAGE_DIR: ${rel}`);
     const packageRoot = rel === "packages/dsh-mail" ? src : null;
+    const templateRoot = rel === "templates" ? src : null;
     cpSync(src, resolve(outDir, rel), {
       recursive: true,
       filter: (p) => {
-        if (!packageRoot) return true;
-        const packageRelative = relative(packageRoot, p);
-        if (!packageRelative) return true;
-        return !DSH_PACKAGE_EXCLUDED_ROOTS.has(packageRelative.split(/[/\\]/u)[0]);
+        if (packageRoot) {
+          const packageRelative = relative(packageRoot, p);
+          if (!packageRelative) return true;
+          return !DSH_PACKAGE_EXCLUDED_ROOTS.has(packageRelative.split(/[/\\]/u)[0]);
+        }
+        if (templateRoot) {
+          const templateRelative = relative(templateRoot, p);
+          if (!templateRelative) return true;
+          const normalized = templateRelative.replace(/\\/gu, "/");
+          const name = basename(p);
+          if (name === ".DS_Store" || name.startsWith("._")) return false;
+          if (normalized === "email/signature.html") return false;
+        }
+        return true;
       },
     });
   }
@@ -259,6 +386,14 @@ export function stageDesktopSidecar({
     const src = resolve(rootDir, rel);
     if (existsSync(src)) {
       cpSync(src, resolve(outDir, rel), { recursive: true });
+    }
+  }
+  for (const rel of STAGE_OPTIONAL_CONFIG_FILES) {
+    const src = resolve(rootDir, rel);
+    if (existsSync(src)) {
+      const dst = resolve(outDir, rel);
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(src, dst);
     }
   }
   // Optional apply-brand staging copy: overlay the rebranded plugin locale

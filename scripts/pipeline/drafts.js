@@ -18,9 +18,10 @@ import {
   safeErrorMessage,
   writeAgentResult,
 } from "../../src/cli/agent-result.js";
+import { recordAgentRunArtifact } from "../../src/services/agent-artifact-recorder.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import { closeDb, getDb, initSchema } from "../../src/db/index.js";
 import { openReadOnlyDb } from "../../src/db/read-only.js";
-import { paths } from "../../src/paths.js";
 import { config } from "../../src/config.js";
 import { createMailDraftService } from "../../src/services/mail-draft-service.js";
 import {
@@ -80,6 +81,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   DRAFT_INPUT_REQUIRED: "draft input file is required",
   DRAFT_INPUT_UNREADABLE: "draft input file could not be read",
   DRAFT_INPUT_SYMLINK: "draft input cannot be a symbolic link",
+  DRAFT_INPUT_FORBIDDEN: "draft input path is outside the allowed working directory",
   DRAFT_INPUT_INVALID: "draft input must be a JSON object",
   DRAFT_INPUT_TOO_LARGE: "draft input exceeds the size limit",
   DRAFT_INPUT_UTF8_INVALID: "draft input must be UTF-8 JSON",
@@ -89,6 +91,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   DRAFT_TEMPLATE_SOURCE_REQUIRED: "a template source file is required",
   DRAFT_TEMPLATE_SOURCE_UNREADABLE: "template source file could not be read",
   DRAFT_TEMPLATE_SOURCE_SYMLINK: "template source cannot be a symbolic link",
+  DRAFT_TEMPLATE_SOURCE_FORBIDDEN: "template source path is outside the allowed working directory",
   DRAFT_TEMPLATE_SOURCE_INVALID: "template source must be a regular file",
   DRAFT_TEMPLATE_SOURCE_TOO_LARGE: "template source exceeds the 512 KiB limit",
   DRAFT_TEMPLATE_SOURCE_ENCODING_INVALID: "template source must be UTF-8",
@@ -212,6 +215,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   APPROVAL_ACTOR_INVALID: "UI approval actor is invalid",
   DRAFT_NOT_PREVIEWABLE: "Draft cannot be previewed in its current state",
   DRAFT_DELIVERY_AUTHORIZATION_UNAVAILABLE: "Draft delivery authorization is unavailable",
+  SPAM_BLOCKED: "Blocked: target email or attachment is classified as spam",
   DB_NOT_INITIALIZED: "Local database is not initialized; run zy-mail doctor",
   DB_SCHEMA_NOT_READY: "Local database schema is not ready; run zy-mail migrate --dry-run",
   DB_OPEN_FAILED: "Cannot open the local database for reading",
@@ -750,9 +754,25 @@ function parseInvocation() {
 }
 
 function parseInputFile(inputPath) {
+  const guard = assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new DraftCliError("DRAFT_INPUT_SYMLINK", "draft input cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new DraftCliError("DRAFT_INPUT_UNREADABLE", "draft input file could not be read");
+      }
+      if (reason === "not_file") {
+        return new DraftCliError("DRAFT_INPUT_INVALID", "draft input must be a regular file");
+      }
+      return new DraftCliError("DRAFT_INPUT_FORBIDDEN", message);
+    },
+  });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw new DraftCliError("DRAFT_INPUT_UNREADABLE", "draft input file could not be read");
   }
@@ -762,7 +782,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw new DraftCliError("DRAFT_INPUT_UNREADABLE", "draft input file could not be read");
   }
@@ -781,6 +801,25 @@ function parseInputFile(inputPath) {
   }
 }
 
+function assertAgentTemplateSourcePathAllowed(inputPath) {
+  const guard = assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new DraftCliError("DRAFT_TEMPLATE_SOURCE_SYMLINK", "template source cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
+      }
+      if (reason === "not_file") {
+        return new DraftCliError("DRAFT_TEMPLATE_SOURCE_INVALID", "template source must be a regular file");
+      }
+      return new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", message);
+    },
+  });
+  return guard?.canonicalPath || inputPath;
+}
+
 function readTemplateSource(inputPath) {
   let bytes;
   let inferredFormat = null;
@@ -794,9 +833,10 @@ function readTemplateSource(inputPath) {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }
   } else {
+    const effectivePath = assertAgentTemplateSourcePathAllowed(inputPath);
     let stat;
     try {
-      stat = lstatSync(inputPath);
+      stat = lstatSync(effectivePath);
     } catch {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }
@@ -810,7 +850,7 @@ function readTemplateSource(inputPath) {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_TOO_LARGE", "template source exceeds the 512 KiB limit");
     }
     try {
-      bytes = readFileSync(inputPath);
+      bytes = readFileSync(effectivePath);
     } catch {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }
@@ -1089,6 +1129,10 @@ function invocationWrites(subcommand) {
   return ["prepare", "prepare-template", "create", "revise", "preview", "send", "cancel"].includes(subcommand);
 }
 
+function recordDraftArtifactIfPersisted(db, draftId) {
+  recordAgentRunArtifact(db, { kind: "draft", ids: draftId ? [draftId] : [] });
+}
+
 async function run() {
   let invocation;
   try {
@@ -1181,6 +1225,7 @@ async function run() {
       write = false;
     } else if (invocation.subcommand === "create") {
       data = await service.createDraft(input);
+      recordDraftArtifactIfPersisted(db, data?.draft_id);
       return emit(createResult(data, input.actor), 0);
     } else if (invocation.subcommand === "prepare") {
       // Validation, local-file import and creation as one keyed operation, so
@@ -1218,6 +1263,7 @@ async function run() {
         }), 10);
       }
       data = prepared;
+      recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id);
       return emit(resultFor("prepare", prepared, { write: !prepared.replayed }), 0);
     } else if (invocation.subcommand === "prepare-template") {
       const prepared = await prepareDraft({
@@ -1243,6 +1289,7 @@ async function run() {
           sideEffects: sideEffects({ localRead: true, localWrite: false }),
         }), 10);
       }
+      recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id);
       preparationReplayed = prepared.replayed === true;
       if (!invocation.preview) {
         return emit(resultFor("prepare-template", { ...prepared, template: templateArtifact }, { write: !prepared.replayed }), 0);
@@ -1269,6 +1316,7 @@ async function run() {
       return emit(previewResult(data, draftPreviewWarnings({ db, preview: preview.preview }), !prepared.replayed || !preview.replayed), 0);
     } else if (invocation.subcommand === "revise") {
       data = await service.appendRevision(invocation.draftId, input);
+      recordDraftArtifactIfPersisted(db, data?.draft_id ?? invocation.draftId);
       return emit(createResult(data, input.actor, "DRAFT_REVISED", "Draft revision created"), 0);
     } else if (invocation.subcommand === "cancel") {
       data = service.cancelDraft(invocation.draftId, {

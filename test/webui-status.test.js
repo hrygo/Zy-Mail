@@ -1,21 +1,33 @@
+import "./helpers/agent-test-env.js";
+
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { buildWebuiServer } from "../src/webui/server.js";
 import { createDatabase } from "../src/db/driver.js";
 import { initSchema } from "../src/db/index.js";
+import { paths } from "../src/paths.js";
 import { getSystemStatus } from "../src/webui/services/status-service.js";
+import { createRunStore } from "../src/adapters/sidecar/services/agent-runtime/run-store.js";
 import { createPrincipal } from "../src/knowledge/policy.js";
 import { createWriteService } from "../src/knowledge/write.js";
 import { randomBytes } from "node:crypto";
+import { AGENT_TEST_PROCESS_ROOT } from "./helpers/agent-test-env.js";
+
+function isolatedServerOptions() {
+  return {
+    zymailHome: join(AGENT_TEST_PROCESS_ROOT, "zymail"),
+    agentTmpRoot: join(AGENT_TEST_PROCESS_ROOT, "tmp"),
+  };
+}
 
 describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
   it("GET /api/health maintains backward compatible contract", async () => {
     const db = createDatabase(":memory:");
     initSchema(db);
-    const app = await buildWebuiServer({ db, backgroundSync: false });
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
 
     try {
       const res = await app.inject({ method: "GET", url: "/api/health" });
@@ -59,7 +71,7 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
   it("GET /api/status returns structured components and data flow disclosure table", async () => {
     const db = createDatabase(":memory:");
     initSchema(db);
-    const app = await buildWebuiServer({ db, backgroundSync: false });
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
 
     try {
       const res = await app.inject({ method: "GET", url: "/api/status" });
@@ -431,6 +443,317 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
     } finally {
       db.close();
       rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("exposes snake_case agent_runtime summary and maps automation.agent within closed 7-state union", async () => {
+    const ALLOWED_STATES = new Set(["healthy", "unknown", "not_started", "stale", "failed", "needs_action", "disabled"]);
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
+    try {
+      // 1. No enabled providers -> not_started
+      const res = await app.inject({ method: "GET", url: "/api/status" });
+      assert.equal(res.statusCode, 200);
+      const json = res.json();
+      assert.deepEqual(json.agent_runtime, {
+        default_provider_id: null,
+        enabled_providers: [],
+        active_runs: 0,
+        warm_workers: 0,
+        totals_by_status: {
+          running: 0,
+          waiting_permission: 0,
+          completed: 0,
+          failed: 0,
+          cancelled: 0,
+        },
+        last_error_code: null,
+      });
+      const initialAgent = json.components.find((c) => c.id === "automation.agent");
+      assert.equal(initialAgent.state, "not_started");
+      assert.ok(ALLOWED_STATES.has(initialAgent.state));
+
+      // 2. Enabled provider healthy -> healthy (and does not degrade overall)
+      const healthyStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: {
+          default_provider_id: "workbuddy",
+          enabled_providers: ["workbuddy"],
+          active_runs: 1,
+          warm_workers: 2,
+          totals_by_status: {
+            running: 1,
+            waiting_permission: 0,
+            completed: 3,
+            failed: 0,
+            cancelled: 0,
+          },
+          last_error_code: null,
+        },
+        agentRuntimeProviders: [
+          {
+            providerId: "workbuddy",
+            health: { runtime: "acp_ready", auth: "verified", cli: "ready", skill: "current" },
+          },
+        ],
+      });
+      const healthyComp = healthyStatus.components.find((c) => c.id === "automation.agent");
+      assert.equal(healthyComp.state, "healthy");
+      assert.equal(healthyStatus.agent_runtime.warm_workers, 2);
+      assert.ok(ALLOWED_STATES.has(healthyComp.state));
+
+      // 3. Enabled provider with health issue -> needs_action
+      const authIssueStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: {
+          default_provider_id: "workbuddy",
+          enabled_providers: ["workbuddy"],
+          active_runs: 0,
+          warm_workers: 0,
+          totals_by_status: { running: 0, waiting_permission: 0, completed: 0, failed: 1, cancelled: 0 },
+          last_error_code: "AGENT_AUTH_REQUIRED",
+        },
+        agentRuntimeProviders: [
+          {
+            providerId: "workbuddy",
+            health: { runtime: "acp_ready", auth: "auth_required", cli: "ready", skill: "current" },
+          },
+        ],
+      });
+      assert.equal(authIssueStatus.components.find((c) => c.id === "automation.agent").state, "needs_action");
+
+      // 4. Storage initialization error -> failed
+      const initErrStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeInitError: "AGENT_RUNTIME_STORAGE_ERROR",
+      });
+      const failedComp = initErrStatus.components.find((c) => c.id === "automation.agent");
+      assert.equal(failedComp.state, "failed");
+      assert.ok(ALLOWED_STATES.has(failedComp.state));
+
+      // 5. Fallback query reads enabled agent_connections from DB with warm_workers: 0
+      const nowIso = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO agent_connections (
+          provider_id, enabled, is_default, preferred_transport, custom_binary_path, created_at, updated_at
+        ) VALUES ('workbuddy', 1, 1, 'acp', NULL, ?, ?)
+      `).run(nowIso, nowIso);
+      const fallbackStatus = getSystemStatus({ db, probeSearch: false });
+      assert.equal(fallbackStatus.agent_runtime.default_provider_id, "workbuddy");
+      assert.deepEqual(fallbackStatus.agent_runtime.enabled_providers, ["workbuddy"]);
+      assert.equal(fallbackStatus.agent_runtime.warm_workers, 0);
+      assert.equal(fallbackStatus.components.find((c) => c.id === "automation.agent").state, "healthy");
+
+      // 6. Sanitizer strips unknown fields / raw error messages
+      const sanitizedStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: {
+          default_provider_id: "invalid-provider",
+          enabled_providers: ["codex", "unknown"],
+          active_runs: -5,
+          warm_workers: 1,
+          totals_by_status: { running: 1, completed: 2, secret: 99 },
+          last_error_code: "raw error text with /Users/alice",
+          user_prompt: "SHOULD_NOT_APPEAR",
+        },
+      });
+      assert.deepEqual(sanitizedStatus.agent_runtime, {
+        default_provider_id: null,
+        enabled_providers: ["codex"],
+        active_runs: 0,
+        warm_workers: 1,
+        totals_by_status: {
+          running: 1,
+          waiting_permission: 0,
+          completed: 2,
+          failed: 0,
+          cancelled: 0,
+        },
+        last_error_code: null,
+      });
+      assert.equal(JSON.stringify(sanitizedStatus).includes("SHOULD_NOT_APPEAR"), false);
+      assert.equal(JSON.stringify(sanitizedStatus).includes("/Users/alice"), false);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("keeps GET /api/today/work-summary session_needs_action false when coremail.session is healthy and automation.agent is needs_action, and clears last_error_code on newer completed run (R2-M01)", async () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const nowIso = new Date().toISOString();
+    const failIso = new Date(Date.now() - 120_000).toISOString();
+    const okIso = new Date(Date.now() - 60_000).toISOString();
+    mkdirSync(dirname(paths.session), { recursive: true });
+    writeFileSync(paths.session, JSON.stringify({
+      sid: "healthy-r2-m01-sid",
+      cookieString: "Coremail.sid=healthy-r2-m01-sid",
+      savedAt: nowIso,
+    }), "utf8");
+    db.prepare(`
+      INSERT INTO webui_sync_state (kind, last_attempt_at, last_success_at, next_run_at, consecutive_failures)
+      VALUES ('session', ?, ?, ?, 0)
+    `).run(nowIso, nowIso, nowIso);
+
+    // Enable workbuddy and record a failed run with recoverable error AGENT_AUTH_REQUIRED
+    db.prepare(`
+      INSERT INTO agent_connections (
+        provider_id, enabled, is_default, preferred_transport, custom_binary_path, created_at, updated_at
+      ) VALUES ('workbuddy', 1, 1, 'acp', NULL, ?, ?)
+    `).run(nowIso, nowIso);
+    db.prepare(`
+      INSERT INTO agent_runs (
+        run_id, client_request_id, request_fingerprint, provider_id, transport,
+        session_cwd_key, source_kind, title, status,
+        error_code, latest_turn_index, created_at, updated_at, completed_at
+      ) VALUES (
+        'ar_r2_m01_fail', 'crq_r2_m01_fail', 'fp_r2_m01_fail', 'workbuddy', 'acp',
+        'r2_m01_fail', 'email', 'Failed run', 'failed',
+        'AGENT_AUTH_REQUIRED', 1, ?, ?, ?
+      )
+    `).run(failIso, failIso, failIso);
+
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
+    try {
+      // Confirm coremail.session is healthy while automation.agent is needs_action
+      const preStatus = getSystemStatus({ db, probeSearch: false });
+      assert.equal(preStatus.components.find((c) => c.id === "coremail.session")?.state, "healthy");
+      assert.equal(preStatus.components.find((c) => c.id === "automation.agent")?.state, "needs_action");
+      assert.equal(preStatus.agent_runtime.last_error_code, "AGENT_AUTH_REQUIRED");
+
+      // GET /api/today/work-summary must NOT confuse automation.agent needs_action with session_needs_action
+      const workSummaryRes = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+      assert.equal(workSummaryRes.statusCode, 200);
+      const workSummary = workSummaryRes.json();
+      assert.equal(workSummary.session_needs_action, false);
+      assert.equal(workSummary.session_message, null);
+
+      // Live provider health snapshots confirming all enabled providers are healthy return automation.agent to healthy
+      const recoveredBySnapshot = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: preStatus.agent_runtime,
+        agentRuntimeProviders: [
+          {
+            providerId: "workbuddy",
+            health: { runtime: "acp_ready", auth: "verified", cli: "ready", skill: "current" },
+          },
+        ],
+      });
+      assert.equal(recoveredBySnapshot.components.find((c) => c.id === "automation.agent")?.state, "healthy");
+
+      // A newer settled run with status = 'completed' clears last_error_code to null in both status-service fallback and RunStore
+      db.prepare(`
+        INSERT INTO agent_runs (
+          run_id, client_request_id, request_fingerprint, provider_id, transport,
+          session_cwd_key, source_kind, title, status,
+          error_code, latest_turn_index, created_at, updated_at, completed_at
+        ) VALUES (
+          'ar_r2_m01_ok', 'crq_r2_m01_ok', 'fp_r2_m01_ok', 'workbuddy', 'acp',
+          'r2_m01_ok', 'email', 'Recovered run', 'completed',
+          NULL, 1, ?, ?, ?
+        )
+      `).run(okIso, okIso, okIso);
+
+      const afterCompleted = getSystemStatus({ db, probeSearch: false });
+      assert.equal(afterCompleted.agent_runtime.last_error_code, null);
+      assert.equal(afterCompleted.components.find((c) => c.id === "automation.agent")?.state, "healthy");
+
+      const storeSummary = createRunStore({
+        db,
+        zymailHome: join(AGENT_TEST_PROCESS_ROOT, "zymail"),
+        attachmentRoot: join(AGENT_TEST_PROCESS_ROOT, "zymail", "data", "attachments"),
+      }).getStatusTotals();
+      assert.equal(storeSummary.last_error_code, null);
+    } finally {
+      rmSync(paths.session, { force: true });
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("includes live agent_runtime summary and automation.agent state on GET /api/today matching GET /api/status (R3-N03)", async () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const fakeAgentRuntimeManager = {
+      getSanitizedStatusSummary() {
+        return {
+          default_provider_id: "workbuddy",
+          enabled_providers: ["workbuddy"],
+          active_runs: 2,
+          warm_workers: 2,
+          totals_by_status: {
+            running: 1,
+            waiting_permission: 1,
+            completed: 3,
+            failed: 0,
+            cancelled: 0,
+          },
+          last_error_code: null,
+        };
+      },
+      listProviders({ refresh = false } = {}) {
+        assert.equal(refresh, false);
+        return {
+          providers: [
+            {
+              providerId: "workbuddy",
+              health: { runtime: "acp_ready", auth: "verified", cli: "ready", skill: "current" },
+            },
+          ],
+        };
+      },
+      async close() {},
+    };
+
+    const app = await buildWebuiServer({
+      db,
+      backgroundSync: false,
+      agentRuntimeManager: fakeAgentRuntimeManager,
+      ...isolatedServerOptions(),
+    });
+    try {
+      const [statusRes, todayRes] = await Promise.all([
+        app.inject({ method: "GET", url: "/api/status" }),
+        app.inject({ method: "GET", url: "/api/today" }),
+      ]);
+      assert.equal(statusRes.statusCode, 200);
+      assert.equal(todayRes.statusCode, 200);
+
+      const statusBody = statusRes.json();
+      const todayBody = todayRes.json();
+      const statusAgentComp = statusBody.components.find((c) => c.id === "automation.agent");
+      const todayAgentComp = todayBody.system_status?.components?.find((c) => c.id === "automation.agent");
+
+      const expectedTotals = {
+        running: 1,
+        waiting_permission: 1,
+        completed: 3,
+        failed: 0,
+        cancelled: 0,
+      };
+      assert.equal(statusBody.agent_runtime.active_runs, 2);
+      assert.equal(todayBody.system_status?.agent_runtime?.active_runs, 2);
+      assert.equal(statusBody.agent_runtime.warm_workers, 2);
+      assert.equal(todayBody.system_status?.agent_runtime?.warm_workers, 2);
+      assert.deepEqual(statusBody.agent_runtime.totals_by_status, expectedTotals);
+      assert.deepEqual(todayBody.system_status?.agent_runtime?.totals_by_status, expectedTotals);
+      assert.deepEqual(todayBody.system_status?.agent_runtime, statusBody.agent_runtime);
+      assert.equal(statusAgentComp?.state, "healthy");
+      assert.equal(todayAgentComp?.id, statusAgentComp?.id);
+      assert.equal(todayAgentComp?.state, statusAgentComp?.state);
+      assert.equal(todayAgentComp?.message, statusAgentComp?.message);
+      assert.equal(todayAgentComp?.action, statusAgentComp?.action);
+      assert.equal(typeof todayAgentComp?.last_success_at, "string");
+    } finally {
+      await app.close();
+      db.close();
     }
   });
 });

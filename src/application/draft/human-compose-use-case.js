@@ -262,6 +262,7 @@ function publicIntent(row) {
   return {
     mode,
     reply_scope: row.reply_scope || "sender",
+    source_email_id: row.source_email_id ?? null,
     source: mode === "new" ? null : (snapshot.source || null),
   };
 }
@@ -1030,7 +1031,7 @@ export function createHumanComposeUseCase({
     return released;
   }
 
-  function listSessions({ status = null, limit = 50 } = {}) {
+  function listSessions({ status = null, limit = 50, source_email_id = null } = {}) {
     try {
       pruneStaleSessionsSync();
     } catch {
@@ -1041,8 +1042,25 @@ export function createHumanComposeUseCase({
       ? []
       : Array.isArray(status) ? status : [status];
     if (statuses.some((item) => !STATUSES.has(item))) throw composeError("COMPOSE_STATUS_INVALID", "Compose status is invalid");
-    const where = statuses.length ? `WHERE status IN (${statuses.map(() => "?").join(",")})` : "";
-    const rows = db.prepare(`SELECT * FROM human_compose_sessions ${where} ORDER BY updated_at DESC, compose_id DESC LIMIT ?`).all(...statuses, limit);
+    let sourceEmailId = null;
+    if (source_email_id !== null && source_email_id !== undefined) {
+      if (!Number.isSafeInteger(source_email_id) || source_email_id < 1) {
+        throw composeError("INVALID_ARGUMENT", "Compose source_email_id is invalid");
+      }
+      sourceEmailId = source_email_id;
+    }
+    const conditions = [];
+    const params = [];
+    if (statuses.length) {
+      conditions.push(`status IN (${statuses.map(() => "?").join(",")})`);
+      params.push(...statuses);
+    }
+    if (sourceEmailId !== null) {
+      conditions.push("source_email_id = ?");
+      params.push(sourceEmailId);
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const rows = db.prepare(`SELECT * FROM human_compose_sessions ${where} ORDER BY updated_at DESC, compose_id DESC LIMIT ?`).all(...params, limit);
     return {
       schema_version: 1,
       items: rows.map(sessionDto),

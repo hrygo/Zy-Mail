@@ -36,6 +36,12 @@
  *   --direction <inbound|outbound>  Filter by direction
  */
 import { LEVEL_SUBQUERY, closeDb, getDb } from '../../src/db/index.js';
+import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
+import {
+  assertEmailNotSpam,
+  assertThreadNotSpam,
+  nonSpamEmailSqlPredicate,
+} from "../../src/services/agent-spam-guard.js";
 import {
   actionItems as reportActionItems,
   mailStats,
@@ -158,6 +164,10 @@ function cmdShow() {
     });
     return;
   }
+  const handoffCaller = isAgentHandoffCaller();
+  if (handoffCaller) {
+    assertEmailNotSpam(db, id);
+  }
 
   const isFull = selector.isFull;
   const maxChars = selector.maxChars ?? BODY_MAX_CHARS_DEFAULT;
@@ -183,7 +193,7 @@ function cmdShow() {
     ? db.prepare(`
         SELECT e.id, e.api_mid, e.subject, e.from_addr, e.from_name, e.date, c.level
         FROM emails e LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
-        WHERE e.thread_id = ? AND e.id != ?
+        WHERE e.thread_id = ? AND e.id != ? ${handoffCaller ? `AND ${nonSpamEmailSqlPredicate("e")}` : ""}
         ORDER BY e.date ASC
       `).all(email.thread_id, id)
     : [];
@@ -204,6 +214,12 @@ function cmdThread() {
       next_action: { code: "SEARCH_FIRST", command: "zy-mail query search --limit 10 --agent-json" },
     });
     return;
+  }
+  if (isAgentHandoffCaller()) {
+    assertEmailNotSpam(db, id);
+    if (email.thread_id) {
+      assertThreadNotSpam(db, email.thread_id);
+    }
   }
   if (!email.thread_id) { output({ info: 'Email has no thread_id', email_id: id }); return; }
 
@@ -717,6 +733,26 @@ if (!commands[cmd]) {
         retryable: false,
         next_action: { code: "RESTART_QUERY_WITHOUT_CURSOR" },
       });
+      process.exitCode = 1;
+      return;
+    }
+    if (error?.code === "SPAM_BLOCKED") {
+      const data = {
+        code: "SPAM_BLOCKED",
+        error: "SPAM_BLOCKED",
+        message: String(error.message || "Spam emails are blocked from agent access").slice(0, 240),
+        retryable: false,
+      };
+      if (AGENT_JSON) {
+        writeAgentResult(errorAgentResult({
+          command: cmd === "delivery" ? "query delivery" : "query",
+          error,
+          data,
+          sideEffects: { localRead: Boolean(db) },
+        }), { exitCode: 1 });
+      } else {
+        output(data);
+      }
       process.exitCode = 1;
       return;
     }

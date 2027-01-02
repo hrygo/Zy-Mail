@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { handoffAgentPrompt } from "../agent-handoff";
+import {
+  computeActiveSlotKey,
+  handoffAgentPrompt,
+  normalizeDailyScheduleEmailIds,
+  useAgentHandoffContext,
+} from "../agent-handoff";
+import { AgentPromptAction } from "./AgentPromptAction";
 import "../styles/daily-schedule-guide.css";
 import { BRAND_DISPLAY_NAME } from "../brand";
 
@@ -167,14 +173,31 @@ function PromptCopy({
   checkButton?: ReactNode;
 }) {
   const [showText, setShowText] = useState(false);
-  const [feedback, setFeedback] = useState<"clipboard" | "draft" | "cancelled" | "manual" | undefined>();
+  const [feedback, setFeedback] = useState<"clipboard" | "agent_run" | "manual" | undefined>();
   const generation = useRef(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const textId = useId();
   const copyButton = useRef<HTMLButtonElement>(null);
+  const agentCtx = useAgentHandoffContext();
   useEffect(() => () => {
     generation.current += 1;
   }, []);
+
+  useEffect(() => {
+    setFeedback(undefined);
+  }, [prompt]);
+
+  const enabledProviders = agentCtx ? agentCtx.providers.filter((p) => p.enabled) : [];
+  const defaultAgent = agentCtx
+    ? (enabledProviders.find((p) => p.providerId === agentCtx.defaultProviderId) ?? enabledProviders[0] ?? null)
+    : null;
+  const dailySlotKey = computeActiveSlotKey("daily_schedule");
+  const activeDailyRun = agentCtx?.activeRunsBySlot[dailySlotKey];
+  const runningAgentName = activeDailyRun
+    ? (agentCtx?.providers.find((p) => p.providerId === activeDailyRun.providerId)?.displayName
+      ?? defaultAgent?.displayName
+      ?? "Agent")
+    : (defaultAgent?.displayName ?? "Agent");
 
   const selectText = useCallback(() => {
     textarea.current?.focus();
@@ -188,7 +211,11 @@ function PromptCopy({
   const copy = async () => {
     const request = ++generation.current;
     try {
-      const result = await handoffAgentPrompt({ sourceKind: "daily_schedule", prompt });
+      const result = await handoffAgentPrompt({
+        sourceKind: "daily_schedule",
+        prompt,
+        meta: { emailIds: normalizeDailyScheduleEmailIds([]) },
+      });
       if (generation.current !== request) return;
       if (result.delivery === "clipboard") {
         setFeedback("clipboard");
@@ -209,10 +236,40 @@ function PromptCopy({
   return (
     <div className="daily-schedule__prompt">
       <div className="daily-schedule__actions">
-        <button type="button" ref={copyButton} className={`btn btn-md ${transferred ? "btn-secondary" : "btn-primary"}`}
-          disabled={disabled} onClick={() => void copy()}>
-          {transferred ? "重新复制" : copyLabel}
-        </button>
+        {!disableDirectHandoff && agentCtx !== null ? (
+          <AgentPromptAction
+            sourceKind="daily_schedule"
+            align="start"
+            disabled={disabled}
+            primaryButtonTestId="daily-schedule-agent-run-btn"
+            prompt={prompt}
+            resetKey="daily_schedule"
+            meta={{ title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) }}
+            onRunStarted={() => {
+              setFeedback("agent_run");
+              onTransferred?.();
+            }}
+            onCopied={() => {
+              setFeedback("clipboard");
+              onTransferred?.();
+            }}
+            onCopyFallback={() => {
+              setShowText(true);
+              setFeedback("manual");
+              selectText();
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            ref={copyButton}
+            className={`btn btn-md ${transferred ? "btn-secondary" : "btn-primary"}`}
+            disabled={disabled}
+            onClick={() => void copy()}
+          >
+            {transferred ? "重新复制" : copyLabel}
+          </button>
+        )}
         {checkButton}
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowText((open) => !open)}
           aria-expanded={showText} aria-controls={textId} disabled={disabled}>
@@ -221,8 +278,9 @@ function PromptCopy({
       </div>
       <div className="daily-schedule__message" role="status">
         {feedback === "manual" && showText && <p>剪贴板不可用，可以全选并手动复制。</p>}
-        {feedback === "draft" && <p>已填入对话草稿，请前往对话框核对并发送。</p>}
-        {feedback === "cancelled" && <p>已取消填入对话。</p>}
+        {feedback === "agent_run" && (
+          <p>已启动 {runningAgentName} 协作分析，请在右侧实时会话抽屉中查看进度并按需审批。</p>
+        )}
         {feedback === "clipboard" && (
           <p>{onTransferred ? "已复制。打开 Agent 的聊天框，粘贴并发送这条消息。" : "已复制每次任务正文"}</p>
         )}

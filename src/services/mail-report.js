@@ -1,4 +1,6 @@
 import { LEVEL_SUBQUERY } from "../db/index.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { assertEmailNotSpam, nonSpamEmailSqlPredicate } from "./agent-spam-guard.js";
 import {
   ACTION_ITEM_ORDER_SQL, ACTION_ITEM_SORT, actionItemKeysetParams, actionItemKeysetWhere, readActionItemSortTuple,
 } from "./action-item-order.js";
@@ -29,32 +31,48 @@ function requireDb(db) {
 /** Mailbox totals, broken down the way the overview has always shown them. */
 export function mailStats({ db } = {}) {
   requireDb(db);
-  const total = db.prepare("SELECT COUNT(*) as cnt FROM emails").get().cnt;
-  const dateRange = db.prepare("SELECT MIN(date) as mn, MAX(date) as mx FROM emails").get();
-  const bySource = db.prepare("SELECT source, COUNT(*) as cnt FROM emails GROUP BY source").all();
-  const byDirection = db.prepare("SELECT direction, COUNT(*) as cnt FROM emails GROUP BY direction").all();
+  const handoffCaller = isAgentHandoffCaller();
+  const nonSpamWhere = handoffCaller ? `WHERE ${nonSpamEmailSqlPredicate("e")}` : "";
+  const nonSpamAnd = handoffCaller ? `AND ${nonSpamEmailSqlPredicate("e")}` : "";
+
+  const total = db.prepare(`SELECT COUNT(*) as cnt FROM emails e ${nonSpamWhere}`).get().cnt;
+  const dateRange = db.prepare(`SELECT MIN(e.date) as mn, MAX(e.date) as mx FROM emails e ${nonSpamWhere}`).get();
+  const bySource = db.prepare(`SELECT e.source, COUNT(*) as cnt FROM emails e ${nonSpamWhere} GROUP BY e.source`).all();
+  const byDirection = db.prepare(`SELECT e.direction, COUNT(*) as cnt FROM emails e ${nonSpamWhere} GROUP BY e.direction`).all();
   const byLevel = db.prepare(`
     SELECT COALESCE(c.level, 'unclassified') as level, COUNT(*) as cnt
     FROM emails e LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
+    ${nonSpamWhere}
     GROUP BY level ORDER BY cnt DESC
   `).all();
-  const byMonth = db.prepare("SELECT substr(date,1,7) as month, COUNT(*) as cnt FROM emails GROUP BY month ORDER BY month").all();
-  const actions = db.prepare(`
-    SELECT status, COUNT(*) as cnt,
-           SUM(CASE WHEN deadline < date('now') THEN 1 ELSE 0 END) as overdue
-    FROM action_items GROUP BY status
-  `).all();
-  const unarchived = db.prepare("SELECT COUNT(*) as cnt FROM emails WHERE archived_at IS NULL").get().cnt;
-  const threadCount = db.prepare("SELECT COUNT(DISTINCT thread_id) as cnt FROM emails WHERE thread_id IS NOT NULL").get().cnt;
-  const attachmentCount = db.prepare("SELECT COUNT(*) as cnt FROM attachments").get().cnt;
+  const byMonth = db.prepare(`SELECT substr(e.date,1,7) as month, COUNT(*) as cnt FROM emails e ${nonSpamWhere} GROUP BY month ORDER BY month`).all();
+  const actions = handoffCaller
+    ? db.prepare(`
+        SELECT ai.status, COUNT(*) as cnt,
+               SUM(CASE WHEN ai.deadline < date('now') THEN 1 ELSE 0 END) as overdue
+        FROM action_items ai
+        JOIN emails e ON e.id = ai.email_id
+        WHERE ${nonSpamEmailSqlPredicate("e")}
+        GROUP BY ai.status
+      `).all()
+    : db.prepare(`
+        SELECT status, COUNT(*) as cnt,
+               SUM(CASE WHEN deadline < date('now') THEN 1 ELSE 0 END) as overdue
+        FROM action_items GROUP BY status
+      `).all();
+  const unarchived = db.prepare(`SELECT COUNT(*) as cnt FROM emails e WHERE e.archived_at IS NULL ${nonSpamAnd}`).get().cnt;
+  const threadCount = db.prepare(`SELECT COUNT(DISTINCT e.thread_id) as cnt FROM emails e WHERE e.thread_id IS NOT NULL ${nonSpamAnd}`).get().cnt;
+  const attachmentCount = handoffCaller
+    ? db.prepare(`SELECT COUNT(*) as cnt FROM attachments a JOIN emails e ON e.id = a.email_id WHERE ${nonSpamEmailSqlPredicate("e")}`).get().cnt
+    : db.prepare("SELECT COUNT(*) as cnt FROM attachments").get().cnt;
   // Read state per direction. This is the one-glance answer to "is there
   // anything unread at all": without it the only way to tell an empty unread
   // set from a filter that silently matched nothing was a full search walk.
   const byReadState = db.prepare(`
-    SELECT direction,
-           SUM(CASE WHEN COALESCE(is_read, 0) = 0 THEN 1 ELSE 0 END) as unread,
-           SUM(CASE WHEN COALESCE(is_read, 0) = 1 THEN 1 ELSE 0 END) as read
-    FROM emails GROUP BY direction
+    SELECT e.direction,
+           SUM(CASE WHEN COALESCE(e.is_read, 0) = 0 THEN 1 ELSE 0 END) as unread,
+           SUM(CASE WHEN COALESCE(e.is_read, 0) = 1 THEN 1 ELSE 0 END) as read
+    FROM emails e ${nonSpamWhere} GROUP BY e.direction
   `).all();
 
   return {
@@ -93,6 +111,7 @@ export function actionItems({
          WHERE src.id = ai.email_id AND src.direction = 'inbound'
        )`
     : "";
+  const spamClause = isAgentHandoffCaller() ? `AND ${nonSpamEmailSqlPredicate("e")}` : "";
   const filter = `
     FROM action_items ai
     JOIN emails e ON ai.email_id = e.id
@@ -101,7 +120,7 @@ export function actionItems({
     WHERE 1=1
       ${status === "all" ? "" : "AND ai.status = ?"}
       ${priority ? "AND ai.priority = ?" : ""}
-      ${where ? "AND " + where.replace("WHERE ", "") : ""} ${repliedClause}`;
+      ${where ? "AND " + where.replace("WHERE ", "") : ""} ${repliedClause} ${spamClause}`;
   const filterParams = [
     ...(status === "all" ? [] : [status]),
     ...(priority ? [priority] : []),
@@ -147,6 +166,9 @@ export function actionItems({
 /** Per-sender volume with a P0/P1/P2 breakdown and the last date seen. */
 export function senderSummary({ db, where = "", params = [], limit = 50 } = {}) {
   requireDb(db);
+  const spamWhere = isAgentHandoffCaller()
+    ? (where ? `${where} AND ${nonSpamEmailSqlPredicate("e")}` : `WHERE ${nonSpamEmailSqlPredicate("e")}`)
+    : where;
   const rows = db.prepare(`
     SELECT e.from_addr, e.from_name,
            COUNT(*) as total,
@@ -156,7 +178,7 @@ export function senderSummary({ db, where = "", params = [], limit = 50 } = {}) 
            MAX(e.date) as last_seen
     FROM emails e LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
     LEFT JOIN email_triage et ON et.email_id = e.id
-    ${where}
+    ${spamWhere}
     GROUP BY e.from_addr
     ORDER BY total DESC
     LIMIT ?
@@ -186,6 +208,12 @@ export function relatedMail({ db, id } = {}) {
   }
   const email = db.prepare("SELECT * FROM emails WHERE id = ?").get(id);
   if (!email) return null;
+  const handoffCaller = isAgentHandoffCaller();
+  if (handoffCaller) {
+    assertEmailNotSpam(db, id);
+  }
+  const nonSpamE = handoffCaller ? `AND ${nonSpamEmailSqlPredicate("e")}` : "";
+  const nonSpamE2 = handoffCaller ? `AND ${nonSpamEmailSqlPredicate("e2")}` : "";
 
   const results = { email_id: id, subject: email.subject };
 
@@ -193,7 +221,7 @@ export function relatedMail({ db, id } = {}) {
     results.thread = db.prepare(`
       SELECT e.id, e.subject, e.from_addr, e.from_name, e.date, c.level
       FROM emails e LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
-      WHERE e.thread_id = ? AND e.id != ?
+      WHERE e.thread_id = ? AND e.id != ? ${nonSpamE}
       ORDER BY e.date ASC
     `).all(email.thread_id, id);
   }
@@ -201,7 +229,7 @@ export function relatedMail({ db, id } = {}) {
   results.sameSender = db.prepare(`
     SELECT e.id, e.subject, e.date, c.level
     FROM emails e LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
-    WHERE e.from_addr = ? AND e.id != ?
+    WHERE e.from_addr = ? AND e.id != ? ${nonSpamE}
     ORDER BY e.date DESC LIMIT 10
   `).all(email.from_addr, id);
 
@@ -211,7 +239,7 @@ export function relatedMail({ db, id } = {}) {
     const rows = db.prepare(`
       SELECT e.id, e.subject, e.from_addr, e.date, c.level
       FROM emails e LEFT JOIN ${LEVEL_SUBQUERY} c ON c.email_id = e.id
-      WHERE e.id != ? AND e.subject LIKE ?
+      WHERE e.id != ? AND e.subject LIKE ? ${nonSpamE}
       ORDER BY e.date DESC LIMIT 5
     `).all(id, `%${word}%`);
     keywordResults.push(...rows);
@@ -228,7 +256,7 @@ export function relatedMail({ db, id } = {}) {
            e2.id as email_id, e2.subject
     FROM action_items ai
     JOIN emails e2 ON ai.email_id = e2.id
-    WHERE ai.email_id != ? AND ai.status = 'pending'
+    WHERE ai.email_id != ? AND ai.status = 'pending' ${nonSpamE2}
     AND (e2.from_addr = ? OR e2.subject LIKE ?)
     ORDER BY ai.deadline ASC LIMIT 10
   `).all(id, email.from_addr, `%${words[0] || ""}%`);

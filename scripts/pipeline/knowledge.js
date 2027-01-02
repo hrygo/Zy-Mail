@@ -38,6 +38,7 @@ import { createKnowledgeWriter } from "../../src/knowledge/source-capture.js";
 import { createTermService } from "../../src/knowledge/terms.js";
 import { createWriteService } from "../../src/knowledge/write.js";
 import { paths } from "../../src/paths.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import { isIdempotencyKey } from "../../src/workspace/ids.js";
 import { createObjectStore } from "../../src/workspace/object-store.js";
 
@@ -161,9 +162,14 @@ function parseInvocation() {
  * symlink, no oversized payload, no silent replacement of invalid bytes.
  */
 function parseInputFile(inputPath) {
+  const guard = assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: () => argumentError("INVALID_ARGUMENT"),
+  });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw argumentError("INVALID_ARGUMENT");
   }
@@ -173,7 +179,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw argumentError("INVALID_ARGUMENT");
   }

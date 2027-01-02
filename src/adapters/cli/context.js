@@ -4,11 +4,18 @@
  * parsed once when the adapter graph loads (same semantics as the old
  * monolithic bin/zy-mail.js). Command modules import these read-only values.
  */
-import { resolve, dirname, isAbsolute } from "node:path";
+import { resolve, dirname, isAbsolute, sep } from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { isAgentHandoffCaller } from "../../domain/agent-handoff/cli-command-policy.js";
 import { isRegisteredDraftAttachmentReference } from "../../operations/draft-attachment-reference.js";
+
+function joinRawPreservingTraversal(baseDir, targetPath) {
+  if (isAbsolute(targetPath)) return targetPath;
+  if (baseDir.endsWith("/") || baseDir.endsWith("\\")) return `${baseDir}${targetPath}`;
+  return `${baseDir}${sep}${targetPath}`;
+}
 
 function canonicalPath(value) {
   try { return realpathSync(value); } catch { return value; }
@@ -61,7 +68,10 @@ export function resolveCallerPaths(args, commandName) {
         && isRegisteredDraftAttachmentReference(trimmed)) return trimmed;
       // A lone `-` is the stdin convention, not a relative filename; turning
       // it into `<cwd>/-` makes the read fail with a path-shaped error.
-      return trimmed === "" || trimmed === "-" || isAbsolute(trimmed) ? item : resolve(process.cwd(), trimmed);
+      if (trimmed === "" || trimmed === "-" || isAbsolute(trimmed)) return item;
+      return isAgentHandoffCaller()
+        ? joinRawPreservingTraversal(process.cwd(), trimmed)
+        : resolve(process.cwd(), trimmed);
     }).join(",");
     if (inline) resolved.push(`${optionName}=${pathValue}`);
     else resolved.push(value, pathValue);

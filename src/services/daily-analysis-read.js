@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import { assertContract } from '../contracts/index.js';
+import { isAgentHandoffCaller } from '../domain/agent-handoff/cli-command-policy.js';
+import { isKnowledgeEntrySpam, isKnowledgeSourceSpam } from '../infrastructure/sqlite/mail-query-sql.js';
+import { isEmailSpam, isThreadSpam, nonSpamEmailSqlPredicate } from './agent-spam-guard.js';
 import { buildAnalysisScaffold, buildDailyAnalysisPack, assertDailyAnalysisPack } from './daily-analysis-pack.js';
 import { DAILY_WORKFLOW_PREVIEW_CHARS, planDailyAnalysisShards, planDailyRunShards } from './daily-analysis-shards.js';
 import { verifyDailyContext } from './daily-analysis-context.js';
@@ -208,6 +211,364 @@ function checkPack({ db, briefing, pack, scaffold, context, pages, principal, si
   }
 }
 
+function filterDailyAnalysisForAgentHandoff({ db, briefing, pack, scaffold, context, plan, fingerprint }) {
+  if (!isAgentHandoffCaller() || !db || typeof db.prepare !== 'function' || !Array.isArray(briefing?.emails)) {
+    return { briefing, pack, scaffold, context, plan, fingerprint };
+  }
+
+  const lookupById = db.prepare('SELECT id, thread_id FROM emails WHERE id = ? LIMIT 1');
+  const lookupByMessageId = db.prepare('SELECT id, thread_id FROM emails WHERE message_id = ? LIMIT 1');
+  const lookupByApiMid = db.prepare('SELECT id, thread_id FROM emails WHERE api_mid = ? LIMIT 1');
+  const lookupActionEmail = db.prepare('SELECT email_id FROM action_items WHERE id = ? LIMIT 1');
+  const lookupThreadSpamEmails = db.prepare(`
+    SELECT id, message_id, api_mid, subject, from_addr, from_name, date
+    FROM emails e
+    WHERE e.thread_id = ?
+      AND NOT (${nonSpamEmailSqlPredicate('e')})
+  `);
+  const lookupThreadCleanEmails = db.prepare(`
+    SELECT id, message_id, api_mid, subject, from_addr, from_name, date
+    FROM emails e
+    WHERE e.thread_id = ?
+      AND ${nonSpamEmailSqlPredicate('e')}
+  `);
+
+  const spamIndices = new Set();
+  const spamEmailIds = new Set();
+  const spamThreadIds = new Set();
+  const spamMessageIds = new Set();
+  const spamApiMids = new Set();
+  const spamAttachmentIds = new Set();
+
+  for (let index = 0; index < briefing.emails.length; index += 1) {
+    const email = briefing.emails[index];
+    let emailId = email?.db_id ?? email?.mail_index ?? email?.id ?? null;
+    let threadId = typeof email?.thread_id === 'string' && email.thread_id.trim()
+      ? email.thread_id.trim()
+      : null;
+    if (Number.isSafeInteger(emailId) && emailId >= 1 && !threadId) {
+      const row = lookupById.get(emailId);
+      if (typeof row?.thread_id === 'string' && row.thread_id.trim()) threadId = row.thread_id.trim();
+    }
+    if ((!Number.isSafeInteger(emailId) || emailId < 1 || !threadId) && typeof email?.message_id === 'string' && email.message_id) {
+      const row = lookupByMessageId.get(email.message_id);
+      if (row) {
+        if ((!Number.isSafeInteger(emailId) || emailId < 1) && Number.isSafeInteger(Number(row.id))) emailId = Number(row.id);
+        if (!threadId && typeof row.thread_id === 'string' && row.thread_id.trim()) threadId = row.thread_id.trim();
+      }
+    }
+    if ((!Number.isSafeInteger(emailId) || emailId < 1 || !threadId) && typeof email?.api_mid === 'string' && email.api_mid) {
+      const row = lookupByApiMid.get(email.api_mid);
+      if (row) {
+        if ((!Number.isSafeInteger(emailId) || emailId < 1) && Number.isSafeInteger(Number(row.id))) emailId = Number(row.id);
+        if (!threadId && typeof row.thread_id === 'string' && row.thread_id.trim()) threadId = row.thread_id.trim();
+      }
+    }
+    const emailHit = Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId);
+    const threadHit = Boolean(threadId && isThreadSpam(db, threadId));
+    if (emailHit || threadHit) {
+      spamIndices.add(index);
+      if (Number.isSafeInteger(emailId) && emailId >= 1) spamEmailIds.add(emailId);
+      if (threadHit && threadId) spamThreadIds.add(threadId);
+      if (typeof email?.message_id === 'string' && email.message_id) spamMessageIds.add(email.message_id);
+      if (typeof email?.api_mid === 'string' && email.api_mid) spamApiMids.add(email.api_mid);
+      for (const att of email?.attachments ?? []) {
+        if (att?.attachment_id !== undefined && att?.attachment_id !== null) {
+          spamAttachmentIds.add(att.attachment_id);
+        }
+      }
+    }
+  }
+
+  const isEmailOrThreadRefSpam = (obj) => {
+    if (!obj || typeof obj !== 'object') return false;
+    const rawId = obj.email_id ?? obj.db_id ?? obj.mail_index ?? obj.id;
+    const numericId = Number(rawId);
+    if (Number.isSafeInteger(numericId) && numericId >= 1) {
+      if (spamEmailIds.has(numericId) || isEmailSpam(db, numericId)) return true;
+    }
+    if (typeof obj.thread_id === 'string' && obj.thread_id.trim()) {
+      const tid = obj.thread_id.trim();
+      if (spamThreadIds.has(tid) || isThreadSpam(db, tid)) return true;
+    }
+    if (typeof obj.api_mid === 'string' && obj.api_mid.trim()) {
+      if (spamApiMids.has(obj.api_mid)) return true;
+      const row = lookupByApiMid.get(obj.api_mid.trim());
+      if (row) {
+        if (isEmailSpam(db, Number(row.id))) return true;
+        if (row.thread_id && isThreadSpam(db, row.thread_id)) return true;
+      }
+    }
+    if (typeof obj.message_id === 'string' && obj.message_id.trim()) {
+      if (spamMessageIds.has(obj.message_id)) return true;
+      const row = lookupByMessageId.get(obj.message_id.trim());
+      if (row) {
+        if (isEmailSpam(db, Number(row.id))) return true;
+        if (row.thread_id && isThreadSpam(db, row.thread_id)) return true;
+      }
+    }
+    return false;
+  };
+
+  const isKnowledgeItemSpam = (item) => {
+    if (!item || typeof item !== 'object') return false;
+    if (isEmailOrThreadRefSpam(item)) return true;
+    if (typeof item.entry_id === 'string' && item.entry_id.trim()) {
+      if (isKnowledgeEntrySpam(db, { entry_id: item.entry_id.trim() })) return true;
+    }
+    if (typeof item.source_version_id === 'string' && item.source_version_id.trim()) {
+      if (isKnowledgeSourceSpam(db, { source_version_id: item.source_version_id.trim() })) return true;
+    }
+    if (Array.isArray(item.citations)) {
+      for (const cit of item.citations) {
+        if (typeof cit?.source_version_id === 'string' && cit.source_version_id.trim()) {
+          if (isKnowledgeSourceSpam(db, { source_version_id: cit.source_version_id.trim() })) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const isTaskItemSpam = (item) => {
+    if (!item || typeof item !== 'object') return false;
+    if (isEmailOrThreadRefSpam(item)) return true;
+    const actionId = Number(item.action_id);
+    if (Number.isSafeInteger(actionId) && actionId >= 1) {
+      try {
+        const row = lookupActionEmail.get(actionId);
+        if (row && Number.isSafeInteger(Number(row.email_id)) && isEmailSpam(db, Number(row.email_id))) {
+          return true;
+        }
+      } catch {
+        // Minimal test schemas without action_items can ignore lookup.
+      }
+    }
+    return false;
+  };
+
+  const isPolicyMatchSpam = (match) => {
+    if (!match || typeof match !== 'object') return false;
+    if (typeof match.ref_id === 'string') {
+      const mailMatch = /^mail:(\d+)$/u.exec(match.ref_id.trim());
+      if (mailMatch) {
+        const id = Number(mailMatch[1]);
+        if (spamEmailIds.has(id) || isEmailSpam(db, id)) return true;
+      }
+    }
+    return isEmailOrThreadRefSpam(match);
+  };
+
+  const peerMatchesRow = (peer, row) => {
+    if (!peer || !row) return false;
+    const peerId = Number(peer.email_id ?? peer.db_id ?? peer.id);
+    if (Number.isSafeInteger(peerId) && peerId >= 1 && peerId === Number(row.id)) return true;
+    if (peer.message_id && row.message_id && peer.message_id === row.message_id) return true;
+    if (peer.api_mid && row.api_mid && peer.api_mid === row.api_mid) return true;
+    if (typeof peer.subject === 'string' && typeof row.subject === 'string' && peer.subject === row.subject) {
+      if (peer.date && row.date && peer.date === row.date) return true;
+      if (peer.from && row.from_addr && String(peer.from).toLowerCase().includes(String(row.from_addr).toLowerCase())) {
+        return true;
+      }
+      if (!peer.date && !peer.from) return true;
+    }
+    return false;
+  };
+
+  const threadPeersCache = new Map();
+  const getThreadRows = (threadId) => {
+    if (threadPeersCache.has(threadId)) return threadPeersCache.get(threadId);
+    const entry = {
+      hasSpam: isThreadSpam(db, threadId),
+      spamRows: [],
+      cleanRows: [],
+    };
+    if (entry.hasSpam) {
+      entry.spamRows = lookupThreadSpamEmails.all(threadId);
+      entry.cleanRows = lookupThreadCleanEmails.all(threadId);
+    }
+    threadPeersCache.set(threadId, entry);
+    return entry;
+  };
+
+  let peersRemoved = 0;
+  const sanitizeEmailPeers = (email) => {
+    if (!email || !Array.isArray(email.thread_peers) || email.thread_peers.length === 0) {
+      return email;
+    }
+    const threadInfo = typeof email.thread_id === 'string' && email.thread_id.trim()
+      ? getThreadRows(email.thread_id.trim())
+      : null;
+    const keptPeers = email.thread_peers.filter((peer) => {
+      if (isEmailOrThreadRefSpam(peer)) return false;
+      if (threadInfo?.hasSpam) {
+        if (threadInfo.spamRows.some((row) => peerMatchesRow(peer, row))) return false;
+        if (!threadInfo.cleanRows.some((row) => peerMatchesRow(peer, row))) return false;
+      }
+      return true;
+    });
+    if (keptPeers.length === email.thread_peers.length) return email;
+    peersRemoved += email.thread_peers.length - keptPeers.length;
+    return { ...email, thread_peers: keptPeers };
+  };
+
+  const filteredBriefingEmails = briefing.emails
+    .filter((_, index) => !spamIndices.has(index))
+    .map(sanitizeEmailPeers);
+  const filteredPackEmails = Array.isArray(pack?.emails)
+    ? pack.emails.filter((_, index) => !spamIndices.has(index)).map(sanitizeEmailPeers)
+    : [];
+  const counts = { total: filteredPackEmails.length, p0: 0, p1: 0, p2: 0 };
+  for (const email of filteredPackEmails) {
+    const level = String(email?.level || 'P2').toLowerCase();
+    if (Object.hasOwn(counts, level) && level !== 'total') counts[level] += 1;
+  }
+
+  let evidenceRemoved = 0;
+  const filteredEvidenceRefs = Array.isArray(pack?.evidence_refs)
+    ? pack.evidence_refs.filter((ref) => {
+      if (ref?.message_id && spamMessageIds.has(ref.message_id)) { evidenceRemoved += 1; return false; }
+      if (ref?.attachment_id !== undefined && ref?.attachment_id !== null && spamAttachmentIds.has(ref.attachment_id)) { evidenceRemoved += 1; return false; }
+      if (isEmailOrThreadRefSpam(ref)) { evidenceRemoved += 1; return false; }
+      return true;
+    })
+    : undefined;
+
+  let threadsRemoved = 0;
+  const filteredThreads = Array.isArray(pack?.threads)
+    ? pack.threads.filter((thread) => {
+      if (thread?.thread_id && isThreadSpam(db, thread.thread_id)) {
+        threadsRemoved += 1;
+        return false;
+      }
+      return true;
+    })
+    : pack?.threads;
+
+  let contextChanged = false;
+  let filteredContext = context;
+  if (context && typeof context === 'object') {
+    let nextTasks = context.tasks;
+    if (Array.isArray(context.tasks)) {
+      const kept = context.tasks.filter((item) => !isTaskItemSpam(item));
+      if (kept.length !== context.tasks.length) {
+        nextTasks = kept;
+        contextChanged = true;
+      }
+    } else if (Array.isArray(context.tasks?.items)) {
+      const kept = context.tasks.items.filter((item) => !isTaskItemSpam(item));
+      if (kept.length !== context.tasks.items.length) {
+        nextTasks = { ...context.tasks, items: kept };
+        contextChanged = true;
+      }
+    }
+
+    let nextKnowledgePolicy = context.knowledge_policy;
+    if (Array.isArray(context.knowledge_policy?.matches)) {
+      const keptMatches = context.knowledge_policy.matches.filter((match) => !isPolicyMatchSpam(match));
+      if (keptMatches.length !== context.knowledge_policy.matches.length) {
+        nextKnowledgePolicy = { ...context.knowledge_policy, matches: keptMatches };
+        contextChanged = true;
+      }
+    }
+
+    let nextLocalKnowledge = context.local_knowledge;
+    if (Array.isArray(context.local_knowledge)) {
+      const kept = context.local_knowledge.filter((item) => !isKnowledgeItemSpam(item));
+      if (kept.length !== context.local_knowledge.length) {
+        nextLocalKnowledge = kept;
+        contextChanged = true;
+      }
+    } else if (Array.isArray(context.local_knowledge?.items)) {
+      const kept = context.local_knowledge.items.filter((item) => !isKnowledgeItemSpam(item));
+      if (kept.length !== context.local_knowledge.items.length) {
+        nextLocalKnowledge = { ...context.local_knowledge, items: kept };
+        contextChanged = true;
+      }
+    }
+
+    let nextHindsight = context.hindsight;
+    if (Array.isArray(context.hindsight)) {
+      const kept = context.hindsight.filter((item) => !isKnowledgeItemSpam(item));
+      if (kept.length !== context.hindsight.length) {
+        nextHindsight = kept;
+        contextChanged = true;
+      }
+    } else if (Array.isArray(context.hindsight?.items)) {
+      const kept = context.hindsight.items.filter((item) => !isKnowledgeItemSpam(item));
+      if (kept.length !== context.hindsight.items.length) {
+        nextHindsight = { ...context.hindsight, items: kept };
+        contextChanged = true;
+      }
+    }
+
+    if (contextChanged) {
+      filteredContext = {
+        ...context,
+        tasks: nextTasks,
+        ...(nextKnowledgePolicy !== context.knowledge_policy ? { knowledge_policy: nextKnowledgePolicy } : {}),
+        ...(nextLocalKnowledge !== context.local_knowledge ? { local_knowledge: nextLocalKnowledge } : {}),
+        ...(nextHindsight !== context.hindsight ? { hindsight: nextHindsight } : {}),
+      };
+    }
+  }
+
+  const didFilter = spamIndices.size > 0 || peersRemoved > 0 || evidenceRemoved > 0 || threadsRemoved > 0 || contextChanged;
+  if (!didFilter) {
+    return { briefing, pack, scaffold, context, plan, fingerprint };
+  }
+
+  const filteredBriefing = {
+    ...briefing,
+    emails: filteredBriefingEmails,
+    ...(briefing.meta ? { meta: { ...briefing.meta, total: filteredBriefingEmails.length } } : {}),
+  };
+  const filteredPack = {
+    ...pack,
+    counts,
+    emails: filteredPackEmails,
+    ...(filteredThreads !== undefined ? { threads: filteredThreads } : {}),
+    ...(filteredEvidenceRefs !== undefined ? { evidence_refs: filteredEvidenceRefs } : {}),
+  };
+  const filteredScaffold = {
+    ...scaffold,
+    counts,
+    messages: Array.isArray(scaffold?.messages)
+      ? scaffold.messages.filter((_, index) => !spamIndices.has(index))
+      : [],
+  };
+  const filteredPlan = planDailyRunShards(filteredPack);
+  const filteredFingerprint = `sha256:${createHash('sha256').update(JSON.stringify({
+    base: fingerprint,
+    excluded_spam_email_ids: [...spamEmailIds].sort((a, b) => a - b),
+    excluded_spam_thread_ids: [...spamThreadIds].sort(),
+    peers_removed: peersRemoved,
+    evidence_removed: evidenceRemoved,
+    threads_removed: threadsRemoved,
+    context_changed: contextChanged,
+    filtered_tasks_count: Array.isArray(filteredContext?.tasks)
+      ? filteredContext.tasks.length
+      : (Array.isArray(filteredContext?.tasks?.items) ? filteredContext.tasks.items.length : null),
+    filtered_policy_matches_count: Array.isArray(filteredContext?.knowledge_policy?.matches)
+      ? filteredContext.knowledge_policy.matches.length
+      : null,
+    filtered_local_knowledge_count: Array.isArray(filteredContext?.local_knowledge)
+      ? filteredContext.local_knowledge.length
+      : (Array.isArray(filteredContext?.local_knowledge?.items) ? filteredContext.local_knowledge.items.length : null),
+    filtered_hindsight_count: Array.isArray(filteredContext?.hindsight)
+      ? filteredContext.hindsight.length
+      : (Array.isArray(filteredContext?.hindsight?.items) ? filteredContext.hindsight.items.length : null),
+  })).digest('hex')}`;
+
+  return {
+    briefing: filteredBriefing,
+    pack: filteredPack,
+    scaffold: filteredScaffold,
+    context: filteredContext,
+    plan: filteredPlan,
+    fingerprint: filteredFingerprint,
+  };
+}
+
 /**
  * Read a committed run as a byte-bounded sequence of JSON record fragments.
  * The caller supplies the envelope measurement so the budget includes the
@@ -232,8 +593,9 @@ export function readDailyAnalysisInput({ db, input, principal, signer, runContex
     fail('INVALID_ARGUMENT', 'A valid report date and local principal are required');
   }
 
+  const loaded = loadVerifiedDailyAnalysisInput({ db, input, principal, signer, runContext, runtimePaths });
   const { briefing, pack, scaffold, context, plan, fingerprint } =
-    loadVerifiedDailyAnalysisInput({ db, input, principal, signer, runContext, runtimePaths });
+    filterDailyAnalysisForAgentHandoff({ db, ...loaded });
 
   return pageDailyAnalysisInput({ input, principal, signer, measure, clock, section, projection,
     maxBytes, briefing, pack, scaffold, context, plan, fingerprint, runContext });

@@ -40,6 +40,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   TOPIC_INPUT_REQUIRED: "topic input file is required",
   TOPIC_INPUT_UNREADABLE: "topic input file could not be read",
   TOPIC_INPUT_SYMLINK: "topic input cannot be a symbolic link",
+  TOPIC_INPUT_FORBIDDEN: "topic input path is outside the allowed workspace",
   TOPIC_INPUT_INVALID: "topic input must be a JSON object",
   TOPIC_INPUT_TOO_LARGE: "topic input exceeds the size limit",
   TOPIC_INPUT_UTF8_INVALID: "topic input must be UTF-8 JSON",

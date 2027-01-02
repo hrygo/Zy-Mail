@@ -25,10 +25,12 @@ import {
   EFFECTIVE_TRIAGE_SQL,
   effectiveTriageSql,
   LEVEL_RANK_SQL,
+  nonSpamEmailSqlPredicate,
   REPLY_STATUS_SQL,
   THREAD_REPLIED_SQL,
   TRIAGE_JOIN_SQL,
 } from "./mail-query-sql.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
 import { MAIL_QUERY_FILTERS } from "../operations/mail-query-spec.js";
 import { buildKeywordSearchPlan, normalizeSearchKeyword } from "./search-query.js";
 import { resolveSearchRanking } from "./search-ranking.js";
@@ -174,6 +176,9 @@ export function buildWhere(db, opts, {
   if (opts.direction) {
     conds.push("e.direction = ?");
     params.push(opts.direction.toLowerCase());
+  }
+  if (isAgentHandoffCaller()) {
+    conds.push(nonSpamEmailSqlPredicate("e"));
   }
   return { where: conds.length ? "WHERE " + conds.join(" AND ") : "", params, searchPlan };
 }
@@ -554,7 +559,11 @@ function searchMailPage(db, opts, paginate) {
 export function searchThreads(db, opts = {}) {
   const limit = Math.max(1, Math.min(Number(opts.limit) || DEFAULT_LIMIT, MAX_LIMIT));
   const { where, params } = buildWhere(db, opts);
-  const scope = "e.thread_id IS NOT NULL AND TRIM(e.thread_id) != ''";
+  const handoffCaller = isAgentHandoffCaller();
+  const threadSpamExclusion = handoffCaller
+    ? `AND NOT EXISTS (SELECT 1 FROM emails e_thread_chk WHERE e_thread_chk.thread_id = e.thread_id AND NOT (${nonSpamEmailSqlPredicate("e_thread_chk")}))`
+    : "";
+  const scope = `e.thread_id IS NOT NULL AND TRIM(e.thread_id) != '' ${threadSpamExclusion}`.trim();
   const qualified = where ? `${where} AND ${scope}` : `WHERE ${scope}`;
   const projection = normalizeProjection(opts.fields);
 

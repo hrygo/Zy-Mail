@@ -1,3 +1,6 @@
+import { isAgentHandoffCaller } from '../domain/agent-handoff/cli-command-policy.js';
+import { isApiMidOrThreadSpam, isKnowledgeEntrySpam, isKnowledgeSourceSpam } from '../infrastructure/sqlite/mail-query-sql.js';
+import { isEmailSpam, isThreadSpam } from './agent-spam-guard.js';
 import { registerDailyContextCandidates } from './daily-context-candidates.js';
 import { dailyRunFingerprint, evidenceHash } from './daily-source-context.js';
 import { KnowledgeError } from '../knowledge/errors.js';
@@ -62,7 +65,55 @@ export async function prepareDailyAnalysisContext({ briefing, principal, local, 
   return context;
 }
 
-export function readDailyContextPage({ context, pages, input, principal, signer, briefing }) {
+function createDailyTaskFilter(db) {
+  if (!isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
+    return null;
+  }
+  let lookupActionEmail = null;
+  try {
+    lookupActionEmail = db.prepare('SELECT email_id FROM action_items WHERE id = ? LIMIT 1');
+  } catch {
+    lookupActionEmail = null;
+  }
+  return (item) => {
+    if (!item || typeof item !== 'object') return true;
+    const emailId = Number(item.email_id);
+    if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) return false;
+    if (typeof item.thread_id === 'string' && item.thread_id.trim() && isThreadSpam(db, item.thread_id)) return false;
+    const actionId = Number(item.action_id);
+    if (lookupActionEmail && Number.isSafeInteger(actionId) && actionId >= 1) {
+      const row = lookupActionEmail.get(actionId);
+      if (row && Number.isSafeInteger(Number(row.email_id)) && isEmailSpam(db, Number(row.email_id))) return false;
+    }
+    return true;
+  };
+}
+
+function createDailyKnowledgeFilter(db) {
+  if (!isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
+    return null;
+  }
+  return (item) => {
+    if (!item || typeof item !== 'object') return true;
+    const emailId = Number(item.email_id);
+    if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) return false;
+    if (typeof item.thread_id === 'string' && item.thread_id.trim() && isThreadSpam(db, item.thread_id)) return false;
+    if (typeof item.api_mid === 'string' && item.api_mid.trim() && isApiMidOrThreadSpam(db, item.api_mid)) return false;
+    if (typeof item.entry_id === 'string' && item.entry_id.trim() && isKnowledgeEntrySpam(db, { entry_id: item.entry_id.trim() })) return false;
+    if (typeof item.source_version_id === 'string' && item.source_version_id.trim() && isKnowledgeSourceSpam(db, { source_version_id: item.source_version_id.trim() })) return false;
+    if (Array.isArray(item.citations)) {
+      for (const cit of item.citations) {
+        if (typeof cit?.source_version_id === 'string' && cit.source_version_id.trim()
+          && isKnowledgeSourceSpam(db, { source_version_id: cit.source_version_id.trim() })) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+}
+
+export function readDailyContextPage({ context, pages, input, principal, signer, briefing, db = null }) {
   verifyDailyContext({ context, pages, principal, signer, briefing });
   if (!principal?.scopes?.includes('personal') || !principal.capabilities?.includes('knowledge_read')
     || input.run_id !== context.run_id || context.run_fingerprint !== dailyRunFingerprint(briefing)
@@ -75,12 +126,37 @@ export function readDailyContextPage({ context, pages, input, principal, signer,
       || token.fingerprint !== context.fingerprint || token.pages_hash !== evidenceHash(pages)) throw new KnowledgeError('INVALID_ARGUMENT');
     offset = token.offset;
   }
-  const limit = input.section === 'tasks' ? 12 : 6, items = pages[input.section].slice(offset, offset + limit);
-  const next = offset + items.length;
+  const rawItems = Array.isArray(pages[input.section]) ? pages[input.section] : [];
+  const isAllowed = input.section === 'tasks'
+    ? createDailyTaskFilter(db)
+    : createDailyKnowledgeFilter(db);
+  const limit = input.section === 'tasks' ? 12 : 6;
+  const items = [];
+  let rawIdx = offset;
+  let hasMore = false;
+  if (!isAllowed) {
+    items.push(...rawItems.slice(offset, offset + limit));
+    rawIdx = offset + items.length;
+    hasMore = rawIdx < rawItems.length;
+  } else {
+    while (rawIdx < rawItems.length && items.length < limit) {
+      const candidate = rawItems[rawIdx];
+      rawIdx += 1;
+      if (isAllowed(candidate)) {
+        items.push(candidate);
+      }
+    }
+    for (let lookahead = rawIdx; lookahead < rawItems.length; lookahead += 1) {
+      if (isAllowed(rawItems[lookahead])) {
+        hasMore = true;
+        break;
+      }
+    }
+  }
   return {
-    run_id: context.run_id, section: input.section, items, next_cursor: next < pages[input.section].length
+    run_id: context.run_id, section: input.section, items, next_cursor: hasMore
       ? signer.sign('daily-context-v1', {
-        run_id: context.run_id, section: input.section, offset: next, principal_id: principal.principal_id,
+        run_id: context.run_id, section: input.section, offset: rawIdx, principal_id: principal.principal_id,
         fingerprint: context.fingerprint, pages_hash: evidenceHash(pages)
       }) : null, coverage: context.coverage[input.section]
   };

@@ -21,6 +21,7 @@ export interface ThreadDetailProps {
   onClassificationChange?: (emailId: number, level: "P0" | "P1" | "P2" | null) => void;
   onOpenHumanCompose?: (launch: HumanComposeLaunch) => void;
   onOpenActions?: (sourceEmailId: number) => void;
+  onThreadLoaded?: (threadId: string | null) => void;
 }
 
 /** Zero-allocation structural equality for ThreadDetail silent refreshes. */
@@ -98,7 +99,10 @@ export function ThreadDetail({
   onClassificationChange,
   onOpenHumanCompose,
   onOpenActions,
+  onThreadLoaded,
 }: ThreadDetailProps) {
+  const onThreadLoadedRef = useRef(onThreadLoaded);
+  onThreadLoadedRef.current = onThreadLoaded;
   const [data, setData] = useState<ThreadData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +145,7 @@ export function ThreadDetail({
       setOpenedMail(null);
       setReadStateError(null);
       setQuickReplyDraft("");
+      onThreadLoadedRef.current?.(null);
       readRequestControllerRef.current?.abort();
       readRequestControllerRef.current = null;
       readMutationGenerationRef.current += 1;
@@ -156,6 +161,7 @@ export function ThreadDetail({
           if (isHardLoad) {
             setData(null);
             setLoading(false);
+            onThreadLoadedRef.current?.(null);
           }
           return;
         }
@@ -176,6 +182,7 @@ export function ThreadDetail({
           };
         setData((prev) => (!isHardLoad && prev && isSameThreadData(prev, optimisticData) ? prev : optimisticData));
         setLoading(false);
+        onThreadLoadedRef.current?.(optimisticData.thread_id || null);
         if (unreadIds.length === 0) return;
 
         for (const id of unreadIds) {
@@ -214,6 +221,7 @@ export function ThreadDetail({
           setData(null);
           setLoading(false);
           setError(reason instanceof Error ? reason.message : "无法加载会话线程");
+          onThreadLoadedRef.current?.(null);
         }
       });
 
@@ -418,11 +426,15 @@ export function ThreadDetail({
           ) : prompt ? (
             <AgentPromptAction
               prompt={prompt}
-              resetKey={`${data.thread_id || "thread"}:${anchorEmailId}`}
+              resetKey={`${data.thread_id || "thread"}:${latestMail?.id ?? anchorEmailId}`}
               compact
               align="start"
               sourceKind="thread"
-              meta={{ title: data.summary.subject || undefined, emailId: anchorEmailId, threadId: data.thread_id || undefined }}
+              meta={{
+                title: data.summary.subject || undefined,
+                emailId: latestMail?.id ?? anchorEmailId,
+                threadId: data.thread_id || undefined,
+              }}
             />
           ) : null}
         </div>

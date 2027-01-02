@@ -1,3 +1,5 @@
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { isEmailSpam, isThreadSpam } from "../services/agent-spam-guard.js";
 import { WorkspaceError } from "./errors.js";
 import { isKnowledgeEntryId, isPublicId } from "./ids.js";
 import { toPublicSensitivity } from "./sensitivity.js";
@@ -413,7 +415,7 @@ function safeMail(value, options) {
   };
 }
 
-function safeSituation(value) {
+function safeSituation(value, db = null) {
   if (value === null || value === undefined) return null;
   if (!isPlainObject(value) || !isPlainObject(value.situation)) {
     throw contextPackError("CONTEXT_PACK_SITUATION_INVALID", "Situation service returned an invalid result");
@@ -437,11 +439,12 @@ function safeSituation(value) {
     if (Object.hasOwn(value.situation, field)) situation[field] = safeValue(value.situation[field]);
   }
   const links = isPlainObject(value.links) ? value.links : {};
+  const filterSpam = Boolean(db && isAgentHandoffCaller());
   const emailIds = Array.isArray(links.email_ids)
-    ? links.email_ids.filter((id) => Number.isSafeInteger(id) && id > 0)
+    ? links.email_ids.filter((id) => Number.isSafeInteger(id) && id > 0 && (!filterSpam || !isEmailSpam(db, id)))
     : [];
   const threadIds = Array.isArray(links.thread_ids)
-    ? links.thread_ids.map((id) => safeText(id)).filter(Boolean)
+    ? links.thread_ids.map((id) => safeText(id)).filter((id) => Boolean(id) && (!filterSpam || !isThreadSpam(db, id)))
     : [];
   const history = Array.isArray(value.history)
     ? value.history.slice(0, MAX_SAFE_ARRAY_ITEMS).map((item) => {
@@ -563,16 +566,25 @@ function safeContextEvent(value, contextId) {
   };
 }
 
-function safeContextEvidence(value) {
+function safeContextEvidence(value, db = null) {
   if (!isPlainObject(value)) throw contextPackContextError("Context service returned invalid mail/thread evidence");
-  const rawEmailIds = Array.isArray(value.email_ids) ? value.email_ids.filter((id) => Number.isSafeInteger(id) && id > 0) : [];
-  const rawThreadIds = Array.isArray(value.thread_ids)
+  const filterSpam = Boolean(db && isAgentHandoffCaller());
+  const rawEmailIdsAll = Array.isArray(value.email_ids) ? value.email_ids.filter((id) => Number.isSafeInteger(id) && id > 0) : [];
+  const rawThreadIdsAll = Array.isArray(value.thread_ids)
     ? value.thread_ids
       .filter((id) => typeof id === "string")
       .map((id) => boundedContextText(id, MAX_CONTEXT_THREAD_ID_CODE_POINTS).text)
     : [];
-  const emailCount = normalizeContextCount(value.email_count, rawEmailIds.length);
-  const threadCount = normalizeContextCount(value.thread_count, rawThreadIds.length);
+  const rawEmailIds = filterSpam
+    ? rawEmailIdsAll.filter((id) => !isEmailSpam(db, id))
+    : rawEmailIdsAll;
+  const rawThreadIds = filterSpam
+    ? rawThreadIdsAll.filter((id) => !isThreadSpam(db, id))
+    : rawThreadIdsAll;
+  const removedEmails = rawEmailIdsAll.length - rawEmailIds.length;
+  const removedThreads = rawThreadIdsAll.length - rawThreadIds.length;
+  const emailCount = Math.max(rawEmailIds.length, normalizeContextCount(value.email_count, rawEmailIdsAll.length) - removedEmails);
+  const threadCount = Math.max(rawThreadIds.length, normalizeContextCount(value.thread_count, rawThreadIdsAll.length) - removedThreads);
   const emailIds = rawEmailIds.slice(0, HARD_MAX_CONTEXT_EVIDENCE_IDS);
   const threadIds = rawThreadIds.slice(0, HARD_MAX_CONTEXT_EVIDENCE_IDS);
   return {
@@ -587,7 +599,7 @@ function safeContextEvidence(value) {
   };
 }
 
-function safeContext(value, requestedContextId) {
+function safeContext(value, requestedContextId, db = null) {
   if (!isPlainObject(value) || !isPlainObject(value.context) || value.context.context_id !== requestedContextId) {
     throw contextPackContextError();
   }
@@ -641,7 +653,7 @@ function safeContext(value, requestedContextId) {
     linked_knowledge_total_count: knowledgeMetadata.total_count,
     linked_knowledge_returned_count: linkedKnowledge.length,
     linked_knowledge_truncated: knowledgeMetadata.truncated || rawKnowledge.length > linkedKnowledge.length,
-    derived_mail_thread_evidence: safeContextEvidence(value.derived_mail_thread_evidence),
+    derived_mail_thread_evidence: safeContextEvidence(value.derived_mail_thread_evidence, db),
     timeline,
     timeline_total_count: timelineMetadata.total_count,
     timeline_returned_count: timeline.length,
@@ -778,10 +790,11 @@ export function createContextPackService({ db, agentContextService, situationSer
       mail = safeMail(agentContextService.readEmail({ email_id: options.emailId, ...mailOptions }), options);
     }
 
-    const situation = options.situationId === null ? null : safeSituation(situationService.get(options.situationId));
+    const situation = options.situationId === null ? null : safeSituation(situationService.get(options.situationId), db);
     const context = options.contextId === null ? null : safeContext(
       contextService.get({ context_id: options.contextId }),
       options.contextId,
+      db,
     );
 
     const requestedKnowledgeIds = options.knowledgeEntryIds;

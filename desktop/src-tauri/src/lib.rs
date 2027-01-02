@@ -592,6 +592,7 @@ pub fn run() {
             commands::reveal_downloaded_file,
             commands::read_dropped_attachment,
             commands::quick_look_file,
+            commands::open_agent_install_page,
             commands::export_sanitized_diagnostics,
         ])
         .setup(move |app| {

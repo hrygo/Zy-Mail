@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { isAgentHandoffCaller } from '../domain/agent-handoff/cli-command-policy.js';
+import { assertEmailNotSpam } from './agent-spam-guard.js';
 import { describeAttachmentText, readAttachmentText, readAttachmentTextWithLocalParse } from './agent-attachment-read.js';
 import { toPortableAttachmentPath } from './attachment-path.js';
 import { readContainedAttachmentFile } from './contained-attachment-file.js';
@@ -38,7 +40,7 @@ export function currentLocalAttachmentHash({db,attachmentId,root}) {
       throw new KnowledgeError('SOURCE_FINGERPRINT_MISMATCH');
     return digest;
   } catch (error) {
-    if(error?.code==='ATTACHMENT_LOCAL_PARSE_UNSUPPORTED')throw error;
+    if(error?.code==='ATTACHMENT_LOCAL_PARSE_UNSUPPORTED'||error?.code==='SPAM_BLOCKED')throw error;
     throw new KnowledgeError('SOURCE_FINGERPRINT_MISMATCH', { details: { attachment_id: attachmentId } });
   }
 }
@@ -46,6 +48,9 @@ export function currentLocalAttachmentHash({db,attachmentId,root}) {
 function localAttachmentIdentity(db, briefing, attachmentId) {
   const row = db.prepare(`SELECT a.email_id, a.remote_id, a.filename, e.message_id, e.api_mid
     FROM attachments a JOIN emails e ON e.id = a.email_id WHERE a.id = ?`).get(attachmentId);
+  if (row && isAgentHandoffCaller() && row.email_id !== null && row.email_id !== undefined) {
+    assertEmailNotSpam(db, row.email_id);
+  }
   const email = briefing?.emails?.find(e => (e.mail_index ?? e.db_id) === row?.email_id);
   const attachment = email?.attachments?.find(a => a.attachment_id === attachmentId);
   if (!row || !email || !attachment || !attachment.remote_id || !row.remote_id
@@ -109,10 +114,10 @@ export async function readDailyEvidenceWithLocalParse({
       throw error;
     }
   } }); } catch (error) {
-    if (error?.code === 'ATTACHMENT_LOCAL_PARSE_UNSUPPORTED') throw error;
+    if (error?.code === 'ATTACHMENT_LOCAL_PARSE_UNSUPPORTED' || error?.code === 'SPAM_BLOCKED') throw error;
     throw new KnowledgeError('SOURCE_NOT_AVAILABLE');
   }
-  if (snapshotError?.code === 'ATTACHMENT_LOCAL_PARSE_UNSUPPORTED') throw snapshotError;
+  if (snapshotError?.code === 'ATTACHMENT_LOCAL_PARSE_UNSUPPORTED' || snapshotError?.code === 'SPAM_BLOCKED') throw snapshotError;
   if (snapshotError || !snapshotHash || result.file_sha256 !== snapshotHash)
     throw new KnowledgeError('SOURCE_NOT_AVAILABLE');
   let postSnapshot = null;
@@ -169,13 +174,19 @@ export function readDailyEvidence({db,input,principal,runContext,signer,root,bou
   let result,refId;
   if(input.attachment_id){
     const row=db.prepare('SELECT email_id FROM attachments WHERE id = ?').get(input.attachment_id);
+    if(row && isAgentHandoffCaller() && row.email_id !== null && row.email_id !== undefined){
+      assertEmailNotSpam(db, row.email_id);
+    }
     if(!row||!briefing.emails.some(e=>(e.mail_index??e.db_id)===row.email_id
       && e.attachments?.some(a=>a.attachment_id===input.attachment_id)))throw new KnowledgeError('SOURCE_NOT_AVAILABLE');
     result=readAttachmentText(db,input,{root});refId=`attachment:${input.attachment_id}`;
   }else{
     const email=briefing.emails.find(e=>e.message_id===input.message_id);
-    const row=email&&db.prepare('SELECT text_body,html_body FROM emails WHERE id = ? AND message_id = ?').get(email.mail_index??email.db_id,email.message_id);
+    const row=email&&db.prepare('SELECT id, text_body,html_body FROM emails WHERE id = ? AND message_id = ?').get(email.mail_index??email.db_id,email.message_id);
     if(!row)throw new KnowledgeError('SOURCE_NOT_AVAILABLE');
+    if(isAgentHandoffCaller()){
+      assertEmailNotSpam(db, row.id);
+    }
     const text=String(row.text_body||htmlToText(row.html_body||'')),chars=Array.from(text),offset=input.offset??0,max=input.max_chars??8000;
     if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(max)||max<1||max>20000)throw new KnowledgeError('INVALID_ARGUMENT');
     const start = Math.min(offset, chars.length), end = Math.min(offset + max, chars.length);

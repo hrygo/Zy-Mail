@@ -40,10 +40,26 @@ export type DataFlowInfo = {
   obsidian_write: string;
 };
 
+export type AgentRuntimeStatusSummary = {
+  default_provider_id: "workbuddy" | "codex" | "claude" | "antigravity" | "opencode" | null;
+  enabled_providers: Array<"workbuddy" | "codex" | "claude" | "antigravity" | "opencode">;
+  active_runs: number;
+  warm_workers: number;
+  totals_by_status: {
+    running: number;
+    waiting_permission: number;
+    completed: number;
+    failed: number;
+    cancelled: number;
+  };
+  last_error_code: string | null;
+};
+
 export type SystemStatus = {
   overall: "healthy" | "unknown" | "stale" | "failed" | "needs_action";
   components: StatusComponent[];
   data_flows: DataFlowInfo[];
+  agent_runtime?: AgentRuntimeStatusSummary;
 };
 
 export type TodayFailure = {

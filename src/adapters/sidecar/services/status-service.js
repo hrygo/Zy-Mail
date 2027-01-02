@@ -52,6 +52,143 @@ const SYNC_STALE_FALLBACK_MS = 15 * 60 * 1000;
 const SESSION_FRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const NON_CRITICAL_COMPONENTS = new Set(["automation.agent", "pipeline.daily"]);
 
+const AGENT_PROVIDER_ORDER = Object.freeze([
+  "workbuddy",
+  "codex",
+  "claude",
+  "antigravity",
+  "opencode",
+]);
+const AGENT_PROVIDER_SET = new Set(AGENT_PROVIDER_ORDER);
+const AGENT_RUN_STATUS_KEYS = Object.freeze([
+  "running",
+  "waiting_permission",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+const AGENT_ERROR_CODE_RE = /^[A-Z0-9_]{1,64}$/;
+const RECOVERABLE_AGENT_ERROR_CODES = new Set([
+  "AGENT_AUTH_REQUIRED",
+  "AGENT_OUTDATED_BINARY",
+  "AGENT_NOT_INSTALLED",
+  "CLI_WRAPPER_NOT_READY",
+  "CUSTOM_BINARY_INVALID",
+  "SKILL_INSTALL_FAILED",
+  "PROVIDER_NOT_ENABLED",
+]);
+const FATAL_AGENT_ERROR_CODES = new Set([
+  "AGENT_RUNTIME_STORAGE_ERROR",
+  "AGENT_STORAGE_CORRUPT",
+  "AGENT_RUNTIME_STORAGE_MISSING",
+]);
+
+function emptyAgentTotalsByStatus() {
+  return {
+    running: 0,
+    waiting_permission: 0,
+    completed: 0,
+    failed: 0,
+    cancelled: 0,
+  };
+}
+
+function normalizeNonNegativeInt(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.floor(num);
+}
+
+function sanitizeErrorCode(code) {
+  if (typeof code !== "string") return null;
+  const trimmed = code.trim();
+  return AGENT_ERROR_CODE_RE.test(trimmed) ? trimmed : null;
+}
+
+function sanitizeAgentRuntimeSummary(raw) {
+  const totals = emptyAgentTotalsByStatus();
+  if (raw?.totals_by_status && typeof raw.totals_by_status === "object") {
+    for (const key of AGENT_RUN_STATUS_KEYS) {
+      totals[key] = normalizeNonNegativeInt(raw.totals_by_status[key]);
+    }
+  }
+  const enabledProviders = Array.isArray(raw?.enabled_providers)
+    ? [...new Set(raw.enabled_providers.filter((id) => AGENT_PROVIDER_SET.has(id)))]
+      .sort((a, b) => AGENT_PROVIDER_ORDER.indexOf(a) - AGENT_PROVIDER_ORDER.indexOf(b))
+    : [];
+  const defaultProviderId = AGENT_PROVIDER_SET.has(raw?.default_provider_id)
+    ? raw.default_provider_id
+    : null;
+  return {
+    default_provider_id: defaultProviderId,
+    enabled_providers: enabledProviders,
+    active_runs: normalizeNonNegativeInt(raw?.active_runs),
+    warm_workers: normalizeNonNegativeInt(raw?.warm_workers),
+    totals_by_status: totals,
+    last_error_code: sanitizeErrorCode(raw?.last_error_code),
+  };
+}
+
+function buildFallbackAgentRuntimeSummary(db, schemaState) {
+  const empty = sanitizeAgentRuntimeSummary(null);
+  if (!db) {
+    return { summary: empty, initError: null };
+  }
+  const hasConnections = workspaceTableExists(db, "agent_connections");
+  const hasRuns = workspaceTableExists(db, "agent_runs");
+  if (!hasConnections || !hasRuns) {
+    return {
+      summary: empty,
+      initError: schemaState?.state === "v2" ? "AGENT_RUNTIME_STORAGE_MISSING" : null,
+    };
+  }
+  try {
+    const totals = emptyAgentTotalsByStatus();
+    const statusRows = db.prepare(
+      "SELECT status, COUNT(*) AS cnt FROM agent_runs GROUP BY status",
+    ).all();
+    for (const row of statusRows) {
+      if (Object.hasOwn(totals, row.status)) {
+        totals[row.status] = normalizeNonNegativeInt(row.cnt);
+      }
+    }
+    const latestSettledRow = db.prepare(`
+      SELECT status, error_code
+      FROM agent_runs
+      WHERE status IN ('completed', 'failed')
+      ORDER BY completed_at DESC, run_id DESC
+      LIMIT 1
+    `).get();
+    const lastErrorCode = latestSettledRow?.status === "failed"
+      ? (latestSettledRow.error_code ?? null)
+      : null;
+    const connectionRows = db.prepare(
+      "SELECT provider_id, is_default FROM agent_connections WHERE enabled = 1",
+    ).all();
+    const enabledProviders = connectionRows
+      .map((row) => row.provider_id)
+      .filter((id) => AGENT_PROVIDER_SET.has(id))
+      .sort((a, b) => AGENT_PROVIDER_ORDER.indexOf(a) - AGENT_PROVIDER_ORDER.indexOf(b));
+    const defaultRow = connectionRows.find((row) => row.is_default === 1 && AGENT_PROVIDER_SET.has(row.provider_id));
+    return {
+      summary: sanitizeAgentRuntimeSummary({
+        default_provider_id: defaultRow?.provider_id ?? null,
+        enabled_providers: enabledProviders,
+        active_runs: totals.running + totals.waiting_permission,
+        warm_workers: 0,
+        totals_by_status: totals,
+        last_error_code: lastErrorCode,
+      }),
+      initError: null,
+    };
+  } catch (err) {
+    return {
+      summary: empty,
+      initError: sanitizeErrorCode(err?.code) || "AGENT_RUNTIME_STORAGE_ERROR",
+    };
+  }
+}
+
 function cstDateFromMs(ms) {
   return Number.isFinite(ms) ? new Date(ms + 8 * 3600000).toISOString().slice(0, 10) : null;
 }
@@ -242,9 +379,22 @@ export function getCoremailSessionStatus(syncStates, { nowMs = Date.now(), sessi
  * @param {() => Date} [options.now]
  * @param {string} [options.deployStatePath]
  * @param {string} [options.sessionPath]
+ * @param {boolean} [options.probeSearch]
+ * @param {object | null} [options.agentRuntimeSummary]
+ * @param {Array<object> | null} [options.agentRuntimeProviders]
+ * @param {string | null} [options.agentRuntimeInitError]
  * @returns {object}
  */
-export function getSystemStatus({ db, now = () => new Date(), deployStatePath = paths.deployState, sessionPath = paths.session, probeSearch = true } = {}) {
+export function getSystemStatus({
+  db,
+  now = () => new Date(),
+  deployStatePath = paths.deployState,
+  sessionPath = paths.session,
+  probeSearch = true,
+  agentRuntimeSummary = null,
+  agentRuntimeProviders = null,
+  agentRuntimeInitError = null,
+} = {}) {
   const syncStates = db ? getWebuiSyncState(db) : {};
   const components = [];
   const currentDate = now();
@@ -420,14 +570,62 @@ export function getSystemStatus({ db, now = () => new Date(), deployStatePath = 
     action: null,
   });
 
-  // 9. Agent automation
+  const schemaState = readSchemaState(db);
+
+  // 9. Agent automation (strictly mapped to the closed 7-state union)
+  let agentRuntime;
+  let effectiveAgentInitError = sanitizeErrorCode(agentRuntimeInitError)
+    || (agentRuntimeInitError ? "AGENT_RUNTIME_STORAGE_ERROR" : null);
+  if (agentRuntimeSummary && typeof agentRuntimeSummary === "object") {
+    agentRuntime = sanitizeAgentRuntimeSummary(agentRuntimeSummary);
+  } else {
+    const fallback = buildFallbackAgentRuntimeSummary(db, schemaState);
+    agentRuntime = fallback.summary;
+    if (!effectiveAgentInitError && fallback.initError) {
+      effectiveAgentInitError = fallback.initError;
+    }
+  }
+
+  let agentState = "not_started";
+  let agentMessage = "尚未启用本地 Agent 接入";
+  if (effectiveAgentInitError || FATAL_AGENT_ERROR_CODES.has(agentRuntime.last_error_code)) {
+    agentState = "failed";
+    agentMessage = "本地 Agent 运行时存储初始化异常";
+  } else if (agentRuntime.enabled_providers.length === 0) {
+    agentState = "not_started";
+    agentMessage = "尚未启用本地 Agent 接入";
+  } else {
+    const enabledSet = new Set(agentRuntime.enabled_providers);
+    const enabledSnapshots = (Array.isArray(agentRuntimeProviders) ? agentRuntimeProviders : [])
+      .filter((provider) => provider && enabledSet.has(provider.providerId));
+    const hasHealthIssue = enabledSnapshots.some((provider) => {
+      const health = provider.health;
+      if (!health) return false;
+      return health.auth === "auth_required"
+        || health.runtime === "outdated_binary"
+        || health.runtime === "not_installed"
+        || (health.cli != null && health.cli !== "ready")
+        || (health.skill != null && health.skill !== "current");
+    });
+    const allEnabledSnapshotsHealthy = enabledSnapshots.length > 0 && !hasHealthIssue;
+    const hasRecoverableError = RECOVERABLE_AGENT_ERROR_CODES.has(agentRuntime.last_error_code)
+      && !allEnabledSnapshotsHealthy;
+
+    if (hasHealthIssue || hasRecoverableError) {
+      agentState = "needs_action";
+      agentMessage = "本地 Agent 接入需要处理（请检查登录态、CLI Wrapper 或 Skill 状态）";
+    } else {
+      agentState = "healthy";
+      agentMessage = `本地 Agent 运行时正常（已启用 ${agentRuntime.enabled_providers.length} 个，运行中 ${agentRuntime.active_runs} 个）`;
+    }
+  }
   components.push({
     id: "automation.agent",
-    state: "unknown",
+    state: agentState,
     last_attempt_at: null,
-    last_success_at: null,
+    last_success_at: agentState === "healthy" ? currentIso : null,
     next_expected_at: null,
-    message: "Agent 自动化由外部调度器管理，未接入运行观测",
+    message: agentMessage,
     action: null,
   });
 
@@ -438,7 +636,6 @@ export function getSystemStatus({ db, now = () => new Date(), deployStatePath = 
   // retired candidate, shadow, projection and workspace-index state machines
   // have no component here -- there is nothing left for them to report on, and
   // a green light for a subsystem that no longer exists is worse than no light.
-  const schemaState = readSchemaState(db);
   const knowledgeTables = ["knowledge_entries", "knowledge_revisions", "knowledge_sources", "workspace_resources", "workspace_operations", "knowledge_terms"];
   const knowledgeReady = schemaState.state === "v2" && knowledgeTables.every((table) => workspaceTableExists(db, table));
   const knowledgeCounts = { entries: {}, revisions: 0, sources: 0, resources: 0 };
@@ -555,5 +752,6 @@ export function getSystemStatus({ db, now = () => new Date(), deployStatePath = 
     overall,
     components,
     data_flows: DATA_FLOWS,
+    agent_runtime: agentRuntime,
   };
 }

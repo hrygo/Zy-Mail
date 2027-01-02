@@ -4,6 +4,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DailyScheduleGuide } from "./DailyScheduleGuide";
+import { AgentHandoffProvider, type AgentsListResponse } from "../agent-handoff";
 
 const initialStatus: {
   status: string;
@@ -290,5 +291,104 @@ describe("DailyScheduleGuide", () => {
     await render();
     await click("继续设置晨间日报");
     expect(field<HTMLInputElement>("时间").value).toBe("08:00");
+  });
+
+  it("R5-M12: uses a single AgentPromptAction without duplicate copy button inside AgentHandoffProvider and fires onRunStarted", async () => {
+    const initialAgents: AgentsListResponse = {
+      defaultProviderId: "codex",
+      isDesktopShell: false,
+      providers: [
+        {
+          providerId: "codex",
+          displayName: "Codex",
+          priority: 0,
+          enabled: true,
+          isDefault: true,
+          installPageUrl: "https://example.test/codex",
+          customBinaryPath: null,
+          activeTransport: "acp",
+          preferredTransport: "acp",
+          acpUpgradeCommand: "",
+          minVersionHint: "",
+          health: {
+            runtime: "acp_ready",
+            auth: "verified",
+            cli: "ready",
+            skill: "current",
+            cliFixCommand: null,
+            loginHint: null,
+          },
+        },
+      ],
+    };
+    fetchStatus.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/daily-schedule/status") return reply();
+      if (url === "/api/agent-runs" && init?.method === "POST") {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            run: {
+              runId: "run_daily_1",
+              providerId: "codex",
+              sourceKind: "daily_schedule",
+              emailId: null,
+              threadId: null,
+              title: "晨间日报定时设置",
+              status: "running",
+              latestTurnIndex: 0,
+              createdAt: "2027-01-01T00:00:00Z",
+              updatedAt: "2027-01-01T00:00:00Z",
+            },
+            turn: {
+              turnIndex: 0,
+              userPrompt: "test",
+              assistantMarkdown: "",
+              status: "running",
+              createdAt: "2027-01-01T00:00:00Z",
+              completedAt: null,
+            },
+          }),
+        };
+      }
+      if (String(url).startsWith("/api/agent-runs")) {
+        return { ok: true, status: 200, json: async () => ({ items: [], nextCursor: null }) };
+      }
+      return reply();
+    });
+
+    await act(async () => {
+      root.render(
+        <AgentHandoffProvider initialAgents={initialAgents}>
+          <DailyScheduleGuide initialExpanded />
+        </AgentHandoffProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const primaryBtn = container.querySelector('[data-testid="daily-schedule-agent-run-btn"]');
+    expect(primaryBtn).not.toBeNull();
+    expect(primaryBtn?.tagName).toBe("BUTTON");
+    const duplicateCopy = Array.from(container.querySelectorAll("button")).find((el) => el.textContent === "复制设置消息");
+    expect(duplicateCopy).toBeUndefined();
+
+    // Disabling time disables the primary button when idle
+    await change(field<HTMLInputElement>("时间"), "");
+    expect((container.querySelector('[data-testid="daily-schedule-agent-run-btn"]') as HTMLButtonElement).disabled).toBe(true);
+    await change(field<HTMLInputElement>("时间"), "08:30");
+    expect((container.querySelector('[data-testid="daily-schedule-agent-run-btn"]') as HTMLButtonElement).disabled).toBe(false);
+
+    await act(async () => {
+      (container.querySelector('[data-testid="daily-schedule-agent-run-btn"]') as HTMLButtonElement).click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("已启动 Codex 协作分析");
+
+    // While running, clearing time must still keep the open-drawer primary button enabled
+    await change(field<HTMLInputElement>("时间"), "");
+    expect((container.querySelector('[data-testid="daily-schedule-agent-run-btn"]') as HTMLButtonElement).disabled).toBe(false);
   });
 });

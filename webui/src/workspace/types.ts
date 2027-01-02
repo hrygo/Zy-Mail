@@ -565,6 +565,7 @@ export type HumanComposeSource = {
 export type HumanComposeIntent = {
   mode: HumanComposeMode;
   reply_scope: HumanComposeReplyScope;
+  source_email_id?: number | null;
   source: HumanComposeSource | null;
 };
 
@@ -632,6 +633,7 @@ export type HumanComposeCreateInput = {
 };
 
 export type HumanComposeUpdateInput = {
+  request_id?: string;
   expected_version: number;
   to?: string[];
   cc?: string[];

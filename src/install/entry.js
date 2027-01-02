@@ -54,7 +54,7 @@ export async function convergeAgentEntry({
     );
   }
 
-  const detected = detectSkillHosts({ home, dshHome, env });
+  const detected = detectSkillHosts({ home, dshHome, env, platform });
   if (!detected.length) {
     return { status: "skipped", code: "SKILL_HOST_NOT_FOUND", entry_profile: profile, hosts: [], targets: [] };
   }
@@ -82,7 +82,7 @@ export async function convergeAgentEntry({
     }
   } catch (error) {
     if (skill) {
-      try { rollbackAgentSkill({ skill }); } catch { /* already unwound by installAgentSkill */ }
+      try { rollbackAgentSkill({ skill, platform }); } catch { /* already unwound by installAgentSkill */ }
     }
     throw new EntryConvergenceError(
       error?.code || "ENTRY_CONVERGENCE_FAILED",
@@ -113,10 +113,10 @@ export async function convergeAgentEntry({
  * sweeps those empty shells. Anything non-empty, symlinked, or unrecognized is
  * retained verbatim as recovery evidence.
  */
-export function cleanupEmptyUpgradeBackups({ home, dshHome = null, env = null } = {}) {
+export function cleanupEmptyUpgradeBackups({ home, dshHome = null, env = null, platform = process.platform } = {}) {
   const removed = [];
   const retained = [];
-  for (const host of detectSkillHosts({ home, dshHome, env })) {
+  for (const host of detectSkillHosts({ home, dshHome, env, platform })) {
     if (host.deployable === false) continue;
     const stateRoot = join(host.parent, ".zy-mail-backups", "zy-mail");
     let entries;

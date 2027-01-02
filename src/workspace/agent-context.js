@@ -1,6 +1,8 @@
 import { htmlToText } from "../constants.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
 import { paths } from "../paths.js";
 import { projectAttachmentRow } from "../services/agent-attachment-read.js";
+import { assertEmailNotSpam, assertThreadNotSpam } from "../services/agent-spam-guard.js";
 import { canonicalFingerprint, emailSnapshotPayload } from "../knowledge/source-resolver.js";
 import { hashCanonical } from "./canonical.js";
 import { WorkspaceError } from "./errors.js";
@@ -296,6 +298,9 @@ export function createAgentContextService({ db, clock = () => new Date(), accoun
     const options = withAccount(normalizeOptions(optionsInput));
     const row = db.prepare(`SELECT ${EMAIL_COLUMNS} FROM emails WHERE id = ?`).get(emailId);
     if (!row) throw contextError("AGENT_CONTEXT_EMAIL_NOT_FOUND", "Email is not available", 404);
+    if (isAgentHandoffCaller()) {
+      assertEmailNotSpam(db, row.id);
+    }
     return mapEmail(db, row, options);
   }
 
@@ -320,6 +325,7 @@ export function createAgentContextService({ db, clock = () => new Date(), accoun
     }
 
     let rows;
+    const effectiveThreadId = threadId ?? nullIfBlank(selected?.thread_id);
     if (threadId !== null) {
       rows = db.prepare(`SELECT ${EMAIL_COLUMNS} FROM emails WHERE thread_id = ?`).all(threadId);
       if (rows.length === 0) throw contextError("AGENT_CONTEXT_THREAD_NOT_FOUND", "Thread is not available", 404);
@@ -328,6 +334,11 @@ export function createAgentContextService({ db, clock = () => new Date(), accoun
       if (rows.length === 0) rows = [selected];
     } else {
       rows = [selected];
+    }
+
+    if (isAgentHandoffCaller()) {
+      if (selected) assertEmailNotSpam(db, selected.id);
+      if (effectiveThreadId) assertThreadNotSpam(db, effectiveThreadId);
     }
 
     rows.sort(compareChronology);

@@ -18,6 +18,9 @@ import { authSessionImportRoutes } from "./routes/auth-session-import.js";
 import { constantTimeEqualToken, getRuntimeHandshake, readRuntimeStdinHandshake } from "../../auth/runtime-handshake.js";
 import { statusRoutes } from "./routes/status.js";
 import { eventsRoutes } from "./routes/events.js";
+import { agentsRoutes } from "./routes/agents.js";
+import { agentRunsRoutes } from "./routes/agent-runs.js";
+import { createAgentRuntimeManager } from "./services/agent-runtime/index.js";
 import { createRealtimeBus } from "./realtime-bus.js";
 import { createDesktopEventPublisher } from "./desktop-events.js";
 import { updateStatusRoutes } from "./routes/update-status.js";
@@ -115,6 +118,13 @@ function isLoopbackMediaRequest(method, pathname) {
   return LOOPBACK_MEDIA_PATTERNS.some((pattern) => pattern.test(pathname));
 }
 
+function isAgentApiPathname(pathname) {
+  return pathname === "/api/agents"
+    || pathname.startsWith("/api/agents/")
+    || pathname === "/api/agent-runs"
+    || pathname.startsWith("/api/agent-runs/");
+}
+
 const RUNNING_RUNTIME_IDENTITY = readVersionedReleaseRuntime(resolve(MODULE_DIR, "../../.."))?.identity ?? null;
 
 export async function buildWebuiServer({
@@ -162,6 +172,11 @@ export async function buildWebuiServer({
   localApiToken,
   sessionImportToken,
   canonicalAccountEmail,
+  agentRuntimeManager,
+  zymailHome,
+  env,
+  agentTmpRoot,
+  agentStreamHeartbeatMs,
 } = {}) {
   // Ensure static assets exist; auto-build if index.html is missing but source is present
   if (!existsSync(resolve(distDir, "index.html"))) {
@@ -222,6 +237,29 @@ export async function buildWebuiServer({
     allowedHosts: localSessionHosts,
     localApiToken: effectiveLocalApiToken,
   });
+  const ownsRuntimeManager = !agentRuntimeManager;
+  const runtimeManager = agentRuntimeManager || createAgentRuntimeManager({
+    db: appDb,
+    zymailHome,
+    attachmentRoot,
+    env,
+    realtimeBus,
+    isDesktopShell: Boolean(effectiveLocalApiToken),
+    validateSkillOnConnect: true,
+    ...(agentTmpRoot !== undefined ? { tmpRoot: agentTmpRoot } : {}),
+  });
+  if (ownsRuntimeManager && !appDb.writesBlockedBy) {
+    try {
+      const hasAgentRuns = appDb.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'",
+      ).get();
+      if (hasAgentRuns) {
+        runtimeManager.init();
+      }
+    } catch {
+      // Skip startup maintenance on read-only or partially initialized DBs.
+    }
+  }
   const {
     paths: updatePaths = resolveUpdateInstallPaths(),
     readConfig: readUpdateConfig = () => readManagedUpdateConfig({ installPaths: updatePaths }),
@@ -296,6 +334,7 @@ export async function buildWebuiServer({
   }});
   app.decorate("localSessionService", sessionService);
   app.decorate("humanComposeService", composeService);
+  app.decorate("agentRuntimeManager", runtimeManager);
 
   const indexPath = resolve(distDir, "index.html");
   let cachedIndexHtml = null;
@@ -459,13 +498,15 @@ export async function buildWebuiServer({
       // The WebUI is a single-user loopback application. Read-only APIs must
       // also work from sandboxed email HTML, whose iframe cannot send the
       // SameSite=Strict local-session cookie. Host validation above still
-      // keeps these reads loopback-only; state-changing requests and the SSE
-      // stream remain session-protected below.
-      if (pathname !== "/api/events" && (request.method === "GET" || request.method === "HEAD")) return;
+      // keeps these reads loopback-only; state-changing requests, the SSE
+      // stream, and all agent handoff routes remain session-protected below.
+      const isAgentRoute = isAgentApiPathname(pathname);
+      if (pathname !== "/api/events" && !isAgentRoute && (request.method === "GET" || request.method === "HEAD")) return;
       // The native shell owns the ephemeral local API token and authenticates
-      // its background SSE reader with that header instead of a browser
-      // session cookie. No browser page can read or forge this token.
-      if (pathname === "/api/events"
+      // its background SSE reader and agent API calls with that header instead
+      // of a browser session cookie. No browser page can read or forge this token.
+      if ((pathname === "/api/events" || isAgentRoute)
+        && effectiveLocalApiToken
         && constantTimeEqualToken(request.headers["x-coremail-local-token"], effectiveLocalApiToken)) return;
 
       const sessionResult = sessionService.authenticate(request);
@@ -507,7 +548,20 @@ export async function buildWebuiServer({
     onSessionWake: () => syncScheduler?.wakeForRecovery?.(),
   });
   await app.register(eventsRoutes, { realtimeBus, sessionService, strictHost, localApiToken: effectiveLocalApiToken });
-  await app.register(statusRoutes, { db: appDb });
+  await app.register(agentsRoutes, {
+    agentRuntimeManager: runtimeManager,
+    sessionService,
+    localApiToken: effectiveLocalApiToken,
+    expectedDesktopCookie,
+  });
+  await app.register(agentRunsRoutes, {
+    agentRuntimeManager: runtimeManager,
+    sessionService,
+    localApiToken: effectiveLocalApiToken,
+    expectedDesktopCookie,
+    ...(agentStreamHeartbeatMs !== undefined ? { streamHeartbeatMs: agentStreamHeartbeatMs } : {}),
+  });
+  await app.register(statusRoutes, { db: appDb, agentRuntimeManager: runtimeManager });
   await app.register(updateStatusRoutes, {
     sessionService,
     checkPublicRelease: createPublicReleaseChecker(),
@@ -524,7 +578,15 @@ export async function buildWebuiServer({
     spawnWorker: spawnUpdateWorker,
   });
   await app.register(fileRoutes, { roots: fileRoots });
-  await app.register(mailRoutes, { db:appDb, attachmentRoots, attachmentRoot, priorityRuleStore, situationTodayService, todayFocusService });
+  await app.register(mailRoutes, {
+    db: appDb,
+    attachmentRoots,
+    attachmentRoot,
+    priorityRuleStore,
+    situationTodayService,
+    todayFocusService,
+    agentRuntimeManager: runtimeManager,
+  });
   await app.register(dailyReportRoutes, { db: appDb, sessionService });
   await app.register(mailDraftRoutes, {
     mailDraftService: draftService,
@@ -668,6 +730,7 @@ export async function buildWebuiServer({
     || pathname === "/api/email-templates/render"
     || pathname === "/api/update/check"
     || pathname === "/api/update/apply"
+    || isAgentApiPathname(pathname)
     || (method === "PATCH" && pathname.startsWith("/api/compose-sessions/"))
   );
 
@@ -748,6 +811,9 @@ export async function buildWebuiServer({
   });
 
   app.addHook("preClose", async () => {
+    if (ownsRuntimeManager) {
+      await runtimeManager.close({ graceMs: 1500 });
+    }
     desktopEvents.close();
     realtimeBus.close();
     await updateScheduler?.stop();
@@ -814,11 +880,29 @@ export async function startWebui({
   }
   let app;
   let closing;
+  let signalReceived = false;
+
+  function removeSignalListeners() {
+    process.off("SIGTERM", onSignal);
+    process.off("SIGINT", onSignal);
+  }
 
   function stop() {
+    removeSignalListeners();
     closing ??= app.close();
     return closing;
   }
+
+  function onSignal() {
+    signalReceived = true;
+    removeSignalListeners();
+    if (app) {
+      void stop().catch(() => {});
+    }
+  }
+
+  process.once("SIGTERM", onSignal);
+  process.once("SIGINT", onSignal);
 
   try {
     app = await serverFactory({
@@ -828,7 +912,18 @@ export async function startWebui({
       strictHost: true,
       localApiToken,
     });
+    app.addHook("onClose", async () => {
+      removeSignalListeners();
+    });
+    if (signalReceived) {
+      await stop().catch(() => {});
+      return app;
+    }
     await app.listen({ host: "127.0.0.1", port });
+    if (signalReceived) {
+      await stop().catch(() => {});
+      return app;
+    }
 
     const address = app.server.address();
     const listeningPort = typeof address === "object" && address ? address.port : port;
@@ -844,6 +939,7 @@ export async function startWebui({
     if (openBrowser) openLocalUrl(url);
     return app;
   } catch (error) {
+    removeSignalListeners();
     if (app) await stop().catch(() => {});
     throw error;
   }

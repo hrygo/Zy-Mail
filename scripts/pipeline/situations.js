@@ -22,6 +22,7 @@ import { hashCanonical } from "../../src/workspace/canonical.js";
 import { createOperationIdempotencyAdapter } from "../../src/workspace/operation-idempotency.js";
 import { isPublicId } from "../../src/workspace/ids.js";
 import { createSituationService } from "../../src/workspace/situations.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import { readActionItem, updateActionItem } from "../../src/services/action-item-service.js";
 
 const MAX_INPUT_BYTES = 1024 * 1024;
@@ -173,9 +174,25 @@ function parseInvocation() {
 }
 
 function parseInputFile(inputPath) {
+  const guard = assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new SituationCliError("SITUATION_INPUT_SYMLINK", "Situation input cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new SituationCliError("SITUATION_INPUT_UNREADABLE", "Situation input file could not be read");
+      }
+      if (reason === "not_file") {
+        return new SituationCliError("SITUATION_INPUT_INVALID", "Situation input must be a regular file");
+      }
+      return new SituationCliError("SITUATION_INPUT_FORBIDDEN", message);
+    },
+  });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw new SituationCliError("SITUATION_INPUT_UNREADABLE", "Situation input file could not be read");
   }
@@ -185,7 +202,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw new SituationCliError("SITUATION_INPUT_UNREADABLE", "Situation input file could not be read");
   }

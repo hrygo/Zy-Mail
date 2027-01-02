@@ -22,8 +22,17 @@
  * answer to an authorised question is how restricted text leaks into logs and
  * transcripts that the redaction was supposed to protect.
  */
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { isKnowledgeEntrySpam, isKnowledgeSourceSpam } from "../infrastructure/sqlite/mail-query-sql.js";
 import { KnowledgeError, KNOWLEDGE_ERROR_CATALOG, knowledgeErrorCode } from "./errors.js";
 import { authorizeRead } from "./policy.js";
+
+const SPAM_BLOCKED_ENTRY = Object.freeze({
+  http_status: 403,
+  retryable: false,
+  next_action: "none",
+  message: "Spam email or attachment source is blocked from agent access",
+});
 
 const MAX_ITEMS = 10;
 const DEFAULT_MAX_CHARS = 20000;
@@ -130,8 +139,19 @@ function legacyFidelityWarnings(storedOrigin) {
   return warnings;
 }
 
+function resolvedKnowledgeErrorCode(error) {
+  if (error?.code === "SPAM_BLOCKED") return "SPAM_BLOCKED";
+  return knowledgeErrorCode(error);
+}
+
 function errorItem(code, details = {}) {
-  const entry = KNOWLEDGE_ERROR_CATALOG[code] ?? KNOWLEDGE_ERROR_CATALOG.COMMAND_FAILED;
+  const entry = code === "SPAM_BLOCKED"
+    ? SPAM_BLOCKED_ENTRY
+    : (KNOWLEDGE_ERROR_CATALOG[code] ?? KNOWLEDGE_ERROR_CATALOG.COMMAND_FAILED);
+  const cleanDetails = {};
+  if (details && typeof details === "object" && typeof details.entry_id === "string" && details.entry_id) {
+    cleanDetails.entry_id = details.entry_id;
+  }
   return {
     view: "error",
     error: {
@@ -139,7 +159,7 @@ function errorItem(code, details = {}) {
       message: entry.message,
       retryable: entry.retryable,
       next_action: entry.next_action,
-      details,
+      details: cleanDetails,
     },
   };
 }
@@ -255,7 +275,7 @@ export function createReadService({
 
   function sourceRow(sourceVersionId) {
     return db.prepare(
-      `SELECT s.source_version_id, s.source_kind, s.verification, s.sensitivity,
+      `SELECT s.source_version_id, s.source_kind, s.parent_source_version_id, s.verification, s.sensitivity,
               s.locator_json, s.resource_id,
               w.display_name, w.availability
          FROM knowledge_sources AS s
@@ -317,6 +337,12 @@ export function createReadService({
         // Authorisation precedes reading anything beyond the row that named
         // the entry. The projection above carries only what a summary shows.
         authorizeRead(principal, { scope_id: entry.scope_id, sensitivity: entry.sensitivity });
+        if (isAgentHandoffCaller() && isKnowledgeEntrySpam(db, entry, { includeAllRevisions: item.view === "history" })) {
+          const blocked = new KnowledgeError("CAPABILITY_DENIED");
+          blocked.code = "SPAM_BLOCKED";
+          blocked.message = SPAM_BLOCKED_ENTRY.message;
+          throw blocked;
+        }
 
         if (item.view === "summary") {
           out.push({ view: "summary", summary: summaryOf(entry) });
@@ -332,7 +358,7 @@ export function createReadService({
         }
         out.push(errorItem("INVALID_ARGUMENT", { entry_id: item.entry_id }));
       } catch (error) {
-        out.push(errorItem(knowledgeErrorCode(error), { entry_id: item?.entry_id }));
+        out.push(errorItem(resolvedKnowledgeErrorCode(error), { entry_id: item?.entry_id }));
       }
     }
 
@@ -355,6 +381,12 @@ export function createReadService({
       const row = sourceRow(item.source_version_id);
       if (!row) throw new KnowledgeError("OBJECT_NOT_AVAILABLE");
       authorizeRead(principal, { scope_id: scopeId, sensitivity: row.sensitivity });
+      if (isAgentHandoffCaller() && isKnowledgeSourceSpam(db, row)) {
+        const blocked = new KnowledgeError("CAPABILITY_DENIED");
+        blocked.code = "SPAM_BLOCKED";
+        blocked.message = SPAM_BLOCKED_ENTRY.message;
+        throw blocked;
+      }
       const warnings = [];
       let text = "";
       if (readSourceText) {

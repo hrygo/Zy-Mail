@@ -75,6 +75,16 @@ function receiptFor({ host, target, root, original }, source, profile, previousP
   };
 }
 
+function completionPathFor(jobRoot, host, idCounts) {
+  if ((idCounts.get(host.id) || 0) <= 1) {
+    return join(jobRoot, `skill-${host.id}.json`);
+  }
+  return join(
+    jobRoot,
+    `skill-${host.id}-${hashSourceValue(host.path).replace(/^sha256:/u, "").slice(0, 12)}.json`,
+  );
+}
+
 export function installUpgradeSkill({ sourceDir, home, platform, manifest, validate,
   profile, replaceProfile, hosts, upgrade }) {
   const { input, policy } = upgrade;
@@ -90,6 +100,10 @@ export function installUpgradeSkill({ sourceDir, home, platform, manifest, valid
       (verifyOnly ? !completedPhase : !writablePhase) ||
       loaded.writeIntent.present) throw fail();
   if (profile !== "cli" || resolve(home) !== home) throw fail();
+  const idCounts = new Map();
+  for (const host of hosts) {
+    idCounts.set(host.id, (idCounts.get(host.id) || 0) + 1);
+  }
   const intentPath = join(input.job_root, "skill-intent.json");
   assertManagedPath(input.paths.home, intentPath, { regularFile: true });
   const source = artifact(sourceDir);
@@ -125,7 +139,7 @@ export function installUpgradeSkill({ sourceDir, home, platform, manifest, valid
       return { host: host.id, target: host.path, root, staged: join(root, "staged"),
         backup, original, previous_profile: previousProfile, receipt,
         original_receipt: metadata(receipt.receipt_path),
-        completion: join(input.job_root, `skill-${host.id}.json`) };
+        completion: completionPathFor(input.job_root, host, idCounts) };
     });
     transaction = seal({ binding, entries });
     atomicWriteJson(intentPath, transaction);
@@ -136,7 +150,7 @@ export function installUpgradeSkill({ sourceDir, home, platform, manifest, valid
     const expectedRoot = join(stateRootFor(host, host.path), `upgrade-${binding.job_id}`);
     if (entry.host !== host.id || entry.target !== host.path || entry.root !== expectedRoot ||
         entry.staged !== join(expectedRoot, "staged") || entry.backup !== join(expectedRoot, "original") ||
-        entry.completion !== join(input.job_root, `skill-${host.id}.json`) ||
+        entry.completion !== completionPathFor(input.job_root, host, idCounts) ||
         !["absent", "directory", "symlink"].includes(entry.original?.type) ||
         !same(entry.receipt, receiptFor({ host, target: host.path, root: expectedRoot, original: entry.original },
           source, profile, entry.previous_profile, platform))) throw fail();

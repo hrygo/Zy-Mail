@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { createObjectStore } from "../workspace/object-store.js";
 import { createResourceService } from "../knowledge/resources.js";
 import { resolveExistingAttachmentPath } from "./attachment-path.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { assertEmailNotSpam } from "./agent-spam-guard.js";
 import { paths } from "../paths.js";
 import { WorkspaceError } from "../workspace/errors.js";
 import { sensitivityRank } from "../workspace/sensitivity.js";
@@ -46,6 +48,9 @@ export async function registerEmailAttachmentResource({
   }
   const row = db.prepare(ATTACHMENT_SELECT).get(attachmentId);
   if (!row) throw attachmentError("ATTACHMENT_NOT_FOUND", `Attachment ${attachmentId} is not available`, 404, { attachmentId });
+  if (isAgentHandoffCaller() && row.email_id !== null && row.email_id !== undefined) {
+    assertEmailNotSpam(db, row.email_id);
+  }
   if (row.resource_id && !refreshExisting) return { ...row, already_registered: true };
 
   const filePath = resolveExistingAttachmentPath(row.parsed_path, { root });
@@ -108,6 +113,9 @@ export async function registerEmailAttachmentResource({
 }
 
 export async function registerEmailAttachmentsForEmail({ db, emailId, sensitivity, createdBy }) {
+  if (isAgentHandoffCaller()) {
+    assertEmailNotSpam(db, emailId);
+  }
   const rows = db.prepare("SELECT id FROM attachments WHERE email_id = ? AND resource_id IS NULL").all(emailId);
   const registered = [];
   const errors = [];

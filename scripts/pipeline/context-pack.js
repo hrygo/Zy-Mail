@@ -20,6 +20,7 @@ import { createDatabase } from "../../src/db/driver.js";
 import { readMigrationState } from "../../src/db/migrations/runner.js";
 import { ArgumentError, parseStrictArgs } from "../../src/operations/args.js";
 import { paths } from "../../src/paths.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import {
   ContextBundleError,
   HARD_BUNDLE_MAX_BYTES,
@@ -43,6 +44,7 @@ const SAFE_MESSAGES = Object.freeze({
   CONTEXT_PACK_INPUT_REQUIRED: "context pack input file is required",
   CONTEXT_PACK_INPUT_UNREADABLE: "context pack input file could not be read",
   CONTEXT_PACK_INPUT_SYMLINK: "context pack input cannot be a symbolic link",
+  CONTEXT_PACK_INPUT_FORBIDDEN: "context pack input path is outside the allowed working directory",
   CONTEXT_PACK_INPUT_INVALID: "context pack input must be a JSON object",
   CONTEXT_PACK_INPUT_TOO_LARGE: "context pack input exceeds the size limit",
   CONTEXT_PACK_INPUT_UTF8_INVALID: "context pack input must be UTF-8 JSON",
@@ -88,6 +90,7 @@ const SAFE_MESSAGES = Object.freeze({
   CONTEXT_BUNDLE_THREAD_NOT_FOUND: "Thread is not available",
   CONTEXT_BUNDLE_TOPIC_NOT_FOUND: "No matching topic context or emails found",
   CONTEXT_BUNDLE_SCHEMA_NOT_READY: "context bundle requires a current local schema",
+  SPAM_BLOCKED: "Spam emails are blocked from agent access",
 });
 
 const BUNDLE_ARG_SPEC = {
@@ -240,9 +243,25 @@ function isPlainObject(value) {
 }
 
 function parseInputFile(inputPath) {
+  const guard = assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new ContextPackCliError("CONTEXT_PACK_INPUT_SYMLINK", "context pack input cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new ContextPackCliError("CONTEXT_PACK_INPUT_UNREADABLE", "context pack input file could not be read");
+      }
+      if (reason === "not_file") {
+        return new ContextPackCliError("CONTEXT_PACK_INPUT_INVALID", "context pack input must be a regular file");
+      }
+      return new ContextPackCliError("CONTEXT_PACK_INPUT_FORBIDDEN", message);
+    },
+  });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw new ContextPackCliError("CONTEXT_PACK_INPUT_UNREADABLE", "context pack input file could not be read");
   }
@@ -252,7 +271,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw new ContextPackCliError("CONTEXT_PACK_INPUT_UNREADABLE", "context pack input file could not be read");
   }
@@ -429,6 +448,7 @@ async function main() {
     const inputReadAttempted = new Set([
       "CONTEXT_PACK_INPUT_UNREADABLE",
       "CONTEXT_PACK_INPUT_SYMLINK",
+      "CONTEXT_PACK_INPUT_FORBIDDEN",
       "CONTEXT_PACK_INPUT_INVALID",
       "CONTEXT_PACK_INPUT_TOO_LARGE",
       "CONTEXT_PACK_INPUT_UTF8_INVALID",

@@ -21,6 +21,7 @@ import { openReadOnlyDb, ReadOnlyDbError } from "../../src/db/read-only.js";
 import { createAuditService } from "../../src/workspace/audit.js";
 import { createContextService } from "../../src/workspace/contexts.js";
 import { isPublicId } from "../../src/workspace/ids.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import {
   safeTopicError,
   TOPIC_COMMAND,
@@ -52,7 +53,11 @@ function emit(result, exitCode, { forceAgent = false } = {}) {
 
 function fail(error, effects = {}) {
   const migration = safeMigrationDiagnostic(error);
-  const safe = migration ?? (error instanceof ReadOnlyDbError ? error : safeTopicError(error));
+  const safe = migration ?? (
+    error instanceof ReadOnlyDbError || error?.code === "TOPIC_INPUT_FORBIDDEN"
+      ? error
+      : safeTopicError(error)
+  );
   if (process.env.ZYMAIL_DEBUG === "1") {
     try {
       const rawMsg = error?.stack || error?.message || String(error);
@@ -196,9 +201,25 @@ function parseInvocation() {
 }
 
 function parseInputFile(inputPath) {
+  const guard = assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new TopicRequestError("TOPIC_INPUT_SYMLINK", "topic input cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new TopicRequestError("TOPIC_INPUT_UNREADABLE", "topic input file could not be read");
+      }
+      if (reason === "not_file") {
+        return new TopicRequestError("TOPIC_INPUT_INVALID", "topic input must be a regular file");
+      }
+      return new TopicRequestError("TOPIC_INPUT_FORBIDDEN", message);
+    },
+  });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw new TopicRequestError("TOPIC_INPUT_UNREADABLE", "topic input file could not be read");
   }
@@ -208,7 +229,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw new TopicRequestError("TOPIC_INPUT_UNREADABLE", "topic input file could not be read");
   }

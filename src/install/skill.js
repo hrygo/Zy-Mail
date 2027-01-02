@@ -56,6 +56,7 @@ export function installAgentSkill({
   profile = "cli",
   replaceProfile = false,
   onlyHosts = null,
+  ensureHostParents = false,
   registerCanonicalWhenEmpty = false,
   upgrade = null,
   skipUnchanged = false,
@@ -72,10 +73,10 @@ export function installAgentSkill({
     throw error;
   }
 
-  const discovery = { home, dshHome, env };
+  const discovery = { home, dshHome, env, platform, ensureHostParents, onlyHosts };
   let detected = detectSkillHosts(discovery);
   if (registerCanonicalWhenEmpty && detected.length === 0) {
-    detected = detectSkillHosts({ ...discovery, includeCoreDefaults: true }).filter(({ id }) => id === "agents");
+    detected = detectSkillHosts({ home, dshHome, env, platform, includeCoreDefaults: true }).filter(({ id }) => id === "agents");
   }
   const selected = Array.isArray(onlyHosts) && onlyHosts.length > 0
     ? detected.filter((host) => onlyHosts.includes(host.id))
@@ -185,7 +186,9 @@ export function installAgentSkill({
     dshPlugin = runDshPluginInstall();
   } catch (error) {
     for (const item of installed.reverse()) {
-      try { rollbackSkillBundle({ host: hosts.find((host) => host.id === item.host), receipt: item.receipt, platform }); } catch {}
+      const matchedHost = hosts.find((host) => host.path === item.receipt?.target)
+        ?? hosts.find((host) => host.id === item.host);
+      try { rollbackSkillBundle({ host: matchedHost, receipt: item.receipt, platform }); } catch {}
     }
     throw error;
   }
@@ -199,6 +202,7 @@ export function installAgentSkill({
       hosts: [],
       canonical: hosts.find((host) => host.id === "agents")?.path || null,
       targets: [],
+      allTargets: hosts.map((host) => host.path),
       receipts: [],
       relocated_legacy: [],
       unchanged,
@@ -213,7 +217,8 @@ export function installAgentSkill({
     profiles: planned.map((item) => item.profile),
     hosts: installed.map((item) => item.host),
     canonical: hosts.find((host) => host.id === "agents")?.path || null,
-    targets: hosts.map((host) => host.path),
+    targets: installed.map((item) => item.receipt?.target ?? hosts.find((h) => h.id === item.host)?.path),
+    allTargets: hosts.map((host) => host.path),
     receipts: installed.map((item) => item.receipt),
     relocated_legacy: installed.flatMap((item) => item.relocated_legacy || []),
     ...(unchanged.length ? { unchanged } : {}),
@@ -222,20 +227,47 @@ export function installAgentSkill({
   };
 }
 
-export function rollbackAgentSkill({ skill } = {}) {
+export function rollbackAgentSkill({
+  skill,
+  platform = process.platform,
+  lockTimeoutMs,
+  staleLockMs,
+} = {}) {
   const hosts = Array.isArray(skill?.hosts) ? skill.hosts : [];
   const receipts = Array.isArray(skill?.receipts) ? skill.receipts : [];
   const targets = Array.isArray(skill?.targets) ? skill.targets : [];
+  const lockOpts = {
+    ...(lockTimeoutMs !== undefined ? { lockTimeoutMs } : {}),
+    ...(staleLockMs !== undefined ? { staleLockMs } : {}),
+  };
   const results = receipts.map((receipt, index) => {
     const candidate = hosts[index];
     const host = candidate && typeof candidate === "object"
       ? candidate
-      : { id: candidate || receipt?.host || "unknown", path: targets[index] || receipt?.target };
-    return rollbackSkillBundle({ host, receipt });
+      : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
+    try {
+      return rollbackSkillBundle({ host, receipt, platform, ...lockOpts });
+    } catch (error) {
+      return {
+        ok: false,
+        host: host?.id || "unknown",
+        target: host?.path || receipt?.target || null,
+        code: error?.code || "SKILL_ROLLBACK_FAILED",
+        error: error?.message || String(error),
+      };
+    }
   });
-  const dshRollback = skill?.dsh_plugin
-    ? rollbackDshPlugin({ dshPlugin: skill.dsh_plugin })
-    : { ok: true, results: [] };
+  let dshRollback = { ok: true, results: [] };
+  if (skill?.dsh_plugin) {
+    try {
+      dshRollback = rollbackDshPlugin({ dshPlugin: skill.dsh_plugin, platform });
+    } catch (error) {
+      dshRollback = {
+        ok: false,
+        results: [{ ok: false, profile: "dsh", code: error?.code || "DSH_ROLLBACK_FAILED", error: error?.message }],
+      };
+    }
+  }
   const combinedResults = [
     ...results,
     ...dshRollback.results.map((item) => ({ ...item, host: `dsh:${item.profile}` })),
@@ -244,17 +276,33 @@ export function rollbackAgentSkill({ skill } = {}) {
 }
 
 /** Commit a successful multi-host Skill installation and discard rollback copies. */
-export function finalizeAgentSkill({ skill } = {}) {
+export function finalizeAgentSkill({ skill, lockTimeoutMs, staleLockMs } = {}) {
   const hosts = Array.isArray(skill?.hosts) ? skill.hosts : [];
   const receipts = Array.isArray(skill?.receipts) ? skill.receipts : [];
   const targets = Array.isArray(skill?.targets) ? skill.targets : [];
+  const lockOpts = {
+    ...(lockTimeoutMs !== undefined ? { lockTimeoutMs } : {}),
+    ...(staleLockMs !== undefined ? { staleLockMs } : {}),
+  };
   const results = receipts.map((receipt, index) => {
     const candidate = hosts[index];
     const host = candidate && typeof candidate === "object"
       ? candidate
-      : { id: candidate || receipt?.host || "unknown", path: targets[index] || receipt?.target };
-    return finalizeSkillBundle({ host, receipt });
+      : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
+    try {
+      return finalizeSkillBundle({ host, receipt, ...lockOpts });
+    } catch (error) {
+      return {
+        ok: false,
+        host: host?.id || "unknown",
+        target: host?.path || receipt?.target || null,
+        code: error?.code || "SKILL_FINALIZE_FAILED",
+        error: error?.message || String(error),
+      };
+    }
   });
-  if (skill?.dsh_plugin) finalizeDshPlugin({ dshPlugin: skill.dsh_plugin });
+  if (skill?.dsh_plugin) {
+    try { finalizeDshPlugin({ dshPlugin: skill.dsh_plugin }); } catch { /* best-effort finalize */ }
+  }
   return { ok: results.every((result) => result.ok === true), results };
 }

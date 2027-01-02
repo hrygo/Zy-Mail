@@ -7,6 +7,7 @@ import { classificationsEffectiveIndexMigration } from '../db/migrations/classif
 import { dailyCaptureQuotaMigration } from '../db/migrations/daily-capture-quota.js';
 import { dailyReportsMigration } from '../db/migrations/daily-reports.js';
 import { priorityRuleHistoryStateMigration } from '../db/migrations/priority-rule-history-state.js';
+import { agentHandoffRuntimeMigration } from '../db/migrations/agent-handoff-runtime.js';
 
 // Append only. Baseline and published migration checksums remain unchanged.
 const DEFINITIONS = Object.freeze([
@@ -15,6 +16,7 @@ const DEFINITIONS = Object.freeze([
   dailyReportsMigration,
   classificationsEffectiveIndexMigration,
   priorityRuleHistoryStateMigration,
+  agentHandoffRuntimeMigration,
 ]);
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const ID = /^v2-(\d{3})-[a-z0-9-]+$/;

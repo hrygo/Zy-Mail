@@ -36,6 +36,8 @@ afterEach(async () => {
   root = undefined;
   container = undefined;
   delete (window as unknown as Record<string, unknown>).__TAURI__;
+  document.documentElement.removeAttribute("data-theme");
+  window.localStorage?.clear?.();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -661,5 +663,22 @@ describe("SettingsPanel", () => {
     expect(skillsRow?.textContent).not.toContain("DSH 直接随插件提供");
     expect(dshRow?.textContent).toContain("已关联 8 个 DSH 环境（desktop、web、headless、acp 等）");
     expect(dshRow?.textContent).not.toContain("重启");
+  });
+
+  it("mounts AgentHubSettings as the first .settings-card in integration while preserving browser notice below it", async () => {
+    const el = await renderSettings({
+      initialSection: "integration",
+      surfaceOverride: BROWSER_SURFACE,
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const cards = Array.from(el.querySelectorAll<HTMLElement>(".settings-canvas > .settings-card"));
+    expect(cards.length).toBeGreaterThanOrEqual(2);
+    expect(cards[0].dataset.testid).toBe("agent-hub-settings");
+    expect(cards[1].dataset.testid).toBe("settings-integration-browser-notice");
+    expect(cards[1].textContent).toContain("当前浏览器模式已支持上方 AI Agent 接入与会话分析");
   });
 });

@@ -6,6 +6,7 @@
 import { agentJson, cmd, rawArgv } from "./context.js";
 import { commandNames, getCommand } from "./command-catalog.js";
 import { createAgentResult, errorAgentResult, writeAgentResult } from "./presenter.js";
+import { enforceAgentCallerGuard } from "./agent-caller-guard.js";
 import { runCatalogCommand } from "./commands/catalog.js";
 import { runAuthCommand, AUTH_COMMANDS } from "./commands/auth.js";
 import { runDoctorCommand } from "./commands/doctor.js";
@@ -41,6 +42,9 @@ export function domainForCommand(name) {
  * built by bin/zy-mail.js (non-approval ports only).
  */
 export async function dispatchCliCommand({ container } = {}) {
+  const callerGuard = enforceAgentCallerGuard({ rawArgv, cmd, agentJson });
+  if (callerGuard.blocked) return null;
+
   if (["doctor", "query"].includes(cmd) && rawArgv.filter((value) => value === "--agent-json").length > 1) {
     writeAgentResult(createAgentResult({
       command: cmd, status: "failed", code: cmd === "doctor" ? "INPUT_INVALID" : "INVALID_ARGUMENT",
