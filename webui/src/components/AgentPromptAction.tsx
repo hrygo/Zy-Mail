@@ -17,6 +17,11 @@ export type AgentPromptActionProps = {
   align?: "start" | "end";
   sourceKind?: AgentHandoffSourceKind;
   meta?: AgentHandoffMeta;
+  disabled?: boolean;
+  primaryButtonTestId?: string;
+  onRunStarted?: () => void;
+  onCopied?: () => void;
+  onCopyFallback?: () => void;
 };
 
 function useClipboardCopyAction({
@@ -24,11 +29,15 @@ function useClipboardCopyAction({
   resetKey,
   sourceKind,
   meta,
+  onCopied,
+  onCopyFallback,
 }: {
   prompt: string;
   resetKey: string | number;
   sourceKind: AgentHandoffSourceKind;
   meta?: AgentHandoffMeta;
+  onCopied?: () => void;
+  onCopyFallback?: () => void;
 }) {
   const [delivery, setDelivery] = useState<"idle" | "copied">("idle");
   const [error, setError] = useState(false);
@@ -66,14 +75,17 @@ function useClipboardCopyAction({
       if (generation !== copyGeneration.current) return;
       if (result.delivery === "clipboard") {
         setDelivery("copied");
+        onCopied?.();
         copyTimer.current = setTimeout(() => setDelivery("idle"), 2200);
         return;
       }
       setError(true);
+      onCopyFallback?.();
       copyTimer.current = setTimeout(() => setError(false), 2600);
     } catch {
       if (generation !== copyGeneration.current) return;
       setError(true);
+      onCopyFallback?.();
       copyTimer.current = setTimeout(() => setError(false), 2600);
     }
   };
@@ -89,10 +101,25 @@ function StandaloneClipboardAction({
   align,
   sourceKind,
   meta,
+  disabled,
+  primaryButtonTestId,
+  onCopied,
+  onCopyFallback,
 }: Required<Pick<AgentPromptActionProps, "prompt" | "label" | "resetKey" | "compact" | "align" | "sourceKind">> & {
   meta?: AgentHandoffMeta;
+  disabled?: boolean;
+  primaryButtonTestId?: string;
+  onCopied?: () => void;
+  onCopyFallback?: () => void;
 }) {
-  const { delivery, error, copyPrompt } = useClipboardCopyAction({ prompt, resetKey, sourceKind, meta });
+  const { delivery, error, copyPrompt } = useClipboardCopyAction({
+    prompt,
+    resetKey,
+    sourceKind,
+    meta,
+    onCopied,
+    onCopyFallback,
+  });
   const sizeClass = compact ? "btn-xs" : "btn-sm";
   const isSuccess = delivery === "copied";
 
@@ -100,6 +127,8 @@ function StandaloneClipboardAction({
     <div className="agent-prompt-action__wrap">
       <button
         type="button"
+        data-testid={primaryButtonTestId}
+        disabled={disabled}
         onClick={() => void copyPrompt()}
         aria-label={label}
         className={`btn ${sizeClass} agent-prompt-action__btn${isSuccess ? " agent-prompt-action__btn--copied" : ""}`}
@@ -161,11 +190,28 @@ function ConnectedAgentPromptAction({
   align,
   sourceKind,
   meta,
+  disabled = false,
+  primaryButtonTestId,
+  onRunStarted,
+  onCopied,
+  onCopyFallback,
 }: Required<Pick<AgentPromptActionProps, "prompt" | "label" | "resetKey" | "compact" | "align" | "sourceKind">> & {
   meta?: AgentHandoffMeta;
+  disabled?: boolean;
+  primaryButtonTestId?: string;
+  onRunStarted?: () => void;
+  onCopied?: () => void;
+  onCopyFallback?: () => void;
   ctx: AgentHandoffContextValue;
 }) {
-  const { delivery, error, copyPrompt } = useClipboardCopyAction({ prompt, resetKey, sourceKind, meta });
+  const { delivery, error, copyPrompt } = useClipboardCopyAction({
+    prompt,
+    resetKey,
+    sourceKind,
+    meta,
+    onCopied,
+    onCopyFallback,
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
@@ -307,12 +353,19 @@ function ConnectedAgentPromptAction({
       ctx.openDrawerForRun(activeRun.runId, { sourceKind, meta, resetKey, prompt });
       return;
     }
-    if (isSlotStarting) {
+    if (isSlotStarting || disabled) {
       return;
     }
     if (defaultProvider) {
       setQuickOpen(false);
-      void ctx.startRun({ sourceKind, prompt, meta, resetKey });
+      void Promise.resolve(ctx.startRun({ sourceKind, prompt, meta, resetKey })).then(
+        (result) => {
+          if (mountedRef.current && result?.ok) {
+            onRunStarted?.();
+          }
+        },
+        () => {},
+      );
       return;
     }
     setQuickError(null);
@@ -322,12 +375,19 @@ function ConnectedAgentPromptAction({
   const handleOneShotProvider = (providerId: AgentProviderId) => {
     setMenuOpen(false);
     setQuickOpen(false);
-    if (isSlotRunning || isSlotStarting) return;
-    void ctx.startRun({ sourceKind, prompt, meta, resetKey, providerId });
+    if (isSlotRunning || isSlotStarting || disabled) return;
+    void Promise.resolve(ctx.startRun({ sourceKind, prompt, meta, resetKey, providerId })).then(
+      (result) => {
+        if (mountedRef.current && result?.ok) {
+          onRunStarted?.();
+        }
+      },
+      () => {},
+    );
   };
 
   const handleQuickConnectAndRun = async () => {
-    if (!readyProvider || quickBusy) return;
+    if (!readyProvider || quickBusy || disabled) return;
     const gen = ++quickGenRef.current;
     setQuickBusy(true);
     setQuickError(null);
@@ -343,6 +403,9 @@ function ConnectedAgentPromptAction({
       if (!mountedRef.current || gen !== quickGenRef.current) return;
       if (result.connected) {
         setQuickOpen(false);
+        if (result.ok) {
+          onRunStarted?.();
+        }
       } else if (!result.cancelled) {
         setQuickError(result.error || "接入失败，请前往接入中心查看详情");
       }
@@ -365,6 +428,8 @@ function ConnectedAgentPromptAction({
         <button
           ref={primaryBtnRef}
           type="button"
+          data-testid={primaryButtonTestId}
+          disabled={isSlotRunning ? false : disabled}
           onClick={handlePrimaryClick}
           aria-label={primaryLabel}
           aria-busy={isBusy || undefined}
@@ -397,6 +462,7 @@ function ConnectedAgentPromptAction({
         <button
           ref={caretBtnRef}
           type="button"
+          disabled={disabled}
           aria-label="更多 Agent 操作"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
@@ -572,6 +638,11 @@ export function AgentPromptAction({
   align = "end",
   sourceKind = "email",
   meta,
+  disabled = false,
+  primaryButtonTestId,
+  onRunStarted,
+  onCopied,
+  onCopyFallback,
 }: AgentPromptActionProps) {
   const ctx = useAgentHandoffContext();
   if (!ctx) {
@@ -584,6 +655,10 @@ export function AgentPromptAction({
         align={align}
         sourceKind={sourceKind}
         meta={meta}
+        disabled={disabled}
+        primaryButtonTestId={primaryButtonTestId}
+        onCopied={onCopied}
+        onCopyFallback={onCopyFallback}
       />
     );
   }
@@ -597,6 +672,11 @@ export function AgentPromptAction({
       align={align}
       sourceKind={sourceKind}
       meta={meta}
+      disabled={disabled}
+      primaryButtonTestId={primaryButtonTestId}
+      onRunStarted={onRunStarted}
+      onCopied={onCopied}
+      onCopyFallback={onCopyFallback}
     />
   );
 }

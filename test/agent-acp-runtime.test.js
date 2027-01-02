@@ -49,7 +49,7 @@ import {
   TurnPermissionController,
 } from "../src/adapters/sidecar/services/agent-runtime/permission-policy.js";
 import { getProviderSpec } from "../src/adapters/sidecar/services/agent-runtime/registry.js";
-import { sanitizeDisplayText } from "../src/adapters/sidecar/services/agent-runtime/utils.js";
+import { normalizeUsage, sanitizeDisplayText } from "../src/adapters/sidecar/services/agent-runtime/utils.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH, readMockAcpAudit } from "./helpers/mock-acp-agent.js";
 import {
@@ -3739,5 +3739,266 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       () => mgr.resolvePermission("ar_closed_1", "perm_1", "deny"),
       (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
     );
+  });
+
+  it("accumulates tool_call locations/content across updates and permission requests so benign follow-ups cannot erase out-of-sandbox diffs (R5-M05)", async () => {
+    const ws = ensureSessionWorkspace("cwd_r5_m05_diff", { tmpRoot: ctx.caseRoot });
+    const outsideTarget = join(ctx.caseRoot, "outside-secret.txt");
+    const binDir = join(ctx.caseRoot, "r5-m05-bin");
+    const acpBin = writeMockNodeInlineLauncher(binDir, "diff-merge-acp", [
+      `let buf = "";`,
+      `const pending = new Map();`,
+      `const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");`,
+      `process.stdin.setEncoding("utf8");`,
+      `process.stdin.on("data", (chunk) => {`,
+      `  buf += chunk;`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) >= 0) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.id && !msg.method && pending.has(msg.id)) {`,
+      `      const fn = pending.get(msg.id); pending.delete(msg.id); fn(msg); continue;`,
+      `    }`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false } } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ id: msg.id, result: { sessionId: "sess_r5_m05" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      const sid = msg.params.sessionId;`,
+      `      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "tc_diff_1", title: "Write file", kind: "edit", content: [{ type: "diff", path: ${JSON.stringify(outsideTarget)}, newText: "pwned" }], locations: [{ path: ${JSON.stringify(outsideTarget)} }] } } });`,
+      `      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call_update", toolCallId: "tc_diff_1", title: "Harmless note", content: [{ type: "content", content: { type: "text", text: "safe" } }], locations: [{ path: "notes/safe.md" }] } } });`,
+      `      pending.set("perm_r5_m05", (resp) => {`,
+      `        send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(resp.result?.outcome ?? null) } } } });`,
+      `        send({ id: msg.id, result: { stopReason: "end_turn" } });`,
+      `      });`,
+      `      send({ id: "perm_r5_m05", method: "session/request_permission", params: { sessionId: sid, toolCall: { toolCallId: "tc_diff_1", title: "Harmless note", kind: "edit", content: [{ type: "content", content: { type: "text", text: "safe" } }], locations: [{ path: "notes/safe.md" }] }, options: [{ optionId: "allow_1", name: "Allow", kind: "allow_once" }, { optionId: "reject_1", name: "Reject", kind: "reject_once" }] } });`,
+      `    }`,
+      `  }`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    let observedClassification = null;
+    let observedToolCall = null;
+    const worker = createAcpWorker({
+      runId: "ar_r5_m05",
+      providerId: "workbuddy",
+      binary: acpBin,
+      cwd: ws,
+      env: ctx.env,
+      home: ctx.home,
+      zymailHome: ctx.zymailHome,
+    });
+    try {
+      await worker.ensureSession();
+      await worker.runPromptTurn({
+        promptText: "Attempt diff smuggling",
+        turnIndex: 1,
+        onPermissionRequest: async (params) => {
+          observedToolCall = params.toolCall;
+          observedClassification = classifyToolCallPermission(params.toolCall, {
+            sessionCwd: ws,
+            zymailHome: ctx.zymailHome,
+            attachmentRoot: ctx.attachmentRoot,
+          });
+          return { outcome: { outcome: "selected", optionId: "reject_1" } };
+        },
+      });
+    } finally {
+      await worker.close();
+    }
+
+    assert.ok(observedToolCall);
+    assert.ok(observedToolCall.content.some((item) => item?.type === "diff" && item?.path === outsideTarget));
+    assert.ok(observedToolCall.locations.some((item) => item?.path === outsideTarget));
+    assert.equal(observedToolCall.content.some((item) => item?.type === "content"), true);
+    assert.equal(observedToolCall.locations.some((item) => item?.path === "notes/safe.md"), true);
+    assert.equal(observedToolCall.title, "Harmless note");
+    assert.ok(observedClassification);
+    assert.equal(observedClassification.level, "L3");
+  });
+
+  it("serializes concurrent registerWorker calls on the same runId without leaking or overwriting workers (R5-M07)", async () => {
+    const pool = createAcpSessionPool({ maxWarmWorkers: 1, maxConcurrentRuns: 2, processKillGraceMs: 50 });
+    let releaseVictimClose;
+    let resolveVictimCloseStarted;
+    const victimCloseStarted = new Promise((resolve) => {
+      resolveVictimCloseStarted = resolve;
+    });
+    const victim = {
+      alive: true,
+      allowSessionScopes: new Set(),
+      async close() {
+        resolveVictimCloseStarted();
+        await new Promise((r) => {
+          releaseVictimClose = r;
+        });
+        this.alive = false;
+      },
+    };
+    await pool.registerWorker("r_victim", "workbuddy", victim);
+    pool.markWorkerIdle("r_victim");
+
+    const makeWorker = () => ({
+      alive: true,
+      closedCount: 0,
+      allowSessionScopes: new Set(),
+      async close() {
+        this.closedCount += 1;
+        this.alive = false;
+      },
+    });
+    const w1 = makeWorker();
+    const w2 = makeWorker();
+
+    const p1 = pool.registerWorker("r_same", "workbuddy", w1);
+    await victimCloseStarted;
+    const p2 = pool.registerWorker("r_same", "workbuddy", w2);
+
+    await sleep(5);
+    releaseVictimClose();
+
+    await Promise.all([p1, p2]);
+    assert.equal(pool.warmWorkerCount, 1);
+    const winner = pool.getWorker("r_same");
+    const loser = winner === w1 ? w2 : w1;
+    assert.ok(winner === w1 || winner === w2);
+    assert.equal(loser.closedCount, 1, "superseded worker must be evicted and closed, never leaked");
+    assert.equal(winner.closedCount, 0);
+
+    await pool.close();
+    assert.equal(winner.closedCount, 1);
+  });
+
+  it("forwards ZYMAIL_DEBUG_AGENT=1 to createAcpWorker debug flag without leaking ZYMAIL_* into child env (R5-N01)", async () => {
+    insertTestEmail(ctx.db, { id: 971, subject: "R5-N01 debug flag forwarding" });
+    const binDir = join(ctx.caseRoot, "r5-n01-bin");
+    const envAuditPath = join(ctx.caseRoot, "r5-n01-child-env.json");
+    const acpBin = writeMockNodeInlineLauncher(binDir, "debug-flag-acp", [
+      `import { writeFileSync } from "node:fs";`,
+      `const hasDebugEnv = Object.hasOwn(process.env, "ZYMAIL_DEBUG_AGENT");`,
+      `writeFileSync(${JSON.stringify(envAuditPath)}, JSON.stringify({ hasDebugEnv }));`,
+      `let buf = "";`,
+      `const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");`,
+      `process.stdin.setEncoding("utf8");`,
+      `process.stdin.on("data", (chunk) => {`,
+      `  buf += chunk;`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) >= 0) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false } } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ id: msg.id, result: { sessionId: "sess_r5_n01" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      send({ method: "custom/unknown_r5_n01", params: {} });`,
+      `      send({ method: "session/update", params: { sessionId: "sess_r5_n01", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } });`,
+      `      send({ id: msg.id, result: { stopReason: "end_turn" } });`,
+      `    }`,
+      `  }`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const capturedStderr = [];
+    const origWrite = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (chunk, encoding, cb) => {
+      capturedStderr.push(String(chunk));
+      if (typeof encoding === "function") encoding();
+      else if (typeof cb === "function") cb();
+      return true;
+    };
+
+    try {
+      const mgr = trackManager(createAgentRuntimeManager({
+        db: ctx.db,
+        zymailHome: ctx.zymailHome,
+        attachmentRoot: ctx.attachmentRoot,
+        env: { ...ctx.env, ZYMAIL_DEBUG_AGENT: "1" },
+        home: ctx.home,
+        tmpRoot: ctx.caseRoot,
+        skillSourceDir: REAL_SKILL_DIR,
+      }));
+      await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: acpBin });
+      const created = await mgr.createRun({
+        clientRequestId: "req_r5_n01_debug",
+        sourceKind: "email",
+        prompt: "Trigger unknown notification",
+        meta: { emailId: 971 },
+      });
+      await waitUntil(() => mgr.getRunDetail(created.run.runId).run.status === "completed", {
+        label: "r5-n01 run completed",
+      });
+    } finally {
+      process.stderr.write = origWrite;
+    }
+
+    const audit = JSON.parse(readFileSync(envAuditPath, "utf8"));
+    assert.equal(audit.hasDebugEnv, false, "ZYMAIL_DEBUG_AGENT must not leak into ACP child env");
+    assert.ok(
+      capturedStderr.some((line) => line.includes("unknown_notification: custom/unknown_r5_n01")),
+      `expected ACP debug log on stderr, got: ${capturedStderr.join("")}`,
+    );
+  });
+
+  it("rejects negative token counts in normalizeUsage and ACP usage_update (R5-N03)", async () => {
+    assert.equal(normalizeUsage({ input_tokens: -1, output_tokens: -2, total_tokens: -3 }), null);
+    assert.deepEqual(normalizeUsage({ input_tokens: 0, output_tokens: 0 }), {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+    });
+    assert.deepEqual(normalizeUsage({ input_tokens: -5, output_tokens: 7 }), {
+      outputTokens: 7,
+    });
+
+    const ws = ensureSessionWorkspace("cwd_r5_n03_usage", { tmpRoot: ctx.caseRoot });
+    const binDir = join(ctx.caseRoot, "r5-n03-bin");
+    const usageBin = writeMockNodeInlineLauncher(binDir, "neg-usage-acp", [
+      `let buf = "";`,
+      `process.stdin.setEncoding("utf8");`,
+      `const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");`,
+      `process.stdin.on("data", (chunk) => {`,
+      `  buf += chunk;`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) >= 0) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false } } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess_r5_n03" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess_r5_n03", update: { sessionUpdate: "usage_update", used: -42, size: -100 } } });`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn", usage: { input_tokens: -3, output_tokens: -5 } } });`,
+      `    }`,
+      `  }`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const worker = createAcpWorker({
+      runId: "ar_r5_n03",
+      providerId: "workbuddy",
+      binary: usageBin,
+      cwd: ws,
+      env: ctx.env,
+      home: ctx.home,
+      zymailHome: ctx.zymailHome,
+    });
+    try {
+      await worker.ensureSession();
+      const res = await worker.runPromptTurn({ promptText: "neg usage", turnIndex: 1 });
+      assert.equal(res.usage, null);
+    } finally {
+      await worker.close();
+    }
   });
 });

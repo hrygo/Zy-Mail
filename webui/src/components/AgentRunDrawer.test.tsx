@@ -1101,4 +1101,124 @@ describe("AgentRunDrawer SSE streaming, permissions, gap recovery, and retry", (
     expect(updateHumanCompose).not.toHaveBeenCalled();
     expect(openCompose).not.toHaveBeenCalled();
   });
+
+  it("R5-M14: disables composer while cancelling and ignores stale cancel/detail responses after run switch or newer turn", async () => {
+    const run1 = makeRun({ runId: "run_r5_1", status: "running", latestTurnIndex: 2 });
+    const run2 = makeRun({ runId: "run_r5_2", status: "completed", latestTurnIndex: 0 });
+    const run3 = makeRun({ runId: "run_r5_3", status: "running", latestTurnIndex: 2 });
+    let resolveCancel!: (res: Response) => void;
+    let resolveDetail!: (res: Response) => void;
+    let detailCallCount = 0;
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agent-runs/run_r5_1/cancel" && init?.method === "POST") {
+        return new Promise<Response>((resolve) => { resolveCancel = resolve; });
+      }
+      if (url === "/api/agent-runs/run_r5_3/cancel" && init?.method === "POST") {
+        return new Response(JSON.stringify({ runId: "run_r5_3", status: "cancelled" }), { status: 200 });
+      }
+      if (url.startsWith("/api/agent-runs/run_r5_3?")) {
+        detailCallCount += 1;
+        return new Promise<Response>((resolve) => { resolveDetail = resolve; });
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const mountRun = async (id: string) => {
+      await act(async () => {
+        root.render(
+          <AgentRunDrawer
+            open
+            runId={id}
+            slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "r5" }}
+            onClose={vi.fn()}
+          />,
+        );
+        await Promise.resolve();
+      });
+    };
+
+    await mountRun("run_r5_1");
+    const es1 = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      es1.emit("snapshot", {
+        snapshotSeq: 1,
+        run: run1,
+        turns: [makeTurn({ runId: "run_r5_1", turnIndex: 2, status: "running", assistantMarkdown: "working" })],
+        pendingPermissions: [],
+      });
+    });
+
+    const cancelBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-run-cancel-btn"]')!;
+    expect(cancelBtn).not.toBeNull();
+    await act(async () => {
+      cancelBtn.click();
+      await Promise.resolve();
+    });
+
+    // While cancelling, follow-up composer textarea must be disabled
+    const followUpInput = container.querySelector<HTMLTextAreaElement>('[data-testid="agent-run-followup-input"]')!;
+    expect(followUpInput.disabled).toBe(true);
+
+    // Switch to run_r5_2 while run_r5_1 cancel is still in flight
+    await mountRun("run_r5_2");
+    const es2 = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      es2.emit("snapshot", {
+        snapshotSeq: 1,
+        run: run2,
+        turns: [makeTurn({ runId: "run_r5_2", turnIndex: 0, status: "completed", assistantMarkdown: "done-2" })],
+        pendingPermissions: [],
+      });
+    });
+    expect(container.textContent).toContain("done-2");
+
+    // Stale cancel response from run_r5_1 resolves -> must NOT clobber run_r5_2
+    await act(async () => {
+      resolveCancel(new Response(JSON.stringify({ runId: "run_r5_1", status: "cancelled" }), { status: 200 }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("done-2");
+    expect(container.textContent).not.toContain("已取消");
+
+    // Test stale getAgentRunDetail with lower latestTurnIndex ignored after cancel
+    await mountRun("run_r5_3");
+    const es3 = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      es3.emit("snapshot", {
+        snapshotSeq: 1,
+        run: run3,
+        turns: [makeTurn({ runId: "run_r5_3", turnIndex: 2, status: "running", assistantMarkdown: "latest-turn-2" })],
+        pendingPermissions: [],
+      });
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="agent-run-cancel-btn"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(detailCallCount).toBe(1);
+    await act(async () => {
+      resolveDetail(
+        new Response(
+          JSON.stringify({
+            run: { ...run3, status: "cancelled", latestTurnIndex: 0 },
+            turns: [makeTurn({ runId: "run_r5_3", turnIndex: 0, status: "cancelled", assistantMarkdown: "stale-turn-0" })],
+            events: [],
+            pendingPermissions: [],
+            latestSeq: 0,
+            hasMoreBefore: false,
+            hasMoreAfter: false,
+          }),
+          { status: 200 },
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("latest-turn-2");
+    expect(container.textContent).not.toContain("stale-turn-0");
+  });
 });

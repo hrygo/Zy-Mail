@@ -160,6 +160,13 @@ export function createRequireAgentRouteSecurity({
   expectedDesktopCookie = null,
 } = {}) {
   return async function requireAgentRouteSecurity(request) {
+    if (sessionService?.validateHost && !sessionService.validateHost(request.headers.host)?.ok) {
+      throw new WorkspaceError("INVALID_HOST", "Request host is not an actual local listener", {
+        status: 403,
+        retryable: false,
+      });
+    }
+
     const providedLocalToken = request.headers["x-coremail-local-token"];
     const headerTokenValid = Boolean(localApiToken)
       && constantTimeEqualToken(providedLocalToken, localApiToken);

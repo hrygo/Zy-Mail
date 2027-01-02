@@ -99,7 +99,7 @@ export type ComposeMailLiveController = {
     subject: string;
     version: number;
   };
-  canLeave?: () => boolean;
+  canLeave?: () => Promise<boolean> | boolean;
   applyReplyBackfill: (extractedText: string, mode: ComposeReplyBackfillMode) => Promise<HumanComposeSession | null>;
 };
 
@@ -1564,6 +1564,9 @@ export function ComposeMailView({
   controllerListenerRef.current = onControllerReady;
   const applyReplyBackfillRef = useRef(applyReplyBackfill);
   applyReplyBackfillRef.current = applyReplyBackfill;
+  const prepareToLeaveRef = useRef<(options?: { discardUntouched?: boolean }) => Promise<boolean>>(
+    async () => true,
+  );
   const launchSourceEmailIdRef = useRef<number | null>(launch?.sourceEmailId ?? null);
   launchSourceEmailIdRef.current = launch?.sourceEmailId ?? null;
 
@@ -1586,27 +1589,7 @@ export function ComposeMailView({
           version: composeVersion(current),
         };
       },
-      canLeave: () => {
-        if (emailTemplateWorkRef.current || exitInFlight.current) return false;
-        if (
-          sendInFlight.current
-          || sessionRef.current?.status === "sending"
-          || attachmentInFlight.current
-          || undoCountdownRef.current !== null
-        ) {
-          return false;
-        }
-        const initial = sessionRef.current;
-        if (!initial || !isEditableStatus(initial.status)) {
-          return true;
-        }
-        const pendingField = (["to", "cc", "bcc"] as const).find(
-          (field) => latestDraftRef.current.recipientDrafts[field].trim(),
-        );
-        if (pendingField) return false;
-        if (conflictLock.current) return false;
-        return true;
-      },
+      canLeave: () => prepareToLeaveRef.current({ discardUntouched: false }),
       applyReplyBackfill: (extractedText, mode) => applyReplyBackfillRef.current(extractedText, mode),
     };
     controllerListenerRef.current?.(controller);
@@ -3598,14 +3581,21 @@ export function ComposeMailView({
     }
   }, [api, applyDeliveryResult, sendResult]);
 
-  const prepareToLeave = useCallback(async (): Promise<boolean> => {
+  const prepareToLeave = useCallback(async (options?: { discardUntouched?: boolean }): Promise<boolean> => {
+    const discardUntouched = options?.discardUntouched ?? true;
     if (emailTemplateWorkRef.current) {
       setGeneralError(EMAIL_TEMPLATE_BUSY_MESSAGE);
       return false;
     }
     if (exitInFlight.current) return false;
-    if (sendInFlight.current || sessionRef.current?.status === "sending" || attachmentInFlight.current || undoCountdown !== null) {
-      setGeneralError(undoCountdown !== null
+    if (
+      sendInFlight.current
+      || sendPreparingRef.current
+      || sessionRef.current?.status === "sending"
+      || attachmentInFlight.current
+      || undoCountdownRef.current !== null
+    ) {
+      setGeneralError(undoCountdownRef.current !== null
         ? "邮件尚未发出。请先取消发送，再继续编辑或离开。"
         : "正在处理附件或发送邮件，请等待完成后再离开。");
       return false;
@@ -3614,7 +3604,9 @@ export function ComposeMailView({
     if (!initial || !isEditableStatus(initial.status)) {
       return true;
     }
-    const pendingField = (["to", "cc", "bcc"] as const).find((field) => recipientDrafts[field].trim());
+    const pendingField = (["to", "cc", "bcc"] as const).find(
+      (field) => latestDraftRef.current.recipientDrafts[field].trim(),
+    );
     if (pendingField) {
       setGeneralError("请先按回车确认收件人地址，或清除未完成的输入，再保存返回。");
       formRef.current?.querySelector<HTMLInputElement>(`input[aria-label="${RECIPIENT_FIELD_LABELS[pendingField]}"]`)?.focus();
@@ -3630,8 +3622,12 @@ export function ComposeMailView({
       && !latestDraftRef.current.dirty
       && initial.compose_id
     ) {
+      if (!discardUntouched) {
+        return true;
+      }
       try {
-        await api.discardHumanCompose(initial.compose_id, composeVersion(initial));
+        const discarded = await api.discardHumanCompose(initial.compose_id, composeVersion(initial));
+        notifySessionChange(discarded ?? { ...initial, status: "discarded" });
         writeStoredComposeId(null);
         clearDraftBackup(initial.compose_id);
         setDraftSessions((prev) => prev.filter((item) => item.compose_id !== initial.compose_id));
@@ -3695,10 +3691,12 @@ export function ComposeMailView({
       exitInFlight.current = false;
       if (mountedRef.current) setExitBusy(false);
     }
-  }, [api, composeVersion, pushSave, recipientDrafts, undoCountdown]);
+  }, [api, composeVersion, notifySessionChange, pushSave]);
+  prepareToLeaveRef.current = prepareToLeave;
 
   useEffect(() => {
-    onNavigationGuardChange?.(prepareToLeave);
+    const guard = () => prepareToLeave();
+    onNavigationGuardChange?.(guard);
     return () => onNavigationGuardChange?.(null);
   }, [onNavigationGuardChange, prepareToLeave]);
 

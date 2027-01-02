@@ -920,7 +920,7 @@ export interface AgentHandoffContextValue {
   activeRunsBySlot: Record<string, AgentRunSummaryDto>;
   startingSlots: Record<string, boolean>;
   drawerState: AgentDrawerState;
-  refreshAgents: (refresh?: boolean) => Promise<AgentsListResponse | null>;
+  refreshAgents: (refresh?: boolean, options?: { force?: boolean }) => Promise<AgentsListResponse | null>;
   startRun: (params: StartAgentRunParams) => Promise<{ ok: boolean; run?: AgentRunDto; error?: AgentApiError }>;
   quickConnectAndRun: (
     params: QuickConnectAndRunParams,
@@ -1035,8 +1035,9 @@ export function AgentHandoffProvider({
   }, []);
 
   const refreshAgents = useCallback(
-    async (refresh = false): Promise<AgentsListResponse | null> => {
-      if (!refresh && inflightRefreshRef.current) {
+    async (refresh = false, options?: { force?: boolean }): Promise<AgentsListResponse | null> => {
+      const bypassInflight = refresh || Boolean(options?.force);
+      if (!bypassInflight && inflightRefreshRef.current) {
         return inflightRefreshRef.current;
       }
       const epoch = ++agentsEpochRef.current;
@@ -1065,7 +1066,7 @@ export function AgentHandoffProvider({
           }
         }
       })();
-      if (!refresh) {
+      if (!bypassInflight) {
         inflightRefreshRef.current = task;
       }
       return task;

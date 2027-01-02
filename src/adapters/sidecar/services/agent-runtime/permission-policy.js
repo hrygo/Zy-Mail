@@ -316,6 +316,17 @@ const SINGLE_PATH_KEYS = Object.freeze([
   "newPath",
   "new_path",
   "to",
+  "move_path",
+  "movePath",
+]);
+
+const PATCH_KEYS = Object.freeze([
+  "patch",
+  "diff",
+  "patchText",
+  "patch_text",
+  "unified_diff",
+  "unifiedDiff",
 ]);
 
 function normalizeCandidatePathString(rawValue, { isUri = false } = {}) {
@@ -455,6 +466,80 @@ function collectCandidatePaths(toolCall) {
     return foundAny;
   };
 
+  const isPlainObject = (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  };
+
+  const collectObjectPatchKeys = (obj) => {
+    let foundAny = false;
+    for (const patchKey of PATCH_KEYS) {
+      if (!Object.hasOwn(obj, patchKey) || obj[patchKey] === undefined || obj[patchKey] === null) continue;
+      foundAny = true;
+      const parsedPatch = extractPathsFromPatchText(obj[patchKey]);
+      if (!parsedPatch.ok) {
+        unverifiablePatch = true;
+      } else {
+        for (const p of parsedPatch.paths) {
+          pushPathValue(p);
+        }
+      }
+    }
+    return foundAny;
+  };
+
+  const visitedContentBlocks = new WeakSet();
+  const MAX_CONTENT_DEPTH = 16;
+  const collectContentBlock = (block, depth = 0) => {
+    if (!block || typeof block !== "object" || Array.isArray(block)) return;
+    if (depth > MAX_CONTENT_DEPTH || visitedContentBlocks.has(block)) {
+      hasInvalidPath = true;
+      return;
+    }
+    visitedContentBlocks.add(block);
+    if (block.type === "diff") {
+      if (typeof block.path !== "string" || !block.path.trim()) {
+        hasInvalidPath = true;
+      } else {
+        pushPathValue(block.path);
+      }
+      return;
+    }
+    if (block.type === "resource_link") {
+      if (typeof block.uri !== "string" || !block.uri.trim()) {
+        hasInvalidPath = true;
+      } else {
+        pushPathValue(block.uri, { isUri: true });
+      }
+    } else if (Object.hasOwn(block, "uri") && block.uri !== undefined && block.uri !== null) {
+      pushPathValue(block.uri, { isUri: true });
+    }
+    if (Object.hasOwn(block, "path") && block.path !== undefined && block.path !== null) {
+      pushPathValue(block.path);
+    }
+    if (block.type === "resource") {
+      if (!block.resource || typeof block.resource !== "object" || Array.isArray(block.resource)
+        || typeof block.resource.uri !== "string" || !block.resource.uri.trim()) {
+        hasInvalidPath = true;
+      } else {
+        pushPathValue(block.resource.uri, { isUri: true });
+      }
+    } else if (block.resource && typeof block.resource === "object" && !Array.isArray(block.resource)) {
+      if (Object.hasOwn(block.resource, "uri") && block.resource.uri !== undefined && block.resource.uri !== null) {
+        pushPathValue(block.resource.uri, { isUri: true });
+      }
+    }
+    if (block.resource && typeof block.resource === "object" && !Array.isArray(block.resource)) {
+      if (Object.hasOwn(block.resource, "path") && block.resource.path !== undefined && block.resource.path !== null) {
+        pushPathValue(block.resource.path);
+      }
+    }
+    if (block.type === "content" || isPlainObject(block.content)) {
+      collectContentBlock(block.content, depth + 1);
+    }
+  };
+
   if (Array.isArray(toolCall?.locations)) {
     for (const loc of toolCall.locations) {
       if (loc && typeof loc === "object") {
@@ -470,21 +555,7 @@ function collectCandidatePaths(toolCall) {
 
   if (Array.isArray(toolCall?.content)) {
     for (const item of toolCall.content) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      if (item.type === "diff") {
-        if (typeof item.path !== "string" || !item.path.trim()) {
-          hasInvalidPath = true;
-        } else {
-          pushPathValue(item.path);
-        }
-        continue;
-      }
-      if (Object.hasOwn(item, "path") && item.path !== undefined && item.path !== null) {
-        pushPathValue(item.path);
-      }
-      if (Object.hasOwn(item, "uri") && item.uri !== undefined && item.uri !== null) {
-        pushPathValue(item.uri, { isUri: true });
-      }
+      collectContentBlock(item, 0);
     }
   }
 
@@ -499,8 +570,9 @@ function collectCandidatePaths(toolCall) {
           if (typeof item === "string") {
             pushPathValue(item);
           } else if (item && typeof item === "object" && !Array.isArray(item)) {
-            const found = collectObjectPathKeys(item);
-            if (!found && (listKey === "files" || listKey === "changes")) {
+            const foundPath = collectObjectPathKeys(item);
+            const foundPatch = collectObjectPatchKeys(item);
+            if (!foundPath && !foundPatch && (listKey === "files" || listKey === "changes")) {
               hasInvalidPath = true;
             }
           } else {
@@ -508,25 +580,21 @@ function collectCandidatePaths(toolCall) {
           }
         }
       } else if (listKey === "changes" && val && typeof val === "object") {
-        for (const key of Object.keys(val)) {
+        for (const [key, entry] of Object.entries(val)) {
           pushPathValue(key, { isUri: /^file:/iu.test(key) });
+          if (!isPlainObject(entry)) {
+            hasInvalidPath = true;
+            continue;
+          }
+          collectObjectPathKeys(entry);
+          collectObjectPatchKeys(entry);
         }
       } else {
         hasInvalidPath = true;
       }
     }
 
-    for (const patchKey of ["patch", "diff", "patchText", "patch_text", "unified_diff", "unifiedDiff"]) {
-      if (!Object.hasOwn(rawInput, patchKey) || rawInput[patchKey] === undefined || rawInput[patchKey] === null) continue;
-      const parsedPatch = extractPathsFromPatchText(rawInput[patchKey]);
-      if (!parsedPatch.ok) {
-        unverifiablePatch = true;
-      } else {
-        for (const p of parsedPatch.paths) {
-          pushPathValue(p);
-        }
-      }
-    }
+    collectObjectPatchKeys(rawInput);
 
     if (typeof rawInput.input === "string") {
       if (/^(?:diff --git |\*\*\* (?:Begin Patch|Update File:|Add File:|Delete File:|Move to:)|(?:---|\+\+\+)[ \t]|(?:rename|copy) (?:from|to)\s|Index:|GIT binary patch\b|(?:new file |old |new )?mode 120000\b)/mu.test(rawInput.input)) {

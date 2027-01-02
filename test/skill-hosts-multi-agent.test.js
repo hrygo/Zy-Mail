@@ -968,4 +968,48 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
       assert.equal(existsSync(reclaimPath), false);
     }
   });
+
+  it("reclaims dual stale .lock and .reclaim under lockTimeoutMs: 0 and sweeps stale .reclaim.stale-* temps", () => {
+    const hostParent = join(ctx.home, ".codebuddy");
+    mkdirSync(hostParent, { recursive: true });
+    const host = {
+      id: "codebuddy",
+      parent: hostParent,
+      path: join(hostParent, "skills", "zy-mail"),
+    };
+    const lockPath = join(hostParent, SKILL_HOST_LOCK_FILENAME);
+    const reclaimPath = `${lockPath}.reclaim`;
+    const stalePid = deadPid();
+
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: stalePid, createdAt: Date.now() - 60_000, token: "dual-stale-lock" }),
+      "utf8",
+    );
+    writeFileSync(
+      reclaimPath,
+      JSON.stringify({ pid: stalePid, createdAt: Date.now() - 60_000, token: "dual-stale-reclaim" }),
+      "utf8",
+    );
+
+    let ranNonBlocking = false;
+    withSkillHostLock(host, () => {
+      ranNonBlocking = true;
+    }, { lockTimeoutMs: 0 });
+    assert.equal(ranNonBlocking, true);
+    assert.equal(existsSync(lockPath), false);
+    assert.equal(existsSync(reclaimPath), false);
+
+    const deadReclaimTemp = `${reclaimPath}.stale-${stalePid}-abcd1234`;
+    const liveReclaimTemp = `${reclaimPath}.stale-${process.pid}-deadbeef`;
+    writeFileSync(deadReclaimTemp, "orphan-reclaim-temp", "utf8");
+    writeFileSync(liveReclaimTemp, "live-reclaim-temp", "utf8");
+
+    const cleanup = cleanupOrphanSkillBackups(hostParent);
+    assert.equal(cleanup.ok, true);
+    assert.equal(cleanup.removed.includes(deadReclaimTemp), true);
+    assert.equal(cleanup.retained.includes(liveReclaimTemp), true);
+    assert.equal(existsSync(deadReclaimTemp), false);
+    assert.equal(existsSync(liveReclaimTemp), true);
+  });
 });

@@ -110,54 +110,62 @@ export class AcpSessionPool {
    * worker (LRU) first if the warm pool is at `MAX_WARM_WORKERS`.
    */
   async registerWorker(runId, providerId, worker, { binaryMtimeMs = null } = {}) {
-    if (this.#closed) {
+    const closeWorkerBestEffort = async () => {
       try {
         await worker?.close?.({ graceMs: this.#processKillGraceMs });
       } catch {
         // Best-effort worker cleanup.
       }
-      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
-        status: 503,
-        retryable: false,
-      });
-    }
-    const existing = this.#workersByRunId.get(runId);
-    if (existing) {
-      if (existing.worker === worker) return worker;
-      await this.evictWorker(runId);
-    } else {
-      await this.#awaitInFlightEvictionsForRun(runId);
-    }
+    };
 
-    while (this.#workersByRunId.size >= this.#maxWarmWorkers) {
-      const victim = this.#findLruIdleEntry();
-      if (!victim) {
-        throw new WorkspaceError(
-          "MAX_CONCURRENT_RUNS",
-          `No idle warm worker available to evict (limit=${this.#maxWarmWorkers})`,
-          { status: 429, retryable: true },
-        );
+    const hasInFlightEvictionsForRun = () => {
+      for (const record of this.#inFlightEvictions) {
+        if (record.runId === runId) return true;
       }
-      await this.evictWorker(victim.runId);
-    }
+      return false;
+    };
 
-    if (this.#closed) {
-      try {
-        await worker?.close?.({ graceMs: this.#processKillGraceMs });
-      } catch {
-        // Best-effort worker cleanup.
+    while (true) {
+      if (this.#closed) {
+        await closeWorkerBestEffort();
+        throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
+          status: 503,
+          retryable: false,
+        });
       }
-      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
-        status: 503,
-        retryable: false,
-      });
-    }
+      if (!worker?.alive) {
+        throw new WorkspaceError("AGENT_EXECUTION_FAILED", "ACP worker exited before registration completed", {
+          status: 500,
+          retryable: true,
+        });
+      }
 
-    if (!worker?.alive) {
-      throw new WorkspaceError("AGENT_EXECUTION_FAILED", "ACP worker exited before registration completed", {
-        status: 500,
-        retryable: true,
-      });
+      const existing = this.#workersByRunId.get(runId);
+      if (existing) {
+        if (existing.worker === worker) return worker;
+        await this.evictWorker(runId);
+        continue;
+      }
+
+      if (hasInFlightEvictionsForRun()) {
+        await this.#awaitInFlightEvictionsForRun(runId);
+        continue;
+      }
+
+      if (this.#workersByRunId.size >= this.#maxWarmWorkers) {
+        const victim = this.#findLruIdleEntry();
+        if (!victim) {
+          throw new WorkspaceError(
+            "MAX_CONCURRENT_RUNS",
+            `No idle warm worker available to evict (limit=${this.#maxWarmWorkers})`,
+            { status: 429, retryable: true },
+          );
+        }
+        await this.evictWorker(victim.runId);
+        continue;
+      }
+
+      break;
     }
 
     const entry = {

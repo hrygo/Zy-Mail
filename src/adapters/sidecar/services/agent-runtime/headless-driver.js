@@ -804,9 +804,11 @@ export function createHeadlessDriver({
           } else if (messageText.startsWith(claudeDeltaBuffer)) {
             const suffix = messageText.slice(claudeDeltaBuffer.length);
             if (suffix) emitTextDelta(suffix);
+          } else if (!claudeDeltaBuffer.startsWith(messageText)) {
+            emitTextDelta(messageText);
           }
-          claudeDeltaBuffer = "";
         }
+        claudeDeltaBuffer = "";
         return;
       }
 

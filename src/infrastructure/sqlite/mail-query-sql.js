@@ -303,7 +303,12 @@ export function isKnowledgeSourceSpam(db, sourceRow, visited = new Set()) {
   if (typeof locator.remote_id === "string" && locator.remote_id.trim() && tableExists(db, "attachments")) {
     const remoteId = locator.remote_id.trim();
     const apiLookup = collectApiMidLookup(locator.api_mid);
-    let rows;
+    const emailIdRaw = locator.email_id !== undefined && locator.email_id !== null ? Number(locator.email_id) : NaN;
+    const hasEmailId = Number.isSafeInteger(emailIdRaw) && emailIdRaw >= 1;
+    const messageId = typeof locator.message_id === "string" && locator.message_id.trim()
+      ? locator.message_id.trim()
+      : null;
+    let rows = null;
     if (apiLookup) {
       const placeholders = apiLookup.exacts.map(() => "?").join(",");
       rows = db.prepare(`
@@ -313,15 +318,24 @@ export function isKnowledgeSourceSpam(db, sourceRow, visited = new Set()) {
         WHERE a.remote_id = ?
           AND (e.api_mid IN (${placeholders}) OR e.api_mid LIKE ? ESCAPE '\\')
       `).all(remoteId, ...apiLookup.exacts, apiLookup.suffixPattern);
-    } else {
+    } else if (hasEmailId) {
       rows = db.prepare(`
         SELECT e.id, e.thread_id
         FROM attachments a
         JOIN emails e ON e.id = a.email_id
         WHERE a.remote_id = ?
-      `).all(remoteId);
+          AND e.id = ?
+      `).all(remoteId, emailIdRaw);
+    } else if (messageId) {
+      rows = db.prepare(`
+        SELECT e.id, e.thread_id
+        FROM attachments a
+        JOIN emails e ON e.id = a.email_id
+        WHERE a.remote_id = ?
+          AND e.message_id = ?
+      `).all(remoteId, messageId);
     }
-    if (isEmailRowOrThreadSpam(db, rows, spamPredicate)) return true;
+    if (rows && isEmailRowOrThreadSpam(db, rows, spamPredicate)) return true;
   }
 
   return false;

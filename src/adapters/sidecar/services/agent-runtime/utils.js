@@ -71,15 +71,16 @@ export function sanitizeDisplayText(text, { home = "", maxChars = undefined } = 
 
 export function normalizeUsage(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const inputTokens = Number.isFinite(raw.input_tokens)
+  const isValidTokenCount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  const inputTokens = isValidTokenCount(raw.input_tokens)
     ? raw.input_tokens
-    : (Number.isFinite(raw.inputTokens) ? raw.inputTokens : undefined);
-  const outputTokens = Number.isFinite(raw.output_tokens)
+    : (isValidTokenCount(raw.inputTokens) ? raw.inputTokens : undefined);
+  const outputTokens = isValidTokenCount(raw.output_tokens)
     ? raw.output_tokens
-    : (Number.isFinite(raw.outputTokens) ? raw.outputTokens : undefined);
-  let totalTokens = Number.isFinite(raw.total_tokens)
+    : (isValidTokenCount(raw.outputTokens) ? raw.outputTokens : undefined);
+  let totalTokens = isValidTokenCount(raw.total_tokens)
     ? raw.total_tokens
-    : (Number.isFinite(raw.totalTokens) ? raw.totalTokens : undefined);
+    : (isValidTokenCount(raw.totalTokens) ? raw.totalTokens : undefined);
   if (totalTokens === undefined && inputTokens !== undefined && outputTokens !== undefined) {
     totalTokens = inputTokens + outputTokens;
   }

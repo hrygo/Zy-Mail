@@ -6,6 +6,9 @@ import http from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
+import Fastify from "fastify";
+
+import { agentsRoutes } from "../src/adapters/sidecar/routes/agents.js";
 import { buildWebuiServer, startWebui } from "../src/adapters/sidecar/server.js";
 import { createAgentRuntimeManager } from "../src/adapters/sidecar/services/agent-runtime/index.js";
 import { createDatabase } from "../src/db/driver.js";
@@ -26,6 +29,17 @@ async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label
     await sleep(intervalMs);
   }
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
+}
+
+function raceWithTimeout(promise, ms, message) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 function isPidAlive(pid) {
@@ -1899,18 +1913,20 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       await waitUntil(() => sawSnapshot, { label: `r4-m15 SSE snapshot received (status=${statusCode})` });
 
       const t0 = Date.now();
-      await Promise.race([
+      await raceWithTimeout(
         app.close(),
-        sleep(2500).then(() => { throw new Error("app.close() hung with active SSE stream"); }),
-      ]);
+        2500,
+        "app.close() hung with active SSE stream",
+      );
       app = null;
       const elapsedMs = Date.now() - t0;
       assert.ok(elapsedMs < 2000, `expected prompt app.close(), took ${elapsedMs}ms`);
 
-      await Promise.race([
+      await raceWithTimeout(
         streamClosedPromise,
-        sleep(1000).then(() => { throw new Error("SSE stream did not close on app.close()"); }),
-      ]);
+        1000,
+        "SSE stream did not close on app.close()",
+      );
       assert.equal(streamEnded, true);
       assert.equal(closeCalls, 0, "app.close() must not close an externally injected agentRuntimeManager");
     } finally {
@@ -1945,5 +1961,52 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     });
     assert.equal(res.statusCode, 403);
     assert.equal(res.json().code, "INVALID_HOST");
+  });
+
+  it("returns 403 INVALID_HOST on direct agentsRoutes mount even when valid x-coremail-local-token is provided (R5-N02)", async () => {
+    const localApiToken = "tok_r5_n02_direct_mount";
+    const app = Fastify({ logger: false });
+    await app.register(agentsRoutes, {
+      agentRuntimeManager: {
+        listProviders: () => ({ providers: [], defaultProviderId: null }),
+      },
+      localApiToken,
+      sessionService: {
+        validateHost(host) {
+          return host === "127.0.0.1:12345"
+            ? { ok: true }
+            : { ok: false, code: "INVALID_HOST" };
+        },
+        authenticate() {
+          return { ok: true };
+        },
+      },
+    });
+    await app.ready();
+
+    try {
+      const spoofed = await app.inject({
+        method: "GET",
+        url: "/api/agents",
+        headers: {
+          host: "evil.example.com:12345",
+          "x-coremail-local-token": localApiToken,
+        },
+      });
+      assert.equal(spoofed.statusCode, 403);
+      assert.equal(spoofed.json().code, "INVALID_HOST");
+
+      const allowed = await app.inject({
+        method: "GET",
+        url: "/api/agents",
+        headers: {
+          host: "127.0.0.1:12345",
+          "x-coremail-local-token": localApiToken,
+        },
+      });
+      assert.equal(allowed.statusCode, 200);
+    } finally {
+      await app.close();
+    }
   });
 });

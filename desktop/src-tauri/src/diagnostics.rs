@@ -252,10 +252,12 @@ fn scan_delimited_key_matches(
             || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
         if left_ok {
             let mut cursor = pos + needle.len();
-            if let Some(&quote) = bytes.get(cursor) {
-                if quote == b'"' || quote == b'\'' {
-                    cursor += 1;
-                }
+            if bytes.get(cursor) == Some(&b'\\')
+                && matches!(bytes.get(cursor + 1), Some(b'"' | b'\''))
+            {
+                cursor += 2;
+            } else if matches!(bytes.get(cursor), Some(b'"' | b'\'')) {
+                cursor += 1;
             }
             while let Some(&ws) = bytes.get(cursor) {
                 if ws == b' ' || ws == b'\t' {
@@ -278,6 +280,9 @@ fn collect_sensitive_key_matches(line: &str) -> Vec<(usize, usize, &'static str)
     let lower = line.to_ascii_lowercase();
     let mut matches = Vec::new();
     for &key in SENSITIVE_KEYS {
+        if key == "sid=" {
+            continue;
+        }
         let lower_key = key.to_ascii_lowercase();
         let mut offset = 0usize;
         while let Some(rel) = lower[offset..].find(&lower_key) {
@@ -1503,6 +1508,38 @@ mod diagnostics_export_tests {
         assert!(redacted.contains("resid = \"KEEP_RESID\""));
         assert!(redacted.contains("user_sid = \"KEEP_USER_SID\""));
         assert!(redacted.contains("token_count = 5"));
+    }
+
+    #[test]
+    fn redacts_escaped_json_keys_and_preserves_unspaced_sid_suffixes() {
+        let escaped_sid_val = concat!("SECRET_", "ESCAPED_SID");
+        let escaped_tok_val = concat!("SECRET_", "ESCAPED_TOKEN");
+        let escaped_acc_val = concat!("SECRET_", "ESCAPED_ACCESS");
+        let sample = [
+            format!(r#"{{\"sid\":\"{escaped_sid_val}\"}}"#),
+            format!(r#"{{\"token\":\"{escaped_tok_val}\"}}"#),
+            format!(r#"{{\"access_token\":\"{escaped_acc_val}\"}}"#),
+            "resid=KEEP_RESID".to_string(),
+            "user_sid=KEEP_USER_SID".to_string(),
+            "sid=REDACT_DIRECT_SID".to_string(),
+            "GET /api?sid=REDACT_QUERY_SID".to_string(),
+            "Coremail.sid=REDACT_COREMAIL_SID".to_string(),
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            escaped_sid_val,
+            escaped_tok_val,
+            escaped_acc_val,
+            "REDACT_DIRECT_SID",
+            "REDACT_QUERY_SID",
+            "REDACT_COREMAIL_SID",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("resid=KEEP_RESID"));
+        assert!(redacted.contains("user_sid=KEEP_USER_SID"));
     }
 
     #[cfg(unix)]

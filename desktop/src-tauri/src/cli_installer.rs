@@ -993,7 +993,7 @@ fn ensure_windows_user_path(bin_dir: &Path) -> Result<bool, CliWrapperError> {
         .args([
             "-NoProfile",
             "-Command",
-            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::Out.Write([Environment]::GetEnvironmentVariable('Path', 'User'))",
+            "$v = [Environment]::GetEnvironmentVariable('Path', 'User'); if ($null -ne $v) { $b = [System.Text.UTF8Encoding]::new($false).GetBytes([string]$v); $s = [Console]::OpenStandardOutput(); $s.Write($b, 0, $b.Length); $s.Flush() }",
         ])
         .output()
         .map_err(|error| {

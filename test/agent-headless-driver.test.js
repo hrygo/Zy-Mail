@@ -1544,4 +1544,44 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     assert.equal(result.assistantMarkdown, "First step. Final answer.");
     assert.deepEqual(deltas, ["First step. ", "Final answer."]);
   });
+
+  it("resets Claude delta buffer on tool_use-only assistant frame and emits non-prefix assistant text (R5-M06)", async () => {
+    const binDir = join(ctx.caseRoot, "r5-m06-claude-delta");
+    const claudeBin = writeMockNodeInlineLauncher(binDir, "claude", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("claude 1.0.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  process.stdout.write(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Checking... " } } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "tc_m06_1", name: "Bash", input: { command: "echo ok" } }] } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tc_m06_1", content: "ok", is_error: false }] } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Final answer." }] } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: " Note:" } } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: " Verified." }] } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", result: "" }) + "\\n");`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const deltas = [];
+    const driver = createHeadlessDriver();
+    const result = await driver.runTurn({
+      runId: "ar_r5_m06_claude",
+      turnIndex: 1,
+      providerId: "claude",
+      binary: claudeBin,
+      cwd: ctx.caseRoot,
+      env: ctx.env,
+      home: ctx.home,
+      promptText: "Stream delta then tool_use then final answer",
+      onTextDelta: ({ delta }) => deltas.push(delta),
+    });
+
+    assert.equal(result.cancelled, false);
+    assert.equal(result.assistantMarkdown, "Checking... Final answer. Note: Verified.");
+    assert.deepEqual(deltas, ["Checking... ", "Final answer.", " Note:", " Verified."]);
+  });
 });

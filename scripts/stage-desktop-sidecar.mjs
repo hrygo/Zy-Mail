@@ -288,6 +288,7 @@ export function resolveDefaultBundleNodeBinary(rootDir = ROOT, target = `${proce
 }
 
 export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) {
+  const absStageDir = resolve(stageDir);
   const probe = `
     import { pathToFileURL } from "node:url";
     const guard = await import(pathToFileURL(process.argv[1]).href);
@@ -305,12 +306,12 @@ export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) 
     if (res.surface !== "standalone-desktop") throw new Error("Unexpected surface: " + res.surface);
     console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled, acpDriverLoaded: true, helpersLoaded: true }));
   `;
-  const guardPath = join(stageDir, "src/auth/desktop-browser-guard.js");
-  const surfacePath = join(stageDir, "src/webui/routes/runtime-surface.js");
-  const checkNodePath = join(stageDir, "scripts/check-node.js");
-  const acpDriverPath = join(stageDir, "src/adapters/sidecar/services/agent-runtime/acp-driver.js");
-  const validateSkillPath = join(stageDir, "scripts/validate-skill.js");
-  const sensitiveNamesPath = join(stageDir, "scripts/sensitive-name-list.js");
+  const guardPath = join(absStageDir, "src/auth/desktop-browser-guard.js");
+  const surfacePath = join(absStageDir, "src/webui/routes/runtime-surface.js");
+  const checkNodePath = join(absStageDir, "scripts/check-node.js");
+  const acpDriverPath = join(absStageDir, "src/adapters/sidecar/services/agent-runtime/acp-driver.js");
+  const validateSkillPath = join(absStageDir, "scripts/validate-skill.js");
+  const sensitiveNamesPath = join(absStageDir, "scripts/sensitive-name-list.js");
   const output = execFileSync(
     nodePath,
     [
@@ -325,7 +326,7 @@ export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) 
       sensitiveNamesPath,
     ],
     {
-      cwd: stageDir,
+      cwd: absStageDir,
       encoding: "utf8",
       env: { ...process.env, ZYMAIL_DISABLE_PLAYWRIGHT: "1" },
     },

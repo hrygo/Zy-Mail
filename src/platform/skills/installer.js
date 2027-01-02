@@ -123,11 +123,13 @@ function reclaimStaleLockFile(lockPath, staleInfo, staleLockMs) {
       reclaimFd = null;
     }
     if (gateError?.code === "EEXIST") {
+      let gateReclaimed = false;
       const gateInfo = inspectLockFile(reclaimPath, staleLockMs);
       if (gateInfo.exists && gateInfo.stale) {
         const tmpReclaimPath = `${reclaimPath}.stale-${process.pid}-${randomBytes(4).toString("hex")}`;
         try {
           renameSync(reclaimPath, tmpReclaimPath);
+          gateReclaimed = true;
           try {
             removeEntrySafe(tmpReclaimPath);
           } catch (unlinkError) {
@@ -141,7 +143,7 @@ function reclaimStaleLockFile(lockPath, staleInfo, staleLockMs) {
           }
         }
       }
-      return { reclaimed: false, busy: true };
+      return { reclaimed: false, busy: !gateReclaimed, gateReclaimed };
     }
     if (isRetryableLockFsError(gateError)) return { reclaimed: false, busy: true };
     throw gateError;
@@ -272,7 +274,7 @@ export function withSkillHostLock(host, fn, {
         }
       } else if (info.stale) {
         const reclaimed = reclaimStaleLockFile(lockPath, info, staleLockMs);
-        if (reclaimed.reclaimed) {
+        if (reclaimed.reclaimed || reclaimed.gateReclaimed) {
           if (immediateRetries < SKILL_HOST_MAX_IMMEDIATE_RETRIES && (nonBlocking || Date.now() < deadline)) {
             immediateRetries += 1;
             continue;
@@ -325,7 +327,7 @@ export function cleanupOrphanSkillBackups(parentDir, {
   const backupRoot = join(parentDir, ".zy-mail-backups", skillName);
   const reclaimLockName = `${SKILL_HOST_LOCK_FILENAME}.reclaim`;
   const staleLockPattern = new RegExp(
-    `^${escapeForPattern(SKILL_HOST_LOCK_FILENAME)}\\.stale-(\\d+)(?:-[0-9a-fA-F]+)?$`,
+    `^${escapeForPattern(SKILL_HOST_LOCK_FILENAME)}(?:\\.reclaim)?\\.stale-(\\d+)(?:-[0-9a-fA-F]+)?$`,
     "u",
   );
   const hasBackupRoot = existsSync(backupRoot);

@@ -303,15 +303,34 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
     return row;
   }
 
-  function countsFor(contextId) {
+  function countsFor(contextId, { knowledgeCount } = {}) {
+    const situationCount = Number(db.prepare("SELECT COUNT(*) AS count FROM context_situations WHERE context_id = ?").get(contextId).count || 0);
+    if (knowledgeCount !== undefined) {
+      return {
+        situation_count: situationCount,
+        knowledge_count: knowledgeCount,
+      };
+    }
+    if (isAgentHandoffCaller()) {
+      const rows = db.prepare(`SELECT k.entry_id, r.revision_id, r.citations_json
+        FROM context_knowledge ck
+        JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+        LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
+        WHERE ck.context_id = ?`).all(contextId);
+      const count = rows.filter((row) => !isKnowledgeEntrySpam(db, row)).length;
+      return {
+        situation_count: situationCount,
+        knowledge_count: count,
+      };
+    }
     return {
-      situation_count: Number(db.prepare("SELECT COUNT(*) AS count FROM context_situations WHERE context_id = ?").get(contextId).count || 0),
+      situation_count: situationCount,
       knowledge_count: Number(db.prepare("SELECT COUNT(*) AS count FROM context_knowledge WHERE context_id = ?").get(contextId).count || 0),
     };
   }
 
-  function contextDto(row) {
-    return baseContextDto(row, countsFor(row.context_id));
+  function contextDto(row, options) {
+    return baseContextDto(row, countsFor(row.context_id, options));
   }
 
   function list(filters) {
@@ -530,7 +549,7 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
     const evidence = derivedEvidence(contextId, normalized.limit);
     const timelineResult = timelineDetail(contextId, normalized.limit);
     return {
-      context: contextDto(row),
+      context: contextDto(row, { knowledgeCount: knowledge.total_count }),
       linked_situations: situations.items,
       linked_knowledge: knowledge.items,
       derived_mail_thread_evidence: {

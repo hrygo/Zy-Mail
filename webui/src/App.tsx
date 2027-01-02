@@ -709,7 +709,28 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     error: string | null;
   } | null>(null);
   const [replyBackfillBusy, setReplyBackfillBusy] = useState(false);
+  const [replyBackfillAwaitingGuard, setReplyBackfillAwaitingGuard] = useState(false);
   const replyBackfillPreparingRef = useRef(false);
+  const openDraftInFlightRef = useRef(false);
+  const switchThreadAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    switchThreadAbortRef.current?.abort();
+    switchThreadAbortRef.current = null;
+  }, []);
+  useEffect(() => {
+    if (view === "compose") return;
+    const activeSession = activeComposeSessionRef.current;
+    if (activeSession && activeSession.status !== "discarded" && activeSession.compose_id) {
+      setComposeId((prev) => (prev === activeSession.compose_id ? prev : activeSession.compose_id));
+    } else if (activeSession?.status === "discarded") {
+      setComposeId((prev) => (prev === null ? prev : null));
+    }
+    setComposeLaunch((prev) => {
+      if (!("initialBodyText" in prev) || prev.initialBodyText === undefined) return prev;
+      const { initialBodyText: _ignored, ...rest } = prev;
+      return rest;
+    });
+  }, [view]);
   const composeCountKeyRef = useRef<string | null>(null);
   const draftsNavigationRef = useRef<MailDraftsNavigationState | null>(null);
   const [draftsInstance, setDraftsInstance] = useState(0);
@@ -3355,7 +3376,12 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           triageFilter: returnTriage,
           label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : (returnTriage === "spam" ? "返回垃圾邮件" : "返回收件箱")),
           ...(view === "compose"
-            ? { composeId: activeComposeSessionRef.current?.compose_id ?? composeId ?? null }
+            ? {
+                composeId:
+                  activeComposeSessionRef.current && activeComposeSessionRef.current.status !== "discarded"
+                    ? activeComposeSessionRef.current.compose_id || null
+                    : null,
+              }
             : {}),
         };
         if (view === "compose") {
@@ -3397,9 +3423,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       setTriageFilter(target.folder === "outbound" ? "all" : target.triageFilter);
     }
     if (target.view === "compose") {
-      if (target.composeId) {
-        setComposeId(target.composeId);
-      }
+      setComposeId(target.composeId ?? null);
       setComposeLaunch((prev) => {
         if (!("initialBodyText" in prev) || prev.initialBodyText === undefined) return prev;
         const { initialBodyText: _ignored, ...rest } = prev;
@@ -4189,71 +4213,92 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           });
         }}
         onSwitchToThread={(threadId, anchorEmailId) => {
+          switchThreadAbortRef.current?.abort();
+          const controller = new AbortController();
+          switchThreadAbortRef.current = controller;
           void (async () => {
-            const matched = threads.find((item) => item.thread_id === threadId);
-            let targetAnchor = matched?.anchor_email_id ?? anchorEmailId ?? null;
-            if (targetAnchor === null) {
-              for (const dir of ["inbound", "outbound"] as const) {
-                try {
-                  const res = await fetch(`/api/threads?direction=${dir}&limit=500`);
-                  if (!res.ok) continue;
-                  const data = await res.json() as { results?: ThreadSummary[] };
-                  const found = (data.results ?? []).find((item) => item.thread_id === threadId);
-                  if (found) {
-                    targetAnchor = found.anchor_email_id;
-                    break;
+            try {
+              const matched = threads.find((item) => item.thread_id === threadId);
+              let targetAnchor = matched?.anchor_email_id ?? anchorEmailId ?? null;
+              if (targetAnchor === null) {
+                for (const dir of ["inbound", "outbound"] as const) {
+                  if (controller.signal.aborted) return;
+                  try {
+                    const res = await fetch(`/api/threads?direction=${dir}&limit=500`, { signal: controller.signal });
+                    if (controller.signal.aborted) return;
+                    if (!res.ok) continue;
+                    const data = await res.json() as { results?: ThreadSummary[] };
+                    if (controller.signal.aborted) return;
+                    const found = (data.results ?? []).find((item) => item.thread_id === threadId);
+                    if (found) {
+                      targetAnchor = found.anchor_email_id;
+                      break;
+                    }
+                  } catch {
+                    if (controller.signal.aborted) return;
+                    // Try next direction before showing missing-thread notice.
                   }
-                } catch {
-                  // Try next direction before showing missing-thread notice.
                 }
               }
+              if (controller.signal.aborted) return;
+              if (targetAnchor === null) {
+                setSyncMsg("原会话线程已不存在");
+                return;
+              }
+              await requestNavigation(() => {
+                setView("mail");
+                setListMode("thread");
+                setSelection({ kind: "thread", anchorEmailId: targetAnchor });
+              });
+            } finally {
+              if (switchThreadAbortRef.current === controller) {
+                switchThreadAbortRef.current = null;
+              }
             }
-            if (targetAnchor === null) {
-              setSyncMsg("原会话线程已不存在");
-              return;
-            }
-            await requestNavigation(() => {
-              setView("mail");
-              setListMode("thread");
-              setSelection({ kind: "thread", anchorEmailId: targetAnchor });
-            });
           })();
         }}
         onOpenDraft={(draftId, closeDrawer) => {
+          if (openDraftInFlightRef.current) return;
+          openDraftInFlightRef.current = true;
           void (async () => {
-            let filter: MailDraftsNavigationState["filter"] = "draft";
             try {
-              const draft = await workspaceApi.mailDraft(draftId);
-              if (draft.status === "cancelled") {
-                setSyncMsg("该草稿已取消或已删除");
+              let filter: MailDraftsNavigationState["filter"] = "draft";
+              try {
+                const draft = await workspaceApi.mailDraft(draftId);
+                if (draft.status === "cancelled") {
+                  setSyncMsg("该草稿已取消或已删除");
+                  return;
+                }
+                if (draft.status === "awaiting_confirmation") filter = "awaiting";
+                else if (draft.status === "sending" || draft.status === "sent" || draft.status === "sent_unverified") filter = "done";
+                else filter = "draft";
+              } catch (err) {
+                if (err instanceof WorkspaceApiError && err.status === 404) {
+                  setSyncMsg("该草稿已取消或已删除");
+                  return;
+                }
+                setSyncMsg(err instanceof Error ? err.message : "无法打开草稿，请稍后重试");
                 return;
               }
-              if (draft.status === "awaiting_confirmation") filter = "awaiting";
-              else if (draft.status === "sending" || draft.status === "sent" || draft.status === "sent_unverified") filter = "done";
-              else filter = "draft";
-            } catch (err) {
-              if (err instanceof WorkspaceApiError && err.status === 404) {
-                setSyncMsg("该草稿已取消或已删除");
-                return;
-              }
-              filter = "awaiting";
+              const navigated = await requestNavigation(() => {
+                draftsNavigationRef.current = {
+                  filter,
+                  page: 1,
+                  limit: 30,
+                  selectedId: draftId,
+                  selectedPersonalId: null,
+                  activeTab: "review",
+                  approvalRequestId: null,
+                  selectedRecallRequestId: null,
+                };
+                setDraftsInstance((current) => current + 1);
+                void refreshDashboard();
+                setView("mail-drafts");
+              });
+              if (navigated) closeDrawer();
+            } finally {
+              openDraftInFlightRef.current = false;
             }
-            const navigated = await requestNavigation(() => {
-              draftsNavigationRef.current = {
-                filter,
-                page: 1,
-                limit: 30,
-                selectedId: draftId,
-                selectedPersonalId: null,
-                activeTab: "review",
-                approvalRequestId: null,
-                selectedRecallRequestId: null,
-              };
-              setDraftsInstance((current) => current + 1);
-              void refreshDashboard();
-              setView("mail-drafts");
-            });
-            if (navigated) closeDrawer();
           })();
         }}
         onOpenTodo={(todoId, closeDrawer) => {
@@ -4271,10 +4316,14 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           void (async () => {
             let confirmedGuardOriginView: AppView | null = null;
             const ensureCanOpenCompose = async (): Promise<boolean> => {
+              if (navigationPendingRef.current) {
+                setNavigationError("上一步导航尚未完成，请稍候再试。");
+                return false;
+              }
               if (activeViewRef.current === "compose") {
                 const controller = composeControllerRef.current;
                 if (controller?.canLeave) {
-                  return controller.canLeave();
+                  return await controller.canLeave();
                 }
               }
               const originView = activeViewRef.current;
@@ -4336,7 +4385,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       {pendingReplyBackfill !== null && (
         <Suspense fallback={null}>
           <ReplyDraftBackfillDialog
-            open
+            open={!replyBackfillAwaitingGuard}
             busy={replyBackfillBusy}
             error={pendingReplyBackfill.error}
             subject={
@@ -4361,14 +4410,24 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
               void (async () => {
                 let confirmedGuardOriginView: AppView | null = null;
                 const ensureCanOpenCompose = async (): Promise<boolean> => {
+                  if (navigationPendingRef.current) {
+                    setNavigationError("上一步导航尚未完成，请稍候再试。");
+                    return false;
+                  }
                   if (activeViewRef.current === "compose") {
                     const controller = composeControllerRef.current;
                     if (controller?.canLeave) {
-                      return controller.canLeave();
+                      return await controller.canLeave();
                     }
                   }
                   const originView = activeViewRef.current;
-                  const allowed = await confirmUnsavedGuard();
+                  let allowed = false;
+                  try {
+                    setReplyBackfillAwaitingGuard(true);
+                    allowed = await confirmUnsavedGuard();
+                  } finally {
+                    setReplyBackfillAwaitingGuard(false);
+                  }
                   if (allowed) confirmedGuardOriginView = originView;
                   return allowed;
                 };

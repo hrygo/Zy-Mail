@@ -131,45 +131,60 @@ export function AgentHubSettings({
   const ctxHasProviders = Boolean(ctx && ctx.providers.length > 0);
   const providerConfirmConflict = ctx?.confirmCliWrapperConflict;
   const didInitLoadRef = useRef(false);
+  const mountedRef = useRef(true);
+  const loadGenRef = useRef(0);
   const conflictModalRef = useRef(conflictModal);
   conflictModalRef.current = conflictModal;
 
-  useEffect(() => () => {
-    const pending = conflictModalRef.current;
-    if (pending) {
-      conflictModalRef.current = null;
-      pending.resolve(false);
-    }
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadGenRef.current += 1;
+      const pending = conflictModalRef.current;
+      if (pending) {
+        conflictModalRef.current = null;
+        pending.resolve(false);
+      }
+    };
   }, []);
 
   const loadList = useCallback(
-    async (refresh = false, options?: { preserveError?: boolean }) => {
-      if (refresh) setScanning(true);
-      else setLoading(true);
-      if (!options?.preserveError) {
-        setFeedbackError(null);
+    async (refresh = false, options?: { preserveError?: boolean; force?: boolean }) => {
+      const gen = ++loadGenRef.current;
+      if (mountedRef.current) {
+        if (refresh) setScanning(true);
+        else setLoading(true);
+        if (!options?.preserveError) {
+          setFeedbackError(null);
+        }
       }
       try {
         if (refreshAgents) {
-          const res = await refreshAgents(refresh);
+          const res = await refreshAgents(refresh, options?.force ? { force: true } : undefined);
+          if (!mountedRef.current || gen !== loadGenRef.current) return;
           if (res?.providers) {
             setLocalProviders(sortInFixedOrder(res.providers));
             setLocalIsDesktopShell(Boolean(res.isDesktopShell));
           }
         } else {
           const res = await fetchAgents({ refresh });
+          if (!mountedRef.current || gen !== loadGenRef.current) return;
           if (res && Array.isArray(res.providers)) {
             setLocalProviders(sortInFixedOrder(res.providers));
             setLocalIsDesktopShell(Boolean(res.isDesktopShell));
           }
         }
       } catch (err) {
+        if (!mountedRef.current || gen !== loadGenRef.current) return;
         if (!options?.preserveError) {
           setFeedbackError(err instanceof Error ? err.message : "无法读取本机 AI Agent 状态");
         }
       } finally {
-        setLoading(false);
-        setScanning(false);
+        if (mountedRef.current && gen === loadGenRef.current) {
+          setLoading(false);
+          setScanning(false);
+        }
       }
     },
     [refreshAgents],
@@ -274,11 +289,11 @@ export function AgentHubSettings({
         );
       }
 
-      await loadList(false);
+      await loadList(false, { force: true });
       onChanged?.();
     } catch (err) {
       setFeedbackError(err instanceof Error ? err.message : `接入 ${provider.displayName} 失败`);
-      void loadList(false, { preserveError: true });
+      await loadList(false, { preserveError: true, force: true });
     } finally {
       setBusyProviderId(null);
       setBusyIntent(null);
@@ -306,7 +321,7 @@ export function AgentHubSettings({
     try {
       await setDefaultAgent(provider.providerId);
       setFeedbackNotice(`已将 ${provider.displayName} 设为默认 Agent`);
-      await loadList(false);
+      await loadList(false, { force: true });
       onChanged?.();
     } catch (err) {
       setFeedbackError(err instanceof Error ? err.message : `切换默认 Agent 失败`);
@@ -323,7 +338,7 @@ export function AgentHubSettings({
     try {
       await disconnectAgent(provider.providerId);
       setFeedbackNotice(`已断开 ${provider.displayName}`);
-      await loadList(false);
+      await loadList(false, { force: true });
       onChanged?.();
     } catch (err) {
       setFeedbackError(err instanceof Error ? err.message : `断开 ${provider.displayName} 失败`);

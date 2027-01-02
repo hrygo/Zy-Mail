@@ -101,6 +101,24 @@ function CopyableCodeBlock({ code, lang }: { code: string; lang?: string }) {
 }
 
 const MAX_AST_DEPTH = 24;
+const NUMERIC_CHAR_REF_RE = /&#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6});/;
+
+function decodeNumericCharRefs(raw: string): string {
+  return raw.replace(/&#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6});/g, (entity) => {
+    const isHex = entity[2] === "x" || entity[2] === "X";
+    const digits = entity.slice(isHex ? 3 : 2, -1);
+    const codePoint = Number.parseInt(digits, isHex ? 16 : 10);
+    if (
+      !Number.isFinite(codePoint)
+      || codePoint === 0
+      || codePoint > 0x10ffff
+      || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+    ) {
+      return "\uFFFD";
+    }
+    return String.fromCodePoint(codePoint);
+  });
+}
 
 function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string, depth = 0): ReactNode[] {
   if (!tokens || tokens.length === 0) return [];
@@ -123,8 +141,8 @@ function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string, dept
         } else {
           const textValue = !textToken.escaped
             && typeof textToken.raw === "string"
-            && /&#(?:x[0-9a-f]+|\d+);/i.test(textToken.raw)
-            ? textToken.text.replace(/&amp;/g, "&")
+            && NUMERIC_CHAR_REF_RE.test(textToken.raw)
+            ? decodeNumericCharRefs(textToken.raw)
             : textToken.text;
           nodes.push(<Fragment key={key}>{textValue}</Fragment>);
         }

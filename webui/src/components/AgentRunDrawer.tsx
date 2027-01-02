@@ -895,6 +895,8 @@ export function AgentRunDrawer({
   const seenSeqsRef = useRef<Set<number>>(new Set());
   const submittingPermissionIdsRef = useRef<Set<string>>(new Set());
   const continuingRef = useRef(false);
+  const cancellingRef = useRef(false);
+  const runEpochRef = useRef(0);
   const prevHistorySlotKeyRef = useRef<string>("");
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -1002,6 +1004,7 @@ export function AgentRunDrawer({
   }, [open, effectiveSlotQueryKey]);
 
   const resetRunViewState = useCallback(() => {
+    runEpochRef.current += 1;
     updateRun(null);
     updateTurns([]);
     updatePendingPermissions([]);
@@ -1013,6 +1016,7 @@ export function AgentRunDrawer({
     }
     setSubmittingFollowUp(false);
     continuingRef.current = false;
+    cancellingRef.current = false;
     submittingPermissionIdsRef.current.clear();
     setSubmittingPermissionIds({});
     setCancelling(false);
@@ -1699,12 +1703,14 @@ export function AgentRunDrawer({
 
   const handleCancelRun = async () => {
     const currentRun = runRef.current;
-    if (!currentRun || cancelling) return;
+    if (!currentRun || cancellingRef.current || cancelling) return;
     const targetRunId = currentRun.runId;
+    const epoch = runEpochRef.current;
+    cancellingRef.current = true;
     setCancelling(true);
     try {
       const res = await cancelAgentRun(targetRunId);
-      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return;
       updatePendingPermissions([]);
       const now = new Date().toISOString();
       updateTurns((prev) =>
@@ -1720,7 +1726,9 @@ export function AgentRunDrawer({
       if (isTerminalStatus(res.status)) {
         try {
           const detail = await getAgentRunDetail(targetRunId, { afterSeq: 0, eventLimit: 200 });
-          if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+          if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return;
+          if (continuingRef.current) return;
+          if (detail?.run && (detail.run.latestTurnIndex ?? 0) < (runRef.current?.latestTurnIndex ?? 0)) return;
           if (detail?.run) {
             updateRun(detail.run);
             onRunSummaryChangeRef.current?.(detail.run);
@@ -1736,19 +1744,23 @@ export function AgentRunDrawer({
         }
       }
     } catch (err) {
-      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return;
       setStreamError(err instanceof Error ? err.message : "取消任务失败");
     } finally {
-      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
-        setCancelling(false);
+      if (epoch === runEpochRef.current) {
+        cancellingRef.current = false;
+        if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+          setCancelling(false);
+        }
       }
     }
   };
 
   const handleFollowUpSubmit = useCallback(async (trimmedPrompt: string): Promise<boolean> => {
     const currentRun = runRef.current;
-    if (!currentRun || !trimmedPrompt || continuingRef.current) return false;
+    if (!currentRun || !trimmedPrompt || continuingRef.current || cancellingRef.current) return false;
     const targetRunId = currentRun.runId;
+    const epoch = runEpochRef.current;
     continuingRef.current = true;
     setSubmittingFollowUp(true);
     setStreamError(null);
@@ -1757,7 +1769,7 @@ export function AgentRunDrawer({
         clientRequestId: generateClientRequestId(),
         prompt: trimmedPrompt,
       });
-      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return false;
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return false;
       reconnectAttemptsRef.current = 0;
       gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
       updateRun(res.run);
@@ -1770,14 +1782,14 @@ export function AgentRunDrawer({
       setReconnectNonce((n) => n + 1);
       return true;
     } catch (err) {
-      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return false;
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return false;
       setStreamError(err instanceof Error ? err.message : "发送追问失败");
       return false;
     } finally {
-      if (activeRunIdRef.current === targetRunId) {
+      if (epoch === runEpochRef.current && activeRunIdRef.current === targetRunId) {
         continuingRef.current = false;
       }
-      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+      if (mountedRef.current && epoch === runEpochRef.current && activeRunIdRef.current === targetRunId) {
         setSubmittingFollowUp(false);
       }
     }
@@ -1785,8 +1797,9 @@ export function AgentRunDrawer({
 
   const handleRetryFailedTurn = async () => {
     const currentRun = runRef.current;
-    if (!currentRun || retrying || continuingRef.current) return;
+    if (!currentRun || retrying || continuingRef.current || cancellingRef.current) return;
     const targetRunId = currentRun.runId;
+    const epoch = runEpochRef.current;
     const retryPrompt = lastFailedTurn?.userPrompt?.trim() || slotContext?.prompt?.trim() || "";
     if (!retryPrompt) return;
     continuingRef.current = true;
@@ -1797,7 +1810,7 @@ export function AgentRunDrawer({
         clientRequestId: generateClientRequestId(),
         prompt: retryPrompt,
       });
-      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return;
       reconnectAttemptsRef.current = 0;
       gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
       updateRun(res.run);
@@ -1808,13 +1821,13 @@ export function AgentRunDrawer({
       });
       setReconnectNonce((n) => n + 1);
     } catch (err) {
-      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId || epoch !== runEpochRef.current) return;
       setStreamError(err instanceof Error ? err.message : "重试本轮失败");
     } finally {
-      if (activeRunIdRef.current === targetRunId) {
+      if (epoch === runEpochRef.current && activeRunIdRef.current === targetRunId) {
         continuingRef.current = false;
       }
-      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+      if (mountedRef.current && epoch === runEpochRef.current && activeRunIdRef.current === targetRunId) {
         setRetrying(false);
       }
     }
@@ -2092,7 +2105,7 @@ export function AgentRunDrawer({
                 type="button"
                 className="btn btn-xs btn-primary"
                 data-testid="agent-run-retry-turn-btn"
-                disabled={retrying || submittingFollowUp || !fallbackPrompt}
+                disabled={retrying || submittingFollowUp || cancelling || !fallbackPrompt}
                 aria-busy={retrying || undefined}
                 onClick={() => void handleRetryFailedTurn()}
               >
@@ -2185,7 +2198,7 @@ export function AgentRunDrawer({
           <FollowUpComposer
             runId={run.runId}
             isBusyRun={isBusyRun}
-            submitting={submittingFollowUp || retrying}
+            submitting={submittingFollowUp || retrying || cancelling}
             onSubmitPrompt={handleFollowUpSubmit}
           />
         )}

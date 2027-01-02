@@ -4391,7 +4391,7 @@ test("R4-B04: clean 409 keeps conflictLock and server version when authoritative
   });
 
   expect(liveController!.getState().version).toBe(5);
-  expect(liveController!.canLeave?.()).toBe(false);
+  expect(await liveController!.canLeave?.()).toBe(false);
   expect(container.textContent).toContain("保留本地内容");
   await act(async () => {
     await expect(liveController!.applyReplyBackfill("再次尝试", "append")).rejects.toThrow("版本冲突");
@@ -4431,6 +4431,109 @@ test("R4-M17: canLeave is read-only and never discards untouched auto-created co
     await Promise.resolve();
   });
   expect(getController()).not.toBeNull();
-  expect(getController()?.canLeave?.()).toBe(true);
+  expect(await getController()?.canLeave?.()).toBe(true);
   expect(discardHumanCompose).not.toHaveBeenCalled();
+});
+
+test("R5-M11: canLeave waits for in-flight/dirty save flush and returns false when save retry is pending", async () => {
+  const dirtySession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_r5_m11",
+    version: 1,
+    subject: "初始主题",
+    html_body: "<p>内容</p>",
+    text_body: "内容",
+  };
+  let rejectSave!: (err: Error) => void;
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>().mockImplementation(
+    () => new Promise((_, reject) => { rejectSave = reject; }),
+  );
+  const discardHumanCompose = vi.fn();
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(dirtySession),
+    updateHumanCompose,
+    discardHumanCompose,
+  });
+  let liveController: import("./ComposeMailView").ComposeMailLiveController | null = null;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        composeId={dirtySession.compose_id}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const subjectInput = container.querySelector<HTMLInputElement>('input[aria-label="主题"]')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(subjectInput, "修改后主题");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+    subjectInput.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  let leaveResult: boolean | undefined;
+  await act(async () => {
+    const p = Promise.resolve(liveController!.canLeave?.()).then((ok) => { leaveResult = ok; });
+    await Promise.resolve();
+    rejectSave(new Error("网络断开"));
+    await p;
+  });
+
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+  expect(leaveResult).toBe(false);
+  expect(discardHumanCompose).not.toHaveBeenCalled();
+});
+
+test("R5-M13: prepareToLeave notifies onSessionChange with discarded session when dropping untouched auto-created draft", async () => {
+  const autoSession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_r5_m13_auto",
+    version: 1,
+    intent: { mode: "reply", reply_scope: "sender", source: null, source_email_id: 99 },
+    draft_value: "ephemeral",
+    html_body: "<p><br></p>",
+  };
+  const discardedSession: HumanComposeSession = { ...autoSession, status: "discarded", version: 2 };
+  const discardHumanCompose = vi.fn().mockResolvedValue(discardedSession);
+  const onSessionChange = vi.fn();
+  let guard: (() => Promise<boolean>) | null = null;
+  const api = createApi({
+    createHumanCompose: vi.fn().mockResolvedValue(autoSession),
+    humanComposeSession: vi.fn().mockResolvedValue(autoSession),
+    discardHumanCompose,
+  });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        launch={{ mode: "reply", sourceEmailId: 99 }}
+        onSessionChange={onSessionChange}
+        onNavigationGuardChange={(fn) => { guard = fn; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(guard).not.toBeNull();
+  let allowed = false;
+  await act(async () => {
+    allowed = await guard!();
+  });
+  expect(allowed).toBe(true);
+  expect(discardHumanCompose).toHaveBeenCalledWith("hc_r5_m13_auto", 1);
+  expect(onSessionChange).toHaveBeenCalledWith(expect.objectContaining({
+    compose_id: "hc_r5_m13_auto",
+    status: "discarded",
+  }));
 });

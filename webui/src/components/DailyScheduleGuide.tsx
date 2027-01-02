@@ -193,11 +193,6 @@ function PromptCopy({
     : null;
   const dailySlotKey = computeActiveSlotKey("daily_schedule");
   const activeDailyRun = agentCtx?.activeRunsBySlot[dailySlotKey];
-  const isDailyStarting = Boolean(agentCtx?.startingSlots?.[dailySlotKey]);
-  const isDailyRunning = Boolean(
-    activeDailyRun && (activeDailyRun.status === "running" || activeDailyRun.status === "waiting_permission"),
-  );
-  const isDailyBusy = isDailyRunning || isDailyStarting;
   const runningAgentName = activeDailyRun
     ? (agentCtx?.providers.find((p) => p.providerId === activeDailyRun.providerId)?.displayName
       ?? defaultAgent?.displayName
@@ -212,31 +207,6 @@ function PromptCopy({
   useEffect(() => {
     if (showText && feedback === "manual") selectText();
   }, [feedback, selectText, showText]);
-
-  const sendToAgent = async () => {
-    if (!agentCtx || !defaultAgent || disableDirectHandoff || isDailyStarting) return;
-    if (isDailyRunning && activeDailyRun) {
-      agentCtx.openDrawerForRun(activeDailyRun.runId, {
-        sourceKind: "daily_schedule",
-        meta: { title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) },
-        resetKey: "daily_schedule",
-        prompt,
-      });
-      return;
-    }
-    const request = ++generation.current;
-    const result = await agentCtx.startRun({
-      sourceKind: "daily_schedule",
-      prompt,
-      meta: { title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) },
-      resetKey: "daily_schedule",
-    });
-    if (generation.current !== request) return;
-    if (result.ok) {
-      setFeedback("agent_run");
-      onTransferred?.();
-    }
-  };
 
   const copy = async () => {
     const request = ++generation.current;
@@ -266,36 +236,40 @@ function PromptCopy({
   return (
     <div className="daily-schedule__prompt">
       <div className="daily-schedule__actions">
-        {!disableDirectHandoff && agentCtx !== null && !disabled && (
-          <span data-testid="daily-schedule-agent-run-btn">
-            <AgentPromptAction
-              sourceKind="daily_schedule"
-              prompt={prompt}
-              resetKey="daily_schedule"
-              meta={{ title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) }}
-            />
-          </span>
-        )}
-        {!disableDirectHandoff && agentCtx !== null && disabled && defaultAgent && (
+        {!disableDirectHandoff && agentCtx !== null ? (
+          <AgentPromptAction
+            sourceKind="daily_schedule"
+            align="start"
+            disabled={disabled}
+            primaryButtonTestId="daily-schedule-agent-run-btn"
+            prompt={prompt}
+            resetKey="daily_schedule"
+            meta={{ title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) }}
+            onRunStarted={() => {
+              setFeedback("agent_run");
+              onTransferred?.();
+            }}
+            onCopied={() => {
+              setFeedback("clipboard");
+              onTransferred?.();
+            }}
+            onCopyFallback={() => {
+              setShowText(true);
+              setFeedback("manual");
+              selectText();
+            }}
+          />
+        ) : (
           <button
             type="button"
-            className="btn btn-md btn-primary"
-            disabled={!isDailyRunning || isDailyStarting}
-            aria-busy={isDailyBusy || undefined}
-            data-testid="daily-schedule-agent-run-btn"
-            onClick={() => void sendToAgent()}
+            ref={copyButton}
+            className={`btn btn-md ${transferred ? "btn-secondary" : "btn-primary"}`}
+            disabled={disabled}
+            onClick={() => void copy()}
           >
-            {isDailyRunning
-              ? `${runningAgentName} 运行中…`
-              : isDailyStarting
-                ? `正在启动 ${defaultAgent.displayName}…`
-                : `交给 ${defaultAgent.displayName}`}
+            {transferred ? "重新复制" : copyLabel}
           </button>
         )}
-        <button type="button" ref={copyButton} className={`btn btn-md ${transferred || (!disableDirectHandoff && agentCtx !== null) ? "btn-secondary" : "btn-primary"}`}
-          disabled={disabled} onClick={() => void copy()}>
-          {transferred ? "重新复制" : copyLabel}
-        </button>
         {checkButton}
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowText((open) => !open)}
           aria-expanded={showText} aria-controls={textId} disabled={disabled}>

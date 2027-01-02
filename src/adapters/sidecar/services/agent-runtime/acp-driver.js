@@ -49,6 +49,23 @@ function isMeaningfulField(value) {
   return true;
 }
 
+function mergeToolCallArray(prev, next) {
+  if (!Array.isArray(next) || next.length === 0) {
+    if (Array.isArray(prev) && prev.length > 0) return prev;
+    return isMeaningfulField(next) ? next : (prev ?? null);
+  }
+  const base = Array.isArray(prev) ? prev : [];
+  const seen = new Set(base.map((item) => JSON.stringify(item)));
+  const merged = [...base];
+  for (const item of next) {
+    const key = JSON.stringify(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
 const KNOWN_ACP_SESSION_UPDATES = new Set([
   "user_message_chunk",
   "agent_message_chunk",
@@ -918,11 +935,11 @@ export function createAcpWorker({
         info.kind = update.kind;
       }
       if (isMeaningfulField(update.locations)) {
-        info.locations = update.locations;
+        info.locations = mergeToolCallArray(info.locations, update.locations);
         displayChanged = true;
       }
       if (isMeaningfulField(update.content)) {
-        info.content = update.content;
+        info.content = mergeToolCallArray(info.content, update.content);
       }
       if (typeof update.title === "string" && isMeaningfulField(update.title)) {
         info.title = sanitizeToolTitle(update.title, { home });
@@ -979,11 +996,11 @@ export function createAcpWorker({
           ...(isMeaningfulField(cached.title) ? { title: cached.title } : {}),
           ...(isMeaningfulField(cached.kind) ? { kind: cached.kind } : {}),
           ...(isMeaningfulField(cached.rawInput) ? { rawInput: cached.rawInput } : {}),
-          ...(isMeaningfulField(cached.locations) ? { locations: cached.locations } : {}),
-          ...(isMeaningfulField(cached.content) ? { content: cached.content } : {}),
           ...Object.fromEntries(
             Object.entries(tc).filter(([, value]) => isMeaningfulField(value)),
           ),
+          ...(isMeaningfulField(cached.locations) ? { locations: cached.locations } : {}),
+          ...(isMeaningfulField(cached.content) ? { content: cached.content } : {}),
         };
         return {
           ...params,
@@ -996,10 +1013,10 @@ export function createAcpWorker({
       onUsageUpdate(update) {
         if (!update || typeof update !== "object") return;
         const normalized = {};
-        if (typeof update.used === "number" && Number.isFinite(update.used)) {
+        if (typeof update.used === "number" && Number.isFinite(update.used) && update.used >= 0) {
           normalized.used = update.used;
         }
-        if (typeof update.size === "number" && Number.isFinite(update.size)) {
+        if (typeof update.size === "number" && Number.isFinite(update.size) && update.size >= 0) {
           normalized.size = update.size;
         }
         if (update.cost !== undefined && update.cost !== null) {
@@ -1063,7 +1080,7 @@ export function createAcpWorker({
         emitTextChunk("", { finalFlush: true });
       }
       const normalizedUsage = normalizeUsage(response?.usage)
-        ?? (typeof lastUsage?.used === "number" && Number.isFinite(lastUsage.used)
+        ?? (typeof lastUsage?.used === "number" && Number.isFinite(lastUsage.used) && lastUsage.used >= 0
           ? { totalTokens: lastUsage.used }
           : null);
       return {

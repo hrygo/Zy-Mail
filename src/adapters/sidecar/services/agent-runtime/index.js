@@ -1602,6 +1602,7 @@ export class AgentRuntimeManager {
           args: executable.args,
           cwd: sessionCwd,
           env: childEnv,
+          debug: this.#ctx.env?.ZYMAIL_DEBUG_AGENT === "1",
           home: this.#ctx.home,
           appVersion: this.#appVersion,
           platform: this.#ctx.platform,

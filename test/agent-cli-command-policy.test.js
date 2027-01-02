@@ -2884,8 +2884,8 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     linkSync(lowerAtt, hardLinkAlias);
     assert.equal(isStoredAttachmentPathAllowed(db, hardLinkAlias, { attachmentRoot }), false);
 
-    if (process.platform !== "win32" && process.platform !== "darwin") {
-      const upperAtt = join(attDir, "Report.txt");
+    const upperAtt = join(attDir, "Report.txt");
+    if (!existsSync(upperAtt)) {
       writeFileSync(upperAtt, "different case file");
       assert.equal(isStoredAttachmentPathAllowed(db, upperAtt, { attachmentRoot }), false);
     }
@@ -2984,7 +2984,7 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     `);
     insertSource.run("ks_r4_clean", "email:me@example.com:1:clean_940", "email", "fp_r4_clean", null, JSON.stringify({ api_mid: "1:clean_940" }), nowIso);
     insertSource.run("ks_r4_spam_mid", "email:me@example.com:1:mixed_spam_942", "email", "fp_r4_spam_mid", null, JSON.stringify({ api_mid: "1:mixed_spam_942" }), nowIso);
-    insertSource.run("ks_r4_att_v2", "att:me@example.com:att_r4_spam_942", "attachment", "fp_r4_att_v2", null, JSON.stringify({ remote_id: "att_r4_spam_942" }), nowIso);
+    insertSource.run("ks_r4_att_v2", "att:me@example.com:att_r4_spam_942", "attachment", "fp_r4_att_v2", null, JSON.stringify({ api_mid: "2:mixed_spam_942", remote_id: "att_r4_spam_942" }), nowIso);
     insertSource.run("ks_r4_whole_thread", "email:me@example.com:1:mixed_clean_941", "email", "fp_r4_whole_thread", null, JSON.stringify({ api_mid: "1:mixed_clean_941" }), nowIso);
     insertSource.run("ks_r4_derived_spam", "derived:r4_spam", "derived", "fp_r4_derived_spam", "ks_r4_spam_mid", "{}", nowIso);
 
@@ -3313,6 +3313,247 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
         }),
         (err) => err.code === "SPAM_BLOCKED" && err.status === 403,
       );
+    });
+
+    // R5-B01: rawInput.changes map entries inspect move_path/movePath, forbidden targets, and patch keys
+    const workDirR5 = join(caseRoot, "r5-work");
+    mkdirSync(workDirR5, { recursive: true });
+    const outsideTargetR5 = join(dirname(workDirR5), "outside-r5-b01.txt");
+    for (const changesMap of [
+      { "inside.txt": { type: "update", move_path: outsideTargetR5 } },
+      { "inside.txt": { type: "update", movePath: outsideTargetR5 } },
+      { "inside.txt": { type: "update", move_path: "zy-mail.cmd" } },
+      { "inside.txt": { type: "update", unified_diff: `--- a/inside.txt\n+++ b/${outsideTargetR5}\n@@ -1 +1 @@\n-a\n+b\n` } },
+      { "inside.txt": { type: "update", patch: "not-a-valid-header" } },
+      { "inside.txt": "not-a-plain-object" },
+    ]) {
+      const perm = classifyToolCallPermission({
+        toolCall: { kind: "edit", rawInput: { changes: changesMap } },
+        sessionCwd: workDirR5,
+        attachmentRoot,
+        db,
+        platform: "win32",
+      });
+      assert.equal(perm.level, "L3", `Expected L3 for changes map ${JSON.stringify(changesMap)}`);
+    }
+    const permArrPatch = classifyToolCallPermission({
+      toolCall: {
+        kind: "edit",
+        rawInput: {
+          files: [{
+            path: join(workDirR5, "inside.txt"),
+            unified_diff: `--- a/inside.txt\n+++ b/${outsideTargetR5}\n@@ -1 +1 @@\n-a\n+b\n`,
+          }],
+        },
+      },
+      sessionCwd: workDirR5,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(permArrPatch.level, "L3");
+
+    // R5-M01: nested toolCall.content blocks inspect resource_link / resource URIs and fail closed when missing
+    const outsideUriR5 = pathToFileURL(outsideTargetR5).href;
+    for (const contentBlock of [
+      { type: "content", content: { type: "resource_link", uri: outsideUriR5 } },
+      { type: "resource", resource: { uri: outsideUriR5 } },
+      { type: "content", content: { type: "resource", resource: { uri: outsideUriR5 } } },
+      { type: "resource_link" },
+      { type: "resource", resource: {} },
+    ]) {
+      const perm = classifyToolCallPermission({
+        toolCall: { kind: "read", content: [contentBlock] },
+        sessionCwd: workDirR5,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(perm.level, "L3", `Expected L3 for content block ${JSON.stringify(contentBlock)}`);
+    }
+    const cyclicBlock = { type: "content" };
+    cyclicBlock.content = cyclicBlock;
+    assert.equal(
+      classifyToolCallPermission({
+        toolCall: { kind: "read", content: [cyclicBlock] },
+        sessionCwd: workDirR5,
+        attachmentRoot,
+        db,
+      }).level,
+      "L3",
+    );
+
+    // R5-M02: remote_id check is scoped to parent email (no false positive from unrelated spam email)
+    insertEmail(db, { id: 980, apiMid: "mid_r5_980", messageId: "<msg-r5-980@example.com>", threadId: "th_r5_m02_clean", subject: "R5-M02 clean" });
+    insertEmail(db, { id: 981, apiMid: "mid_r5_981", messageId: "<msg-r5-981@example.com>", threadId: "th_r5_m02_spam", subject: "R5-M02 spam" });
+    insertTriage(db, { emailId: 981, state: "spam" });
+    insertAttachment(db, { id: 9801, emailId: 980, filename: "clean.txt", remoteId: "1" });
+    insertAttachment(db, { id: 9811, emailId: 981, filename: "spam.txt", remoteId: "1" });
+    assert.equal(
+      isKnowledgeSourceSpam(db, {
+        source_version_id: "sv_r5_m02_clean_eid",
+        source_kind: "attachment",
+        locator: { remote_id: "1", email_id: 980 },
+      }),
+      false,
+    );
+    assert.equal(
+      isKnowledgeSourceSpam(db, {
+        source_version_id: "sv_r5_m02_clean_mid",
+        source_kind: "attachment",
+        locator: { remote_id: "1", message_id: "<msg-r5-980@example.com>" },
+      }),
+      false,
+    );
+    assert.equal(
+      isKnowledgeSourceSpam(db, {
+        source_version_id: "sv_r5_m02_unscoped",
+        source_kind: "attachment",
+        locator: { remote_id: "1" },
+      }),
+      false,
+    );
+    assert.equal(
+      isKnowledgeSourceSpam(db, {
+        source_version_id: "sv_r5_m02_spam_eid",
+        source_kind: "attachment",
+        locator: { remote_id: "1", email_id: 981 },
+      }),
+      true,
+    );
+
+    // R5-M03: readDailyContextPage keeps raw offset space so page 2 does not skip clean items
+    const taskItemsR5 = [];
+    for (let i = 0; i < 3; i += 1) {
+      taskItemsR5.push({ id: `s${i}`, email_id: 981, title: `Spam task ${i}` });
+    }
+    for (let i = 0; i < 15; i += 1) {
+      taskItemsR5.push({ id: `c${i}`, email_id: 980, title: `Clean task ${i}` });
+    }
+    const lkItemsR5 = [];
+    for (let i = 0; i < 2; i += 1) {
+      lkItemsR5.push({ entry_id: keSpamCurrId, title: `Spam lk ${i}` });
+    }
+    for (let i = 0; i < 8; i += 1) {
+      lkItemsR5.push({ entry_id: keCleanId, title: `Clean lk ${i}` });
+    }
+    const ctxR5 = await prepareDailyAnalysisContext({
+      briefing,
+      principal,
+      signer,
+      local: {
+        tasks: async () => ({ items: taskItemsR5, complete: true }),
+        knowledge: async () => ({ items: lkItemsR5, complete: true }),
+      },
+    });
+    withCallerEnv("desktop-agent-handoff", () => {
+      const page2Tasks = readDailyContextPage({
+        context: ctxR5,
+        pages: ctxR5.pages,
+        input: { run_id: runId, section: "tasks", cursor: ctxR5.next_refs.tasks },
+        principal,
+        signer,
+        briefing,
+        db,
+      });
+      assert.deepEqual(
+        page2Tasks.items.map((t) => t.id),
+        ["c9", "c10", "c11", "c12", "c13", "c14"],
+      );
+      assert.equal(page2Tasks.next_cursor, null);
+
+      const page1Tasks = readDailyContextPage({
+        context: ctxR5,
+        pages: ctxR5.pages,
+        input: { run_id: runId, section: "tasks" },
+        principal,
+        signer,
+        briefing,
+        db,
+      });
+      assert.equal(page1Tasks.items.length, 12);
+      assert.equal(page1Tasks.items[0].id, "c0");
+      assert.equal(page1Tasks.items[11].id, "c11");
+      assert.ok(page1Tasks.next_cursor);
+      const page2FromPage1 = readDailyContextPage({
+        context: ctxR5,
+        pages: ctxR5.pages,
+        input: { run_id: runId, section: "tasks", cursor: page1Tasks.next_cursor },
+        principal,
+        signer,
+        briefing,
+        db,
+      });
+      assert.deepEqual(page2FromPage1.items.map((t) => t.id), ["c12", "c13", "c14"]);
+      assert.equal(page2FromPage1.next_cursor, null);
+
+      const page2Lk = readDailyContextPage({
+        context: ctxR5,
+        pages: ctxR5.pages,
+        input: { run_id: runId, section: "local_knowledge", cursor: ctxR5.next_refs.local_knowledge },
+        principal,
+        signer,
+        briefing,
+        db,
+      });
+      assert.deepEqual(
+        page2Lk.items.map((k) => k.title),
+        ["Clean lk 4", "Clean lk 5", "Clean lk 6", "Clean lk 7"],
+      );
+      assert.equal(page2Lk.next_cursor, null);
+    });
+
+    // R5-M04: topic show (contexts.get) and context pack report spam-filtered knowledge counts consistently
+    const keR5CleanId = newPublicId("ke");
+    const krR5CleanId = newPublicId("kr");
+    const keR5SpamId = newPublicId("ke");
+    const krR5SpamId = newPublicId("kr");
+    db.transaction(() => {
+      insertEntry.run(keR5CleanId, krR5CleanId, 1, nowIso, nowIso);
+      insertRev.run(krR5CleanId, keR5CleanId, 1, null, "create", "R5 clean entry", "Clean claim", makeDoc("Clean doc"), makeCitations("ks_r4_clean"), "ch_r5_clean_1", "rh_r5_clean_1", nowIso);
+      insertEntry.run(keR5SpamId, krR5SpamId, 1, nowIso, nowIso);
+      insertRev.run(krR5SpamId, keR5SpamId, 1, null, "create", "R5 spam entry", "Spam claim", makeDoc("Spam doc"), makeCitations("ks_r4_spam_mid"), "ch_r5_spam_1", "rh_r5_spam_1", nowIso);
+    })();
+    const topicR5 = withCallerEnv(undefined, () => ctxSvc.create({
+      request_id: "req_r5_m04_ctx_01",
+      actor: "tester",
+      kind: "topic",
+      title: "R5-M04 topic",
+    }));
+    withCallerEnv(undefined, () => {
+      ctxSvc.link({
+        context_id: topicR5.context.context_id,
+        request_id: "req_r5_m04_link_k1",
+        actor: "tester",
+        expected_version: 1,
+        target: { type: "knowledge", id: keR5CleanId },
+      });
+      ctxSvc.link({
+        context_id: topicR5.context.context_id,
+        request_id: "req_r5_m04_link_k2",
+        actor: "tester",
+        expected_version: 2,
+        target: { type: "knowledge", id: keR5SpamId },
+      });
+    });
+
+    const agentContextSvcR5 = createAgentContextService({ db, attachmentRoot });
+    const packSvcR5 = createContextPackService({
+      db,
+      agentContextService: agentContextSvcR5,
+      situationService: sitSvc,
+      readService: readSvc,
+      contextService: ctxSvc,
+    });
+    withCallerEnv("desktop-agent-handoff", () => {
+      const shown = ctxSvc.get({ context_id: topicR5.context.context_id });
+      assert.equal(shown.context.knowledge_count, 1);
+      assert.equal(shown.detail.linked_knowledge.total_count, 1);
+      assert.equal(shown.detail.linked_knowledge.truncated, false);
+      assert.equal(ctxSvc.list({ kind: "topic" }).find((c) => c.context_id === topicR5.context.context_id).knowledge_count, 1);
+
+      const packRes = packSvcR5.getContextPack({ context_id: topicR5.context.context_id });
+      assert.equal(packRes.context.context.knowledge_count, 1);
+      assert.equal(packRes.context.linked_knowledge_total_count, 1);
+      assert.equal(packRes.context.linked_knowledge_truncated, false);
     });
   });
 });

@@ -65,9 +65,9 @@ export async function prepareDailyAnalysisContext({ briefing, principal, local, 
   return context;
 }
 
-function filterDailyContextTasksForAgent(items, db) {
-  if (!Array.isArray(items) || !isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
-    return items;
+function createDailyTaskFilter(db) {
+  if (!isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
+    return null;
   }
   let lookupActionEmail = null;
   try {
@@ -75,7 +75,7 @@ function filterDailyContextTasksForAgent(items, db) {
   } catch {
     lookupActionEmail = null;
   }
-  return items.filter((item) => {
+  return (item) => {
     if (!item || typeof item !== 'object') return true;
     const emailId = Number(item.email_id);
     if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) return false;
@@ -86,14 +86,14 @@ function filterDailyContextTasksForAgent(items, db) {
       if (row && Number.isSafeInteger(Number(row.email_id)) && isEmailSpam(db, Number(row.email_id))) return false;
     }
     return true;
-  });
+  };
 }
 
-function filterDailyContextKnowledgeForAgent(items, db) {
-  if (!Array.isArray(items) || !isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
-    return items;
+function createDailyKnowledgeFilter(db) {
+  if (!isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
+    return null;
   }
-  return items.filter((item) => {
+  return (item) => {
     if (!item || typeof item !== 'object') return true;
     const emailId = Number(item.email_id);
     if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) return false;
@@ -110,7 +110,7 @@ function filterDailyContextKnowledgeForAgent(items, db) {
       }
     }
     return true;
-  });
+  };
 }
 
 export function readDailyContextPage({ context, pages, input, principal, signer, briefing, db = null }) {
@@ -126,15 +126,37 @@ export function readDailyContextPage({ context, pages, input, principal, signer,
       || token.fingerprint !== context.fingerprint || token.pages_hash !== evidenceHash(pages)) throw new KnowledgeError('INVALID_ARGUMENT');
     offset = token.offset;
   }
-  const sourceItems = input.section === 'tasks'
-    ? filterDailyContextTasksForAgent(pages[input.section], db)
-    : filterDailyContextKnowledgeForAgent(pages[input.section], db);
-  const limit = input.section === 'tasks' ? 12 : 6, items = sourceItems.slice(offset, offset + limit);
-  const next = offset + items.length;
+  const rawItems = Array.isArray(pages[input.section]) ? pages[input.section] : [];
+  const isAllowed = input.section === 'tasks'
+    ? createDailyTaskFilter(db)
+    : createDailyKnowledgeFilter(db);
+  const limit = input.section === 'tasks' ? 12 : 6;
+  const items = [];
+  let rawIdx = offset;
+  let hasMore = false;
+  if (!isAllowed) {
+    items.push(...rawItems.slice(offset, offset + limit));
+    rawIdx = offset + items.length;
+    hasMore = rawIdx < rawItems.length;
+  } else {
+    while (rawIdx < rawItems.length && items.length < limit) {
+      const candidate = rawItems[rawIdx];
+      rawIdx += 1;
+      if (isAllowed(candidate)) {
+        items.push(candidate);
+      }
+    }
+    for (let lookahead = rawIdx; lookahead < rawItems.length; lookahead += 1) {
+      if (isAllowed(rawItems[lookahead])) {
+        hasMore = true;
+        break;
+      }
+    }
+  }
   return {
-    run_id: context.run_id, section: input.section, items, next_cursor: next < sourceItems.length
+    run_id: context.run_id, section: input.section, items, next_cursor: hasMore
       ? signer.sign('daily-context-v1', {
-        run_id: context.run_id, section: input.section, offset: next, principal_id: principal.principal_id,
+        run_id: context.run_id, section: input.section, offset: rawIdx, principal_id: principal.principal_id,
         fingerprint: context.fingerprint, pages_hash: evidenceHash(pages)
       }) : null, coverage: context.coverage[input.section]
   };

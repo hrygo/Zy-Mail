@@ -68,4 +68,13 @@ describe("safe-agent-markdown", () => {
     });
     expect(container.textContent).toBe("1 & 2 and & and A");
   });
+
+  it("R5-N04: decodes numeric char refs directly without touching bare & or literal &amp;, substituting U+FFFD for invalid code points", async () => {
+    await act(async () => {
+      root.render(
+        <SafeAgentMarkdown markdown={"a & b, &amp;, &#65;, &#x42;, &#0;, &#xD800;, &#xDFFF;, &#x110000;"} />,
+      );
+    });
+    expect(container.textContent).toBe("a & b, &amp;, A, B, \uFFFD, \uFFFD, \uFFFD, \uFFFD");
+  });
 });

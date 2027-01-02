@@ -764,4 +764,79 @@ describe("AgentHubSettings", () => {
     const agentGetCalls = fetchMock.mock.calls.filter(([url]) => String(url) === "/api/agents").length;
     expect(agentGetCalls).toBeGreaterThanOrEqual(2);
   });
+
+  it("R5-M15: force-refreshes agents past coalescing on connect failure and ignores stale loadList responses", async () => {
+    const initial = makeAllFiveResponse();
+    const updated = makeAllFiveResponse();
+    updated.providers = updated.providers.map((p) =>
+      p.providerId === "workbuddy" ? { ...p, enabled: true, isDefault: true } : p,
+    );
+    updated.defaultProviderId = "workbuddy";
+
+    const resolvers: Array<(res: Response) => void> = [];
+    let getCount = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agents" || url === "/api/agents?refresh=1") {
+        getCount += 1;
+        return new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }
+      if (url === "/api/agents/workbuddy/connect" && init?.method === "POST") {
+        return new Response(JSON.stringify({ message: "连接中断" }), { status: 500 });
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      root.render(
+        <AgentHandoffProvider>
+          <AgentHubSettings isStandaloneDesktop={false} />
+        </AgentHandoffProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    // Resolve initial load so provider cards appear
+    await act(async () => {
+      resolvers[0](new Response(JSON.stringify(initial), { status: 200 }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const rescanBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-hub-rescan"]')!;
+    await act(async () => {
+      rescanBtn.click();
+      await Promise.resolve();
+    });
+    expect(getCount).toBe(2);
+
+    // Trigger connect failure while rescan #1 (getCount=2) is still pending:
+    // { force: true } MUST start a fresh GET (getCount=3) bypassing inflight coalescing.
+    const connectBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-connect-workbuddy"]')!;
+    await act(async () => {
+      connectBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getCount).toBe(3);
+
+    // Resolve newer GET (index 2) first, then stale GET (index 1) -> stale must NOT overwrite or clear error
+    await act(async () => {
+      resolvers[2](new Response(JSON.stringify(updated), { status: 200 }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolvers[1](new Response(JSON.stringify(initial), { status: 200 }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[data-testid="agent-hub-error"]')?.textContent).toContain("连接中断");
+    expect(container.querySelector('[data-testid="agent-provider-card-workbuddy"]')?.textContent).toContain("已接入");
+  });
 });
