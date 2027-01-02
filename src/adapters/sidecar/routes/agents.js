@@ -195,11 +195,14 @@ export function createRequireAgentRouteSecurity({
     }
 
     const fetchSite = request.headers["sec-fetch-site"];
-    if (typeof fetchSite === "string" && fetchSite.trim().toLowerCase() === "cross-site") {
-      throw new WorkspaceError("ORIGIN_FORBIDDEN", "Cross-site requests are forbidden", {
-        status: 403,
-        retryable: false,
-      });
+    if (typeof fetchSite === "string") {
+      const normalizedFetchSite = fetchSite.trim().toLowerCase();
+      if (normalizedFetchSite !== "same-origin" && normalizedFetchSite !== "none") {
+        throw new WorkspaceError("ORIGIN_FORBIDDEN", "Cross-site requests are forbidden", {
+          status: 403,
+          retryable: false,
+        });
+      }
     }
 
     if (request.method === "POST" || request.method === "PATCH") {

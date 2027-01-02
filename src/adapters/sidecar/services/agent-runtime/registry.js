@@ -70,7 +70,7 @@ export const AGENT_PROVIDER_SPECS = freezeDeep([
         "--tools",
         "Bash",
         "--allowedTools",
-        "Bash(zy-mail:*)",
+        "Bash(zy-mail *)",
         "--disallowedTools",
         "Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch",
       ],
@@ -294,7 +294,21 @@ export function resolvePlatformCandidateEntries(spec, {
   return [];
 }
 
-function matchInvocationByBasename(spec, binaryPath) {
+export function resolveHeadlessArgs(spec, platform = process.platform) {
+  if (!spec?.headlessCommand || !Array.isArray(spec.headlessCommand.args)) {
+    return [];
+  }
+  const args = [...spec.headlessCommand.args];
+  if (spec.providerId === "claude" && platform === "win32") {
+    const idx = args.indexOf("--allowedTools");
+    if (idx !== -1 && idx + 1 < args.length) {
+      args[idx + 1] = "Bash(zy-mail *),Bash(zy-mail.cmd *)";
+    }
+  }
+  return args;
+}
+
+function matchInvocationByBasename(spec, binaryPath, platform = process.platform) {
   if (!binaryPath) return null;
   const name = basename(String(binaryPath)).toLowerCase();
   const stem = name.replace(/\.(?:exe|cmd|bat|mjs|cjs|js)$/u, "");
@@ -311,7 +325,7 @@ function matchInvocationByBasename(spec, binaryPath) {
 
   if (spec.providerId === "codex") {
     if (stem === "codex" && spec.headlessCommand) {
-      return { transport: "headless", args: [...spec.headlessCommand.args] };
+      return { transport: "headless", args: resolveHeadlessArgs(spec, platform) };
     }
     if (stem === "codex-acp") {
       return { transport: "acp", args: [] };
@@ -321,7 +335,7 @@ function matchInvocationByBasename(spec, binaryPath) {
 
   if (spec.providerId === "claude") {
     if (stem === "claude" && spec.headlessCommand) {
-      return { transport: "headless", args: [...spec.headlessCommand.args] };
+      return { transport: "headless", args: resolveHeadlessArgs(spec, platform) };
     }
     if (stem === "claude-agent-acp") {
       return { transport: "acp", args: [] };
@@ -345,11 +359,11 @@ function matchInvocationByBasename(spec, binaryPath) {
  * Checks `basename(rawPath)` first so symlinks like `codex -> cli.js` preserve
  * the user-facing binary name, then falls back to `basename(realPath)`.
  */
-export function resolveInvocationForCustomBinary(spec, rawPath, realPath = null) {
-  const fromRaw = matchInvocationByBasename(spec, rawPath);
+export function resolveInvocationForCustomBinary(spec, rawPath, realPath = null, { platform = process.platform } = {}) {
+  const fromRaw = matchInvocationByBasename(spec, rawPath, platform);
   if (fromRaw) return fromRaw;
 
-  const fromReal = matchInvocationByBasename(spec, realPath);
+  const fromReal = matchInvocationByBasename(spec, realPath, platform);
   if (fromReal) return fromReal;
 
   if (spec.providerId === "workbuddy") {

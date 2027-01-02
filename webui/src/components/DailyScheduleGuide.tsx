@@ -182,15 +182,26 @@ function PromptCopy({
     generation.current += 1;
   }, []);
 
+  useEffect(() => {
+    setFeedback(undefined);
+  }, [prompt]);
+
   const enabledProviders = agentCtx ? agentCtx.providers.filter((p) => p.enabled) : [];
   const defaultAgent = agentCtx
     ? (enabledProviders.find((p) => p.providerId === agentCtx.defaultProviderId) ?? enabledProviders[0] ?? null)
     : null;
   const dailySlotKey = computeActiveSlotKey("daily_schedule");
   const activeDailyRun = agentCtx?.activeRunsBySlot[dailySlotKey];
+  const isDailyStarting = Boolean(agentCtx?.startingSlots?.[dailySlotKey]);
   const isDailyRunning = Boolean(
     activeDailyRun && (activeDailyRun.status === "running" || activeDailyRun.status === "waiting_permission"),
   );
+  const isDailyBusy = isDailyRunning || isDailyStarting;
+  const runningAgentName = activeDailyRun
+    ? (agentCtx?.providers.find((p) => p.providerId === activeDailyRun.providerId)?.displayName
+      ?? defaultAgent?.displayName
+      ?? "Agent")
+    : (defaultAgent?.displayName ?? "Agent");
 
   const selectText = useCallback(() => {
     textarea.current?.focus();
@@ -202,7 +213,7 @@ function PromptCopy({
   }, [feedback, selectText, showText]);
 
   const sendToAgent = async () => {
-    if (!agentCtx || !defaultAgent || disableDirectHandoff) return;
+    if (!agentCtx || !defaultAgent || disableDirectHandoff || isDailyStarting) return;
     if (isDailyRunning && activeDailyRun) {
       agentCtx.openDrawerForRun(activeDailyRun.runId, {
         sourceKind: "daily_schedule",
@@ -256,12 +267,16 @@ function PromptCopy({
           <button
             type="button"
             className="btn btn-md btn-primary"
-            disabled={disabled}
-            aria-busy={isDailyRunning || undefined}
+            disabled={disabled || isDailyStarting}
+            aria-busy={isDailyBusy || undefined}
             data-testid="daily-schedule-agent-run-btn"
             onClick={() => void sendToAgent()}
           >
-            {isDailyRunning ? `${defaultAgent.displayName} 运行中…` : `交给 ${defaultAgent.displayName}`}
+            {isDailyRunning
+              ? `${runningAgentName} 运行中…`
+              : isDailyStarting
+                ? `正在启动 ${defaultAgent.displayName}…`
+                : `交给 ${defaultAgent.displayName}`}
           </button>
         )}
         <button type="button" ref={copyButton} className={`btn btn-md ${transferred || (!disableDirectHandoff && defaultAgent) ? "btn-secondary" : "btn-primary"}`}
@@ -277,7 +292,7 @@ function PromptCopy({
       <div className="daily-schedule__message" role="status">
         {feedback === "manual" && showText && <p>剪贴板不可用，可以全选并手动复制。</p>}
         {feedback === "agent_run" && (
-          <p>已启动 {defaultAgent?.displayName ?? "Agent"} 协作分析，请在右侧实时会话抽屉中查看进度并按需审批。</p>
+          <p>已启动 {runningAgentName} 协作分析，请在右侧实时会话抽屉中查看进度并按需审批。</p>
         )}
         {feedback === "cancelled" && <p>已取消填入对话。</p>}
         {feedback === "clipboard" && (

@@ -4,10 +4,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
+  symlinkSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -313,6 +317,10 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     const child = spawn(process.execPath, ["--input-type=module", "-e", childScript, lockPath, childReadyMarker], {
       stdio: "ignore",
     });
+    const exitPromise = new Promise((resolveExit, rejectExit) => {
+      child.once("exit", (code, signal) => resolveExit({ code, signal }));
+      child.once("error", rejectExit);
+    });
     const waitStart = Date.now();
     while (!existsSync(childReadyMarker) && Date.now() - waitStart < 3_000) {
       await new Promise((r) => setTimeout(r, 10));
@@ -324,7 +332,8 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     assert.equal(receipt.ok, true);
     assert.equal(existsSync(lockPath), false);
 
-    await new Promise((resolveExit) => child.on("exit", resolveExit));
+    const exitResult = await exitPromise;
+    assert.equal(exitResult.code, 0);
 
     // 6. Orphan backup cleanup removes dead-PID backups and preserves live-PID backups
     const backupRoot = join(hostParent, ".zy-mail-backups", "zy-mail");
@@ -608,6 +617,10 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     const completionFiles = readdirSync(jobRoot)
       .filter((name) => name.startsWith("skill-opencode-") && name.endsWith(".json"));
     assert.equal(completionFiles.length, 2);
+    for (const fileName of completionFiles) {
+      assert.equal(fileName.includes(":"), false, `completion filename must not contain ':' (${fileName})`);
+      assert.match(fileName, /^skill-opencode-[0-9a-f]{12}\.json$/u);
+    }
     assert.equal(existsSync(join(jobRoot, "skill-opencode.json")), false);
 
     // Idempotent retry must succeed with zero UPGRADE_SKILL_CONFLICT.
@@ -724,5 +737,104 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     assert.equal(finalized.results[0].code, "SKILL_HOST_LOCKED");
     assert.equal(finalized.results[1].ok, true);
     assert.equal(finalized.results[1].removed, true);
+  });
+
+  it("fail-closes releaseLockFile on corrupt JSON / missing or wrong token, sweeps orphan staging and stale lock files, and forwards platform on rollback", () => {
+    const hostParent = join(ctx.home, ".codebuddy");
+    mkdirSync(hostParent, { recursive: true });
+    const host = {
+      id: "codebuddy",
+      parent: hostParent,
+      path: join(hostParent, "skills", "zy-mail"),
+    };
+    const lockPath = join(hostParent, SKILL_HOST_LOCK_FILENAME);
+
+    // 1. R2-M11: Corrupt JSON in lock file -> releaseLockFile must fail-closed (not unlink)
+    withSkillHostLock(host, () => {
+      writeFileSync(lockPath, "{truncated-mid-write", "utf8");
+    });
+    assert.equal(existsSync(lockPath), true);
+    assert.equal(readFileSync(lockPath, "utf8"), "{truncated-mid-write");
+    unlinkSync(lockPath);
+
+    // 2. R2-M11: Lock file missing token field -> fail-closed (not unlink)
+    const missingTokenPayload = JSON.stringify({ pid: process.pid, createdAt: Date.now() });
+    withSkillHostLock(host, () => {
+      writeFileSync(lockPath, missingTokenPayload, "utf8");
+    });
+    assert.equal(existsSync(lockPath), true);
+    assert.equal(readFileSync(lockPath, "utf8"), missingTokenPayload);
+    unlinkSync(lockPath);
+
+    // 3. R2-M11: Lock file with mismatched token -> fail-closed (not unlink)
+    const foreignTokenPayload = JSON.stringify({ pid: process.pid, createdAt: Date.now(), token: "foreign-owner" });
+    withSkillHostLock(host, () => {
+      writeFileSync(lockPath, foreignTokenPayload, "utf8");
+    });
+    assert.equal(existsSync(lockPath), true);
+    assert.equal(readFileSync(lockPath, "utf8"), foreignTokenPayload);
+    unlinkSync(lockPath);
+
+    // 4. R2-M11 + R2-N02: cleanupOrphanSkillBackups sweeps dead-PID stale lock temp files and staging-<pid>-* dirs
+    const dead = deadPid();
+    const staleDeadLock = join(hostParent, `${SKILL_HOST_LOCK_FILENAME}.stale-${dead}-deadbeef`);
+    const staleLiveLock = join(hostParent, `${SKILL_HOST_LOCK_FILENAME}.stale-${process.pid}-aabbccdd`);
+    writeFileSync(staleDeadLock, "stale", "utf8");
+    writeFileSync(staleLiveLock, "live-stale", "utf8");
+
+    // Works even before .zy-mail-backups exists
+    const staleOnlyCleanup = cleanupOrphanSkillBackups(hostParent);
+    assert.equal(staleOnlyCleanup.ok, true);
+    assert.equal(staleOnlyCleanup.removed.includes(staleDeadLock), true);
+    assert.equal(staleOnlyCleanup.retained.includes(staleLiveLock), true);
+    assert.equal(existsSync(staleDeadLock), false);
+    assert.equal(existsSync(staleLiveLock), true);
+
+    const backupRoot = join(hostParent, ".zy-mail-backups", "zy-mail");
+    const deadStaging = join(backupRoot, `staging-${dead}-11223344aa`);
+    const liveStaging = join(backupRoot, `staging-${process.pid}-55667788bb`);
+    mkdirSync(deadStaging, { recursive: true });
+    mkdirSync(liveStaging, { recursive: true });
+    writeFileSync(join(deadStaging, "SKILL.md"), "orphan-stage");
+    writeFileSync(join(liveStaging, "SKILL.md"), "live-stage");
+
+    const stagingCleanup = cleanupOrphanSkillBackups(hostParent);
+    assert.equal(stagingCleanup.ok, true);
+    assert.equal(stagingCleanup.removed.includes(deadStaging), true);
+    assert.equal(stagingCleanup.retained.includes(liveStaging), true);
+    assert.equal(existsSync(deadStaging), false);
+    assert.equal(existsSync(liveStaging), true);
+
+    // 5. R2-N02: rollbackAgentSkill forwards explicit platform cleanly when restoring a symlink target
+    const bundle = createSyntheticBundle(ctx.caseRoot, "rollback-platform");
+    const symlinkTarget = join(ctx.caseRoot, "legacy-symlink-target");
+    mkdirSync(symlinkTarget, { recursive: true });
+    mkdirSync(join(hostParent, "skills"), { recursive: true });
+    symlinkSync(symlinkTarget, host.path, "dir");
+
+    const installedOverLink = installAgentSkill({
+      sourceDir: bundle,
+      home: ctx.home,
+      env: {},
+      platform: "darwin",
+      onlyHosts: ["codebuddy"],
+    });
+    assert.equal(installedOverLink.status, "installed");
+    assert.equal(lstatSync(host.path).isSymbolicLink(), false);
+    // Strip link_type so rollbackSkillBundle relies on the forwarded `platform` parameter
+    const receiptWithoutLinkType = {
+      ...installedOverLink.receipts[0],
+      previous: { type: "symlink", link: symlinkTarget },
+    };
+    const rolledBack = rollbackAgentSkill({
+      skill: {
+        ...installedOverLink,
+        receipts: [receiptWithoutLinkType],
+      },
+      platform: process.platform,
+    });
+    assert.equal(rolledBack.ok, true);
+    assert.equal(lstatSync(host.path).isSymbolicLink(), true);
+    assert.equal(readlinkSync(host.path), symlinkTarget);
   });
 });

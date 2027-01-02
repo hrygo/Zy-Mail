@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
 
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
 import { createObjectStore } from "../workspace/object-store.js";
 import { createResourceService } from "../knowledge/resources.js";
 import { KNOWLEDGE_ERROR_CATALOG } from "../knowledge/errors.js";
@@ -10,6 +11,12 @@ import { hashCanonical } from "../workspace/canonical.js";
 import { IDEMPOTENCY_KEY_PATTERN_SOURCE, isIdempotencyKey } from "../workspace/ids.js";
 import { WorkspaceError } from "../workspace/errors.js";
 import { sensitivityRank, toPublicSensitivity, toStorageSensitivity } from "../workspace/sensitivity.js";
+import {
+  hasSymlinkSegmentInsideRoot,
+  isPathInsideZymailHome,
+  isPathStrictlyInside,
+  resolveAgentWorkspaceRoot,
+} from "./agent-workspace-path.js";
 import { MAX_SEND_ATTACHMENT_BYTES } from "./send-attachments.js";
 
 /**
@@ -293,8 +300,35 @@ export async function importLocalAttachment({
   const operationId = assertRequest(requestId);
   const createdBy = assertActor(actor);
   const storageSensitivity = toStorageSensitivity(sensitivity);
-  const roots = normalizedRoots(importRoots, { required: requireImportRoots });
+  const agentHandoff = isAgentHandoffCaller();
+  let agentWorkspaceRoot = null;
+  let roots;
+  if (agentHandoff) {
+    agentWorkspaceRoot = resolveAgentWorkspaceRoot();
+    if (!agentWorkspaceRoot) {
+      throw importError(
+        "IMPORT_SCOPE_REQUIRED",
+        "Agent workspace root could not be verified, so no local file can be imported.",
+        403,
+        { authorized_root_count: 0 },
+      );
+    }
+    roots = [agentWorkspaceRoot];
+  } else {
+    roots = normalizedRoots(importRoots, { required: requireImportRoots });
+  }
   const canonicalPath = await resolveImportPath(path, roots);
+  if (agentHandoff) {
+    if (!isPathStrictlyInside(canonicalPath, agentWorkspaceRoot)) {
+      throw importError("IMPORT_SCOPE_REQUIRED", "The local file is outside the authorized agent workspace", 403, { authorized_root_count: 1 });
+    }
+    if (isPathInsideZymailHome(canonicalPath)) {
+      throw importError("IMPORT_SCOPE_REQUIRED", "The local file inside ZYMAIL_HOME is forbidden", 403, { authorized_root_count: 1 });
+    }
+    if (hasSymlinkSegmentInsideRoot(agentWorkspaceRoot, resolve(path))) {
+      throw importError("ATTACHMENT_IMPORT_SYMLINK_REFUSED", "The local file path traverses a symbolic link", 400, { field: "path" });
+    }
+  }
   const displayName = importDisplayName(filename, basename(canonicalPath));
   const mediaType = importMediaTypeFor(displayName);
 

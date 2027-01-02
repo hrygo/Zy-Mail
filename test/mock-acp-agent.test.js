@@ -23,6 +23,20 @@ import { MOCK_ACP_AGENT_PATH, readMockAcpAudit } from "./helpers/mock-acp-agent.
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const ZYMAIL_BIN = join(REPO_ROOT, "bin", "zy-mail.js");
 
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitUntil(predicate, { timeoutMs = 8000, intervalMs = 20, label = "condition" } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const val = await predicate();
+    if (val) return val;
+    await sleep(intervalMs);
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
+}
+
 const LOCKED_INITIALIZE_PARAMS = Object.freeze({
   protocolVersion: 1,
   clientInfo: { name: "zy-mail", version: "2.7.0-test" },
@@ -240,7 +254,7 @@ function createAcpTestClient(ctx, { scenario = {}, args = [], detached = false, 
     } catch {}
     const exitedNaturally = await Promise.race([
       exitPromise.then(() => true),
-      new Promise((r) => setTimeout(() => r(false), 500)),
+      new Promise((r) => setTimeout(() => r(false), 1000)),
     ]);
     if (!exitedNaturally && !exited) {
       await terminate("SIGKILL");
@@ -702,9 +716,9 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
   });
 
   it("simulates hang=true (ignores session/cancel) and verifies SIGTERM / SIGKILL process-group termination", async () => {
-    // Case A: hang ignores session/cancel, dies on SIGTERM
+    // Case A: hang ignores session/cancel, dies on SIGTERM (POSIX) or SIGKILL (Windows)
     const hangTerm = spawnClient({
-      detached: true,
+      detached: process.platform !== "win32",
       scenario: {
         chunks: ["Hanging now..."],
         hang: true,
@@ -722,11 +736,27 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     await hangTerm.waitForNotification(
       (n) => n.method === "session/update" && n.params?.update?.sessionUpdate === "agent_message_chunk",
     );
-    // Give the mock a moment to enter hang state, then send session/cancel
-    await new Promise((r) => setTimeout(r, 40));
+    await waitUntil(() => hangTerm.readAudit().some((e) => e.type === "hang_entered"), {
+      label: "hangTerm entered hang state",
+    });
     hangTerm.notify("session/cancel", { sessionId: sidA });
-    await new Promise((r) => setTimeout(r, 80));
+    await waitUntil(
+      () => hangTerm.readAudit().some((e) => e.type === "session/cancel" && e.ignoredDueToHang === true),
+      { label: "hangTerm recorded ignored session/cancel" },
+    );
+    await sleep(200);
     assert.equal(hangTerm.exited, false, "hang=true must remain alive after session/cancel");
+
+    if (process.platform === "win32") {
+      // Windows lacks catchable POSIX SIGTERM / negative-PID process-group signaling;
+      // verify clean forced termination and skip POSIX-only Case B.
+      await hangTerm.terminate("SIGKILL");
+      assert.equal(hangTerm.exited, true);
+      const termAudit = hangTerm.readAudit();
+      assert.ok(termAudit.some((e) => e.type === "session/cancel" && e.ignoredDueToHang === true));
+      assert.ok(termAudit.some((e) => e.type === "hang_entered"));
+      return;
+    }
 
     const termExit = await hangTerm.terminate("SIGTERM");
     assert.equal(termExit.signal, "SIGTERM");
@@ -734,7 +764,7 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     assert.ok(termAudit.some((e) => e.type === "session/cancel" && e.ignoredDueToHang === true));
     assert.ok(termAudit.some((e) => e.type === "hang_entered"));
 
-    // Case B: hang + ignoreSigterm requires SIGKILL
+    // Case B (POSIX-only): hang + ignoreSigterm requires SIGKILL via process-group signal
     const hangKill = spawnClient({
       detached: true,
       scenario: {
@@ -755,11 +785,17 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
     await hangKill.waitForNotification(
       (n) => n.method === "session/update" && n.params?.update?.sessionUpdate === "agent_message_chunk",
     );
-    await new Promise((r) => setTimeout(r, 40));
+    await waitUntil(() => hangKill.readAudit().some((e) => e.type === "hang_entered"), {
+      label: "hangKill entered hang state",
+    });
 
-    // Send SIGTERM directly to detached process group without awaiting exit
+    // Send SIGTERM directly to detached POSIX process group without awaiting exit
     process.kill(-hangKill.child.pid, "SIGTERM");
-    await new Promise((r) => setTimeout(r, 80));
+    await waitUntil(
+      () => hangKill.readAudit().some((e) => e.type === "signal" && e.signal === "SIGTERM" && e.ignored === true),
+      { label: "hangKill recorded ignored SIGTERM" },
+    );
+    await sleep(200);
     assert.equal(hangKill.exited, false, "ignoreSigterm=true must survive SIGTERM");
 
     const killExit = await hangKill.terminate("SIGKILL");
@@ -880,6 +916,9 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
+    const childClosePromise = new Promise((resolveClose) => {
+      child.once("close", resolveClose);
+    });
     try {
       const receivedText = [];
       const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
@@ -914,7 +953,16 @@ describe("T02: Mock ACP v1 Agent fixture", () => {
       assert.equal(receivedText.join(""), "SDK interop OK!");
       conn.close();
     } finally {
+      try { child.stdin?.end(); } catch {}
       try { child.kill("SIGTERM"); } catch {}
+      const closed = await Promise.race([
+        childClosePromise.then(() => true),
+        sleep(1000).then(() => false),
+      ]);
+      if (!closed) {
+        try { child.kill("SIGKILL"); } catch {}
+        await childClosePromise;
+      }
     }
   });
 });

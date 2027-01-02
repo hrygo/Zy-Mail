@@ -206,8 +206,8 @@ export const CLI_COMMAND_POLICY = freezeDeep({
       show: "L1",
       validate: "L1",
       render: "L2",
-      init: "L2",
-      "signature-create": "L2",
+      init: "L3",
+      "signature-create": "L3",
     },
   },
   policy: {
@@ -251,8 +251,8 @@ export const CLI_COMMAND_POLICY = freezeDeep({
   migration: {
     defaultLevel: "L3",
     subcommands: {
-      inspect: "L1",
-      status: "L1",
+      inspect: "L3",
+      status: "L3",
       prepare: "L3",
       refresh: "L3",
       apply: "L3",
@@ -352,27 +352,48 @@ export function isHeadlessAgentTransport(env = process.env) {
   return env?.ZYMAIL_AGENT_TRANSPORT === AGENT_TRANSPORT_HEADLESS;
 }
 
-const SHELL_METACHARACTER_CHECKS = Object.freeze([
-  { name: "null_byte", pattern: /\0/ },
-  { name: "newline", pattern: /[\n\r]/ },
-  { name: "semicolon", pattern: /;/ },
-  { name: "ampersand", pattern: /&/ },
-  { name: "pipe", pattern: /\|/ },
-  { name: "dollar_expansion", pattern: /\$/ },
-  { name: "backtick", pattern: /`/ },
-  { name: "bang_expansion", pattern: /!/ },
-  { name: "percent_expansion", pattern: /%/ },
-  { name: "redirection", pattern: /[<>]/ },
-]);
+const UNQUOTED_METACHAR_MAP = Object.freeze({
+  ";": "semicolon",
+  "&": "ampersand",
+  "|": "pipe",
+  "$": "dollar_expansion",
+  "`": "backtick",
+  "!": "bang_expansion",
+  "%": "percent_expansion",
+  "<": "redirection",
+  ">": "redirection",
+  "(": "shell_syntax",
+  ")": "shell_syntax",
+  "{": "shell_syntax",
+  "}": "shell_syntax",
+  "^": "shell_syntax",
+  "~": "glob_or_tilde",
+  "*": "glob_or_tilde",
+  "?": "glob_or_tilde",
+  "[": "glob_or_tilde",
+  "]": "glob_or_tilde",
+  "\\": "backslash_escape",
+});
+
+const DOUBLE_QUOTED_METACHAR_MAP = Object.freeze({
+  "$": "dollar_expansion",
+  "`": "backtick",
+  "!": "bang_expansion",
+  "%": "percent_expansion",
+});
+
+const WIN32_ARRAY_METACHAR_RE = /[;&|$`!%<>^"]/;
 
 /**
- * Inspect a raw shell command string for forbidden metacharacters or expansions.
- * Returns the matched pattern name, or `null` when clean.
+ * Inspect a raw shell command string for forbidden metacharacters or expansions
+ * using lexical quote-state rules. Returns the matched detail name, or `null`
+ * when clean (or when the failure is non-metacharacter like empty/unclosed quote).
  */
-export function detectShellMetacharacter(rawCommand) {
+export function detectShellMetacharacter(rawCommand, options = {}) {
   if (typeof rawCommand !== "string") return "non_string_command";
-  for (const check of SHELL_METACHARACTER_CHECKS) {
-    if (check.pattern.test(rawCommand)) return check.name;
+  const lexed = tokenizeShellCommand(rawCommand, options);
+  if (!lexed.ok && lexed.reason === "shell_metacharacter") {
+    return lexed.detail ?? "shell_metacharacter";
   }
   return null;
 }
@@ -381,22 +402,34 @@ export function detectShellMetacharacter(rawCommand) {
  * Returns true if the raw shell command string contains any forbidden shell
  * metacharacter, variable expansion, newline, or unclosed quote.
  */
-export function hasShellMetacharacters(rawCommand) {
-  if (detectShellMetacharacter(rawCommand) !== null) return true;
-  return !tokenizeShellCommand(rawCommand).ok;
+export function hasShellMetacharacters(rawCommand, options = {}) {
+  if (typeof rawCommand !== "string") return true;
+  return !tokenizeShellCommand(rawCommand, options).ok;
 }
 
 /**
- * Lex a raw shell command string into tokens after rejecting forbidden shell
- * metacharacters and unclosed quotes.
+ * Lex a raw shell command string into tokens using quote-aware lexical state.
+ *
+ * - Globally rejects `\0`, `\r`, `\n`.
+ * - Outside quotes: rejects `; & | $ ` ! % < > ( ) { } ^ ~ * ? [ ] \`.
+ * - Inside double quotes `"..."`: rejects `$`, `` ` ``, `!`, `%` (and on
+ *   `win32` also rejects `\"` because `cmd.exe` does not escape quotes with `\`).
+ * - Inside single quotes `'...'`:
+ *   - POSIX (`platform !== "win32"`): allows literal characters including
+ *     `&`, `%`, `!`, `;`, `|`, `$`, `` ` ``, `<`, `>`, etc. (so `'R&D'`,
+ *     `'Q3 15%'`, `'已确认!'` work cleanly).
+ *   - Windows (`platform === "win32"`): `cmd.exe` does not treat `'` as a
+ *     quote delimiter, so metacharacters remain blocked inside `'...'`.
  */
-export function tokenizeShellCommand(rawCommand) {
+export function tokenizeShellCommand(rawCommand, { platform = process.platform } = {}) {
   if (typeof rawCommand !== "string") {
     return { ok: false, tokens: [], reason: "non_string_command" };
   }
-  const metachar = detectShellMetacharacter(rawCommand);
-  if (metachar !== null) {
-    return { ok: false, tokens: [], reason: "shell_metacharacter", detail: metachar };
+  if (rawCommand.includes("\0")) {
+    return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "null_byte" };
+  }
+  if (/[\r\n]/.test(rawCommand)) {
+    return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "newline" };
   }
 
   const tokens = [];
@@ -410,18 +443,48 @@ export function tokenizeShellCommand(rawCommand) {
       if (ch === "'") {
         quote = null;
       } else {
+        if (platform === "win32" && Object.hasOwn(UNQUOTED_METACHAR_MAP, ch)) {
+          return {
+            ok: false,
+            tokens: [],
+            reason: "shell_metacharacter",
+            detail: UNQUOTED_METACHAR_MAP[ch],
+          };
+        }
         current += ch;
       }
       continue;
     }
 
     if (quote === "\"") {
+      if (Object.hasOwn(DOUBLE_QUOTED_METACHAR_MAP, ch)) {
+        return {
+          ok: false,
+          tokens: [],
+          reason: "shell_metacharacter",
+          detail: DOUBLE_QUOTED_METACHAR_MAP[ch],
+        };
+      }
       if (ch === "\\") {
         const next = rawCommand[index + 1];
         if (next === undefined) {
           return { ok: false, tokens: [], reason: "unclosed_quote", detail: "trailing_escape" };
         }
-        if (next === "\"" || next === "\\" || next === "$" || next === "`") {
+        if (Object.hasOwn(DOUBLE_QUOTED_METACHAR_MAP, next)) {
+          return {
+            ok: false,
+            tokens: [],
+            reason: "shell_metacharacter",
+            detail: DOUBLE_QUOTED_METACHAR_MAP[next],
+          };
+        }
+        if (next === "\"") {
+          if (platform === "win32") {
+            return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "backslash_escape" };
+          }
+          current += next;
+          index += 1;
+        } else if (next === "\\") {
           current += next;
           index += 1;
         } else {
@@ -453,12 +516,13 @@ export function tokenizeShellCommand(rawCommand) {
       continue;
     }
 
-    if (ch === "~" || ch === "*" || ch === "?" || ch === "[" || ch === "]") {
-      return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "glob_or_tilde" };
-    }
-
-    if (ch === "\\") {
-      return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "backslash_escape" };
+    if (Object.hasOwn(UNQUOTED_METACHAR_MAP, ch)) {
+      return {
+        ok: false,
+        tokens: [],
+        reason: "shell_metacharacter",
+        detail: UNQUOTED_METACHAR_MAP[ch],
+      };
     }
 
     current += ch;
@@ -749,9 +813,10 @@ export function classifyZyMailArgv(argv) {
  * whose first token must identify the `zy-mail` executable.
  */
 export function parseAndClassifyZyMailCommand(commandOrArgv, options = {}) {
+  const { allowedExecutablePaths = null, platform = process.platform, resolvePath = null } = options ?? {};
   let tokens;
   if (typeof commandOrArgv === "string") {
-    const lexed = tokenizeShellCommand(commandOrArgv);
+    const lexed = tokenizeShellCommand(commandOrArgv, { platform });
     if (!lexed.ok) {
       return makeDenyResult(lexed.reason, { matchedFlag: lexed.detail ?? null });
     }
@@ -763,13 +828,16 @@ export function parseAndClassifyZyMailCommand(commandOrArgv, options = {}) {
     if (commandOrArgv.some((token) => /[\0\r\n]/.test(token))) {
       return makeDenyResult("shell_metacharacter", { matchedFlag: "newline_or_null" });
     }
+    const isWinBatch = platform === "win32" || /\.(?:cmd|bat)$/iu.test(commandOrArgv[0].trim());
+    if (isWinBatch && commandOrArgv.some((token) => WIN32_ARRAY_METACHAR_RE.test(token))) {
+      return makeDenyResult("shell_metacharacter", { matchedFlag: "win32_cmd_metacharacter" });
+    }
     tokens = commandOrArgv;
   } else {
     return makeDenyResult("invalid_command_input");
   }
 
   const [executable, ...restArgv] = tokens;
-  const { allowedExecutablePaths = null, platform = process.platform, resolvePath = null } = options ?? {};
   if (!isZyMailExecutableToken(executable, { allowedExecutablePaths, platform, resolvePath })) {
     return makeDenyResult("not_zymail_command");
   }

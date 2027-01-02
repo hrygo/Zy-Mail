@@ -95,6 +95,7 @@ const SAFE_CLASSES = new Set([
   "compose-code-block",
   "compose-inline-code",
   "compose-callout",
+  "ReferenceQuote",
 ]);
 
 function sanitizeAttributes(node, tagName) {
@@ -110,7 +111,10 @@ function sanitizeAttributes(node, tagName) {
     }
     if (name.startsWith("on") || name === "srcdoc" || name.startsWith("data-")) continue;
     if (name === "class") {
-      const classes = value.split(/\s+/).filter((className) => SAFE_CLASSES.has(className));
+      const classes = value
+        .split(/\s+/)
+        .map((className) => (className.toLowerCase() === "referencequote" ? "ReferenceQuote" : className))
+        .filter((className) => SAFE_CLASSES.has(className));
       if (classes.length > 0) attributes.push({ name: "class", value: classes.join(" ") });
       continue;
     }

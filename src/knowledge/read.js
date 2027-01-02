@@ -22,8 +22,17 @@
  * answer to an authorised question is how restricted text leaks into logs and
  * transcripts that the redaction was supposed to protect.
  */
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { KnowledgeError, KNOWLEDGE_ERROR_CATALOG, knowledgeErrorCode } from "./errors.js";
 import { authorizeRead } from "./policy.js";
+
+const SPAM_BLOCKED_ENTRY = Object.freeze({
+  http_status: 403,
+  retryable: false,
+  next_action: "none",
+  message: "Spam email or attachment source is blocked from agent access",
+});
 
 const MAX_ITEMS = 10;
 const DEFAULT_MAX_CHARS = 20000;
@@ -130,8 +139,19 @@ function legacyFidelityWarnings(storedOrigin) {
   return warnings;
 }
 
+function resolvedKnowledgeErrorCode(error) {
+  if (error?.code === "SPAM_BLOCKED") return "SPAM_BLOCKED";
+  return knowledgeErrorCode(error);
+}
+
 function errorItem(code, details = {}) {
-  const entry = KNOWLEDGE_ERROR_CATALOG[code] ?? KNOWLEDGE_ERROR_CATALOG.COMMAND_FAILED;
+  const entry = code === "SPAM_BLOCKED"
+    ? SPAM_BLOCKED_ENTRY
+    : (KNOWLEDGE_ERROR_CATALOG[code] ?? KNOWLEDGE_ERROR_CATALOG.COMMAND_FAILED);
+  const cleanDetails = {};
+  if (details && typeof details === "object" && typeof details.entry_id === "string" && details.entry_id) {
+    cleanDetails.entry_id = details.entry_id;
+  }
   return {
     view: "error",
     error: {
@@ -139,7 +159,7 @@ function errorItem(code, details = {}) {
       message: entry.message,
       retryable: entry.retryable,
       next_action: entry.next_action,
-      details,
+      details: cleanDetails,
     },
   };
 }
@@ -332,7 +352,7 @@ export function createReadService({
         }
         out.push(errorItem("INVALID_ARGUMENT", { entry_id: item.entry_id }));
       } catch (error) {
-        out.push(errorItem(knowledgeErrorCode(error), { entry_id: item?.entry_id }));
+        out.push(errorItem(resolvedKnowledgeErrorCode(error), { entry_id: item?.entry_id }));
       }
     }
 
@@ -351,10 +371,61 @@ export function createReadService({
       });
     }
 
+    function isSourceLocatorSpam(row) {
+      if (!row || (row.source_kind !== "email" && row.source_kind !== "attachment")) return false;
+      const locator = parseJson(row.locator_json, {});
+      if (!locator || typeof locator !== "object") return false;
+      const spamPredicate = nonSpamEmailSqlPredicate("e");
+
+      if (typeof locator.api_mid === "string" && locator.api_mid.trim()) {
+        const hit = db.prepare(
+          `SELECT 1 FROM emails e WHERE e.api_mid = ? AND NOT (${spamPredicate}) LIMIT 1`,
+        ).get(locator.api_mid.trim());
+        if (hit) return true;
+      }
+      if (locator.email_id !== undefined && locator.email_id !== null) {
+        const emailId = Number(locator.email_id);
+        if (Number.isSafeInteger(emailId) && emailId >= 1) {
+          const hit = db.prepare(
+            `SELECT 1 FROM emails e WHERE e.id = ? AND NOT (${spamPredicate}) LIMIT 1`,
+          ).get(emailId);
+          if (hit) return true;
+        }
+      }
+      if (typeof locator.thread_id === "string" && locator.thread_id.trim()) {
+        const hit = db.prepare(
+          `SELECT 1 FROM emails e WHERE e.thread_id = ? AND NOT (${spamPredicate}) LIMIT 1`,
+        ).get(locator.thread_id.trim());
+        if (hit) return true;
+      }
+      if (typeof locator.message_id === "string" && locator.message_id.trim()) {
+        const hit = db.prepare(
+          `SELECT 1 FROM emails e WHERE e.message_id = ? AND NOT (${spamPredicate}) LIMIT 1`,
+        ).get(locator.message_id.trim());
+        if (hit) return true;
+      }
+      if (locator.attachment_id !== undefined && locator.attachment_id !== null) {
+        const attachmentId = Number(locator.attachment_id);
+        if (Number.isSafeInteger(attachmentId) && attachmentId >= 1) {
+          const hit = db.prepare(
+            `SELECT 1 FROM attachments a JOIN emails e ON e.id = a.email_id WHERE a.id = ? AND NOT (${spamPredicate}) LIMIT 1`,
+          ).get(attachmentId);
+          if (hit) return true;
+        }
+      }
+      return false;
+    }
+
     function readSource(item) {
       const row = sourceRow(item.source_version_id);
       if (!row) throw new KnowledgeError("OBJECT_NOT_AVAILABLE");
       authorizeRead(principal, { scope_id: scopeId, sensitivity: row.sensitivity });
+      if (isAgentHandoffCaller() && isSourceLocatorSpam(row)) {
+        const blocked = new KnowledgeError("CAPABILITY_DENIED");
+        blocked.code = "SPAM_BLOCKED";
+        blocked.message = SPAM_BLOCKED_ENTRY.message;
+        throw blocked;
+      }
       const warnings = [];
       let text = "";
       if (readSourceText) {

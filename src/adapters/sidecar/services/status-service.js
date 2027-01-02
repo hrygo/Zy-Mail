@@ -152,13 +152,16 @@ function buildFallbackAgentRuntimeSummary(db, schemaState) {
         totals[row.status] = normalizeNonNegativeInt(row.cnt);
       }
     }
-    const lastErrorRow = db.prepare(`
-      SELECT error_code
+    const latestSettledRow = db.prepare(`
+      SELECT status, error_code
       FROM agent_runs
-      WHERE status = 'failed' AND error_code IS NOT NULL
+      WHERE status IN ('completed', 'failed')
       ORDER BY updated_at DESC, run_id DESC
       LIMIT 1
     `).get();
+    const lastErrorCode = latestSettledRow?.status === "failed"
+      ? (latestSettledRow.error_code ?? null)
+      : null;
     const connectionRows = db.prepare(
       "SELECT provider_id, is_default FROM agent_connections WHERE enabled = 1",
     ).all();
@@ -174,7 +177,7 @@ function buildFallbackAgentRuntimeSummary(db, schemaState) {
         active_runs: totals.running + totals.waiting_permission,
         warm_workers: 0,
         totals_by_status: totals,
-        last_error_code: lastErrorRow?.error_code ?? null,
+        last_error_code: lastErrorCode,
       }),
       initError: null,
     };
@@ -604,10 +607,9 @@ export function getSystemStatus({
         || (health.cli != null && health.cli !== "ready")
         || (health.skill != null && health.skill !== "current");
     });
-    const allEnabledAuthVerified = enabledSnapshots.length > 0
-      && enabledSnapshots.every((provider) => provider.health?.auth === "verified");
+    const allEnabledSnapshotsHealthy = enabledSnapshots.length > 0 && !hasHealthIssue;
     const hasRecoverableError = RECOVERABLE_AGENT_ERROR_CODES.has(agentRuntime.last_error_code)
-      && !(agentRuntime.last_error_code === "AGENT_AUTH_REQUIRED" && allEnabledAuthVerified);
+      && !allEnabledSnapshotsHealthy;
 
     if (hasHealthIssue || hasRecoverableError) {
       agentState = "needs_action";

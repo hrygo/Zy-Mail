@@ -872,6 +872,7 @@ export async function startWebui({
   }
   let app;
   let closing;
+  let signalReceived = false;
 
   function removeSignalListeners() {
     process.off("SIGTERM", onSignal);
@@ -885,6 +886,7 @@ export async function startWebui({
   }
 
   function onSignal() {
+    signalReceived = true;
     removeSignalListeners();
     if (app) {
       void stop().catch(() => {});
@@ -905,7 +907,15 @@ export async function startWebui({
     app.addHook("onClose", async () => {
       removeSignalListeners();
     });
+    if (signalReceived) {
+      await stop().catch(() => {});
+      return app;
+    }
     await app.listen({ host: "127.0.0.1", port });
+    if (signalReceived) {
+      await stop().catch(() => {});
+      return app;
+    }
 
     const address = app.server.address();
     const listeningPort = typeof address === "object" && address ? address.port : port;

@@ -57,6 +57,29 @@ import { resolveContactQuery } from "../src/services/contact-directory.js";
 import { lookupTargetSubject } from "../src/services/thread-subject-advisory.js";
 import { recordAgentRunArtifact } from "../src/services/agent-artifact-recorder.js";
 import { evaluateAgentCallerGuard, enforceAgentCallerGuard } from "../src/adapters/cli/agent-caller-guard.js";
+import { readCommandJsonRequest } from "../src/adapters/cli/json-input.js";
+import {
+  buildAgentChildEnv,
+  ensureManagedCliShimDir,
+  isPathInsideOrEqual,
+  quoteWindowsCmdInvocation,
+  terminateProcessTree,
+} from "../src/adapters/sidecar/services/agent-runtime/env-builder.js";
+import {
+  TurnPermissionController,
+  classifyToolCallPermission,
+} from "../src/adapters/sidecar/services/agent-runtime/permission-policy.js";
+import { importLocalAttachment } from "../src/services/local-attachment-resource.js";
+import { createObjectStore } from "../src/workspace/object-store.js";
+import { createKnowledgeSourceCapture } from "../src/knowledge/source-capture.js";
+import { createReadService } from "../src/knowledge/read.js";
+import { readDailyAnalysisInput } from "../src/services/daily-analysis-read.js";
+import { readLocalDailyContext } from "../src/services/daily-context-runtime.js";
+import { prepareDailyAnalysisContext } from "../src/services/daily-analysis-context.js";
+import { buildAnalysisScaffold, buildDailyAnalysisPack } from "../src/services/daily-analysis-pack.js";
+import { planDailyRunShards } from "../src/services/daily-analysis-shards.js";
+import { issueDailySourceContext } from "../src/services/daily-source-context.js";
+import { sanitizeHumanComposeHtml } from "../src/infrastructure/draft/html-sanitizer.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BIN_ZYMAIL = join(REPO_ROOT, "bin/zy-mail.js");
@@ -68,6 +91,7 @@ const SCRIPT_TODO_MANAGER = join(REPO_ROOT, "scripts/pipeline/todo-manager.js");
 const SCRIPT_EMAIL_TEMPLATES = join(REPO_ROOT, "scripts/pipeline/email-templates.js");
 const SCRIPT_DRAFTS = join(REPO_ROOT, "scripts/pipeline/drafts.js");
 const SCRIPT_PIPELINE_CONTROL = join(REPO_ROOT, "scripts/pipeline/pipeline-control.js");
+const SCRIPT_KNOWLEDGE = join(REPO_ROOT, "scripts/pipeline/knowledge.js");
 
 const REMOTE_OR_EXTERNAL_EFFECTS = new Set([
   "WRITE_REMOTE",
@@ -1423,5 +1447,835 @@ webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test"
       { kind: "draft", id: "dr_test_1" },
       { kind: "todo", id: "501" },
     ]);
+  });
+});
+
+describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
+  let ctx;
+
+  beforeEach(() => {
+    ctx = createIsolatedAgentTestContext();
+  });
+
+  afterEach(async () => {
+    await ctx.cleanup();
+  });
+
+  it("R2-B05 & R2-M08: elevates template:init, template:signature-create, and migration:* to L3", () => {
+    for (const argv of [
+      ["template", "init", "my-template"],
+      ["template", "signature-create", "--input", "sig.html"],
+      ["migration", "inspect"],
+      ["migration", "status"],
+      ["migration", "prepare"],
+      ["migration", "refresh"],
+      ["migration", "apply"],
+    ]) {
+      const res = classifyZyMailArgv(argv);
+      assert.equal(res.ok, true);
+      assert.equal(res.level, CLI_POLICY_LEVELS.L3, `Expected L3 for: ${argv.join(" ")}`);
+    }
+    assert.equal(classifyZyMailArgv(["template", "render", "professional-formal"]).level, CLI_POLICY_LEVELS.L2);
+    assert.equal(classifyZyMailArgv(["template", "validate", "professional-formal"]).level, CLI_POLICY_LEVELS.L1);
+  });
+
+  it("R2-B07 & R2-M09: enforces lexical-state shell tokenizer (POSIX single-quote literals, win32 strictness), array-branch checks, and Windows .cmd quote safety", () => {
+    // POSIX single quotes allow literal &, %, !, ;, |, $, etc.
+    for (const [cmd, expectedKeyword] of [
+      ["zy-mail query search --keyword 'R&D'", "R&D"],
+      ["zy-mail query search --keyword 'Q3 15%'", "Q3 15%"],
+      ["zy-mail query search --keyword '已确认!'", "已确认!"],
+    ]) {
+      const lexed = tokenizeShellCommand(cmd, { platform: "darwin" });
+      assert.equal(lexed.ok, true, `Expected POSIX single-quoted command to succeed: ${cmd}`);
+      assert.equal(lexed.tokens.at(-1), expectedKeyword);
+      const parsed = parseAndClassifyZyMailCommand(cmd, { platform: "darwin" });
+      assert.equal(parsed.ok, true);
+      assert.equal(parsed.level, "L1");
+      assert.equal(hasShellMetacharacters(cmd, { platform: "darwin" }), false);
+    }
+
+    // POSIX double quotes still reject $, `, !, %
+    for (const badDoubleQuote of [
+      "zy-mail query search --keyword \"$HOME\"",
+      "zy-mail query search --keyword \"`whoami`\"",
+      "zy-mail query search --keyword \"15%\"",
+      "zy-mail query search --keyword \"hi!\"",
+    ]) {
+      assert.equal(tokenizeShellCommand(badDoubleQuote, { platform: "darwin" }).ok, false, badDoubleQuote);
+      assert.equal(parseAndClassifyZyMailCommand(badDoubleQuote, { platform: "darwin" }).level, "L3");
+    }
+
+    // Unquoted parens/braces/caret are rejected everywhere
+    for (const badUnquoted of [
+      "zy-mail query search (foo)",
+      "zy-mail query search {a,b}",
+      "zy-mail query search foo^bar",
+    ]) {
+      assert.equal(tokenizeShellCommand(badUnquoted, { platform: "darwin" }).ok, false, badUnquoted);
+      assert.equal(parseAndClassifyZyMailCommand(badUnquoted, { platform: "darwin" }).level, "L3");
+    }
+
+    // Windows treats single quotes as non-quoting so metacharacters inside '...' remain rejected
+    for (const winBad of [
+      "zy-mail query search --keyword 'R&D'",
+      "zy-mail query search --keyword 'Q3 15%'",
+      "zy-mail query search --keyword '已确认!'",
+    ]) {
+      assert.equal(tokenizeShellCommand(winBad, { platform: "win32" }).ok, false, `Expected win32 rejection: ${winBad}`);
+      assert.equal(parseAndClassifyZyMailCommand(winBad, { platform: "win32" }).level, "L3");
+    }
+
+    // Array branch: POSIX allows literal &/%/! while win32 / .cmd rejects metachars & quotes
+    const posixArr = parseAndClassifyZyMailCommand(["zy-mail", "query", "search", "--keyword", "R&D 15%!"], { platform: "darwin" });
+    assert.equal(posixArr.ok, true);
+    assert.equal(posixArr.level, "L1");
+
+    for (const winInj of [
+      ["zy-mail", "query", "search", "--keyword", "a&whoami"],
+      ["zy-mail", "query", "search", "--keyword", "%TEMP%"],
+      ["zy-mail", "query", "search", "--keyword", "!VAR!"],
+      ["zy-mail", "query", "search", "--keyword", "a\" & id"],
+      ["zy-mail", "query", "search", "--keyword", "a|calc"],
+      ["zy-mail", "query", "search", "--keyword", "a^b"],
+    ]) {
+      const resWin = parseAndClassifyZyMailCommand(winInj, { platform: "win32" });
+      assert.equal(resWin.ok, false, `Expected win32 array rejection for ${winInj.join(" ")}`);
+      assert.equal(resWin.level, "L3");
+    }
+    // `.cmd` executable triggers win32 array metachar check even on POSIX
+    const cmdArrInj = parseAndClassifyZyMailCommand(["zy-mail.cmd", "query", "search", "--keyword", "a&id"], { platform: "darwin" });
+    assert.equal(cmdArrInj.ok, false);
+    assert.equal(cmdArrInj.level, "L3");
+
+    // R2-M09: quoteWindowsCmdInvocation rejects ", %, !, \r, \n, \0
+    assert.equal(
+      quoteWindowsCmdInvocation("C:\\Users\\R&D\\Tool\\agent.cmd", ["--msg", "a & b"]),
+      "\"\"C:\\Users\\R&D\\Tool\\agent.cmd\" \"--msg\" \"a & b\"\"",
+    );
+    for (const badArg of ["foo\"bar", "%PATH%", "!BANG!", "line1\nline2", "line1\rline2", "null\0byte"]) {
+      assert.throws(
+        () => quoteWindowsCmdInvocation("C:\\Tool\\agent.cmd", [badArg]),
+        (err) => err.code === "INVALID_AGENT_REQUEST",
+        `Expected quoteWindowsCmdInvocation to reject ${JSON.stringify(badArg)}`,
+      );
+    }
+  });
+
+  it("R2-B03 & R2-B05: propagates ZYMAIL_AGENT_WORKSPACE_CWD / ZYMAIL_CALLER_CWD through bin/zy-mail.js and confines template validate/render/signature-create", () => {
+    const { zymailHome, caseRoot, env } = ctx;
+    const workDir = join(caseRoot, "agent-ws");
+    const outsideDir = join(caseRoot, "outside-ws");
+    mkdirSync(workDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+
+    // buildAgentChildEnv sets / deletes ZYMAIL_AGENT_WORKSPACE_CWD
+    const envWithCwd = buildAgentChildEnv({ baseEnv: {}, zymailHome, sessionCwd: workDir });
+    assert.equal(envWithCwd.ZYMAIL_AGENT_WORKSPACE_CWD, resolve(workDir));
+    const envWithoutCwd = buildAgentChildEnv({
+      baseEnv: { ZYMAIL_AGENT_WORKSPACE_CWD: workDir },
+      zymailHome,
+      sessionCwd: null,
+    });
+    assert.equal(envWithoutCwd.ZYMAIL_AGENT_WORKSPACE_CWD, undefined);
+
+    // ensureManagedCliShimDir returns { shimDir, shimPath, cliEntryPath }
+    const shim = ensureManagedCliShimDir({ tmpRoot: join(caseRoot, "shim-tmp") });
+    assert.ok(shim.shimDir && shim.shimPath && shim.cliEntryPath);
+
+    const insideMd = join(workDir, "note.md");
+    const outsideMd = join(outsideDir, "secret.md");
+    const insideDraftJson = join(workDir, "validate-req.json");
+    const outsideDraftJson = join(outsideDir, "outside-validate.json");
+    const outsideSigHtml = join(outsideDir, "sig.html");
+    writeFileSync(insideMd, "# Update\n\nInside workspace.\n");
+    writeFileSync(outsideMd, "# Secret\n\nOutside workspace.\n");
+    writeFileSync(insideDraftJson, JSON.stringify({ to: ["bob@example.com"], subject: "Hello", html: "<p>Hello</p>" }));
+    writeFileSync(outsideDraftJson, JSON.stringify({ to: ["bob@example.com"], subject: "Secret", html: "<p>Secret</p>" }));
+    writeFileSync(outsideSigHtml, "<p>Signature</p>");
+
+    const handoffEnv = {
+      ...env,
+      ZYMAIL_CALLER: "desktop-agent-handoff",
+      ZYMAIL_AGENT_TRANSPORT: "acp",
+      ZYMAIL_AGENT_WORKSPACE_CWD: workDir,
+    };
+
+    // Through bin/zy-mail.js (script-runner.js spawns child with cwd: PKG_ROOT):
+    // 1. Inside-workspace relative path succeeds!
+    const renderOk = runNodeScript(
+      BIN_ZYMAIL,
+      ["template", "render", "professional-formal", "--input", "note.md", "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(renderOk.status, 0, renderOk.stderr || renderOk.stdout);
+    const renderedEnvelope = JSON.parse(renderOk.stdout);
+    assert.equal(renderedEnvelope.code, "TEMPLATE_RENDER_READY");
+    writeFileSync(insideDraftJson, JSON.stringify({
+      to: ["bob@example.com"],
+      subject: "Hello",
+      html: renderedEnvelope.data.html,
+    }));
+
+    // 2. Attempting to read PKG_ROOT/package.json via bin/zy-mail.js is REJECTED (workspace root != PKG_ROOT)
+    const renderPkgRoot = runNodeScript(
+      BIN_ZYMAIL,
+      ["template", "render", "professional-formal", "--input", join(REPO_ROOT, "package.json"), "--format", "text", "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(renderPkgRoot.status, 1);
+    assert.equal(JSON.parse(renderPkgRoot.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
+
+    // 3. Even without ZYMAIL_AGENT_WORKSPACE_CWD, ZYMAIL_CALLER_CWD propagates through script-runner.js
+    const handoffCallerOnlyEnv = { ...env, ZYMAIL_CALLER: "desktop-agent-handoff", ZYMAIL_AGENT_TRANSPORT: "acp" };
+    const renderCallerCwdOk = runNodeScript(
+      BIN_ZYMAIL,
+      ["template", "render", "professional-formal", "--input", "note.md", "--agent-json"],
+      handoffCallerOnlyEnv,
+      { cwd: workDir },
+    );
+    assert.equal(renderCallerCwdOk.status, 0, renderCallerCwdOk.stderr || renderCallerCwdOk.stdout);
+
+    // 4. R2-B05: template validate --input rejects outside workspace (via bin/zy-mail.js in-process path AND direct script)
+    const validateOutside = runNodeScript(
+      BIN_ZYMAIL,
+      ["template", "validate", "professional-formal", "--input", outsideDraftJson, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(validateOutside.status, 1);
+    assert.equal(JSON.parse(validateOutside.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
+
+    const validateInside = runNodeScript(
+      BIN_ZYMAIL,
+      ["template", "validate", "professional-formal", "--input", insideDraftJson, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(validateInside.status, 0, validateInside.stderr || validateInside.stdout);
+
+    // 5. R2-B05: template signature-create --input rejects outside workspace when called directly
+    const sigOutside = runNodeScript(
+      SCRIPT_EMAIL_TEMPLATES,
+      ["signature-create", "--input", outsideSigHtml, "--agent-json"],
+      handoffEnv,
+      { cwd: workDir },
+    );
+    assert.equal(sigOutside.status, 1);
+    assert.equal(JSON.parse(sigOutside.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
+
+    // And bin/zy-mail.js blocks template init & template signature-create at CLI policy gate (L3)
+    const initBlocked = runNodeScript(BIN_ZYMAIL, ["template", "init", "x", "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(initBlocked.status, 1);
+    assert.equal(JSON.parse(initBlocked.stdout).code, "AGENT_CLI_POLICY_BLOCKED");
+    const sigBlocked = runNodeScript(BIN_ZYMAIL, ["template", "signature-create", "--input", outsideSigHtml, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(sigBlocked.status, 1);
+    assert.equal(JSON.parse(sigBlocked.stdout).code, "AGENT_CLI_POLICY_BLOCKED");
+  });
+
+  it("R2-B06, R2-M02, R2-N01: validates PermissionPolicy args/arguments/cwd, expanded path & patch keys, allowedExecutablePaths, ..notes.md, and hasExited(!pid)", async () => {
+    const { db, caseRoot, attachmentRoot } = ctx;
+    const sessionCwd = join(caseRoot, "perm-ws");
+    const subDir = join(sessionCwd, "sub");
+    const outsideDir = join(caseRoot, "perm-out");
+    mkdirSync(subDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    const symlinkSub = join(sessionCwd, "sym-sub");
+    symlinkSync(outsideDir, symlinkSub);
+    writeFileSync(join(sessionCwd, "..notes.md"), "dotdot file inside cwd");
+    writeFileSync(join(outsideDir, "secret.txt"), "outside");
+
+    // 1. args / arguments support
+    const cmdWithArgs = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: "zy-mail", args: ["draft", "create", "--input", "req.json"] } },
+      sessionCwd,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(cmdWithArgs.level, "L2");
+    assert.equal(cmdWithArgs.scopeKey, "zy-mail:draft:create");
+
+    const cmdWithArguments = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: "zy-mail", arguments: ["query", "stats"] } },
+      sessionCwd,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(cmdWithArguments.level, "L1");
+    assert.equal(cmdWithArguments.scopeKey, "zy-mail:query:stats");
+
+    // Disagreement / invalid args fail closed to L3
+    for (const badRawInput of [
+      { command: "zy-mail", args: "not-an-array" },
+      { command: "zy-mail", args: ["query", 123] },
+      { command: "zy-mail", args: ["query", "stats"], arguments: ["draft", "send", "dr_1"] },
+      { command: "zy-mail", args: ["query", "stats"], argv: ["zy-mail", "draft", "send", "dr_1"] },
+      { args: ["query", "stats"] },
+    ]) {
+      const res = classifyToolCallPermission({
+        toolCall: { kind: "execute", rawInput: badRawInput },
+        sessionCwd,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(res.level, "L3", `Expected L3 for ${JSON.stringify(badRawInput)}`);
+    }
+
+    // 2. cwd / workdir / workingDirectory confinement
+    assert.equal(
+      classifyToolCallPermission({
+        toolCall: { kind: "execute", rawInput: { command: "zy-mail", args: ["query", "stats"], cwd: subDir } },
+        sessionCwd,
+        attachmentRoot,
+        db,
+      }).level,
+      "L1",
+    );
+    for (const badCwdInput of [
+      { command: "zy-mail", args: ["query", "stats"], cwd: outsideDir },
+      { command: "zy-mail", args: ["query", "stats"], workdir: symlinkSub },
+      { command: "zy-mail", args: ["query", "stats"], workingDirectory: join(sessionCwd, "nonexistent-dir") },
+      { command: "zy-mail", args: ["query", "stats"], cwd: 42 },
+    ]) {
+      const res = classifyToolCallPermission({
+        toolCall: { kind: "execute", rawInput: badCwdInput },
+        sessionCwd,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(res.level, "L3", `Expected L3 for bad cwd ${JSON.stringify(badCwdInput)}`);
+    }
+
+    // 3. Expanded path keys + file:// URI + patch/diff parsing
+    assert.equal(
+      classifyToolCallPermission({
+        toolCall: { kind: "write", rawInput: { target_path: join(sessionCwd, "ok.txt") } },
+        sessionCwd,
+        attachmentRoot,
+        db,
+      }).level,
+      "L2",
+    );
+    for (const escapingRaw of [
+      { target_path: join(outsideDir, "a.txt") },
+      { dest: join(outsideDir, "a.txt") },
+      { destination_path: join(outsideDir, "a.txt") },
+      { output: join(outsideDir, "a.txt") },
+      { output_path: join(outsideDir, "a.txt") },
+      { file: join(outsideDir, "a.txt") },
+      { filename: join(outsideDir, "a.txt") },
+      { uri: `file://${join(outsideDir, "a.txt")}` },
+      { files: [{ path: join(sessionCwd, "ok.txt") }, { file: join(outsideDir, "bad.txt") }] },
+      { edits: [{ target: join(outsideDir, "bad.txt") }] },
+      { changes: [{ destination_path: join(outsideDir, "bad.txt") }] },
+      { patch: "--- a/../../outside.txt\n+++ b/../../outside.txt\n@@ -1 +1 @@\n-a\n+b\n" },
+      { diff: "unparseable binary patch blob without headers" },
+    ]) {
+      const res = classifyToolCallPermission({
+        toolCall: { kind: "edit", rawInput: escapingRaw },
+        sessionCwd,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(res.level, "L3", `Expected L3 for escaping edit input ${JSON.stringify(escapingRaw)}`);
+    }
+
+    // Valid static patch inside sessionCwd is L2
+    const validPatchRes = classifyToolCallPermission({
+      toolCall: {
+        kind: "edit",
+        rawInput: { patch: "--- a/sub/ok.txt\n+++ b/sub/ok.txt\n@@ -1 +1 @@\n-old\n+new\n" },
+      },
+      sessionCwd,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(validPatchRes.level, "L2");
+    assert.equal(validPatchRes.scopeKey, "cwd:write");
+
+    // 4. R2-N01: ..notes.md strictly inside cwd is allowed (not misclassified as parent escape)
+    assert.equal(isPathInsideOrEqual(join(sessionCwd, "..notes.md"), sessionCwd), true);
+    assert.equal(isPathInsideOrEqual(join(sessionCwd, ".."), sessionCwd), false);
+    assert.equal(
+      classifyToolCallPermission({
+        toolCall: { kind: "write", rawInput: { path: "..notes.md" } },
+        sessionCwd,
+        attachmentRoot,
+        db,
+      }).level,
+      "L2",
+    );
+
+    // 5. R2-N01: terminateProcessTree returns cleanly when child has no pid (hasExited(!child.pid))
+    await terminateProcessTree({ pid: undefined, exitCode: null, signalCode: null, kill: () => { throw new Error("should not kill"); } });
+
+    // 6. R2-M02: allowedExecutablePaths flows through classifyToolCallPermission & TurnPermissionController
+    const shimDir = join(caseRoot, "managed-shim");
+    mkdirSync(shimDir, { recursive: true });
+    const shimPath = join(shimDir, "zy-mail");
+    writeFileSync(shimPath, "#!/bin/sh\nexit 0\n");
+    chmodSync(shimPath, 0o755);
+
+    const allowedExecRes = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: `${shimPath} query stats` } },
+      sessionCwd,
+      attachmentRoot,
+      db,
+      allowedExecutablePaths: [shimPath],
+    });
+    assert.equal(allowedExecRes.level, "L1");
+
+    const ctrl = new TurnPermissionController({
+      runId: "ar_exec_test",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot,
+      db,
+      allowedExecutablePaths: [shimPath],
+    });
+    const permOutcome = await ctrl.handlePermissionRequest({
+      toolCall: { kind: "execute", rawInput: { command: shimPath, args: ["query", "stats"] } },
+      options: [
+        { optionId: "allow_1", kind: "allow_once" },
+        { optionId: "reject_1", kind: "reject_once" },
+      ],
+    });
+    assert.deepEqual(permOutcome, { outcome: { outcome: "selected", optionId: "allow_1" } });
+  });
+
+  it("R2-B08: isolates out-of-window spam tasks, mixed threads, thread_peers, knowledge_policy.matches, daily-context-runtime, and knowledge source-capture/read", async () => {
+    const { db, caseRoot } = ctx;
+    // In-window clean email 80 in mixed thread with out-of-window spam email 81
+    insertEmail(db, {
+      id: 80,
+      apiMid: "mid_80",
+      messageId: "<msg-80@example.com>",
+      threadId: "th_r2_mixed",
+      subject: "Clean Window Mail",
+      fromAddr: "colleague@example.com",
+      date: "2026-12-20T09:00:00+08:00",
+    });
+    insertEmail(db, {
+      id: 81,
+      apiMid: "mid_81",
+      messageId: "<msg-81@example.com>",
+      threadId: "th_r2_mixed",
+      subject: "Out-of-window Spam Peer",
+      fromAddr: "bad.peer@example.com",
+      date: "2026-12-19T08:00:00+08:00",
+    });
+    insertTriage(db, { emailId: 81, state: "spam" });
+    insertEmail(db, {
+      id: 82,
+      apiMid: "mid_82",
+      messageId: "<msg-82@example.com>",
+      threadId: "th_r2_spam_only",
+      subject: "Out-of-window Spam Task Mail",
+      fromAddr: "bad.task@example.com",
+      date: "2026-12-18T08:00:00+08:00",
+    });
+    insertTriage(db, { emailId: 82, state: "spam" });
+
+    insertActionItem(db, { id: 801, emailId: 80, description: "Clean Task" });
+    insertActionItem(db, { id: 802, emailId: 82, description: "Out-of-window Spam Task" });
+
+    // Prepare a committed daily run whose briefing contains ONLY clean email 80
+    // (so spamIndices.size === 0!), while context.tasks (array!), pack.threads,
+    // thread_peers, and knowledge_policy.matches reference out-of-window spam 81/82.
+    const runId = "daily_r2_b08_test";
+    const reportDate = "2026-12-20";
+    db.prepare(`
+      INSERT INTO pipeline_runs (run_id, pipeline, start_index, end_index, input_count, status, created_at)
+      VALUES (?, 'daily', 0, 80, 1, 'ready', '2026-12-20T10:00:00.000Z')
+    `).run(runId);
+    db.prepare(`
+      INSERT INTO pipeline_cursors (pipeline, committed_index, last_run_id, updated_at)
+      VALUES ('daily', 80, ?, '2026-12-20T10:00:00.000Z')
+      ON CONFLICT(pipeline) DO UPDATE SET committed_index = excluded.committed_index, last_run_id = excluded.last_run_id, updated_at = excluded.updated_at
+    `).run(runId);
+
+    const briefing = {
+      schema_version: 2,
+      pipeline: "daily",
+      source: "local-db",
+      run_id: runId,
+      generated_at: "2026-12-20T10:00:00.000Z",
+      analysis_contract: "agent-analysis-v2",
+      meta: { date: reportDate, total: 1 },
+      cursor: { committed: true, start_exclusive: 0, end_inclusive: 80 },
+      dates: [{ date: reportDate, count: 1, text_limit: 2000, guidance: "full" }],
+      threads: [{ thread_id: "th_r2_mixed", count: 2 }],
+      emails: [
+        {
+          db_id: 80,
+          mail_index: 80,
+          api_mid: "mid_80",
+          message_id: "<msg-80@example.com>",
+          level: "P1",
+          date: "2026-12-20T09:00:00+08:00",
+          subject: "Clean Window Mail",
+          from: "colleague@example.com",
+          to: "me@example.com",
+          cc: "",
+          text: "Clean text",
+          attachments: [],
+          thread_id: "th_r2_mixed",
+          thread_size: 2,
+          thread_peers: [
+            { subject: "Out-of-window Spam Peer", from: "bad.peer@example.com", date: "2026-12-19T08:00:00+08:00", level: "P2" },
+          ],
+        },
+      ],
+    };
+
+    const principal = { principal_id: "local_user", scopes: ["personal"], capabilities: ["knowledge_read"], clearance: "restricted" };
+    const signer = {
+      sign: (_domain, payload) => Buffer.from(JSON.stringify(payload)).toString("base64url"),
+      verify: (_domain, token) => JSON.parse(Buffer.from(token, "base64url").toString("utf8")),
+    };
+
+    const context = await prepareDailyAnalysisContext({
+      briefing,
+      principal,
+      signer,
+      knowledgePolicy: {
+        state: "available",
+        version: 1,
+        matches: [
+          { ref_id: "mail:80", channel_id: "ch_clean", knowledge_types: ["fact"] },
+          { ref_id: "mail:82", channel_id: "ch_spam", knowledge_types: ["fact"] },
+        ],
+      },
+      local: {
+        tasks: async () => ({
+          items: [
+            { action_id: 801, email_id: 80, thread_id: "th_clean_task", description: "Clean Task" },
+            { action_id: 802, email_id: 82, thread_id: "th_r2_spam_only", description: "Out-of-window Spam Task" },
+          ],
+          complete: true,
+        }),
+        knowledge: async () => ({ items: [], complete: true }),
+      },
+    });
+    const pages = context.pages;
+    const loadEmail = db.prepare("SELECT * FROM emails WHERE api_mid = ?");
+    const evidence = issueDailySourceContext({
+      briefing,
+      accountNamespace: "me@example.com",
+      signer,
+      loadEmail: (apiMid) => loadEmail.get(apiMid),
+    });
+    const pack = buildDailyAnalysisPack(briefing, { evidence });
+    pack.context_fingerprint = context.fingerprint;
+    pack.analysis_plan = planDailyRunShards(pack);
+    const scaffold = buildAnalysisScaffold(briefing);
+    scaffold.context_fingerprint = context.fingerprint;
+
+    const snapDir = join(caseRoot, "daily-snaps");
+    mkdirSync(snapDir, { recursive: true });
+    const runtimePaths = {
+      agentBrief: join(snapDir, "agent-brief.json"),
+      analysisInput: join(snapDir, "analysis-input.json"),
+      analysisScaffold: join(snapDir, "analysis-scaffold.json"),
+      analysisContext: join(snapDir, "analysis-context.json"),
+      analysisContextPages: join(snapDir, "analysis-context-pages.json"),
+    };
+    writeFileSync(runtimePaths.agentBrief, JSON.stringify(briefing));
+    writeFileSync(runtimePaths.analysisInput, JSON.stringify(pack));
+    writeFileSync(runtimePaths.analysisScaffold, JSON.stringify(scaffold));
+    writeFileSync(runtimePaths.analysisContext, JSON.stringify(context));
+    writeFileSync(runtimePaths.analysisContextPages, JSON.stringify(pages));
+
+    // Under desktop-agent-handoff, even though spamIndices.size === 0:
+    // - context.tasks (array) filters out email 82's task
+    // - pack.threads filters out mixed thread th_r2_mixed
+    // - thread_peers filters out Out-of-window Spam Peer
+    // - knowledge_policy.matches filters out mail:82
+    withCallerEnv("desktop-agent-handoff", () => {
+      const readRes = readDailyAnalysisInput({
+        db,
+        input: { run_id: runId, report_date: reportDate, section: "handoff", max_bytes: 32768 },
+        principal,
+        signer,
+        runContext: { briefing, accountNamespace: "me@example.com" },
+        runtimePaths,
+        measure: (v) => Buffer.byteLength(JSON.stringify(v), "utf8"),
+      });
+      const header = readRes.records.find((r) => r.kind === "header");
+      const mailRec = readRes.records.find((r) => r.kind === "email");
+      assert.deepEqual(header.context.tasks.map((t) => t.email_id), [80]);
+      assert.deepEqual(header.context.knowledge_policy.matches.map((m) => m.ref_id), ["mail:80"]);
+      assert.deepEqual(mailRec.email.thread_peers, []);
+
+      // Also verify content section drops mixed thread from pack.threads
+      const contentRes = readDailyAnalysisInput({
+        db,
+        input: { run_id: runId, report_date: reportDate, section: "content", max_bytes: 32768 },
+        principal,
+        signer,
+        runContext: { briefing, accountNamespace: "me@example.com" },
+        runtimePaths,
+        measure: (v) => Buffer.byteLength(JSON.stringify(v), "utf8"),
+      });
+      const headerContent = JSON.parse(contentRes.fragments[0].json);
+      assert.deepEqual(headerContent.analysis_input.threads, []);
+
+      // readLocalDailyContext with db filters spam tasks from pages.tasks
+      const ctxPage = readLocalDailyContext({
+        input: { run_id: runId, section: "tasks" },
+        principal,
+        signer,
+        briefing,
+        db,
+        runtimePaths,
+      });
+      assert.deepEqual(ctxPage.items.map((t) => t.email_id), [80]);
+    });
+
+    // Knowledge source-capture skips spam email under desktop-agent-handoff
+    const stubResources = {
+      registerObject: async () => ({ resource_id: "rs_stub_1" }),
+      get: () => ({ created_at: "2026-12-20T00:00:00.000Z" }),
+    };
+    const capture = createKnowledgeSourceCapture({ db, resources: stubResources, accountNamespace: "me@example.com" });
+    await withCallerEnvAsync("desktop-agent-handoff", async () => {
+      const prepared = await capture.prepare([
+        {
+          action: "create",
+          sensitivity: "normal",
+          citations: [
+            { source_ref: { source_kind: "email", locator: { account_key: "me@example.com", api_mid: "mid_80" } } },
+            { source_ref: { source_kind: "email", locator: { account_key: "me@example.com", api_mid: "mid_81" } } },
+          ],
+        },
+      ]);
+      assert.equal(prepared.captured.length, 1);
+    });
+
+    // Knowledge read.js blocks view: "source" referencing spam email with SPAM_BLOCKED
+    db.prepare(`
+      INSERT INTO knowledge_sources (
+        source_version_id, source_key, source_kind, fingerprint, canonicalization_version,
+        verification, sensitivity, locator_json, provenance_json, created_by, created_at
+      ) VALUES (?, ?, 'email', 'fp_spam_src', 'v1', 'reference_verified', 'normal', ?, '{}', 'tester', '2026-12-20T00:00:00.000Z')
+    `).run("ks_spam_test_1", "email:me@example.com:mid_81", JSON.stringify({ account_key: "me@example.com", api_mid: "mid_81" }));
+    db.prepare(`
+      INSERT INTO knowledge_sources (
+        source_version_id, source_key, source_kind, fingerprint, canonicalization_version,
+        verification, sensitivity, locator_json, provenance_json, created_by, created_at
+      ) VALUES (?, ?, 'email', 'fp_clean_src', 'v1', 'reference_verified', 'normal', ?, '{}', 'tester', '2026-12-20T00:00:00.000Z')
+    `).run("ks_clean_test_1", "email:me@example.com:mid_80", JSON.stringify({ account_key: "me@example.com", api_mid: "mid_80" }));
+
+    const readSvc = createReadService({ db, readSourceText: () => "source body" });
+    withCallerEnv("desktop-agent-handoff", () => {
+      const res = readSvc.read({
+        principal,
+        scope_id: "personal",
+        items: [
+          { view: "source", source_version_id: "ks_spam_test_1" },
+          { view: "source", source_version_id: "ks_clean_test_1" },
+        ],
+      });
+      assert.equal(res.items[0].view, "error");
+      assert.equal(res.items[0].error.code, "SPAM_BLOCKED");
+      assert.equal(res.items[1].view, "source");
+      assert.equal(res.items[1].text, "source body");
+    });
+  });
+
+  it("R2-M07: enforces spam isolation in situations writes/review, contact entities, and topic context bundle whole-thread fail-closed", () => {
+    const { db, attachmentRoot } = ctx;
+    insertEmail(db, { id: 90, apiMid: "mid_90", threadId: "th_m07_clean", subject: "Alpha Project Plan", fromAddr: "clean.ent@example.com", fromName: "Clean Entity" });
+    insertEmail(db, { id: 91, apiMid: "mid_91", threadId: "th_m07_mixed", subject: "Alpha Project Normal Sibling", fromAddr: "clean.ent@example.com", fromName: "Clean Entity" });
+    insertEmail(db, { id: 92, apiMid: "mid_92", threadId: "th_m07_mixed", subject: "Alpha Project Spam", fromAddr: "spam.only.ent@example.com", fromName: "Spam Only Entity" });
+    insertTriage(db, { emailId: 92, state: "spam" });
+
+    // Populate entities table: one backed solely by spam email 92, one backed by clean email 90
+    db.prepare("INSERT INTO entities (type, name, email_addr) VALUES ('person', 'Spam Only Entity', 'spam.only.ent@example.com')").run();
+    db.prepare("INSERT INTO entities (type, name, email_addr) VALUES ('person', 'Clean Entity', 'clean.ent@example.com')").run();
+
+    // 1. situations.js blocks creating/attaching spam email, mixed thread, and reviewing spam inbound_id
+    const audit = { record: () => ({ event_id: newPublicId("ae") }) };
+    const sitSvc = createSituationService({ db, audit });
+    withCallerEnv("desktop-agent-handoff", () => {
+      assert.throws(
+        () => sitSvc.create({ request_id: "req_m07_spam_em_01", actor: "agent", title: "Bad", email_ids: [92] }),
+        (err) => err.code === "SPAM_BLOCKED",
+      );
+      assert.throws(
+        () => sitSvc.create({ request_id: "req_m07_spam_th_01", actor: "agent", title: "Bad", thread_ids: ["th_m07_mixed"] }),
+        (err) => err.code === "SPAM_BLOCKED",
+      );
+    });
+    const cleanSit = withCallerEnv(undefined, () => sitSvc.create({
+      request_id: "req_m07_clean_sit_01",
+      actor: "human",
+      title: "Mixed review test",
+      email_ids: [90, 92],
+    }));
+    withCallerEnv("desktop-agent-handoff", () => {
+      assert.throws(
+        () => sitSvc.attachEmail(cleanSit.situation.situation_id, {
+          request_id: "req_m07_att_em_01",
+          actor: "agent",
+          expected_version: 1,
+          email_id: 92,
+        }),
+        (err) => err.code === "SPAM_BLOCKED",
+      );
+      assert.throws(
+        () => sitSvc.attachThread(cleanSit.situation.situation_id, {
+          request_id: "req_m07_att_th_01",
+          actor: "agent",
+          expected_version: 1,
+          thread_id: "th_m07_mixed",
+        }),
+        (err) => err.code === "SPAM_BLOCKED",
+      );
+      assert.throws(
+        () => sitSvc.review(cleanSit.situation.situation_id, {
+          request_id: "req_m07_rev_spam_01",
+          actor: "agent",
+          expected_version: 1,
+          observed_inbound_id: 92,
+        }),
+        (err) => err.code === "SPAM_BLOCKED",
+      );
+    });
+
+    // 2. contact-directory-store.js excludes spam-only entities under agent handoff
+    withCallerEnv(undefined, () => {
+      const humanRes = resolveContactQuery({ db, query: "Spam Only Entity" });
+      assert.equal(humanRes.contacts.some((c) => c.email === "spam.only.ent@example.com"), true);
+    });
+    withCallerEnv("desktop-agent-handoff", () => {
+      const agentSpamEnt = resolveContactQuery({ db, query: "Spam Only Entity" });
+      assert.equal(agentSpamEnt.contacts.some((c) => c.email === "spam.only.ent@example.com"), false);
+      const agentCleanEnt = resolveContactQuery({ db, query: "Clean Entity" });
+      assert.equal(agentCleanEnt.contacts.some((c) => c.email === "clean.ent@example.com"), true);
+    });
+
+    // 3. agent-context-bundle.js --topic applies whole-thread fail-closed exclusion (excludes normal sibling 91 in mixed thread)
+    withCallerEnv("desktop-agent-handoff", () => {
+      const bundle = readContextBundle(db, { topic: "Alpha Project", attachmentRoot });
+      const returnedIds = bundle.thread_emails.map((e) => e.email_id ?? e.id);
+      assert.deepEqual(returnedIds, [90]);
+    });
+  });
+
+  it("R2-M08 & R2-M17: enforces attachment & --input workspace confinement and preserves ReferenceQuote in html-sanitizer", async () => {
+    const { db, zymailHome, caseRoot, env } = ctx;
+    const workDir = join(caseRoot, "m08-ws");
+    const outsideDir = join(caseRoot, "m08-out");
+    mkdirSync(workDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+
+    const insideFile = join(workDir, "report.txt");
+    const outsideFile = join(outsideDir, "secret.txt");
+    const zymailFile = join(zymailHome, "mail.db.copy");
+    const insideJson = join(workDir, "req.json");
+    const outsideJson = join(outsideDir, "outside-req.json");
+    const symlinkJson = join(workDir, "link-req.json");
+    writeFileSync(insideFile, "workspace attachment payload");
+    writeFileSync(outsideFile, "outside secret payload");
+    writeFileSync(zymailFile, "zymail home secret");
+    writeFileSync(insideJson, JSON.stringify({ ok: true }));
+    writeFileSync(outsideJson, JSON.stringify({ ok: true }));
+    symlinkSync(insideJson, symlinkJson);
+
+    const prevWs = process.env.ZYMAIL_AGENT_WORKSPACE_CWD;
+    process.env.ZYMAIL_AGENT_WORKSPACE_CWD = workDir;
+    try {
+      await withCallerEnvAsync("desktop-agent-handoff", async () => {
+        const objectStore = createObjectStore();
+
+        // 1. importLocalAttachment confines strictly to workspace root even if importRoots includes outsideDir
+        await assert.rejects(
+          () => importLocalAttachment({
+            db,
+            path: outsideFile,
+            actor: "agent",
+            requestId: "req_m08_out_0001",
+            objectStore,
+            importRoots: [outsideDir, workDir],
+            requireImportRoots: false,
+          }),
+          (err) => err.code === "IMPORT_SCOPE_REQUIRED",
+        );
+
+        await assert.rejects(
+          () => importLocalAttachment({
+            db,
+            path: zymailFile,
+            actor: "agent",
+            requestId: "req_m08_home_001",
+            objectStore,
+            importRoots: [zymailHome],
+            requireImportRoots: false,
+          }),
+          (err) => err.code === "IMPORT_SCOPE_REQUIRED",
+        );
+
+        const okImport = await importLocalAttachment({
+          db,
+          path: insideFile,
+          actor: "agent",
+          requestId: "req_m08_in_00001",
+          objectStore,
+          importRoots: [],
+          requireImportRoots: true,
+        });
+        assert.ok(okImport.resource_id);
+
+        // 2. readCommandJsonRequest confines --input to workspace root and blocks symlinks
+        await assert.rejects(
+          () => readCommandJsonRequest(["--input", outsideJson]),
+          (err) => err.code === "INPUT_PATH_FORBIDDEN",
+        );
+        await assert.rejects(
+          () => readCommandJsonRequest(["--input", symlinkJson]),
+          (err) => err.code === "INPUT_PATH_FORBIDDEN",
+        );
+        const okJson = await readCommandJsonRequest(["--input", insideJson]);
+        assert.deepEqual(okJson.input, { ok: true });
+      });
+    } finally {
+      if (prevWs === undefined) delete process.env.ZYMAIL_AGENT_WORKSPACE_CWD;
+      else process.env.ZYMAIL_AGENT_WORKSPACE_CWD = prevWs;
+    }
+
+    // 3. Direct --input readers in attachment-register, drafts, context-pack, and knowledge reject outside workspace
+    const handoffEnv = { ...env, ZYMAIL_CALLER: "desktop-agent-handoff", ZYMAIL_AGENT_WORKSPACE_CWD: workDir };
+
+    const attImpOut = runNodeScript(SCRIPT_ATTACHMENT_REGISTER, ["import", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(attImpOut.status, 1);
+    assert.equal(JSON.parse(attImpOut.stdout).code, "ATTACHMENT_IMPORT_INPUT_INVALID");
+
+    const attImpSym = runNodeScript(SCRIPT_ATTACHMENT_REGISTER, ["import", "--input", symlinkJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(attImpSym.status, 1);
+    assert.equal(JSON.parse(attImpSym.stdout).code, "ATTACHMENT_IMPORT_INPUT_INVALID");
+
+    const draftOut = runNodeScript(SCRIPT_DRAFTS, ["create", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(draftOut.status, 1);
+    assert.equal(JSON.parse(draftOut.stdout).code, "DRAFT_INPUT_FORBIDDEN");
+
+    const ctxPackOut = runNodeScript(SCRIPT_CONTEXT_PACK, ["pack", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(ctxPackOut.status, 1);
+    assert.equal(JSON.parse(ctxPackOut.stdout).code, "CONTEXT_PACK_INPUT_FORBIDDEN");
+
+    const knowledgeOut = runNodeScript(SCRIPT_KNOWLEDGE, ["search", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.notEqual(knowledgeOut.status, 0);
+
+    // 4. R2-M17: html-sanitizer preserves ReferenceQuote (case-insensitively normalized) and strips unknown classes
+    assert.equal(
+      sanitizeHumanComposeHtml("<p>Reply</p><blockquote class=\"ReferenceQuote\">Quoted</blockquote>"),
+      "<p>Reply</p><blockquote class=\"ReferenceQuote\">Quoted</blockquote>",
+    );
+    assert.equal(
+      sanitizeHumanComposeHtml("<blockquote class=\"referencequote evil-class\">Quoted</blockquote>"),
+      "<blockquote class=\"ReferenceQuote\">Quoted</blockquote>",
+    );
   });
 });

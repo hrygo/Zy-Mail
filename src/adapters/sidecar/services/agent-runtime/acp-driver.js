@@ -16,6 +16,7 @@ import {
 } from "@agentclientprotocol/sdk";
 
 import { WorkspaceError } from "../../../../domain/errors.js";
+import { redactText } from "../../../../domain/redaction.js";
 import {
   COMMAND_DISPLAY_MAX_CHARS,
   HANDSHAKE_TIMEOUT_MS,
@@ -35,6 +36,30 @@ import {
   normalizeCommandResultEnvelope,
   truncateByCodePoints,
 } from "./utils.js";
+
+const TOOL_TITLE_MAX_CHARS = 240;
+const WORKER_STDERR_MAX_BYTES = 16_384;
+
+function isMeaningfulField(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "object") return Object.keys(value).length > 0;
+  return true;
+}
+
+function sanitizeDisplayText(text, home, maxChars) {
+  const redacted = redactText(redactHomePath(String(text ?? ""), home))
+    .replace(/\b(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g, "[redacted]");
+  return truncateByCodePoints(redacted, maxChars);
+}
+
+function sanitizeToolTitle(rawTitle, home) {
+  const text = typeof rawTitle === "string" && rawTitle.trim().length > 0
+    ? rawTitle.trim()
+    : "Tool call";
+  return sanitizeDisplayText(text, home, TOOL_TITLE_MAX_CHARS);
+}
 
 const KNOWN_ACP_SESSION_UPDATES = new Set([
   "user_message_chunk",
@@ -239,19 +264,41 @@ function createFilteredAcpStream(child, { onSessionUpdate = null, onUnknownSessi
   };
 }
 
-function withTimeout(promise, timeoutMs, onTimeout) {
+function withTimeout(promise, timeoutMs, onTimeout, signal = null) {
+  if (signal?.aborted) {
+    return Promise.reject(new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled", {
+      status: 499,
+      retryable: false,
+    }));
+  }
   let timer = null;
-  return Promise.race([
-    promise.finally(() => {
-      if (timer) clearTimeout(timer);
-    }),
+  let onAbort = null;
+  const racers = [
+    promise,
     new Promise((_, reject) => {
       timer = setTimeout(() => {
         reject(onTimeout());
       }, Math.max(1, timeoutMs));
       timer.unref?.();
     }),
-  ]);
+  ];
+  if (signal) {
+    racers.push(new Promise((_, reject) => {
+      onAbort = () => {
+        reject(new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled", {
+          status: 499,
+          retryable: false,
+        }));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    }));
+  }
+  return Promise.race(racers).finally(() => {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  });
 }
 
 function lockedInitializeParams(appVersion) {
@@ -336,7 +383,6 @@ export async function probeAcpHandshake({
       .onRequest(CLIENT_METHODS.session_request_permission, (raw) => raw, async () => ({
         outcome: { outcome: "cancelled" },
       }))
-      .onNotification(CLIENT_METHODS.session_update, (raw) => raw, () => {})
       .onRequest("*", ({ method }) => {
         throw RequestError.methodNotFound(method);
       })
@@ -435,7 +481,8 @@ export function createAcpWorker({
   const child = spawnAgentProcess(binary, args, { cwd, env, platform, zymailHome });
   const allowSessionScopes = new Set();
 
-  let stderr = "";
+  let stderrChunks = [];
+  let stderrBytes = 0;
   let alive = true;
   let initialized = false;
   let acpSessionId = null;
@@ -443,6 +490,38 @@ export function createAcpWorker({
   let supportsResume = false;
   let activeTurnHooks = null;
   let closedByClient = false;
+
+  const appendStderr = (chunk) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    if (buf.length === 0) return;
+    if (buf.length >= WORKER_STDERR_MAX_BYTES) {
+      stderrChunks = [buf.subarray(buf.length - WORKER_STDERR_MAX_BYTES)];
+      stderrBytes = WORKER_STDERR_MAX_BYTES;
+      return;
+    }
+    stderrChunks.push(buf);
+    stderrBytes += buf.length;
+    while (stderrBytes > WORKER_STDERR_MAX_BYTES && stderrChunks.length > 0) {
+      const excess = stderrBytes - WORKER_STDERR_MAX_BYTES;
+      const head = stderrChunks[0];
+      if (head.length <= excess) {
+        stderrChunks.shift();
+        stderrBytes -= head.length;
+      } else {
+        stderrChunks[0] = head.subarray(excess);
+        stderrBytes -= excess;
+      }
+    }
+  };
+
+  const readStderr = () => (stderrChunks.length === 0
+    ? ""
+    : Buffer.concat(stderrChunks, stderrBytes).toString("utf8"));
+
+  const resetStderr = () => {
+    stderrChunks = [];
+    stderrBytes = 0;
+  };
 
   const debugLog = (label, methodOrType) => {
     if (!debug) return;
@@ -454,10 +533,7 @@ export function createAcpWorker({
   };
 
   child.stderr?.on("data", (chunk) => {
-    const remaining = 16_384 - stderr.length;
-    if (remaining > 0) {
-      stderr += chunk.toString("utf8").slice(0, remaining);
-    }
+    appendStderr(chunk);
   });
 
   const handleSessionUpdate = (params) => {
@@ -523,9 +599,6 @@ export function createAcpWorker({
         : params;
       return activeTurnHooks.onPermissionRequest(enrichedParams);
     })
-    .onNotification(CLIENT_METHODS.session_update, (raw) => raw, ({ params }) => {
-      handleSessionUpdate(params);
-    })
     .onRequest("*", ({ method }) => {
       onUnauthorizedReverseCall?.(method);
       activeTurnHooks?.onUnauthorizedReverseCall?.(method);
@@ -568,7 +641,13 @@ export function createAcpWorker({
     child.once("error", () => handleDone(null, null));
   });
 
-  async function initialize({ timeoutMs = HANDSHAKE_TIMEOUT_MS } = {}) {
+  async function initialize({ timeoutMs = HANDSHAKE_TIMEOUT_MS, signal = null } = {}) {
+    if (signal?.aborted) {
+      throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled", {
+        status: 499,
+        retryable: false,
+      });
+    }
     if (initialized) {
       return { loadSession, supportsResume };
     }
@@ -586,7 +665,14 @@ export function createAcpWorker({
           status: 504,
           retryable: true,
         }),
+        signal,
       );
+      if (signal?.aborted) {
+        throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled", {
+          status: 499,
+          retryable: false,
+        });
+      }
       initialized = true;
       loadSession = Boolean(initRes?.agentCapabilities?.loadSession);
       supportsResume = Boolean(initRes?.agentCapabilities?.sessionCapabilities?.resume);
@@ -597,13 +683,22 @@ export function createAcpWorker({
         agentInfo: initRes?.agentInfo ?? null,
       };
     } catch (error) {
-      throw classifyAcpError(error, stderr);
+      throw classifyAcpError(error, readStderr());
     }
   }
 
-  async function ensureSession({ existingSessionId = null, timeoutMs = HANDSHAKE_TIMEOUT_MS } = {}) {
+  async function ensureSession({ existingSessionId = null, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal = null } = {}) {
+    const assertNotAborted = () => {
+      if (signal?.aborted) {
+        throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled", {
+          status: 499,
+          retryable: false,
+        });
+      }
+    };
     const deadline = Date.now() + Math.max(1, timeoutMs);
     const remainingMs = () => {
+      assertNotAborted();
       const rem = deadline - Date.now();
       if (rem <= 0) {
         throw new WorkspaceError("AGENT_HANDSHAKE_TIMEOUT", "ACP session setup timed out", {
@@ -614,16 +709,19 @@ export function createAcpWorker({
       return rem;
     };
 
+    assertNotAborted();
     if (!initialized) {
-      await initialize({ timeoutMs: remainingMs() });
+      await initialize({ timeoutMs: remainingMs(), signal });
     }
+    assertNotAborted();
     if (acpSessionId) {
       return { sessionId: acpSessionId, sessionReset: false };
     }
 
     const assertAlive = () => {
+      assertNotAborted();
       if (!alive) {
-        throw classifyAcpError(new Error("ACP worker exited during session setup"), stderr);
+        throw classifyAcpError(new Error("ACP worker exited during session setup"), readStderr());
       }
     };
 
@@ -639,10 +737,15 @@ export function createAcpWorker({
             }),
             remainingMs(),
             () => new Error("session/resume timed out"),
+            signal,
           );
+          assertNotAborted();
           acpSessionId = resumed?.sessionId || existingSessionId;
           return { sessionId: acpSessionId, sessionReset: false };
-        } catch {
+        } catch (err) {
+          if (signal?.aborted || (err instanceof WorkspaceError && err.code === "AGENT_RUN_CANCELLED")) {
+            throw err;
+          }
           // Fall through to session/load or session/new if worker is still alive.
         }
       }
@@ -658,10 +761,15 @@ export function createAcpWorker({
             }),
             remainingMs(),
             () => new Error("session/load timed out"),
+            signal,
           );
+          assertNotAborted();
           acpSessionId = loaded?.sessionId || existingSessionId;
           return { sessionId: acpSessionId, sessionReset: false };
-        } catch {
+        } catch (err) {
+          if (signal?.aborted || (err instanceof WorkspaceError && err.code === "AGENT_RUN_CANCELLED")) {
+            throw err;
+          }
           // Fall through to session/new with sessionReset = true if worker is still alive.
         }
       }
@@ -677,11 +785,13 @@ export function createAcpWorker({
             status: 504,
             retryable: true,
           }),
+          signal,
         );
+        assertNotAborted();
         acpSessionId = fresh.sessionId;
         return { sessionId: acpSessionId, sessionReset: true };
       } catch (error) {
-        throw classifyAcpError(error, stderr);
+        throw classifyAcpError(error, readStderr());
       }
     }
 
@@ -695,17 +805,19 @@ export function createAcpWorker({
           status: 504,
           retryable: true,
         }),
+        signal,
       );
+      assertNotAborted();
       acpSessionId = created.sessionId;
       return { sessionId: acpSessionId, sessionReset: false };
     } catch (error) {
-      throw classifyAcpError(error, stderr);
+      throw classifyAcpError(error, readStderr());
     }
   }
 
   async function runPromptTurn({
     promptText,
-    turnIndex,
+    turnIndex = 1,
     onTextDelta = null,
     onToolCall = null,
     onToolResult = null,
@@ -717,6 +829,9 @@ export function createAcpWorker({
       throw new Error("ACP session must be established before runPromptTurn");
     }
 
+    // Reset per-turn stderr ring buffer so prior turns cannot poison error classification.
+    resetStderr();
+
     let assistantMarkdown = "";
     let pendingHighSurrogate = "";
     let lastUsage = null;
@@ -725,25 +840,66 @@ export function createAcpWorker({
     const extractDisplay = (update) => {
       const rawInput = update?.rawInput;
       if (typeof rawInput?.command === "string" && rawInput.command.trim()) {
-        return truncateByCodePoints(redactHomePath(rawInput.command.trim(), home), COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.command.trim(), home, COMMAND_DISPLAY_MAX_CHARS);
       }
       if (Array.isArray(rawInput?.command) && rawInput.command.length > 0) {
-        return truncateByCodePoints(redactHomePath(rawInput.command.join(" "), home), COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.command.join(" "), home, COMMAND_DISPLAY_MAX_CHARS);
       }
       if (Array.isArray(rawInput?.argv) && rawInput.argv.length > 0) {
-        return truncateByCodePoints(redactHomePath(rawInput.argv.join(" "), home), COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.argv.join(" "), home, COMMAND_DISPLAY_MAX_CHARS);
       }
       if (typeof rawInput?.cmd === "string" && rawInput.cmd.trim()) {
-        return truncateByCodePoints(redactHomePath(rawInput.cmd.trim(), home), COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.cmd.trim(), home, COMMAND_DISPLAY_MAX_CHARS);
       }
       if (Array.isArray(rawInput?.cmd) && rawInput.cmd.length > 0) {
-        return truncateByCodePoints(redactHomePath(rawInput.cmd.join(" "), home), COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.cmd.join(" "), home, COMMAND_DISPLAY_MAX_CHARS);
       }
       if (Array.isArray(update?.locations) && update.locations.length > 0) {
         const joined = update.locations.map((l) => l?.path).filter(Boolean).join(", ");
-        return truncateByCodePoints(redactHomePath(joined, home), COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(joined, home, COMMAND_DISPLAY_MAX_CHARS);
       }
-      return truncateByCodePoints(redactHomePath(String(update?.title || ""), home), COMMAND_DISPLAY_MAX_CHARS);
+      return sanitizeDisplayText(String(update?.title || ""), home, COMMAND_DISPLAY_MAX_CHARS);
+    };
+
+    const mergeToolCallUpdateFields = (info, update) => {
+      if (!info || !update) return;
+      let displayChanged = false;
+      if (isMeaningfulField(update.rawInput)) {
+        info.rawInput = update.rawInput;
+        displayChanged = true;
+      }
+      if (isMeaningfulField(update.kind)) {
+        info.kind = update.kind;
+      }
+      if (isMeaningfulField(update.locations)) {
+        info.locations = update.locations;
+        displayChanged = true;
+      }
+      if (typeof update.title === "string" && isMeaningfulField(update.title)) {
+        info.title = sanitizeToolTitle(update.title, home);
+        displayChanged = true;
+      }
+      if (displayChanged) {
+        info.commandDisplay = extractDisplay(info);
+      }
+    };
+
+    const maybeEmitToolResult = (callId, update) => {
+      const status = update?.status;
+      if (status !== "completed" && status !== "failed") return;
+      const info = toolCallsById.get(callId);
+      if (info && info.resultEmitted) return;
+      if (info) info.resultEmitted = true;
+      const durationMs = info ? Math.max(0, Date.now() - info.startedAt) : 0;
+      const ok = status === "completed";
+      const summary = formatToolResultSummary(update.rawOutput, { ok, durationMs });
+      onToolResult?.({
+        callId,
+        ok,
+        durationMs,
+        summary,
+        toolInfo: info,
+      });
     };
 
     const emitTextChunk = (delta, { finalFlush = false } = {}) => {
@@ -770,12 +926,12 @@ export function createAcpWorker({
         if (!callId || !toolCallsById.has(callId)) return params;
         const cached = toolCallsById.get(callId);
         const mergedToolCall = {
-          ...(cached.title != null ? { title: cached.title } : {}),
-          ...(cached.kind != null ? { kind: cached.kind } : {}),
-          ...(cached.rawInput != null ? { rawInput: cached.rawInput } : {}),
-          ...(cached.locations != null ? { locations: cached.locations } : {}),
+          ...(isMeaningfulField(cached.title) ? { title: cached.title } : {}),
+          ...(isMeaningfulField(cached.kind) ? { kind: cached.kind } : {}),
+          ...(isMeaningfulField(cached.rawInput) ? { rawInput: cached.rawInput } : {}),
+          ...(isMeaningfulField(cached.locations) ? { locations: cached.locations } : {}),
           ...Object.fromEntries(
-            Object.entries(tc).filter(([, value]) => value !== undefined && value !== null),
+            Object.entries(tc).filter(([, value]) => isMeaningfulField(value)),
           ),
         };
         return {
@@ -803,20 +959,24 @@ export function createAcpWorker({
         }
       },
       onRawToolCall(update) {
-        const callId = String(update.toolCallId || `call_${toolCallsById.size + 1}`);
-        if (toolCallsById.has(callId)) return;
-        const info = {
-          callId,
-          startedAt: Date.now(),
-          title: String(update.title || "Tool call"),
-          commandDisplay: extractDisplay(update),
-          rawInput: update.rawInput ?? null,
-          kind: update.kind ?? null,
-          locations: update.locations ?? null,
-          resultEmitted: false,
-        };
-        toolCallsById.set(callId, info);
-        onToolCall?.(info);
+        const callId = String(update.toolCallId || `t${turnIndex}_call_${toolCallsById.size + 1}`);
+        if (!toolCallsById.has(callId)) {
+          const info = {
+            callId,
+            startedAt: Date.now(),
+            title: sanitizeToolTitle(update.title, home),
+            commandDisplay: extractDisplay(update),
+            rawInput: isMeaningfulField(update.rawInput) ? update.rawInput : null,
+            kind: isMeaningfulField(update.kind) ? update.kind : null,
+            locations: isMeaningfulField(update.locations) ? update.locations : null,
+            resultEmitted: false,
+          };
+          toolCallsById.set(callId, info);
+          onToolCall?.(info);
+        } else {
+          mergeToolCallUpdateFields(toolCallsById.get(callId), update);
+        }
+        maybeEmitToolResult(callId, update);
       },
       onRawToolCallUpdate(update) {
         const callId = String(update.toolCallId || "");
@@ -825,53 +985,19 @@ export function createAcpWorker({
           const info = {
             callId,
             startedAt: Date.now(),
-            title: String(update.title || "Tool call"),
+            title: sanitizeToolTitle(update.title, home),
             commandDisplay: extractDisplay(update),
-            rawInput: update.rawInput ?? null,
-            kind: update.kind ?? null,
-            locations: update.locations ?? null,
+            rawInput: isMeaningfulField(update.rawInput) ? update.rawInput : null,
+            kind: isMeaningfulField(update.kind) ? update.kind : null,
+            locations: isMeaningfulField(update.locations) ? update.locations : null,
             resultEmitted: false,
           };
           toolCallsById.set(callId, info);
           onToolCall?.(info);
         } else {
-          const info = toolCallsById.get(callId);
-          let displayChanged = false;
-          if (update.rawInput !== undefined && update.rawInput !== null) {
-            info.rawInput = update.rawInput;
-            displayChanged = true;
-          }
-          if (update.kind !== undefined && update.kind !== null) {
-            info.kind = update.kind;
-          }
-          if (update.locations !== undefined && update.locations !== null) {
-            info.locations = update.locations;
-            displayChanged = true;
-          }
-          if (typeof update.title === "string" && update.title.length > 0) {
-            info.title = update.title;
-            displayChanged = true;
-          }
-          if (displayChanged) {
-            info.commandDisplay = extractDisplay(info);
-          }
+          mergeToolCallUpdateFields(toolCallsById.get(callId), update);
         }
-        const status = update.status;
-        if (status === "completed" || status === "failed") {
-          const info = toolCallsById.get(callId);
-          if (info && info.resultEmitted) return;
-          if (info) info.resultEmitted = true;
-          const durationMs = info ? Math.max(0, Date.now() - info.startedAt) : 0;
-          const ok = status === "completed";
-          const summary = formatToolResultSummary(update.rawOutput, { ok, durationMs });
-          onToolResult?.({
-            callId,
-            ok,
-            durationMs,
-            summary,
-            toolInfo: info,
-          });
-        }
+        maybeEmitToolResult(callId, update);
       },
     };
 
@@ -892,7 +1018,7 @@ export function createAcpWorker({
       if (pendingHighSurrogate) {
         emitTextChunk("", { finalFlush: true });
       }
-      throw classifyAcpError(error, stderr);
+      throw classifyAcpError(error, readStderr());
     } finally {
       activeTurnHooks = null;
     }
@@ -953,7 +1079,7 @@ export function createAcpWorker({
       return supportsResume;
     },
     get stderr() {
-      return stderr;
+      return readStderr();
     },
     initialize,
     ensureSession,

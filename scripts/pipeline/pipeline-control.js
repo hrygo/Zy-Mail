@@ -431,7 +431,7 @@ async function executePipelineCommand({ subcommand, values, readOnly, jsonComman
             data: { ...data, receipt_ref }, sideEffects: { localRead: true, localWrite: true }, retryable: false
           });
         }
-        const data = readLocalDailyContext({ input, principal, signer, briefing: runContext.briefing });
+        const data = readLocalDailyContext({ input, principal, signer, briefing: runContext.briefing, db });
         return createAgentResult({
           command: 'pipeline', code: 'PIPELINE_CONTEXT_READY', message: 'Run context loaded', data,
           sideEffects: { localRead: true }, retryable: false

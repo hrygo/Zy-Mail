@@ -621,3 +621,64 @@ test("supports undo toast with ⌘Z keycap for plan_today and shows thread count
   expect(patches).toHaveLength(2);
   expect(JSON.parse(String(patches[1]?.[1]?.body))).toEqual({ planned_for: null, version: 3 });
 });
+
+test("R2-M04: focusTodoId switches filter from pending to all for done/skipped items, highlights, scrolls, and consumes focus", async () => {
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("status=all")) {
+      return {
+        ok: true,
+        json: async () => ({
+          items: [
+            { id: 101, version: 1, email_id: 7, description: "未完成事项", status: "pending", priority: "normal" },
+            { id: 202, version: 2, email_id: 8, description: "Agent 已完成待办", status: "done", priority: "high" },
+          ],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        items: [
+          { id: 101, version: 1, email_id: 7, description: "未完成事项", status: "pending", priority: "normal" },
+        ],
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const scrollSpy = vi.fn();
+  const origScrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollSpy;
+
+  const onConsumeFocusTodo = vi.fn();
+  try {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<ActionItemsPanel focusTodoId={202} onConsumeFocusTodo={onConsumeFocusTodo} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    // Second render cycle after status widens from pending -> all
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("status=pending"))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("status=all"))).toBe(true);
+
+    const allRadio = container.querySelector<HTMLInputElement>('input[name="action-items-status"][value="all"]');
+    expect(allRadio?.checked).toBe(true);
+
+    const targetCard = container.querySelector<HTMLDivElement>('[data-action-item-id="202"]');
+    expect(targetCard).not.toBeNull();
+    expect(targetCard?.className).toContain("action-item-card--focused");
+    expect(targetCard?.getAttribute("data-focused")).toBe("true");
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(onConsumeFocusTodo).toHaveBeenCalledTimes(1);
+  } finally {
+    Element.prototype.scrollIntoView = origScrollIntoView;
+  }
+});

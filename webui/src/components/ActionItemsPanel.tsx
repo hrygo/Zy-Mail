@@ -14,6 +14,8 @@ interface ActionItemsPanelProps {
   onCompleted?: () => void;
   sourceEmailId?: number | null;
   onClearSource?: () => void;
+  focusTodoId?: number | null;
+  onConsumeFocusTodo?: () => void;
 }
 
 type PreviewMail = Mail & {
@@ -128,7 +130,15 @@ type MailPreviewState =
   | { kind: "not_found"; emailId: number }
   | { kind: "error"; emailId: number; message: string };
 
-export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompleted, sourceEmailId, onClearSource }: ActionItemsPanelProps) {
+export function ActionItemsPanel({
+  onSelectMailById,
+  onOpenHumanCompose,
+  onCompleted,
+  sourceEmailId,
+  onClearSource,
+  focusTodoId = null,
+  onConsumeFocusTodo,
+}: ActionItemsPanelProps) {
   const [status, setStatus] = useState<"pending" | "done" | "skipped" | "all">("pending");
   const [reviewHandled, setReviewHandled] = useState(false);
   const [repliedOnly, setRepliedOnly] = useState(false);
@@ -151,6 +161,12 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
   const [previewState, setPreviewState] = useState<MailPreviewState>({ kind: "idle" });
   const loadGeneration = useRef(0);
   const previewGeneration = useRef(0);
+  const cardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const onConsumeFocusTodoRef = useRef(onConsumeFocusTodo);
+  onConsumeFocusTodoRef.current = onConsumeFocusTodo;
+  const attemptedFocusWidenRef = useRef<number | null>(null);
+  const [loadedFilterKey, setLoadedFilterKey] = useState<string | null>(null);
+  const currentFilterKey = `${status}|${priority}|${reviewHandled ? 1 : 0}|${repliedOnly ? 1 : 0}|${sourceEmailId ?? ""}`;
   const bannerTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   const undoRemainingRef = useRef<number>(UNDO_TIMEOUT_MS);
@@ -277,6 +293,7 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
 
   const loadItems = () => {
     const generation = ++loadGeneration.current;
+    const keyAtRequest = currentFilterKey;
     setLoading(true);
     fetch(`/api/action-items?status=${status}&priority=${priority}${repliedOnly ? "&replied_only=true" : reviewHandled ? "&source_triage=handled" : ""}${sourceEmailId ? `&email_id=${sourceEmailId}` : ""}`)
       .then(async (response) => {
@@ -287,11 +304,13 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
       .then((data) => {
         if (generation !== loadGeneration.current) return;
         setItems(data.items || []);
+        setLoadedFilterKey(keyAtRequest);
         setLoading(false);
       })
       .catch((error: unknown) => {
         if (generation !== loadGeneration.current) return;
         showBanner("error", error instanceof Error ? error.message : "无法加载行动项");
+        setLoadedFilterKey(keyAtRequest);
         setLoading(false);
       });
   };
@@ -300,6 +319,55 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
     loadItems();
     return () => { loadGeneration.current++; };
   }, [status, priority, reviewHandled, repliedOnly, sourceEmailId]);
+
+  useEffect(() => {
+    if (focusTodoId == null) {
+      attemptedFocusWidenRef.current = null;
+      return;
+    }
+    if (loading || loadedFilterKey !== currentFilterKey) return;
+
+    const idx = items.findIndex((item) => item.id === focusTodoId);
+    if (idx === -1) {
+      if (
+        attemptedFocusWidenRef.current !== focusTodoId
+        && (status !== "all" || priority !== "all" || reviewHandled || repliedOnly)
+      ) {
+        attemptedFocusWidenRef.current = focusTodoId;
+        if (status !== "all") setStatus("all");
+        if (priority !== "all") setPriority("all");
+        if (reviewHandled) setReviewHandled(false);
+        if (repliedOnly) setRepliedOnly(false);
+        return;
+      }
+      attemptedFocusWidenRef.current = null;
+      onConsumeFocusTodoRef.current?.();
+      return;
+    }
+
+    const targetPage = Math.floor(idx / pageSize) + 1;
+    if (page !== targetPage) {
+      setPage(targetPage);
+      return;
+    }
+
+    setFocusedItemId(focusTodoId);
+    cardRefs.current.get(focusTodoId)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    attemptedFocusWidenRef.current = null;
+    onConsumeFocusTodoRef.current?.();
+  }, [
+    focusTodoId,
+    loading,
+    loadedFilterKey,
+    currentFilterKey,
+    items,
+    page,
+    pageSize,
+    status,
+    priority,
+    reviewHandled,
+    repliedOnly,
+  ]);
 
   const openSourcePreview = (emailId: number) => {
     const generation = ++previewGeneration.current;
@@ -935,6 +1003,12 @@ export function ActionItemsPanel({ onSelectMailById, onOpenHumanCompose, onCompl
             return (
               <div
                 key={item.id}
+                ref={(el) => {
+                  if (el) cardRefs.current.set(item.id, el);
+                  else cardRefs.current.delete(item.id);
+                }}
+                data-action-item-id={item.id}
+                data-focused={isFocused ? "true" : undefined}
                 className={`action-item-card${isFocused ? " action-item-card--focused" : ""}${isSelected ? " action-item-card--selected" : ""}`}
                 onClick={() => setFocusedItemId(item.id)}
               >

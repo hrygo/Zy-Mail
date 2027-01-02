@@ -16,6 +16,7 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   CLI_POLICY_LEVELS,
@@ -46,17 +47,45 @@ function extractCommandFieldCandidate(value) {
   return null;
 }
 
-function normalizeCandidateTokens(raw) {
+function normalizeCandidateTokens(raw, { platform = process.platform } = {}) {
   if (Array.isArray(raw)) {
     return raw;
   }
-  const lexed = tokenizeShellCommand(raw);
+  const lexed = tokenizeShellCommand(raw, { platform });
   return lexed.ok ? lexed.tokens : null;
 }
 
-function extractCommandInputs(rawInput) {
+function tokenArraysEqual(a, b) {
+  return Array.isArray(a)
+    && Array.isArray(b)
+    && a.length === b.length
+    && a.every((tok, idx) => tok === b[idx]);
+}
+
+function extractCommandInputs(rawInput, { platform = process.platform } = {}) {
   if (!rawInput || typeof rawInput !== "object") {
     return { hasCommandInput: false, ambiguous: false, commandInput: null, display: "" };
+  }
+
+  const hasArgs = Object.hasOwn(rawInput, "args") && rawInput.args !== undefined && rawInput.args !== null;
+  const hasArguments = Object.hasOwn(rawInput, "arguments") && rawInput.arguments !== undefined && rawInput.arguments !== null;
+  let extraArgs = null;
+  let invalidExtraArgs = false;
+
+  const validateArgsArray = (val) => Array.isArray(val) && val.every((part) => typeof part === "string");
+  if (hasArgs || hasArguments) {
+    if (hasArgs && !validateArgsArray(rawInput.args)) {
+      invalidExtraArgs = true;
+    }
+    if (hasArguments && !validateArgsArray(rawInput.arguments)) {
+      invalidExtraArgs = true;
+    }
+    if (!invalidExtraArgs && hasArgs && hasArguments && !tokenArraysEqual(rawInput.args, rawInput.arguments)) {
+      invalidExtraArgs = true;
+    }
+    if (!invalidExtraArgs) {
+      extraArgs = hasArgs ? [...rawInput.args] : [...rawInput.arguments];
+    }
   }
 
   const candidates = [];
@@ -81,19 +110,26 @@ function extractCommandInputs(rawInput) {
   }
 
   if (candidates.length === 0) {
+    if (hasArgs || hasArguments) {
+      return {
+        hasCommandInput: true,
+        ambiguous: true,
+        commandInput: null,
+        display: invalidExtraArgs ? "[invalid args]" : extraArgs.join(" "),
+      };
+    }
     return { hasCommandInput: false, ambiguous: false, commandInput: null, display: "" };
   }
 
-  if (candidates.length === 1) {
-    const only = candidates[0];
-    if (only.invalid) {
-      return { hasCommandInput: true, ambiguous: true, commandInput: null, display: only.display };
-    }
-    return { hasCommandInput: true, ambiguous: false, commandInput: only.raw, display: only.display };
+  if (invalidExtraArgs) {
+    return {
+      hasCommandInput: true,
+      ambiguous: true,
+      commandInput: null,
+      display: candidates.map((c) => c.display).filter(Boolean).join(" | "),
+    };
   }
 
-  // Multiple command fields present (e.g., command + argv or command + cmd):
-  // fail-closed unless every field parses to the exact same token array.
   if (candidates.some((c) => c.invalid)) {
     return {
       hasCommandInput: true,
@@ -103,14 +139,66 @@ function extractCommandInputs(rawInput) {
     };
   }
 
-  const tokenLists = candidates.map((c) => normalizeCandidateTokens(c.raw));
+  if (extraArgs !== null) {
+    // Reject `argv` paired with non-empty `args`/`arguments` when no `command`/`cmd` is present.
+    const hasCmdOrCommand = candidates.some((c) => c.key === "command" || c.key === "cmd");
+    if (!hasCmdOrCommand && extraArgs.length > 0) {
+      return {
+        hasCommandInput: true,
+        ambiguous: true,
+        commandInput: null,
+        display: `${candidates[0].display} ${extraArgs.join(" ")}`.trim(),
+      };
+    }
+
+    const tokenLists = [];
+    for (const c of candidates) {
+      const parsed = normalizeCandidateTokens(c.raw, { platform });
+      if (!parsed || parsed.length === 0) {
+        return {
+          hasCommandInput: true,
+          ambiguous: true,
+          commandInput: null,
+          display: candidates.map((item) => item.display).filter(Boolean).join(" | "),
+        };
+      }
+      if (c.key === "command" || c.key === "cmd") {
+        tokenLists.push([...parsed, ...extraArgs]);
+      } else {
+        tokenLists.push(parsed);
+      }
+    }
+
+    const firstTokens = tokenLists[0];
+    const allMatch = tokenLists.every((tokens) => tokenArraysEqual(tokens, firstTokens));
+    if (!allMatch) {
+      return {
+        hasCommandInput: true,
+        ambiguous: true,
+        commandInput: null,
+        display: candidates.map((c) => c.display).filter(Boolean).join(" | "),
+      };
+    }
+
+    return {
+      hasCommandInput: true,
+      ambiguous: false,
+      commandInput: firstTokens,
+      display: firstTokens.join(" "),
+    };
+  }
+
+  if (candidates.length === 1) {
+    const only = candidates[0];
+    return { hasCommandInput: true, ambiguous: false, commandInput: only.raw, display: only.display };
+  }
+
+  // Multiple command fields present (e.g., command + argv or command + cmd):
+  // fail-closed unless every field parses to the exact same token array.
+  const tokenLists = candidates.map((c) => normalizeCandidateTokens(c.raw, { platform }));
   const firstTokens = tokenLists[0];
   const allMatch = Boolean(firstTokens)
-    && tokenLists.every(
-      (tokens) => Array.isArray(tokens)
-        && tokens.length === firstTokens.length
-        && tokens.every((tok, idx) => tok === firstTokens[idx]),
-    );
+    && tokenLists.every((tokens) => tokenArraysEqual(tokens, firstTokens));
 
   if (!allMatch) {
     return {
@@ -129,8 +217,8 @@ function extractCommandInputs(rawInput) {
   };
 }
 
-function formatCommandDisplay(rawInput, fallback, home) {
-  const extracted = extractCommandInputs(rawInput);
+function formatCommandDisplay(rawInput, fallback, home, platform = process.platform) {
+  const extracted = extractCommandInputs(rawInput, { platform });
   let raw = extracted.display;
   if (!raw && typeof fallback === "string") {
     raw = fallback;
@@ -179,50 +267,371 @@ export function selectPermissionOption(options, mode) {
   return { outcome: { outcome: "cancelled" } };
 }
 
-function collectCandidatePaths(toolCall) {
-  const paths = [];
-  const rawInput = toolCall?.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : null;
+const SINGLE_PATH_KEYS = Object.freeze([
+  "path",
+  "file_path",
+  "filePath",
+  "targetPath",
+  "target_path",
+  "target",
+  "destination",
+  "dest",
+  "destination_path",
+  "destinationPath",
+  "dest_path",
+  "output",
+  "output_path",
+  "outputPath",
+  "file",
+  "filename",
+  "uri",
+  "source",
+  "sourcePath",
+  "source_path",
+  "from",
+  "oldPath",
+  "old_path",
+  "src",
+  "newPath",
+  "new_path",
+  "to",
+]);
 
-  if (Array.isArray(toolCall?.locations)) {
-    for (const loc of toolCall.locations) {
-      if (loc && typeof loc.path === "string" && loc.path.trim()) {
-        paths.push(loc.path.trim());
+function normalizeCandidatePathString(rawValue, { isUri = false } = {}) {
+  if (typeof rawValue !== "string") return { ok: false, path: null };
+  const trimmed = rawValue.trim();
+  if (!trimmed) return { ok: true, path: null };
+  if (/[\0\r\n]/.test(trimmed)) return { ok: false, path: null };
+  if (isUri || /^file:\/\//iu.test(trimmed)) {
+    if (/^file:\/\//iu.test(trimmed)) {
+      try {
+        return { ok: true, path: fileURLToPath(trimmed) };
+      } catch {
+        return { ok: false, path: null };
       }
+    }
+    if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)) {
+      return { ok: false, path: null };
+    }
+  }
+  return { ok: true, path: trimmed };
+}
+
+function extractPathsFromPatchText(patchText) {
+  if (typeof patchText !== "string") {
+    return { ok: false, paths: [] };
+  }
+  if (!patchText.trim()) {
+    return { ok: false, paths: [] };
+  }
+  if (patchText.includes("\0")) {
+    return { ok: false, paths: [] };
+  }
+
+  const extracted = [];
+  const lines = patchText.split(/\r?\n/);
+
+  const stripDiffPrefix = (raw, prefix) => {
+    const cleaned = raw.split("\t")[0].trim();
+    if (!cleaned) return null;
+    if (cleaned === "/dev/null") return "/dev/null";
+    if (cleaned.startsWith("\"") || cleaned.endsWith("\"")) {
+      // Quoted git diff paths may contain octal/C escapes; fail closed rather than misparsing.
+      return { invalid: true };
+    }
+    if (prefix && cleaned.startsWith(prefix)) {
+      return cleaned.slice(prefix.length);
+    }
+    return cleaned;
+  };
+
+  for (const line of lines) {
+    const applyPatchMatch = /^\*\*\* (?:Update File|Add File|Delete File|Move to):\s*(.+)$/u.exec(line);
+    if (applyPatchMatch) {
+      const target = applyPatchMatch[1].trim();
+      if (!target || target.startsWith("\"")) return { ok: false, paths: [] };
+      extracted.push(target);
+      continue;
+    }
+
+    const gitDiffMatch = /^diff --git (\S+) (\S+)$/u.exec(line);
+    if (gitDiffMatch) {
+      const left = stripDiffPrefix(gitDiffMatch[1], "a/");
+      const right = stripDiffPrefix(gitDiffMatch[2], "b/");
+      if (!left || !right || left.invalid || right.invalid) return { ok: false, paths: [] };
+      if (left !== "/dev/null") extracted.push(left);
+      if (right !== "/dev/null") extracted.push(right);
+      continue;
+    }
+
+    if (line.startsWith("--- ")) {
+      const parsed = stripDiffPrefix(line.slice(4), "a/");
+      if (!parsed || parsed.invalid) return { ok: false, paths: [] };
+      if (parsed !== "/dev/null") extracted.push(parsed);
+      continue;
+    }
+
+    if (line.startsWith("+++ ")) {
+      const parsed = stripDiffPrefix(line.slice(4), "b/");
+      if (!parsed || parsed.invalid) return { ok: false, paths: [] };
+      if (parsed !== "/dev/null") extracted.push(parsed);
+      continue;
+    }
+
+    const renameOrCopy = /^(?:rename from|rename to|copy from|copy to)\s+(.+)$/u.exec(line);
+    if (renameOrCopy) {
+      const parsed = stripDiffPrefix(renameOrCopy[1], null);
+      if (!parsed || parsed.invalid || parsed === "/dev/null") return { ok: false, paths: [] };
+      extracted.push(parsed);
     }
   }
 
-  if (rawInput) {
-    for (const key of [
-      "path",
-      "file_path",
-      "filePath",
-      "targetPath",
-      "destination",
-      "source",
-      "sourcePath",
-      "source_path",
-      "from",
-      "oldPath",
-      "old_path",
-      "src",
-      "newPath",
-      "new_path",
-      "to",
-    ]) {
-      if (typeof rawInput[key] === "string" && rawInput[key].trim()) {
-        paths.push(rawInput[key].trim());
+  if (extracted.length === 0) {
+    return { ok: false, paths: [] };
+  }
+  return { ok: true, paths: [...new Set(extracted)] };
+}
+
+function collectCandidatePaths(toolCall) {
+  const paths = [];
+  let hasInvalidPath = false;
+  let unverifiablePatch = false;
+  const rawInput = toolCall?.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : null;
+
+  const pushPathValue = (value, opts = {}) => {
+    const res = normalizeCandidatePathString(value, opts);
+    if (!res.ok) {
+      hasInvalidPath = true;
+      return false;
+    }
+    if (res.path) {
+      paths.push(res.path);
+      return true;
+    }
+    return false;
+  };
+
+  const collectObjectPathKeys = (obj) => {
+    let foundAny = false;
+    for (const key of SINGLE_PATH_KEYS) {
+      if (!Object.hasOwn(obj, key) || obj[key] === undefined || obj[key] === null) continue;
+      const isUri = key === "uri";
+      if (typeof obj[key] !== "string") {
+        hasInvalidPath = true;
+        continue;
+      }
+      if (pushPathValue(obj[key], { isUri })) {
+        foundAny = true;
       }
     }
-    if (Array.isArray(rawInput.paths)) {
-      for (const item of rawInput.paths) {
-        if (typeof item === "string" && item.trim()) {
-          paths.push(item.trim());
+    return foundAny;
+  };
+
+  if (Array.isArray(toolCall?.locations)) {
+    for (const loc of toolCall.locations) {
+      if (loc && typeof loc === "object") {
+        if (typeof loc.path === "string" && loc.path.trim()) {
+          pushPathValue(loc.path);
+        }
+        if (typeof loc.uri === "string" && loc.uri.trim()) {
+          pushPathValue(loc.uri, { isUri: true });
         }
       }
     }
   }
 
-  return [...new Set(paths)];
+  if (rawInput) {
+    collectObjectPathKeys(rawInput);
+
+    for (const listKey of ["paths", "files", "edits", "changes"]) {
+      if (!Object.hasOwn(rawInput, listKey) || rawInput[listKey] === undefined || rawInput[listKey] === null) continue;
+      const val = rawInput[listKey];
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          if (typeof item === "string") {
+            pushPathValue(item);
+          } else if (item && typeof item === "object" && !Array.isArray(item)) {
+            const found = collectObjectPathKeys(item);
+            if (!found && (listKey === "files" || listKey === "changes")) {
+              hasInvalidPath = true;
+            }
+          } else {
+            hasInvalidPath = true;
+          }
+        }
+      } else if (listKey === "changes" && val && typeof val === "object") {
+        for (const key of Object.keys(val)) {
+          pushPathValue(key, { isUri: key.startsWith("file://") });
+        }
+      } else {
+        hasInvalidPath = true;
+      }
+    }
+
+    for (const patchKey of ["patch", "diff"]) {
+      if (!Object.hasOwn(rawInput, patchKey) || rawInput[patchKey] === undefined || rawInput[patchKey] === null) continue;
+      const parsedPatch = extractPathsFromPatchText(rawInput[patchKey]);
+      if (!parsedPatch.ok) {
+        unverifiablePatch = true;
+      } else {
+        for (const p of parsedPatch.paths) {
+          pushPathValue(p);
+        }
+      }
+    }
+  }
+
+  return {
+    paths: [...new Set(paths)],
+    hasInvalidPath,
+    unverifiablePatch,
+  };
+}
+
+function resolveExecutablePathSafely(rawPath) {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return null;
+  const trimmed = rawPath.trim();
+  const segments = trimmed.split(/[\\/]/);
+  if (segments.some((seg) => seg === "." || seg === "..")) return null;
+  const resolved = resolve(trimmed);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function canonicalizeAllowedExecutablePaths(allowedExecutablePaths) {
+  const rawList = Array.isArray(allowedExecutablePaths)
+    ? allowedExecutablePaths
+    : (allowedExecutablePaths instanceof Set ? [...allowedExecutablePaths] : null);
+  if (!rawList || rawList.length === 0) return null;
+
+  const out = new Set();
+  for (const entry of rawList) {
+    if (typeof entry !== "string" || !entry.trim()) continue;
+    const trimmed = entry.trim();
+    const resolved = resolve(trimmed);
+    out.add(resolved);
+    try {
+      out.add(realpathSync(resolved));
+    } catch {
+      // Entry may not exist on disk yet (e.g. unit test fixture); keep resolved path.
+    }
+  }
+  return out.size > 0 ? [...out] : null;
+}
+
+function hasSymlinkSegmentInsideRoot(realRoot, absTarget, platform = process.platform) {
+  const normRoot = platform === "win32" ? resolve(realRoot).toLowerCase() : resolve(realRoot);
+  let cursor = resolve(absTarget);
+  while (true) {
+    const normCursor = platform === "win32" ? cursor.toLowerCase() : cursor;
+    if (normCursor === normRoot) return false;
+    let stat;
+    try {
+      stat = lstatSync(cursor);
+    } catch {
+      return true;
+    }
+    if (stat.isSymbolicLink()) return true;
+    const parent = dirname(cursor);
+    if (parent === cursor) return true;
+    cursor = parent;
+    try {
+      const realCursor = realpathSync(cursor);
+      const normRealCursor = platform === "win32" ? realCursor.toLowerCase() : realCursor;
+      if (normRealCursor === normRoot) {
+        return lstatSync(cursor).isSymbolicLink();
+      }
+    } catch {
+      return true;
+    }
+  }
+}
+
+function validateRawInputWorkingDirectory(rawInput, sessionCwd, platform = process.platform) {
+  if (!rawInput || typeof rawInput !== "object") {
+    return { ok: true, effectiveCwd: sessionCwd, reason: null };
+  }
+
+  const keys = ["cwd", "workdir", "workingDirectory"];
+  const supplied = [];
+  for (const key of keys) {
+    if (!Object.hasOwn(rawInput, key) || rawInput[key] === undefined || rawInput[key] === null) continue;
+    if (typeof rawInput[key] !== "string") {
+      return { ok: false, effectiveCwd: null, reason: "invalid_working_directory" };
+    }
+    const trimmed = rawInput[key].trim();
+    if (!trimmed) continue;
+    if (/[\0\r\n]/.test(trimmed)) {
+      return { ok: false, effectiveCwd: null, reason: "invalid_working_directory" };
+    }
+    supplied.push(trimmed);
+  }
+
+  if (supplied.length === 0) {
+    return { ok: true, effectiveCwd: sessionCwd, reason: null };
+  }
+
+  if (!sessionCwd) {
+    return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+  }
+  let realCwd;
+  try {
+    realCwd = realpathSync(sessionCwd);
+  } catch {
+    return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+  }
+
+  let resolvedCommon = null;
+  for (const rawDir of supplied) {
+    const rawForFs = isAbsolute(rawDir) ? rawDir : join(realCwd, rawDir);
+    const absDir = isAbsolute(rawDir) ? resolve(rawDir) : resolve(realCwd, rawDir);
+    let rawStat;
+    let absStat;
+    try {
+      rawStat = lstatSync(rawForFs);
+      absStat = lstatSync(absDir);
+    } catch {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
+    if (rawStat.isSymbolicLink() || absStat.isSymbolicLink()) {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
+    let realRaw;
+    let realAbs;
+    try {
+      realRaw = realpathSync(rawForFs);
+      realAbs = realpathSync(absDir);
+      if (!statSync(realRaw).isDirectory()) {
+        return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+      }
+    } catch {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
+    const normRaw = platform === "win32" ? realRaw.toLowerCase() : realRaw;
+    const normAbs = platform === "win32" ? realAbs.toLowerCase() : realAbs;
+    if (normRaw !== normAbs) {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
+    if (!isPathInsideOrEqual(realRaw, realCwd, platform)) {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
+    if (hasSymlinkSegmentInsideRoot(realCwd, absDir, platform)) {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
+    if (resolvedCommon !== null) {
+      const normCommon = platform === "win32" ? resolvedCommon.toLowerCase() : resolvedCommon;
+      if (normCommon !== normRaw) {
+        return { ok: false, effectiveCwd: null, reason: "invalid_working_directory" };
+      }
+    } else {
+      resolvedCommon = realRaw;
+    }
+  }
+
+  return { ok: true, effectiveCwd: resolvedCommon || realCwd, reason: null };
 }
 
 /**
@@ -230,7 +639,7 @@ function collectCandidatePaths(toolCall) {
  * file or intermediate subdirectories do not yet exist, while rejecting any
  * symlink along the path that points outside `realCwd`.
  */
-function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = process.platform) {
+function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = process.platform, baseCwd = null) {
   if (!targetPath || !sessionCwd) return false;
   let realCwd;
   try {
@@ -239,9 +648,19 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
     return false;
   }
 
+  let effectiveBase = realCwd;
+  if (baseCwd) {
+    try {
+      effectiveBase = realpathSync(baseCwd);
+    } catch {
+      return false;
+    }
+    if (!isPathInsideOrEqual(effectiveBase, realCwd, platform)) return false;
+  }
+
   const resolvedTarget = isAbsolute(targetPath)
     ? resolve(targetPath)
-    : resolve(realCwd, targetPath);
+    : resolve(effectiveBase, targetPath);
 
   // Walk upward to the deepest existing ancestor.
   let current = resolvedTarget;
@@ -284,7 +703,7 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
       : realAncestor;
     const rel = relative(realCwd, finalPath);
     // Must be strictly inside realCwd (or a file inside it, not escaping).
-    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
   }
 }
 
@@ -292,7 +711,7 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
  * Verify a pure file read target is either strictly inside `sessionCwd` or
  * inside `attachmentRoot` and authorized by `isStoredAttachmentPathAllowed`.
  */
-function isReadTargetAllowed(targetPath, { sessionCwd, attachmentRoot, db, platform = process.platform }) {
+function isReadTargetAllowed(targetPath, { sessionCwd, baseCwd = null, attachmentRoot, db, platform = process.platform }) {
   if (!targetPath || !sessionCwd) return false;
   let realCwd;
   try {
@@ -301,9 +720,19 @@ function isReadTargetAllowed(targetPath, { sessionCwd, attachmentRoot, db, platf
     return false;
   }
 
+  let effectiveBase = realCwd;
+  if (baseCwd) {
+    try {
+      effectiveBase = realpathSync(baseCwd);
+    } catch {
+      return false;
+    }
+    if (!isPathInsideOrEqual(effectiveBase, realCwd, platform)) return false;
+  }
+
   const resolvedTarget = isAbsolute(targetPath)
     ? resolve(targetPath)
-    : resolve(realCwd, targetPath);
+    : resolve(effectiveBase, targetPath);
 
   let realTarget;
   try {
@@ -342,6 +771,7 @@ export function classifyToolCallPermission({
   db,
   home = "",
   platform = process.platform,
+  allowedExecutablePaths = null,
 } = {}) {
   if (!toolCall || typeof toolCall !== "object") {
     return {
@@ -357,9 +787,38 @@ export function classifyToolCallPermission({
 
   const kind = typeof toolCall.kind === "string" ? toolCall.kind.toLowerCase() : "";
   const rawInput = toolCall.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : null;
-  const commandExtracted = extractCommandInputs(rawInput);
+  const commandExtracted = extractCommandInputs(rawInput, { platform });
   const hasCommandInput = commandExtracted.hasCommandInput;
-  const candidatePaths = collectCandidatePaths(toolCall);
+  const collectedPaths = collectCandidatePaths(toolCall);
+  const candidatePaths = collectedPaths.paths;
+
+  // Validate explicit working directory overrides (`cwd` / `workdir` / `workingDirectory`).
+  const cwdCheck = validateRawInputWorkingDirectory(rawInput, sessionCwd, platform);
+  if (!cwdCheck.ok) {
+    return {
+      level: CLI_POLICY_LEVELS.L3,
+      decision: "deny",
+      scopeKey: "default:deny",
+      title: String(toolCall.title || "Blocked request"),
+      commandDisplay: formatCommandDisplay(rawInput, candidatePaths.join(", "), home, platform),
+      reason: cwdCheck.reason || "working_directory_outside_cwd",
+      hint: null,
+    };
+  }
+  const effectiveCwd = cwdCheck.effectiveCwd;
+
+  // Fail-closed if patch/diff payload could not be statically verified.
+  if (collectedPaths.unverifiablePatch) {
+    return {
+      level: CLI_POLICY_LEVELS.L3,
+      decision: "deny",
+      scopeKey: "default:deny",
+      title: String(toolCall.title || "Blocked patch operation"),
+      commandDisplay: truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS),
+      reason: "unverifiable_patch_target",
+      hint: null,
+    };
+  }
 
   // Reject ambiguous mixed operations (e.g. read/write tool carrying shell command).
   if (hasCommandInput && (READ_TOOL_KINDS.has(kind) || WRITE_TOOL_KINDS.has(kind))) {
@@ -368,7 +827,7 @@ export function classifyToolCallPermission({
       decision: "deny",
       scopeKey: "default:deny",
       title: String(toolCall.title || "Blocked ambiguous operation"),
-      commandDisplay: formatCommandDisplay(rawInput, candidatePaths.join(", "), home),
+      commandDisplay: formatCommandDisplay(rawInput, candidatePaths.join(", "), home, platform),
       reason: "mixed_tool_operation",
       hint: null,
     };
@@ -388,7 +847,7 @@ export function classifyToolCallPermission({
       };
     }
 
-    const commandDisplay = formatCommandDisplay(rawInput, "", home);
+    const commandDisplay = formatCommandDisplay(rawInput, "", home, platform);
     if (commandExtracted.ambiguous) {
       return {
         level: CLI_POLICY_LEVELS.L3,
@@ -401,7 +860,12 @@ export function classifyToolCallPermission({
       };
     }
 
-    const classified = parseAndClassifyZyMailCommand(commandExtracted.commandInput);
+    const canonicalAllowedExecs = canonicalizeAllowedExecutablePaths(allowedExecutablePaths);
+    const classified = parseAndClassifyZyMailCommand(commandExtracted.commandInput, {
+      allowedExecutablePaths: canonicalAllowedExecs,
+      platform,
+      resolvePath: resolveExecutablePathSafely,
+    });
 
     if (!classified.ok || classified.level === CLI_POLICY_LEVELS.L3) {
       return {
@@ -441,19 +905,19 @@ export function classifyToolCallPermission({
   // Case 2: Pure read-only file access (`kind === "read"`).
   if (READ_TOOL_KINDS.has(kind)) {
     const display = truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
-    if (candidatePaths.length === 0) {
+    if (collectedPaths.hasInvalidPath || candidatePaths.length === 0) {
       return {
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: "default:deny",
         title: String(toolCall.title || "Blocked file read"),
         commandDisplay: display,
-        reason: "missing_file_path",
+        reason: collectedPaths.hasInvalidPath ? "invalid_file_path" : "missing_file_path",
         hint: null,
       };
     }
     const allAllowed = candidatePaths.every((p) =>
-      isReadTargetAllowed(p, { sessionCwd, attachmentRoot, db, platform }),
+      isReadTargetAllowed(p, { sessionCwd, baseCwd: effectiveCwd, attachmentRoot, db, platform }),
     );
     if (allAllowed) {
       return {
@@ -480,19 +944,19 @@ export function classifyToolCallPermission({
   // Case 3: Controlled file write strictly inside the session's 0700 cwd.
   if (WRITE_TOOL_KINDS.has(kind)) {
     const display = truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
-    if (candidatePaths.length === 0) {
+    if (collectedPaths.hasInvalidPath || candidatePaths.length === 0) {
       return {
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: "default:deny",
         title: String(toolCall.title || "Blocked file write"),
         commandDisplay: display,
-        reason: "missing_file_path",
+        reason: collectedPaths.hasInvalidPath ? "invalid_file_path" : "missing_file_path",
         hint: null,
       };
     }
     const allInsideCwd = candidatePaths.every((p) =>
-      isWriteTargetStrictlyInsideCwd(p, sessionCwd, platform),
+      isWriteTargetStrictlyInsideCwd(p, sessionCwd, platform, effectiveCwd),
     );
     if (allInsideCwd) {
       return {
@@ -543,6 +1007,7 @@ export class TurnPermissionController {
   #db;
   #home;
   #platform;
+  #allowedExecutablePaths;
   #allowSessionScopes;
   #maxPermissionsPerTurn;
   #permissionTimeoutMs;
@@ -562,6 +1027,7 @@ export class TurnPermissionController {
     db,
     home = "",
     platform = process.platform,
+    allowedExecutablePaths = null,
     allowSessionScopes = new Set(),
     maxPermissionsPerTurn = MAX_PERMISSIONS_PER_TURN,
     permissionTimeoutMs = PERMISSION_WAIT_TIMEOUT_MS,
@@ -577,6 +1043,7 @@ export class TurnPermissionController {
     this.#db = db;
     this.#home = home;
     this.#platform = platform;
+    this.#allowedExecutablePaths = canonicalizeAllowedExecutablePaths(allowedExecutablePaths);
     this.#allowSessionScopes = allowSessionScopes;
     this.#maxPermissionsPerTurn = maxPermissionsPerTurn;
     this.#permissionTimeoutMs = permissionTimeoutMs;
@@ -610,6 +1077,7 @@ export class TurnPermissionController {
       db: this.#db,
       home: this.#home,
       platform: this.#platform,
+      allowedExecutablePaths: this.#allowedExecutablePaths,
     });
 
     // L1 read-only: auto-allow with `allow_once`, never consumes turn quota.

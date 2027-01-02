@@ -6,8 +6,8 @@
  * approval token, contacts Coremail, or sends a message. Agents receive the
  * same command-result-v1 envelope used by the public CLI.
  */
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { TextDecoder } from "node:util";
 
 import {
@@ -15,8 +15,7 @@ import {
   errorAgentResult,
   writeAgentResult,
 } from "../../src/cli/agent-result.js";
-import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
-import { paths } from "../../src/paths.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import {
   createSharedEmailSignature,
   emailTemplateStore,
@@ -172,130 +171,34 @@ function decodeSource(bytes, maxBytes) {
   }
 }
 
-function resolveCanonicalPath(rawPath) {
-  const abs = resolve(rawPath);
-  try {
-    return realpathSync(abs);
-  } catch {
-    const trailing = [];
-    let current = abs;
-    while (true) {
-      const parent = dirname(current);
-      if (parent === current) return abs;
-      trailing.unshift(basename(current));
-      current = parent;
-      try {
-        return join(realpathSync(current), ...trailing);
-      } catch {
-        // Walk up to nearest existing ancestor.
-      }
-    }
-  }
-}
-
-function isWithinOrEqual(candidate, rootDir) {
-  const rel = relative(rootDir, candidate);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-function isStrictlyInside(candidate, rootDir) {
-  const rel = relative(rootDir, candidate);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
-
-function hasSymlinkSegmentInsideCwd(realCwd, absTarget, { allowMissingLeaf = false } = {}) {
-  let cursor = absTarget;
-  let isLeaf = true;
-  while (true) {
-    const parent = dirname(cursor);
-    if (parent === cursor) return true;
-    try {
-      const stat = lstatSync(cursor);
-      if (stat.isSymbolicLink()) return true;
-    } catch (error) {
-      if (!(allowMissingLeaf && isLeaf && error?.code === "ENOENT")) return true;
-    }
-    isLeaf = false;
-    cursor = parent;
-    try {
-      if (realpathSync(cursor) === realCwd) return false;
-    } catch {
-      return true;
-    }
-  }
-}
-
 function assertAgentTemplatePathAllowed(targetPath, { kind = "input" } = {}) {
-  if (!isAgentHandoffCaller() || !targetPath || targetPath === "-") return;
-
-  let realCwd;
-  try {
-    realCwd = realpathSync(process.cwd());
-  } catch {
-    throw new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", `${kind} path could not be verified against working directory`, { localRead: false });
-  }
-  const zymailHomeCanonical = resolveCanonicalPath(paths.home);
-  const absTarget = resolve(targetPath);
-
-  let realTarget;
-  if (kind === "input") {
-    let stat;
-    try {
-      stat = lstatSync(absTarget);
-    } catch {
-      throw new TemplateCliError("TEMPLATE_INPUT_UNREADABLE", "source input file could not be read", { localRead: false });
-    }
-    if (stat.isSymbolicLink()) {
-      throw new TemplateCliError("TEMPLATE_INPUT_SYMLINK", "source input cannot be a symbolic link", { localRead: false });
-    }
-    try {
-      realTarget = realpathSync(absTarget);
-    } catch {
-      throw new TemplateCliError("TEMPLATE_INPUT_UNREADABLE", "source input file could not be read", { localRead: false });
-    }
-  } else {
-    try {
-      const stat = lstatSync(absTarget);
-      if (stat.isSymbolicLink()) {
-        throw new TemplateCliError("TEMPLATE_OUTPUT_SYMLINK", "output path cannot be a symbolic link", { localRead: false });
+  assertAgentWorkspacePath(targetPath, {
+    kind,
+    onError: (reason, message) => {
+      if (kind === "input") {
+        if (reason === "symlink") {
+          return new TemplateCliError("TEMPLATE_INPUT_SYMLINK", "source input cannot be a symbolic link", { localRead: false });
+        }
+        if (reason === "unreadable") {
+          return new TemplateCliError("TEMPLATE_INPUT_UNREADABLE", "source input file could not be read", { localRead: false });
+        }
+        if (reason === "not_file") {
+          return new TemplateCliError("TEMPLATE_INPUT_INVALID", "source input must be a regular file", { localRead: false });
+        }
+        return new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", message, { localRead: false });
       }
-      throw new TemplateCliError("TEMPLATE_OUTPUT_EXISTS", "output path already exists", { localRead: false });
-    } catch (error) {
-      if (error instanceof TemplateCliError) throw error;
-      if (error?.code !== "ENOENT") {
-        throw new TemplateCliError("TEMPLATE_OUTPUT_UNREADABLE", "output path could not be inspected", { localRead: false });
+      if (reason === "symlink") {
+        return new TemplateCliError("TEMPLATE_OUTPUT_SYMLINK", "output path cannot be a symbolic link", { localRead: false });
       }
-    }
-    let realParent;
-    try {
-      realParent = realpathSync(dirname(absTarget));
-    } catch {
-      throw new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", "output parent directory must exist inside the working directory", { localRead: false });
-    }
-    realTarget = join(realParent, basename(absTarget));
-  }
-
-  if (!isStrictlyInside(realTarget, realCwd)) {
-    throw new TemplateCliError(
-      "TEMPLATE_PATH_FORBIDDEN",
-      `${kind} path must stay strictly inside the working directory`,
-      { localRead: false },
-    );
-  }
-  if (isWithinOrEqual(realTarget, zymailHomeCanonical)) {
-    throw new TemplateCliError(
-      "TEMPLATE_PATH_FORBIDDEN",
-      `${kind} path inside ZYMAIL_HOME is forbidden`,
-      { localRead: false },
-    );
-  }
-  if (hasSymlinkSegmentInsideCwd(realCwd, absTarget, { allowMissingLeaf: kind === "output" })) {
-    throw new TemplateCliError(
-      "TEMPLATE_PATH_FORBIDDEN",
-      `${kind} path must stay inside the working directory without symlinks`,
-      { localRead: false },
-    );
-  }
+      if (reason === "exists") {
+        return new TemplateCliError("TEMPLATE_OUTPUT_EXISTS", "output path already exists", { localRead: false });
+      }
+      if (reason === "unreadable") {
+        return new TemplateCliError("TEMPLATE_OUTPUT_UNREADABLE", "output path could not be inspected", { localRead: false });
+      }
+      return new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", message, { localRead: false });
+    },
+  });
 }
 
 function readSourceText(inputPath, maxBytes) {
@@ -547,6 +450,9 @@ async function run() {
 
   if (subcommand === "validate") {
     const { id, inputPath } = parseValidateArgs(rest);
+    if (inputPath !== null) {
+      assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
+    }
     if (id === null) {
       const data = await validateAll();
       return emit(createAgentResult({
@@ -645,6 +551,7 @@ async function run() {
     } catch (error) {
       return fail(new TemplateCliError("INPUT_INVALID", error.message), { localRead: false });
     }
+    assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
     let html;
     try {
       html = readSourceText(inputPath, MAX_EMAIL_SIGNATURE_BYTES);

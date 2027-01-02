@@ -9,8 +9,7 @@
  * remote mail delivery itself.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
 import { TextDecoder } from "node:util";
 
 import {
@@ -19,11 +18,10 @@ import {
   safeErrorMessage,
   writeAgentResult,
 } from "../../src/cli/agent-result.js";
-import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
 import { recordAgentRunArtifact } from "../../src/services/agent-artifact-recorder.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import { closeDb, getDb, initSchema } from "../../src/db/index.js";
 import { openReadOnlyDb } from "../../src/db/read-only.js";
-import { paths } from "../../src/paths.js";
 import { config } from "../../src/config.js";
 import { createMailDraftService } from "../../src/services/mail-draft-service.js";
 import {
@@ -83,6 +81,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   DRAFT_INPUT_REQUIRED: "draft input file is required",
   DRAFT_INPUT_UNREADABLE: "draft input file could not be read",
   DRAFT_INPUT_SYMLINK: "draft input cannot be a symbolic link",
+  DRAFT_INPUT_FORBIDDEN: "draft input path is outside the allowed working directory",
   DRAFT_INPUT_INVALID: "draft input must be a JSON object",
   DRAFT_INPUT_TOO_LARGE: "draft input exceeds the size limit",
   DRAFT_INPUT_UTF8_INVALID: "draft input must be UTF-8 JSON",
@@ -755,6 +754,21 @@ function parseInvocation() {
 }
 
 function parseInputFile(inputPath) {
+  assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new DraftCliError("DRAFT_INPUT_SYMLINK", "draft input cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new DraftCliError("DRAFT_INPUT_UNREADABLE", "draft input file could not be read");
+      }
+      if (reason === "not_file") {
+        return new DraftCliError("DRAFT_INPUT_INVALID", "draft input must be a regular file");
+      }
+      return new DraftCliError("DRAFT_INPUT_FORBIDDEN", message);
+    },
+  });
   let stat;
   try {
     stat = lstatSync(inputPath);
@@ -786,94 +800,22 @@ function parseInputFile(inputPath) {
   }
 }
 
-function resolveCanonicalPath(rawPath) {
-  const abs = resolve(rawPath);
-  try {
-    return realpathSync(abs);
-  } catch {
-    const trailing = [];
-    let current = abs;
-    while (true) {
-      const parent = dirname(current);
-      if (parent === current) return abs;
-      trailing.unshift(basename(current));
-      current = parent;
-      try {
-        return join(realpathSync(current), ...trailing);
-      } catch {
-        // Walk up to nearest existing ancestor.
-      }
-    }
-  }
-}
-
-function isWithinOrEqual(candidate, rootDir) {
-  const rel = relative(rootDir, candidate);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-function isStrictlyInside(candidate, rootDir) {
-  const rel = relative(rootDir, candidate);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
-
-function hasSymlinkSegmentInsideCwd(realCwd, absTarget) {
-  let cursor = absTarget;
-  while (true) {
-    const parent = dirname(cursor);
-    if (parent === cursor) return true;
-    try {
-      if (lstatSync(cursor).isSymbolicLink()) return true;
-    } catch {
-      return true;
-    }
-    cursor = parent;
-    try {
-      if (realpathSync(cursor) === realCwd) return false;
-    } catch {
-      return true;
-    }
-  }
-}
-
 function assertAgentTemplateSourcePathAllowed(inputPath) {
-  if (!isAgentHandoffCaller() || !inputPath || inputPath === "-") return;
-
-  let realCwd;
-  try {
-    realCwd = realpathSync(process.cwd());
-  } catch {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path could not be verified against working directory");
-  }
-  const zymailHomeCanonical = resolveCanonicalPath(paths.home);
-  const absTarget = resolve(inputPath);
-
-  let stat;
-  try {
-    stat = lstatSync(absTarget);
-  } catch {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
-  }
-  if (stat.isSymbolicLink()) {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_SYMLINK", "template source cannot be a symbolic link");
-  }
-
-  let realTarget;
-  try {
-    realTarget = realpathSync(absTarget);
-  } catch {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
-  }
-
-  if (!isStrictlyInside(realTarget, realCwd)) {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path must stay strictly inside the working directory");
-  }
-  if (isWithinOrEqual(realTarget, zymailHomeCanonical)) {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path inside ZYMAIL_HOME is forbidden");
-  }
-  if (hasSymlinkSegmentInsideCwd(realCwd, absTarget)) {
-    throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", "template source path must stay inside the working directory without symlinks");
-  }
+  assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: (reason, message) => {
+      if (reason === "symlink") {
+        return new DraftCliError("DRAFT_TEMPLATE_SOURCE_SYMLINK", "template source cannot be a symbolic link");
+      }
+      if (reason === "unreadable") {
+        return new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
+      }
+      if (reason === "not_file") {
+        return new DraftCliError("DRAFT_TEMPLATE_SOURCE_INVALID", "template source must be a regular file");
+      }
+      return new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", message);
+    },
+  });
 }
 
 function readTemplateSource(inputPath) {

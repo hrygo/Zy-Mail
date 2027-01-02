@@ -781,13 +781,14 @@ export function ComposeMailView({
       current: HumanComposeSession,
       payload: { to: string[]; cc: string[]; bcc: string[]; subject: string; html_body: string },
       seq: number,
-      options?: { keepalive?: boolean; requestId?: string; attempt?: number },
+      options?: { keepalive?: boolean; requestId?: string; attempt?: number; allowRetry?: boolean; draftToken?: number },
     ) => Promise<boolean>;
   } | null>(null);
   const saveSettled = useRef<Promise<void> | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
   const saveRetryPending = useRef(false);
   const saveRetryTimerRef = useRef<number | null>(null);
+  const draftSessionTokenRef = useRef(0);
   const lastSaveErrorRef = useRef<string | null>(null);
   /** Identifies the save that currently owns the single-flight slot. */
   const saveToken = useRef(0);
@@ -879,8 +880,20 @@ export function ComposeMailView({
     if (session) notifySessionChange(session);
   }, [notifySessionChange, session]);
 
+  const clearSaveRetryTimer = useCallback(() => {
+    if (saveRetryTimerRef.current !== null) {
+      window.clearTimeout(saveRetryTimerRef.current);
+      saveRetryTimerRef.current = null;
+    }
+    saveRetryPending.current = false;
+  }, []);
+
   const applySession = useCallback((next: HumanComposeSession) => {
+    clearSaveRetryTimer();
     const isDifferentDraft = appliedComposeId.current !== next.compose_id;
+    if (isDifferentDraft || !isEditableStatus(next.status)) {
+      draftSessionTokenRef.current += 1;
+    }
     setSession(next);
     sessionRef.current = next;
     notifySessionChange(next);
@@ -910,7 +923,7 @@ export function ComposeMailView({
     setSaveState("saved");
     setSaveError(null);
     if (next.compose_id) writeStoredComposeId(next.compose_id);
-  }, [notifySessionChange]);
+  }, [clearSaveRetryTimer, notifySessionChange]);
 
   useEffect(() => {
     const key = composeId || (launch ? `launch:${launch.mode}:${launch.sourceEmailId ?? ""}:${launch.replyScope || ""}:${launch.includeAttachments ?? ""}:${launch.initialBodyText ?? ""}` : "latest");
@@ -1192,8 +1205,23 @@ export function ComposeMailView({
     current: HumanComposeSession,
     payload: { to: string[]; cc: string[]; bcc: string[]; subject: string; html_body: string },
     seq: number,
-    options: { keepalive?: boolean; requestId?: string; attempt?: number } = {},
+    options: { keepalive?: boolean; requestId?: string; attempt?: number; allowRetry?: boolean; draftToken?: number } = {},
   ): Promise<boolean> => {
+    const expectedDraftToken = options.draftToken ?? draftSessionTokenRef.current;
+    const allowRetry = options.allowRetry ?? true;
+    const isStillCurrentSession = () => {
+      const active = sessionRef.current;
+      if (!active || !isEditableStatus(active.status)) return false;
+      if (draftSessionTokenRef.current !== expectedDraftToken) return false;
+      if (current.compose_id === "") {
+        return active.compose_id === "" && (appliedComposeId.current === "" || appliedComposeId.current === null);
+      }
+      return active.compose_id === current.compose_id && appliedComposeId.current === current.compose_id;
+    };
+    if (!isStillCurrentSession()) {
+      clearSaveRetryTimer();
+      return false;
+    }
     if (saveInFlight.current) return false;
     pendingUnmountSaveRef.current = null;
     const requestId = options.requestId || newWorkspaceRequestId();
@@ -1212,6 +1240,10 @@ export function ComposeMailView({
     if (options.keepalive) flushUnverified.current = true;
     try {
       if (needsVersionRefresh) await refreshVersion(current.compose_id);
+      if (!isStillCurrentSession()) {
+        clearSaveRetryTimer();
+        return false;
+      }
       setSaveState("saving");
       setSaveError(null);
       lastSaveErrorRef.current = null;
@@ -1230,7 +1262,7 @@ export function ComposeMailView({
       // The write is committed from the moment the server accepted it, so its version counts even
       // when the response only reaches us after newer typing. The editor content must not be rolled
       // back in that case.
-      const sameSession = appliedComposeId.current === saved.compose_id;
+      const sameSession = isStillCurrentSession() && appliedComposeId.current === saved.compose_id;
       if (sameSession) confirmedVersion.current = Math.max(confirmedVersion.current, saved.version);
       if (sameSession && editSeq.current === seq) {
         pendingSince.current = null;
@@ -1239,7 +1271,7 @@ export function ComposeMailView({
       }
       return true;
     } catch (error: unknown) {
-      const sameSession = appliedComposeId.current === current.compose_id;
+      const sameSession = isStillCurrentSession();
       if (error instanceof WorkspaceApiError && error.code === "COMPOSE_VERSION_CONFLICT") {
         flushUnverified.current = false;
         const currentVersion = conflictCurrentVersion(error);
@@ -1255,22 +1287,26 @@ export function ComposeMailView({
           setSaveError(conflict.message);
           lastSaveErrorRef.current = conflict.message;
         }
-      } else if (sameSession && !options.keepalive && attempt < SAVE_RETRY_DELAYS_MS.length
+      } else if (allowRetry && sameSession && !options.keepalive && attempt < SAVE_RETRY_DELAYS_MS.length
         && (error instanceof TypeError || (error instanceof WorkspaceApiError && error.retryable))) {
         // Transient failure (connection dropped, resident service restarting): retry with backoff,
         // reusing the request id so a first attempt that did commit is replayed, not applied twice.
         lastSaveErrorRef.current = errorMessage(error, "自动保存失败");
+        clearSaveRetryTimer();
         saveRetryPending.current = true;
-        if (saveRetryTimerRef.current !== null) {
-          window.clearTimeout(saveRetryTimerRef.current);
-        }
         saveRetryTimerRef.current = window.setTimeout(() => {
           saveRetryTimerRef.current = null;
           saveRetryPending.current = false;
-          void pushSave(current, payload, seq, { requestId, attempt: attempt + 1 });
+          if (!mountedRef.current || !isStillCurrentSession()) return;
+          void pushSave(current, payload, seq, {
+            requestId,
+            attempt: attempt + 1,
+            allowRetry,
+            draftToken: expectedDraftToken,
+          });
         }, SAVE_RETRY_DELAYS_MS[attempt]);
       } else if (sameSession) {
-        saveRetryPending.current = false;
+        clearSaveRetryTimer();
         flushUnverified.current = false;
         writeDraftBackup({ compose_id: current.compose_id || PENDING_BACKUP_ID, saved_at: new Date().toISOString(), ...payload });
         const msg = errorMessage(error, "自动保存失败");
@@ -1287,9 +1323,9 @@ export function ComposeMailView({
       settleSave();
       if (saveToken.current === token) saveSettled.current = null;
       // Newer local edits skipped applying the response, so schedule a save for them.
-      if (editSeq.current !== seq) setSaveNonce((value) => value + 1);
+      if (editSeq.current !== seq && isStillCurrentSession()) setSaveNonce((value) => value + 1);
     }
-  }, [api, applySession, composeVersion, ensureSession, refreshVersion]);
+  }, [api, applySession, clearSaveRetryTimer, composeVersion, ensureSession, refreshVersion]);
 
   useEffect(() => {
     if (!session || !dirty || sendBusy || sendPreparing || attachmentBusy || session.status === "sending" || conflictLock.current) {
@@ -1352,11 +1388,7 @@ export function ComposeMailView({
       window.clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
     }
-    if (saveRetryTimerRef.current !== null) {
-      window.clearTimeout(saveRetryTimerRef.current);
-      saveRetryTimerRef.current = null;
-      saveRetryPending.current = false;
-    }
+    clearSaveRetryTimer();
     if (saveSettled.current) {
       await saveSettled.current.catch(() => undefined);
     }
@@ -1370,15 +1402,20 @@ export function ComposeMailView({
       window.clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
     }
-    if (saveRetryTimerRef.current !== null) {
-      window.clearTimeout(saveRetryTimerRef.current);
-      saveRetryTimerRef.current = null;
-      saveRetryPending.current = false;
-    }
+    clearSaveRetryTimer();
     const currentSession = sessionRef.current;
     if (!currentSession || !isEditableStatus(currentSession.status)) {
       throw new Error("当前草稿已不可编辑，无法填入回复草稿");
     }
+    const prevHtmlBody = latestDraftRef.current.htmlBody;
+    const prevLastHtml = lastHtmlRef.current;
+    const prevEditorHtml = editorRef.current ? editorRef.current.innerHTML : null;
+    const prevDirty = latestDraftRef.current.dirty;
+    const prevUserTouched = userTouchedRef.current;
+    const prevPendingSince = pendingSince.current;
+    const backupKey = currentSession.compose_id || PENDING_BACKUP_ID;
+    const prevBackup = readDraftBackup(backupKey);
+
     const liveHtml = editorRef.current
       ? sanitizeEmailHtml(editorRef.current.innerHTML)
       : sanitizeEmailHtml(latestDraftRef.current.htmlBody);
@@ -1406,17 +1443,56 @@ export function ComposeMailView({
       html_body: mergedHtml,
     };
     writeDraftBackup({
-      compose_id: currentSession.compose_id || PENDING_BACKUP_ID,
+      compose_id: backupKey,
       saved_at: new Date().toISOString(),
       ...nextPayload,
     });
 
-    const savedOk = await pushSave(currentSession, nextPayload, mergeSeq);
+    const rollbackBackfill = () => {
+      clearSaveRetryTimer();
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      pendingUnmountSaveRef.current = null;
+      lastHtmlRef.current = prevLastHtml;
+      setHtmlBody(prevHtmlBody);
+      if (editorRef.current && prevEditorHtml !== null) {
+        editorRef.current.innerHTML = prevEditorHtml;
+      }
+      userTouchedRef.current = prevUserTouched;
+      pendingSince.current = prevPendingSince;
+      setDirty(prevDirty);
+      latestDraftRef.current = {
+        ...latestDraftRef.current,
+        htmlBody: prevHtmlBody,
+        dirty: prevDirty,
+      };
+      if (prevBackup) {
+        writeDraftBackup(prevBackup);
+      } else {
+        clearDraftBackup(backupKey);
+      }
+      if (!conflictLock.current) {
+        setSaveState(prevDirty ? "idle" : (currentSession.compose_id ? "saved" : "idle"));
+        setSaveError(null);
+      }
+    };
+
+    let savedOk = false;
+    try {
+      savedOk = await pushSave(currentSession, nextPayload, mergeSeq, { allowRetry: false });
+    } catch (error) {
+      rollbackBackfill();
+      throw error;
+    }
     if (!savedOk || conflictLock.current) {
-      throw new Error(lastSaveErrorRef.current || "保存回复草稿失败，请稍后重试");
+      const failureMsg = lastSaveErrorRef.current || "保存回复草稿失败，请稍后重试";
+      rollbackBackfill();
+      throw new Error(failureMsg);
     }
     return sessionRef.current;
-  }, [pushSave, sendPreparing, undoCountdown]);
+  }, [clearSaveRetryTimer, pushSave, sendPreparing, undoCountdown]);
 
   const controllerListenerRef = useRef(onControllerReady);
   controllerListenerRef.current = onControllerReady;
@@ -1453,11 +1529,7 @@ export function ComposeMailView({
   }, [composeVersion]);
 
   useEffect(() => () => {
-    if (saveRetryTimerRef.current !== null) {
-      window.clearTimeout(saveRetryTimerRef.current);
-      saveRetryTimerRef.current = null;
-      saveRetryPending.current = false;
-    }
+    clearSaveRetryTimer();
     const pending = pendingUnmountSaveRef.current;
     if (pending) {
       pendingUnmountSaveRef.current = null;
@@ -1533,6 +1605,12 @@ export function ComposeMailView({
     createInput: HumanComposeCreateInput = createIntentRef.current,
   ) => {
     // Invalidate anything in flight: its response belongs to the draft we are leaving behind.
+    clearSaveRetryTimer();
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    draftSessionTokenRef.current += 1;
     editSeq.current += 1;
     saveToken.current += 1;
     saveInFlight.current = false;
@@ -1564,7 +1642,7 @@ export function ComposeMailView({
     setGeneralError(null);
     setBackupOffer(null);
     writeStoredComposeId(null);
-  }, [clearRecipientDrafts, notifySessionChange]);
+  }, [clearRecipientDrafts, clearSaveRetryTimer, notifySessionChange]);
 
   useEffect(() => {
     if (!editorRef.current) return;
@@ -3543,6 +3621,12 @@ export function ComposeMailView({
       return;
     }
     if (!session || !isEditableStatus(session.status) || sendBusy) return;
+    clearSaveRetryTimer();
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    draftSessionTokenRef.current += 1;
     pendingUnmountSaveRef.current = null;
     if (!session.compose_id) {
       // Nothing ever reached the server, so dropping the local text is the whole operation.
@@ -3568,7 +3652,7 @@ export function ComposeMailView({
     } catch (error: unknown) {
       setGeneralError(errorMessage(error, "放弃邮件失败"));
     }
-  }, [api, applySession, clearRecipientDrafts, composeVersion, sendBusy, session, startLocalDraft]);
+  }, [api, applySession, clearRecipientDrafts, clearSaveRetryTimer, composeVersion, sendBusy, session, startLocalDraft]);
 
   const hasUntouchedAutoDraft = useCallback(() => {
     const current = sessionRef.current;
@@ -3660,6 +3744,7 @@ export function ComposeMailView({
         if (mountedRef.current) setDraftsError("当前邮件已变化，请重新选择");
         return;
       }
+      clearSaveRetryTimer();
       applySession(next);
       clearRecipientDrafts();
       setSendResult(null);
@@ -3676,7 +3761,7 @@ export function ComposeMailView({
       draftSwitchInFlight.current = false;
       setDraftsLoading(false);
     }
-  }, [api, applySession, clearRecipientDrafts, dirty, hasPendingRecipient, hasUntouchedAutoDraft, prepareToLeave, saveState]);
+  }, [api, applySession, clearRecipientDrafts, clearSaveRetryTimer, dirty, hasPendingRecipient, hasUntouchedAutoDraft, prepareToLeave, saveState]);
 
   const totalAttachmentBytes = useMemo(() => {
     return session?.attachments.reduce((acc, att) => acc + (att.size || 0), 0) || 0;

@@ -616,3 +616,192 @@ test("surfaces 429 and 403 launch errors in drawerState when POST /api/agent-run
     "OPEN:SPAM_BLOCKED:垃圾邮件禁止分析",
   );
 });
+
+test("disables split menu one-shot provider items while slot is running (R2-M19)", async () => {
+  let createCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agent-runs" && init?.method === "POST") {
+        createCalls += 1;
+        return new Response(
+          JSON.stringify({
+            run: makeRun({ runId: `ar_busy_${createCalls}`, emailId: 77, providerId: "workbuddy", status: "running" }),
+            turn: {
+              turnId: "t_77",
+              runId: `ar_busy_${createCalls}`,
+              turnIndex: 1,
+              sessionReset: false,
+              userPrompt: "BUSY SLOT",
+              assistantMarkdown: "",
+              status: "running",
+              stopReason: null,
+              usage: null,
+              errorCode: null,
+              errorMessage: null,
+              createdAt: "2027-01-01T00:00:00.000Z",
+              updatedAt: "2027-01-01T00:00:00.000Z",
+              completedAt: null,
+            },
+            deduplicated: false,
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    }),
+  );
+
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: "workbuddy",
+    isDesktopShell: false,
+    providers: [
+      makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", priority: 0, enabled: true, isDefault: true }),
+      makeProvider({ providerId: "codex", displayName: "Codex", priority: 1, enabled: true, isDefault: false }),
+    ],
+  };
+
+  await renderAction(
+    <AgentHandoffProvider initialAgents={initialAgents}>
+      <AgentPromptAction prompt="BUSY SLOT" resetKey={77} sourceKind="email" meta={{ emailId: 77 }} />
+    </AgentHandoffProvider>,
+  );
+
+  const primaryBtn = container.querySelector<HTMLButtonElement>("button.agent-prompt-action__btn")!;
+  await act(async () => {
+    primaryBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(createCalls).toBe(1);
+  expect(primaryBtn.getAttribute("aria-busy")).toBe("true");
+
+  // Open split menu while running -> one-shot Codex item must be disabled and not fire duplicate run
+  const caret = container.querySelector<HTMLButtonElement>("button.agent-prompt-action__split-caret")!;
+  await act(async () => {
+    caret.click();
+  });
+  const oneShotCodex = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    .find((el) => el.textContent?.includes("本次交给 Codex"))!;
+  expect(oneShotCodex).toBeDefined();
+  expect(oneShotCodex.disabled).toBe(true);
+  await act(async () => {
+    oneShotCodex.click();
+    await Promise.resolve();
+  });
+  expect(createCalls).toBe(1);
+});
+
+test("normalizes numeric slot keys, cleans up activeRunsBySlot by runId across keys, hydrates under StrictMode, and polls non-drawer active runs (R2-M18/M19)", async () => {
+  // 1. Numeric ID normalization in computeActiveSlotKey
+  expect(computeActiveSlotKey("email", undefined, "10")).toBe(computeActiveSlotKey("email", { emailId: 10 }, 10));
+  expect(computeActiveSlotKey("email", undefined, "010")).toBe('["email",10]');
+  expect(computeActiveSlotKey("thread", undefined, "42")).toBe('["thread","eid",42]');
+
+  // 2. React StrictMode active-run hydration + background polling while drawer inspects another run + cross-slot runId cleanup
+  vi.useFakeTimers();
+  let polledOtherRun = false;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/agent-runs?limit=10")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            makeRun({ runId: "ar_bg", sourceKind: "email", emailId: 88, status: "running" }),
+          ],
+          nextCursor: null,
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.startsWith("/api/agent-runs/ar_bg?")) {
+      polledOtherRun = true;
+      return new Response(
+        JSON.stringify({
+          run: makeRun({ runId: "ar_bg", sourceKind: "email", emailId: 88, status: "completed" }),
+          turns: [],
+          events: [],
+          eventsHasMore: false,
+          pendingPermissions: [],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "/api/agent-runs" && init?.method === "POST") {
+      return new Response(
+        JSON.stringify({
+          run: makeRun({ runId: "ar_thread_resolve", sourceKind: "thread", emailId: 90, threadId: "th_resolved", status: "running" }),
+          turn: {
+            turnId: "t_90",
+            runId: "ar_thread_resolve",
+            turnIndex: 1,
+            sessionReset: false,
+            userPrompt: "THREAD",
+            assistantMarkdown: "",
+            status: "running",
+            stopReason: null,
+            usage: null,
+            errorCode: null,
+            errorMessage: null,
+            createdAt: "2027-01-01T00:00:00.000Z",
+            updatedAt: "2027-01-01T00:00:00.000Z",
+            completedAt: null,
+          },
+          deduplicated: false,
+        }),
+        { status: 201 },
+      );
+    }
+    return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const ctxHolder: { current: ReturnType<typeof useAgentHandoffContext> } = { current: null };
+  function CtxSpy() {
+    ctxHolder.current = useAgentHandoffContext();
+    return null;
+  }
+
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: "workbuddy",
+    isDesktopShell: false,
+    providers: [makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", enabled: true, isDefault: true })],
+  };
+
+  await renderAction(
+    <React.StrictMode>
+      <AgentHandoffProvider initialAgents={initialAgents}>
+        <AgentPromptAction prompt="BG" resetKey={88} sourceKind="email" meta={{ emailId: 88 }} />
+        <CtxSpy />
+      </AgentHandoffProvider>
+    </React.StrictMode>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // StrictMode remount must still hydrate ar_bg!
+  expect(ctxHolder.current?.activeRunsBySlot['["email",88]']?.runId).toBe("ar_bg");
+
+  // Open drawer on a DIFFERENT (terminal) run; 3s poller must still poll ar_bg and clear it when completed
+  await act(async () => {
+    ctxHolder.current?.openDrawerForRun("ar_other_done");
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3100);
+  });
+  expect(polledOtherRun).toBe(true);
+  expect(ctxHolder.current?.activeRunsBySlot['["email",88]']).toBeUndefined();
+
+  // Launch thread without threadId (stored under ["thread","eid",90]); server returns threadId="th_resolved".
+  // Completing via syncRunSummary must clear the original launch slot too!
+  await act(async () => {
+    await ctxHolder.current?.startRun({ sourceKind: "thread", prompt: "THREAD", meta: { emailId: 90 }, resetKey: 90 });
+  });
+  expect(ctxHolder.current?.activeRunsBySlot['["thread","eid",90]']?.runId).toBe("ar_thread_resolve");
+  await act(async () => {
+    ctxHolder.current?.syncRunSummary(makeRun({ runId: "ar_thread_resolve", sourceKind: "thread", emailId: 90, threadId: "th_resolved", status: "completed" }));
+  });
+  expect(ctxHolder.current?.activeRunsBySlot['["thread","eid",90]']).toBeUndefined();
+  expect(ctxHolder.current?.activeRunsBySlot['["thread","tid","th_resolved"]']).toBeUndefined();
+});

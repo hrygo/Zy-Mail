@@ -600,7 +600,9 @@ function resolveAnchor(db, normalized) {
       params.push(contextRecord.context_id);
     }
     if (clauses.length > 0) {
-      const spamGuardClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
+      const spamGuardClause = isAgentHandoffCaller()
+        ? ` AND ${nonSpamEmailSqlPredicate("e")} AND (e.thread_id IS NULL OR TRIM(e.thread_id) = '' OR NOT EXISTS (SELECT 1 FROM emails e2 WHERE e2.thread_id = e.thread_id AND NOT (${nonSpamEmailSqlPredicate("e2")})))`
+        : "";
       const contextWhere = `WHERE (${clauses.join(" OR ")}) AND (${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'${spamGuardClause}`;
       const fetched = selectEmailRows(
         db,
@@ -630,7 +632,9 @@ function resolveAnchor(db, normalized) {
     const compactTopic = contextBundleDeps.compactSearchText(normalized.topic);
     if (compactTopic) {
       const pattern = `%${escapeLikePattern(compactTopic)}%`;
-      const spamGuardClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
+      const spamGuardClause = isAgentHandoffCaller()
+        ? ` AND ${nonSpamEmailSqlPredicate("e")} AND (e.thread_id IS NULL OR TRIM(e.thread_id) = '' OR NOT EXISTS (SELECT 1 FROM emails e2 WHERE e2.thread_id = e.thread_id AND NOT (${nonSpamEmailSqlPredicate("e2")})))`
+        : "";
       const keywordWhere = `WHERE (${contextBundleDeps.compactSqlExpression("e.subject")} LIKE ? ESCAPE '\\' OR ${contextBundleDeps.compactSqlExpression("e.text_body")} LIKE ? ESCAPE '\\') AND (${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'${spamGuardClause}`;
       const fetched = selectEmailRows(
         db,

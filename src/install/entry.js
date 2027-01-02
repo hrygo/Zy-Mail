@@ -82,7 +82,7 @@ export async function convergeAgentEntry({
     }
   } catch (error) {
     if (skill) {
-      try { rollbackAgentSkill({ skill }); } catch { /* already unwound by installAgentSkill */ }
+      try { rollbackAgentSkill({ skill, platform }); } catch { /* already unwound by installAgentSkill */ }
     }
     throw new EntryConvergenceError(
       error?.code || "ENTRY_CONVERGENCE_FAILED",

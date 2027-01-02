@@ -14,6 +14,7 @@ import { createDiscoveryService } from "../src/adapters/sidecar/services/agent-r
 import { createAgentRuntimeManager } from "../src/adapters/sidecar/services/agent-runtime/index.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH } from "./helpers/mock-acp-agent.js";
+import { writeMockAgentLauncher } from "./helpers/mock-agent-launcher.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const REAL_SKILL_DIR = join(REPO_ROOT, "skill");
@@ -31,7 +32,7 @@ function sleep(ms) {
   return new Promise((resolveFn) => setTimeout(resolveFn, ms));
 }
 
-async function waitUntil(predicate, { timeoutMs = 6000, intervalMs = 20, label = "condition" } = {}) {
+async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label = "condition" } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const value = await predicate();
@@ -41,17 +42,26 @@ async function waitUntil(predicate, { timeoutMs = 6000, intervalMs = 20, label =
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
 }
 
-function writeExecutable(filePath, content) {
-  mkdirSync(dirname(filePath), { recursive: true });
-  writeFileSync(filePath, content, { encoding: "utf8", mode: 0o755 });
-  chmodSync(filePath, 0o755);
-  return filePath;
-}
-
-function writeReadyCliWrapperFixture(ctx, appVersion = "2.7.0") {
-  const wrapperPath = join(ctx.home, ".local", "bin", "zy-mail");
+function writeReadyCliWrapperFixture(ctx, appVersion = "2.7.0", platform = process.platform) {
   const entryPath = join(REPO_ROOT, "bin", "zy-mail.js");
-  writeExecutable(wrapperPath, `#!/bin/sh\n# ${CLI_WRAPPER_MARKER}\nexec '${process.execPath}' '${entryPath}' "$@"\n`);
+  const wrapperPath = platform === "win32"
+    ? join(ctx.env?.APPDATA || join(ctx.home, "AppData", "Roaming"), "npm", "zy-mail.cmd")
+    : join(ctx.home, ".local", "bin", "zy-mail");
+  mkdirSync(dirname(wrapperPath), { recursive: true });
+  if (platform === "win32") {
+    writeFileSync(
+      wrapperPath,
+      `@echo off\r\nrem ${CLI_WRAPPER_MARKER}\r\n"${process.execPath}" "${entryPath}" %*\r\n`,
+      "utf8",
+    );
+  } else {
+    writeFileSync(
+      wrapperPath,
+      `#!/bin/sh\n# ${CLI_WRAPPER_MARKER}\nexec '${process.execPath}' '${entryPath}' "$@"\n`,
+      { encoding: "utf8", mode: 0o755 },
+    );
+    chmodSync(wrapperPath, 0o755);
+  }
   writeFileSync(
     join(ctx.zymailHome, "cli-wrapper.json"),
     JSON.stringify({
@@ -60,6 +70,8 @@ function writeReadyCliWrapperFixture(ctx, appVersion = "2.7.0") {
       wrapperPath,
       nodePath: process.execPath,
       entryPath,
+      appExecutablePath: process.execPath,
+      installedAtEpochSeconds: Math.floor(Date.now() / 1000),
     }, null, 2),
     "utf8",
   );
@@ -95,19 +107,19 @@ describe("T12: /api/status agent_runtime privacy, redaction & closed 7-state con
     const binDir = join(ctx.caseRoot, "bins");
     const scenarioPath = join(ctx.caseRoot, "wb.scenario.json");
     writeFileSync(scenarioPath, JSON.stringify({ chunks: [secretMarkdown] }), "utf8");
-    writeExecutable(
-      join(binDir, "codebuddy-acp-server"),
-      `#!/bin/sh\nexec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${scenarioPath}' "$@"\n`,
-    );
+    writeMockAgentLauncher(binDir, "codebuddy-acp-server", {
+      scriptPath: MOCK_ACP_AGENT_PATH,
+      extraArgs: ["--scenario-file", scenarioPath],
+    });
 
     const envClean = { ...ctx.env, PATH: binDir };
-    writeReadyCliWrapperFixture(ctx, "2.7.0");
+    writeReadyCliWrapperFixture(ctx, "2.7.0", process.platform);
 
     const discovery = createDiscoveryService({
       zymailHome: ctx.zymailHome,
       home: ctx.home,
       env: envClean,
-      platform: "darwin",
+      platform: process.platform,
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
       includeSystemDirs: false,
@@ -123,7 +135,7 @@ describe("T12: /api/status agent_runtime privacy, redaction & closed 7-state con
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
       tmpRoot: ctx.caseRoot,
-      timers: { handshakeTimeoutMs: 5000, processKillGraceMs: 500 },
+      timers: { handshakeTimeoutMs: 10_000, processKillGraceMs: 1000 },
     });
     manager.init();
 

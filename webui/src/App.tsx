@@ -3832,6 +3832,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             <Suspense fallback={<div className="workspace-single-pane" aria-busy="true" />}>
               <ActionItemsPanel
                 sourceEmailId={actionSourceEmailId}
+                focusTodoId={pendingFocusTodoId}
+                onConsumeFocusTodo={() => setPendingFocusTodoId(null)}
                 onClearSource={() => {
                   setActionSourceEmailId(null);
                   setPendingFocusTodoId(null);

@@ -1,20 +1,23 @@
 import "./helpers/agent-test-env.js";
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
-import { buildWebuiServer } from "../src/adapters/sidecar/server.js";
+import { buildWebuiServer, startWebui } from "../src/adapters/sidecar/server.js";
+import { createDatabase } from "../src/db/driver.js";
+import { initSchema } from "../src/db/index.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH, readMockAcpAudit } from "./helpers/mock-acp-agent.js";
+import { writeMockAgentLauncher } from "./helpers/mock-agent-launcher.js";
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function waitUntil(predicate, { timeoutMs = 6000, intervalMs = 20, label = "condition" } = {}) {
+async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label = "condition" } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const val = await predicate();
@@ -41,14 +44,10 @@ function createMockAgentBinary(ctx, name, { scenario = {}, auditFile = null } = 
   const resolvedAudit = auditFile || join(binDir, `${name}.audit.jsonl`);
   writeFileSync(scenarioPath, JSON.stringify(scenario, null, 2), "utf8");
 
-  const scriptPath = join(binDir, name);
-  const body = [
-    "#!/bin/sh",
-    `exec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${scenarioPath}' --audit-file '${resolvedAudit}' "$@"`,
-    "",
-  ].join("\n");
-  writeFileSync(scriptPath, body, { encoding: "utf8", mode: 0o755 });
-  chmodSync(scriptPath, 0o755);
+  const scriptPath = writeMockAgentLauncher(binDir, name, {
+    scriptPath: MOCK_ACP_AGENT_PATH,
+    extraArgs: ["--scenario-file", scenarioPath, "--audit-file", resolvedAudit],
+  });
 
   return {
     binaryPath: scriptPath,
@@ -244,6 +243,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
   let ctx;
   const appsToClose = [];
   const sseClientsToClose = [];
+  const dbsToClose = [];
 
   function trackApp(app) {
     appsToClose.push(app);
@@ -253,6 +253,11 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
   function trackSse(client) {
     sseClientsToClose.push(client);
     return client;
+  }
+
+  function trackDb(db) {
+    dbsToClose.push(db);
+    return db;
   }
 
   beforeEach(() => {
@@ -267,6 +272,10 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     while (appsToClose.length > 0) {
       const app = appsToClose.pop();
       await app.close();
+    }
+    while (dbsToClose.length > 0) {
+      const db = dbsToClose.pop();
+      try { db.close(); } catch {}
     }
     await ctx.cleanup();
   });
@@ -360,6 +369,32 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       });
       assert.equal(crossSiteGet.statusCode, 403);
       assertPublicErrorEnvelope(crossSiteGet.json(), "ORIGIN_FORBIDDEN");
+
+      // R2-N01: Sec-Fetch-Site: same-site is rejected (403) while same-origin and none are allowed
+      const sameSiteGet = await app.inject({
+        method: "GET",
+        url: "/api/agents",
+        headers: {
+          host,
+          cookie: sessionCookie,
+          "sec-fetch-site": "same-site",
+        },
+      });
+      assert.equal(sameSiteGet.statusCode, 403);
+      assertPublicErrorEnvelope(sameSiteGet.json(), "ORIGIN_FORBIDDEN");
+
+      for (const allowedFetchSite of ["same-origin", "none"]) {
+        const allowedGet = await app.inject({
+          method: "GET",
+          url: "/api/agents",
+          headers: {
+            host,
+            cookie: sessionCookie,
+            "sec-fetch-site": allowedFetchSite,
+          },
+        });
+        assert.equal(allowedGet.statusCode, 200, `expected 200 for Sec-Fetch-Site: ${allowedFetchSite}`);
+      }
 
       const badOrigin = await app.inject({
         method: "GET",
@@ -1003,7 +1038,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       env: ctx.env,
       allowUpdateChecks: false,
       strictHost: true,
-      agentStreamHeartbeatMs: 120,
+      agentStreamHeartbeatMs: 150,
     }));
 
     await app.listen({ host: "127.0.0.1", port: 0 });
@@ -1284,7 +1319,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     await app.close();
 
     await waitUntil(() => !isPidAlive(workerPid), {
-      timeoutMs: 4000,
+      timeoutMs: 8000,
       label: `worker PID ${workerPid} termination after app.close()`,
     });
     assert.equal(isPidAlive(workerPid), false, "child worker process must be terminated on app.close()");
@@ -1300,7 +1335,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       scenario: {
         turns: [
           { chunks: ["Turn 1 ok"] },
-          { chunks: ["Turn 2 ok"], delayBeforeEndMs: 250 },
+          { chunks: ["Turn 2 ok"], delayBeforeEndMs: 500 },
         ],
       },
     });
@@ -1438,9 +1473,38 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       return d.json().run.status === "completed";
     }, { label: "concurrent test turn 2 complete" });
 
-    // C. Read-only DB (writesBlockedBy set) starts cleanly without running mutating init()
-    const roDb = Object.create(ctx.db);
-    roDb.writesBlockedBy = "thread-maintenance.lock";
+    // C. Genuinely write-blocked DB (PRAGMA query_only = ON via writeBlockReason) starts cleanly
+    //    without running mutating init(), serves reads, and rejects writes cleanly (R2-M21).
+    let blockedReason = null;
+    const roDb = trackDb(createDatabase(join(ctx.caseRoot, "ro-blocked.db"), {
+      writeBlockReason: () => blockedReason,
+    }));
+    initSchema(roDb, { appVersion: "2.7.0-test" });
+    const seedNow = new Date().toISOString();
+    insertTestEmail(roDb, { id: 405, subject: "Read-only mail 405" });
+    roDb.prepare(`
+      INSERT INTO agent_connections (
+        provider_id, enabled, is_default, preferred_transport, custom_binary_path, created_at, updated_at
+      ) VALUES ('workbuddy', 1, 1, 'acp', ?, ?, ?)
+    `).run(mockWb.binaryPath, seedNow, seedNow);
+    roDb.prepare(`
+      INSERT INTO agent_runs (
+        run_id, client_request_id, request_fingerprint, provider_id, transport,
+        session_cwd_key, source_kind, title, status, latest_turn_index, created_at, updated_at
+      ) VALUES (
+        'ar_ro_running_1', 'crq_ro_running_1', 'fp_ro_running_1', 'workbuddy', 'acp',
+        'ro_running_1', 'email', 'Seeded running run', 'running', 1, ?, ?
+      )
+    `).run(seedNow, seedNow);
+
+    // Activate the real SQLite write gate before constructing the server
+    blockedReason = "thread-maintenance.lock";
+    assert.equal(roDb.writesBlockedBy, "thread-maintenance.lock");
+    assert.throws(
+      () => roDb.prepare("UPDATE agent_runs SET status = 'failed' WHERE run_id = 'ar_ro_running_1'").run(),
+      { code: "thread-maintenance.lock" },
+    );
+
     const roApp = trackApp(await buildWebuiServer({
       distDir,
       db: roDb,
@@ -1452,13 +1516,264 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
       strictHost: false,
       localSessionHosts: [host],
     }));
+
+    // Startup MUST NOT mutate or recover the seeded running row when writesBlockedBy is active
+    const seededAfterBoot = roDb.prepare("SELECT status FROM agent_runs WHERE run_id = 'ar_ro_running_1'").get();
+    assert.equal(seededAfterBoot?.status, "running");
+
     const roCookie = await bootstrapBrowserSession(roApp, host);
+    const roReadHeaders = { host, cookie: roCookie };
+    const roWriteHeaders = { host, cookie: roCookie, "x-zymail-ui": "1", "content-type": "application/json" };
+
+    // Read-only resilience: GET /api/agent-runs & GET /api/agents succeed
     const roList = await roApp.inject({
       method: "GET",
       url: "/api/agent-runs",
-      headers: { host, cookie: roCookie },
+      headers: roReadHeaders,
     });
     assert.equal(roList.statusCode, 200);
-    assert.ok(Array.isArray(roList.json().items));
+    assert.equal(roList.json().items.length, 1);
+    assert.equal(roList.json().items[0].runId, "ar_ro_running_1");
+    assert.equal(roList.json().items[0].status, "running");
+
+    const roAgents = await roApp.inject({
+      method: "GET",
+      url: "/api/agents",
+      headers: roReadHeaders,
+    });
+    assert.equal(roAgents.statusCode, 200);
+    assert.equal(roAgents.json().defaultProviderId, "workbuddy");
+
+    // Blocked writes return a clean error envelope and leave DB state unchanged
+    const roBlockedDisconnect = await roApp.inject({
+      method: "POST",
+      url: "/api/agents/workbuddy/disconnect",
+      headers: { host, cookie: roCookie, "x-zymail-ui": "1" },
+    });
+    assert.equal(roBlockedDisconnect.statusCode, 500);
+    assertPublicErrorEnvelope(roBlockedDisconnect.json(), "AGENT_INTERNAL_ERROR");
+    assert.equal(
+      roDb.prepare("SELECT enabled FROM agent_connections WHERE provider_id = 'workbuddy'").get()?.enabled,
+      1,
+    );
+
+    const roBlockedCreate = await roApp.inject({
+      method: "POST",
+      url: "/api/agent-runs",
+      headers: roWriteHeaders,
+      payload: {
+        clientRequestId: "cr-ro-blocked-1",
+        sourceKind: "email",
+        prompt: "Should fail on read-only DB",
+        meta: { emailId: 405 },
+      },
+    });
+    assert.equal(roBlockedCreate.statusCode, 500);
+    assertPublicErrorEnvelope(roBlockedCreate.json(), "AGENT_INTERNAL_ERROR");
+    assert.equal(roDb.prepare("SELECT COUNT(*) AS n FROM agent_runs").get().n, 1);
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. R2-M15: SSE Stream Pre-Hijack Error Handling When Backlog Fetch Throws
+  // -------------------------------------------------------------------------
+  it("returns a clean HTTP 500 JSON error pre-hijack without hanging or leaking heartbeats when getEventsAfter throws (R2-M15)", async () => {
+    const distDir = createDistDir(ctx);
+    const mockWb = createMockAgentBinary(ctx, "wb-sse-err", {
+      scenario: {
+        turns: [{ chunks: ["Stream error recovery test"], stopReason: "end_turn" }],
+      },
+    });
+    insertTestEmail(ctx.db, { id: 601, subject: "SSE error test mail" });
+
+    const app = trackApp(await buildWebuiServer({
+      distDir,
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      agentTmpRoot: ctx.caseRoot,
+      allowUpdateChecks: false,
+      strictHost: true,
+      agentStreamHeartbeatMs: 100,
+    }));
+
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = app.server.address();
+    const host = `127.0.0.1:${port}`;
+    app.localSessionService.setListeningHosts([host]);
+
+    const sessionCookie = await bootstrapBrowserSession(app, host);
+    const authHeaders = { host, cookie: sessionCookie, "x-zymail-ui": "1", "content-type": "application/json" };
+
+    const connRes = await app.inject({
+      method: "POST",
+      url: "/api/agents/workbuddy/connect",
+      headers: authHeaders,
+      payload: { customBinaryPath: mockWb.binaryPath, setAsDefault: true },
+    });
+    assert.equal(connRes.statusCode, 200);
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/agent-runs",
+      headers: authHeaders,
+      payload: {
+        clientRequestId: "cr-sse-err-1",
+        sourceKind: "email",
+        prompt: "Run before stream DB error",
+        meta: { emailId: 601 },
+      },
+    });
+    assert.equal(createRes.statusCode, 201);
+    const runId = createRes.json().run.runId;
+
+    await waitUntil(async () => {
+      const d = await app.inject({
+        method: "GET",
+        url: `/api/agent-runs/${runId}`,
+        headers: { host, cookie: sessionCookie },
+      });
+      return d.json().run.status === "completed";
+    }, { label: "run completion before SSE getEventsAfter failure" });
+
+    // Inject DB failure inside getEventsAfter (during snapshot/backlog fetch before hijack)
+    const store = app.agentRuntimeManager.store;
+    const origGetEventsAfter = store.getEventsAfter.bind(store);
+    store.getEventsAfter = () => {
+      throw new Error("SQLITE_IOERR simulated getEventsAfter failure");
+    };
+
+    try {
+      // 1) Fastify inject receives clean 500 JSON error pre-hijack
+      const injectRes = await app.inject({
+        method: "GET",
+        url: `/api/agent-runs/${runId}/stream`,
+        headers: { host, cookie: sessionCookie },
+      });
+      assert.equal(injectRes.statusCode, 500);
+      assert.match(String(injectRes.headers["content-type"] || ""), /application\/json/i);
+      assertPublicErrorEnvelope(injectRes.json(), "AGENT_INTERNAL_ERROR");
+
+      // 2) Real TCP HTTP client receives clean 500 JSON, closes cleanly, and receives zero heartbeats
+      const tcpClient = trackSse(openSseClient({
+        port,
+        path: `/api/agent-runs/${runId}/stream`,
+        headers: { host, cookie: sessionCookie },
+      }));
+      await tcpClient.connectedPromise;
+      await waitUntil(() => tcpClient.closed, { label: "TCP stream error response close" });
+
+      assert.equal(tcpClient.statusCode, 500);
+      assert.match(String(tcpClient.headers["content-type"] || ""), /application\/json/i);
+      assert.equal(tcpClient.comments.length, 0);
+      assertPublicErrorEnvelope(JSON.parse(tcpClient.rawBody), "AGENT_INTERNAL_ERROR");
+
+      // Wait briefly beyond heartbeat interval to confirm no leaked timer writes or throws
+      await sleep(220);
+      assert.equal(tcpClient.comments.length, 0);
+    } finally {
+      store.getEventsAfter = origGetEventsAfter;
+    }
+
+    // Restoring getEventsAfter lets a fresh SSE stream succeed cleanly
+    const okClient = trackSse(openSseClient({
+      port,
+      path: `/api/agent-runs/${runId}/stream`,
+      headers: { host, cookie: sessionCookie },
+    }));
+    await okClient.connectedPromise;
+    await waitUntil(() => okClient.frames.some((f) => f.event === "run_completed"), {
+      label: "recovered SSE stream run_completed",
+    });
+    assert.equal(okClient.statusCode, 200);
+    okClient.close();
+  });
+
+  // -------------------------------------------------------------------------
+  // 8. R2-M16: startWebui Aborts Cleanly on SIGTERM During Startup
+  // -------------------------------------------------------------------------
+  it("aborts startWebui cleanly when SIGTERM arrives while serverFactory is awaiting startup (R2-M16)", async () => {
+    const distDir = createDistDir(ctx);
+    const baselineSigterm = process.listenerCount("SIGTERM");
+    const baselineSigint = process.listenerCount("SIGINT");
+
+    // Case A: SIGTERM arrives while serverFactory is still awaiting
+    let listenCallsA = 0;
+    let closeCallsA = 0;
+    let createdAppA = null;
+    const appA = await startWebui({
+      port: 0,
+      openBrowser: false,
+      serverFactory: async () => {
+        // Deliver SIGTERM while serverFactory is still pending
+        process.emit("SIGTERM");
+        await sleep(20);
+        const built = await buildWebuiServer({
+          distDir,
+          db: ctx.db,
+          zymailHome: ctx.zymailHome,
+          attachmentRoot: ctx.attachmentRoot,
+          env: ctx.env,
+          agentTmpRoot: ctx.caseRoot,
+          allowUpdateChecks: false,
+          strictHost: true,
+        });
+        createdAppA = built;
+        const origListen = built.listen.bind(built);
+        built.listen = async (...args) => {
+          listenCallsA += 1;
+          return origListen(...args);
+        };
+        const origClose = built.close.bind(built);
+        built.close = async (...args) => {
+          closeCallsA += 1;
+          return origClose(...args);
+        };
+        return built;
+      },
+    });
+
+    assert.equal(appA, createdAppA);
+    assert.equal(listenCallsA, 0, "server must not start listening when SIGTERM arrived during serverFactory");
+    assert.equal(closeCallsA, 1, "created server must be closed cleanly");
+    assert.equal(appA.server.listening, false);
+    assert.equal(process.listenerCount("SIGTERM"), baselineSigterm);
+    assert.equal(process.listenerCount("SIGINT"), baselineSigint);
+
+    // Case B: SIGTERM arrives while app.listen is in flight
+    let closeCallsB = 0;
+    const appB = await startWebui({
+      port: 0,
+      openBrowser: false,
+      serverFactory: async () => {
+        const built = await buildWebuiServer({
+          distDir,
+          db: ctx.db,
+          zymailHome: ctx.zymailHome,
+          attachmentRoot: ctx.attachmentRoot,
+          env: ctx.env,
+          agentTmpRoot: ctx.caseRoot,
+          allowUpdateChecks: false,
+          strictHost: true,
+        });
+        const origListen = built.listen.bind(built);
+        built.listen = async (...args) => {
+          const res = await origListen(...args);
+          process.emit("SIGTERM");
+          return res;
+        };
+        const origClose = built.close.bind(built);
+        built.close = async (...args) => {
+          closeCallsB += 1;
+          return origClose(...args);
+        };
+        return built;
+      },
+    });
+
+    assert.ok(closeCallsB >= 1, "listening server must be closed when SIGTERM arrives during listen");
+    assert.equal(appB.server.listening, false);
+    assert.equal(process.listenerCount("SIGTERM"), baselineSigterm);
+    assert.equal(process.listenerCount("SIGINT"), baselineSigint);
   });
 });

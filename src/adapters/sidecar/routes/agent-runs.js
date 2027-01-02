@@ -320,28 +320,36 @@ export async function agentRunsRoutes(app, {
       }
     }
 
-    // `subscribeRunStream` validates run existence BEFORE invoking `onEvent`
-    // synchronously with the initial `snapshot` frame; so missing runs throw
-    // `404 AGENT_RUN_NOT_FOUND` cleanly before `reply.hijack()` is called.
-    unsubscribe = agentRuntimeManager.subscribeRunStream(request.params.runId, {
-      afterSeq: cursor,
-      onEvent(frame) {
-        if (cleaned) return;
-        ensureHijacked();
-        if (raw.destroyed || raw.writableEnded) {
-          cleanup({ endStream: false });
-          return;
-        }
-        try {
-          raw.write(formatSseFrame(frame));
-        } catch {
-          cleanup({ endStream: false });
-        }
-      },
-      onClose() {
-        cleanup({ endStream: true });
-      },
-    });
+    // `subscribeRunStream` validates run existence and fetches missed events
+    // BEFORE invoking `onEvent` synchronously with the initial `snapshot` frame;
+    // so missing runs or DB read errors throw cleanly before `reply.hijack()` is called.
+    try {
+      unsubscribe = agentRuntimeManager.subscribeRunStream(request.params.runId, {
+        afterSeq: cursor,
+        onEvent(frame) {
+          if (cleaned) return;
+          ensureHijacked();
+          if (raw.destroyed || raw.writableEnded) {
+            cleanup({ endStream: false });
+            return;
+          }
+          try {
+            raw.write(formatSseFrame(frame));
+          } catch {
+            cleanup({ endStream: false });
+          }
+        },
+        onClose() {
+          cleanup({ endStream: true });
+        },
+      });
+    } catch (error) {
+      cleanup({ endStream: true });
+      if (hijacked) {
+        return reply;
+      }
+      throw error;
+    }
 
     if (cleaned) {
       if (typeof unsubscribe === "function") {

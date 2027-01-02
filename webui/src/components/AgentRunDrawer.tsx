@@ -566,7 +566,13 @@ function mergeArtifacts(
 
 const MAX_SSE_RECONNECT_ATTEMPTS = 5;
 const INITIAL_SSE_RECONNECT_DELAY_MS = 1200;
+const MAX_GAP_RECOVERY_ATTEMPTS = 3;
+const BASE_GAP_RECOVERY_DELAY_MS = 500;
 const EMPTY_TRACES: ToolTraceEntry[] = [];
+
+function makeToolTraceKey(turnIndex: number, callId: string): string {
+  return `${turnIndex}:${callId}`;
+}
 
 function toPositiveTurnIndex(value: unknown): number | null {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
@@ -752,7 +758,7 @@ const AgentTurnCard = React.memo(function AgentTurnCard({
       {turnTraces.length > 0 && (
         <div className="agent-run-drawer__traces" data-testid="agent-run-traces">
           {turnTraces.map((trace) => (
-            <details key={trace.callId} className="agent-run-drawer__trace-item">
+            <details key={makeToolTraceKey(trace.turnIndex, trace.callId)} className="agent-run-drawer__trace-item">
               <summary className="agent-run-drawer__trace-summary">
                 <span>
                   [{trace.level}] {trace.title}
@@ -843,12 +849,24 @@ export function AgentRunDrawer({
   const snapshotSeqRef = useRef<number>(0);
   const replayTurnIndexRef = useRef<number | null>(null);
   const reconnectAttemptsRef = useRef<number>(0);
+  const gapRecoveryStateRef = useRef<{ turnIndex: number | null; attempts: number; paused: boolean }>({
+    turnIndex: null,
+    attempts: 0,
+    paused: false,
+  });
   const seenSeqsRef = useRef<Set<number>>(new Set());
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const activeRunIdRef = useRef<string | null>(runId);
+  activeRunIdRef.current = runId;
+  const openRef = useRef<boolean>(open);
+  openRef.current = open;
   const runRef = useRef<AgentRunDto | null>(null);
   runRef.current = run;
   const turnsRef = useRef<AgentTurnDto[]>(turns);
   turnsRef.current = turns;
+  const pendingPermissionsRef = useRef<PendingPermissionDto[]>(pendingPermissions);
+  pendingPermissionsRef.current = pendingPermissions;
   const onRunSummaryChangeRef = useRef(onRunSummaryChange);
   onRunSummaryChangeRef.current = onRunSummaryChange;
 
@@ -872,11 +890,29 @@ export function AgentRunDrawer({
     [],
   );
 
-  useEffect(() => () => {
-    if (copyFeedbackTimerRef.current) {
-      clearTimeout(copyFeedbackTimerRef.current);
-      copyFeedbackTimerRef.current = null;
-    }
+  const updatePendingPermissions = useCallback(
+    (
+      updater:
+        | PendingPermissionDto[]
+        | ((prev: PendingPermissionDto[]) => PendingPermissionDto[]),
+    ) => {
+      const next = typeof updater === "function" ? updater(pendingPermissionsRef.current) : updater;
+      pendingPermissionsRef.current = next;
+      setPendingPermissions(next);
+      return next;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyFeedbackTimerRef.current) {
+        clearTimeout(copyFeedbackTimerRef.current);
+        copyFeedbackTimerRef.current = null;
+      }
+    };
   }, []);
 
   const activeProvider = useMemo(() => {
@@ -920,16 +956,27 @@ export function AgentRunDrawer({
   const resetRunViewState = useCallback(() => {
     updateRun(null);
     updateTurns([]);
-    setPendingPermissions([]);
+    updatePendingPermissions([]);
     setTraces([]);
+    setHistoryItems([]);
+    setCopyFeedback(null);
+    if (copyFeedbackTimerRef.current) {
+      clearTimeout(copyFeedbackTimerRef.current);
+      copyFeedbackTimerRef.current = null;
+    }
+    setSubmittingFollowUp(false);
+    setSubmittingPermissionId(null);
+    setCancelling(false);
+    setRetrying(false);
     setReconnecting(false);
     setStreamError(null);
     lastSeqRef.current = 0;
     snapshotSeqRef.current = 0;
     replayTurnIndexRef.current = null;
     reconnectAttemptsRef.current = 0;
+    gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
     seenSeqsRef.current.clear();
-  }, [updateRun, updateTurns]);
+  }, [updatePendingPermissions, updateRun, updateTurns]);
 
   // Reset when runId changes or drawer closes
   useEffect(() => {
@@ -957,6 +1004,49 @@ export function AgentRunDrawer({
 
       const isReplayed = seq !== null && seq <= snapshotSeqRef.current;
 
+      const upsertToolCall = (callId: string, turnIndex: number, title: string, commandDisplay: string, level: "L1" | "L2") => {
+        const targetKey = makeToolTraceKey(turnIndex, callId);
+        setTraces((prev) => {
+          if (prev.some((t) => makeToolTraceKey(t.turnIndex, t.callId) === targetKey)) return prev;
+          return [...prev, { callId, turnIndex, title, commandDisplay, level, status: "running" }];
+        });
+      };
+
+      const applyToolResult = (
+        callId: string,
+        resolvedTurnIndex: number | null,
+        ok: boolean,
+        durationMs: number | undefined,
+        summary: string | undefined,
+      ) => {
+        const targetKey = resolvedTurnIndex !== null ? makeToolTraceKey(resolvedTurnIndex, callId) : null;
+        setTraces((prev) => {
+          let matchIdx = targetKey !== null
+            ? prev.findIndex((item) => makeToolTraceKey(item.turnIndex, item.callId) === targetKey)
+            : -1;
+          if (matchIdx === -1 && callId) {
+            for (let i = prev.length - 1; i >= 0; i -= 1) {
+              if (prev[i].callId === callId && prev[i].status === "running") {
+                matchIdx = i;
+                break;
+              }
+            }
+          }
+          if (matchIdx === -1 && callId) {
+            for (let i = prev.length - 1; i >= 0; i -= 1) {
+              if (prev[i].callId === callId) {
+                matchIdx = i;
+                break;
+              }
+            }
+          }
+          if (matchIdx === -1) return prev;
+          const next = [...prev];
+          next[matchIdx] = { ...next[matchIdx], status: ok ? "ok" : "error", durationMs, summary };
+          return next;
+        });
+      };
+
       if (isReplayed) {
         switch (eventType) {
           case "turn_started": {
@@ -977,10 +1067,7 @@ export function AgentRunDrawer({
               ?? replayTurnIndexRef.current
               ?? runRef.current?.latestTurnIndex
               ?? 1;
-            setTraces((prev) => {
-              if (prev.some((t) => t.callId === callId)) return prev;
-              return [...prev, { callId, turnIndex, title, commandDisplay, level, status: "running" }];
-            });
+            upsertToolCall(callId, turnIndex, title, commandDisplay, level);
             break;
           }
           case "tool_result": {
@@ -988,13 +1075,13 @@ export function AgentRunDrawer({
             const ok = Boolean(payload.ok);
             const durationMs = typeof payload.durationMs === "number" ? payload.durationMs : undefined;
             const summary = typeof payload.summary === "string" ? payload.summary : undefined;
-            setTraces((prev) =>
-              prev.map((item) =>
-                item.callId === callId
-                  ? { ...item, status: ok ? "ok" : "error", durationMs, summary }
-                  : item,
-              ),
-            );
+            const turnIndex =
+              toPositiveTurnIndex(explicitTurnIndex)
+              ?? toPositiveTurnIndex(payload.turnIndex)
+              ?? replayTurnIndexRef.current
+              ?? runRef.current?.latestTurnIndex
+              ?? null;
+            applyToolResult(callId, turnIndex, ok, durationMs, summary);
             break;
           }
           default:
@@ -1003,6 +1090,9 @@ export function AgentRunDrawer({
         }
         return;
       }
+
+      // Any new discrete persisted event clears paused text-delta gap recovery.
+      gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
 
       switch (eventType) {
         case "turn_started": {
@@ -1047,19 +1137,21 @@ export function AgentRunDrawer({
               };
             });
           });
-          updateRun((prev) => {
-            if (!prev) return prev;
-            if (isTerminalStatus(prev.status) && turnIndex <= prev.latestTurnIndex) {
-              return prev;
-            }
-            const next: AgentRunDto = {
-              ...prev,
-              status: "running",
-              latestTurnIndex: Math.max(prev.latestTurnIndex, turnIndex),
-            };
-            onRunSummaryChangeRef.current?.(next);
-            return next;
-          });
+          const prevRun = runRef.current;
+          if (prevRun && !(isTerminalStatus(prevRun.status) && turnIndex <= prevRun.latestTurnIndex)) {
+            const nextRun = updateRun((prev) => {
+              if (!prev) return prev;
+              if (isTerminalStatus(prev.status) && turnIndex <= prev.latestTurnIndex) {
+                return prev;
+              }
+              return {
+                ...prev,
+                status: "running",
+                latestTurnIndex: Math.max(prev.latestTurnIndex, turnIndex),
+              };
+            });
+            if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
+          }
           break;
         }
 
@@ -1080,10 +1172,7 @@ export function AgentRunDrawer({
             ?? replayTurnIndexRef.current
             ?? runRef.current?.latestTurnIndex
             ?? 1;
-          setTraces((prev) => {
-            if (prev.some((t) => t.callId === callId)) return prev;
-            return [...prev, { callId, turnIndex, title, commandDisplay, level, status: "running" }];
-          });
+          upsertToolCall(callId, turnIndex, title, commandDisplay, level);
           break;
         }
 
@@ -1093,13 +1182,13 @@ export function AgentRunDrawer({
           const durationMs = typeof payload.durationMs === "number" ? payload.durationMs : undefined;
           const summary = typeof payload.summary === "string" ? payload.summary : undefined;
           const artifactsAdded = payload.artifactsAdded as Partial<{ draftIds: string[]; todoIds: number[] }> | undefined;
-          setTraces((prev) =>
-            prev.map((item) =>
-              item.callId === callId
-                ? { ...item, status: ok ? "ok" : "error", durationMs, summary }
-                : item,
-            ),
-          );
+          const turnIndex =
+            toPositiveTurnIndex(explicitTurnIndex)
+            ?? toPositiveTurnIndex(payload.turnIndex)
+            ?? replayTurnIndexRef.current
+            ?? runRef.current?.latestTurnIndex
+            ?? null;
+          applyToolResult(callId, turnIndex, ok, durationMs, summary);
           if (artifactsAdded) {
             updateRun((prev) => (prev ? { ...prev, artifacts: mergeArtifacts(prev.artifacts, artifactsAdded) } : prev));
           }
@@ -1109,33 +1198,26 @@ export function AgentRunDrawer({
         case "permission_request": {
           const perm = payload as unknown as PendingPermissionDto;
           if (!perm?.reqId) break;
-          setPendingPermissions((prev) => {
+          updatePendingPermissions((prev) => {
             if (prev.some((p) => p.reqId === perm.reqId)) return prev;
             return [...prev, perm];
           });
-          updateRun((prev) => {
-            if (!prev) return prev;
-            const next: AgentRunDto = { ...prev, status: "waiting_permission" };
-            onRunSummaryChangeRef.current?.(next);
-            return next;
-          });
+          const nextRun = updateRun((prev) => (prev ? { ...prev, status: "waiting_permission" } : prev));
+          if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
           break;
         }
 
         case "permission_resolved": {
           const reqId = String(payload.reqId ?? "");
-          setPendingPermissions((prev) => {
-            const remaining = prev.filter((p) => p.reqId !== reqId);
-            if (remaining.length === 0) {
-              updateRun((current) => {
-                if (!current || current.status !== "waiting_permission") return current;
-                const next: AgentRunDto = { ...current, status: "running" };
-                onRunSummaryChangeRef.current?.(next);
-                return next;
-              });
-            }
-            return remaining;
-          });
+          const remaining = updatePendingPermissions((prev) => prev.filter((p) => p.reqId !== reqId));
+          if (remaining.length === 0 && runRef.current?.status === "waiting_permission") {
+            const nextRun = updateRun((current) =>
+              current && current.status === "waiting_permission"
+                ? { ...current, status: "running" }
+                : current,
+            );
+            if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
+          }
           break;
         }
 
@@ -1160,19 +1242,18 @@ export function AgentRunDrawer({
         case "run_completed": {
           const latestTurnIndex = typeof payload.latestTurnIndex === "number" ? payload.latestTurnIndex : undefined;
           const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-          setPendingPermissions([]);
-          updateRun((prev) => {
+          updatePendingPermissions([]);
+          const nextRun = updateRun((prev) => {
             if (!prev) return prev;
-            const next: AgentRunDto = {
+            return {
               ...prev,
               status: "completed",
               latestTurnIndex: latestTurnIndex ?? prev.latestTurnIndex,
               artifacts: artifacts ?? prev.artifacts,
               completedAt: new Date().toISOString(),
             };
-            onRunSummaryChangeRef.current?.(next);
-            return next;
           });
+          if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
           break;
         }
 
@@ -1181,7 +1262,7 @@ export function AgentRunDrawer({
           const errorCode = typeof payload.errorCode === "string" ? payload.errorCode : "AGENT_RUN_FAILED";
           const errorMessage = typeof payload.errorMessage === "string" ? payload.errorMessage : "执行失败";
           const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-          setPendingPermissions([]);
+          updatePendingPermissions([]);
           updateTurns((prev) =>
             prev.map((t) =>
               t.turnIndex === turnIndex
@@ -1189,9 +1270,9 @@ export function AgentRunDrawer({
                 : t,
             ),
           );
-          updateRun((prev) => {
+          const nextRun = updateRun((prev) => {
             if (!prev) return prev;
-            const next: AgentRunDto = {
+            return {
               ...prev,
               status: "failed",
               errorCode,
@@ -1199,16 +1280,15 @@ export function AgentRunDrawer({
               artifacts: artifacts ?? prev.artifacts,
               completedAt: new Date().toISOString(),
             };
-            onRunSummaryChangeRef.current?.(next);
-            return next;
           });
+          if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
           break;
         }
 
         case "run_cancelled": {
           const turnIndex = toPositiveTurnIndex(explicitTurnIndex) ?? toPositiveTurnIndex(payload.turnIndex) ?? runRef.current?.latestTurnIndex ?? 1;
           const artifacts = payload.artifacts as AgentRunDto["artifacts"] | undefined;
-          setPendingPermissions([]);
+          updatePendingPermissions([]);
           updateTurns((prev) =>
             prev.map((t) =>
               t.turnIndex === turnIndex
@@ -1216,17 +1296,16 @@ export function AgentRunDrawer({
                 : t,
             ),
           );
-          updateRun((prev) => {
+          const nextRun = updateRun((prev) => {
             if (!prev) return prev;
-            const next: AgentRunDto = {
+            return {
               ...prev,
               status: "cancelled",
               artifacts: artifacts ?? prev.artifacts,
               completedAt: new Date().toISOString(),
             };
-            onRunSummaryChangeRef.current?.(next);
-            return next;
           });
+          if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
           break;
         }
 
@@ -1234,7 +1313,7 @@ export function AgentRunDrawer({
           break;
       }
     },
-    [updateRun, updateTurns],
+    [updatePendingPermissions, updateRun, updateTurns],
   );
 
   // EventSource SSE streaming with gap recovery, session ensure, error probe & fallback to detail API
@@ -1259,9 +1338,10 @@ export function AgentRunDrawer({
         snapshotSeqRef.current = Math.max(snapshotSeqRef.current, maxSeq);
         if (maxSeq > lastSeqRef.current) lastSeqRef.current = maxSeq;
         replayTurnIndexRef.current = null;
+        gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
         updateRun(detail.run);
         updateTurns(detail.turns);
-        setPendingPermissions(detail.pendingPermissions ?? []);
+        updatePendingPermissions(detail.pendingPermissions ?? []);
         onRunSummaryChangeRef.current?.(detail.run);
         for (const ev of detail.events) {
           applyPersistedEvent(ev.eventType, ev.seq, ev.payload, ev.turnIndex);
@@ -1298,6 +1378,19 @@ export function AgentRunDrawer({
       const msg = event as MessageEvent<string>;
       const payload = parseData<AgentStreamSnapshotPayload>(msg.data);
       if (!payload) return;
+      const prevSnapshotSeq = snapshotSeqRef.current;
+      const prevTurns = turnsRef.current;
+      const gapTurn = gapRecoveryStateRef.current.turnIndex;
+      const prevGapTurnLen = gapTurn !== null
+        ? (prevTurns.find((t) => t.turnIndex === gapTurn)?.assistantMarkdown.length ?? -1)
+        : -1;
+      const nextGapTurnLen = gapTurn !== null
+        ? (payload.turns.find((t) => t.turnIndex === gapTurn)?.assistantMarkdown.length ?? -1)
+        : -1;
+      const advancedProgress =
+        (typeof payload.snapshotSeq === "number" && payload.snapshotSeq > prevSnapshotSeq)
+        || (gapTurn !== null && nextGapTurnLen > prevGapTurnLen);
+
       if (typeof payload.snapshotSeq === "number") {
         if (payload.snapshotSeq > snapshotSeqRef.current) {
           snapshotSeqRef.current = payload.snapshotSeq;
@@ -1308,13 +1401,43 @@ export function AgentRunDrawer({
       }
       replayTurnIndexRef.current = null;
       reconnectAttemptsRef.current = 0;
+      if (advancedProgress) {
+        gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
+      }
       updateRun(payload.run);
       updateTurns(payload.turns);
-      setPendingPermissions(payload.pendingPermissions ?? []);
+      updatePendingPermissions(payload.pendingPermissions ?? []);
       setLoading(false);
       setReconnecting(false);
       setStreamError(null);
       onRunSummaryChangeRef.current?.(payload.run);
+    };
+
+    const scheduleGapRecovery = (turnIndex: number) => {
+      const state = gapRecoveryStateRef.current;
+      if (state.turnIndex !== turnIndex) {
+        gapRecoveryStateRef.current = { turnIndex, attempts: 0, paused: false };
+      }
+      const current = gapRecoveryStateRef.current;
+      if (current.paused || current.attempts >= MAX_GAP_RECOVERY_ATTEMPTS) {
+        gapRecoveryStateRef.current = { ...current, paused: true };
+        setReconnecting(false);
+        return;
+      }
+      const attempt = current.attempts;
+      gapRecoveryStateRef.current = { turnIndex, attempts: attempt + 1, paused: false };
+      setReconnecting(true);
+      source?.close();
+      if (attempt === 0) {
+        setReconnectNonce((n) => n + 1);
+      } else {
+        const delayMs = BASE_GAP_RECOVERY_DELAY_MS * Math.pow(2, attempt - 1);
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          if (!closed) setReconnectNonce((n) => n + 1);
+        }, delayMs);
+      }
     };
 
     const handleTextDelta = (event: Event) => {
@@ -1326,14 +1449,13 @@ export function AgentRunDrawer({
       const currentTurns = turnsRef.current;
       const idx = currentTurns.findIndex((t) => t.turnIndex === payload.turnIndex);
       if (idx === -1) {
-        setReconnecting(true);
-        source?.close();
-        setReconnectNonce((n) => n + 1);
+        scheduleGapRecovery(payload.turnIndex);
         return;
       }
       const current = currentTurns[idx];
       const currentLen = current.assistantMarkdown.length;
       if (payload.offset === currentLen) {
+        gapRecoveryStateRef.current = { turnIndex: payload.turnIndex, attempts: 0, paused: false };
         updateTurns((prev) => {
           const targetIdx = prev.findIndex((t) => t.turnIndex === payload.turnIndex);
           if (targetIdx === -1) return prev;
@@ -1347,9 +1469,7 @@ export function AgentRunDrawer({
         return;
       }
       if (payload.offset > currentLen) {
-        setReconnecting(true);
-        source?.close();
-        setReconnectNonce((n) => n + 1);
+        scheduleGapRecovery(payload.turnIndex);
       }
     };
 
@@ -1444,7 +1564,7 @@ export function AgentRunDrawer({
       fallbackController?.abort();
       source?.close();
     };
-  }, [open, runId, reconnectNonce, applyPersistedEvent, updateRun, updateTurns]);
+  }, [open, runId, reconnectNonce, applyPersistedEvent, updatePendingPermissions, updateRun, updateTurns]);
 
   const contextPresentation = useMemo(
     () => (run ? getRunContextPresentation(run, activeEmailId, activeThreadId) : null),
@@ -1482,46 +1602,67 @@ export function AgentRunDrawer({
   const handlePermissionDecision = useCallback(async (reqId: string, decision: PermissionDecision) => {
     const currentRun = runRef.current;
     if (!currentRun) return;
+    const targetRunId = currentRun.runId;
     setSubmittingPermissionId(reqId);
     try {
-      await resolveAgentPermission(currentRun.runId, reqId, decision);
-      setPendingPermissions((prev) => prev.filter((p) => p.reqId !== reqId));
+      await resolveAgentPermission(targetRunId, reqId, decision);
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      updatePendingPermissions((prev) => prev.filter((p) => p.reqId !== reqId));
     } catch (err) {
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       setStreamError(err instanceof Error ? err.message : "提交审批结果失败");
     } finally {
-      setSubmittingPermissionId(null);
+      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+        setSubmittingPermissionId((prev) => (prev === reqId ? null : prev));
+      }
     }
-  }, []);
+  }, [updatePendingPermissions]);
+
+  const onPermissionDecision = useCallback(
+    (reqId: string, decision: PermissionDecision) => {
+      void handlePermissionDecision(reqId, decision);
+    },
+    [handlePermissionDecision],
+  );
 
   const handleCancelRun = async () => {
-    if (!run || cancelling) return;
+    const currentRun = runRef.current;
+    if (!currentRun || cancelling) return;
+    const targetRunId = currentRun.runId;
     setCancelling(true);
     try {
-      const res = await cancelAgentRun(run.runId);
-      updateRun((prev) => {
-        if (!prev) return prev;
-        const next: AgentRunDto = { ...prev, status: res.status };
-        onRunSummaryChangeRef.current?.(next);
-        return next;
+      const res = await cancelAgentRun(targetRunId);
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      updatePendingPermissions([]);
+      const nextRun = updateRun((prev) => {
+        if (!prev || prev.runId !== targetRunId) return prev;
+        return { ...prev, status: res.status };
       });
+      if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
     } catch (err) {
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       setStreamError(err instanceof Error ? err.message : "取消任务失败");
     } finally {
-      setCancelling(false);
+      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+        setCancelling(false);
+      }
     }
   };
 
   const handleFollowUpSubmit = useCallback(async (trimmedPrompt: string): Promise<boolean> => {
     const currentRun = runRef.current;
     if (!currentRun || !trimmedPrompt) return false;
+    const targetRunId = currentRun.runId;
     setSubmittingFollowUp(true);
     setStreamError(null);
     try {
-      const res = await continueAgentRun(currentRun.runId, {
+      const res = await continueAgentRun(targetRunId, {
         clientRequestId: generateClientRequestId(),
         prompt: trimmedPrompt,
       });
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return false;
       reconnectAttemptsRef.current = 0;
+      gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
       updateRun(res.run);
       onRunSummaryChangeRef.current?.(res.run);
       updateTurns((prev) => {
@@ -1532,25 +1673,32 @@ export function AgentRunDrawer({
       setReconnectNonce((n) => n + 1);
       return true;
     } catch (err) {
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return false;
       setStreamError(err instanceof Error ? err.message : "发送追问失败");
       return false;
     } finally {
-      setSubmittingFollowUp(false);
+      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+        setSubmittingFollowUp(false);
+      }
     }
   }, [updateRun, updateTurns]);
 
   const handleRetryFailedTurn = async () => {
-    if (!run || retrying) return;
+    const currentRun = runRef.current;
+    if (!currentRun || retrying) return;
+    const targetRunId = currentRun.runId;
     const retryPrompt = lastFailedTurn?.userPrompt?.trim() || slotContext?.prompt?.trim() || "";
     if (!retryPrompt) return;
     setRetrying(true);
     setStreamError(null);
     try {
-      const res = await continueAgentRun(run.runId, {
+      const res = await continueAgentRun(targetRunId, {
         clientRequestId: generateClientRequestId(),
         prompt: retryPrompt,
       });
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       reconnectAttemptsRef.current = 0;
+      gapRecoveryStateRef.current = { turnIndex: null, attempts: 0, paused: false };
       updateRun(res.run);
       onRunSummaryChangeRef.current?.(res.run);
       updateTurns((prev) => {
@@ -1559,21 +1707,26 @@ export function AgentRunDrawer({
       });
       setReconnectNonce((n) => n + 1);
     } catch (err) {
+      if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       setStreamError(err instanceof Error ? err.message : "重试本轮失败");
     } finally {
-      setRetrying(false);
+      if (mountedRef.current && activeRunIdRef.current === targetRunId) {
+        setRetrying(false);
+      }
     }
   };
 
   const handleCopyFallbackPrompt = async (text: string) => {
     if (!text) return;
     const ok = await copyPromptToClipboard(text);
+    if (!mountedRef.current) return;
     setCopyFeedback(ok ? "已复制到剪贴板" : "复制失败，请重试");
     if (copyFeedbackTimerRef.current) {
       clearTimeout(copyFeedbackTimerRef.current);
     }
     copyFeedbackTimerRef.current = setTimeout(() => {
       copyFeedbackTimerRef.current = null;
+      if (!mountedRef.current) return;
       setCopyFeedback(null);
     }, 2000);
   };
@@ -1859,7 +2012,7 @@ export function AgentRunDrawer({
           open={open}
           pendingPermissions={pendingPermissions}
           submittingPermissionId={submittingPermissionId}
-          onDecision={(reqId, decision) => void handlePermissionDecision(reqId, decision)}
+          onDecision={onPermissionDecision}
         />
 
         {/* Artifacts & Reply Backfill Bar */}

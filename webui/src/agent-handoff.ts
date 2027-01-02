@@ -340,6 +340,22 @@ export function normalizeDailyScheduleEmailIds(
   return normalized;
 }
 
+function normalizeSlotId(value: unknown): number | string | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+    }
+    return trimmed;
+  }
+  return null;
+}
+
 /**
  * Collision-free JSON.stringify tuple slot key dispatched by sourceKind.
  * Strictly 1-to-1 aligned with GET /api/agent-runs query parameters (07 §8.1).
@@ -351,17 +367,17 @@ export function computeActiveSlotKey(
 ): string {
   switch (sourceKind) {
     case "email":
-      return JSON.stringify(["email", meta?.emailId ?? resetKey ?? null]);
+      return JSON.stringify(["email", normalizeSlotId(meta?.emailId) ?? normalizeSlotId(resetKey) ?? null]);
     case "all_attachments":
-      return JSON.stringify(["all_attachments", meta?.emailId ?? resetKey ?? null]);
+      return JSON.stringify(["all_attachments", normalizeSlotId(meta?.emailId) ?? normalizeSlotId(resetKey) ?? null]);
     case "attachment":
-      return JSON.stringify(["attachment", meta?.attachmentId ?? null]);
+      return JSON.stringify(["attachment", normalizeSlotId(meta?.attachmentId) ?? null]);
     case "thread": {
       const tid = typeof meta?.threadId === "string" ? meta.threadId.trim() : "";
       if (tid.length > 0) {
         return JSON.stringify(["thread", "tid", tid]);
       }
-      return JSON.stringify(["thread", "eid", meta?.emailId ?? resetKey ?? null]);
+      return JSON.stringify(["thread", "eid", normalizeSlotId(meta?.emailId) ?? normalizeSlotId(resetKey) ?? null]);
     }
     case "daily_schedule":
       return JSON.stringify(["daily_schedule"]);
@@ -1062,11 +1078,12 @@ export function AgentHandoffProvider({
   // Hydrate currently active runs once on mount when at least one provider is enabled.
   useEffect(() => {
     if (disableInitialFetch || hydratedActiveRunsRef.current || !hasEnabledProvider) return undefined;
-    hydratedActiveRunsRef.current = true;
     const controller = new AbortController();
     void listAgentRuns({ limit: 10 }, controller.signal)
       .then((res) => {
-        if (!mountedRef.current || controller.signal.aborted || !Array.isArray(res?.items)) return;
+        if (!mountedRef.current || controller.signal.aborted) return;
+        hydratedActiveRunsRef.current = true;
+        if (!Array.isArray(res?.items)) return;
         const activeItems = res.items.filter((item) => isActiveRunStatus(item.status));
         if (activeItems.length === 0) return;
         setActiveRunsBySlot((prev) => {
@@ -1092,65 +1109,98 @@ export function AgentHandoffProvider({
     if (!mountedRef.current) return;
     const slotKey = computeSlotKeyFromRun(run);
     setActiveRunsBySlot((prev) => {
-      const existing = prev[slotKey];
       if (isActiveRunStatus(run.status)) {
-        if (existing && existing.runId === run.runId && existing.status === run.status && existing.updatedAt === run.updatedAt) {
-          return prev;
+        let changed = false;
+        const next = { ...prev };
+        for (const [key, item] of Object.entries(next)) {
+          if (
+            item.runId === run.runId
+            && (item.status !== run.status || item.updatedAt !== run.updatedAt || item.threadId !== run.threadId)
+          ) {
+            next[key] = run;
+            changed = true;
+          }
         }
-        return { ...prev, [slotKey]: run };
+        const existing = next[slotKey];
+        if (
+          !existing
+          || existing.runId !== run.runId
+          || existing.status !== run.status
+          || existing.updatedAt !== run.updatedAt
+        ) {
+          next[slotKey] = run;
+          changed = true;
+        }
+        return changed ? next : prev;
       }
-      if (!existing || existing.runId !== run.runId) {
-        return prev;
-      }
+      let changed = false;
       const next = { ...prev };
-      delete next[slotKey];
-      return next;
+      for (const [key, item] of Object.entries(next)) {
+        if (item.runId === run.runId) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
     });
   }, []);
 
-  const activeTrackedRuns = useMemo(
-    () => Object.values(activeRunsBySlot).filter((run) => isActiveRunStatus(run.status)),
-    [activeRunsBySlot],
-  );
-  const activeTrackedRunIdsKey = activeTrackedRuns
-    .map((run) => run.runId)
-    .sort()
-    .join(",");
+  const pollTargetRunIds = useMemo(() => {
+    const liveDrawerRunId = drawerState.open && drawerState.runId ? drawerState.runId : null;
+    const unique = new Set<string>();
+    for (const run of Object.values(activeRunsBySlot)) {
+      if (!isActiveRunStatus(run.status)) continue;
+      if (liveDrawerRunId && run.runId === liveDrawerRunId) continue;
+      unique.add(run.runId);
+    }
+    return Array.from(unique).sort();
+  }, [activeRunsBySlot, drawerState.open, drawerState.runId]);
+  const pollTargetRunIdsKey = pollTargetRunIds.join(",");
 
-  // Background slot tracker: when drawer is closed and slots still have active runs,
-  // poll lightweight detail every 3s until all reach terminal status and clear from activeRunsBySlot.
+  // Background slot tracker: poll lightweight detail every 3s for every active run
+  // NOT currently streamed live in the open drawer until all reach terminal status.
   useEffect(() => {
-    if (drawerState.open || activeTrackedRuns.length === 0) return undefined;
+    if (pollTargetRunIds.length === 0) return undefined;
     let cancelled = false;
-    const runIds = activeTrackedRuns.map((run) => run.runId);
+    let inFlight = false;
+    let activeController: AbortController | null = null;
+    const runIds = pollTargetRunIds;
     const poll = async () => {
-      for (const id of runIds) {
-        if (cancelled || !mountedRef.current) return;
-        try {
-          const detail = await getAgentRunDetail(id, { afterSeq: 0, eventLimit: 1 });
-          if (!cancelled && mountedRef.current && detail?.run) {
-            syncRunSummary(detail.run);
-          }
-        } catch (err) {
-          if (
-            !cancelled
-            && mountedRef.current
-            && err instanceof AgentApiError
-            && (err.status === 404 || err.status === 403)
-          ) {
-            setActiveRunsBySlot((prev) => {
-              let changed = false;
-              const next = { ...prev };
-              for (const [key, item] of Object.entries(next)) {
-                if (item.runId === id) {
-                  delete next[key];
-                  changed = true;
+      if (cancelled || !mountedRef.current || inFlight) return;
+      inFlight = true;
+      const controller = new AbortController();
+      activeController = controller;
+      try {
+        for (const id of runIds) {
+          if (cancelled || controller.signal.aborted || !mountedRef.current) return;
+          try {
+            const detail = await getAgentRunDetail(id, { afterSeq: 0, eventLimit: 1 }, controller.signal);
+            if (!cancelled && !controller.signal.aborted && mountedRef.current && detail?.run) {
+              syncRunSummary(detail.run);
+            }
+          } catch (err) {
+            if (cancelled || controller.signal.aborted || !mountedRef.current) return;
+            if (
+              err instanceof AgentApiError
+              && (err.status === 404 || err.status === 403)
+            ) {
+              setActiveRunsBySlot((prev) => {
+                let changed = false;
+                const next = { ...prev };
+                for (const [key, item] of Object.entries(next)) {
+                  if (item.runId === id) {
+                    delete next[key];
+                    changed = true;
+                  }
                 }
-              }
-              return changed ? next : prev;
-            });
+                return changed ? next : prev;
+              });
+            }
           }
         }
+      } finally {
+        if (activeController === controller) activeController = null;
+        inFlight = false;
       }
     };
     const timer = setInterval(() => {
@@ -1158,9 +1208,10 @@ export function AgentHandoffProvider({
     }, 3000);
     return () => {
       cancelled = true;
+      activeController?.abort();
       clearInterval(timer);
     };
-  }, [drawerState.open, activeTrackedRunIdsKey, syncRunSummary]);
+  }, [pollTargetRunIdsKey, syncRunSummary]);
 
   const openDrawerForRun = useCallback(
     (runId: string, slotContext?: AgentDrawerSlotContext | null) => {

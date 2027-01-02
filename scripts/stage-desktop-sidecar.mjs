@@ -52,11 +52,63 @@ export function stageProductionNodeModules(rootDir, outDir) {
   const queue = [];
   const requiredNames = new Set();
   const visited = new Set();
+  const visitedRequired = new Map();
+  const scannedDirs = new Map();
   const enqueue = (name, required) => {
     if (!name || PLAYWRIGHT_PKG_RE.test(name)) return;
     if (required) requiredNames.add(name);
-    if (!visited.has(name)) {
-      queue.push({ name, required });
+    const prevRequired = visitedRequired.get(name);
+    if (prevRequired === true || (prevRequired === false && !required)) return;
+    queue.push({ name, required });
+  };
+
+  const scanPackageDir = (pkgDir, isRequired) => {
+    const prevScanned = scannedDirs.get(pkgDir);
+    if (prevScanned === true || (prevScanned === false && !isRequired)) return;
+    scannedDirs.set(pkgDir, isRequired);
+
+    const subPkgPath = join(pkgDir, "package.json");
+    if (!existsSync(subPkgPath)) return;
+    let subPkg;
+    try {
+      subPkg = JSON.parse(readFileSync(subPkgPath, "utf8"));
+    } catch {
+      // ignore malformed optional sub-package manifests
+      return;
+    }
+
+    const resolveDep = (dep, depRequired) => {
+      if (!dep || PLAYWRIGHT_PKG_RE.test(dep)) return;
+      let cursor = pkgDir;
+      let nestedDir = null;
+      while (cursor !== rootNm && cursor.startsWith(rootNm)) {
+        const candidate = join(cursor, "node_modules", dep);
+        if (existsSync(candidate)) {
+          nestedDir = candidate;
+          break;
+        }
+        const parent = dirname(cursor);
+        if (parent === cursor) break;
+        cursor = parent;
+      }
+      if (nestedDir) {
+        scanPackageDir(nestedDir, depRequired);
+      } else {
+        enqueue(dep, depRequired);
+      }
+    };
+
+    const requiredPeers = Object.keys(subPkg.peerDependencies || {}).filter(
+      (dep) => subPkg.peerDependenciesMeta?.[dep]?.optional !== true,
+    );
+    for (const dep of [
+      ...Object.keys(subPkg.dependencies || {}),
+      ...requiredPeers,
+    ]) {
+      resolveDep(dep, isRequired);
+    }
+    for (const dep of Object.keys(subPkg.optionalDependencies || {})) {
+      resolveDep(dep, false);
     }
   };
 
@@ -70,8 +122,10 @@ export function stageProductionNodeModules(rootDir, outDir) {
   while (queue.length > 0) {
     const item = queue.shift();
     const name = item?.name;
-    if (!name || visited.has(name) || PLAYWRIGHT_PKG_RE.test(name)) continue;
+    if (!name || PLAYWRIGHT_PKG_RE.test(name)) continue;
     const isRequired = Boolean(item.required || requiredNames.has(name));
+    const prevRequired = visitedRequired.get(name);
+    if (prevRequired === true || (prevRequired === false && !isRequired)) continue;
     const srcDir = join(rootNm, name);
     if (!existsSync(srcDir)) {
       if (isRequired) {
@@ -80,30 +134,8 @@ export function stageProductionNodeModules(rootDir, outDir) {
       continue;
     }
     visited.add(name);
-    const subPkgPath = join(srcDir, "package.json");
-    if (existsSync(subPkgPath)) {
-      try {
-        const subPkg = JSON.parse(readFileSync(subPkgPath, "utf8"));
-        const requiredPeers = Object.keys(subPkg.peerDependencies || {}).filter(
-          (dep) => subPkg.peerDependenciesMeta?.[dep]?.optional !== true,
-        );
-        for (const dep of [
-          ...Object.keys(subPkg.dependencies || {}),
-          ...requiredPeers,
-        ]) {
-          if (!existsSync(join(srcDir, "node_modules", dep))) {
-            enqueue(dep, true);
-          }
-        }
-        for (const dep of Object.keys(subPkg.optionalDependencies || {})) {
-          if (!existsSync(join(srcDir, "node_modules", dep))) {
-            enqueue(dep, false);
-          }
-        }
-      } catch {
-        // ignore malformed optional sub-package manifests
-      }
-    }
+    visitedRequired.set(name, isRequired);
+    scanPackageDir(srcDir, isRequired);
   }
 
   const outNm = join(outDir, "node_modules");

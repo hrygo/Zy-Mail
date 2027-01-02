@@ -1,7 +1,8 @@
 import "./helpers/agent-test-env.js";
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,10 @@ import {
 import { createAgentRuntimeManager } from "../src/adapters/sidecar/services/agent-runtime/index.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import {
+  writeMockAgentLauncher,
+  writeMockNodeInlineLauncher,
+} from "./helpers/mock-agent-launcher.js";
+import {
   MOCK_HEADLESS_CLI_PATH,
   readMockHeadlessAudit,
 } from "./helpers/mock-headless-cli.js";
@@ -32,7 +37,7 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function waitUntil(predicate, { timeoutMs = 8000, intervalMs = 20, label = "condition" } = {}) {
+async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label = "condition" } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const val = await predicate();
@@ -63,14 +68,10 @@ function createMockHeadlessBinary(ctx, binaryName, { mode, scenario = {}, auditF
   const resolvedAudit = auditFile || join(binDir, `${binaryName}.audit.jsonl`);
   writeFileSync(scenarioPath, JSON.stringify(scenario, null, 2), "utf8");
 
-  const scriptPath = join(binDir, binaryName);
-  const body = [
-    "#!/bin/sh",
-    `exec '${process.execPath}' '${MOCK_HEADLESS_CLI_PATH}' --mode '${mode}' --scenario-file '${scenarioPath}' --audit-file '${resolvedAudit}' "$@"`,
-    "",
-  ].join("\n");
-  writeFileSync(scriptPath, body, { encoding: "utf8", mode: 0o755 });
-  chmodSync(scriptPath, 0o755);
+  const scriptPath = writeMockAgentLauncher(binDir, binaryName, {
+    scriptPath: MOCK_HEADLESS_CLI_PATH,
+    extraArgs: ["--mode", mode, "--scenario-file", scenarioPath, "--audit-file", resolvedAudit],
+  });
 
   return {
     binaryPath: scriptPath,
@@ -143,6 +144,9 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     assert.ok(!codexArgs.includes("--full-auto"));
     assert.ok(!codexArgs.includes("--yolo"));
 
+    const expectedClaudeAllowedTools = process.platform === "win32"
+      ? "Bash(zy-mail *),Bash(zy-mail.cmd *)"
+      : "Bash(zy-mail *)";
     const claudeArgs = buildHeadlessArgs("claude");
     assert.deepEqual(claudeArgs, [
       "-p",
@@ -154,10 +158,20 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       "--tools",
       "Bash",
       "--allowedTools",
-      "Bash(zy-mail:*)",
+      expectedClaudeAllowedTools,
       "--disallowedTools",
       "Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch",
     ]);
+    assert.ok(!claudeArgs.includes("--include-partial-messages"));
+
+    // Explicit platform-matrix check for R2-M12 (POSIX vs win32 allowedTools syntax)
+    const claudePosixArgs = buildHeadlessArgs("claude", { platform: "darwin" });
+    assert.equal(claudePosixArgs[claudePosixArgs.indexOf("--allowedTools") + 1], "Bash(zy-mail *)");
+    const claudeWinArgs = buildHeadlessArgs("claude", { platform: "win32" });
+    assert.equal(
+      claudeWinArgs[claudeWinArgs.indexOf("--allowedTools") + 1],
+      "Bash(zy-mail *),Bash(zy-mail.cmd *)",
+    );
 
     for (const unsupported of ["workbuddy", "antigravity", "opencode", "unknown"]) {
       assert.throws(
@@ -333,7 +347,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       env: ctx.env,
       tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
-      timers: { handshakeTimeoutMs: 400, processKillGraceMs: 200 },
+      timers: { handshakeTimeoutMs: 600, processKillGraceMs: 500 },
     }));
     await assert.rejects(
       () => mgrTimeout.connectProvider("claude", { customBinaryPath: slowClaude.binaryPath }),
@@ -348,15 +362,16 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     it(`decodes split multi-byte UTF-8 + emoji + no-trailing-newline residual frame cleanly (${providerId})`, async () => {
       insertTestEmail(ctx.db, { id: 201 });
       const expectedText = "小原邮件分析：确认方案 🚀 — 第二段中文测试 🎉✨";
-      const deltas = ["小原邮件", "分析：确认", "方案 🚀 — ", "第二段中文测试 🎉✨"];
+      // Pass responseText (NOT textDeltas) with includeTurnCompleted/includeResult=false
+      // and omitTrailingNewline=true so the ENTIRE assistant message ONLY exists on the
+      // very last JSONL line WITHOUT a trailing '\n' (cannot pass false-green if EOF flush is skipped!).
       const mock = createMockHeadlessBinary(ctx, providerId, {
         mode: providerId,
         scenario: {
-          textDeltas: deltas,
+          responseText: expectedText,
           splitUtf8Chunks: true,
           omitTrailingNewline: true,
           chunkDelayMs: 4,
-          // Omit final turn.completed / result so the very last newline-less residual line IS the final message!
           includeTurnCompleted: false,
           includeResult: false,
         },
@@ -406,16 +421,17 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
         unsub();
       }
 
-      // 1. Verify exact DB flush before turn_completed
+      // 1. Verify exact DB flush before turn_completed (proves EOF residual line was parsed!)
       assert.equal(dbMarkdownAtTurnCompleted, expectedText);
       assert.ok(!dbMarkdownAtTurnCompleted.includes("\uFFFD"), "must contain zero U+FFFD replacement characters");
 
       // 2. Verify monotonic UTF-16 offset reconstruction from snapshot + text_delta
       const snapshot = sseEvents.find((e) => e.event === "snapshot");
       assert.ok(snapshot);
+      const deltaEvents = sseEvents.filter((e) => e.event === "text_delta");
+      assert.ok(deltaEvents.length >= 1, "EOF residual frame must emit at least one text_delta");
       let reconstructed = snapshot.data.turns[0]?.assistantMarkdown ?? "";
-      for (const ev of sseEvents) {
-        if (ev.event !== "text_delta") continue;
+      for (const ev of deltaEvents) {
         assert.equal(ev.data.turnIndex, 1);
         assert.equal(ev.data.offset, reconstructed.length, "UTF-16 offset must be strictly contiguous");
         assert.ok(!ev.data.delta.includes("\uFFFD"));
@@ -443,6 +459,9 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
           "-",
         ]);
       } else {
+        const expectedAllowed = process.platform === "win32"
+          ? "Bash(zy-mail *),Bash(zy-mail.cmd *)"
+          : "Bash(zy-mail *)";
         assert.deepEqual(startAudit.argv, [
           "-p",
           "--output-format",
@@ -453,13 +472,74 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
           "--tools",
           "Bash",
           "--allowedTools",
-          "Bash(zy-mail:*)",
+          expectedAllowed,
           "--disallowedTools",
           "Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch",
         ]);
       }
     });
   }
+
+  it("parses and delivers a unique final JSONL delta written WITHOUT trailing newline after streamed deltas (R2-M21)", async () => {
+    insertTestEmail(ctx.db, { id: 202 });
+    const binDir = join(ctx.caseRoot, "eof-residual-bins");
+    const codexBin = writeMockNodeInlineLauncher(binDir, "codex", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("codex-cli 0.48.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t_eof" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.started" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "agent_message_delta", item_id: "m1", delta: "前半段中文：" }) + "\\n");`,
+      `  // Final JSONL frame intentionally omits trailing newline!`,
+      `  process.stdout.write(JSON.stringify({ type: "agent_message_delta", item_id: "m1", delta: "EOF_RESIDUAL_UNIQUE_🚀" }));`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      home: ctx.home,
+      env: ctx.env,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("codex", { customBinaryPath: codexBin, setAsDefault: true });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_eof_residual_unique",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "EOF residual test",
+      meta: { emailId: 202 },
+    });
+
+    const sseEvents = [];
+    const unsub = mgr.subscribeRunStream(created.run.runId, {
+      onEvent(ev) { sseEvents.push(ev); },
+    });
+    try {
+      await waitUntil(() => sseEvents.some((e) => e.event === "run_completed"), {
+        label: "eof residual run completed",
+      });
+    } finally {
+      unsub();
+    }
+
+    const detail = mgr.getRunDetail(created.run.runId);
+    assert.equal(detail.turns[0].assistantMarkdown, "前半段中文：EOF_RESIDUAL_UNIQUE_🚀");
+    const deltas = sseEvents.filter((e) => e.event === "text_delta").map((e) => e.data.delta);
+    assert.ok(
+      deltas.some((d) => d.includes("EOF_RESIDUAL_UNIQUE_🚀"))
+      || sseEvents.find((e) => e.event === "snapshot")?.data?.turns?.[0]?.assistantMarkdown?.includes("EOF_RESIDUAL_UNIQUE_🚀"),
+      "final newline-less JSONL delta must be delivered over SSE",
+    );
+  });
 
   // -------------------------------------------------------------------------
   // 4. Tool Call / Tool Result Normalization & Privacy Redaction
@@ -807,9 +887,9 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       timers: {
-        cancelAcpGraceMs: 300,
-        processKillGraceMs: 250,
-        turnExecutionTimeoutMs: 10_000,
+        cancelAcpGraceMs: 500,
+        processKillGraceMs: 500,
+        turnExecutionTimeoutMs: 15_000,
       },
     }));
 
@@ -869,8 +949,8 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       timers: {
-        turnExecutionTimeoutMs: 350,
-        processKillGraceMs: 200,
+        turnExecutionTimeoutMs: 800,
+        processKillGraceMs: 500,
       },
     }));
     await mgrTimeout.connectProvider("codex", { customBinaryPath: codexTimeoutMock.binaryPath, setAsDefault: true });
@@ -913,6 +993,11 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       scenario: { echoPrompt: true, responseText: "STDIN_OK" },
       auditFile: join(ctx.caseRoot, "codex-30k.audit.jsonl"),
     });
+    const claudeMock = createMockHeadlessBinary(ctx, "claude", {
+      mode: "claude",
+      scenario: { echoPrompt: true, responseText: "CLAUDE_STDIN_OK" },
+      auditFile: join(ctx.caseRoot, "claude-30k.audit.jsonl"),
+    });
     const mgr = trackManager(createAgentRuntimeManager({
       db: ctx.db,
       zymailHome: ctx.zymailHome,
@@ -923,23 +1008,43 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       skillSourceDir: REAL_SKILL_DIR,
     }));
     await mgr.connectProvider("codex", { customBinaryPath: codexMock.binaryPath, setAsDefault: true });
+    await mgr.connectProvider("claude", { customBinaryPath: claudeMock.binaryPath });
 
-    const runLarge = await mgr.createRun({
-      clientRequestId: "req_30k_stdin",
+    // 1a. Codex 30 KiB multi-line stdin delivery
+    const runLargeCodex = await mgr.createRun({
+      clientRequestId: "req_30k_stdin_codex",
       providerId: "codex",
       sourceKind: "email",
       prompt: multiline30k,
       meta: { emailId: 701 },
     });
-    await waitUntil(() => mgr.getRunDetail(runLarge.run.runId).run.status === "completed", {
-      label: "30k stdin prompt completed",
+    await waitUntil(() => mgr.getRunDetail(runLargeCodex.run.runId).run.status === "completed", {
+      label: "codex 30k stdin prompt completed",
     });
 
-    const startAudit = codexMock.readAudit().find((e) => e.event === "start");
-    assert.ok(startAudit);
-    assert.equal(startAudit.argv.some((a) => a.includes("Line #0")), false, "prompt must NEVER be passed in argv");
-    assert.ok(startAudit.prompt.includes("Line #0: R&D %PATH% \"quoted\" 中文段落 🚀"));
-    assert.ok(startAudit.prompt.includes("Line #699: R&D %PATH% \"quoted\" 中文段落 🚀"));
+    const codexStartAudit = codexMock.readAudit().find((e) => e.event === "start");
+    assert.ok(codexStartAudit);
+    assert.equal(codexStartAudit.argv.some((a) => a.includes("Line #0")), false, "prompt must NEVER be passed in argv");
+    assert.ok(codexStartAudit.prompt.includes("Line #0: R&D %PATH% \"quoted\" 中文段落 🚀"));
+    assert.ok(codexStartAudit.prompt.includes("Line #699: R&D %PATH% \"quoted\" 中文段落 🚀"));
+
+    // 1b. Claude 30 KiB multi-line stdin delivery (R2-N06)
+    const runLargeClaude = await mgr.createRun({
+      clientRequestId: "req_30k_stdin_claude",
+      providerId: "claude",
+      sourceKind: "email",
+      prompt: multiline30k,
+      meta: { emailId: 701 },
+    });
+    await waitUntil(() => mgr.getRunDetail(runLargeClaude.run.runId).run.status === "completed", {
+      label: "claude 30k stdin prompt completed",
+    });
+
+    const claudeStartAudit = claudeMock.readAudit().find((e) => e.event === "start");
+    assert.ok(claudeStartAudit);
+    assert.equal(claudeStartAudit.argv.some((a) => a.includes("Line #0")), false, "claude prompt must NEVER be passed in argv");
+    assert.ok(claudeStartAudit.prompt.includes("Line #0: R&D %PATH% \"quoted\" 中文段落 🚀"));
+    assert.ok(claudeStartAudit.prompt.includes("Line #699: R&D %PATH% \"quoted\" 中文段落 🚀"));
 
     // 2. Windows `.cmd` npm shim resolution (`%~dp0\` and `%dp0%\` forms)
     const { resolveWindowsNodeScriptTarget } = await import("../src/adapters/sidecar/services/agent-runtime/env-builder.js");
@@ -974,9 +1079,200 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     const overflowDetail = mgr.getRunDetail(runOverflow.run.runId);
     assert.equal(overflowDetail.run.errorCode, "AGENT_EXECUTION_FAILED");
     assert.match(overflowDetail.run.errorMessage, /8388608|buffer limit|exceeded/i);
-    const overflowStart = overflowMock.readAudit().find((e) => e.event === "start");
-    if (overflowStart?.pid) {
-      await waitUntil(() => !isPidAlive(overflowStart.pid), { label: "overflow child killed" });
+    const overflowStart = await waitUntil(
+      () => overflowMock.readAudit().find((e) => e.event === "start"),
+      { label: "overflow child start audit" },
+    );
+    assert.ok(overflowStart?.pid, "overflow child must have logged its PID before termination");
+    await waitUntil(() => !isPidAlive(overflowStart.pid), { label: "overflow child killed" });
+    assert.equal(isPidAlive(overflowStart.pid), false);
+  });
+
+  // -------------------------------------------------------------------------
+  // 9. Round 2 Regressions: R2-M12 (Codex Transient Error + Claude Partial Stream) & R2-M03
+  // -------------------------------------------------------------------------
+  it("succeeds on Codex transient error followed by turn.completed, fails on turn.failed, and omits Claude stream_event without --include-partial-messages (R2-M12)", async () => {
+    insertTestEmail(ctx.db, { id: 801 });
+    const binDir = join(ctx.caseRoot, "r2-m12-bins");
+    const modeFile = join(binDir, "mode.txt");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(modeFile, "transient_ok", "utf8");
+
+    const codexBin = writeMockNodeInlineLauncher(binDir, "codex", [
+      `import { readFileSync } from "node:fs";`,
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("codex-cli 0.48.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  const mode = readFileSync(${JSON.stringify(modeFile)}, "utf8").trim();`,
+      `  process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t_m12" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.started" }) + "\\n");`,
+      `  if (mode === "transient_ok") {`,
+      `    process.stdout.write(JSON.stringify({ type: "error", message: "Reconnecting... 1/5" }) + "\\n");`,
+      `    process.stdout.write(JSON.stringify({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "Recovered after reconnect." } }) + "\\n");`,
+      `    process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } }) + "\\n");`,
+      `    process.exit(0);`,
+      `  } else {`,
+      `    process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message: "Fatal model failure" } }) + "\\n");`,
+      `    process.exit(1);`,
+      `  }`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      home: ctx.home,
+      env: ctx.env,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("codex", { customBinaryPath: codexBin, setAsDefault: true });
+
+    // Case A: transient `{"type":"error","message":"Reconnecting..."}` + turn.completed + exit 0 -> completed
+    const okRun = await mgr.createRun({
+      clientRequestId: "req_m12_transient_ok",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "Transient reconnect test",
+      meta: { emailId: 801 },
+    });
+    await waitUntil(() => mgr.getRunDetail(okRun.run.runId).run.status === "completed", {
+      label: "transient reconnect run completed",
+    });
+    assert.equal(mgr.getRunDetail(okRun.run.runId).turns[0].assistantMarkdown, "Recovered after reconnect.");
+
+    // Case B: `turn.failed` still fails cleanly
+    writeFileSync(modeFile, "turn_failed", "utf8");
+    const failRun = await mgr.createRun({
+      clientRequestId: "req_m12_turn_failed",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "Fatal turn.failed test",
+      meta: { emailId: 801 },
+    });
+    await waitUntil(() => mgr.getRunDetail(failRun.run.runId).run.status === "failed", {
+      label: "turn.failed run failed",
+    });
+    assert.equal(mgr.getRunDetail(failRun.run.runId).run.errorCode, "AGENT_EXECUTION_FAILED");
+
+    // Case C: Claude mock omits `stream_event` when `--include-partial-messages` is absent
+    const withoutPartial = spawnSync(
+      process.execPath,
+      [
+        MOCK_HEADLESS_CLI_PATH,
+        "--mode",
+        "claude",
+        "--scenario",
+        JSON.stringify({ textDeltas: ["Part A", "Part B"] }),
+        ...buildHeadlessArgs("claude"),
+      ],
+      { input: "Hello", encoding: "utf8", env: ctx.env, windowsHide: true },
+    );
+    assert.equal(withoutPartial.status, 0);
+    const linesWithout = withoutPartial.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert.equal(
+      linesWithout.some((ev) => ev.type === "stream_event"),
+      false,
+      "Claude mock must NOT emit stream_event without --include-partial-messages",
+    );
+    assert.ok(linesWithout.some((ev) => ev.type === "assistant" && ev.message?.content?.[0]?.text === "Part APart B"));
+
+    const withPartial = spawnSync(
+      process.execPath,
+      [
+        MOCK_HEADLESS_CLI_PATH,
+        "--mode",
+        "claude",
+        "--scenario",
+        JSON.stringify({ textDeltas: ["Part A", "Part B"] }),
+        ...buildHeadlessArgs("claude"),
+        "--include-partial-messages",
+      ],
+      { input: "Hello", encoding: "utf8", env: ctx.env, windowsHide: true },
+    );
+    assert.equal(withPartial.status, 0);
+    const linesWith = withPartial.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert.equal(
+      linesWith.filter((ev) => ev.type === "stream_event").length,
+      2,
+      "Claude mock should emit stream_event when --include-partial-messages is passed",
+    );
+  });
+
+  it("prefixes fallback call IDs with t${turnIndex}_ and includes turnIndex on multi-turn headless tool_result events (R2-M03)", async () => {
+    insertTestEmail(ctx.db, { id: 802 });
+    const binDir = join(ctx.caseRoot, "r2-m03-headless-bins");
+    const codexBin = writeMockNodeInlineLauncher(binDir, "codex", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("codex-cli 0.48.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t_m03" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.started" }) + "\\n");`,
+      `  // Intentionally omit item.id so headless-driver generates t\${turnIndex}_ fallback callId`,
+      `  process.stdout.write(JSON.stringify({ type: "item.completed", item: { type: "command_execution", command: "zy-mail query stats --agent-json", aggregated_output: "", exit_code: 0, status: "completed" } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "Done." } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.completed" }) + "\\n");`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      home: ctx.home,
+      env: ctx.env,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("codex", { customBinaryPath: codexBin, setAsDefault: true });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_m03_hl_t1",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "Turn 1",
+      meta: { emailId: 802 },
+    });
+
+    const sseEvents = [];
+    const unsub = mgr.subscribeRunStream(created.run.runId, {
+      onEvent(ev) { sseEvents.push(ev); },
+    });
+    try {
+      await waitUntil(() => mgr.getRunDetail(created.run.runId).run.status === "completed", {
+        label: "headless m03 turn 1 completed",
+      });
+      await mgr.continueRun(created.run.runId, {
+        clientRequestId: "req_m03_hl_t2",
+        prompt: "Turn 2",
+      });
+      await waitUntil(() => {
+        const d = mgr.getRunDetail(created.run.runId);
+        return d.run.latestTurnIndex === 2 && d.run.status === "completed";
+      }, { label: "headless m03 turn 2 completed" });
+    } finally {
+      unsub();
     }
+
+    const detail = mgr.getRunDetail(created.run.runId);
+    const toolResults = detail.events.filter((e) => e.eventType === "tool_result");
+    assert.equal(toolResults.length, 2);
+    assert.equal(toolResults[0].payload.turnIndex, 1);
+    assert.match(toolResults[0].payload.callId, /^t1_codex_call_/);
+    assert.equal(toolResults[1].payload.turnIndex, 2);
+    assert.match(toolResults[1].payload.callId, /^t2_codex_call_/);
+
+    const sseToolResults = sseEvents.filter((e) => e.event === "tool_result");
+    assert.ok(sseToolResults.some((e) => e.data.turnIndex === 2 && /^t2_codex_call_/.test(e.data.callId)));
   });
 });

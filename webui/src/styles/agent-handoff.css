@@ -107,6 +107,11 @@
   background: var(--surface-hover);
 }
 
+.agent-prompt-action__menu-item:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
 .agent-prompt-action__menu-item:focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: -2px;
@@ -476,6 +481,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
@@ -719,6 +725,7 @@
 .agent-hub__custom-path-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

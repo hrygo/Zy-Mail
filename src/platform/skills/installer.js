@@ -119,9 +119,11 @@ function reclaimStaleLockFile(lockPath, staleInfo, staleLockMs) {
 function releaseLockFile(lockPath, token) {
   try {
     const parsed = JSON.parse(readFileSync(lockPath, "utf8"));
-    if (parsed?.token && parsed.token !== token) return;
-  } catch (error) {
-    if (error?.code === "ENOENT" || isRetryableLockFsError(error)) return;
+    if (!parsed || typeof parsed !== "object" || parsed.token !== token) return;
+  } catch {
+    // Fail-closed: if the lock file is missing, busy, unreadable, or corrupt/mid-write
+    // (including JSON.parse SyntaxError), never unlink a lock we cannot prove we own.
+    return;
   }
   try {
     unlinkSync(lockPath);
@@ -216,16 +218,32 @@ export function withSkillHostLock(host, fn, {
 }
 
 /**
- * Reclaim orphan `.zy-mail-backups/<skillName>/<pid>-*` backup directories
- * left behind by processes whose PID is no longer alive.
+ * Reclaim orphan `.zy-mail-backups/<skillName>/<pid>-*` backup directories,
+ * orphan `staging-<pid>-*` directories, and dead-PID `.zy-mail-skill.lock.stale-*`
+ * files left behind by processes whose PID is no longer alive.
  */
 export function cleanupOrphanSkillBackups(parentDir, {
   skillName = "zy-mail",
   lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
   staleLockMs = SKILL_HOST_LOCK_STALE_MS,
 } = {}) {
+  if (!existsSync(parentDir)) {
+    return { ok: true, parent: parentDir, removed: [], retained: [] };
+  }
   const backupRoot = join(parentDir, ".zy-mail-backups", skillName);
-  if (!existsSync(parentDir) || !existsSync(backupRoot)) {
+  const staleLockPattern = new RegExp(
+    `^${escapeForPattern(SKILL_HOST_LOCK_FILENAME)}\\.stale-(\\d+)(?:-[0-9a-fA-F]+)?$`,
+    "u",
+  );
+  const hasBackupRoot = existsSync(backupRoot);
+  const hasStaleLockTemp = (() => {
+    try {
+      return readdirSync(parentDir).some((name) => staleLockPattern.test(name));
+    } catch {
+      return false;
+    }
+  })();
+  if (!hasBackupRoot && !hasStaleLockTemp) {
     return { ok: true, parent: parentDir, removed: [], retained: [] };
   }
   const syntheticHost = {
@@ -237,17 +255,34 @@ export function cleanupOrphanSkillBackups(parentDir, {
     return withSkillHostLock(syntheticHost, () => {
       const removed = [];
       const retained = [];
-      if (!existsSync(backupRoot)) {
-        return { ok: true, parent: parentDir, removed, retained };
+      if (existsSync(backupRoot)) {
+        for (const entry of readdirSync(backupRoot, { withFileTypes: true })) {
+          const match = /^(?:staging-)?(\d+)-[0-9a-f]+$/u.exec(entry.name);
+          if (!match) continue;
+          const pid = Number(match[1]);
+          const fullPath = join(backupRoot, entry.name);
+          if (isPidDead(pid)) {
+            rmSync(fullPath, { recursive: true, force: true });
+            removed.push(fullPath);
+          } else {
+            retained.push(fullPath);
+          }
+        }
       }
-      for (const entry of readdirSync(backupRoot, { withFileTypes: true })) {
-        const match = /^(\d+)-[0-9a-f]+$/u.exec(entry.name);
+      for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
+        const match = staleLockPattern.exec(entry.name);
         if (!match) continue;
         const pid = Number(match[1]);
-        const fullPath = join(backupRoot, entry.name);
+        const fullPath = join(parentDir, entry.name);
         if (isPidDead(pid)) {
-          rmSync(fullPath, { recursive: true, force: true });
-          removed.push(fullPath);
+          try {
+            unlinkSync(fullPath);
+            removed.push(fullPath);
+          } catch (unlinkError) {
+            if (unlinkError?.code !== "ENOENT") {
+              retained.push(fullPath);
+            }
+          }
         } else {
           retained.push(fullPath);
         }

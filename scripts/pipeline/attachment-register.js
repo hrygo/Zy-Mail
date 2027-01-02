@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 import { getDb, initSchema } from "../../src/db/index.js";
 import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
 import { nonSpamEmailSqlPredicate } from "../../src/services/agent-spam-guard.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import {
   registerEmailAttachmentResource,
   registerEmailAttachmentsForEmail,
@@ -51,6 +52,8 @@ function fail(message, code = "ATTACHMENT_REGISTER_INVALID", { rethrow = true } 
   if (rethrow) throw new ReportedFailure(message);
 }
 
+const MAX_IMPORT_INPUT_BYTES = 2 * 1024 * 1024;
+
 function readStdin() {
   return new Promise((resolveText, rejectText) => {
     if (process.stdin.isTTY) {
@@ -58,8 +61,17 @@ function readStdin() {
       return;
     }
     const chunks = [];
-    process.stdin.on("data", (chunk) => chunks.push(chunk));
-    process.stdin.on("end", () => resolveText(Buffer.concat(chunks).toString("utf8")));
+    let bytes = 0;
+    process.stdin.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > MAX_IMPORT_INPUT_BYTES) {
+        process.stdin.destroy();
+        rejectText(Object.assign(new Error("import input exceeds 2 MiB"), { code: "INPUT_TOO_LARGE" }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    process.stdin.on("end", () => resolveText(Buffer.concat(chunks, bytes).toString("utf8")));
     process.stdin.on("error", rejectText);
   });
 }
@@ -68,11 +80,47 @@ async function readImportInput(spec) {
   const raw = spec.values["--input"];
   if (raw === undefined) fail("import requires --input <json|->", "ATTACHMENT_IMPORT_INPUT_INVALID");
   let text;
-  try {
-    if (raw !== "-") localRead = true;
-    text = raw === "-" ? await readStdin() : readFileSync(raw, "utf8");
-  } catch (error) {
-    fail(`import input could not be read: ${error?.code || "READ_FAILED"}`, "ATTACHMENT_IMPORT_INPUT_INVALID");
+  if (raw !== "-") {
+    if (isAgentHandoffCaller()) {
+      try {
+        assertAgentWorkspacePath(raw, {
+          kind: "input",
+          onError: (_reason, message) => Object.assign(new Error(message), { code: "ATTACHMENT_IMPORT_INPUT_INVALID" }),
+        });
+      } catch (error) {
+        fail(error?.message || "import input path is forbidden", "ATTACHMENT_IMPORT_INPUT_INVALID");
+      }
+    }
+    let stat;
+    try {
+      localRead = true;
+      stat = lstatSync(raw);
+    } catch (error) {
+      fail(`import input could not be read: ${error?.code || "READ_FAILED"}`, "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
+    if (stat.isSymbolicLink()) {
+      fail("import input cannot be a symbolic link", "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
+    if (!stat.isFile()) {
+      fail("import input must be a regular file", "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
+    if (stat.size > MAX_IMPORT_INPUT_BYTES) {
+      fail("import input exceeds the 2 MiB limit", "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
+    try {
+      text = readFileSync(raw, "utf8");
+    } catch (error) {
+      fail(`import input could not be read: ${error?.code || "READ_FAILED"}`, "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
+  } else {
+    try {
+      text = await readStdin();
+    } catch (error) {
+      fail(`import input could not be read: ${error?.code || "READ_FAILED"}`, "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
+  }
+  if (Buffer.byteLength(text, "utf8") > MAX_IMPORT_INPUT_BYTES) {
+    fail("import input exceeds the 2 MiB limit", "ATTACHMENT_IMPORT_INPUT_INVALID");
   }
   try {
     return JSON.parse(text);

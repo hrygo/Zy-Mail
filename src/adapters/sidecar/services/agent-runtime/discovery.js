@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { detectSkillHosts } from "../../../../platform/skills/hosts.js";
 import {
@@ -32,9 +33,14 @@ import {
   getProviderSpec,
   listProviderSpecs,
   resolveExtendedPathDirs,
+  resolveHeadlessArgs,
   resolveInvocationForCustomBinary,
   resolvePlatformCandidateEntries,
 } from "./registry.js";
+
+const DEFAULT_CLI_ENTRY_PATH = resolve(
+  fileURLToPath(new URL("../../../../../bin/zy-mail.js", import.meta.url)),
+);
 
 const IGNORED_AUTH_DIR_ENTRIES = new Set([
   "skills",
@@ -117,6 +123,8 @@ export function probeCliWrapperHealth({
   env = process.env,
   platform = process.platform,
   appVersion = null,
+  nodePath = null,
+  cliEntryPath = null,
 } = {}) {
   const wrapperPath = platform === "win32"
     ? join(env?.APPDATA || join(home, "AppData", "Roaming"), "npm", "zy-mail.cmd")
@@ -228,6 +236,7 @@ export function probeCliWrapperHealth({
   }
 
   const isNonEmptyString = (val) => typeof val === "string" && val.trim().length > 0;
+  const isPositiveFiniteInteger = (val) => typeof val === "number" && Number.isFinite(val) && Number.isSafeInteger(val) && val > 0;
   const schemaValid = Boolean(
     metadata
     && typeof metadata === "object"
@@ -237,7 +246,9 @@ export function probeCliWrapperHealth({
     && isNonEmptyString(metadata.appVersion)
     && isNonEmptyString(metadata.wrapperPath)
     && isNonEmptyString(metadata.nodePath)
-    && isNonEmptyString(metadata.entryPath),
+    && isNonEmptyString(metadata.entryPath)
+    && isNonEmptyString(metadata.appExecutablePath)
+    && isPositiveFiniteInteger(metadata.installedAtEpochSeconds),
   );
 
   if (!schemaValid) {
@@ -250,14 +261,18 @@ export function probeCliWrapperHealth({
     };
   }
 
-  // Step 5: verify wrapperPath match, target existence, and appVersion match.
+  // Step 5: verify wrapperPath match, target existence, appVersion, and expected nodePath/entryPath.
   const wrapperPathMatches = normalizePathForCompare(metadata.wrapperPath, platform)
     === normalizePathForCompare(wrapperPath, platform);
   const nodeExists = existsSync(metadata.nodePath);
   const entryExists = existsSync(metadata.entryPath);
   const versionMatches = !appVersion || metadata.appVersion === appVersion;
+  const nodePathMatches = !nodePath
+    || normalizePathForCompare(metadata.nodePath, platform) === normalizePathForCompare(nodePath, platform);
+  const entryPathMatches = !cliEntryPath
+    || normalizePathForCompare(metadata.entryPath, platform) === normalizePathForCompare(cliEntryPath, platform);
 
-  if (!wrapperPathMatches || !nodeExists || !entryExists || !versionMatches) {
+  if (!wrapperPathMatches || !nodeExists || !entryExists || !versionMatches || !nodePathMatches || !entryPathMatches) {
     return {
       rawState: "needs_renewal",
       cli: "needs_fix",
@@ -319,7 +334,9 @@ function hasHostOwnedEntries(dirPath) {
   try {
     if (!statSync(dirPath).isDirectory()) return false;
     const entries = readdirSync(dirPath);
-    return entries.some((name) => !IGNORED_AUTH_DIR_ENTRIES.has(name));
+    return entries.some(
+      (name) => !IGNORED_AUTH_DIR_ENTRIES.has(name) && !name.startsWith(".zy-mail-skill.lock.stale-"),
+    );
   } catch {
     return false;
   }
@@ -439,7 +456,7 @@ function probeProviderBinary(spec, {
     try {
       const trimmedCustom = customBinaryPath.trim();
       const validated = validateCustomBinaryPath(trimmedCustom, { zymailHome, platform });
-      const invocation = resolveInvocationForCustomBinary(spec, trimmedCustom, validated.realPath);
+      const invocation = resolveInvocationForCustomBinary(spec, trimmedCustom, validated.realPath, { platform });
       return {
         runtime: invocation.transport === "headless" ? "headless_ready" : "acp_ready",
         transport: invocation.transport,
@@ -498,7 +515,7 @@ function probeProviderBinary(spec, {
         runtime: "headless_ready",
         transport: "headless",
         binaryPath: hit.realPath,
-        args: [...spec.headlessCommand.args],
+        args: resolveHeadlessArgs(spec, platform),
         mtimeMs: hit.mtimeMs,
         source: "path_headless",
       };
@@ -522,6 +539,8 @@ export class AgentDiscoveryService {
   #platform;
   #skillSourceDir;
   #appVersion;
+  #nodePath;
+  #cliEntryPath;
   #cacheTtlMs;
   #nowFn;
   #includeSystemDirs;
@@ -537,6 +556,8 @@ export class AgentDiscoveryService {
     platform = process.platform,
     skillSourceDir,
     appVersion = null,
+    nodePath = process.execPath,
+    cliEntryPath = DEFAULT_CLI_ENTRY_PATH,
     cacheTtlMs = STATIC_DISCOVERY_CACHE_TTL_MS,
     nowFn = () => Date.now(),
     includeSystemDirs = true,
@@ -548,6 +569,8 @@ export class AgentDiscoveryService {
     this.#platform = platform;
     this.#skillSourceDir = skillSourceDir;
     this.#appVersion = appVersion;
+    this.#nodePath = nodePath;
+    this.#cliEntryPath = cliEntryPath;
     this.#cacheTtlMs = cacheTtlMs;
     this.#nowFn = nowFn;
     this.#includeSystemDirs = Boolean(includeSystemDirs);
@@ -609,6 +632,8 @@ export class AgentDiscoveryService {
       env: this.#env,
       platform: this.#platform,
       appVersion: this.#appVersion,
+      nodePath: this.#nodePath,
+      cliEntryPath: this.#cliEntryPath,
     });
     const searchDirs = collectSearchPathDirs({
       home: this.#home,

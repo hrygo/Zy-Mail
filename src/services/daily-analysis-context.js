@@ -1,3 +1,5 @@
+import { isAgentHandoffCaller } from '../domain/agent-handoff/cli-command-policy.js';
+import { isEmailSpam, isThreadSpam } from './agent-spam-guard.js';
 import { registerDailyContextCandidates } from './daily-context-candidates.js';
 import { dailyRunFingerprint, evidenceHash } from './daily-source-context.js';
 import { KnowledgeError } from '../knowledge/errors.js';
@@ -62,7 +64,31 @@ export async function prepareDailyAnalysisContext({ briefing, principal, local, 
   return context;
 }
 
-export function readDailyContextPage({ context, pages, input, principal, signer, briefing }) {
+function filterDailyContextTasksForAgent(items, db) {
+  if (!Array.isArray(items) || !isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
+    return items;
+  }
+  let lookupActionEmail = null;
+  try {
+    lookupActionEmail = db.prepare('SELECT email_id FROM action_items WHERE id = ? LIMIT 1');
+  } catch {
+    lookupActionEmail = null;
+  }
+  return items.filter((item) => {
+    if (!item || typeof item !== 'object') return true;
+    const emailId = Number(item.email_id);
+    if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) return false;
+    if (typeof item.thread_id === 'string' && item.thread_id.trim() && isThreadSpam(db, item.thread_id)) return false;
+    const actionId = Number(item.action_id);
+    if (lookupActionEmail && Number.isSafeInteger(actionId) && actionId >= 1) {
+      const row = lookupActionEmail.get(actionId);
+      if (row && Number.isSafeInteger(Number(row.email_id)) && isEmailSpam(db, Number(row.email_id))) return false;
+    }
+    return true;
+  });
+}
+
+export function readDailyContextPage({ context, pages, input, principal, signer, briefing, db = null }) {
   verifyDailyContext({ context, pages, principal, signer, briefing });
   if (!principal?.scopes?.includes('personal') || !principal.capabilities?.includes('knowledge_read')
     || input.run_id !== context.run_id || context.run_fingerprint !== dailyRunFingerprint(briefing)
@@ -75,10 +101,13 @@ export function readDailyContextPage({ context, pages, input, principal, signer,
       || token.fingerprint !== context.fingerprint || token.pages_hash !== evidenceHash(pages)) throw new KnowledgeError('INVALID_ARGUMENT');
     offset = token.offset;
   }
-  const limit = input.section === 'tasks' ? 12 : 6, items = pages[input.section].slice(offset, offset + limit);
+  const sourceItems = input.section === 'tasks'
+    ? filterDailyContextTasksForAgent(pages[input.section], db)
+    : pages[input.section];
+  const limit = input.section === 'tasks' ? 12 : 6, items = sourceItems.slice(offset, offset + limit);
   const next = offset + items.length;
   return {
-    run_id: context.run_id, section: input.section, items, next_cursor: next < pages[input.section].length
+    run_id: context.run_id, section: input.section, items, next_cursor: next < sourceItems.length
       ? signer.sign('daily-context-v1', {
         run_id: context.run_id, section: input.section, offset: next, principal_id: principal.principal_id,
         fingerprint: context.fingerprint, pages_hash: evidenceHash(pages)

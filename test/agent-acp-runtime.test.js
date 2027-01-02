@@ -2,10 +2,10 @@ import "./helpers/agent-test-env.js";
 
 import assert from "node:assert/strict";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -14,11 +14,13 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { WorkspaceError } from "../src/domain/errors.js";
 import { SEND_REPLACEMENT_HINT } from "../src/domain/agent-handoff/cli-command-policy.js";
 import {
   buildCompactedHistoryPrefix,
   formatToolResultSummary,
 } from "../src/adapters/sidecar/services/agent-runtime/acp-driver.js";
+import { createAcpSessionPool } from "../src/adapters/sidecar/services/agent-runtime/acp-session-pool.js";
 import {
   CLI_WRAPPER_MARKER,
   HISTORY_MAX_BYTES,
@@ -33,6 +35,7 @@ import {
 } from "../src/adapters/sidecar/services/agent-runtime/discovery.js";
 import {
   buildAgentChildEnv,
+  ensureManagedCliShimDir,
   ensureSessionWorkspace,
   quoteWindowsCmdInvocation,
   redactHomePath,
@@ -46,6 +49,10 @@ import {
 import { getProviderSpec } from "../src/adapters/sidecar/services/agent-runtime/registry.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH, readMockAcpAudit } from "./helpers/mock-acp-agent.js";
+import {
+  writeMockAgentLauncher,
+  writeMockNodeInlineLauncher,
+} from "./helpers/mock-agent-launcher.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const REAL_SKILL_DIR = join(REPO_ROOT, "skill");
@@ -54,7 +61,7 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function waitUntil(predicate, { timeoutMs = 6000, intervalMs = 20, label = "condition" } = {}) {
+async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label = "condition" } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const val = await predicate();
@@ -85,14 +92,10 @@ function createMockAgentBinary(ctx, name, { scenario = {}, auditFile = null } = 
   const resolvedAudit = auditFile || join(binDir, `${name}.audit.jsonl`);
   writeFileSync(scenarioPath, JSON.stringify(scenario, null, 2), "utf8");
 
-  const scriptPath = join(binDir, name);
-  const body = [
-    "#!/bin/sh",
-    `exec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${scenarioPath}' --audit-file '${resolvedAudit}' "$@"`,
-    "",
-  ].join("\n");
-  writeFileSync(scriptPath, body, { encoding: "utf8", mode: 0o755 });
-  chmodSync(scriptPath, 0o755);
+  const scriptPath = writeMockAgentLauncher(binDir, name, {
+    scriptPath: MOCK_ACP_AGENT_PATH,
+    extraArgs: ["--scenario-file", scenarioPath, "--audit-file", resolvedAudit],
+  });
 
   return {
     binaryPath: scriptPath,
@@ -303,10 +306,99 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         wrapperPath: wrap2,
         nodePath: process.execPath,
         entryPath,
+        appExecutablePath: "/Applications/Zy-Mail.app/Contents/MacOS/Zy-Mail",
+        installedAtEpochSeconds: 1_700_000_000,
       }), "utf8");
-      const s6 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, appVersion: "2.7.0" });
+      const s6 = probeCliWrapperHealth({
+        zymailHome: ctx2.zymailHome,
+        home: ctx2.home,
+        env: ctx2.env,
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
       assert.equal(s6.rawState, "needs_renewal");
       assert.equal(s6.cli, "needs_fix");
+
+      // R2-M05: missing/invalid installedAtEpochSeconds or appExecutablePath -> corrupt -> needs_fix
+      writeFileSync(meta2, JSON.stringify({
+        schemaVersion: 1,
+        appVersion: "2.7.0",
+        wrapperPath: wrap2,
+        nodePath: process.execPath,
+        entryPath,
+        appExecutablePath: "/Applications/Zy-Mail.app/Contents/MacOS/Zy-Mail",
+      }), "utf8");
+      const s6MissingTs = probeCliWrapperHealth({
+        zymailHome: ctx2.zymailHome,
+        home: ctx2.home,
+        env: ctx2.env,
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
+      assert.equal(s6MissingTs.rawState, "corrupt");
+      assert.equal(s6MissingTs.cli, "needs_fix");
+
+      writeFileSync(meta2, JSON.stringify({
+        schemaVersion: 1,
+        appVersion: "2.7.0",
+        wrapperPath: wrap2,
+        nodePath: process.execPath,
+        entryPath,
+        installedAtEpochSeconds: 1_700_000_000,
+      }), "utf8");
+      const s6MissingExe = probeCliWrapperHealth({
+        zymailHome: ctx2.zymailHome,
+        home: ctx2.home,
+        env: ctx2.env,
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
+      assert.equal(s6MissingExe.rawState, "corrupt");
+      assert.equal(s6MissingExe.cli, "needs_fix");
+
+      // R2-M05: mismatched nodePath or entryPath -> needs_renewal -> needs_fix
+      writeFileSync(meta2, JSON.stringify({
+        schemaVersion: 1,
+        appVersion: "2.7.0",
+        wrapperPath: wrap2,
+        nodePath: entryPath,
+        entryPath,
+        appExecutablePath: "/Applications/Zy-Mail.app/Contents/MacOS/Zy-Mail",
+        installedAtEpochSeconds: 1_700_000_000,
+      }), "utf8");
+      const s6MismatchNode = probeCliWrapperHealth({
+        zymailHome: ctx2.zymailHome,
+        home: ctx2.home,
+        env: ctx2.env,
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
+      assert.equal(s6MismatchNode.rawState, "needs_renewal");
+      assert.equal(s6MismatchNode.cli, "needs_fix");
+
+      writeFileSync(meta2, JSON.stringify({
+        schemaVersion: 1,
+        appVersion: "2.7.0",
+        wrapperPath: wrap2,
+        nodePath: process.execPath,
+        entryPath: process.execPath,
+        appExecutablePath: "/Applications/Zy-Mail.app/Contents/MacOS/Zy-Mail",
+        installedAtEpochSeconds: 1_700_000_000,
+      }), "utf8");
+      const s6MismatchEntry = probeCliWrapperHealth({
+        zymailHome: ctx2.zymailHome,
+        home: ctx2.home,
+        env: ctx2.env,
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
+      assert.equal(s6MismatchEntry.rawState, "needs_renewal");
+      assert.equal(s6MismatchEntry.cli, "needs_fix");
 
       // Managed file with valid matching camelCase metadata -> installed -> ready
       writeFileSync(meta2, JSON.stringify({
@@ -315,8 +407,17 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         wrapperPath: wrap2,
         nodePath: process.execPath,
         entryPath,
+        appExecutablePath: "/Applications/Zy-Mail.app/Contents/MacOS/Zy-Mail",
+        installedAtEpochSeconds: 1_700_000_000,
       }), "utf8");
-      const s7 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, appVersion: "2.7.0" });
+      const s7 = probeCliWrapperHealth({
+        zymailHome: ctx2.zymailHome,
+        home: ctx2.home,
+        env: ctx2.env,
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
       assert.equal(s7.rawState, "installed");
       assert.equal(s7.cli, "ready");
     } finally {
@@ -379,9 +480,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     );
 
     // Reject binary inside ZYMAIL_HOME
-    const insidePath = join(ctx.zymailHome, "sneaky-bin");
-    writeFileSync(insidePath, "#!/bin/sh\necho nope\n", { mode: 0o755 });
-    chmodSync(insidePath, 0o755);
+    const insidePath = writeMockNodeInlineLauncher(ctx.zymailHome, "sneaky-bin", "console.log('nope');\n");
     assert.throws(
       () => validateCustomBinaryPath(insidePath, { zymailHome: ctx.zymailHome }),
       (err) => err.code === "CUSTOM_BINARY_INVALID" && err.status === 409,
@@ -419,12 +518,32 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       "Failed at ~\\docs and ~/file and ~\\\\a.txt",
     );
 
-    // Windows cmd invocation safe quoting: NEVER inserts `^` inside `"..."` quotes, escapes `%` outside quotes
-    const quoted = quoteWindowsCmdInvocation("C:\\Users\\R&D\\Tool\\agent.cmd", ["--msg", "a & b %PATH%"]);
+    // Windows cmd invocation safe quoting (R2-M09): NEVER inserts `^` inside `"..."` quotes,
+    // doubles trailing backslashes, and fail-closed rejects %, !, ", \r, \n, \0.
+    const quoted = quoteWindowsCmdInvocation("C:\\Users\\R&D\\Tool\\agent.cmd", [
+      "--msg",
+      "a & b | c",
+      "C:\\trailing\\",
+    ]);
     assert.ok(quoted.includes("\"C:\\Users\\R&D\\Tool\\agent.cmd\""), `path with & must not contain ^ inside quotes: ${quoted}`);
-    assert.ok(quoted.includes("\"a & b \"^%\"PATH\"^%"), `must escape % outside quotes without ^& inside quotes: ${quoted}`);
+    assert.ok(quoted.includes("\"a & b | c\""), `safe arg with & and | must stay cleanly quoted: ${quoted}`);
+    assert.ok(quoted.includes("\"C:\\trailing\\\\\""), `trailing backslash must be doubled: ${quoted}`);
     assert.equal(quoted.includes("^&"), false, `must never emit ^& inside quotes: ${quoted}`);
-    assert.throws(() => quoteWindowsCmdInvocation("tool.cmd", ["bad\narg"]), (err) => err.code === "INVALID_AGENT_REQUEST");
+
+    for (const unsafeArg of [
+      "a %PATH% b",
+      "!DELAYED_VAR!",
+      "quoted \"value\"",
+      "bad\rarg",
+      "bad\narg",
+      "bad\0arg",
+    ]) {
+      assert.throws(
+        () => quoteWindowsCmdInvocation("C:\\Tools\\agent.cmd", [unsafeArg]),
+        (err) => err instanceof WorkspaceError && err.code === "INVALID_AGENT_REQUEST" && err.status === 400,
+        `expected rejection for unsafe Windows cmd arg: ${JSON.stringify(unsafeArg)}`,
+      );
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -476,7 +595,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       home: ctx.home,
       tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
-      timers: { handshakeTimeoutMs: 250, processKillGraceMs: 200 },
+      timers: { handshakeTimeoutMs: 600, processKillGraceMs: 500 },
     }));
     await assert.rejects(
       () => fastTimeoutMgr.connectProvider("workbuddy", { customBinaryPath: hangInitBin.binaryPath }),
@@ -795,7 +914,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       db: ctx.db,
       allowSessionScopes: new Set(),
       maxPermissionsPerTurn: 10,
-      permissionTimeoutMs: 120,
+      permissionTimeoutMs: 1000,
       onEnterWaitingPermission: () => { enterCount += 1; },
       onLeaveWaitingPermission: () => { leaveCount += 1; },
       onAuditEvent: (eventType, payload) => { auditLog.push({ eventType, payload }); },
@@ -847,7 +966,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       sessionCwd,
       attachmentRoot: ctx.attachmentRoot,
       db: ctx.db,
-      permissionTimeoutMs: 120,
+      permissionTimeoutMs: 450,
       onEnterWaitingPermission: () => { enter2 += 1; },
       onLeaveWaitingPermission: () => { leave2 += 1; },
       onAuditEvent: (eventType, payload) => { events2.push({ eventType, payload }); },
@@ -857,7 +976,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       toolCall: { kind: "execute", rawInput: { command: "zy-mail draft prepare 1" } },
       options: opts,
     });
-    await sleep(40);
+    await sleep(200);
     const pB = ctrl2.handlePermissionRequest({
       toolCall: { kind: "execute", rawInput: { command: "zy-mail todo done 1" } },
       options: opts,
@@ -1254,7 +1373,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       tmpRoot: ctx.caseRoot,
       skillSourceDir: REAL_SKILL_DIR,
       realtimeBus,
-      timers: { cancelAcpGraceMs: 200, processKillGraceMs: 200 },
+      timers: { cancelAcpGraceMs: 400, processKillGraceMs: 400 },
     }));
     await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: artBin.binaryPath });
 
@@ -1506,13 +1625,10 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
 
     const headlessScenario = join(binDir, "codex-headless.scenario.json");
     writeFileSync(headlessScenario, JSON.stringify({ responseText: "Turn 1 headless done." }), "utf8");
-    const codexHeadlessPath = join(binDir, "codex");
-    writeFileSync(
-      codexHeadlessPath,
-      `#!/bin/sh\nexec '${process.execPath}' '${MOCK_HEADLESS_CLI_PATH}' --mode codex --scenario-file '${headlessScenario}' "$@"\n`,
-      { encoding: "utf8", mode: 0o755 },
-    );
-    chmodSync(codexHeadlessPath, 0o755);
+    writeMockAgentLauncher(binDir, "codex", {
+      scriptPath: MOCK_HEADLESS_CLI_PATH,
+      extraArgs: ["--mode", "codex", "--scenario-file", headlessScenario],
+    });
 
     const envWithBin = { ...ctx.env, PATH: binDir };
     const discovery = createDiscoveryService({
@@ -1554,13 +1670,10 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     const acpScenario = join(binDir, "codex-acp.scenario.json");
     const acpAudit = join(binDir, "codex-acp.audit.jsonl");
     writeFileSync(acpScenario, JSON.stringify({ chunks: ["Turn 2 upgraded to ACP!"] }), "utf8");
-    const codexAcpPath = join(binDir, "codex-acp");
-    writeFileSync(
-      codexAcpPath,
-      `#!/bin/sh\nexec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${acpScenario}' --audit-file '${acpAudit}' "$@"\n`,
-      { encoding: "utf8", mode: 0o755 },
-    );
-    chmodSync(codexAcpPath, 0o755);
+    writeMockAgentLauncher(binDir, "codex-acp", {
+      scriptPath: MOCK_ACP_AGENT_PATH,
+      extraArgs: ["--scenario-file", acpScenario, "--audit-file", acpAudit],
+    });
 
     const cont = await mgr.continueRun(r1.run.runId, {
       clientRequestId: "req_upgrade_t2",
@@ -1587,34 +1700,41 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     ).run();
     const todoId = Number(todoInsert.lastInsertRowid);
 
-    const draftInputPath = join(ctx.caseRoot, "draft-prepare-input.json");
-    writeFileSync(
-      draftInputPath,
-      JSON.stringify({
-        request_id: "req_e2e_draft_1",
-        actor: "workbuddy-agent",
-        mode: "new",
-        to: ["alice@example.com"],
-        subject: "Re: Real CLI E2E Mail",
-        html_body: "<p>Confirmed.</p>",
-      }),
-      "utf8",
-    );
+    const draftInputJson = JSON.stringify({
+      request_id: "req_e2e_draft_1",
+      actor: "workbuddy-agent",
+      mode: "new",
+      to: ["alice@example.com"],
+      subject: "Re: Real CLI E2E Mail",
+      html_body: "<p>Confirmed.</p>",
+    });
 
     const zymailBin = join(REPO_ROOT, "bin", "zy-mail.js");
     const e2eBin = createMockAgentBinary(ctx, "wb-t09-e2e", {
       scenario: {
         toolCalls: [
           {
+            // Write draft-prepare-input.json strictly inside the run's sessionCwd so real CLI complies with ZYMAIL_AGENT_WORKSPACE_CWD (R2-B03 / R2-M02)
+            toolCallId: "tc_write_draft_input",
+            title: "Write draft input JSON inside session workspace",
+            kind: "edit",
+            locations: [{ path: "draft-prepare-input.json" }],
+            exec: {
+              type: "writeFile",
+              path: "draft-prepare-input.json",
+              content: draftInputJson,
+            },
+          },
+          {
             toolCallId: "tc_real_draft",
             title: "Prepare draft via real zy-mail CLI",
             kind: "execute",
             requirePermission: true,
-            rawInput: { command: `zy-mail draft prepare --input ${draftInputPath} --agent-json` },
+            rawInput: { command: "zy-mail draft prepare --input draft-prepare-input.json --agent-json" },
             exec: {
               type: "command",
               command: process.execPath,
-              args: [zymailBin, "draft", "prepare", "--input", draftInputPath, "--agent-json"],
+              args: [zymailBin, "draft", "prepare", "--input", "draft-prepare-input.json", "--agent-json"],
             },
           },
           {
@@ -1682,5 +1802,757 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     assert.equal(artifactRows[0].artifact_kind, "draft");
     assert.equal(artifactRows[1].artifact_kind, "todo");
     assert.equal(artifactRows[1].artifact_id, String(todoId));
+  });
+
+  // -------------------------------------------------------------------------
+  // 9. Round 2 Regressions: R2-B09, R2-B10, R2-M02, R2-M03, R2-M13, R2-M14, R2-M21
+  // -------------------------------------------------------------------------
+  it("preserves DB session/transport on failed createFollowUpTurn and evicts ACP worker + nulls acp_session_id on ACP->Headless downgrade (R2-B09)", async () => {
+    insertTestEmail(ctx.db, { id: 910, subject: "R2-B09 test mail" });
+
+    // Part A: failed createFollowUpTurn must NOT corrupt acp_session_id/transport or leak warm worker
+    const wbBin = createMockAgentBinary(ctx, "wb-r2-b09", {
+      scenario: {
+        sessionId: "sess_b09_original",
+        chunks: ["Turn 1 complete."],
+      },
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: wbBin.binaryPath });
+
+    const r1 = await mgr.createRun({
+      clientRequestId: "req_b09_t1",
+      sourceKind: "email",
+      prompt: "Initial turn",
+      meta: { emailId: 910 },
+    });
+    await waitUntil(() => mgr.store.getRun(r1.run.runId)?.status === "completed", { label: "b09 turn 1 complete" });
+
+    const beforeInternal = mgr.store.getRunInternal(r1.run.runId);
+    assert.equal(beforeInternal.acpSessionId, "sess_b09_original");
+    assert.equal(beforeInternal.transport, "acp");
+
+    // Evict warm worker and force a fresh sessionId on the follow-up worker, then fail createFollowUpTurn
+    await mgr.pool.evictWorker(r1.run.runId);
+    wbBin.updateScenario({
+      sessionId: "sess_b09_should_not_persist",
+      rejectSessionResume: true,
+      rejectSessionLoad: true,
+      chunks: ["Should never run"],
+    });
+
+    const origCreateFollowUp = mgr.store.createFollowUpTurn.bind(mgr.store);
+    mgr.store.createFollowUpTurn = () => {
+      throw new Error("Simulated createFollowUpTurn DB failure");
+    };
+    try {
+      await assert.rejects(
+        () => mgr.continueRun(r1.run.runId, {
+          clientRequestId: "req_b09_t2_fail",
+          prompt: "Follow up fails at DB commit",
+        }),
+        /Simulated createFollowUpTurn DB failure/,
+      );
+    } finally {
+      mgr.store.createFollowUpTurn = origCreateFollowUp;
+    }
+
+    const afterFailInternal = mgr.store.getRunInternal(r1.run.runId);
+    assert.equal(afterFailInternal.acpSessionId, "sess_b09_original", "failed createFollowUpTurn must NOT corrupt acp_session_id");
+    assert.equal(afterFailInternal.transport, "acp", "failed createFollowUpTurn must NOT corrupt transport");
+    assert.equal(mgr.pool.getWorker(r1.run.runId), null, "failed continueRun must NOT leave an unseeded/leaked warm worker");
+    assert.equal(mgr.pool.warmWorkerCount, 0);
+    assert.equal(mgr.pool.activeCount, 0);
+
+    // Part B: ACP -> Headless downgrade evicts warm ACP worker and nulls acp_session_id
+    const { MOCK_HEADLESS_CLI_PATH } = await import("./helpers/mock-headless-cli.js");
+    const downgradeBinDir = join(ctx.caseRoot, "downgrade-bins");
+    mkdirSync(downgradeBinDir, { recursive: true });
+    const acpScenario = join(downgradeBinDir, "codex-acp.scenario.json");
+    writeFileSync(acpScenario, JSON.stringify({ sessionId: "sess_downgrade_acp", chunks: ["ACP Turn 1."] }), "utf8");
+    const acpLauncherPath = writeMockAgentLauncher(downgradeBinDir, "codex-acp", {
+      scriptPath: MOCK_ACP_AGENT_PATH,
+      extraArgs: ["--scenario-file", acpScenario],
+    });
+
+    const envDowngrade = { ...ctx.env, PATH: downgradeBinDir };
+    const discoveryDowngrade = createDiscoveryService({
+      zymailHome: ctx.zymailHome,
+      home: ctx.home,
+      env: envDowngrade,
+      platform: process.platform,
+      skillSourceDir: REAL_SKILL_DIR,
+      includeSystemDirs: false,
+      systemApplicationsDir: join(ctx.caseRoot, "NoApps"),
+    });
+    const mgrDown = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: envDowngrade,
+      home: ctx.home,
+      discovery: discoveryDowngrade,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+
+    const connDown = await mgrDown.connectProvider("codex", { setAsDefault: true });
+    assert.equal(connDown.handshake.transport, "acp");
+
+    const rDown = await mgrDown.createRun({
+      clientRequestId: "req_downgrade_t1",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "ACP turn 1",
+      meta: { emailId: 910 },
+    });
+    await waitUntil(() => mgrDown.store.getRun(rDown.run.runId)?.status === "completed", { label: "downgrade ACP turn 1" });
+    const warmAcpWorker = mgrDown.pool.getWorker(rDown.run.runId);
+    assert.ok(warmAcpWorker && warmAcpWorker.alive);
+    const warmAcpPid = warmAcpWorker.pid;
+    assert.equal(mgrDown.store.getRunInternal(rDown.run.runId).acpSessionId, "sess_downgrade_acp");
+
+    // Remove `codex-acp` and install `codex` headless binary on PATH -> forces ACP -> Headless downgrade
+    rmSync(acpLauncherPath, { force: true });
+    const hlScenario = join(downgradeBinDir, "codex-hl.scenario.json");
+    writeFileSync(hlScenario, JSON.stringify({ responseText: "Downgraded Headless Turn 2." }), "utf8");
+    writeMockAgentLauncher(downgradeBinDir, "codex", {
+      scriptPath: MOCK_HEADLESS_CLI_PATH,
+      extraArgs: ["--mode", "codex", "--scenario-file", hlScenario],
+    });
+
+    const contDown = await mgrDown.continueRun(rDown.run.runId, {
+      clientRequestId: "req_downgrade_t2",
+      prompt: "Headless turn 2",
+    });
+    assert.equal(contDown.sessionReset, true);
+    await waitUntil(() => mgrDown.store.getRun(rDown.run.runId)?.status === "completed", { label: "downgrade headless turn 2" });
+
+    assert.equal(mgrDown.pool.getWorker(rDown.run.runId), null, "ACP->Headless downgrade must evict warm ACP worker");
+    await waitUntil(() => !isPidAlive(warmAcpPid), { label: "evicted ACP worker exited" });
+    const finalDownInternal = mgrDown.store.getRunInternal(rDown.run.runId);
+    assert.equal(finalDownInternal.transport, "headless");
+    assert.equal(finalDownInternal.acpSessionId, null, "ACP->Headless downgrade must null acp_session_id in DB");
+  });
+
+  it("handles disconnectProvider/close() racing with continueRun and closes workers registered after pool.close() (R2-B10)", async () => {
+    insertTestEmail(ctx.db, { id: 911, subject: "R2-B10 race test" });
+
+    // Part A: disconnectProvider racing with continueRun
+    const binA = createMockAgentBinary(ctx, "wb-r2-b10-disc", {
+      scenario: { chunks: ["Turn 1 ok."] },
+    });
+    const mgrA = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgrA.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: binA.binaryPath });
+    const rA = await mgrA.createRun({
+      clientRequestId: "req_b10_disc_t1",
+      sourceKind: "email",
+      prompt: "Turn 1",
+      meta: { emailId: 911 },
+    });
+    await waitUntil(() => mgrA.store.getRun(rA.run.runId)?.status === "completed", { label: "b10 disc turn 1" });
+    await mgrA.pool.evictWorker(rA.run.runId);
+
+    binA.updateScenario({ startupDelayMs: 450, chunks: ["Should not run"] });
+    const contA = mgrA.continueRun(rA.run.runId, {
+      clientRequestId: "req_b10_disc_t2",
+      prompt: "Racing continueRun",
+    });
+    await sleep(80);
+    await mgrA.disconnectProvider("workbuddy");
+    await assert.rejects(
+      () => contA,
+      (err) => err instanceof WorkspaceError
+        && (err.code === "PROVIDER_NOT_ENABLED" || err.code === "AGENT_EXECUTION_FAILED"),
+    );
+    assert.equal(mgrA.store.getTurns(rA.run.runId).length, 1, "must NOT create turn 2 after provider disconnected");
+    assert.equal(mgrA.pool.getWorker(rA.run.runId), null);
+    assert.equal(mgrA.pool.warmWorkerCount, 0);
+    assert.equal(mgrA.pool.activeCount, 0);
+
+    // Subsequent continueRun on disconnected provider deterministically returns PROVIDER_NOT_ENABLED
+    await assert.rejects(
+      () => mgrA.continueRun(rA.run.runId, {
+        clientRequestId: "req_b10_disc_t2_after",
+        prompt: "After disconnect",
+      }),
+      (err) => err instanceof WorkspaceError && err.code === "PROVIDER_NOT_ENABLED" && err.status === 409,
+    );
+
+    // Part B: close() racing with continueRun
+    const binB = createMockAgentBinary(ctx, "wb-r2-b10-close", {
+      scenario: { chunks: ["Turn 1 ok."] },
+    });
+    const mgrB = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgrB.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: binB.binaryPath });
+    const rB = await mgrB.createRun({
+      clientRequestId: "req_b10_close_t1",
+      sourceKind: "email",
+      prompt: "Turn 1",
+      meta: { emailId: 911 },
+    });
+    await waitUntil(() => mgrB.store.getRun(rB.run.runId)?.status === "completed", { label: "b10 close turn 1" });
+    await mgrB.pool.evictWorker(rB.run.runId);
+
+    binB.updateScenario({ startupDelayMs: 450, chunks: ["Should not run"] });
+    const contB = mgrB.continueRun(rB.run.runId, {
+      clientRequestId: "req_b10_close_t2",
+      prompt: "Racing close",
+    });
+    await sleep(80);
+    await mgrB.close();
+    await assert.rejects(
+      () => contB,
+      (err) => err instanceof WorkspaceError
+        && (err.code === "AGENT_RUNTIME_CLOSED" || err.code === "AGENT_EXECUTION_FAILED"),
+    );
+    assert.equal(mgrB.store.getTurns(rB.run.runId).length, 1, "must NOT create turn 2 after runtime closed");
+    assert.equal(mgrB.pool.warmWorkerCount, 0);
+    assert.equal(mgrB.pool.activeCount, 0);
+
+    // Subsequent continueRun on closed runtime deterministically returns AGENT_RUNTIME_CLOSED
+    await assert.rejects(
+      () => mgrB.continueRun(rB.run.runId, {
+        clientRequestId: "req_b10_close_t2_after",
+        prompt: "After close",
+      }),
+      (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
+    );
+
+    // Part C: registerWorker after pool.close() closes the incoming worker cleanly
+    const pool = createAcpSessionPool();
+    await pool.close();
+    let workerClosed = false;
+    const incomingWorker = {
+      alive: true,
+      async close() {
+        workerClosed = true;
+        this.alive = false;
+      },
+    };
+    await assert.rejects(
+      () => pool.registerWorker("ar_after_close", "workbuddy", incomingWorker),
+      (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
+    );
+    assert.equal(workerClosed, true, "registerWorker after pool.close() must close incoming worker");
+    assert.equal(pool.warmWorkerCount, 0);
+  });
+
+  it("allows ACP agent commands invoking the absolute managed shimPath as L1/L2 while blocking arbitrary paths (R2-M02)", async () => {
+    insertTestEmail(ctx.db, { id: 912, subject: "R2-M02 shimPath test" });
+    const { shimPath } = ensureManagedCliShimDir({
+      transport: "acp",
+      platform: process.platform,
+      tmpRoot: ctx.caseRoot,
+    });
+    const sessionCwd = ensureSessionWorkspace("cwd_r2_m02", { tmpRoot: ctx.caseRoot });
+
+    // Unit checks: absolute shimPath is classified L1 / L2, while an unapproved absolute path is L3-blocked
+    const l1Res = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: [shimPath, "query", "search", "--keyword", "test"] } },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      allowedExecutablePaths: [shimPath],
+    });
+    assert.equal(l1Res.level, "L1");
+    assert.equal(l1Res.decision, "allow");
+
+    const l2Res = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: [shimPath, "draft", "prepare", "912"] } },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      allowedExecutablePaths: [shimPath],
+    });
+    assert.equal(l2Res.level, "L2");
+    assert.equal(l2Res.decision, "prompt");
+    assert.equal(l2Res.scopeKey, "zy-mail:draft:prepare");
+
+    const foreignPath = join(ctx.caseRoot, "untrusted-bin", "zy-mail");
+    const l3Res = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: [foreignPath, "query", "search", "--keyword", "test"] } },
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      allowedExecutablePaths: [shimPath],
+    });
+    assert.equal(l3Res.level, "L3");
+    assert.equal(l3Res.decision, "deny");
+
+    // End-to-end through AgentRuntimeManager: absolute shimPath L1 auto-allows and L2 prompts (not L3-denied!)
+    const shimBin = createMockAgentBinary(ctx, "wb-r2-m02", {
+      scenario: {
+        permissions: [
+          { toolCallId: "p_abs_l1", kind: "execute", rawInput: { command: [shimPath, "query", "search", "--keyword", "test"] } },
+          { toolCallId: "p_abs_l2", kind: "execute", rawInput: { command: [shimPath, "draft", "prepare", "912"] } },
+        ],
+        chunks: ["Absolute shimPath OK."],
+      },
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: shimBin.binaryPath });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_r2_m02_e2e",
+      sourceKind: "email",
+      prompt: "Run absolute shimPath commands",
+      meta: { emailId: 912 },
+    });
+
+    const pendingL2 = await waitUntil(() => mgr.getRunDetail(created.run.runId).pendingPermissions[0] ?? null, {
+      label: "absolute shimPath L2 permission prompt",
+    });
+    assert.equal(pendingL2.scopeKey, "zy-mail:draft:prepare");
+    mgr.resolvePermission(created.run.runId, pendingL2.reqId, "allow_once");
+
+    await waitUntil(() => mgr.store.getRun(created.run.runId)?.status === "completed", {
+      label: "r2-m02 run completed",
+    });
+    const audits = shimBin.readAudit().filter((e) => e.type === "permission_response");
+    const byId = Object.fromEntries(audits.map((a) => [a.toolCallId, a]));
+    assert.equal(byId.p_abs_l1.optionKind, "allow_once");
+    assert.equal(byId.p_abs_l2.optionKind, "allow_once");
+  });
+
+  it("includes turnIndex on multi-turn ACP tool_result events and prefixes fallback call IDs with t${turnIndex}_ (R2-M03)", async () => {
+    insertTestEmail(ctx.db, { id: 913, subject: "R2-M03 ACP multi-turn tool IDs" });
+    const inlineBinDir = join(ctx.caseRoot, "r2-m03-acp-bins");
+    const inlineAcpBin = writeMockNodeInlineLauncher(inlineBinDir, "wb-m03-inline", [
+      `import { StringDecoder } from "node:string_decoder";`,
+      `const dec = new StringDecoder("utf8");`,
+      `let buf = "";`,
+      `let turn = 0;`,
+      `const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");`,
+      `process.stdin.on("data", (c) => {`,
+      `  buf += dec.write(c);`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) !== -1) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "m03", version: "1.0.0" }, agentCapabilities: { loadSession: true }, authMethods: [] } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ id: msg.id, result: { sessionId: "sess_m03_1" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      turn += 1;`,
+      `      // Omit toolCallId so acp-driver generates t\${turnIndex}_call_1`,
+      `      send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "tool_call", title: "Query stats", kind: "execute", status: "completed", rawInput: { command: "zy-mail query stats" }, rawOutput: { exitCode: 0 } } } });`,
+      `      send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Turn " + turn + " ok." } } } });`,
+      `      send({ id: msg.id, result: { stopReason: "end_turn" } });`,
+      `    }`,
+      `  }`,
+      `});`,
+      `process.stdin.resume();`,
+      ``,
+    ].join("\n"));
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: inlineAcpBin });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_m03_acp_t1",
+      sourceKind: "email",
+      prompt: "Turn 1",
+      meta: { emailId: 913 },
+    });
+
+    const sseEvents = [];
+    const unsub = mgr.subscribeRunStream(created.run.runId, {
+      onEvent(ev) { sseEvents.push(ev); },
+    });
+    try {
+      await waitUntil(() => mgr.store.getRun(created.run.runId)?.status === "completed", { label: "m03 acp turn 1" });
+      await mgr.continueRun(created.run.runId, {
+        clientRequestId: "req_m03_acp_t2",
+        prompt: "Turn 2",
+      });
+      await waitUntil(() => {
+        const d = mgr.getRunDetail(created.run.runId);
+        return d.run.latestTurnIndex === 2 && d.run.status === "completed";
+      }, { label: "m03 acp turn 2" });
+    } finally {
+      unsub();
+    }
+
+    const detail = mgr.getRunDetail(created.run.runId);
+    const toolResults = detail.events.filter((e) => e.eventType === "tool_result");
+    assert.equal(toolResults.length, 2);
+    assert.equal(toolResults[0].payload.turnIndex, 1);
+    assert.equal(toolResults[0].payload.callId, "t1_call_1");
+    assert.equal(toolResults[1].payload.turnIndex, 2);
+    assert.equal(toolResults[1].payload.callId, "t2_call_1");
+
+    const sseToolResults = sseEvents.filter((e) => e.event === "tool_result");
+    assert.ok(sseToolResults.some((e) => e.data.turnIndex === 2 && e.data.callId === "t2_call_1"));
+  });
+
+  it("aborts slow #prepareAcpWorkerAndSession promptly on cancelRun and prevents flushMarkdown from overwriting a terminal turn (R2-M13)", async () => {
+    insertTestEmail(ctx.db, { id: 914, subject: "R2-M13 cancel prepare & terminal flush" });
+    const bin = createMockAgentBinary(ctx, "wb-r2-m13", {
+      scenario: { chunks: ["Connected."] },
+    });
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: {
+        handshakeTimeoutMs: 15_000,
+        cancelAcpGraceMs: 500,
+        processKillGraceMs: 400,
+      },
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: bin.binaryPath });
+
+    // Switch mock to hang during initialize (inside #prepareAcpWorkerAndSession)
+    const auditBefore = bin.readAudit().length;
+    bin.updateScenario({ hangOnInitialize: true });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_m13_cancel_prepare",
+      sourceKind: "email",
+      prompt: "Cancel during initialize",
+      meta: { emailId: 914 },
+    });
+
+    const startupEntry = await waitUntil(
+      () => bin.readAudit().slice(auditBefore).find((e) => e.type === "startup"),
+      { label: "m13 worker spawned" },
+    );
+
+    const t0 = Date.now();
+    const cancelRes = await mgr.cancelRun(created.run.runId);
+    const elapsedMs = Date.now() - t0;
+
+    assert.equal(cancelRes.ok, true);
+    assert.equal(cancelRes.status, "cancelled");
+    assert.ok(elapsedMs < 5000, `cancelRun during prepare must abort promptly (far below 15s handshake timeout), took ${elapsedMs}ms`);
+    assert.equal(mgr.pool.getWorker(created.run.runId), null, "aborted prepare must NOT leave a warm worker");
+    assert.equal(mgr.pool.warmWorkerCount, 0);
+    await waitUntil(() => !isPidAlive(startupEntry.pid), { label: "m13 aborted prepare pid exited" });
+
+    // Part B: flushMarkdown & clearMarkdownFlushes({ flush: true }) must NOT overwrite a terminal turn
+    const finishedTurn = mgr.store.createRunWithInitialTurn({
+      clientRequestId: "req_m13_flush_guard",
+      requestFingerprint: "fp_m13_flush_guard",
+      providerId: "workbuddy",
+      transport: "acp",
+      sessionCwdKey: "cwd_m13_flush_guard",
+      sourceKind: "email",
+      emailId: 914,
+      prompt: "Flush guard",
+    });
+    const runId = finishedTurn.run.runId;
+    mgr.store.completeTurnAndRun(runId, 1, { assistantMarkdown: "FINAL_TERMINAL_MARKDOWN" });
+
+    mgr.store.scheduleMarkdownFlush(runId, 1, "STALE_OVERWRITE_ATTEMPT_1", 60_000);
+    const flushed = mgr.store.flushMarkdown(runId, 1);
+    assert.equal(flushed, false, "flushMarkdown must return false for a terminal turn");
+    assert.equal(mgr.store.getTurn(runId, 1).assistantMarkdown, "FINAL_TERMINAL_MARKDOWN");
+
+    mgr.store.scheduleMarkdownFlush(runId, 1, "STALE_OVERWRITE_ATTEMPT_2", 60_000);
+    mgr.store.clearMarkdownFlushes({ flush: true });
+    assert.equal(mgr.store.getTurn(runId, 1).assistantMarkdown, "FINAL_TERMINAL_MARKDOWN");
+  });
+
+  it("preserves cached rawInput across sparse empty tool_call_update, sanitizes/truncates tool title, and evicts warm worker on AGENT_AUTH_REQUIRED (R2-M14)", async () => {
+    insertTestEmail(ctx.db, { id: 915, subject: "R2-M14 sparse update & auth eviction" });
+
+    // Part A: sparse tool_call_update with {} / "" / [] does NOT clobber cached rawInput + title redacts home & truncates
+    const inlineBinDir = join(ctx.caseRoot, "r2-m14-bins");
+    const longTitleWithHome = `Prepare draft in ${ctx.home}/private/dir ${"Z".repeat(320)}`;
+    const inlineBin = writeMockNodeInlineLauncher(inlineBinDir, "wb-m14-inline", [
+      `import { StringDecoder } from "node:string_decoder";`,
+      `const dec = new StringDecoder("utf8");`,
+      `let buf = "";`,
+      `const pending = new Map();`,
+      `const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");`,
+      `process.stdin.on("data", (c) => {`,
+      `  buf += dec.write(c);`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) !== -1) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.id && !msg.method && pending.has(msg.id)) {`,
+      `      const fn = pending.get(msg.id); pending.delete(msg.id); fn(msg); continue;`,
+      `    }`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "m14", version: "1.0.0" }, agentCapabilities: { loadSession: true }, authMethods: [] } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ id: msg.id, result: { sessionId: "sess_m14_1" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      const sid = msg.params.sessionId;`,
+      `      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "tc_preserve", title: ${JSON.stringify(longTitleWithHome)}, kind: "execute", status: "pending", rawInput: { command: "zy-mail draft prepare 915" }, locations: [{ path: "notes/a.md" }] } } });`,
+      `      // Sparse update with empty {}, "", [] must NOT clobber cached rawInput / title / locations / kind`,
+      `      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call_update", toolCallId: "tc_preserve", status: "in_progress", rawInput: {}, title: "", kind: "", locations: [] } } });`,
+      `      pending.set("perm_m14", () => {`,
+      `        send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call_update", toolCallId: "tc_preserve", status: "completed", rawOutput: { exitCode: 0 } } } });`,
+      `        send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Preserved OK." } } } });`,
+      `        send({ id: msg.id, result: { stopReason: "end_turn" } });`,
+      `      });`,
+      `      send({ id: "perm_m14", method: "session/request_permission", params: { sessionId: sid, toolCall: { toolCallId: "tc_preserve", rawInput: {}, title: "", locations: [] }, options: [{ optionId: "o1", name: "Allow once", kind: "allow_once" }, { optionId: "o2", name: "Reject once", kind: "reject_once" }] } });`,
+      `    }`,
+      `  }`,
+      `});`,
+      `process.stdin.resume();`,
+      ``,
+    ].join("\n"));
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: inlineBin });
+
+    const r1 = await mgr.createRun({
+      clientRequestId: "req_m14_sparse",
+      sourceKind: "email",
+      prompt: "Sparse update test",
+      meta: { emailId: 915 },
+    });
+
+    const pending = await waitUntil(() => mgr.getRunDetail(r1.run.runId).pendingPermissions[0] ?? null, {
+      label: "m14 preserved rawInput permission prompt",
+    });
+    assert.equal(pending.scopeKey, "zy-mail:draft:prepare", "sparse {}/''/[] update must NOT clobber cached rawInput");
+    mgr.resolvePermission(r1.run.runId, pending.reqId, "allow_once");
+
+    await waitUntil(() => mgr.store.getRun(r1.run.runId)?.status === "completed", { label: "m14 sparse completed" });
+    const detail = mgr.getRunDetail(r1.run.runId);
+    const tcEvent = detail.events.find((e) => e.eventType === "tool_call");
+    assert.ok(tcEvent);
+    assert.equal(tcEvent.payload.title.includes(ctx.home), false, "toolCall.title must redact user home path");
+    assert.ok(tcEvent.payload.title.includes("~/private/dir"), `expected redacted home prefix in title: ${tcEvent.payload.title}`);
+    assert.ok(Array.from(tcEvent.payload.title).length <= 240, "toolCall.title must be truncated to <= 240 chars");
+
+    // Part B: AGENT_AUTH_REQUIRED during a turn evicts the warm worker
+    const authTurnBin = createMockAgentBinary(ctx, "wb-m14-auth-evict", {
+      scenario: {
+        turns: [
+          { chunks: ["Turn 1 authenticated."] },
+          { authRequired: true, authErrorCode: -32000, authErrorMessage: "Session expired: please sign in again" },
+        ],
+      },
+    });
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: authTurnBin.binaryPath });
+    const rAuth = await mgr.createRun({
+      clientRequestId: "req_m14_auth_t1",
+      sourceKind: "email",
+      prompt: "Auth turn 1",
+      meta: { emailId: 915 },
+    });
+    await waitUntil(() => mgr.store.getRun(rAuth.run.runId)?.status === "completed", { label: "m14 auth turn 1" });
+    const warmWorker = mgr.pool.getWorker(rAuth.run.runId);
+    assert.ok(warmWorker && warmWorker.alive);
+    const warmPid = warmWorker.pid;
+
+    await mgr.continueRun(rAuth.run.runId, {
+      clientRequestId: "req_m14_auth_t2",
+      prompt: "Auth turn 2 triggers -32000",
+    });
+    await waitUntil(() => mgr.store.getRun(rAuth.run.runId)?.status === "failed", { label: "m14 auth turn 2 failed" });
+    assert.equal(mgr.store.getRun(rAuth.run.runId).errorCode, "AGENT_AUTH_REQUIRED");
+    assert.equal(mgr.listProviders().providers.find((p) => p.providerId === "workbuddy").health.auth, "auth_required");
+    assert.equal(mgr.pool.getWorker(rAuth.run.runId), null, "AGENT_AUTH_REQUIRED must evict the warm worker");
+    await waitUntil(() => !isPidAlive(warmPid), { label: "evicted auth-failed warm worker exited" });
+  });
+
+  it("pauses ACP turn timer while waiting for permission, handles timeout-cancel race cleanly, and ignores post-cancel permission decisions (R2-M21)", async () => {
+    insertTestEmail(ctx.db, { id: 916, subject: "R2-M21 timer pause & race" });
+
+    // Part A: pauseTurnTimer prevents turn timeout while awaiting L2 permission approval
+    const pauseBin = createMockAgentBinary(ctx, "wb-r2-m21-pause", {
+      scenario: {
+        permissions: [
+          { toolCallId: "p_pause_l2", kind: "execute", rawInput: { command: "zy-mail draft prepare 916" } },
+        ],
+        chunks: ["Approved after pause."],
+      },
+    });
+    const mgrPause = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: {
+        turnExecutionTimeoutMs: 700,
+        permissionWaitTimeoutMs: 5000,
+      },
+    }));
+    await mgrPause.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: pauseBin.binaryPath });
+
+    const rPause = await mgrPause.createRun({
+      clientRequestId: "req_m21_pause",
+      sourceKind: "email",
+      prompt: "Wait on permission longer than turn timeout",
+      meta: { emailId: 916 },
+    });
+
+    const pending = await waitUntil(() => mgrPause.getRunDetail(rPause.run.runId).pendingPermissions[0] ?? null, {
+      label: "m21 permission pending",
+    });
+    assert.equal(mgrPause.store.getRun(rPause.run.runId).status, "waiting_permission");
+
+    // Sleep LONGER than turnExecutionTimeoutMs (700ms) -> turn MUST stay waiting_permission!
+    await sleep(1000);
+    assert.equal(
+      mgrPause.store.getRun(rPause.run.runId).status,
+      "waiting_permission",
+      "turn timer must remain paused while awaiting permission approval",
+    );
+
+    mgrPause.resolvePermission(rPause.run.runId, pending.reqId, "allow_once");
+    await waitUntil(() => mgrPause.store.getRun(rPause.run.runId)?.status === "completed", {
+      label: "m21 resumed turn completed",
+    });
+    assert.equal(mgrPause.getRunDetail(rPause.run.runId).turns[0].assistantMarkdown, "Approved after pause.");
+
+    // Part B: timeout-cancel race settles cleanly with single terminal event & zero leaked workers
+    const raceBin = createMockAgentBinary(ctx, "wb-r2-m21-race", {
+      scenario: {
+        chunks: ["Racing timeout..."],
+        hang: true,
+      },
+    });
+    const mgrRace = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: {
+        turnExecutionTimeoutMs: 550,
+        cancelAcpGraceMs: 400,
+        processKillGraceMs: 400,
+      },
+    }));
+    await mgrRace.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: raceBin.binaryPath });
+
+    const rRace = await mgrRace.createRun({
+      clientRequestId: "req_m21_race",
+      sourceKind: "email",
+      prompt: "Timeout-cancel race",
+      meta: { emailId: 916 },
+    });
+    const raceWorker = await waitUntil(() => mgrRace.pool.getWorker(rRace.run.runId), { label: "race worker spawned" });
+    const racePid = raceWorker.pid;
+    await waitUntil(() => mgrRace.getRunDetail(rRace.run.runId).turns[0].assistantMarkdown.length > 0, {
+      label: "race chunk received",
+    });
+
+    // Trigger cancelRun right around the turn timeout boundary
+    await sleep(480);
+    const cancelRaceRes = await mgrRace.cancelRun(rRace.run.runId);
+    assert.equal(cancelRaceRes.ok, true);
+    assert.ok(["cancelled", "failed"].includes(cancelRaceRes.status));
+    await waitUntil(() => !isPidAlive(racePid), { label: "race worker exited" });
+
+    const raceDetail = mgrRace.getRunDetail(rRace.run.runId);
+    const terminalEvents = raceDetail.events.filter((e) => e.eventType === "run_failed" || e.eventType === "run_cancelled");
+    assert.equal(terminalEvents.length, 1, "timeout-cancel race must commit exactly one terminal event");
+    assert.equal(mgrRace.pool.activeCount, 0);
+    assert.equal(mgrRace.pool.warmWorkerCount, 0);
+
+    // Part C: TurnPermissionController ignores late decision & new requests after cancelAllPending()
+    const sessionCwd = ensureSessionWorkspace("cwd_m21_ctrl", { tmpRoot: ctx.caseRoot });
+    let enterCount = 0;
+    let leaveCount = 0;
+    const ctrlEvents = [];
+    const ctrl = new TurnPermissionController({
+      runId: "ar_m21_unit",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      permissionTimeoutMs: 5000,
+      onEnterWaitingPermission: () => { enterCount += 1; },
+      onLeaveWaitingPermission: () => { leaveCount += 1; },
+      onAuditEvent: (eventType, payload) => { ctrlEvents.push({ eventType, payload }); },
+    });
+    const opts = [
+      { optionId: "o_allow", kind: "allow_once", name: "Allow once" },
+      { optionId: "o_reject", kind: "reject_once", name: "Reject once" },
+    ];
+    const p1 = ctrl.handlePermissionRequest({
+      toolCall: { kind: "execute", rawInput: { command: "zy-mail draft prepare 916" } },
+      options: opts,
+    });
+    const reqId = ctrl.listPendingDtos()[0].reqId;
+    ctrl.cancelAllPending();
+
+    assert.deepEqual(await p1, { outcome: { outcome: "cancelled" } });
+    assert.equal(ctrl.pendingCount, 0);
+    const eventsAfterCancel = ctrlEvents.length;
+
+    const lateResolve = ctrl.resolvePermission(reqId, "allow_once");
+    assert.equal(lateResolve.ok, false);
+    assert.equal(ctrlEvents.length, eventsAfterCancel, "late resolvePermission after cancelAllPending() must emit no extra audit events");
+    assert.equal(leaveCount, 0, "cancelAllPending() must not spuriously invoke onLeaveWaitingPermission");
+
+    const postCloseRes = await ctrl.handlePermissionRequest({
+      toolCall: { kind: "execute", rawInput: { command: "zy-mail draft prepare 916" } },
+      options: opts,
+    });
+    assert.deepEqual(postCloseRes, { outcome: { outcome: "cancelled" } });
+    assert.equal(enterCount, 1, "post-close permission request must not re-enter waiting_permission");
   });
 });

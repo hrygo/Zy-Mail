@@ -216,6 +216,8 @@ export class AgentRuntimeManager {
       platform: this.#ctx.platform,
       skillSourceDir: this.#skillSourceDir,
       appVersion: this.#appVersion,
+      nodePath: process.execPath,
+      cliEntryPath: this.#cliEntryPath,
       cacheTtlMs: this.#timers.staticDiscoveryCacheTtlMs,
       nowFn: this.#nowFn,
     });
@@ -357,7 +359,19 @@ export class AgentRuntimeManager {
     customBinaryPath,
     hasCustomBinaryPath,
   } = {}) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: true,
+      });
+    }
     return this.#connectMutex(async () => {
+      if (this.#closed) {
+        throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+          status: 503,
+          retryable: true,
+        });
+      }
       const spec = getProviderSpec(providerId);
       if (!spec) {
         throw new WorkspaceError("AGENT_PROVIDER_NOT_FOUND", `Unknown agent provider: ${String(providerId)}`, {
@@ -499,6 +513,7 @@ export class AgentRuntimeManager {
         transport: resolved.transport,
         runId: null,
         shimDir,
+        sessionCwd: probeWs.cwd,
         home: this.#ctx.home,
         platform: this.#ctx.platform,
       });
@@ -618,6 +633,12 @@ export class AgentRuntimeManager {
     prompt,
     meta = null,
   } = {}) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: true,
+      });
+    }
     assertValidClientRequestId(clientRequestId);
     assertValidPrompt(prompt);
 
@@ -810,6 +831,12 @@ export class AgentRuntimeManager {
   }
 
   async continueRun(runId, { clientRequestId, prompt } = {}) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: true,
+      });
+    }
     assertValidClientRequestId(clientRequestId);
     assertValidPrompt(prompt);
 
@@ -935,7 +962,22 @@ export class AgentRuntimeManager {
       let slotAcquired = false;
       let sessionReset = false;
       let preBoundWorker = null;
+      let preBoundShimPath = null;
+      let nextAcpSessionId = undefined;
+      let spawnedFreshSession = false;
       const effectiveTransport = executable.transport;
+
+      const evictPreBoundWorker = async () => {
+        const evicted = await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+        if (!evicted && preBoundWorker?.alive) {
+          try {
+            await preBoundWorker.close({ graceMs: this.#timers.processKillGraceMs });
+          } catch {
+            // Best-effort worker cleanup.
+          }
+        }
+        preBoundWorker = null;
+      };
 
       try {
         this.#pool.acquireActiveSlot(runId);
@@ -943,6 +985,11 @@ export class AgentRuntimeManager {
 
         if (effectiveTransport === "headless") {
           sessionReset = true;
+          if (runInternal.transport === "acp") {
+            // ACP -> Headless downgrade: evict any warm ACP worker and clear acp_session_id atomically.
+            await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+            nextAcpSessionId = null;
+          }
         } else if (runInternal.transport === "headless") {
           // B-16: Upgrading a previously headless run to ACP starts a fresh ACP
           // session (`session/new`) with `sessionReset = true` + compacted history.
@@ -952,14 +999,19 @@ export class AgentRuntimeManager {
             executable,
             sessionCwd,
             existingAcpSessionId: null,
+            persistSessionId: false,
           });
           preBoundWorker = prepared.worker;
+          preBoundShimPath = prepared.shimPath;
+          nextAcpSessionId = prepared.sessionId;
+          spawnedFreshSession = true;
           sessionReset = true;
         } else {
           const warmWorker = this.#pool.getWorker(runId);
           if (warmWorker && warmWorker.acpSessionId) {
             this.#pool.markWorkerBusy(runId);
             preBoundWorker = warmWorker;
+            preBoundShimPath = warmWorker.shimPath ?? null;
             sessionReset = false;
           } else {
             // Spawn a fresh worker and resolve resume/load/new now so `session_reset`
@@ -970,14 +1022,30 @@ export class AgentRuntimeManager {
               executable,
               sessionCwd,
               existingAcpSessionId: runInternal.acpSessionId,
+              persistSessionId: false,
             });
             preBoundWorker = prepared.worker;
+            preBoundShimPath = prepared.shimPath;
+            nextAcpSessionId = prepared.sessionId;
+            spawnedFreshSession = true;
             sessionReset = prepared.sessionReset;
           }
         }
 
-        if (effectiveTransport !== runInternal.transport) {
-          this.#store.setRunTransport(runId, effectiveTransport);
+        // R2-B10: Re-verify runtime open & provider still enabled right before DB commit.
+        if (this.#closed) {
+          if (preBoundWorker) await evictPreBoundWorker();
+          throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+            status: 503,
+            retryable: true,
+          });
+        }
+        if (!this.#store.getConnection(runInternal.providerId)?.enabled) {
+          if (preBoundWorker) await evictPreBoundWorker();
+          throw new WorkspaceError("PROVIDER_NOT_ENABLED", `Agent provider '${runInternal.providerId}' is not enabled`, {
+            status: 409,
+            retryable: false,
+          });
         }
 
         const turnId = generateTurnId();
@@ -988,11 +1056,15 @@ export class AgentRuntimeManager {
           requestFingerprint,
           prompt,
           sessionReset,
+          transport: effectiveTransport !== runInternal.transport ? effectiveTransport : null,
+          acpSessionId: nextAcpSessionId,
         });
 
         if (created.deduplicated) {
           if (slotAcquired) this.#pool.releaseActiveSlot(runId);
-          if (preBoundWorker && preBoundWorker.alive) {
+          if (spawnedFreshSession) {
+            await evictPreBoundWorker();
+          } else if (preBoundWorker && preBoundWorker.alive) {
             this.#pool.markWorkerIdle(runId);
           }
           return {
@@ -1020,12 +1092,13 @@ export class AgentRuntimeManager {
           transport: effectiveTransport,
           executable,
           sessionCwd,
-          existingAcpSessionId: effectiveTransport === "acp" && runInternal.transport === "acp"
-            ? runInternal.acpSessionId
+          existingAcpSessionId: effectiveTransport === "acp"
+            ? (nextAcpSessionId ?? (runInternal.transport === "acp" ? runInternal.acpSessionId : null))
             : null,
           promptText: effectivePrompt,
           previousTurns,
           preBoundWorker,
+          preBoundShimPath,
           sessionResetAlreadyResolved: true,
         });
 
@@ -1039,16 +1112,23 @@ export class AgentRuntimeManager {
         if (slotAcquired) {
           this.#pool.releaseActiveSlot(runId);
         }
-        if (preBoundWorker && preBoundWorker.alive) {
-          this.#pool.markWorkerIdle(runId);
-        }
+        let classified = null;
         if (effectiveTransport === "acp") {
-          const classified = classifyAcpError(error, preBoundWorker?.stderr || "");
+          classified = classifyAcpError(error, preBoundWorker?.stderr || "");
           if (classified.code === "AGENT_AUTH_REQUIRED") {
             this.#discovery.markAuthRequired(runInternal.providerId);
           } else if (classified.code === "AGENT_OUTDATED_BINARY") {
             this.#discovery.markBinaryOutdated(executable.binaryPath, executable.mtimeMs);
           }
+        }
+        const shouldEvict = spawnedFreshSession
+          || this.#closed
+          || classified?.code === "AGENT_AUTH_REQUIRED"
+          || classified?.code === "AGENT_OUTDATED_BINARY";
+        if (shouldEvict) {
+          await evictPreBoundWorker();
+        } else if (preBoundWorker && preBoundWorker.alive) {
+          this.#pool.markWorkerIdle(runId);
         }
         throw error;
       }
@@ -1118,6 +1198,8 @@ export class AgentRuntimeManager {
     const snapshotActiveMarkdownLength = active ? active.assistantMarkdown.length : 0;
     const turns = this.#store.getTurns(runId).map((turn) => this.#overlayLiveTurnMarkdown(runId, turn));
     const pendingPermissions = active?.permissionController?.listPendingDtos() ?? [];
+    // Fetch missed events BEFORE invoking `onEvent` so any DB error throws pre-hijack.
+    const missedEvents = this.#store.getEventsAfter(runId, parsedAfterSeq, snapshotSeq);
 
     // 1. Emit initial `snapshot` frame (no SSE id).
     onEvent({
@@ -1132,8 +1214,7 @@ export class AgentRuntimeManager {
     });
 
     // 2. Replay discrete persisted events in (afterSeq, snapshotSeq].
-    const replayEvents = this.#store.getEventsAfter(runId, parsedAfterSeq, snapshotSeq);
-    for (const ev of replayEvents) {
+    for (const ev of missedEvents) {
       onEvent({
         event: ev.eventType,
         id: String(ev.seq),
@@ -1353,8 +1434,21 @@ export class AgentRuntimeManager {
     executable,
     sessionCwd,
     existingAcpSessionId,
+    persistSessionId = true,
+    signal = null,
   }) {
-    const { shimDir } = ensureManagedCliShimDir({
+    const assertNotAborted = () => {
+      if (signal?.aborted || this.#closed) {
+        throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled during worker setup", {
+          status: 499,
+          retryable: false,
+        });
+      }
+    };
+
+    assertNotAborted();
+
+    const { shimDir, shimPath } = ensureManagedCliShimDir({
       transport: "acp",
       cliEntryPath: this.#cliEntryPath,
       platform: this.#ctx.platform,
@@ -1366,9 +1460,12 @@ export class AgentRuntimeManager {
       transport: "acp",
       runId,
       shimDir,
+      sessionCwd,
       home: this.#ctx.home,
       platform: this.#ctx.platform,
     });
+
+    assertNotAborted();
 
     const worker = createAcpWorker({
       runId,
@@ -1392,16 +1489,39 @@ export class AgentRuntimeManager {
         }
       },
     });
+    worker.shimPath = shimPath;
+
+    let onPrepareAbort = null;
+    if (signal) {
+      onPrepareAbort = () => {
+        void this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs })
+          .then((evicted) => {
+            if (!evicted && worker.alive) {
+              return worker.close({ graceMs: this.#timers.processKillGraceMs }).catch(() => {});
+            }
+            return undefined;
+          })
+          .catch(() => {});
+      };
+      signal.addEventListener("abort", onPrepareAbort, { once: true });
+    }
 
     try {
+      assertNotAborted();
       await this.#pool.registerWorker(runId, providerId, worker);
-      await worker.initialize({ timeoutMs: this.#timers.handshakeTimeoutMs });
+      assertNotAborted();
+      await worker.initialize({ timeoutMs: this.#timers.handshakeTimeoutMs, signal });
+      assertNotAborted();
       const { sessionId, sessionReset } = await worker.ensureSession({
         existingSessionId: existingAcpSessionId,
         timeoutMs: this.#timers.handshakeTimeoutMs,
+        signal,
       });
-      this.#store.setRunAcpSessionId(runId, sessionId);
-      return { worker, sessionId, sessionReset };
+      assertNotAborted();
+      if (persistSessionId) {
+        this.#store.setRunAcpSessionId(runId, sessionId);
+      }
+      return { worker, sessionId, sessionReset, shimPath };
     } catch (error) {
       const evicted = await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
       if (!evicted && worker.alive) {
@@ -1412,6 +1532,10 @@ export class AgentRuntimeManager {
         }
       }
       throw error;
+    } finally {
+      if (signal && onPrepareAbort) {
+        signal.removeEventListener("abort", onPrepareAbort);
+      }
     }
   }
 
@@ -1445,6 +1569,7 @@ export class AgentRuntimeManager {
     promptText,
     previousTurns,
     preBoundWorker,
+    preBoundShimPath = null,
     sessionResetAlreadyResolved,
   }) {
     let resolveDone;
@@ -1460,6 +1585,7 @@ export class AgentRuntimeManager {
       transport,
       assistantMarkdown: "",
       worker: preBoundWorker ?? null,
+      shimPath: preBoundShimPath ?? preBoundWorker?.shimPath ?? null,
       permissionController: null,
       abortController: new AbortController(),
       settled: false,
@@ -1547,6 +1673,7 @@ export class AgentRuntimeManager {
 
         // ACP turn execution.
         let worker = preBoundWorker ?? this.#pool.getWorker(runId);
+        let shimPath = active.shimPath ?? worker?.shimPath ?? null;
         let effectivePrompt = promptText;
 
         if (!worker) {
@@ -1556,17 +1683,31 @@ export class AgentRuntimeManager {
             executable,
             sessionCwd,
             existingAcpSessionId,
+            persistSessionId: true,
+            signal: active.abortController.signal,
           });
           worker = prepared.worker;
+          shimPath = prepared.shimPath;
           if (!sessionResetAlreadyResolved && prepared.sessionReset) {
             effectivePrompt = this.#prependCompactedHistory(previousTurns, promptText);
           }
         } else {
           this.#pool.markWorkerBusy(runId);
+          if (!shimPath) {
+            const ensured = ensureManagedCliShimDir({
+              transport: "acp",
+              cliEntryPath: this.#cliEntryPath,
+              platform: this.#ctx.platform,
+              tmpRoot: this.#ctx.tmpRoot,
+            });
+            shimPath = ensured.shimPath;
+            worker.shimPath = shimPath;
+          }
           if (!worker.acpSessionId) {
             const { sessionId, sessionReset } = await worker.ensureSession({
               existingSessionId: existingAcpSessionId,
               timeoutMs: this.#timers.handshakeTimeoutMs,
+              signal: active.abortController.signal,
             });
             this.#store.setRunAcpSessionId(runId, sessionId);
             if (!sessionResetAlreadyResolved && sessionReset) {
@@ -1576,8 +1717,11 @@ export class AgentRuntimeManager {
         }
 
         active.worker = worker;
+        active.shimPath = shimPath;
 
-        if (active.cancelling || active.timedOut) return;
+        if (active.cancelling || active.timedOut || active.abortController.signal.aborted) return;
+
+        const allowedExecutablePaths = shimPath ? [shimPath] : [];
 
         active.permissionController = new TurnPermissionController({
           runId,
@@ -1587,22 +1731,23 @@ export class AgentRuntimeManager {
           db: this.#db,
           home: this.#ctx.home,
           platform: this.#ctx.platform,
+          allowedExecutablePaths,
           allowSessionScopes: worker.allowSessionScopes,
           maxPermissionsPerTurn: this.#timers.maxPermissionsPerTurn,
           permissionTimeoutMs: this.#timers.permissionWaitTimeoutMs,
           nowFn: this.#nowFn,
           onEnterWaitingPermission: () => {
-            if (this.#closed) return;
+            if (this.#closed || active.settled) return;
             active.pauseTurnTimer();
             this.#store.setWaitingPermission(runId, turnIndex);
           },
           onLeaveWaitingPermission: () => {
-            if (this.#closed) return;
+            if (this.#closed || active.settled) return;
             this.#store.setRunningFromPermission(runId, turnIndex);
             active.resumeTurnTimer();
           },
           onAuditEvent: (eventType, payload) => {
-            if (this.#closed) return;
+            if (this.#closed || active.settled) return;
             const ev = this.#store.appendEvent(runId, turnIndex, eventType, payload);
             this.#broadcastDiscreteEvent(runId, ev);
           },
@@ -1614,13 +1759,13 @@ export class AgentRuntimeManager {
           promptText: effectivePrompt,
           turnIndex,
           onTextDelta: ({ turnIndex: ti, offset, delta, assistantMarkdown }) => {
-            if (this.#closed) return;
+            if (this.#closed || active.settled) return;
             active.assistantMarkdown = assistantMarkdown;
             this.#store.scheduleMarkdownFlush(runId, ti, assistantMarkdown, this.#timers.markdownFlushIntervalMs);
             this.#broadcastTextDelta(runId, { turnIndex: ti, offset, delta });
           },
           onToolCall: (info) => {
-            if (this.#closed) return;
+            if (this.#closed || active.settled) return;
             const classified = classifyToolCallPermission({
               toolCall: info,
               sessionCwd,
@@ -1628,6 +1773,7 @@ export class AgentRuntimeManager {
               db: this.#db,
               home: this.#ctx.home,
               platform: this.#ctx.platform,
+              allowedExecutablePaths,
             });
             info.policyLevel = classified.level;
             info.scopeKey = classified.scopeKey;
@@ -1642,9 +1788,23 @@ export class AgentRuntimeManager {
             this.#broadcastDiscreteEvent(runId, ev);
           },
           onToolResult: ({ callId, ok, durationMs, summary, toolInfo }) => {
-            if (this.#closed) return;
+            if (this.#closed || active.settled) return;
+            if (toolInfo) {
+              const reclassified = classifyToolCallPermission({
+                toolCall: toolInfo,
+                sessionCwd,
+                attachmentRoot: this.#ctx.attachmentRoot,
+                db: this.#db,
+                home: this.#ctx.home,
+                platform: this.#ctx.platform,
+                allowedExecutablePaths,
+              });
+              toolInfo.policyLevel = reclassified.level;
+              toolInfo.scopeKey = reclassified.scopeKey;
+            }
             const syncResult = this.#store.syncArtifacts(runId);
             const payload = {
+              turnIndex,
               callId,
               ok,
               durationMs,
@@ -1666,7 +1826,12 @@ export class AgentRuntimeManager {
               toolOk: ok,
             });
           },
-          onPermissionRequest: (params) => active.permissionController.handlePermissionRequest(params),
+          onPermissionRequest: (params) => {
+            if (this.#closed || active.settled) {
+              return Promise.resolve({ outcome: { outcome: "cancelled" } });
+            }
+            return active.permissionController.handlePermissionRequest(params);
+          },
           onUnauthorizedReverseCall: (method) => {
             console.warn(
               `[agent-runtime] WARN rejected unauthorized reverse RPC '${method}' from ${providerId} (runId=${runId})`,
@@ -1703,8 +1868,16 @@ export class AgentRuntimeManager {
         const classified = classifyAcpError(error, active.worker?.stderr || "");
         if (classified.code === "AGENT_AUTH_REQUIRED") {
           this.#discovery.markAuthRequired(providerId);
+          if (active.worker) {
+            await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+            active.worker = null;
+          }
         } else if (classified.code === "AGENT_OUTDATED_BINARY") {
           this.#discovery.markBinaryOutdated(executable.binaryPath, executable.mtimeMs);
+          if (active.worker) {
+            await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+            active.worker = null;
+          }
         }
 
         // Evict broken worker on unhandled failure so next retry starts fresh.
@@ -1725,8 +1898,10 @@ export class AgentRuntimeManager {
         }
         this.#activeExecutions.delete(runId);
         this.#pool.releaseActiveSlot(runId);
-        if (active.worker?.alive && !active.timedOut && !this.#closed) {
+        if (active.worker?.alive && active.worker.acpSessionId && !active.timedOut && !this.#closed) {
           this.#pool.markWorkerIdle(runId);
+        } else if (active.worker && !active.worker.acpSessionId) {
+          await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
         }
         resolveDone();
       }
@@ -1744,18 +1919,20 @@ export class AgentRuntimeManager {
       );
     }
 
-    const { shimDir } = ensureManagedCliShimDir({
+    const { shimDir, shimPath } = ensureManagedCliShimDir({
       transport: "headless",
       cliEntryPath: this.#cliEntryPath,
       platform: this.#ctx.platform,
       tmpRoot: this.#ctx.tmpRoot,
     });
+    active.shimPath = shimPath;
     const childEnv = buildAgentChildEnv({
       baseEnv: this.#ctx.env,
       zymailHome: this.#ctx.zymailHome,
       transport: "headless",
       runId: active.runId,
       shimDir,
+      sessionCwd,
       home: this.#ctx.home,
       platform: this.#ctx.platform,
     });
@@ -1778,13 +1955,13 @@ export class AgentRuntimeManager {
       signal: active.abortController.signal,
       processKillGraceMs: this.#timers.processKillGraceMs,
       onTextDelta: ({ turnIndex: ti, offset, delta, assistantMarkdown }) => {
-        if (this.#closed) return;
+        if (this.#closed || active.settled) return;
         active.assistantMarkdown = assistantMarkdown;
         this.#store.scheduleMarkdownFlush(active.runId, ti, assistantMarkdown, this.#timers.markdownFlushIntervalMs);
         this.#broadcastTextDelta(active.runId, { turnIndex: ti, offset, delta });
       },
       onToolCall: (payload) => {
-        if (this.#closed) return;
+        if (this.#closed || active.settled) return;
         const ev = this.#store.appendEvent(active.runId, active.turnIndex, "tool_call", {
           turnIndex: active.turnIndex,
           ...payload,
@@ -1792,9 +1969,9 @@ export class AgentRuntimeManager {
         this.#broadcastDiscreteEvent(active.runId, ev);
       },
       onToolResult: ({ callId, ok, durationMs, summary }) => {
-        if (this.#closed) return;
+        if (this.#closed || active.settled) return;
         const syncResult = this.#store.syncArtifacts(active.runId);
-        const payload = { callId, ok, durationMs, summary };
+        const payload = { turnIndex: active.turnIndex, callId, ok, durationMs, summary };
         if (syncResult.artifactsAdded.draftIds.length > 0 || syncResult.artifactsAdded.todoIds.length > 0) {
           payload.artifactsAdded = {};
           if (syncResult.artifactsAdded.draftIds.length > 0) {

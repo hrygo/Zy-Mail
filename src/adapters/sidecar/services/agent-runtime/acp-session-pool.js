@@ -104,6 +104,11 @@ export class AcpSessionPool {
    */
   async registerWorker(runId, providerId, worker) {
     if (this.#closed) {
+      try {
+        await worker?.close?.({ graceMs: this.#processKillGraceMs });
+      } catch {
+        // Best-effort worker cleanup.
+      }
       throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
         status: 503,
         retryable: false,
@@ -136,6 +141,13 @@ export class AcpSessionPool {
       throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent session pool is closed", {
         status: 503,
         retryable: false,
+      });
+    }
+
+    if (!worker?.alive) {
+      throw new WorkspaceError("AGENT_EXECUTION_FAILED", "ACP worker exited before registration completed", {
+        status: 500,
+        retryable: true,
       });
     }
 

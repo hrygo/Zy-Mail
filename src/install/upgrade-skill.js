@@ -79,7 +79,10 @@ function completionPathFor(jobRoot, host, idCounts) {
   if ((idCounts.get(host.id) || 0) <= 1) {
     return join(jobRoot, `skill-${host.id}.json`);
   }
-  return join(jobRoot, `skill-${host.id}-${hashSourceValue(host.path).slice(0, 8)}.json`);
+  return join(
+    jobRoot,
+    `skill-${host.id}-${hashSourceValue(host.path).replace(/^sha256:/u, "").slice(0, 12)}.json`,
+  );
 }
 
 export function installUpgradeSkill({ sourceDir, home, platform, manifest, validate,

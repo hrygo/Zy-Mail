@@ -333,11 +333,39 @@ export function createSituationService({ db, audit, idempotencyStore, clock = ()
     const existing = new Set(db.prepare(`SELECT id FROM emails WHERE id IN (${placeholders})`).all(...emailIds).map((row) => row.id));
     const missing = emailIds.filter((id) => !existing.has(id));
     if (missing.length > 0) throw situationError("EMAIL_NOT_FOUND", "One or more linked emails are not available", 404, { email_ids: missing });
+    if (isAgentHandoffCaller()) {
+      const spamRows = db.prepare(`
+        SELECT e.id
+        FROM emails e
+        WHERE e.id IN (${placeholders})
+          AND NOT (${nonSpamEmailSqlPredicate("e")})
+        ORDER BY e.id ASC
+      `).all(...emailIds);
+      if (spamRows.length > 0) {
+        throw situationError("SPAM_BLOCKED", "Spam emails are blocked from agent access", 403, {
+          email_ids: spamRows.map((row) => row.id),
+        });
+      }
+    }
   }
 
   function ensureThreadExists(threadId) {
     if (!db.prepare("SELECT 1 FROM emails WHERE thread_id = ? LIMIT 1").get(threadId)) {
       throw situationError("THREAD_NOT_FOUND", "Linked thread is not available", 404, { thread_id: threadId });
+    }
+    if (isAgentHandoffCaller()) {
+      const hasSpam = db.prepare(`
+        SELECT 1
+        FROM emails e
+        WHERE e.thread_id = ?
+          AND NOT (${nonSpamEmailSqlPredicate("e")})
+        LIMIT 1
+      `).get(threadId);
+      if (hasSpam) {
+        throw situationError("SPAM_BLOCKED", "Thread contains spam email and is blocked from agent access", 403, {
+          thread_id: threadId,
+        });
+      }
     }
   }
 
@@ -373,14 +401,15 @@ export function createSituationService({ db, audit, idempotencyStore, clock = ()
           const clauses = [];
           const params = [];
           if (normalized.email_ids.length > 0) {
-            clauses.push(`id IN (${normalized.email_ids.map(() => "?").join(", ")})`);
+            clauses.push(`e.id IN (${normalized.email_ids.map(() => "?").join(", ")})`);
             params.push(...normalized.email_ids);
           }
           if (normalized.thread_ids.length > 0) {
-            clauses.push(`thread_id IN (${normalized.thread_ids.map(() => "?").join(", ")})`);
+            clauses.push(`e.thread_id IN (${normalized.thread_ids.map(() => "?").join(", ")})`);
             params.push(...normalized.thread_ids);
           }
-          const maxRow = db.prepare(`SELECT COALESCE(MAX(id), 0) AS max_id FROM emails WHERE direction = 'inbound' AND (${clauses.join(" OR ")})`).get(...params);
+          const spamFilter = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
+          const maxRow = db.prepare(`SELECT COALESCE(MAX(e.id), 0) AS max_id FROM emails e WHERE e.direction = 'inbound' AND (${clauses.join(" OR ")})${spamFilter}`).get(...params);
           initialReviewedInboundId = Number(maxRow?.max_id || 0);
         }
 
@@ -686,6 +715,21 @@ export function createSituationService({ db, audit, idempotencyStore, clock = ()
       throw situationError("OBSERVED_INBOUND_ID_INVALID", "observed_inbound_id must be a non-negative integer", 400);
     }
 
+    if (isAgentHandoffCaller() && observedInboundId > 0) {
+      const observedSpam = db.prepare(`
+        SELECT 1
+        FROM emails e
+        WHERE e.id = ?
+          AND NOT (${nonSpamEmailSqlPredicate("e")})
+        LIMIT 1
+      `).get(observedInboundId);
+      if (observedSpam) {
+        throw situationError("SPAM_BLOCKED", "Spam emails are blocked from agent access", 403, {
+          email_id: observedInboundId,
+        });
+      }
+    }
+
     const requestHash = hashCanonical("situation-review", 1, {
       situation_id: id,
       actor,
@@ -703,20 +747,46 @@ export function createSituationService({ db, audit, idempotencyStore, clock = ()
         if (current.version !== expectedVersion) {
           throw situationError("VERSION_CONFLICT", "Situation has changed", 409, { current_version: current.version });
         }
-        const maxRow = db.prepare(`
-          SELECT COALESCE(MAX(inbound_id), 0) AS max_inbound_id
-          FROM (
-            SELECT e.id AS inbound_id
-            FROM situation_emails se
-            JOIN emails e ON e.id = se.email_id
-            WHERE se.situation_id = ? AND e.direction = 'inbound'
-            UNION
-            SELECT e2.id AS inbound_id
-            FROM situation_threads st
-            JOIN emails e2 ON e2.thread_id = st.thread_id
-            WHERE st.situation_id = ? AND e2.direction = 'inbound'
-          )
-        `).get(id, id);
+        const agentHandoff = isAgentHandoffCaller();
+        const maxRow = agentHandoff
+          ? db.prepare(`
+            SELECT COALESCE(MAX(inbound_id), 0) AS max_inbound_id
+            FROM (
+              SELECT e.id AS inbound_id
+              FROM situation_emails se
+              JOIN emails e ON e.id = se.email_id
+              WHERE se.situation_id = ?
+                AND e.direction = 'inbound'
+                AND ${nonSpamEmailSqlPredicate("e")}
+              UNION
+              SELECT e2.id AS inbound_id
+              FROM situation_threads st
+              JOIN emails e2 ON e2.thread_id = st.thread_id
+              WHERE st.situation_id = ?
+                AND e2.direction = 'inbound'
+                AND ${nonSpamEmailSqlPredicate("e2")}
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM emails e3
+                  WHERE e3.thread_id = st.thread_id
+                    AND NOT (${nonSpamEmailSqlPredicate("e3")})
+                )
+            )
+          `).get(id, id)
+          : db.prepare(`
+            SELECT COALESCE(MAX(inbound_id), 0) AS max_inbound_id
+            FROM (
+              SELECT e.id AS inbound_id
+              FROM situation_emails se
+              JOIN emails e ON e.id = se.email_id
+              WHERE se.situation_id = ? AND e.direction = 'inbound'
+              UNION
+              SELECT e2.id AS inbound_id
+              FROM situation_threads st
+              JOIN emails e2 ON e2.thread_id = st.thread_id
+              WHERE st.situation_id = ? AND e2.direction = 'inbound'
+            )
+          `).get(id, id);
         const maxLinkedId = Number(maxRow?.max_inbound_id || 0);
 
         const cappedObserved = Math.min(observedInboundId, maxLinkedId);

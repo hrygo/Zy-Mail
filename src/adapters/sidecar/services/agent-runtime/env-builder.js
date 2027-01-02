@@ -95,7 +95,7 @@ export function isPathInsideOrEqual(targetPath, rootPath, platform = process.pla
   const normTarget = platform === "win32" ? resolve(targetPath).toLowerCase() : resolve(targetPath);
   const normRoot = platform === "win32" ? resolve(rootPath).toLowerCase() : resolve(rootPath);
   const rel = relative(normRoot, normTarget);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel));
 }
 
 /**
@@ -500,6 +500,7 @@ export function buildAgentChildEnv({
   runId = null,
   shimDir = null,
   home = null,
+  sessionCwd = null,
   platform = process.platform,
 } = {}) {
   const result = {};
@@ -547,6 +548,11 @@ export function buildAgentChildEnv({
   } else {
     delete result.ZYMAIL_AGENT_RUN_ID;
   }
+  if (typeof sessionCwd === "string" && sessionCwd.trim().length > 0) {
+    result.ZYMAIL_AGENT_WORKSPACE_CWD = resolve(sessionCwd.trim());
+  } else {
+    delete result.ZYMAIL_AGENT_WORKSPACE_CWD;
+  }
 
   return result;
 }
@@ -557,9 +563,10 @@ export function buildAgentChildEnv({
  *
  * Inside `"..."`, `cmd.exe` treats `&|<>()^` as literal characters (NEVER
  * inserts `^` inside quotes). Characters that `cmd.exe` still interprets inside
- * double quotes (`%`, `!`, `"`) are emitted outside double quotes using caret
- * escapes (`^%`, `^!`, `\^"`), and trailing backslashes before a closing `"`
- * are doubled for MSVC CRT `CommandLineToArgvW` compatibility.
+ * double quotes (`"`, `%`, `!`) as well as control chars (`\0`, `\r`, `\n`) are
+ * hard-rejected fail-closed with `INVALID_AGENT_REQUEST`, and trailing
+ * backslashes before a closing `"` are doubled for MSVC CRT
+ * `CommandLineToArgvW` compatibility.
  */
 export function quoteWindowsCmdInvocation(binary, args = []) {
   const tokens = [binary, ...(Array.isArray(args) ? args : [])];
@@ -567,8 +574,8 @@ export function quoteWindowsCmdInvocation(binary, args = []) {
     if (typeof token !== "string") {
       throw new TypeError("Windows command arguments must be strings");
     }
-    if (/[\0\r\n]/.test(token)) {
-      throw new WorkspaceError("INVALID_AGENT_REQUEST", "Control character rejected in Windows command argument", {
+    if (/[\0\r\n"%!]/.test(token)) {
+      throw new WorkspaceError("INVALID_AGENT_REQUEST", "Unsafe character rejected in Windows command argument", {
         status: 400,
       });
     }
@@ -576,31 +583,9 @@ export function quoteWindowsCmdInvocation(binary, args = []) {
 
   const escapeToken = (token) => {
     if (token.length === 0) return "\"\"";
-    let out = "";
-    let segment = "";
-
-    const flushSegment = () => {
-      if (segment.length === 0) return;
-      // Double trailing backslashes before closing quote for CommandLineToArgvW.
-      const safeSegment = segment.replace(/(\\+)$/u, "$1$1");
-      out += `"${safeSegment}"`;
-      segment = "";
-    };
-
-    for (let i = 0; i < token.length; i += 1) {
-      const ch = token[i];
-      if (ch === "%" || ch === "!") {
-        flushSegment();
-        out += `^${ch}`;
-      } else if (ch === "\"") {
-        flushSegment();
-        out += "\\^\"";
-      } else {
-        segment += ch;
-      }
-    }
-    flushSegment();
-    return out;
+    // Double trailing backslashes before closing quote for CommandLineToArgvW.
+    const safeSegment = token.replace(/(\\+)$/u, "$1$1");
+    return `"${safeSegment}"`;
   };
 
   return `"${tokens.map(escapeToken).join(" ")}"`;
@@ -687,7 +672,8 @@ export function spawnAgentProcess(binary, args = [], {
 }
 
 function hasExited(child) {
-  return !child || child.exitCode !== null || child.signalCode !== null;
+  if (!child || !child.pid) return true;
+  return child.exitCode !== null || child.signalCode !== null;
 }
 
 function waitForExit(child, timeoutMs) {

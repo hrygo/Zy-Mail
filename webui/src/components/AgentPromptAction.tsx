@@ -273,7 +273,7 @@ function ConnectedAgentPromptAction({
   const handleOneShotProvider = (providerId: AgentProviderId) => {
     setMenuOpen(false);
     setQuickOpen(false);
-    if (isSlotStarting) return;
+    if (isSlotRunning || isSlotStarting) return;
     void ctx.startRun({ sourceKind, prompt, meta, resetKey, providerId });
   };
 
@@ -367,6 +367,8 @@ function ConnectedAgentPromptAction({
               key={provider.providerId}
               type="button"
               role="menuitem"
+              disabled={isBusy}
+              title={isBusy ? "当前已有分析任务运行中" : undefined}
               className="agent-prompt-action__menu-item"
               onClick={() => handleOneShotProvider(provider.providerId)}
             >

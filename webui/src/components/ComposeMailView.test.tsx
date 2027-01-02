@@ -3937,3 +3937,151 @@ test("falls back to starter checklist for source-action slash command on a new m
   expect(editor.innerHTML).toContain("待办事项确认：");
   expect(editor.innerHTML).toContain("事项 1（责任人 · 截止时间）");
 });
+
+test("R2-M20: applyReplyBackfill rolls back DOM/HTML/backup atomically on save failure and never double-appends on retry", async () => {
+  vi.useFakeTimers();
+  const replySession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_backfill_rollback_1",
+    version: 1,
+    intent: { mode: "reply", reply_scope: "sender", source: null },
+    html_body: '<p>原草稿正文</p><div data-mail-block="signature">-- 签名</div>',
+    text_body: "原草稿正文",
+  };
+  let failOnce = true;
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>(async (_id, body) => {
+    if (failOnce) {
+      failOnce = false;
+      throw new WorkspaceApiError("SERVICE_UNAVAILABLE", "临时网络故障", 503, null, true);
+    }
+    return {
+      ...replySession,
+      version: 2,
+      html_body: body.html_body ?? replySession.html_body,
+    };
+  });
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(replySession),
+    updateHumanCompose,
+  });
+
+  let liveController: import("./ComposeMailView").ComposeMailLiveController | null = null;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(
+      <ComposeMailView
+        composeId={replySession.compose_id}
+        api={api}
+        undoBufferMs={0}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const editor = container.querySelector(".compose-editor") as HTMLDivElement;
+  expect(editor.innerHTML).toContain("原草稿正文");
+  const beforeHtml = editor.innerHTML;
+
+  // 1. Failed backfill must reject, restore editor DOM & backup, and schedule NO retry timer
+  const caught: { error: Error | null } = { error: null };
+  await act(async () => {
+    try {
+      await liveController!.applyReplyBackfill("AI 建议补充内容", "append");
+    } catch (err) {
+      caught.error = err as Error;
+    }
+  });
+  expect(caught.error?.message).toContain("临时网络故障");
+  expect(editor.innerHTML).toBe(beforeHtml);
+  expect(editor.innerHTML).not.toContain("AI 建议补充内容");
+  expect(window.localStorage.getItem(draftBackupKey(replySession.compose_id))).toBeNull();
+
+  // Advancing timers must NOT fire a background retry or mutate server
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+
+  // 2. Retrying append succeeds and appends "AI 建议补充内容" exactly ONCE (never double-appended)
+  await act(async () => {
+    await liveController!.applyReplyBackfill("AI 建议补充内容", "append");
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(2);
+  const matches = editor.innerHTML.match(/AI 建议补充内容/g) ?? [];
+  expect(matches).toHaveLength(1);
+  expect(editor.innerHTML).toContain("原草稿正文");
+  expect(editor.innerHTML).toContain('data-mail-block="signature"');
+});
+
+test("R2-M20: handleDiscard cancels pending saveRetryTimer so discarded draft is never resurrected", async () => {
+  vi.useFakeTimers();
+  const editableSession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_discard_retry_1",
+    version: 1,
+    subject: "初始标题",
+    html_body: "<p>初始正文</p>",
+    text_body: "初始正文",
+  };
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>().mockRejectedValue(
+    new WorkspaceApiError("SERVICE_UNAVAILABLE", "服务重启中", 503, null, true),
+  );
+  const discardHumanCompose = vi.fn().mockResolvedValue({
+    ...editableSession,
+    status: "discarded",
+    version: 2,
+  });
+  const api = createApi({
+    humanComposeSession: vi.fn().mockResolvedValue(editableSession),
+    updateHumanCompose,
+    discardHumanCompose,
+  });
+
+  await mount(api, editableSession.compose_id);
+
+  const subjectInput = container!.querySelector<HTMLInputElement>("#compose-subject")!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(subjectInput, "触发自动保存重试");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Trigger initial debounced autosave (700ms) -> fails with retryable 503 and arms 1000ms saveRetryTimer
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+
+  // User types again while retry timer is still pending -> markDirty sets saveState="idle" so Discard is clickable
+  await act(async () => {
+    setter?.call(subjectInput, "触发后立即放弃");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Immediately discard before the 1000ms retry timer (or new 700ms debounce) fires
+  const discardBtn = Array.from(container!.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "放弃",
+  )!;
+  expect(discardBtn.disabled).toBe(false);
+  await act(async () => discardBtn.click());
+  const confirmBtn = Array.from(container!.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "确认放弃",
+  );
+  expect(confirmBtn).toBeDefined();
+  await act(async () => {
+    confirmBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(discardHumanCompose).toHaveBeenCalledTimes(1);
+
+  // Advancing timers past all retry backoffs must NOT call updateHumanCompose again
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+});

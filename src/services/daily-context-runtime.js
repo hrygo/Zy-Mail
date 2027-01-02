@@ -61,7 +61,7 @@ export async function prepareLocalDailyContext({db,briefing,principal,signer,mem
         complete:result.search_complete&&exact.length<=30&&items.length<=30,reason:result.coverage};},
   }});
 }
-export function readLocalDailyContext({input,principal,signer,briefing}) {
-  return readDailyContextPage({input,principal,signer,briefing,
-    context:JSON.parse(readFileSync(paths.analysisContext,'utf8')),pages:JSON.parse(readFileSync(paths.analysisContextPages,'utf8'))});
+export function readLocalDailyContext({input,principal,signer,briefing,db=null,runtimePaths=paths}) {
+  return readDailyContextPage({input,principal,signer,briefing,db,
+    context:JSON.parse(readFileSync(runtimePaths.analysisContext,'utf8')),pages:JSON.parse(readFileSync(runtimePaths.analysisContextPages,'utf8'))});
 }

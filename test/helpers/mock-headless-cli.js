@@ -354,7 +354,7 @@ function buildCodexEvents({ scenario, prompt, zyMailResults }) {
   return events;
 }
 
-function buildClaudeEvents({ scenario, prompt, zyMailResults }) {
+function buildClaudeEvents({ scenario, prompt, zyMailResults, includePartialMessages = false }) {
   const events = [
     { type: "system", subtype: "init", session_id: "sess_mock_claude_1" },
   ];
@@ -436,15 +436,17 @@ function buildClaudeEvents({ scenario, prompt, zyMailResults }) {
     : (scenario.responseText ?? "小原邮件分析：确认方案 🚀");
 
   if (Array.isArray(scenario.textDeltas) && scenario.textDeltas.length > 0) {
-    for (const delta of scenario.textDeltas) {
-      events.push({
-        type: "stream_event",
-        event: {
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "text_delta", text: String(delta) },
-        },
-      });
+    if (includePartialMessages) {
+      for (const delta of scenario.textDeltas) {
+        events.push({
+          type: "stream_event",
+          event: {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: String(delta) },
+          },
+        });
+      }
     }
     events.push({
       type: "assistant",
@@ -592,8 +594,9 @@ async function main() {
     ? executeZyMailCommands(scenario.execZyMailCommands, auditFile)
     : [];
 
+  const includePartialMessages = parsed.passthroughArgs.includes("--include-partial-messages");
   const events = mode === "claude"
-    ? buildClaudeEvents({ scenario, prompt: resolvedPrompt, zyMailResults })
+    ? buildClaudeEvents({ scenario, prompt: resolvedPrompt, zyMailResults, includePartialMessages })
     : buildCodexEvents({ scenario, prompt: resolvedPrompt, zyMailResults });
 
   await writeLines(events, {

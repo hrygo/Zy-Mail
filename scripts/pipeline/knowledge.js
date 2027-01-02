@@ -38,6 +38,7 @@ import { createKnowledgeWriter } from "../../src/knowledge/source-capture.js";
 import { createTermService } from "../../src/knowledge/terms.js";
 import { createWriteService } from "../../src/knowledge/write.js";
 import { paths } from "../../src/paths.js";
+import { assertAgentWorkspacePath } from "../../src/services/agent-workspace-path.js";
 import { isIdempotencyKey } from "../../src/workspace/ids.js";
 import { createObjectStore } from "../../src/workspace/object-store.js";
 
@@ -161,6 +162,10 @@ function parseInvocation() {
  * symlink, no oversized payload, no silent replacement of invalid bytes.
  */
 function parseInputFile(inputPath) {
+  assertAgentWorkspacePath(inputPath, {
+    kind: "input",
+    onError: () => argumentError("INVALID_ARGUMENT"),
+  });
   let stat;
   try {
     stat = lstatSync(inputPath);

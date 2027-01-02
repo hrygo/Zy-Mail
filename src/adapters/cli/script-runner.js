@@ -65,10 +65,16 @@ export function missingAgentScriptResult(command, effects) {
 }
 
 function runAgentScript(scriptPath, commandName, extraArgs = [], stdin = null) {
+  const callerCwd = process.env.ZYMAIL_CALLER_CWD || process.cwd();
   return new Promise((resolveRun) => {
     const child = spawn(process.execPath, [...isolationExecArgv(), scriptPath, ...resolveCallerPaths(extraArgs, commandName).filter((value) => value !== "--agent-json")], {
       cwd: PKG_ROOT,
-      env: { ...process.env, ZYMAIL_AGENT_JSON: "1", ZYMAIL_COMMAND: commandName },
+      env: {
+        ...process.env,
+        ZYMAIL_AGENT_JSON: "1",
+        ZYMAIL_COMMAND: commandName,
+        ZYMAIL_CALLER_CWD: callerCwd,
+      },
       stdio: [stdin === null ? "inherit" : "pipe", "pipe", "pipe"],
     });
     if (stdin !== null) {
@@ -179,6 +185,9 @@ export function canRunAgentScriptInProcess(entry, invocationArgs) {
 
 export async function runInProcessAgentScript(scriptPath, commandName, extraArgs = []) {
   const resolvedArgs = resolveCallerPaths(extraArgs, commandName).filter((value) => value !== "--agent-json");
+  if (!process.env.ZYMAIL_CALLER_CWD) {
+    process.env.ZYMAIL_CALLER_CWD = process.cwd();
+  }
   process.env.ZYMAIL_AGENT_JSON = "1";
   process.env.ZYMAIL_COMMAND = commandName;
   process.chdir(PKG_ROOT);

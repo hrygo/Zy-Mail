@@ -31,7 +31,7 @@ import {
   spawnAgentProcess,
   terminateProcessTree,
 } from "./env-builder.js";
-import { getProviderSpec } from "./registry.js";
+import { getProviderSpec, resolveHeadlessArgs } from "./registry.js";
 import {
   AUTH_REQUIRED_RE,
   OUTDATED_BINARY_RE,
@@ -98,7 +98,7 @@ function assertHeadlessArgsSafe(args) {
  * mode directly from the provider registry (single source of truth).
  * Prompts are always delivered over stdin, never via argv.
  */
-export function buildHeadlessArgs(providerId) {
+export function buildHeadlessArgs(providerId, { platform = process.platform } = {}) {
   assertSupportedHeadlessProvider(providerId);
   const spec = getProviderSpec(providerId);
   if (!spec?.headlessCommand || !Array.isArray(spec.headlessCommand.args)) {
@@ -108,7 +108,7 @@ export function buildHeadlessArgs(providerId) {
       { status: 400, retryable: false },
     );
   }
-  const args = [...spec.headlessCommand.args];
+  const args = resolveHeadlessArgs(spec, platform);
   assertHeadlessArgsSafe(args);
   return args;
 }
@@ -462,7 +462,7 @@ export function createHeadlessDriver({
 
     const args = Array.isArray(providedArgs) && providedArgs.length > 0
       ? [...providedArgs]
-      : buildHeadlessArgs(providerId);
+      : buildHeadlessArgs(providerId, { platform });
     assertHeadlessArgsSafe(args);
 
     const child = spawnAgentProcess(binary, args, {
@@ -484,6 +484,8 @@ export function createHeadlessDriver({
     let stopReason = "end_turn";
     let usage = null;
     let detectedError = null;
+    let transientError = null;
+    let terminalSuccess = false;
     let callSeq = 0;
 
     // Provider-specific deduplication state.
@@ -555,7 +557,7 @@ export function createHeadlessDriver({
       if (type === "item.started") {
         const item = event.item;
         if (item?.type === "command_execution") {
-          const callId = String(item.id || `codex_call_${++callSeq}`);
+          const callId = String(item.id || `t${turnIndex}_codex_call_${++callSeq}`);
           const rawCommand = extractCommandString(item.command ?? item.cmd ?? item.args);
           emitToolCallOnce({
             callId,
@@ -621,7 +623,7 @@ export function createHeadlessDriver({
         if (!item || typeof item !== "object") return;
 
         if (item.type === "command_execution") {
-          const callId = String(item.id || `codex_call_${++callSeq}`);
+          const callId = String(item.id || `t${turnIndex}_codex_call_${++callSeq}`);
           const rawCommand = extractCommandString(item.command ?? item.cmd ?? item.args);
           const info = emitToolCallOnce({
             callId,
@@ -678,6 +680,8 @@ export function createHeadlessDriver({
       }
 
       if (type === "turn.completed") {
+        terminalSuccess = true;
+        transientError = null;
         const parsedUsage = normalizeUsage(event.usage);
         if (parsedUsage) usage = parsedUsage;
         if (typeof event.stop_reason === "string" && event.stop_reason) {
@@ -694,7 +698,7 @@ export function createHeadlessDriver({
         return;
       }
 
-      if (type === "turn.failed" || type === "error") {
+      if (type === "turn.failed") {
         const msg = String(
           event.error?.message
           || (typeof event.error === "string" ? event.error : "")
@@ -702,6 +706,17 @@ export function createHeadlessDriver({
           || "Codex headless turn failed",
         );
         detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout);
+        return;
+      }
+
+      if (type === "error") {
+        const msg = String(
+          event.error?.message
+          || (typeof event.error === "string" ? event.error : "")
+          || event.message
+          || "Codex headless transient error",
+        );
+        transientError = classifyHeadlessError(msg, stderr, nonJsonStdout);
       }
     };
 
@@ -735,7 +750,7 @@ export function createHeadlessDriver({
           if (block.type === "text" && typeof block.text === "string" && block.text.length > 0) {
             messageText += block.text;
           } else if (block.type === "tool_use") {
-            const callId = String(block.id || `claude_call_${++callSeq}`);
+            const callId = String(block.id || `t${turnIndex}_claude_call_${++callSeq}`);
             const rawCommand = extractCommandString(
               block.input?.command ?? block.input?.argv ?? block.name ?? "Bash",
             );
@@ -767,7 +782,7 @@ export function createHeadlessDriver({
         const content = Array.isArray(message?.content) ? message.content : [];
         for (const block of content) {
           if (!block || typeof block !== "object" || block.type !== "tool_result") continue;
-          const callId = String(block.tool_use_id || block.id || `claude_call_${++callSeq}`);
+          const callId = String(block.tool_use_id || block.id || `t${turnIndex}_claude_call_${++callSeq}`);
           const info = emitToolCallOnce({
             callId,
             title: "Tool call",
@@ -814,6 +829,9 @@ export function createHeadlessDriver({
           detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout);
           return;
         }
+
+        terminalSuccess = true;
+        transientError = null;
 
         if (typeof event.result === "string" && event.result.length > 0 && assistantMarkdown.length === 0) {
           emitTextDelta(event.result);
@@ -960,7 +978,7 @@ export function createHeadlessDriver({
       // 2. flush residual non-empty lineBuffer
       // 3. flush any pending lone surrogate
       // 4. return final assistantMarkdown for synchronous DB UPDATE before turn_completed
-      if (!entry.abortedForError) {
+      if (!entry.aborted && !entry.abortedForError) {
         const stdoutTail = stdoutDecoder.end();
         if (stdoutTail) {
           lineBuffer += stdoutTail;
@@ -978,9 +996,9 @@ export function createHeadlessDriver({
           }
           lineBuffer = "";
         }
-      }
-      if (pendingHighSurrogate) {
-        emitTextDelta("", { finalFlush: true });
+        if (pendingHighSurrogate) {
+          emitTextDelta("", { finalFlush: true });
+        }
       }
 
       const stderrTail = stderrDecoder.end();
@@ -1004,6 +1022,10 @@ export function createHeadlessDriver({
 
       if (detectedError) {
         throw detectedError;
+      }
+
+      if (transientError && (code !== 0 || !terminalSuccess)) {
+        throw transientError;
       }
 
       if (code !== 0) {

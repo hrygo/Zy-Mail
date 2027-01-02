@@ -2,7 +2,6 @@ import "./helpers/agent-test-env.js";
 
 import assert from "node:assert/strict";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -11,7 +10,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +29,10 @@ import {
 } from "../src/adapters/sidecar/services/agent-runtime/registry.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH } from "./helpers/mock-acp-agent.js";
+import {
+  writeMockAgentLauncher,
+  writeMockNodeInlineLauncher,
+} from "./helpers/mock-agent-launcher.js";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const REAL_SKILL_DIR = join(REPO_ROOT, "skill");
@@ -38,7 +41,7 @@ function sleep(ms) {
   return new Promise((resolveFn) => setTimeout(resolveFn, ms));
 }
 
-async function waitUntil(predicate, { timeoutMs = 6000, intervalMs = 20, label = "condition" } = {}) {
+async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label = "condition" } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const value = await predicate();
@@ -48,35 +51,26 @@ async function waitUntil(predicate, { timeoutMs = 6000, intervalMs = 20, label =
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
 }
 
-function writeExecutable(filePath, content) {
-  mkdirSync(dirname(filePath), { recursive: true });
-  writeFileSync(filePath, content, { encoding: "utf8", mode: 0o755 });
-  chmodSync(filePath, 0o755);
-  return filePath;
-}
-
-function writeMockAcpScript(ctx, filePath, { scenario = {} } = {}) {
+function writeMockAcpScript(ctx, filePath, { scenario = {}, platform = process.platform } = {}) {
   const scenarioDir = join(ctx.caseRoot, "scenarios");
   mkdirSync(scenarioDir, { recursive: true });
   const key = filePath.replace(/[^A-Za-z0-9_-]/g, "_").slice(-48);
   const scenarioPath = join(scenarioDir, `${key}.scenario.json`);
   writeFileSync(scenarioPath, JSON.stringify(scenario, null, 2), "utf8");
-  const script = [
-    "#!/bin/sh",
-    `exec '${process.execPath}' '${MOCK_ACP_AGENT_PATH}' --scenario-file '${scenarioPath}' "$@"`,
-    "",
-  ].join("\n");
-  return writeExecutable(filePath, script);
+  return writeMockAgentLauncher(dirname(filePath), basename(filePath), {
+    scriptPath: MOCK_ACP_AGENT_PATH,
+    extraArgs: ["--scenario-file", scenarioPath],
+    platform,
+  });
 }
 
-function writeOutdatedBinaryScript(filePath, stderrMessage = "error: unrecognized subcommand 'acp'") {
-  const script = [
-    "#!/bin/sh",
-    `echo "${stderrMessage}" >&2`,
-    "exit 2",
-    "",
-  ].join("\n");
-  return writeExecutable(filePath, script);
+function writeOutdatedBinaryScript(filePath, stderrMessage = "error: unrecognized subcommand 'acp'", { platform = process.platform } = {}) {
+  return writeMockNodeInlineLauncher(
+    dirname(filePath),
+    basename(filePath),
+    `process.stderr.write(${JSON.stringify(`${stderrMessage}\n`)});\nprocess.exit(2);\n`,
+    { platform },
+  );
 }
 
 function insertTestEmail(db, id, subject = "P3/P4 Test Mail") {
@@ -197,7 +191,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     const winBin2 = join(ctx.caseRoot, "win-bin-2");
     mkdirSync(winBin1, { recursive: true });
     mkdirSync(winBin2, { recursive: true });
-    const winAgyPath = writeExecutable(join(winBin2, "agy.cmd"), "@echo off\r\n");
+    const winAgyPath = writeMockNodeInlineLauncher(winBin2, "agy", "process.exit(0);\n", { platform: "win32" });
     const winDiscovery = createDiscoveryService({
       zymailHome: ctx.zymailHome,
       home: ctx.home,
@@ -217,15 +211,14 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     const fakeApps = join(ctx.caseRoot, "Applications");
     const userAppAgy = join(ctx.home, "Applications", "Antigravity.app", "Contents", "Resources", "app", "bin", "agy");
     const sysAppAgy = join(fakeApps, "Antigravity.app", "Contents", "Resources", "app", "bin", "agy");
-    const pathBinDir = join(ctx.caseRoot, "path-bin");
-    const pathAgy = join(pathBinDir, "agy");
+    const darwinPathBinDir = join(ctx.caseRoot, "darwin-path-bin");
+    const darwinPathAgy = join(darwinPathBinDir, "agy");
     const customAgy = join(ctx.caseRoot, "custom-bin", "agy");
 
-    const envWithPath = { ...ctx.env, PATH: pathBinDir };
-    const discovery = createDiscoveryService({
+    const darwinDiscovery = createDiscoveryService({
       zymailHome: ctx.zymailHome,
       home: ctx.home,
-      env: envWithPath,
+      env: { ...ctx.env, PATH: darwinPathBinDir },
       platform: "darwin",
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
@@ -234,26 +227,43 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     });
 
     // Initially missing everywhere.
-    assert.equal(discovery.resolveRuntimeExecutable("antigravity").runtime, "not_installed");
+    assert.equal(darwinDiscovery.resolveRuntimeExecutable("antigravity").runtime, "not_installed");
 
     // 4. User ~/Applications app bundle
-    writeExecutable(userAppAgy, "#!/bin/sh\nexit 0\n");
-    assert.equal(discovery.resolveRuntimeExecutable("antigravity").binaryPath, realpathSync(userAppAgy));
+    const userAppAgyPath = writeMockNodeInlineLauncher(dirname(userAppAgy), basename(userAppAgy), "process.exit(0);\n", { platform: "darwin" });
+    assert.equal(darwinDiscovery.resolveRuntimeExecutable("antigravity").binaryPath, realpathSync(userAppAgyPath));
 
     // 3. System /Applications app bundle beats ~/Applications
-    writeExecutable(sysAppAgy, "#!/bin/sh\nexit 0\n");
-    assert.equal(discovery.resolveRuntimeExecutable("antigravity").binaryPath, realpathSync(sysAppAgy));
+    const sysAppAgyPath = writeMockNodeInlineLauncher(dirname(sysAppAgy), basename(sysAppAgy), "process.exit(0);\n", { platform: "darwin" });
+    assert.equal(darwinDiscovery.resolveRuntimeExecutable("antigravity").binaryPath, realpathSync(sysAppAgyPath));
 
     // 2. Extended PATH beats app bundle
-    writeOutdatedBinaryScript(pathAgy, "error: unrecognized subcommand 'acp'");
-    assert.equal(discovery.resolveRuntimeExecutable("antigravity").binaryPath, realpathSync(pathAgy));
+    const darwinPathAgyPath = writeOutdatedBinaryScript(darwinPathAgy, "error: unrecognized subcommand 'acp'", { platform: "darwin" });
+    assert.equal(darwinDiscovery.resolveRuntimeExecutable("antigravity").binaryPath, realpathSync(darwinPathAgyPath));
 
     // 1. customBinaryPath beats PATH
-    writeExecutable(customAgy, "#!/bin/sh\nexit 0\n");
+    const customAgyPath = writeMockNodeInlineLauncher(dirname(customAgy), basename(customAgy), "process.exit(0);\n", { platform: "darwin" });
     assert.equal(
-      discovery.resolveRuntimeExecutable("antigravity", { customBinaryPath: customAgy }).binaryPath,
-      realpathSync(customAgy),
+      darwinDiscovery.resolveRuntimeExecutable("antigravity", { customBinaryPath: customAgyPath }).binaryPath,
+      realpathSync(customAgyPath),
     );
+
+    // Live cross-platform execution for outdated_binary cache -> upgrade -> ACP turn.
+    const pathBinDir = join(ctx.caseRoot, "path-bin");
+    const pathAgyBase = join(pathBinDir, "agy");
+    writeOutdatedBinaryScript(pathAgyBase, "error: unrecognized subcommand 'acp'");
+
+    const envWithPath = { ...ctx.env, PATH: pathBinDir };
+    const discovery = createDiscoveryService({
+      zymailHome: ctx.zymailHome,
+      home: ctx.home,
+      env: envWithPath,
+      platform: process.platform,
+      skillSourceDir: REAL_SKILL_DIR,
+      appVersion: "2.7.0",
+      includeSystemDirs: false,
+      systemApplicationsDir: fakeApps,
+    });
 
     // Connect against outdated `agy` -> 422 AGENT_OUTDATED_BINARY, no skill dir / DB row, cached overlay.
     const manager = trackManager(createAgentRuntimeManager({
@@ -265,7 +275,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       discovery,
       skillSourceDir: REAL_SKILL_DIR,
       tmpRoot: ctx.caseRoot,
-      timers: { handshakeTimeoutMs: 5000, processKillGraceMs: 500 },
+      timers: { handshakeTimeoutMs: 10_000, processKillGraceMs: 1000 },
     }));
     manager.init();
 
@@ -282,13 +292,13 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
     assert.equal(afterOutdated.activeTransport, null);
 
     // Upgrade binary in place & bump mtimeMs -> cache invalidates automatically.
-    writeMockAcpScript(ctx, pathAgy, {
+    const upgradedPathAgy = writeMockAcpScript(ctx, pathAgyBase, {
       scenario: {
         chunks: ["Antigravity ACP ready."],
       },
     });
     const bumped = new Date(Date.now() + 10_000);
-    utimesSync(pathAgy, bumped, bumped);
+    utimesSync(upgradedPathAgy, bumped, bumped);
 
     const afterUpgrade = manager.listProviders({ refresh: true }).providers.find((p) => p.providerId === "antigravity");
     assert.equal(afterUpgrade.health.runtime, "acp_ready");
@@ -420,7 +430,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       "current",
     );
 
-    // POSIX ~/.opencode/bin/opencode discovery + outdated_binary cache + ACP connect & run.
+    // ~/.opencode/bin/opencode discovery + outdated_binary cache + ACP connect & run.
     const ocBin = join(ctx.home, ".opencode", "bin", "opencode");
     writeOutdatedBinaryScript(ocBin, "unknown command 'acp'");
     const envClean = { ...ctx.env, PATH: "" };
@@ -428,7 +438,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       zymailHome: ctx.zymailHome,
       home: ctx.home,
       env: envClean,
-      platform: "darwin",
+      platform: process.platform,
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
       includeSystemDirs: false,
@@ -443,7 +453,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       discovery,
       skillSourceDir: REAL_SKILL_DIR,
       tmpRoot: ctx.caseRoot,
-      timers: { handshakeTimeoutMs: 5000, processKillGraceMs: 500 },
+      timers: { handshakeTimeoutMs: 10_000, processKillGraceMs: 1000 },
     }));
     manager.init();
 
@@ -459,11 +469,11 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       "outdated_binary",
     );
 
-    writeMockAcpScript(ctx, ocBin, {
+    const upgradedOcBin = writeMockAcpScript(ctx, ocBin, {
       scenario: { chunks: ["OpenCode ACP OK."] },
     });
     const bumped = new Date(Date.now() + 10_000);
-    utimesSync(ocBin, bumped, bumped);
+    utimesSync(upgradedOcBin, bumped, bumped);
 
     const connected = await manager.connectProvider("opencode");
     assert.equal(connected.handshake.transport, "acp");
@@ -502,7 +512,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       zymailHome: ctx.zymailHome,
       home: ctx.home,
       env: envClean,
-      platform: "darwin",
+      platform: process.platform,
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
       includeSystemDirs: false,
@@ -517,7 +527,7 @@ describe("T11: P3 Antigravity, P4 OpenCode & 5-Provider full matrix", () => {
       discovery,
       skillSourceDir: REAL_SKILL_DIR,
       tmpRoot: ctx.caseRoot,
-      timers: { handshakeTimeoutMs: 5000, processKillGraceMs: 500 },
+      timers: { handshakeTimeoutMs: 10_000, processKillGraceMs: 1000 },
     }));
     manager.init();
 

@@ -694,4 +694,232 @@ describe("AgentRunDrawer SSE streaming, permissions, gap recovery, and retry", (
     });
     expect(MockEventSource.instances).toHaveLength(2);
   });
+
+  it("keys toolTraces by turnIndex:callId so Turn 2 colliding callId never overwrites or drops Turn 1 traces (R2-M03)", async () => {
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_collide"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "多轮分析" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const es = MockEventSource.instances[0];
+    await act(async () => {
+      es.emit("snapshot", {
+        snapshotSeq: 6,
+        run: makeRun({ runId: "ar_collide", status: "completed", latestTurnIndex: 2 }),
+        turns: [
+          makeTurn({ runId: "ar_collide", turnId: "t_1", turnIndex: 1, status: "completed", assistantMarkdown: "第一轮完成" }),
+          makeTurn({ runId: "ar_collide", turnId: "t_2", turnIndex: 2, status: "completed", assistantMarkdown: "第二轮完成" }),
+        ],
+        pendingPermissions: [],
+      });
+
+      // Turn 1 and Turn 2 both reuse callId="call_1" (e.g. Codex/ACP per-turn call numbering)
+      es.emit("turn_started", { turnId: "t_1", turnIndex: 1 }, "1");
+      es.emit("tool_call", { callId: "call_1", title: "第一轮查邮件", commandDisplay: "zy-mail show 12", level: "L1" }, "2");
+      es.emit("tool_result", { callId: "call_1", ok: true, durationMs: 12, summary: "T1成功" }, "3");
+      es.emit("turn_started", { turnId: "t_2", turnIndex: 2 }, "4");
+      es.emit("tool_call", { callId: "call_1", title: "第二轮建草稿", commandDisplay: "zy-mail draft prepare", level: "L2" }, "5");
+      es.emit("tool_result", { callId: "call_1", ok: false, durationMs: 45, summary: "T2失败" }, "6");
+    });
+
+    const turn1El = container.querySelector('[data-testid="agent-run-turn-1"]')!;
+    const turn2El = container.querySelector('[data-testid="agent-run-turn-2"]')!;
+    expect(turn1El.textContent).toContain("第一轮查邮件");
+    expect(turn1El.textContent).toContain("T1成功");
+    expect(turn1El.textContent).toContain("完成 (12ms)");
+    expect(turn1El.textContent).not.toContain("第二轮建草稿");
+    expect(turn2El.textContent).toContain("第二轮建草稿");
+    expect(turn2El.textContent).toContain("T2失败");
+    expect(turn2El.textContent).toContain("失败");
+    expect(turn2El.textContent).not.toContain("第一轮查邮件");
+  });
+
+  it("clears pendingPermissions immediately on handleCancelRun and guards against stale run switches (R2-M19)", async () => {
+    let resolveCancelA: ((res: Response) => void) | null = null;
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/agent-runs/ar_perm_cancel/cancel" && init?.method === "POST") {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, status: "cancelled" }), { status: 200 }));
+      }
+      if (url === "/api/agent-runs/ar_a/cancel" && init?.method === "POST") {
+        return new Promise<Response>((resolve) => {
+          resolveCancelA = resolve;
+        });
+      }
+      return Promise.resolve(new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const perm: PendingPermissionDto = {
+      reqId: "perm_cancel_1",
+      runId: "ar_perm_cancel",
+      turnIndex: 1,
+      scopeKey: "zy-mail:draft:prepare",
+      title: "待取消的审批",
+      commandDisplay: "zy-mail draft prepare",
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_perm_cancel"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "分析" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      MockEventSource.instances[0].emit("snapshot", {
+        snapshotSeq: 2,
+        run: makeRun({ runId: "ar_perm_cancel", status: "waiting_permission" }),
+        turns: [makeTurn({ runId: "ar_perm_cancel", status: "waiting_permission" })],
+        pendingPermissions: [perm],
+      });
+    });
+
+    expect(container.querySelector('[data-testid="agent-permission-card-perm_cancel_1"]')).not.toBeNull();
+
+    // Clicking cancel must clear pendingPermissions immediately on HTTP 200
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="agent-run-cancel-btn"]')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="agent-permission-card-perm_cancel_1"]')).toBeNull();
+    expect(container.textContent).toContain("已取消");
+
+    // Stale run switch guard: start cancelling ar_a, switch drawer to ar_b before ar_a resolves
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_a"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "A" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+    const esA = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      esA.emit("snapshot", {
+        snapshotSeq: 1,
+        run: makeRun({ runId: "ar_a", status: "running", title: "会话A" }),
+        turns: [makeTurn({ runId: "ar_a", status: "running" })],
+        pendingPermissions: [],
+      });
+    });
+
+    // Kick off cancel on ar_a (stays pending)
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="agent-run-cancel-btn"]')?.click();
+      await Promise.resolve();
+    });
+
+    // Switch drawer to ar_b while ar_a cancel is still in flight
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_b"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "B" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+    const esB = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      esB.emit("snapshot", {
+        snapshotSeq: 1,
+        run: makeRun({ runId: "ar_b", status: "running", title: "会话B" }),
+        turns: [makeTurn({ runId: "ar_b", status: "running", assistantMarkdown: "B进行中" })],
+        pendingPermissions: [],
+      });
+    });
+
+    // Now resolve stale ar_a cancel response — must NOT flip ar_b to cancelled!
+    await act(async () => {
+      resolveCancelA?.(new Response(JSON.stringify({ ok: true, status: "cancelled" }), { status: 200 }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("运行中");
+    expect(container.textContent).not.toContain("已取消");
+    expect(container.textContent).toContain("B进行中");
+  });
+
+  it("caps consecutive text_delta gap-recovery reconnects per turn with backoff (R2-M19)", async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_gap_cap"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "gap test" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const emitStaleSnapshotAndGap = async () => {
+      const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+      await act(async () => {
+        es.emit("snapshot", {
+          snapshotSeq: 1,
+          run: makeRun({ runId: "ar_gap_cap", status: "running" }),
+          turns: [makeTurn({ runId: "ar_gap_cap", status: "running", assistantMarkdown: "hi" })],
+          pendingPermissions: [],
+        });
+      });
+      await act(async () => {
+        es.emit("text_delta", { turnIndex: 1, offset: 50, delta: "future" });
+      });
+    };
+
+    // Attempt 1 (immediate reconnect -> 2 instances)
+    await emitStaleSnapshotAndGap();
+    await act(async () => { await Promise.resolve(); });
+    expect(MockEventSource.instances).toHaveLength(2);
+
+    // Attempt 2 (500ms backoff -> 3 instances)
+    await emitStaleSnapshotAndGap();
+    expect(MockEventSource.instances).toHaveLength(2);
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+      await Promise.resolve();
+    });
+    expect(MockEventSource.instances).toHaveLength(3);
+
+    // Attempt 3 (1000ms backoff -> 4 instances)
+    await emitStaleSnapshotAndGap();
+    expect(MockEventSource.instances).toHaveLength(3);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    expect(MockEventSource.instances).toHaveLength(4);
+
+    // 4th consecutive gap exceeds cap (3) -> paused, no further EventSource spawned
+    await emitStaleSnapshotAndGap();
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+    expect(MockEventSource.instances).toHaveLength(4);
+    expect(container.querySelector('[data-testid="agent-run-reconnecting"]')).toBeNull();
+  });
 });

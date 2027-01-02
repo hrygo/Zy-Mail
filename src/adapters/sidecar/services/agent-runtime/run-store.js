@@ -34,6 +34,33 @@ export const ENDPOINT_CREATE_MESSAGE = "POST /api/agent-runs/:runId/messages";
 const ISO_UTC_24_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const RUN_ID_RE = /^ar_[A-Za-z0-9_-]+$/;
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+const SQLITE_IN_CHUNK_SIZE = 400;
+
+function queryLiveDraftIds(db, draftIds) {
+  const liveSet = new Set();
+  for (let i = 0; i < draftIds.length; i += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = draftIds.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db.prepare(
+      `SELECT draft_id FROM mail_drafts WHERE status <> 'cancelled' AND draft_id IN (${placeholders})`,
+    ).all(...chunk);
+    for (const r of rows) liveSet.add(r.draft_id);
+  }
+  return liveSet;
+}
+
+function queryLiveTodoIds(db, todoIds) {
+  const liveSet = new Set();
+  for (let i = 0; i < todoIds.length; i += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = todoIds.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db.prepare(
+      `SELECT id FROM action_items WHERE id IN (${placeholders})`,
+    ).all(...chunk);
+    for (const r of rows) liveSet.add(Number(r.id));
+  }
+  return liveSet;
+}
 
 function formatIsoUtc(now = null) {
   const date = now instanceof Date ? now : (now != null ? new Date(now) : new Date());
@@ -588,11 +615,7 @@ export class RunStore {
       if (liveDraftIds instanceof Set) {
         validDraftIds = prev.draftIds.filter((id) => liveDraftIds.has(id));
       } else {
-        const placeholders = prev.draftIds.map(() => "?").join(", ");
-        const rows = this.#db.prepare(
-          `SELECT draft_id FROM mail_drafts WHERE status <> 'cancelled' AND draft_id IN (${placeholders})`,
-        ).all(...prev.draftIds);
-        const liveSet = new Set(rows.map((r) => r.draft_id));
+        const liveSet = queryLiveDraftIds(this.#db, prev.draftIds);
         validDraftIds = prev.draftIds.filter((id) => liveSet.has(id));
       }
     }
@@ -602,11 +625,7 @@ export class RunStore {
       if (liveTodoIds instanceof Set) {
         validTodoIds = prev.todoIds.filter((id) => liveTodoIds.has(id));
       } else {
-        const placeholders = prev.todoIds.map(() => "?").join(", ");
-        const rows = this.#db.prepare(
-          `SELECT id FROM action_items WHERE id IN (${placeholders})`,
-        ).all(...prev.todoIds);
-        const liveSet = new Set(rows.map((r) => Number(r.id)));
+        const liveSet = queryLiveTodoIds(this.#db, prev.todoIds);
         validTodoIds = prev.todoIds.filter((id) => liveSet.has(id));
       }
     }
@@ -798,10 +817,15 @@ export class RunStore {
     requestFingerprint,
     prompt,
     sessionReset = false,
+    transport = null,
+    acpSessionId = undefined,
     now = null,
   }) {
     const ts = formatIsoUtc(now);
     const sessionResetInt = sessionReset ? 1 : 0;
+    if (transport !== null && transport !== undefined) {
+      assertTransport(transport);
+    }
 
     try {
       return this.#db.transaction(() => {
@@ -842,16 +866,33 @@ export class RunStore {
           ts,
         );
 
+        const setClauses = [
+          "status = 'running'",
+          "latest_turn_index = ?",
+          "error_code = NULL",
+          "error_message = NULL",
+          "updated_at = ?",
+          "completed_at = NULL",
+        ];
+        const updateParams = [nextTurnIndex, ts];
+        if (transport !== null && transport !== undefined) {
+          setClauses.push("transport = ?");
+          updateParams.push(transport);
+        }
+        if (acpSessionId !== undefined) {
+          const nextAcpSessionId = acpSessionId === null
+            ? null
+            : (typeof acpSessionId === "string" && acpSessionId.length > 0 ? acpSessionId : null);
+          setClauses.push("acp_session_id = ?");
+          updateParams.push(nextAcpSessionId);
+        }
+        updateParams.push(runId);
+
         this.#db.prepare(`
           UPDATE agent_runs
-          SET status = 'running',
-              latest_turn_index = ?,
-              error_code = NULL,
-              error_message = NULL,
-              updated_at = ?,
-              completed_at = NULL
+          SET ${setClauses.join(", ")}
           WHERE run_id = ?
-        `).run(nextTurnIndex, ts, runId);
+        `).run(...updateParams);
 
         const event = this.#appendEventInternal(runId, nextTurnIndex, "turn_started", {
           turnId,
@@ -939,10 +980,18 @@ export class RunStore {
     const pending = this.#takePendingMarkdown(runId, turnIndex);
     if (pending === undefined) return false;
     const ts = formatIsoUtc(now);
-    this.#db.prepare(
-      "UPDATE agent_run_turns SET assistant_markdown = ?, updated_at = ? WHERE run_id = ? AND turn_index = ?",
-    ).run(pending, ts, runId, turnIndex);
-    return true;
+    const result = this.#db.prepare(`
+      UPDATE agent_run_turns
+      SET assistant_markdown = ?, updated_at = ?
+      WHERE run_id = ?
+        AND turn_index = ?
+        AND status IN ('running', 'waiting_permission')
+        AND EXISTS (
+          SELECT 1 FROM agent_runs
+          WHERE run_id = ? AND status IN ('running', 'waiting_permission')
+        )
+    `).run(pending, ts, runId, turnIndex, runId);
+    return Number(result?.changes ?? 0) > 0;
   }
 
   clearMarkdownFlushes({ flush = false } = {}) {
@@ -953,9 +1002,17 @@ export class RunStore {
       if (flush) {
         try {
           const ts = formatIsoUtc();
-          this.#db.prepare(
-            "UPDATE agent_run_turns SET assistant_markdown = ?, updated_at = ? WHERE run_id = ? AND turn_index = ?",
-          ).run(entry.markdown, ts, entry.runId, entry.turnIndex);
+          this.#db.prepare(`
+            UPDATE agent_run_turns
+            SET assistant_markdown = ?, updated_at = ?
+            WHERE run_id = ?
+              AND turn_index = ?
+              AND status IN ('running', 'waiting_permission')
+              AND EXISTS (
+                SELECT 1 FROM agent_runs
+                WHERE run_id = ? AND status IN ('running', 'waiting_permission')
+              )
+          `).run(entry.markdown, ts, entry.runId, entry.turnIndex, entry.runId);
         } catch {
           // Best-effort flush on teardown.
         }
@@ -1416,25 +1473,13 @@ export class RunStore {
       for (const todoId of parsed.todoIds) allTodoIds.add(todoId);
     }
 
-    const liveDraftIds = new Set();
-    if (allDraftIds.size > 0) {
-      const list = [...allDraftIds];
-      const placeholders = list.map(() => "?").join(", ");
-      const liveRows = this.#db.prepare(
-        `SELECT draft_id FROM mail_drafts WHERE status <> 'cancelled' AND draft_id IN (${placeholders})`,
-      ).all(...list);
-      for (const r of liveRows) liveDraftIds.add(r.draft_id);
-    }
+    const liveDraftIds = allDraftIds.size > 0
+      ? queryLiveDraftIds(this.#db, [...allDraftIds])
+      : new Set();
 
-    const liveTodoIds = new Set();
-    if (allTodoIds.size > 0) {
-      const list = [...allTodoIds];
-      const placeholders = list.map(() => "?").join(", ");
-      const liveRows = this.#db.prepare(
-        `SELECT id FROM action_items WHERE id IN (${placeholders})`,
-      ).all(...list);
-      for (const r of liveRows) liveTodoIds.add(Number(r.id));
-    }
+    const liveTodoIds = allTodoIds.size > 0
+      ? queryLiveTodoIds(this.#db, [...allTodoIds])
+      : new Set();
 
     const batchLive = { liveDraftIds, liveTodoIds };
     const items = pageRows.map((row) => this.#mapRunSummaryRow(row, batchLive));
@@ -1703,13 +1748,16 @@ export class RunStore {
       }
     }
 
-    const lastErrorRow = this.#db.prepare(`
-      SELECT error_code
+    const latestSettledRow = this.#db.prepare(`
+      SELECT status, error_code
       FROM agent_runs
-      WHERE status = 'failed' AND error_code IS NOT NULL
+      WHERE status IN ('completed', 'failed')
       ORDER BY updated_at DESC, run_id DESC
       LIMIT 1
     `).get();
+    const lastErrorCode = latestSettledRow?.status === "failed"
+      ? (latestSettledRow.error_code ?? null)
+      : null;
 
     const connectionRows = this.#db.prepare(
       "SELECT provider_id, enabled, is_default FROM agent_connections WHERE enabled = 1",
@@ -1722,7 +1770,7 @@ export class RunStore {
     return {
       totals_by_status: totalsByStatus,
       active_runs: totalsByStatus.running + totalsByStatus.waiting_permission,
-      last_error_code: lastErrorRow?.error_code ?? null,
+      last_error_code: lastErrorCode,
       default_provider_id: defaultRow?.provider_id ?? null,
       enabled_providers: enabledProviders,
     };

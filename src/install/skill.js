@@ -227,7 +227,12 @@ export function installAgentSkill({
   };
 }
 
-export function rollbackAgentSkill({ skill, lockTimeoutMs, staleLockMs } = {}) {
+export function rollbackAgentSkill({
+  skill,
+  platform = process.platform,
+  lockTimeoutMs,
+  staleLockMs,
+} = {}) {
   const hosts = Array.isArray(skill?.hosts) ? skill.hosts : [];
   const receipts = Array.isArray(skill?.receipts) ? skill.receipts : [];
   const targets = Array.isArray(skill?.targets) ? skill.targets : [];
@@ -241,7 +246,7 @@ export function rollbackAgentSkill({ skill, lockTimeoutMs, staleLockMs } = {}) {
       ? candidate
       : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
     try {
-      return rollbackSkillBundle({ host, receipt, ...lockOpts });
+      return rollbackSkillBundle({ host, receipt, platform, ...lockOpts });
     } catch (error) {
       return {
         ok: false,
@@ -255,7 +260,7 @@ export function rollbackAgentSkill({ skill, lockTimeoutMs, staleLockMs } = {}) {
   let dshRollback = { ok: true, results: [] };
   if (skill?.dsh_plugin) {
     try {
-      dshRollback = rollbackDshPlugin({ dshPlugin: skill.dsh_plugin });
+      dshRollback = rollbackDshPlugin({ dshPlugin: skill.dsh_plugin, platform });
     } catch (error) {
       dshRollback = {
         ok: false,

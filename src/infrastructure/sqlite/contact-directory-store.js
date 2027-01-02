@@ -696,7 +696,52 @@ function getCachedHistoryContacts(db) {
   const entities = [];
   if (hasEntities) {
     try {
-      for (const contact of db.prepare("SELECT name, email_addr AS email FROM entities").all()) {
+      let entityRows;
+      if (agentHandoff && hasEmails) {
+        let hasEmailEntities = false;
+        try {
+          hasEmailEntities = Boolean(
+            db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_entities' LIMIT 1").get(),
+          );
+        } catch {
+          hasEmailEntities = false;
+        }
+        const entityMatchClause = hasEmailEntities
+          ? `(
+              (ent.email_addr IS NOT NULL AND TRIM(ent.email_addr) <> '' AND (
+                LOWER(TRIM(COALESCE(e.from_addr, ''))) = LOWER(TRIM(ent.email_addr))
+                OR INSTR(LOWER(COALESCE(e.to_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
+                OR INSTR(LOWER(COALESCE(e.cc_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
+              ))
+              OR EXISTS (SELECT 1 FROM email_entities ee WHERE ee.entity_id = ent.id AND ee.email_id = e.id)
+            )`
+          : `(
+              ent.email_addr IS NOT NULL AND TRIM(ent.email_addr) <> '' AND (
+                LOWER(TRIM(COALESCE(e.from_addr, ''))) = LOWER(TRIM(ent.email_addr))
+                OR INSTR(LOWER(COALESCE(e.to_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
+                OR INSTR(LOWER(COALESCE(e.cc_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
+              )
+            )`;
+        entityRows = db.prepare(`
+          SELECT ent.name, ent.email_addr AS email
+          FROM entities ent
+          WHERE NOT (
+            EXISTS (
+              SELECT 1 FROM emails e
+              WHERE ${entityMatchClause}
+                AND NOT (${nonSpamEmailSqlPredicate("e")})
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM emails e
+              WHERE ${entityMatchClause}
+                AND ${nonSpamEmailSqlPredicate("e")}
+            )
+          )
+        `).all();
+      } else {
+        entityRows = db.prepare("SELECT name, email_addr AS email FROM entities").all();
+      }
+      for (const contact of entityRows) {
         entities.push({ name: contact.name, email: contact.email });
       }
     } catch {

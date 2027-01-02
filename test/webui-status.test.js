@@ -1,14 +1,16 @@
 import "./helpers/agent-test-env.js";
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { buildWebuiServer } from "../src/webui/server.js";
 import { createDatabase } from "../src/db/driver.js";
 import { initSchema } from "../src/db/index.js";
+import { paths } from "../src/paths.js";
 import { getSystemStatus } from "../src/webui/services/status-service.js";
+import { createRunStore } from "../src/adapters/sidecar/services/agent-runtime/run-store.js";
 import { createPrincipal } from "../src/knowledge/policy.js";
 import { createWriteService } from "../src/knowledge/write.js";
 import { randomBytes } from "node:crypto";
@@ -577,6 +579,98 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       assert.equal(JSON.stringify(sanitizedStatus).includes("SHOULD_NOT_APPEAR"), false);
       assert.equal(JSON.stringify(sanitizedStatus).includes("/Users/alice"), false);
     } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("keeps GET /api/today/work-summary session_needs_action false when coremail.session is healthy and automation.agent is needs_action, and clears last_error_code on newer completed run (R2-M01)", async () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const nowIso = new Date().toISOString();
+    mkdirSync(dirname(paths.session), { recursive: true });
+    writeFileSync(paths.session, JSON.stringify({
+      sid: "healthy-r2-m01-sid",
+      cookieString: "Coremail.sid=healthy-r2-m01-sid",
+      savedAt: nowIso,
+    }), "utf8");
+    db.prepare(`
+      INSERT INTO webui_sync_state (kind, last_attempt_at, last_success_at, next_run_at, consecutive_failures)
+      VALUES ('session', ?, ?, ?, 0)
+    `).run(nowIso, nowIso, nowIso);
+
+    // Enable workbuddy and record a failed run with recoverable error AGENT_AUTH_REQUIRED
+    db.prepare(`
+      INSERT INTO agent_connections (
+        provider_id, enabled, is_default, preferred_transport, custom_binary_path, created_at, updated_at
+      ) VALUES ('workbuddy', 1, 1, 'acp', NULL, ?, ?)
+    `).run(nowIso, nowIso);
+    db.prepare(`
+      INSERT INTO agent_runs (
+        run_id, client_request_id, request_fingerprint, provider_id, transport,
+        session_cwd_key, source_kind, title, status,
+        error_code, latest_turn_index, created_at, updated_at, completed_at
+      ) VALUES (
+        'ar_r2_m01_fail', 'crq_r2_m01_fail', 'fp_r2_m01_fail', 'workbuddy', 'acp',
+        'r2_m01_fail', 'email', 'Failed run', 'failed',
+        'AGENT_AUTH_REQUIRED', 1, '2026-12-31T01:00:00.000Z', '2026-12-31T01:00:00.000Z', '2026-12-31T01:00:00.000Z'
+      )
+    `).run();
+
+    const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
+    try {
+      // Confirm coremail.session is healthy while automation.agent is needs_action
+      const preStatus = getSystemStatus({ db, probeSearch: false });
+      assert.equal(preStatus.components.find((c) => c.id === "coremail.session")?.state, "healthy");
+      assert.equal(preStatus.components.find((c) => c.id === "automation.agent")?.state, "needs_action");
+      assert.equal(preStatus.agent_runtime.last_error_code, "AGENT_AUTH_REQUIRED");
+
+      // GET /api/today/work-summary must NOT confuse automation.agent needs_action with session_needs_action
+      const workSummaryRes = await app.inject({ method: "GET", url: "/api/today/work-summary" });
+      assert.equal(workSummaryRes.statusCode, 200);
+      const workSummary = workSummaryRes.json();
+      assert.equal(workSummary.session_needs_action, false);
+      assert.equal(workSummary.session_message, null);
+
+      // Live provider health snapshots confirming all enabled providers are healthy return automation.agent to healthy
+      const recoveredBySnapshot = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: preStatus.agent_runtime,
+        agentRuntimeProviders: [
+          {
+            providerId: "workbuddy",
+            health: { runtime: "acp_ready", auth: "verified", cli: "ready", skill: "current" },
+          },
+        ],
+      });
+      assert.equal(recoveredBySnapshot.components.find((c) => c.id === "automation.agent")?.state, "healthy");
+
+      // A newer settled run with status = 'completed' clears last_error_code to null in both status-service fallback and RunStore
+      db.prepare(`
+        INSERT INTO agent_runs (
+          run_id, client_request_id, request_fingerprint, provider_id, transport,
+          session_cwd_key, source_kind, title, status,
+          error_code, latest_turn_index, created_at, updated_at, completed_at
+        ) VALUES (
+          'ar_r2_m01_ok', 'crq_r2_m01_ok', 'fp_r2_m01_ok', 'workbuddy', 'acp',
+          'r2_m01_ok', 'email', 'Recovered run', 'completed',
+          NULL, 1, '2026-12-31T02:00:00.000Z', '2026-12-31T02:00:00.000Z', '2026-12-31T02:00:00.000Z'
+        )
+      `).run();
+
+      const afterCompleted = getSystemStatus({ db, probeSearch: false });
+      assert.equal(afterCompleted.agent_runtime.last_error_code, null);
+      assert.equal(afterCompleted.components.find((c) => c.id === "automation.agent")?.state, "healthy");
+
+      const storeSummary = createRunStore({
+        db,
+        zymailHome: join(AGENT_TEST_PROCESS_ROOT, "zymail"),
+        attachmentRoot: join(AGENT_TEST_PROCESS_ROOT, "zymail", "data", "attachments"),
+      }).getStatusTotals();
+      assert.equal(storeSummary.last_error_code, null);
+    } finally {
+      rmSync(paths.session, { force: true });
       await app.close();
       db.close();
     }
