@@ -644,11 +644,22 @@ describe("SettingsPanel", () => {
     expect(text).toContain("codex");
     expect(text).toContain("claude");
     expect(text).toContain("workbuddy");
-    expect(text).toContain("已关联 8 个 DSH 环境");
     expect(text).toContain("完整重启后即可生效");
     expect(text).not.toContain("unchanged");
     expect(text).not.toContain("unverified");
     expect(text).not.toContain("CLI Wrapper");
     expect(text).not.toContain("暂未检测到需同步的宿主副本");
+
+    const rows = Array.from(el.querySelectorAll(".settings-info-row"));
+    const skillsRow = rows.find((row) =>
+      row.querySelector(".settings-info-row__label")?.textContent === "AI 助手技能（Skills）",
+    );
+    const dshRow = rows.find((row) =>
+      row.querySelector(".settings-info-row__label")?.textContent === "DSH 桌面插件（dsh-mail）",
+    );
+    expect(skillsRow?.textContent).toContain("DSH 的技能由 dsh-mail 插件内置提供，无需单独同步");
+    expect(skillsRow?.textContent).not.toContain("DSH 直接随插件提供");
+    expect(dshRow?.textContent).toContain("已关联 8 个 DSH 环境（desktop、web、headless、acp 等）");
+    expect(dshRow?.textContent).not.toContain("重启");
   });
 });

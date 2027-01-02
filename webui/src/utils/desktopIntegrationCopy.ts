@@ -90,12 +90,25 @@ export function describeSkillsIntegration(skills: DesktopIntegrationStatus["skil
     new Set([...(skills.hosts ?? []), ...(skills.unchanged ?? [])].filter(Boolean)),
   );
   const skipped = (skills.skippedHosts ?? []).filter(Boolean);
+  const hasDsh = skipped.includes("dsh");
+  const otherSkipped = skipped.filter((host) => host !== "dsh");
   if (activeHosts.length > 0) {
-    const dshNote = skipped.includes("dsh") ? "（DSH 直接随插件提供，无需重复写入）" : "";
-    return `已为以下 AI 工具同步技能：${activeHosts.join("、")}${dshNote}`;
+    const notes: string[] = [];
+    if (hasDsh) {
+      notes.push("DSH 的技能由 dsh-mail 插件内置提供，无需单独同步");
+    }
+    if (otherSkipped.length > 0) {
+      notes.push(`${otherSkipped.join("、")} 的技能由对应插件内置提供，无需单独同步`);
+    }
+    const skippedNote = notes.length > 0 ? `（${notes.join("；")}）` : "";
+    return `已为以下 AI 工具同步技能：${activeHosts.join("、")}${skippedNote}`;
   }
   if (skipped.length > 0) {
-    return `已由随包插件直接提供（${skipped.join("、")}），无需单独复制技能文件`;
+    if (hasDsh && otherSkipped.length === 0) {
+      return "DSH 的技能由 dsh-mail 插件内置提供，无需单独同步";
+    }
+    const labels = skipped.map((host) => (host === "dsh" ? "DSH" : host));
+    return `${labels.join("、")} 的技能由对应插件内置提供，无需单独同步`;
   }
   if (skills.status === "skipped") {
     return "本机未检测到需要同步技能的 AI 工具";
@@ -112,21 +125,18 @@ export function describeDshPluginIntegration(dshPlugin: DesktopIntegrationStatus
   }
   const profiles = (dshPlugin.profiles ?? []).filter(Boolean);
   if (profiles.length > 0) {
-    const needsRestart =
-      dshPlugin.hostActivation === "unverified" || dshPlugin.hostActivation === "restart_required";
-    const restartSuffix = needsRestart ? "；重启 DSH 后生效" : "";
     if (profiles.length <= 4) {
       return {
-        summary: `已关联 ${profiles.length} 个 DSH 环境（${profiles.join("、")}）${restartSuffix}`,
+        summary: `已关联 ${profiles.length} 个 DSH 环境（${profiles.join("、")}）`,
       };
     }
     return {
-      summary: `已关联 ${profiles.length} 个 DSH 环境（${profiles.slice(0, 4).join("、")} 等）${restartSuffix}`,
+      summary: `已关联 ${profiles.length} 个 DSH 环境（${profiles.slice(0, 4).join("、")} 等）`,
       tooltip: `全部已关联环境：${profiles.join("、")}`,
     };
   }
   if (dshPlugin.status === "skipped" || dshPlugin.code === "DSH_NOT_DETECTED") {
     return { summary: "本机未检测到 DSH，不影响独立桌面端使用" };
   }
-  return { summary: dshPlugin.detail?.trim() || "插件已更新，重启 DSH 后生效" };
+  return { summary: dshPlugin.detail?.trim() || "DSH 插件已就绪" };
 }
