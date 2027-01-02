@@ -5,7 +5,11 @@
 //! is written next to the logs for the user to attach to a report.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+const MAX_DIAGNOSTIC_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_DIAGNOSTIC_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Sensitive credential, header, cookie, and message payload keys truncated to `[REDACTED]`.
 pub const SENSITIVE_KEYS: &[&str] = &[
@@ -231,9 +235,47 @@ enum MultilineRedactionState {
     Payload,
 }
 
+fn scan_delimited_key_matches(
+    lower: &str,
+    needle: &str,
+    require_left_boundary: bool,
+    colon_label: &'static str,
+    eq_label: &'static str,
+    matches: &mut Vec<(usize, usize, &'static str)>,
+) {
+    let bytes = lower.as_bytes();
+    let mut offset = 0usize;
+    while let Some(rel) = lower[offset..].find(needle) {
+        let pos = offset + rel;
+        let left_ok = !require_left_boundary
+            || pos == 0
+            || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+        if left_ok {
+            let mut cursor = pos + needle.len();
+            if let Some(&quote) = bytes.get(cursor) {
+                if quote == b'"' || quote == b'\'' {
+                    cursor += 1;
+                }
+            }
+            while let Some(&ws) = bytes.get(cursor) {
+                if ws == b' ' || ws == b'\t' {
+                    cursor += 1;
+                } else {
+                    break;
+                }
+            }
+            match bytes.get(cursor) {
+                Some(b':') => matches.push((pos, (cursor + 1) - pos, colon_label)),
+                Some(b'=') => matches.push((pos, (cursor + 1) - pos, eq_label)),
+                _ => {}
+            }
+        }
+        offset = pos + needle.len();
+    }
+}
+
 fn collect_sensitive_key_matches(line: &str) -> Vec<(usize, usize, &'static str)> {
     let lower = line.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
     let mut matches = Vec::new();
     for &key in SENSITIVE_KEYS {
         let lower_key = key.to_ascii_lowercase();
@@ -244,16 +286,8 @@ fn collect_sensitive_key_matches(line: &str) -> Vec<(usize, usize, &'static str)
             offset = pos + lower_key.len();
         }
     }
-    const SID_COLON: &str = "sid:";
-    let mut offset = 0usize;
-    while let Some(rel) = lower[offset..].find(SID_COLON) {
-        let pos = offset + rel;
-        let left_ok = pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
-        if left_ok {
-            matches.push((pos, SID_COLON.len(), SID_COLON));
-        }
-        offset = pos + SID_COLON.len();
-    }
+    scan_delimited_key_matches(&lower, "sid", true, "sid:", "sid=", &mut matches);
+    scan_delimited_key_matches(&lower, "token", false, "token:", "token=", &mut matches);
     matches
 }
 
@@ -265,12 +299,12 @@ fn find_last_pem_begin(line: &str) -> Option<usize> {
     line.to_ascii_uppercase().rfind("-----BEGIN ")
 }
 
-fn contains_pem_end(line: &str) -> bool {
+fn find_pem_end_offset(line: &str) -> Option<usize> {
     let upper = line.to_ascii_uppercase();
-    if let Some(pos) = upper.find("-----END ") {
-        return upper[pos + "-----END ".len()..].contains("-----");
-    }
-    false
+    let start = upper.find("-----END ")?;
+    let label_start = start + "-----END ".len();
+    let rel_close = upper[label_start..].find("-----")?;
+    Some(label_start + rel_close + "-----".len())
 }
 
 fn has_inline_pem_end_after(line: &str, pem_pos: usize) -> bool {
@@ -278,7 +312,7 @@ fn has_inline_pem_end_after(line: &str, pem_pos: usize) -> bool {
     if start >= line.len() {
         return false;
     }
-    contains_pem_end(&line[start..])
+    find_pem_end_offset(&line[start..]).is_some()
 }
 
 fn is_multiline_payload_key(key: &str) -> bool {
@@ -381,9 +415,9 @@ fn advance_json_state(
     mut brace_depth: isize,
     mut bracket_depth: isize,
     mut in_string: bool,
-) -> (isize, isize, bool) {
+) -> (isize, isize, bool, Option<usize>) {
     let mut escaped = false;
-    for ch in segment.chars() {
+    for (byte_idx, ch) in segment.char_indices() {
         if in_string {
             if escaped {
                 escaped = false;
@@ -396,24 +430,27 @@ fn advance_json_state(
             match ch {
                 '"' => in_string = true,
                 '{' => brace_depth += 1,
-                '}' => brace_depth -= 1,
+                '}' => brace_depth = (brace_depth - 1).max(0),
                 '[' => bracket_depth += 1,
-                ']' => bracket_depth -= 1,
+                ']' => bracket_depth = (bracket_depth - 1).max(0),
                 _ => {}
             }
         }
+        if !in_string && brace_depth == 0 && bracket_depth == 0 {
+            return (0, 0, false, Some(byte_idx + ch.len_utf8()));
+        }
     }
-    (brace_depth, bracket_depth, in_string)
+    (brace_depth, bracket_depth, in_string, None)
 }
 
-fn advance_single_json_value(segment: &str) -> (isize, isize, bool) {
+fn advance_single_json_value(segment: &str) -> (isize, isize, bool, Option<usize>) {
     let mut brace_depth = 0isize;
     let mut bracket_depth = 0isize;
     let mut in_string = false;
     let mut escaped = false;
     let mut started = false;
 
-    for ch in segment.chars() {
+    for (byte_idx, ch) in segment.char_indices() {
         if !started {
             match ch {
                 '"' => {
@@ -453,11 +490,11 @@ fn advance_single_json_value(segment: &str) -> (isize, isize, bool) {
         }
 
         if !in_string && brace_depth == 0 && bracket_depth == 0 {
-            return (0, 0, false);
+            return (0, 0, false, Some(byte_idx + ch.len_utf8()));
         }
     }
 
-    (brace_depth, bracket_depth, in_string)
+    (brace_depth, bracket_depth, in_string, None)
 }
 
 fn extract_value_after_key<'a>(key: &str, after_key: &'a str) -> (bool, &'a str) {
@@ -497,22 +534,35 @@ fn next_multiline_state_for_sensitive_line(
     let trimmed_value = value.trim();
 
     let key_state = if has_separator {
-        if trimmed_value.is_empty()
-            || trimmed_value.starts_with("<<")
+        if trimmed_value.starts_with("<<")
             || matches!(trimmed_value, "|" | "|-" | "|+" | ">" | ">-" | ">+")
+            || (multiline_payload_hit && trimmed_value.is_empty())
         {
             MultilineRedactionState::Payload
         } else if trimmed_value.starts_with('"')
             || trimmed_value.starts_with('{')
             || trimmed_value.starts_with('[')
         {
-            let (brace_depth, bracket_depth, in_string) =
+            let (brace_depth, bracket_depth, in_string, close_offset) =
                 advance_single_json_value(trimmed_value);
             if in_string || brace_depth > 0 || bracket_depth > 0 {
                 MultilineRedactionState::Json {
                     brace_depth,
                     bracket_depth,
                     in_string,
+                }
+            } else if multiline_payload_hit {
+                let trailing = close_offset
+                    .map(|off| trimmed_value[off..].trim_start())
+                    .unwrap_or("");
+                if trailing.is_empty()
+                    || trailing.starts_with(',')
+                    || trailing.starts_with('}')
+                    || trailing.starts_with(']')
+                {
+                    MultilineRedactionState::None
+                } else {
+                    MultilineRedactionState::Payload
                 }
             } else {
                 MultilineRedactionState::None
@@ -531,6 +581,33 @@ fn next_multiline_state_for_sensitive_line(
     merge_multiline_states(key_state, pem_state)
 }
 
+fn evaluate_tail_for_multiline_state(tail: &str) -> MultilineRedactionState {
+    if tail.is_empty() {
+        return MultilineRedactionState::None;
+    }
+    let matches = collect_sensitive_key_matches(tail);
+    if !matches.is_empty() {
+        let mut next_state = MultilineRedactionState::None;
+        for &(pos, len, key) in &matches {
+            let after_key = &tail[pos + len..];
+            let candidate = next_multiline_state_for_sensitive_line(
+                tail,
+                key,
+                after_key,
+                is_multiline_payload_key(key),
+            );
+            next_state = merge_multiline_states(next_state, candidate);
+        }
+        return next_state;
+    }
+    if let Some(last_pem_pos) = find_last_pem_begin(tail) {
+        if !has_inline_pem_end_after(tail, last_pem_pos) {
+            return MultilineRedactionState::Pem;
+        }
+    }
+    MultilineRedactionState::None
+}
+
 /// Redacts sensitive credential/payload keys and user home directory paths with an
 /// explicit `home_dir` for deterministic cross-platform testing.
 pub fn redact_sensitive_log_lines_with_home(raw: &str, home_dir: Option<&Path>) -> String {
@@ -545,8 +622,8 @@ pub fn redact_sensitive_log_lines_with_home(raw: &str, home_dir: Option<&Path>) 
                 match state {
                     MultilineRedactionState::Pem => {
                         sanitized.push("[REDACTED]".to_string());
-                        if contains_pem_end(line) {
-                            state = MultilineRedactionState::None;
+                        if let Some(end_offset) = find_pem_end_offset(line) {
+                            state = evaluate_tail_for_multiline_state(&line[end_offset..]);
                         }
                         continue;
                     }
@@ -555,11 +632,13 @@ pub fn redact_sensitive_log_lines_with_home(raw: &str, home_dir: Option<&Path>) 
                         bracket_depth,
                         in_string,
                     } => {
-                        let (next_brace, next_bracket, next_in_string) =
+                        let (next_brace, next_bracket, next_in_string, close_offset) =
                             advance_json_state(line, brace_depth, bracket_depth, in_string);
                         sanitized.push("[REDACTED]".to_string());
-                        if !next_in_string && next_brace <= 0 && next_bracket <= 0 {
-                            state = MultilineRedactionState::None;
+                        if !next_in_string && next_brace == 0 && next_bracket == 0 {
+                            state = close_offset
+                                .map(|off| evaluate_tail_for_multiline_state(&line[off..]))
+                                .unwrap_or(MultilineRedactionState::None);
                         } else {
                             state = MultilineRedactionState::Json {
                                 brace_depth: next_brace,
@@ -635,9 +714,85 @@ pub fn export_sanitized_diagnostics() -> Result<String, String> {
     export_sanitized_diagnostics_from(&log_dir)
 }
 
-/// Testable core of the diagnostics export: reads every desktop-* log (including the
-/// legacy takeover failure log), redacts home directory paths from both section headers
-/// and body lines plus credential/payload keys, and writes the combined sanitized bundle.
+fn floor_char_boundary_compat(s: &str, mut index: usize) -> usize {
+    if index >= s.len() {
+        return s.len();
+    }
+    while index > 0 && !s.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+fn random_temp_suffix() -> String {
+    let mut bytes = [0u8; 8];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        return format!("{nanos:x}");
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn open_regular_log_file_readonly(path: &Path) -> Option<fs::File> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path).ok()?;
+    let opened_meta = file.metadata().ok()?;
+    if !opened_meta.is_file() {
+        return None;
+    }
+    Some(file)
+}
+
+fn write_export_atomic(export_path: &Path, content: &[u8]) -> Result<(), String> {
+    let parent = export_path
+        .parent()
+        .ok_or_else(|| "invalid diagnostics export path".to_string())?;
+    let temp_path = parent.join(format!(
+        ".desktop-diagnostics-sanitized.{}.{}.tmp",
+        std::process::id(),
+        random_temp_suffix()
+    ));
+    let written = (|| -> std::io::Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp_path)?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = written {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err.to_string());
+    }
+    if let Err(err) = fs::rename(&temp_path, export_path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err.to_string());
+    }
+    Ok(())
+}
+
+/// Testable core of the diagnostics export: reads every desktop-* regular log file
+/// (skipping symlinks and non-regular entries, capped at 4 MiB per file and 16 MiB total),
+/// redacts home directory paths from both section headers and body lines plus
+/// credential/payload keys, and atomically writes the combined sanitized bundle.
 pub fn export_sanitized_diagnostics_from_with_home(
     log_dir: &Path,
     home_dir: Option<&Path>,
@@ -663,15 +818,40 @@ pub fn export_sanitized_diagnostics_from_with_home(
         .unwrap_or_default();
     candidates.sort();
     for path in candidates {
-        if let Ok(content) = fs::read_to_string(&path) {
-            let redacted_header_path = redact_home_dir_paths(&path.display().to_string(), home_dir);
-            combined.push_str(&format!("=== {} ===\n", redacted_header_path));
-            combined.push_str(&redact_sensitive_log_lines_with_home(&content, home_dir));
-            combined.push('\n');
+        if combined.len() >= MAX_DIAGNOSTIC_BUNDLE_BYTES {
+            break;
         }
+        let Some(file) = open_regular_log_file_readonly(&path) else {
+            continue;
+        };
+        let mut buf = Vec::new();
+        if file.take(MAX_DIAGNOSTIC_FILE_BYTES).read_to_end(&mut buf).is_err() {
+            continue;
+        }
+        let content = String::from_utf8_lossy(&buf);
+        let redacted_header_path = redact_home_dir_paths(&path.display().to_string(), home_dir);
+        let section_header = format!("=== {} ===\n", redacted_header_path);
+        let section_body = redact_sensitive_log_lines_with_home(&content, home_dir);
+        let section_len = section_header.len() + section_body.len() + 1;
+        if combined.len() + section_len > MAX_DIAGNOSTIC_BUNDLE_BYTES {
+            let budget = MAX_DIAGNOSTIC_BUNDLE_BYTES.saturating_sub(combined.len());
+            if budget > section_header.len() {
+                combined.push_str(&section_header);
+                let body_budget = budget - section_header.len();
+                let end = floor_char_boundary_compat(&section_body, body_budget);
+                combined.push_str(&section_body[..end]);
+                if combined.len() < MAX_DIAGNOSTIC_BUNDLE_BYTES {
+                    combined.push('\n');
+                }
+            }
+            break;
+        }
+        combined.push_str(&section_header);
+        combined.push_str(&section_body);
+        combined.push('\n');
     }
 
-    fs::write(&export_path, combined).map_err(|e| e.to_string())?;
+    write_export_atomic(&export_path, combined.as_bytes())?;
     Ok(export_path.display().to_string())
 }
 
@@ -820,11 +1000,17 @@ mod diagnostics_export_tests {
                 "X-Coremail-Session-Import-Token: SECRET_HDR_2",
                 "SECRET_HDR_2",
             ),
-            ("Authorization: Bearer sk-live-SECRET_HDR_3", "SECRET_HDR_3"),
+            (
+                concat!("Authorization: Bearer ", "sk-live-", "SECRET_HDR_3"),
+                "SECRET_HDR_3",
+            ),
             ("Cookie: Coremail.sid=SECRET_COOKIE", "SECRET_COOKIE"),
             ("Set-Cookie: session=SECRET_SET_COOKIE", "SECRET_SET_COOKIE"),
-            ("OPENAI_API_KEY=sk-SECRET_OAI", "SECRET_OAI"),
-            ("ANTHROPIC_API_KEY=sk-ant-SECRET_ANT", "SECRET_ANT"),
+            (concat!("OPENAI_API_KEY=", "sk-", "SECRET_OAI"), "SECRET_OAI"),
+            (
+                concat!("ANTHROPIC_API_KEY=", "sk-ant-", "SECRET_ANT"),
+                "SECRET_ANT",
+            ),
             ("{\"userPrompt\":\"SECRET_CAMEL_PROMPT\"}", "SECRET_CAMEL_PROMPT"),
             (
                 "{\"assistantMarkdown\":\"SECRET_CAMEL_MD\"}",
@@ -1171,5 +1357,207 @@ mod diagnostics_export_tests {
             redact_home_dir_paths(r"keep C:\Users\Alice2\other", Some(extended_home)),
             r"keep C:\Users\Alice2\other"
         );
+    }
+
+    #[test]
+    fn json_closing_midline_evaluates_trailing_sensitive_key_and_pem_header() {
+        let sample = [
+            "{\"user_prompt\": {",
+            "  \"escaped\": \"a\\\\b\\\"}\"",
+            "}, {\"text_body\": \"SECRET_MIDLINE_JSON_1",
+            "SECRET_MIDLINE_JSON_2\"}",
+            "[INFO] safe after midline json",
+            "{\"assistantMarkdown\": \"start",
+            concat!("done\"}, ", "-----BEGIN ", "PRIVATE KEY-----"),
+            "SECRET_PEM_AFTER_JSON_CLOSE",
+            concat!("-----END ", "PRIVATE KEY-----"),
+            "safe after pem close",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            "SECRET_MIDLINE_JSON_1",
+            "SECRET_MIDLINE_JSON_2",
+            "SECRET_PEM_AFTER_JSON_CLOSE",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("[INFO] safe after midline json"));
+        assert!(redacted.contains("safe after pem close"));
+    }
+
+    #[test]
+    fn pem_end_evaluates_trailing_unclosed_begin_and_sensitive_key_on_same_line() {
+        let sample = [
+            concat!("-----BEGIN ", "CERTIFICATE-----"),
+            "CERT_BODY_1",
+            concat!(
+                "-----END ",
+                "CERTIFICATE----- ",
+                "-----BEGIN ",
+                "RSA PRIVATE KEY-----"
+            ),
+            "RSA_BODY_SECRET",
+            concat!(
+                "-----END ",
+                "RSA PRIVATE KEY----- ",
+                "-----BEGIN ",
+                "EC PRIVATE KEY----- ",
+                "-----END ",
+                "EC PRIVATE KEY-----"
+            ),
+            "safe after inline second pem",
+            concat!("-----BEGIN ", "CERTIFICATE-----"),
+            "CERT_BODY_2",
+            concat!("-----END ", "CERTIFICATE----- text_body: SECRET_AFTER_PEM_1"),
+            "SECRET_AFTER_PEM_2",
+            "[WARN] safe after pem trailing payload",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            "CERT_BODY_1",
+            "RSA_BODY_SECRET",
+            "CERT_BODY_2",
+            "SECRET_AFTER_PEM_1",
+            "SECRET_AFTER_PEM_2",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("safe after inline second pem"));
+        assert!(redacted.contains("[WARN] safe after pem trailing payload"));
+    }
+
+    #[test]
+    fn bracketed_payload_prefix_redacts_continuations_and_empty_non_payload_keys_preserve_traces() {
+        let sample = [
+            "text_body: [Confidential] line 1 SECRET_BRACKET_1",
+            "continuation line 2 SECRET_BRACKET_2",
+            "[INFO] safe after bracket payload",
+            "Cookie:",
+            "Error: session header missing",
+            "    at readSession (src/auth.js:12:3)",
+            "GET /api?sid=",
+            "Error: sid empty",
+            "    at validate (src/api.js:24:5)",
+            "text_body:",
+            "SECRET_EMPTY_PAYLOAD_LINE",
+            "[WARN] safe after empty payload",
+            "token: |",
+            "SECRET_YAML_BLOCK_LINE",
+            "[ERROR] safe after yaml block",
+            "token: <<EOF",
+            "SECRET_HEREDOC_LINE",
+            "[INFO] safe after heredoc",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            "SECRET_BRACKET_1",
+            "SECRET_BRACKET_2",
+            "SECRET_EMPTY_PAYLOAD_LINE",
+            "SECRET_YAML_BLOCK_LINE",
+            "SECRET_HEREDOC_LINE",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("[INFO] safe after bracket payload"));
+        assert!(redacted.contains("Error: session header missing"));
+        assert!(redacted.contains("    at readSession (src/auth.js:12:3)"));
+        assert!(redacted.contains("Error: sid empty"));
+        assert!(redacted.contains("    at validate (src/api.js:24:5)"));
+        assert!(redacted.contains("[WARN] safe after empty payload"));
+        assert!(redacted.contains("[ERROR] safe after yaml block"));
+        assert!(redacted.contains("[INFO] safe after heredoc"));
+    }
+
+    #[test]
+    fn redacts_spaced_json_and_toml_sid_and_token_keys_with_word_boundaries() {
+        let sample = [
+            "token = \"SECRET_TOML_TOKEN\"",
+            "sid = \"SECRET_TOML_SID\"",
+            "{\"token\" : \"SECRET_SPACED_JSON_TOKEN\"}",
+            "{\"sid\" : \"SECRET_SPACED_JSON_SID\"}",
+            "custom_token = \"SECRET_CUSTOM_TOKEN\"",
+            "\"access_token\" : \"SECRET_QUOTED_CUSTOM_TOKEN\"",
+            "resid = \"KEEP_RESID\"",
+            "user_sid = \"KEEP_USER_SID\"",
+            "token_count = 5",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            "SECRET_TOML_TOKEN",
+            "SECRET_TOML_SID",
+            "SECRET_SPACED_JSON_TOKEN",
+            "SECRET_SPACED_JSON_SID",
+            "SECRET_CUSTOM_TOKEN",
+            "SECRET_QUOTED_CUSTOM_TOKEN",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("resid = \"KEEP_RESID\""));
+        assert!(redacted.contains("user_sid = \"KEEP_USER_SID\""));
+        assert!(redacted.contains("token_count = 5"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_skips_symlink_inputs_replaces_symlink_output_atomically_and_caps_sizes() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let log_dir = dir.path().join("logs");
+        fs::create_dir_all(&log_dir).unwrap();
+
+        let outside_secret = dir.path().join("secret.txt");
+        fs::write(&outside_secret, "TOP_SECRET_SYMLINK_CONTENT\n").unwrap();
+        symlink(&outside_secret, log_dir.join("desktop-symlink.log")).unwrap();
+
+        let export_target = dir.path().join("do-not-clobber.txt");
+        fs::write(&export_target, "ORIGINAL_TARGET_INTACT").unwrap();
+        let export_path = log_dir.join("desktop-diagnostics-sanitized.log");
+        symlink(&export_target, &export_path).unwrap();
+
+        fs::write(log_dir.join("desktop-a-regular.log"), "REGULAR_OK\n").unwrap();
+        // Write 5 files of 4.5 MiB each: each file must be capped at 4 MiB, total <= 16 MiB.
+        let large_chunk = vec![b'A'; 4 * 1024 * 1024 + 512 * 1024];
+        for idx in 0..5 {
+            fs::write(log_dir.join(format!("desktop-big-{idx}.log")), &large_chunk).unwrap();
+        }
+
+        let exported = export_sanitized_diagnostics_from_with_home(&log_dir, None).unwrap();
+        assert_eq!(Path::new(&exported), export_path.as_path());
+        assert_eq!(
+            fs::read_to_string(&export_target).unwrap(),
+            "ORIGINAL_TARGET_INTACT"
+        );
+        let export_meta = fs::symlink_metadata(&export_path).unwrap();
+        assert!(export_meta.file_type().is_file());
+        assert!(!export_meta.file_type().is_symlink());
+        assert!(export_meta.len() <= MAX_DIAGNOSTIC_BUNDLE_BYTES as u64);
+
+        let content = fs::read_to_string(&export_path).unwrap();
+        assert!(!content.contains("TOP_SECRET_SYMLINK_CONTENT"));
+        assert!(!content.contains("desktop-symlink.log"));
+        assert!(content.contains("desktop-a-regular.log"));
+        assert!(content.contains("REGULAR_OK"));
+        assert!(content.contains("desktop-big-0.log"));
+        assert!(!content.contains("desktop-big-4.log"));
+        // Verify each big file section was capped at 4 MiB (not 4.5 MiB).
+        let big0_section = content
+            .split("=== ")
+            .find(|section| section.contains("desktop-big-0.log"))
+            .expect("desktop-big-0.log section missing");
+        let big0_body = big0_section
+            .split_once('\n')
+            .map(|(_, body)| body)
+            .expect("desktop-big-0.log body missing");
+        let big0_a_count = big0_body.bytes().filter(|&b| b == b'A').count();
+        assert_eq!(big0_a_count, MAX_DIAGNOSTIC_FILE_BYTES as usize);
     }
 }

@@ -10,7 +10,7 @@
 import { extname } from "node:path";
 import { isAgentHandoffCaller } from "../../domain/agent-handoff/cli-command-policy.js";
 import { LEVEL_SUBQUERY } from "./level-subquery.js";
-import { EFFECTIVE_TRIAGE_SQL, nonSpamEmailSqlPredicate } from "./mail-query-sql.js";
+import { EFFECTIVE_TRIAGE_SQL, isKnowledgeEntrySpam, nonSpamEmailSqlPredicate } from "./mail-query-sql.js";
 
 // Legacy collaborators (constants, policy, parsers, contextBundleDeps.paths, ids, attachment reads)
 // are injected by the src/services/agent-context-bundle.js facade.
@@ -1019,6 +1019,7 @@ function readRelatedKnowledge(db, { rows, contextKnowledgeIds }) {
     }
     const row = resolveActiveTarget(rawRow);
     if (!row || candidates.has(row.entry_id)) return;
+    if (isAgentHandoffCaller() && isKnowledgeEntrySpam(db, row)) return;
     try {
       let sources = [];
       let resources = [];

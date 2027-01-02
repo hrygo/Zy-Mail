@@ -6,6 +6,7 @@
  * as the single SQL source of truth.
  */
 import { realpathSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { toPortableAttachmentPath, toStoredAttachmentPath } from "./attachment-path.js";
 import { paths } from "../paths.js";
@@ -274,6 +275,14 @@ function validateContinueSource(db, { run }) {
     assertEmailNotSpam(db, emailId);
   }
 
+  const sourceKind = run.source_kind ?? run.sourceKind ?? null;
+  if (sourceKind === "thread" && emailId !== null && emailId !== undefined) {
+    const emailRow = db.prepare("SELECT thread_id FROM emails WHERE id = ?").get(emailId);
+    if (typeof emailRow?.thread_id === "string" && emailRow.thread_id.trim() !== "") {
+      assertThreadNotSpam(db, emailRow.thread_id);
+    }
+  }
+
   const hasEmailIdsJson = Object.hasOwn(run, "email_ids_json") || Object.hasOwn(run, "emailIdsJson");
   const rawEmailIdsJson = run.email_ids_json ?? run.emailIdsJson;
   if (hasEmailIdsJson && rawEmailIdsJson !== null && rawEmailIdsJson !== undefined && rawEmailIdsJson !== "") {
@@ -355,10 +364,12 @@ export function isStoredAttachmentPathAllowed(
 
   let realRoot;
   let realTarget;
+  let targetStat;
   try {
     realRoot = realpathSync(attachmentRoot);
     realTarget = realpathSync(targetPath);
-    if (!statSync(realTarget).isFile()) return false;
+    targetStat = statSync(realTarget, { bigint: true });
+    if (!targetStat.isFile()) return false;
   } catch {
     return false;
   }
@@ -366,6 +377,7 @@ export function isStoredAttachmentPathAllowed(
   const portableRelPath = toStoredAttachmentPath(realTarget, { root: realRoot });
   if (!portableRelPath) return false;
 
+  const caseInsensitive = process.platform === "win32" || process.platform === "darwin";
   const targetLower = portableRelPath.toLowerCase();
   const suffixPattern = `%/${escapeLike(targetLower)}`;
   const candidates = db.prepare(`
@@ -381,7 +393,20 @@ export function isStoredAttachmentPathAllowed(
 
   const matched = candidates.filter((row) => {
     const normalized = toPortableAttachmentPath(row.parsed_path, { root: realRoot });
-    return normalized !== null && normalized.toLowerCase() === targetLower;
+    if (normalized === null) return false;
+    const pathMatches = caseInsensitive
+      ? normalized.toLowerCase() === targetLower
+      : normalized === portableRelPath;
+    if (!pathMatches) return false;
+    try {
+      const candidatePath = resolve(realRoot, ...normalized.split("/"));
+      const candidateReal = realpathSync(candidatePath);
+      const candidateStat = statSync(candidateReal, { bigint: true });
+      if (!candidateStat.isFile()) return false;
+      return candidateStat.dev === targetStat.dev && candidateStat.ino === targetStat.ino;
+    } catch {
+      return false;
+    }
   });
 
   if (matched.length === 0) return false;

@@ -125,6 +125,13 @@ export async function agentRunsRoutes(app, {
   });
   app.addHook("onRequest", requireAgentRouteSecurity);
 
+  const activeStreamClosers = new Set();
+  app.addHook("preClose", async () => {
+    for (const closeStream of [...activeStreamClosers]) {
+      closeStream();
+    }
+  });
+
   // 5. POST /api/agent-runs
   app.post("/api/agent-runs", async (request, reply) => {
     assertEmptyQuery(request.query);
@@ -259,10 +266,12 @@ export async function agentRunsRoutes(app, {
     let cleaned = false;
     let heartbeatTimer = null;
     let unsubscribe = null;
+    const closeStream = () => cleanup({ endStream: true });
 
     function cleanup({ endStream = false } = {}) {
       if (cleaned) return;
       cleaned = true;
+      activeStreamClosers.delete(closeStream);
       if (heartbeatTimer) {
         clearInterval(heartbeatTimer);
         heartbeatTimer = null;
@@ -294,6 +303,7 @@ export async function agentRunsRoutes(app, {
     function ensureHijacked() {
       if (hijacked) return;
       hijacked = true;
+      activeStreamClosers.add(closeStream);
       reply.hijack();
       raw.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",

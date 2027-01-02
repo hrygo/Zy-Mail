@@ -876,4 +876,96 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     assert.equal(removedRun.removed.includes(reclaimPath), true);
     assert.equal(existsSync(reclaimPath), false);
   });
+
+  it("reclaims dangling symlink locks safely without reading them and respects live-PID .reclaim within staleLockMs", () => {
+    const hostParent = join(ctx.home, ".codebuddy");
+    mkdirSync(hostParent, { recursive: true });
+    const host = {
+      id: "codebuddy",
+      parent: hostParent,
+      path: join(hostParent, "skills", "zy-mail"),
+    };
+    const lockPath = join(hostParent, SKILL_HOST_LOCK_FILENAME);
+    const reclaimPath = `${lockPath}.reclaim`;
+    const missingTarget = join(ctx.caseRoot, "does-not-exist-lock-target");
+
+    // 1. Live-PID `.reclaim` older than 5s but younger than staleLockMs (30s) must NOT be broken.
+    const stalePayload = JSON.stringify({ pid: deadPid(), createdAt: Date.now() - 60_000, token: "stale-lock" });
+    const liveReclaimAged10s = JSON.stringify({
+      pid: process.pid,
+      createdAt: Date.now() - 10_000,
+      token: "reclaim-live-owner",
+    });
+    writeFileSync(lockPath, stalePayload, "utf8");
+    writeFileSync(reclaimPath, liveReclaimAged10s, "utf8");
+    assert.throws(
+      () => withSkillHostLock(host, () => {}, { lockTimeoutMs: 60 }),
+      (error) => error?.code === "SKILL_HOST_LOCKED",
+    );
+    assert.equal(readFileSync(reclaimPath, "utf8"), liveReclaimAged10s);
+    assert.equal(readFileSync(lockPath, "utf8"), stalePayload);
+
+    unlinkSync(lockPath);
+    const retainedReclaim = cleanupOrphanSkillBackups(hostParent);
+    assert.equal(retainedReclaim.ok, true);
+    assert.equal(retainedReclaim.retained.includes(reclaimPath), true);
+    assert.equal(existsSync(reclaimPath), true);
+
+    // Dead-PID `.reclaim` is atomically reclaimed even when lockTimeoutMs is short.
+    writeFileSync(lockPath, stalePayload, "utf8");
+    writeFileSync(reclaimPath, JSON.stringify({ pid: deadPid(), createdAt: Date.now() - 10_000, token: "dead-reclaim" }), "utf8");
+    let ranAfterDeadReclaim = false;
+    withSkillHostLock(host, () => {
+      ranAfterDeadReclaim = true;
+    }, { lockTimeoutMs: 200 });
+    assert.equal(ranAfterDeadReclaim, true);
+    assert.equal(existsSync(lockPath), false);
+    assert.equal(existsSync(reclaimPath), false);
+
+    // 2. Dangling symlink at lockPath is reclaimed without reading/following target (both non-blocking and normal timeout).
+    let symlinkCreated = false;
+    try {
+      symlinkSync(missingTarget, lockPath);
+      symlinkCreated = true;
+    } catch (error) {
+      if (error?.code !== "EPERM" && error?.code !== "EACCES") throw error;
+    }
+    if (symlinkCreated) {
+      let ranNonBlocking = false;
+      withSkillHostLock(host, () => {
+        ranNonBlocking = true;
+      }, { lockTimeoutMs: 0 });
+      assert.equal(ranNonBlocking, true);
+      assert.equal(existsSync(lockPath), false);
+      assert.equal(existsSync(reclaimPath), false);
+
+      symlinkSync(missingTarget, lockPath);
+      let ranBlocking = false;
+      withSkillHostLock(host, () => {
+        ranBlocking = true;
+      }, { lockTimeoutMs: 200 });
+      assert.equal(ranBlocking, true);
+      assert.equal(existsSync(lockPath), false);
+      assert.equal(existsSync(reclaimPath), false);
+    }
+
+    // 3. Symlink `.reclaim` gate alongside a dead-PID lock is reclaimed without following target.
+    let reclaimSymlinkCreated = false;
+    try {
+      symlinkSync(missingTarget, reclaimPath);
+      reclaimSymlinkCreated = true;
+    } catch (error) {
+      if (error?.code !== "EPERM" && error?.code !== "EACCES") throw error;
+    }
+    if (reclaimSymlinkCreated) {
+      writeFileSync(lockPath, JSON.stringify({ pid: deadPid(), createdAt: Date.now() - 60_000, token: "stale-after-link" }), "utf8");
+      let ranAfterSymlinkReclaim = false;
+      withSkillHostLock(host, () => {
+        ranAfterSymlinkReclaim = true;
+      }, { lockTimeoutMs: 200 });
+      assert.equal(ranAfterSymlinkReclaim, true);
+      assert.equal(existsSync(lockPath), false);
+      assert.equal(existsSync(reclaimPath), false);
+    }
+  });
 });

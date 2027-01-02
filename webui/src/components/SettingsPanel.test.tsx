@@ -36,6 +36,8 @@ afterEach(async () => {
   root = undefined;
   container = undefined;
   delete (window as unknown as Record<string, unknown>).__TAURI__;
+  document.documentElement.removeAttribute("data-theme");
+  window.localStorage?.clear?.();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

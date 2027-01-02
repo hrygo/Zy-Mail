@@ -23,7 +23,7 @@
  * transcripts that the redaction was supposed to protect.
  */
 import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
-import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
+import { isKnowledgeEntrySpam, isKnowledgeSourceSpam } from "../infrastructure/sqlite/mail-query-sql.js";
 import { KnowledgeError, KNOWLEDGE_ERROR_CATALOG, knowledgeErrorCode } from "./errors.js";
 import { authorizeRead } from "./policy.js";
 
@@ -275,7 +275,7 @@ export function createReadService({
 
   function sourceRow(sourceVersionId) {
     return db.prepare(
-      `SELECT s.source_version_id, s.source_kind, s.verification, s.sensitivity,
+      `SELECT s.source_version_id, s.source_kind, s.parent_source_version_id, s.verification, s.sensitivity,
               s.locator_json, s.resource_id,
               w.display_name, w.availability
          FROM knowledge_sources AS s
@@ -337,6 +337,12 @@ export function createReadService({
         // Authorisation precedes reading anything beyond the row that named
         // the entry. The projection above carries only what a summary shows.
         authorizeRead(principal, { scope_id: entry.scope_id, sensitivity: entry.sensitivity });
+        if (isAgentHandoffCaller() && isKnowledgeEntrySpam(db, entry, { includeAllRevisions: item.view === "history" })) {
+          const blocked = new KnowledgeError("CAPABILITY_DENIED");
+          blocked.code = "SPAM_BLOCKED";
+          blocked.message = SPAM_BLOCKED_ENTRY.message;
+          throw blocked;
+        }
 
         if (item.view === "summary") {
           out.push({ view: "summary", summary: summaryOf(entry) });
@@ -371,56 +377,11 @@ export function createReadService({
       });
     }
 
-    function isSourceLocatorSpam(row) {
-      if (!row || (row.source_kind !== "email" && row.source_kind !== "attachment")) return false;
-      const locator = parseJson(row.locator_json, {});
-      if (!locator || typeof locator !== "object") return false;
-      const spamPredicate = nonSpamEmailSqlPredicate("e");
-
-      if (typeof locator.api_mid === "string" && locator.api_mid.trim()) {
-        const hit = db.prepare(
-          `SELECT 1 FROM emails e WHERE e.api_mid = ? AND NOT (${spamPredicate}) LIMIT 1`,
-        ).get(locator.api_mid.trim());
-        if (hit) return true;
-      }
-      if (locator.email_id !== undefined && locator.email_id !== null) {
-        const emailId = Number(locator.email_id);
-        if (Number.isSafeInteger(emailId) && emailId >= 1) {
-          const hit = db.prepare(
-            `SELECT 1 FROM emails e WHERE e.id = ? AND NOT (${spamPredicate}) LIMIT 1`,
-          ).get(emailId);
-          if (hit) return true;
-        }
-      }
-      if (typeof locator.thread_id === "string" && locator.thread_id.trim()) {
-        const hit = db.prepare(
-          `SELECT 1 FROM emails e WHERE e.thread_id = ? AND NOT (${spamPredicate}) LIMIT 1`,
-        ).get(locator.thread_id.trim());
-        if (hit) return true;
-      }
-      if (typeof locator.message_id === "string" && locator.message_id.trim()) {
-        const hit = db.prepare(
-          `SELECT 1 FROM emails e WHERE e.message_id = ? AND NOT (${spamPredicate}) LIMIT 1`,
-        ).get(locator.message_id.trim());
-        if (hit) return true;
-      }
-      if (locator.attachment_id !== undefined && locator.attachment_id !== null) {
-        const attachmentId = Number(locator.attachment_id);
-        if (Number.isSafeInteger(attachmentId) && attachmentId >= 1) {
-          const hit = db.prepare(
-            `SELECT 1 FROM attachments a JOIN emails e ON e.id = a.email_id WHERE a.id = ? AND NOT (${spamPredicate}) LIMIT 1`,
-          ).get(attachmentId);
-          if (hit) return true;
-        }
-      }
-      return false;
-    }
-
     function readSource(item) {
       const row = sourceRow(item.source_version_id);
       if (!row) throw new KnowledgeError("OBJECT_NOT_AVAILABLE");
       authorizeRead(principal, { scope_id: scopeId, sensitivity: row.sensitivity });
-      if (isAgentHandoffCaller() && isSourceLocatorSpam(row)) {
+      if (isAgentHandoffCaller() && isKnowledgeSourceSpam(db, row)) {
         const blocked = new KnowledgeError("CAPABILITY_DENIED");
         blocked.code = "SPAM_BLOCKED";
         blocked.message = SPAM_BLOCKED_ENTRY.message;

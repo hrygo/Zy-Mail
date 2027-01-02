@@ -5,6 +5,7 @@ import {
   normalizeDailyScheduleEmailIds,
   useAgentHandoffContext,
 } from "../agent-handoff";
+import { AgentPromptAction } from "./AgentPromptAction";
 import "../styles/daily-schedule-guide.css";
 import { BRAND_DISPLAY_NAME } from "../brand";
 
@@ -265,11 +266,21 @@ function PromptCopy({
   return (
     <div className="daily-schedule__prompt">
       <div className="daily-schedule__actions">
-        {!disableDirectHandoff && defaultAgent && (
+        {!disableDirectHandoff && agentCtx !== null && !disabled && (
+          <span data-testid="daily-schedule-agent-run-btn">
+            <AgentPromptAction
+              sourceKind="daily_schedule"
+              prompt={prompt}
+              resetKey="daily_schedule"
+              meta={{ title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) }}
+            />
+          </span>
+        )}
+        {!disableDirectHandoff && agentCtx !== null && disabled && defaultAgent && (
           <button
             type="button"
             className="btn btn-md btn-primary"
-            disabled={(!isDailyRunning && disabled) || isDailyStarting}
+            disabled={!isDailyRunning || isDailyStarting}
             aria-busy={isDailyBusy || undefined}
             data-testid="daily-schedule-agent-run-btn"
             onClick={() => void sendToAgent()}
@@ -281,7 +292,7 @@ function PromptCopy({
                 : `交给 ${defaultAgent.displayName}`}
           </button>
         )}
-        <button type="button" ref={copyButton} className={`btn btn-md ${transferred || (!disableDirectHandoff && defaultAgent) ? "btn-secondary" : "btn-primary"}`}
+        <button type="button" ref={copyButton} className={`btn btn-md ${transferred || (!disableDirectHandoff && agentCtx !== null) ? "btn-secondary" : "btn-primary"}`}
           disabled={disabled} onClick={() => void copy()}>
           {transferred ? "重新复制" : copyLabel}
         </button>

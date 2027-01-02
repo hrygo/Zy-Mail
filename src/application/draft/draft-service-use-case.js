@@ -318,6 +318,9 @@ export function createMailDraftServiceUseCase({
   registerEmailAttachmentResource,
   withInstalledMailSignature,
   normalizeAuthoredHtml = (html) => html,
+  isAgentHandoffCaller = () => false,
+  isAttachmentResourceSpam = () => false,
+  isReplyTargetSpam = () => false,
 } = {}) {
   if (!db) throw new TypeError("Mail draft service requires db");
   for (const [name, value] of Object.entries({
@@ -377,6 +380,13 @@ export function createMailDraftServiceUseCase({
    * instead of being downgraded to an advisory: keep the target's subject, or
    * start a deliberate `mode: "new"` message.  See ISS-048 C17.
    */
+  function assertReplyTargetNotSpam(normalized) {
+    if (!isAgentHandoffCaller() || !normalized.reply_to_api_mid) return;
+    if (isReplyTargetSpam(db, normalized.reply_to_api_mid)) {
+      throw draftError("SPAM_BLOCKED", "Refusing to draft a reply or forward targeting a spam email or thread", 403);
+    }
+  }
+
   function assertReplySubjectKeepsThread(normalized) {
     const drift = replySubjectDrift({
       db,
@@ -575,6 +585,9 @@ export function createMailDraftServiceUseCase({
     // a store.
     const resources = resourceReaderFor(db);
     return resourceIds.map((resourceId, index) => {
+      if (isAgentHandoffCaller() && isAttachmentResourceSpam(db, resourceId)) {
+        throw draftError("SPAM_BLOCKED", "Refusing to attach a spam email attachment in agent handoff mode", 403);
+      }
       const resolved = resolveManagedResource(resources, resourceId);
       if (!resolved.ok) {
         if (resolved.reason === RESOURCE_BLOCK_REASONS.not_found) {
@@ -714,6 +727,7 @@ export function createMailDraftServiceUseCase({
   async function createDraft(input = {}) {
     const resolved = await resolveDraftAttachmentRefs(input);
     const requestedContent = normalizeDraftInput(resolved, { db, subjectRules });
+    assertReplyTargetNotSpam(requestedContent);
     assertReplySubjectKeepsThread(requestedContent);
     const state = beginOperation("create", requestedContent);
     if (state.status === "replay") return state.response;
@@ -759,6 +773,7 @@ export function createMailDraftServiceUseCase({
     const normalizedDraftId = normalizeDraftId(draftId);
     const resolved = await resolveDraftAttachmentRefs(input);
     const requestedContent = normalizeDraftInput(resolved, { append: true, db, subjectRules });
+    assertReplyTargetNotSpam(requestedContent);
     assertReplySubjectKeepsThread(requestedContent);
     const state = beginOperation("append", requestedContent, { draft_id: normalizedDraftId, expected_revision_id: requestedContent.expected_revision_id });
     if (state.status === "replay") return state.response;

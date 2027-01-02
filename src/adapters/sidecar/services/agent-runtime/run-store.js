@@ -304,6 +304,34 @@ export class RunStore {
     return this.#attachmentRoot;
   }
 
+  #isRetryableSqliteBusyError(err) {
+    const primaryErrCode = typeof err?.errcode === "number" ? (err.errcode & 0xff) : null;
+    if (primaryErrCode === 5) return true; // SQLITE_BUSY / SQLITE_BUSY_SNAPSHOT
+    if (err?.code === "SQLITE_BUSY" || err?.code === "SQLITE_BUSY_SNAPSHOT") return true;
+    if (
+      err?.code === "ERR_SQLITE_ERROR"
+      && /database (?:table )?is locked|snapshot/i.test(String(err?.message || ""))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  #runWriteTransaction(fn) {
+    const backoffs = [20, 40, 80, 160, 320];
+    const tx = this.#db.transaction(fn);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return tx();
+      } catch (err) {
+        if (attempt >= backoffs.length || !this.#isRetryableSqliteBusyError(err)) {
+          throw err;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, backoffs[attempt]);
+      }
+    }
+  }
+
   computeRequestFingerprint(params) {
     return computeRequestFingerprint(params);
   }
@@ -348,7 +376,7 @@ export class RunStore {
     const ts = formatIsoUtc(now);
     const enabledInt = enabled ? 1 : 0;
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const existing = this.#db.prepare(
         "SELECT * FROM agent_connections WHERE provider_id = ?",
       ).get(providerId);
@@ -411,14 +439,14 @@ export class RunStore {
         "SELECT * FROM agent_connections WHERE provider_id = ?",
       ).get(providerId);
       return mapConnectionRow(updated);
-    })();
+    });
   }
 
   setDefaultProvider(providerId, { now = null } = {}) {
     assertProviderId(providerId);
     const ts = formatIsoUtc(now);
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const existing = this.#db.prepare(
         "SELECT * FROM agent_connections WHERE provider_id = ?",
       ).get(providerId);
@@ -437,14 +465,14 @@ export class RunStore {
         "SELECT * FROM agent_connections WHERE provider_id = ?",
       ).get(providerId);
       return mapConnectionRow(updated);
-    })();
+    });
   }
 
   disconnectProvider(providerId, { now = null } = {}) {
     assertProviderId(providerId);
     const ts = formatIsoUtc(now);
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const existing = this.#db.prepare(
         "SELECT * FROM agent_connections WHERE provider_id = ?",
       ).get(providerId);
@@ -484,7 +512,7 @@ export class RunStore {
         wasDefault,
         defaultProviderId: this.getDefaultProviderId(),
       };
-    })();
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -733,7 +761,7 @@ export class RunStore {
     const skillReadyInt = skillReady ? 1 : 0;
     const emailIdsJson = JSON.stringify(Array.isArray(emailIds) ? emailIds : []);
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       this.#db.prepare(`
         INSERT INTO agent_runs (
           run_id, client_request_id, request_fingerprint, provider_id, transport,
@@ -807,7 +835,7 @@ export class RunStore {
         turn: mapTurnRow(turnRow),
         events: [ev1, ev2],
       };
-    })();
+    });
   }
 
   createFollowUpTurn({
@@ -828,7 +856,7 @@ export class RunStore {
     }
 
     try {
-      return this.#db.transaction(() => {
+      return this.#runWriteTransaction(() => {
         const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
         if (!runRow) {
           throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Agent run not found: ${runId}`, { status: 404 });
@@ -909,7 +937,7 @@ export class RunStore {
           deduplicated: false,
           sessionReset: Boolean(sessionReset),
         };
-      })();
+      });
     } catch (error) {
       const msg = String(error?.message || "");
       const isClientReqUnique = (error?.errcode === 2067 || error?.code === "SQLITE_CONSTRAINT_UNIQUE" || error?.code === "ERR_SQLITE_ERROR")
@@ -945,7 +973,7 @@ export class RunStore {
 
   appendEvent(runId, turnIndex, eventType, payload, { now = null } = {}) {
     const ts = formatIsoUtc(now);
-    return this.#db.transaction(() => this.#appendEventInternal(runId, turnIndex, eventType, payload, ts))();
+    return this.#runWriteTransaction(() => this.#appendEventInternal(runId, turnIndex, eventType, payload, ts));
   }
 
   updateTurnMarkdown(runId, turnIndex, markdown, { now = null } = {}) {
@@ -1044,7 +1072,7 @@ export class RunStore {
 
   setWaitingPermission(runId, turnIndex, { now = null } = {}) {
     const ts = formatIsoUtc(now);
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       this.#db.prepare(`
         UPDATE agent_runs
         SET status = 'waiting_permission', updated_at = ?, completed_at = NULL
@@ -1055,12 +1083,12 @@ export class RunStore {
         SET status = 'waiting_permission', updated_at = ?, completed_at = NULL
         WHERE run_id = ? AND turn_index = ? AND status IN ('running', 'waiting_permission')
       `).run(ts, runId, turnIndex);
-    })();
+    });
   }
 
   setRunningFromPermission(runId, turnIndex, { now = null } = {}) {
     const ts = formatIsoUtc(now);
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       this.#db.prepare(`
         UPDATE agent_runs
         SET status = 'running', updated_at = ?, completed_at = NULL
@@ -1071,7 +1099,7 @@ export class RunStore {
         SET status = 'running', updated_at = ?, completed_at = NULL
         WHERE run_id = ? AND turn_index = ? AND status IN ('running', 'waiting_permission')
       `).run(ts, runId, turnIndex);
-    })();
+    });
   }
 
   completeTurnAndRun(runId, turnIndex, {
@@ -1084,7 +1112,7 @@ export class RunStore {
     const pendingMarkdown = this.#takePendingMarkdown(runId, turnIndex);
     const finalMarkdown = assistantMarkdown !== undefined ? String(assistantMarkdown) : pendingMarkdown;
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
       const turnRow = this.#db.prepare(
         "SELECT * FROM agent_run_turns WHERE run_id = ? AND turn_index = ?",
@@ -1167,7 +1195,7 @@ export class RunStore {
         events: [turnCompletedEvent, runCompletedEvent],
         ...syncResult,
       };
-    })();
+    });
   }
 
   failTurnAndRun(runId, turnIndex, {
@@ -1183,7 +1211,7 @@ export class RunStore {
     const code = String(errorCode || "AGENT_TURN_FAILED");
     const message = errorMessage == null ? "" : String(errorMessage);
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
       const turnRow = this.#db.prepare(
         "SELECT * FROM agent_run_turns WHERE run_id = ? AND turn_index = ?",
@@ -1261,7 +1289,7 @@ export class RunStore {
         event,
         ...syncResult,
       };
-    })();
+    });
   }
 
   cancelTurnAndRun(runId, turnIndex = null, {
@@ -1270,16 +1298,21 @@ export class RunStore {
     now = null,
   } = {}) {
     const ts = formatIsoUtc(now);
+    let takenPendingMarkdown;
+    let hasTakenPendingMarkdown = false;
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const runRow = this.#db.prepare("SELECT * FROM agent_runs WHERE run_id = ?").get(runId);
       if (!runRow) {
         throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Agent run not found: ${runId}`, { status: 404 });
       }
 
       const targetTurnIndex = turnIndex ?? runRow.latest_turn_index;
-      const pendingMarkdown = this.#takePendingMarkdown(runId, targetTurnIndex);
-      const finalMarkdown = assistantMarkdown !== undefined ? String(assistantMarkdown) : pendingMarkdown;
+      if (!hasTakenPendingMarkdown) {
+        takenPendingMarkdown = this.#takePendingMarkdown(runId, targetTurnIndex);
+        hasTakenPendingMarkdown = true;
+      }
+      const finalMarkdown = assistantMarkdown !== undefined ? String(assistantMarkdown) : takenPendingMarkdown;
 
       if (TERMINAL_RUN_STATUSES.has(runRow.status)) {
         const run = this.#mapRunRow(runRow);
@@ -1353,7 +1386,7 @@ export class RunStore {
         alreadyTerminal: false,
         ...syncResult,
       };
-    })();
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1631,7 +1664,7 @@ export class RunStore {
     const errorCode = "SIDECAR_RESTARTED";
     const defaultMessage = "Sidecar restarted while run was active";
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const affectedRuns = this.#db.prepare(`
         SELECT run_id, latest_turn_index
         FROM agent_runs
@@ -1674,7 +1707,7 @@ export class RunStore {
         recoveredRunCount: Number(runResult.changes ?? 0),
         recoveredTurnCount: Number(turnResult.changes ?? 0),
       };
-    })();
+    });
   }
 
   pruneExpiredRuns({ now = null, retentionDays = 30, maxTerminal = 500 } = {}) {
@@ -1685,7 +1718,7 @@ export class RunStore {
     const cutoffIso = new Date(nowDate.getTime() - retentionDays * 86_400_000).toISOString();
     const limit = Math.max(0, Math.floor(Number(maxTerminal)));
 
-    return this.#db.transaction(() => {
+    return this.#runWriteTransaction(() => {
       const candidates = this.#db.prepare(`
         SELECT run_id, session_cwd_key
         FROM agent_runs
@@ -1727,7 +1760,7 @@ export class RunStore {
       ];
 
       return { deletedRunIds, deletedSessionCwdKeys };
-    })();
+    });
   }
 
   getStatusTotals() {

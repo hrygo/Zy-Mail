@@ -12,6 +12,8 @@ export const AUTH_REQUIRED_RE = /unauthorized|not logged in|authentication|login
 
 const SECRET_TOKEN_RE = /\b(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g;
 
+const PROXY_USERINFO_RE = /(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi;
+
 export function truncateByCodePoints(text, maxChars) {
   const str = String(text ?? "");
   if (maxChars <= 0) return "";
@@ -62,8 +64,33 @@ function redactHomePathPrefix(text, home) {
 
 export function sanitizeDisplayText(text, { home = "", maxChars = undefined } = {}) {
   const withHomeRedacted = home ? redactHomePathPrefix(String(text ?? ""), home) : String(text ?? "");
-  const redacted = redactText(withHomeRedacted).replace(SECRET_TOKEN_RE, "[redacted]");
+  const withProxyRedacted = withHomeRedacted.replace(PROXY_USERINFO_RE, "$1[REDACTED]@");
+  const redacted = redactText(withProxyRedacted).replace(SECRET_TOKEN_RE, "[redacted]");
   return typeof maxChars === "number" ? truncateByCodePoints(redacted, maxChars) : redacted;
+}
+
+export function normalizeUsage(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const inputTokens = Number.isFinite(raw.input_tokens)
+    ? raw.input_tokens
+    : (Number.isFinite(raw.inputTokens) ? raw.inputTokens : undefined);
+  const outputTokens = Number.isFinite(raw.output_tokens)
+    ? raw.output_tokens
+    : (Number.isFinite(raw.outputTokens) ? raw.outputTokens : undefined);
+  let totalTokens = Number.isFinite(raw.total_tokens)
+    ? raw.total_tokens
+    : (Number.isFinite(raw.totalTokens) ? raw.totalTokens : undefined);
+  if (totalTokens === undefined && inputTokens !== undefined && outputTokens !== undefined) {
+    totalTokens = inputTokens + outputTokens;
+  }
+  if (inputTokens === undefined && outputTokens === undefined && totalTokens === undefined) {
+    return null;
+  }
+  const usage = {};
+  if (inputTokens !== undefined) usage.inputTokens = inputTokens;
+  if (outputTokens !== undefined) usage.outputTokens = outputTokens;
+  if (totalTokens !== undefined) usage.totalTokens = totalTokens;
+  return usage;
 }
 
 export function sanitizeToolTitle(title, { home = "", maxChars = 240 } = {}) {

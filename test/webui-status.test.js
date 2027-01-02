@@ -686,12 +686,11 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
         return {
           default_provider_id: "workbuddy",
           enabled_providers: ["workbuddy"],
-          active_runs: 1,
+          active_runs: 2,
           warm_workers: 2,
           totals_by_status: {
-            queued: 0,
             running: 1,
-            awaiting_input: 0,
+            waiting_permission: 1,
             completed: 3,
             failed: 0,
             cancelled: 0,
@@ -732,8 +731,19 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       const statusAgentComp = statusBody.components.find((c) => c.id === "automation.agent");
       const todayAgentComp = todayBody.system_status?.components?.find((c) => c.id === "automation.agent");
 
+      const expectedTotals = {
+        running: 1,
+        waiting_permission: 1,
+        completed: 3,
+        failed: 0,
+        cancelled: 0,
+      };
+      assert.equal(statusBody.agent_runtime.active_runs, 2);
+      assert.equal(todayBody.system_status?.agent_runtime?.active_runs, 2);
       assert.equal(statusBody.agent_runtime.warm_workers, 2);
       assert.equal(todayBody.system_status?.agent_runtime?.warm_workers, 2);
+      assert.deepEqual(statusBody.agent_runtime.totals_by_status, expectedTotals);
+      assert.deepEqual(todayBody.system_status?.agent_runtime?.totals_by_status, expectedTotals);
       assert.deepEqual(todayBody.system_status?.agent_runtime, statusBody.agent_runtime);
       assert.equal(statusAgentComp?.state, "healthy");
       assert.equal(todayAgentComp?.id, statusAgentComp?.id);

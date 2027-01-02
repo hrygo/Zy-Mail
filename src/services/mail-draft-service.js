@@ -7,6 +7,9 @@
  * `normalizeDraftRecipientEntries` export, wiring the adapters the use case
  * must not import itself.
  */
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { isApiMidOrThreadSpam } from "../infrastructure/sqlite/mail-query-sql.js";
+import { isEmailSpam, isThreadSpam } from "./agent-spam-guard.js";
 import { createOperationIdempotencyAdapter } from "../workspace/operation-idempotency.js";
 import { RESOURCE_BLOCK_REASONS, resolveManagedResource, resourceReaderFor } from "./attachment-content-store.js";
 import {
@@ -28,6 +31,25 @@ import {
 
 export { createMailDraftServiceUseCase, normalizeDraftRecipientEntries };
 
+function isAttachmentResourceSpam(db, resourceId) {
+  if (!db || typeof db.prepare !== "function" || typeof resourceId !== "string" || !resourceId) {
+    return false;
+  }
+  const rows = db.prepare(`
+    SELECT e.id, e.thread_id
+    FROM attachments a
+    JOIN emails e ON e.id = a.email_id
+    WHERE a.resource_id = ?
+  `).all(resourceId);
+  for (const row of rows) {
+    if (isEmailSpam(db, row.id)) return true;
+    if (typeof row.thread_id === "string" && row.thread_id.trim() && isThreadSpam(db, row.thread_id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function createMailDraftService(options = {}) {
   return createMailDraftServiceUseCase({
     ...options,
@@ -45,5 +67,8 @@ export function createMailDraftService(options = {}) {
     registerEmailAttachmentResource,
     withInstalledMailSignature,
     normalizeAuthoredHtml,
+    isAgentHandoffCaller,
+    isAttachmentResourceSpam,
+    isReplyTargetSpam: isApiMidOrThreadSpam,
   });
 }

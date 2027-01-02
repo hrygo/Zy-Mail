@@ -35,7 +35,8 @@ export function extractMailReplyDraftText(markdown: string): string {
           const codeToken = token as Tokens.Code;
           const lang = (codeToken.lang || "").trim().toLowerCase().split(/\s+/)[0];
           if (lang === "mail-reply") {
-            return codeToken.text.trim();
+            const trimmed = codeToken.text.trim();
+            if (trimmed) return trimmed;
           }
         }
         if ("tokens" in token && Array.isArray(token.tokens)) {
@@ -99,8 +100,17 @@ function CopyableCodeBlock({ code, lang }: { code: string; lang?: string }) {
   );
 }
 
-function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string): ReactNode[] {
+const MAX_AST_DEPTH = 24;
+
+function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string, depth = 0): ReactNode[] {
   if (!tokens || tokens.length === 0) return [];
+  if (depth > MAX_AST_DEPTH) {
+    return tokens.map((token, index) => (
+      <Fragment key={`${keyPrefix}-d-${index}`}>
+        {"raw" in token && typeof token.raw === "string" ? token.raw : ""}
+      </Fragment>
+    ));
+  }
   const nodes: ReactNode[] = [];
 
   tokens.forEach((token, index) => {
@@ -109,9 +119,14 @@ function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string): Rea
       case "text": {
         const textToken = token as Tokens.Text;
         if (Array.isArray(textToken.tokens) && textToken.tokens.length > 0) {
-          nodes.push(<Fragment key={key}>{renderInlineTokens(textToken.tokens, key)}</Fragment>);
+          nodes.push(<Fragment key={key}>{renderInlineTokens(textToken.tokens, key, depth + 1)}</Fragment>);
         } else {
-          nodes.push(<Fragment key={key}>{textToken.text}</Fragment>);
+          const textValue = !textToken.escaped
+            && typeof textToken.raw === "string"
+            && /&#(?:x[0-9a-f]+|\d+);/i.test(textToken.raw)
+            ? textToken.text.replace(/&amp;/g, "&")
+            : textToken.text;
+          nodes.push(<Fragment key={key}>{textValue}</Fragment>);
         }
         break;
       }
@@ -119,7 +134,7 @@ function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string): Rea
         const strongToken = token as Tokens.Strong;
         nodes.push(
           <strong key={key}>
-            {strongToken.tokens ? renderInlineTokens(strongToken.tokens, key) : strongToken.text}
+            {strongToken.tokens ? renderInlineTokens(strongToken.tokens, key, depth + 1) : strongToken.text}
           </strong>,
         );
         break;
@@ -128,7 +143,7 @@ function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string): Rea
         const emToken = token as Tokens.Em;
         nodes.push(
           <em key={key}>
-            {emToken.tokens ? renderInlineTokens(emToken.tokens, key) : emToken.text}
+            {emToken.tokens ? renderInlineTokens(emToken.tokens, key, depth + 1) : emToken.text}
           </em>,
         );
         break;
@@ -137,7 +152,7 @@ function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string): Rea
         const delToken = token as Tokens.Del;
         nodes.push(
           <del key={key}>
-            {delToken.tokens ? renderInlineTokens(delToken.tokens, key) : delToken.text}
+            {delToken.tokens ? renderInlineTokens(delToken.tokens, key, depth + 1) : delToken.text}
           </del>,
         );
         break;
@@ -163,7 +178,7 @@ function renderInlineTokens(tokens: Token[] | undefined, keyPrefix: string): Rea
         const linkToken = token as Tokens.Link;
         const safeHref = sanitizeAgentLinkHref(linkToken.href);
         const children = linkToken.tokens
-          ? renderInlineTokens(linkToken.tokens, key)
+          ? renderInlineTokens(linkToken.tokens, key, depth + 1)
           : linkToken.text;
         if (safeHref) {
           nodes.push(
@@ -224,7 +239,14 @@ function getAlignClass(align: "center" | "left" | "right" | null | undefined): s
   return "agent-md__cell--left";
 }
 
-function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
+function renderBlockTokens(tokens: Token[], keyPrefix: string, depth = 0): ReactNode[] {
+  if (depth > MAX_AST_DEPTH) {
+    return tokens.map((token, index) => (
+      <Fragment key={`${keyPrefix}-d-${index}`}>
+        {"raw" in token && typeof token.raw === "string" ? token.raw : ""}
+      </Fragment>
+    ));
+  }
   const nodes: ReactNode[] = [];
 
   tokens.forEach((token, index) => {
@@ -236,7 +258,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
       case "heading": {
         const headingToken = token as Tokens.Heading;
         const children = headingToken.tokens
-          ? renderInlineTokens(headingToken.tokens, key)
+          ? renderInlineTokens(headingToken.tokens, key, depth + 1)
           : headingToken.text;
         const level = Math.min(6, Math.max(3, headingToken.depth + 2));
         if (level === 3) {
@@ -254,7 +276,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
         const pToken = token as Tokens.Paragraph;
         nodes.push(
           <p key={key} className="agent-md__p">
-            {pToken.tokens ? renderInlineTokens(pToken.tokens, key) : pToken.text}
+            {pToken.tokens ? renderInlineTokens(pToken.tokens, key, depth + 1) : pToken.text}
           </p>,
         );
         break;
@@ -263,7 +285,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
         const bqToken = token as Tokens.Blockquote;
         nodes.push(
           <blockquote key={key} className="agent-md__blockquote">
-            {renderBlockTokens(bqToken.tokens || [], key)}
+            {renderBlockTokens(bqToken.tokens || [], key, depth + 1)}
           </blockquote>,
         );
         break;
@@ -294,12 +316,12 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
               return (
                 <Fragment key={childKey}>
                   {textChild.tokens
-                    ? renderInlineTokens(textChild.tokens, childKey)
+                    ? renderInlineTokens(textChild.tokens, childKey, depth + 1)
                     : textChild.text}
                 </Fragment>
               );
             }
-            return <Fragment key={childKey}>{renderBlockTokens([child], childKey)}</Fragment>;
+            return <Fragment key={childKey}>{renderBlockTokens([child], childKey, depth + 1)}</Fragment>;
           });
 
           return (
@@ -351,7 +373,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
                       key={`${key}-th-${cellIdx}`}
                       className={`agent-md__th ${getAlignClass(tableToken.align[cellIdx])}`}
                     >
-                      {cell.tokens ? renderInlineTokens(cell.tokens, `${key}-th-${cellIdx}`) : cell.text}
+                      {cell.tokens ? renderInlineTokens(cell.tokens, `${key}-th-${cellIdx}`, depth + 1) : cell.text}
                     </th>
                   ))}
                 </tr>
@@ -365,7 +387,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
                         className={`agent-md__td ${getAlignClass(tableToken.align[cellIdx])}`}
                       >
                         {cell.tokens
-                          ? renderInlineTokens(cell.tokens, `${key}-td-${rowIdx}-${cellIdx}`)
+                          ? renderInlineTokens(cell.tokens, `${key}-td-${rowIdx}-${cellIdx}`, depth + 1)
                           : cell.text}
                       </td>
                     ))}
@@ -391,7 +413,7 @@ function renderBlockTokens(tokens: Token[], keyPrefix: string): ReactNode[] {
         const textToken = token as Tokens.Text;
         nodes.push(
           <p key={key} className="agent-md__p">
-            {textToken.tokens ? renderInlineTokens(textToken.tokens, key) : textToken.text}
+            {textToken.tokens ? renderInlineTokens(textToken.tokens, key, depth + 1) : textToken.text}
           </p>,
         );
         break;
@@ -426,14 +448,25 @@ export const SafeAgentMarkdown = React.memo(function SafeAgentMarkdown({
   className,
 }: SafeAgentMarkdownProps) {
   const source = typeof markdown === "string" ? markdown : "";
-  const tokens = useMemo(
-    () => (source.trim() ? marked.lexer(source, { gfm: true, breaks: true }) : []),
-    [source],
-  );
+  const lexResult = useMemo<{ ok: true; tokens: Token[] } | { ok: false }>(() => {
+    if (!source.trim()) return { ok: true, tokens: [] };
+    try {
+      return { ok: true, tokens: marked.lexer(source, { gfm: true, breaks: true, silent: true }) };
+    } catch {
+      return { ok: false };
+    }
+  }, [source]);
   if (!source.trim()) return null;
+  if (!lexResult.ok) {
+    return (
+      <div className={className ? `agent-md ${className}` : "agent-md"}>
+        <pre className="agent-markdown__fallback">{source}</pre>
+      </div>
+    );
+  }
   return (
     <div className={className ? `agent-md ${className}` : "agent-md"}>
-      {renderBlockTokens(tokens, "root")}
+      {renderBlockTokens(lexResult.tokens, "root")}
     </div>
   );
 });

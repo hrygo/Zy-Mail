@@ -56,7 +56,11 @@ export type ReplyDraftBackfillDeps = {
   getMountedController: () => ComposeMailLiveController | null;
   mergeHtml: (existingHtml: string, extractedText: string, mode: ReplyDraftBackfillChoice) => string;
   ensureCanOpenCompose?: () => Promise<boolean>;
-  openCompose: (launch: HumanComposeLaunch, resumeComposeId?: string) => void | Promise<unknown>;
+  openCompose: (
+    launch: HumanComposeLaunch,
+    resumeComposeId?: string,
+    options?: { guardConfirmed?: boolean },
+  ) => void | Promise<unknown>;
   signal?: AbortSignal;
 };
 
@@ -115,8 +119,12 @@ export async function prepareReplyDraftBackfill(
 
   if (existing) {
     if (existing.draft_value === "ephemeral") {
-      if (deps.ensureCanOpenCompose && !(await deps.ensureCanOpenCompose())) {
-        throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+      let guardConfirmed = false;
+      if (deps.ensureCanOpenCompose) {
+        if (!(await deps.ensureCanOpenCompose())) {
+          throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+        }
+        guardConfirmed = true;
       }
       const mergedHtml = deps.mergeHtml(existing.html_body, extractedText, "replace");
       await deps.api.updateHumanCompose(existing.compose_id, {
@@ -128,7 +136,11 @@ export async function prepareReplyDraftBackfill(
         subject: existing.subject,
         html_body: mergedHtml,
       });
-      await deps.openCompose({ mode: "reply", sourceEmailId: emailId }, existing.compose_id);
+      if (guardConfirmed) {
+        await deps.openCompose({ mode: "reply", sourceEmailId: emailId }, existing.compose_id, { guardConfirmed: true });
+      } else {
+        await deps.openCompose({ mode: "reply", sourceEmailId: emailId }, existing.compose_id);
+      }
       return { status: "applied", branch: "unmounted_ephemeral", composeId: existing.compose_id };
     }
     return {
@@ -168,8 +180,12 @@ export async function commitReplyDraftBackfill(
     if (!latest) {
       throw new Error("原草稿已关闭或不可编辑，请重新点击填入回复草稿");
     }
-    if (deps.ensureCanOpenCompose && !(await deps.ensureCanOpenCompose())) {
-      throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+    let guardConfirmed = false;
+    if (deps.ensureCanOpenCompose) {
+      if (!(await deps.ensureCanOpenCompose())) {
+        throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+      }
+      guardConfirmed = true;
     }
     const mergedHtml = deps.mergeHtml(latest.html_body, pending.extractedText, choice);
     const updated = await deps.api.updateHumanCompose(latest.compose_id, {
@@ -181,7 +197,11 @@ export async function commitReplyDraftBackfill(
       subject: latest.subject,
       html_body: mergedHtml,
     });
-    await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id);
+    if (guardConfirmed) {
+      await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id, { guardConfirmed: true });
+    } else {
+      await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id);
+    }
     return { composeId: updated.compose_id, session: updated };
   }
 
@@ -193,8 +213,12 @@ export async function commitReplyDraftBackfill(
   if (!latest) {
     throw new Error("原草稿已关闭或不可编辑，请重新点击填入回复草稿");
   }
-  if (deps.ensureCanOpenCompose && !(await deps.ensureCanOpenCompose())) {
-    throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+  let guardConfirmed = false;
+  if (deps.ensureCanOpenCompose) {
+    if (!(await deps.ensureCanOpenCompose())) {
+      throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+    }
+    guardConfirmed = true;
   }
   const mergedHtml = deps.mergeHtml(latest.html_body, pending.extractedText, choice);
   const updated = await deps.api.updateHumanCompose(latest.compose_id, {
@@ -206,7 +230,11 @@ export async function commitReplyDraftBackfill(
     subject: latest.subject,
     html_body: mergedHtml,
   });
-  await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id);
+  if (guardConfirmed) {
+    await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id, { guardConfirmed: true });
+  } else {
+    await deps.openCompose({ mode: "reply", sourceEmailId: pending.emailId }, updated.compose_id);
+  }
   return { composeId: updated.compose_id, session: updated };
 }
 
@@ -866,6 +894,7 @@ export function AgentRunDrawer({
   });
   const seenSeqsRef = useRef<Set<number>>(new Set());
   const submittingPermissionIdsRef = useRef<Set<string>>(new Set());
+  const continuingRef = useRef(false);
   const prevHistorySlotKeyRef = useRef<string>("");
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -983,6 +1012,7 @@ export function AgentRunDrawer({
       copyFeedbackTimerRef.current = null;
     }
     setSubmittingFollowUp(false);
+    continuingRef.current = false;
     submittingPermissionIdsRef.current.clear();
     setSubmittingPermissionIds({});
     setCancelling(false);
@@ -1687,7 +1717,7 @@ export function AgentRunDrawer({
         return { ...prev, status: res.status };
       });
       if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
-      if (res.status === "completed") {
+      if (isTerminalStatus(res.status)) {
         try {
           const detail = await getAgentRunDetail(targetRunId, { afterSeq: 0, eventLimit: 200 });
           if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
@@ -1717,8 +1747,9 @@ export function AgentRunDrawer({
 
   const handleFollowUpSubmit = useCallback(async (trimmedPrompt: string): Promise<boolean> => {
     const currentRun = runRef.current;
-    if (!currentRun || !trimmedPrompt) return false;
+    if (!currentRun || !trimmedPrompt || continuingRef.current) return false;
     const targetRunId = currentRun.runId;
+    continuingRef.current = true;
     setSubmittingFollowUp(true);
     setStreamError(null);
     try {
@@ -1743,6 +1774,9 @@ export function AgentRunDrawer({
       setStreamError(err instanceof Error ? err.message : "发送追问失败");
       return false;
     } finally {
+      if (activeRunIdRef.current === targetRunId) {
+        continuingRef.current = false;
+      }
       if (mountedRef.current && activeRunIdRef.current === targetRunId) {
         setSubmittingFollowUp(false);
       }
@@ -1751,10 +1785,11 @@ export function AgentRunDrawer({
 
   const handleRetryFailedTurn = async () => {
     const currentRun = runRef.current;
-    if (!currentRun || retrying) return;
+    if (!currentRun || retrying || continuingRef.current) return;
     const targetRunId = currentRun.runId;
     const retryPrompt = lastFailedTurn?.userPrompt?.trim() || slotContext?.prompt?.trim() || "";
     if (!retryPrompt) return;
+    continuingRef.current = true;
     setRetrying(true);
     setStreamError(null);
     try {
@@ -1776,6 +1811,9 @@ export function AgentRunDrawer({
       if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       setStreamError(err instanceof Error ? err.message : "重试本轮失败");
     } finally {
+      if (activeRunIdRef.current === targetRunId) {
+        continuingRef.current = false;
+      }
       if (mountedRef.current && activeRunIdRef.current === targetRunId) {
         setRetrying(false);
       }
@@ -2054,7 +2092,7 @@ export function AgentRunDrawer({
                 type="button"
                 className="btn btn-xs btn-primary"
                 data-testid="agent-run-retry-turn-btn"
-                disabled={retrying || !fallbackPrompt}
+                disabled={retrying || submittingFollowUp || !fallbackPrompt}
                 aria-busy={retrying || undefined}
                 onClick={() => void handleRetryFailedTurn()}
               >
@@ -2147,7 +2185,7 @@ export function AgentRunDrawer({
           <FollowUpComposer
             runId={run.runId}
             isBusyRun={isBusyRun}
-            submitting={submittingFollowUp}
+            submitting={submittingFollowUp || retrying}
             onSubmitPrompt={handleFollowUpSubmit}
           />
         )}

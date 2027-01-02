@@ -205,7 +205,7 @@ import {
   sanitizeEffectiveMailSearchFilters,
   toMailSearchQuery,
 } from "./search-state";
-import { createWorkspaceApi } from "./workspace/api";
+import { createWorkspaceApi, WorkspaceApiError } from "./workspace/api";
 import {
   getInitialNavigation,
   parseNavigationFromUrl,
@@ -519,6 +519,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     }
     return null;
   });
+  const [activeLoadedThreadId, setActiveLoadedThreadId] = useState<string | null>(null);
+  const selectionThreadAnchor = selection?.kind === "thread" ? selection.anchorEmailId : null;
+  useEffect(() => {
+    setActiveLoadedThreadId(null);
+  }, [selection?.kind, selectionThreadAnchor]);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [syncRunning, setSyncRunning] = useState<boolean>(false);
   const syncLockRef = useRef<boolean>(false);
@@ -547,6 +552,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     folder: "inbound" | "outbound";
     triageFilter: "all" | "spam";
     label: string;
+    composeId?: string | null;
   }>({
     view: "today",
     folder: "inbound",
@@ -3348,7 +3354,17 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           folder,
           triageFilter: returnTriage,
           label: returnLabels[view] || (folder === "outbound" ? "返回发件箱" : (returnTriage === "spam" ? "返回垃圾邮件" : "返回收件箱")),
+          ...(view === "compose"
+            ? { composeId: activeComposeSessionRef.current?.compose_id ?? composeId ?? null }
+            : {}),
         };
+        if (view === "compose") {
+          setComposeLaunch((prev) => {
+            if (!("initialBodyText" in prev) || prev.initialBodyText === undefined) return prev;
+            const { initialBodyText: _ignored, ...rest } = prev;
+            return rest;
+          });
+        }
       }
       setSettingsSection(nextSection);
       if (nextSection === "rules" && options?.rulesTab) {
@@ -3379,6 +3395,16 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
     if (target.view === "mail") {
       setFolder(target.folder);
       setTriageFilter(target.folder === "outbound" ? "all" : target.triageFilter);
+    }
+    if (target.view === "compose") {
+      if (target.composeId) {
+        setComposeId(target.composeId);
+      }
+      setComposeLaunch((prev) => {
+        if (!("initialBodyText" in prev) || prev.initialBodyText === undefined) return prev;
+        const { initialBodyText: _ignored, ...rest } = prev;
+        return rest;
+      });
     }
     setView(target.view);
   });
@@ -3513,7 +3539,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
       ? searchSelectedEmailId
       : null;
   const activeAgentThreadId = view === "mail" && selection?.kind === "thread"
-    ? (threads.find((item) => item.anchor_email_id === selection.anchorEmailId)?.thread_id ?? null)
+    ? (activeLoadedThreadId ?? threads.find((item) => item.anchor_email_id === selection.anchorEmailId)?.thread_id ?? null)
     : null;
 
   return (
@@ -3966,6 +3992,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                   onClassificationChange={handleEmailClassificationChange}
                   onOpenHumanCompose={openHumanCompose}
                   onOpenActions={openActions}
+                  onThreadLoaded={setActiveLoadedThreadId}
                 />
               ) : selection?.kind === "mail" ? (
                 <>
@@ -4162,25 +4189,53 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           });
         }}
         onSwitchToThread={(threadId, anchorEmailId) => {
-          void requestNavigation(() => {
+          void (async () => {
             const matched = threads.find((item) => item.thread_id === threadId);
-            const targetAnchor = matched?.anchor_email_id ?? anchorEmailId ?? null;
-            setView("mail");
-            if (targetAnchor !== null) {
+            let targetAnchor = matched?.anchor_email_id ?? anchorEmailId ?? null;
+            if (targetAnchor === null) {
+              for (const dir of ["inbound", "outbound"] as const) {
+                try {
+                  const res = await fetch(`/api/threads?direction=${dir}&limit=500`);
+                  if (!res.ok) continue;
+                  const data = await res.json() as { results?: ThreadSummary[] };
+                  const found = (data.results ?? []).find((item) => item.thread_id === threadId);
+                  if (found) {
+                    targetAnchor = found.anchor_email_id;
+                    break;
+                  }
+                } catch {
+                  // Try next direction before showing missing-thread notice.
+                }
+              }
+            }
+            if (targetAnchor === null) {
+              setSyncMsg("原会话线程已不存在");
+              return;
+            }
+            await requestNavigation(() => {
+              setView("mail");
               setListMode("thread");
               setSelection({ kind: "thread", anchorEmailId: targetAnchor });
-            }
-          });
+            });
+          })();
         }}
         onOpenDraft={(draftId, closeDrawer) => {
           void (async () => {
             let filter: MailDraftsNavigationState["filter"] = "draft";
             try {
               const draft = await workspaceApi.mailDraft(draftId);
+              if (draft.status === "cancelled") {
+                setSyncMsg("该草稿已取消或已删除");
+                return;
+              }
               if (draft.status === "awaiting_confirmation") filter = "awaiting";
               else if (draft.status === "sending" || draft.status === "sent" || draft.status === "sent_unverified") filter = "done";
               else filter = "draft";
-            } catch {
+            } catch (err) {
+              if (err instanceof WorkspaceApiError && err.status === 404) {
+                setSyncMsg("该草稿已取消或已删除");
+                return;
+              }
               filter = "awaiting";
             }
             const navigated = await requestNavigation(() => {
@@ -4207,9 +4262,47 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
           });
         }}
         onInsertReplyDraft={({ emailId, extractedText, closeDrawer }) => {
+          if (!extractedText.trim()) {
+            setSyncMsg("当前回复内容为空，未替换现有草稿");
+            return;
+          }
           if (replyBackfillPreparingRef.current) return;
           replyBackfillPreparingRef.current = true;
           void (async () => {
+            let confirmedGuardOriginView: AppView | null = null;
+            const ensureCanOpenCompose = async (): Promise<boolean> => {
+              if (activeViewRef.current === "compose") {
+                const controller = composeControllerRef.current;
+                if (controller?.canLeave) {
+                  return controller.canLeave();
+                }
+              }
+              const originView = activeViewRef.current;
+              const allowed = await confirmUnsavedGuard();
+              if (allowed) confirmedGuardOriginView = originView;
+              return allowed;
+            };
+            const openCompose = async (
+              launch: HumanComposeLaunch,
+              resumeComposeId?: string,
+              options?: { guardConfirmed?: boolean },
+            ) => {
+              if (
+                options?.guardConfirmed
+                && confirmedGuardOriginView !== null
+                && activeViewRef.current === confirmedGuardOriginView
+                && activeViewRef.current !== "compose"
+              ) {
+                setNavigationError(null);
+                invalidateSelection();
+                openHumanCompose(launch, resumeComposeId);
+                return;
+              }
+              const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
+              if (!navigated) {
+                throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+              }
+            };
             try {
               const [{ mergeReplyDraftHtml }, { prepareReplyDraftBackfill }] = await Promise.all([
                 import("./components/ComposeMailView"),
@@ -4221,13 +4314,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                   api: workspaceApi,
                   getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
                   mergeHtml: mergeReplyDraftHtml,
-                  ensureCanOpenCompose: confirmUnsavedGuard,
-                  openCompose: async (launch, resumeComposeId) => {
-                    const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
-                    if (!navigated) {
-                      throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
-                    }
-                  },
+                  ensureCanOpenCompose,
+                  openCompose,
                 },
               );
               if (outcome.status === "needs_confirmation") {
@@ -4262,9 +4350,49 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
             onChoose={(choice: ReplyDraftBackfillChoice) => {
               const current = pendingReplyBackfill;
               if (!current || replyBackfillBusy) return;
+              if (!current.pending.extractedText.trim()) {
+                const message = "当前回复内容为空，未替换现有草稿";
+                setSyncMsg(message);
+                setPendingReplyBackfill((prev) => (prev ? { ...prev, error: message } : prev));
+                return;
+              }
               setReplyBackfillBusy(true);
               setPendingReplyBackfill((prev) => (prev ? { ...prev, error: null } : prev));
               void (async () => {
+                let confirmedGuardOriginView: AppView | null = null;
+                const ensureCanOpenCompose = async (): Promise<boolean> => {
+                  if (activeViewRef.current === "compose") {
+                    const controller = composeControllerRef.current;
+                    if (controller?.canLeave) {
+                      return controller.canLeave();
+                    }
+                  }
+                  const originView = activeViewRef.current;
+                  const allowed = await confirmUnsavedGuard();
+                  if (allowed) confirmedGuardOriginView = originView;
+                  return allowed;
+                };
+                const openCompose = async (
+                  launch: HumanComposeLaunch,
+                  resumeComposeId?: string,
+                  options?: { guardConfirmed?: boolean },
+                ) => {
+                  if (
+                    options?.guardConfirmed
+                    && confirmedGuardOriginView !== null
+                    && activeViewRef.current === confirmedGuardOriginView
+                    && activeViewRef.current !== "compose"
+                  ) {
+                    setNavigationError(null);
+                    invalidateSelection();
+                    openHumanCompose(launch, resumeComposeId);
+                    return;
+                  }
+                  const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
+                  if (!navigated) {
+                    throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+                  }
+                };
                 try {
                   const [{ mergeReplyDraftHtml }, { commitReplyDraftBackfill }] = await Promise.all([
                     import("./components/ComposeMailView"),
@@ -4274,13 +4402,8 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     api: workspaceApi,
                     getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
                     mergeHtml: mergeReplyDraftHtml,
-                    ensureCanOpenCompose: confirmUnsavedGuard,
-                    openCompose: async (launch, resumeComposeId) => {
-                      const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
-                      if (!navigated) {
-                        throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
-                      }
-                    },
+                    ensureCanOpenCompose,
+                    openCompose,
                   });
                   setPendingReplyBackfill(null);
                   current.closeDrawer();

@@ -58,6 +58,17 @@ const STRIPPED_EXACT_ENV_KEYS = new Set([
   "ZYMAIL_AGENT_RUN_ID",
   "ZYMAIL_CALLER_CWD",
   "ZYMAIL_AGENT_WORKSPACE_CWD",
+  "EMAIL_PASSWORD",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "BASH_ENV",
+  "ENV",
+  "ZDOTDIR",
+  "PYTHONSTARTUP",
+  "PERL5OPT",
+  "RUBYOPT",
 ]);
 
 /**
@@ -526,7 +537,7 @@ export function buildAgentChildEnv({
   for (const [key, value] of Object.entries(source)) {
     if (value === undefined) continue;
     const upper = key.toUpperCase();
-    if (STRIPPED_EXACT_ENV_KEYS.has(upper) || upper.startsWith("COREMAIL_")) {
+    if (STRIPPED_EXACT_ENV_KEYS.has(upper) || upper.startsWith("COREMAIL_") || upper.startsWith("ZYMAIL_")) {
       continue;
     }
     if (platform === "win32" && upper === "PATH") {
@@ -572,6 +583,7 @@ export function buildAgentChildEnv({
   } else {
     delete result.ZYMAIL_AGENT_WORKSPACE_CWD;
   }
+  result.ZYMAIL_DISABLE_PLAYWRIGHT = "1";
 
   return result;
 }

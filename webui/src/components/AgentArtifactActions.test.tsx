@@ -785,23 +785,30 @@ describe("AgentRunDrawer artifact jumps & per-turn reply extraction", () => {
     });
     expect(updateCalls).toEqual([{ id: "hc_stale_1", expected_version: 8 }]);
 
-    // 2. Blocked navigation rejects prepareReplyDraftBackfill without closing drawer
+    // 2. Blocked navigation rejects prepareReplyDraftBackfill without invoking closeDrawer
     const blockedNavApi = makeComposeApi({
       humanComposeSessions: vi.fn(async () => ({ schema_version: 1 as const, items: [], total: 0, next: null })),
     });
-    await expect(
-      prepareReplyDraftBackfill(
-        { emailId: 42, extractedText: "草稿内容" },
-        {
-          api: blockedNavApi,
-          getMountedController: () => null,
-          mergeHtml: mergeReplyDraftHtml,
-          openCompose: async () => {
-            throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+    const runBlockedBackfill = async () => {
+      try {
+        await prepareReplyDraftBackfill(
+          { emailId: 42, extractedText: "草稿内容" },
+          {
+            api: blockedNavApi,
+            getMountedController: () => null,
+            mergeHtml: mergeReplyDraftHtml,
+            openCompose: async () => {
+              throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+            },
           },
-        },
-      ),
-    ).rejects.toThrow("当前页面有未完成的操作");
+        );
+        closeDrawer();
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+      return null;
+    };
+    expect(await runBlockedBackfill()).toContain("当前页面有未完成的操作");
     expect(closeDrawer).not.toHaveBeenCalled();
 
     // 3. Mounted ComposeMailView save failure (409 conflict) throws from applyReplyBackfill
@@ -877,5 +884,85 @@ describe("AgentRunDrawer artifact jumps & per-turn reply extraction", () => {
     const errorEl = container.querySelector('[data-testid="reply-backfill-error"]');
     expect(errorEl).not.toBeNull();
     expect(errorEl!.textContent).toContain(caughtError!);
+  });
+
+  it("R4-M17 & R4-M18: passes guardConfirmed on single-check non-compose nav, preserves hc_A when PATCH hc_B fails, and never replaces body with empty string", async () => {
+    const existingB = makeComposeSession({
+      compose_id: "hc_B",
+      version: 3,
+      draft_value: "ephemeral",
+      intent: { mode: "reply", reply_scope: "sender", source: null, source_email_id: 77 },
+      html_body: `<p><br></p>${SIGNATURE_HTML}${QUOTE_HTML}`,
+    });
+
+    // 1. Failed PATCH hc_B never calls openCompose (so untouched hc_A is never discarded) or closeDrawer
+    const closeDrawer = vi.fn();
+    const openComposeOnFail = vi.fn();
+    const guardMock = vi.fn(async () => true);
+    const failPatchApi = makeComposeApi({
+      humanComposeSessions: vi.fn(async () => ({
+        schema_version: 1 as const,
+        items: [existingB],
+        total: 1,
+        next: null,
+      })),
+      updateHumanCompose: vi.fn(async () => {
+        throw new Error("PATCH failed");
+      }),
+    });
+
+    let patchErr: string | null = null;
+    try {
+      await prepareReplyDraftBackfill(
+        { emailId: 77, extractedText: "回复正文" },
+        {
+          api: failPatchApi,
+          getMountedController: () => null,
+          mergeHtml: mergeReplyDraftHtml,
+          ensureCanOpenCompose: guardMock,
+          openCompose: openComposeOnFail,
+        },
+      );
+      closeDrawer();
+    } catch (err) {
+      patchErr = err instanceof Error ? err.message : String(err);
+    }
+    expect(patchErr).toBe("PATCH failed");
+    expect(openComposeOnFail).not.toHaveBeenCalled();
+    expect(closeDrawer).not.toHaveBeenCalled();
+
+    // 2. Succeeding PATCH hc_B forwards { guardConfirmed: true } so non-compose dirty view only prompts once
+    const openComposeOnOk = vi.fn();
+    const okPatchApi = makeComposeApi({
+      humanComposeSessions: vi.fn(async () => ({
+        schema_version: 1 as const,
+        items: [existingB],
+        total: 1,
+        next: null,
+      })),
+      updateHumanCompose: vi.fn(async () => ({ ...existingB, version: 4 })),
+    });
+    const singleGuard = vi.fn(async () => true);
+    await prepareReplyDraftBackfill(
+      { emailId: 77, extractedText: "回复正文" },
+      {
+        api: okPatchApi,
+        getMountedController: () => null,
+        mergeHtml: mergeReplyDraftHtml,
+        ensureCanOpenCompose: singleGuard,
+        openCompose: openComposeOnOk,
+      },
+    );
+    expect(singleGuard).toHaveBeenCalledTimes(1);
+    expect(openComposeOnOk).toHaveBeenCalledWith(
+      { mode: "reply", sourceEmailId: 77 },
+      "hc_B",
+      { guardConfirmed: true },
+    );
+
+    // 3. mergeReplyDraftHtml never wipes existing draft body with empty extractedText
+    const original = `<p>已有草稿内容</p>${SIGNATURE_HTML}${QUOTE_HTML}`;
+    const merged = mergeReplyDraftHtml(original, "   ", "replace");
+    expect(merged).toContain("已有草稿内容");
   });
 });

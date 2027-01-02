@@ -179,6 +179,12 @@ export function createRequireAgentRouteSecurity({
     if (sessionService && !headerTokenValid) {
       const sessionResult = sessionService.authenticate(request);
       if (!sessionResult?.ok) {
+        if (sessionResult?.code === "INVALID_HOST") {
+          throw new WorkspaceError("INVALID_HOST", "Request host is not an actual local listener", {
+            status: 403,
+            retryable: false,
+          });
+        }
         throw new WorkspaceError("LOCAL_SESSION_REQUIRED", "A valid local session is required", {
           status: 401,
           retryable: false,

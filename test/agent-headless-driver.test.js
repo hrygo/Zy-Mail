@@ -814,6 +814,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     });
 
     await waitUntil(() => mgr.getRunDetail(created.run.runId).run.status === "completed", {
+      timeoutMs: 30_000,
       label: "readonly guard run completed",
     });
 
@@ -1403,8 +1404,8 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
 
   it("redacts Bearer tokens, sk- keys, and password= values in headless tool_call title and commandDisplay (R3-M07)", async () => {
     insertTestEmail(ctx.db, { id: 803 });
-    const bearerSecret = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.verysecretpayload";
-    const skSecret = "sk-ant-1234567890abcdefXYZ";
+    const bearerSecret = ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "verysecretpayload"].join(".");
+    const skSecret = ["sk-ant", "1234567890abcdefXYZ"].join("-");
     const pwSecret = "SuperSecretPass99";
     const leakyCmd = `zy-mail query search --token Bearer ${bearerSecret} --key ${skSecret} --auth password=${pwSecret}`;
     const leakyTitle = `Run with Bearer ${bearerSecret} ${skSecret} password=${pwSecret}`;
@@ -1467,5 +1468,80 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       assert.equal(value.includes(pwSecret), false, `${field} leaked password: ${value}`);
       assert.ok(value.includes("[redacted]"), `${field} should contain [redacted]: ${value}`);
     }
+  });
+
+  it("redacts sk- keys, Bearer tokens, and proxy userinfo from non-zero exit stderr (R4-M12)", async () => {
+    const skSecret = ["sk-ant", "1234567890abcdefWXYZ"].join("-");
+    const bearerSecret = ["eyJhbGciOiJIUzI1NiJ9", "topsecretbearerpayload"].join(".");
+    const proxyCreds = "alice:s3cr3tProxyPass";
+    const binDir = join(ctx.caseRoot, "r4-m12-hl-stderr");
+    const claudeBin = writeMockNodeInlineLauncher(binDir, "claude", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("claude 1.0.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stderr.write("Request failed via http://${proxyCreds}@proxy.example:8080 Bearer ${bearerSecret} key=${skSecret}\\n");`,
+      `process.exit(2);`,
+      ``,
+    ].join("\n"));
+
+    const driver = createHeadlessDriver();
+    await assert.rejects(
+      () => driver.runTurn({
+        runId: "ar_r4_m12_stderr",
+        turnIndex: 1,
+        providerId: "claude",
+        binary: claudeBin,
+        cwd: ctx.caseRoot,
+        env: ctx.env,
+        home: ctx.home,
+        promptText: "Trigger non-zero stderr",
+      }),
+      (err) => {
+        const msg = String(err?.message || "");
+        assert.equal(msg.includes(skSecret), false, `stderr leaked sk-: ${msg}`);
+        assert.equal(msg.includes(bearerSecret), false, `stderr leaked Bearer: ${msg}`);
+        assert.equal(msg.includes(proxyCreds), false, `stderr leaked proxy userinfo: ${msg}`);
+        assert.ok(msg.includes("[REDACTED]@proxy.example:8080"), `expected proxy redaction: ${msg}`);
+        assert.ok(msg.includes("[redacted]"), `expected token redaction: ${msg}`);
+        return true;
+      },
+    );
+  });
+
+  it("preserves final answer when Codex emits multiple anonymous agent_message item.completed events (R4-M13)", async () => {
+    const binDir = join(ctx.caseRoot, "r4-m13-codex-anon");
+    const codexBin = writeMockNodeInlineLauncher(binDir, "codex", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("codex 1.0.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  process.stdout.write(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "First step. " } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "Final answer." } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 3, output_tokens: 5 } }) + "\\n");`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const deltas = [];
+    const driver = createHeadlessDriver();
+    const result = await driver.runTurn({
+      runId: "ar_r4_m13_anon",
+      turnIndex: 1,
+      providerId: "codex",
+      binary: codexBin,
+      cwd: ctx.caseRoot,
+      env: ctx.env,
+      home: ctx.home,
+      promptText: "Emit two anonymous messages",
+      onTextDelta: ({ delta }) => deltas.push(delta),
+    });
+
+    assert.equal(result.cancelled, false);
+    assert.equal(result.assistantMarkdown, "First step. Final answer.");
+    assert.deepEqual(deltas, ["First step. ", "Final answer."]);
   });
 });

@@ -143,10 +143,12 @@ export function AgentHubSettings({
   }, []);
 
   const loadList = useCallback(
-    async (refresh = false) => {
+    async (refresh = false, options?: { preserveError?: boolean }) => {
       if (refresh) setScanning(true);
       else setLoading(true);
-      setFeedbackError(null);
+      if (!options?.preserveError) {
+        setFeedbackError(null);
+      }
       try {
         if (refreshAgents) {
           const res = await refreshAgents(refresh);
@@ -162,7 +164,9 @@ export function AgentHubSettings({
           }
         }
       } catch (err) {
-        setFeedbackError(err instanceof Error ? err.message : "无法读取本机 AI Agent 状态");
+        if (!options?.preserveError) {
+          setFeedbackError(err instanceof Error ? err.message : "无法读取本机 AI Agent 状态");
+        }
       } finally {
         setLoading(false);
         setScanning(false);
@@ -274,6 +278,7 @@ export function AgentHubSettings({
       onChanged?.();
     } catch (err) {
       setFeedbackError(err instanceof Error ? err.message : `接入 ${provider.displayName} 失败`);
+      void loadList(false, { preserveError: true });
     } finally {
       setBusyProviderId(null);
       setBusyIntent(null);

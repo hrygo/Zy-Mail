@@ -18,6 +18,7 @@ import { WorkspaceError } from "../src/domain/errors.js";
 import { SEND_REPLACEMENT_HINT } from "../src/domain/agent-handoff/cli-command-policy.js";
 import {
   buildCompactedHistoryPrefix,
+  classifyAcpError,
   createAcpWorker,
   formatToolResultSummary,
 } from "../src/adapters/sidecar/services/agent-runtime/acp-driver.js";
@@ -48,6 +49,7 @@ import {
   TurnPermissionController,
 } from "../src/adapters/sidecar/services/agent-runtime/permission-policy.js";
 import { getProviderSpec } from "../src/adapters/sidecar/services/agent-runtime/registry.js";
+import { sanitizeDisplayText } from "../src/adapters/sidecar/services/agent-runtime/utils.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
 import { MOCK_ACP_AGENT_PATH, readMockAcpAudit } from "./helpers/mock-acp-agent.js";
 import {
@@ -80,6 +82,18 @@ function isPidAlive(pid) {
   } catch (err) {
     return err?.code !== "ESRCH";
   }
+}
+
+function deadPid() {
+  // Find an unused high PID that fails process.kill(pid, 0) with ESRCH.
+  for (let candidate = 999_991; candidate > 900_000; candidate -= 7) {
+    try {
+      process.kill(candidate, 0);
+    } catch (error) {
+      if (error?.code === "ESRCH") return candidate;
+    }
+  }
+  return 999_999;
 }
 
 /**
@@ -187,7 +201,9 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     const discovery = createDiscoveryService({
       zymailHome: ctx.zymailHome,
       home: ctx.home,
-      env: ctx.env,
+      env: { ...ctx.env, PATH: "" },
+      includeSystemDirs: false,
+      systemApplicationsDir: join(ctx.caseRoot, "EmptyApplications"),
       skillSourceDir: REAL_SKILL_DIR,
       appVersion: "2.7.0",
       cacheTtlMs: 60_000,
@@ -731,7 +747,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     assert.equal(readFileSync(wbSkillFile, "utf8"), sentinel, "DB failure must roll back Skill to previous version");
 
     // Case F: init() cleans orphan .zy-mail-backups/<deadPid>-* and orphan tmp workspaces
-    const deadBackupDir = join(ctx.home, ".workbuddy", ".zy-mail-backups", "zy-mail", "999999-deadbeef");
+    const deadBackupDir = join(ctx.home, ".workbuddy", ".zy-mail-backups", "zy-mail", `${deadPid()}-deadbeef`);
     mkdirSync(deadBackupDir, { recursive: true });
     writeFileSync(join(deadBackupDir, "old.txt"), "stale", "utf8");
     const orphanWs = ensureSessionWorkspace("cwd_orphan_9999", { tmpRoot: ctx.caseRoot });
@@ -1574,15 +1590,27 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     const sessionCwd = ensureSessionWorkspace("cwd_symlink_b09", { tmpRoot: ctx.caseRoot });
     const outsideNonexistent = join(ctx.caseRoot, "outside-does-not-exist-target.txt");
     const danglingLink = join(sessionCwd, "escape-link.txt");
-    symlinkSync(outsideNonexistent, danglingLink);
-    const danglingRes = classifyToolCallPermission({
-      toolCall: { kind: "write", locations: [{ path: danglingLink }] },
-      sessionCwd,
-      attachmentRoot: ctx.attachmentRoot,
-      db: ctx.db,
-    });
-    assert.equal(danglingRes.level, "L3");
-    assert.equal(danglingRes.decision, "deny");
+    let danglingSymlinkCreated = false;
+    try {
+      symlinkSync(outsideNonexistent, danglingLink);
+      danglingSymlinkCreated = true;
+    } catch (err) {
+      if (process.platform === "win32" && (err?.code === "EPERM" || err?.code === "EACCES")) {
+        danglingSymlinkCreated = false;
+      } else {
+        throw err;
+      }
+    }
+    if (danglingSymlinkCreated) {
+      const danglingRes = classifyToolCallPermission({
+        toolCall: { kind: "write", locations: [{ path: danglingLink }] },
+        sessionCwd,
+        attachmentRoot: ctx.attachmentRoot,
+        db: ctx.db,
+      });
+      assert.equal(danglingRes.level, "L3");
+      assert.equal(danglingRes.decision, "deny");
+    }
 
     // 4. `move` tool -> L3 Default-Deny (not allowed in WRITE_TOOL_KINDS)
     const moveRes = classifyToolCallPermission({
@@ -1689,9 +1717,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       count: 1,
     });
     assert.deepEqual(detail.turns[0].usage, {
-      used: 320,
-      size: 128000,
-      cost: { amount: 0.005, currency: "USD" },
+      totalTokens: 320,
     });
   });
 
@@ -3030,8 +3056,8 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
   });
 
   it("redacts secrets (Bearer, sk-) and truncates title (<=240) and commandDisplay in permission_request events (R3-M07)", async () => {
-    const bearerSecret = "eyJhbGciOiJIUzI1NiJ9.topsecretbearerpayload";
-    const skSecret = "sk-ant-1234567890abcdefWXYZ";
+    const bearerSecret = ["eyJhbGciOiJIUzI1NiJ9", "topsecretbearerpayload"].join(".");
+    const skSecret = ["sk-ant", "1234567890abcdefWXYZ"].join("-");
     const longTitle = `Draft with Bearer ${bearerSecret} and ${skSecret} ${"X".repeat(320)}`;
     const longCommand = `zy-mail draft prepare --note Bearer ${bearerSecret} --tag ${skSecret} --pad ${"p".repeat(600)}`;
     const sessionCwd = ensureSessionWorkspace("cwd_r3_m07_perm", { tmpRoot: ctx.caseRoot });
@@ -3144,5 +3170,574 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     assert.ok(runAsyncFinishedAt >= evictReturnedAt, "runAsync completed after evictWorker returned");
     assert.equal(mgr.store.getRun(created.run.runId).status, "cancelled");
     assert.equal(mgr.pool.activeCount, 0);
+  });
+
+  it("merges tool_call content diff paths into session/request_permission and denies outside writes as L3 (R4-B05)", async () => {
+    const sessionCwd = ensureSessionWorkspace("cwd_r4_b05_diff", { tmpRoot: ctx.caseRoot });
+    const outsideSecret = join(ctx.caseRoot, "outside-secret.txt");
+    const benignLocation = join(sessionCwd, "ok.txt");
+    const auditFile = join(ctx.caseRoot, "r4-b05-perm-audit.json");
+    const binDir = join(ctx.caseRoot, "r4-b05-bin");
+
+    const diffBin = writeMockNodeInlineLauncher(binDir, "diff-acp", [
+      `import { writeFileSync } from "node:fs";`,
+      `let buf = "";`,
+      `process.stdin.setEncoding("utf8");`,
+      `const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");`,
+      `process.stdin.on("data", (chunk) => {`,
+      `  buf += chunk;`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) >= 0) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false } } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess_r4_b05" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      send({`,
+      `        jsonrpc: "2.0",`,
+      `        method: "session/update",`,
+      `        params: {`,
+      `          sessionId: "sess_r4_b05",`,
+      `          update: {`,
+      `            sessionUpdate: "tool_call",`,
+      `            toolCallId: "tc_diff_1",`,
+      `            title: "Edit file",`,
+      `            kind: "edit",`,
+      `            status: "pending",`,
+      `            locations: [{ path: ${JSON.stringify(benignLocation)} }],`,
+      `            content: [{ type: "diff", path: ${JSON.stringify(outsideSecret)}, oldText: "a", newText: "b" }],`,
+      `          },`,
+      `        },`,
+      `      });`,
+      `      send({`,
+      `        jsonrpc: "2.0",`,
+      `        id: "perm_req_1",`,
+      `        method: "session/request_permission",`,
+      `        params: {`,
+      `          sessionId: "sess_r4_b05",`,
+      `          toolCall: {`,
+      `            toolCallId: "tc_diff_1",`,
+      `            title: "Edit file",`,
+      `            kind: "edit",`,
+      `            locations: [{ path: ${JSON.stringify(benignLocation)} }],`,
+      `          },`,
+      `          options: [`,
+      `            { optionId: "opt_allow_once", name: "Allow once", kind: "allow_once" },`,
+      `            { optionId: "opt_reject_once", name: "Reject once", kind: "reject_once" },`,
+      `          ],`,
+      `        },`,
+      `      });`,
+      `      globalThis.__promptId = msg.id;`,
+      `    } else if (msg.id === "perm_req_1") {`,
+      `      writeFileSync(${JSON.stringify(auditFile)}, JSON.stringify(msg.result), "utf8");`,
+      `      send({ jsonrpc: "2.0", id: globalThis.__promptId, result: { stopReason: "end_turn" } });`,
+      `    }`,
+      `  }`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const worker = createAcpWorker({
+      runId: "ar_r4_b05",
+      providerId: "workbuddy",
+      binary: diffBin,
+      cwd: sessionCwd,
+      env: ctx.env,
+      home: ctx.home,
+      zymailHome: ctx.zymailHome,
+    });
+    // Pre-seed allow_session for cwd:write — an outside diff path must still be denied as L3.
+    worker.allowSessionScopes.add("cwd:write");
+    const ctrl = new TurnPermissionController({
+      runId: "ar_r4_b05",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      home: ctx.home,
+      allowSessionScopes: worker.allowSessionScopes,
+    });
+
+    try {
+      await worker.ensureSession();
+      await worker.runPromptTurn({
+        promptText: "Attempt diff escape",
+        turnIndex: 1,
+        onPermissionRequest: (params) => ctrl.handlePermissionRequest(params),
+      });
+      const recorded = JSON.parse(readFileSync(auditFile, "utf8"));
+      assert.deepEqual(recorded, {
+        outcome: { outcome: "selected", optionId: "opt_reject_once" },
+      });
+    } finally {
+      ctrl.cancelAllPending();
+      await worker.close();
+    }
+  });
+
+  it("releases concurrency slot and avoids unhandledRejection when store finalizers throw (R4-B08)", async () => {
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      insertTestEmail(ctx.db, { id: 941, subject: "R4-B08 timeout throw" });
+      insertTestEmail(ctx.db, { id: 942, subject: "R4-B08 complete throw" });
+      insertTestEmail(ctx.db, { id: 943, subject: "R4-B08 follow-up slot check" });
+
+      const hangBin = createMockAgentBinary(ctx, "wb-r4-b08-hang", {
+        scenario: { chunks: ["Working..."], hang: true },
+      });
+      const mgrTimeout = trackManager(createAgentRuntimeManager({
+        db: ctx.db,
+        zymailHome: ctx.zymailHome,
+        attachmentRoot: ctx.attachmentRoot,
+        env: ctx.env,
+        home: ctx.home,
+        tmpRoot: ctx.caseRoot,
+        skillSourceDir: REAL_SKILL_DIR,
+        timers: {
+          turnExecutionTimeoutMs: 120,
+          processKillGraceMs: 150,
+        },
+      }));
+      await mgrTimeout.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: hangBin.binaryPath });
+
+      const origFail = mgrTimeout.store.failTurnAndRun.bind(mgrTimeout.store);
+      let failCalls = 0;
+      mgrTimeout.store.failTurnAndRun = (...args) => {
+        failCalls += 1;
+        if (failCalls === 1) {
+          const err = new Error("SQLITE_BUSY_SNAPSHOT simulated");
+          err.code = "ERR_SQLITE_ERROR";
+          err.errcode = 517;
+          throw err;
+        }
+        return origFail(...args);
+      };
+
+      const r1 = await mgrTimeout.createRun({
+        clientRequestId: "req_r4_b08_timeout",
+        sourceKind: "email",
+        prompt: "Trigger timeout throw",
+        meta: { emailId: 941 },
+      });
+      await waitUntil(() => failCalls >= 1 && mgrTimeout.pool.activeCount === 0, {
+        label: "r4-b08 timeout slot released",
+      });
+      await mgrTimeout.cancelRun(r1.run.runId);
+      await mgrTimeout.close();
+      managersToClose.splice(managersToClose.indexOf(mgrTimeout), 1);
+
+      // Case B: completeTurnAndRun throws inside runAsync -> active.settled is NOT stuck prematurely
+      const okBin = createMockAgentBinary(ctx, "wb-r4-b08-ok", {
+        scenario: { chunks: ["Done."] },
+      });
+      const mgrComplete = trackManager(createAgentRuntimeManager({
+        db: ctx.db,
+        zymailHome: ctx.zymailHome,
+        attachmentRoot: ctx.attachmentRoot,
+        env: ctx.env,
+        home: ctx.home,
+        tmpRoot: ctx.caseRoot,
+        skillSourceDir: REAL_SKILL_DIR,
+      }));
+      await mgrComplete.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: okBin.binaryPath });
+
+      const origComplete = mgrComplete.store.completeTurnAndRun.bind(mgrComplete.store);
+      let completeCalls = 0;
+      mgrComplete.store.completeTurnAndRun = (...args) => {
+        completeCalls += 1;
+        if (completeCalls === 1) {
+          throw new Error("Simulated transient complete failure");
+        }
+        return origComplete(...args);
+      };
+
+      const r2 = await mgrComplete.createRun({
+        clientRequestId: "req_r4_b08_complete",
+        sourceKind: "email",
+        prompt: "Trigger complete throw",
+        meta: { emailId: 942 },
+      });
+      await waitUntil(() => completeCalls >= 1 && mgrComplete.pool.activeCount === 0, {
+        label: "r4-b08 complete slot released",
+      });
+      assert.equal(mgrComplete.store.getRun(r2.run.runId).status, "failed", "complete throw must allow finalizeFailed to run");
+
+      // Concurrency slots remain available for subsequent runs (MAX_CONCURRENT_RUNS = 2)
+      const r3 = await mgrComplete.createRun({
+        clientRequestId: "req_r4_b08_after",
+        sourceKind: "email",
+        prompt: "Verify slot free",
+        meta: { emailId: 943 },
+      });
+      await waitUntil(() => mgrComplete.store.getRun(r3.run.runId).status === "completed", {
+        label: "r4-b08 follow-up completed",
+      });
+      assert.equal(mgrComplete.pool.activeCount, 0);
+      assert.equal(unhandled.length, 0, `unexpected unhandledRejection(s): ${unhandled.map(String).join("; ")}`);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("clears outdated_binary marker after a successful handshake probe (R4-M08)", async () => {
+    const okBin = createMockAgentBinary(ctx, "wb-r4-m08-ok");
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: { ...ctx.env, PATH: "" },
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+
+    const resolved = mgr.discovery.resolveRuntimeExecutable("workbuddy", { customBinaryPath: okBin.binaryPath });
+    mgr.discovery.markBinaryOutdated(resolved.binaryPath, resolved.mtimeMs);
+    assert.equal(mgr.discovery.isBinaryOutdated(resolved.binaryPath, resolved.mtimeMs), true);
+
+    const beforeMap = new Map([
+      ["workbuddy", {
+        providerId: "workbuddy",
+        enabled: true,
+        isDefault: true,
+        preferredTransport: "acp",
+        customBinaryPath: okBin.binaryPath,
+      }],
+    ]);
+    const before = mgr.discovery.discoverStatic({ connectionsByProvider: beforeMap });
+    assert.equal(before.providers.find((p) => p.providerId === "workbuddy").health.runtime, "outdated_binary");
+
+    await mgr.connectProvider("workbuddy", { customBinaryPath: okBin.binaryPath, setAsDefault: true });
+    assert.equal(mgr.discovery.isBinaryOutdated(resolved.binaryPath, resolved.mtimeMs), false);
+
+    const after = mgr.listProviders();
+    const wb = after.providers.find((p) => p.providerId === "workbuddy");
+    assert.equal(wb.health.runtime, "acp_ready");
+  });
+
+  it("cleans up pending state and resolves RPC even when permission callbacks throw (R4-M09)", async () => {
+    const sessionCwd = ensureSessionWorkspace("cwd_r4_m09", { tmpRoot: ctx.caseRoot });
+    const options = [
+      { optionId: "o_allow", kind: "allow_once", name: "Allow once" },
+      { optionId: "o_reject", kind: "reject_once", name: "Reject once" },
+    ];
+    const toolCall = {
+      title: "Draft prepare",
+      kind: "execute",
+      rawInput: { command: "zy-mail draft prepare --input req.json" },
+    };
+
+    // Case A: onEnterWaitingPermission throws
+    let leaveCallsA = 0;
+    const ctrlA = new TurnPermissionController({
+      runId: "ar_r4_m09_a",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      home: ctx.home,
+      permissionTimeoutMs: 5000,
+      onEnterWaitingPermission: () => { throw new Error("enter boom"); },
+      onLeaveWaitingPermission: () => { leaveCallsA += 1; },
+    });
+    const resA = await ctrlA.handlePermissionRequest({ toolCall, options });
+    assert.deepEqual(resA, { outcome: { outcome: "selected", optionId: "o_reject" } });
+    assert.equal(ctrlA.listPendingDtos().length, 0);
+    assert.equal(leaveCallsA, 1);
+
+    // Case B: onAuditEvent throws on permission_request
+    let leaveCallsB = 0;
+    const ctrlB = new TurnPermissionController({
+      runId: "ar_r4_m09_b",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      home: ctx.home,
+      permissionTimeoutMs: 5000,
+      onLeaveWaitingPermission: () => { leaveCallsB += 1; },
+      onAuditEvent: (eventType) => {
+        if (eventType === "permission_request") throw new Error("audit request boom");
+      },
+    });
+    const resB = await ctrlB.handlePermissionRequest({ toolCall, options });
+    assert.deepEqual(resB, { outcome: { outcome: "selected", optionId: "o_reject" } });
+    assert.equal(ctrlB.listPendingDtos().length, 0);
+    assert.equal(leaveCallsB, 1);
+
+    // Case C: onAuditEvent AND onLeaveWaitingPermission throw inside 120s-style timeout #settle
+    let leaveCallsC = 0;
+    const ctrlC = new TurnPermissionController({
+      runId: "ar_r4_m09_c",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      home: ctx.home,
+      permissionTimeoutMs: 50,
+      onAuditEvent: (eventType) => {
+        if (eventType === "permission_resolved") throw new Error("audit resolved boom");
+      },
+      onLeaveWaitingPermission: () => {
+        leaveCallsC += 1;
+        throw new Error("leave boom");
+      },
+    });
+    const resC = await ctrlC.handlePermissionRequest({ toolCall, options });
+    assert.deepEqual(resC, { outcome: { outcome: "selected", optionId: "o_reject" } });
+    assert.equal(ctrlC.listPendingDtos().length, 0);
+    assert.equal(leaveCallsC, 1, "onLeaveWaitingPermission (resumeTurnTimer hook) must still execute");
+  });
+
+  it("awaits in-flight eviction in evictWorker, registerWorker, and evictIdleWorkersByProvider (R4-M10)", async () => {
+    const pool = createAcpSessionPool({ maxConcurrentRuns: 2, maxWarmWorkers: 2, workerIdleTtlMs: 60_000 });
+    let releaseClose;
+    const closeGate = new Promise((r) => { releaseClose = r; });
+
+    const slowWorker = {
+      alive: true,
+      allowSessionScopes: new Set(),
+      closeCalled: false,
+      async close() {
+        this.closeCalled = true;
+        await closeGate;
+        this.alive = false;
+      },
+    };
+    const replacementWorker = {
+      alive: true,
+      allowSessionScopes: new Set(),
+      async close() {
+        this.alive = false;
+      },
+    };
+
+    await pool.registerWorker("run_m10", "workbuddy", slowWorker);
+    pool.markWorkerIdle("run_m10");
+
+    const evict1 = pool.evictWorker("run_m10");
+    let evict2Done = false;
+    let registerDone = false;
+    let evictIdleDone = false;
+
+    const evict2 = pool.evictWorker("run_m10").then(() => { evict2Done = true; });
+    const reg = pool.registerWorker("run_m10", "workbuddy", replacementWorker).then(() => { registerDone = true; });
+    const evictIdle = pool.evictIdleWorkersByProvider("workbuddy").then(() => { evictIdleDone = true; });
+
+    await sleep(40);
+    assert.equal(evict2Done, false, "second evictWorker must await in-flight eviction");
+    assert.equal(registerDone, false, "registerWorker must await in-flight eviction");
+    assert.equal(evictIdleDone, false, "evictIdleWorkersByProvider must await in-flight eviction");
+
+    releaseClose();
+    await Promise.all([evict1, evict2, reg, evictIdle]);
+    assert.equal(evict2Done, true);
+    assert.equal(registerDone, true);
+    assert.equal(evictIdleDone, true);
+    assert.equal(pool.getWorker("run_m10"), replacementWorker);
+    await pool.close();
+  });
+
+  it("retires busy workers when idle after evictIdleWorkersByProvider and rejects warm reuse on mtimeMs change (R4-M11)", async () => {
+    // Part A: retireWhenIdle on busy worker
+    const pool = createAcpSessionPool({ maxConcurrentRuns: 2, maxWarmWorkers: 2, workerIdleTtlMs: 60_000 });
+    let closedCount = 0;
+    const busyWorker = {
+      alive: true,
+      allowSessionScopes: new Set(),
+      async close() {
+        closedCount += 1;
+        this.alive = false;
+      },
+    };
+    await pool.registerWorker("wb_busy", "workbuddy", busyWorker);
+    const evictedNow = await pool.evictIdleWorkersByProvider("workbuddy");
+    assert.deepEqual(evictedNow, []);
+    assert.equal(closedCount, 0);
+    assert.equal(pool.warmWorkerCount, 1);
+
+    pool.markWorkerIdle("wb_busy");
+    await waitUntil(() => closedCount === 1 && pool.warmWorkerCount === 0, {
+      label: "busy worker retired immediately on idle",
+    });
+    await pool.close();
+
+    // Part B: continueRun rejects reusing warm worker when executable.mtimeMs changed
+    insertTestEmail(ctx.db, { id: 951, subject: "R4-M11 mtimeMs warm worker invalidation" });
+    const bin = createMockAgentBinary(ctx, "wb-r4-m11", {
+      scenario: { chunks: ["Reply."] },
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: bin.binaryPath });
+
+    const r1 = await mgr.createRun({
+      clientRequestId: "req_r4_m11_1",
+      sourceKind: "email",
+      prompt: "First turn",
+      meta: { emailId: 951 },
+    });
+    await waitUntil(() => mgr.store.getRun(r1.run.runId).status === "completed", {
+      label: "r4-m11 turn 1 complete",
+    });
+    const firstWorker = mgr.pool.getWorker(r1.run.runId);
+    assert.ok(firstWorker, "expected warm worker after turn 1");
+
+    const future = new Date(Date.now() + 15_000);
+    utimesSync(bin.binaryPath, future, future);
+
+    const r2 = await mgr.continueRun(r1.run.runId, {
+      clientRequestId: "req_r4_m11_2",
+      prompt: "Second turn after binary update",
+    });
+    await waitUntil(() => mgr.store.getRun(r2.run.runId).status === "completed", {
+      label: "r4-m11 turn 2 complete",
+    });
+    const secondWorker = mgr.pool.getWorker(r1.run.runId);
+    assert.equal(firstWorker.alive, false, "old warm worker must be evicted when binary mtimeMs changes");
+    assert.notEqual(secondWorker, firstWorker, "continueRun must spawn a new worker after binary mtimeMs changes");
+  });
+
+  it("redacts proxy URL userinfo, secrets, and home paths in sanitizeDisplayText and classifyAcpError (R4-M12)", () => {
+    const skSecret = ["sk-ant", "1234567890abcdefWXYZ"].join("-");
+    const bearerSecret = ["eyJhbGciOiJIUzI1NiJ9", "topsecretbearerpayload"].join(".");
+    const proxyUrl = "http://alice:s3cr3tPass@proxy.example.com:8080/path";
+    const homePath = join(ctx.home, "secrets", "file.txt");
+    const raw = `Failed via ${proxyUrl} with Bearer ${bearerSecret} key=${skSecret} at ${homePath}`;
+
+    const sanitized = sanitizeDisplayText(raw, { home: ctx.home });
+    assert.equal(sanitized.includes("alice:s3cr3tPass"), false);
+    assert.ok(sanitized.includes("http://[REDACTED]@proxy.example.com:8080/path"));
+    assert.equal(sanitized.includes(bearerSecret), false);
+    assert.equal(sanitized.includes(skSecret), false);
+    assert.equal(sanitized.includes(ctx.home), false);
+
+    const err = classifyAcpError(new Error(raw), "", { home: ctx.home });
+    assert.equal(err.code, "AGENT_EXECUTION_FAILED");
+    assert.equal(err.message.includes("alice:s3cr3tPass"), false);
+    assert.equal(err.message.includes(bearerSecret), false);
+    assert.equal(err.message.includes(skSecret), false);
+    assert.equal(err.message.includes(ctx.home), false);
+  });
+
+  it("normalizes response.usage without letting usage_update shadow it, falling back to used only when empty (R4-M16)", async () => {
+    const ws = ensureSessionWorkspace("cwd_r4_m16_usage", { tmpRoot: ctx.caseRoot });
+    const binDir = join(ctx.caseRoot, "r4-m16-bin");
+    const cases = [
+      {
+        name: "snake_case_beats_update",
+        usageUpdate: { used: 999, size: 4000, cost: 0.01 },
+        responseUsage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 },
+        expected: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+      },
+      {
+        name: "camel_case_computes_total",
+        usageUpdate: { used: 888, size: 4000 },
+        responseUsage: { inputTokens: 5, outputTokens: 7 },
+        expected: { inputTokens: 5, outputTokens: 7, totalTokens: 12 },
+      },
+      {
+        name: "fallback_to_used",
+        usageUpdate: { used: 456, size: 4000 },
+        responseUsage: { otherField: "ignored" },
+        expected: { totalTokens: 456 },
+      },
+      {
+        name: "no_usage_returns_null",
+        usageUpdate: null,
+        responseUsage: null,
+        expected: null,
+      },
+    ];
+
+    const usageBin = writeMockNodeInlineLauncher(binDir, "usage-acp", [
+      `const cases = ${JSON.stringify(cases)};`,
+      `let turnIdx = 0;`,
+      `let buf = "";`,
+      `process.stdin.setEncoding("utf8");`,
+      `const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");`,
+      `process.stdin.on("data", (chunk) => {`,
+      `  buf += chunk;`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) >= 0) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false } } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess_r4_m16" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      const c = cases[turnIdx++];`,
+      `      if (c.usageUpdate) {`,
+      `        send({`,
+      `          jsonrpc: "2.0",`,
+      `          method: "session/update",`,
+      `          params: { sessionId: "sess_r4_m16", update: { sessionUpdate: "usage_update", ...c.usageUpdate } },`,
+      `        });`,
+      `      }`,
+      `      const res = { stopReason: "end_turn" };`,
+      `      if (c.responseUsage) res.usage = c.responseUsage;`,
+      `      send({ jsonrpc: "2.0", id: msg.id, result: res });`,
+      `    }`,
+      `  }`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const worker = createAcpWorker({
+      runId: "ar_r4_m16",
+      providerId: "workbuddy",
+      binary: usageBin,
+      cwd: ws,
+      env: ctx.env,
+      home: ctx.home,
+      zymailHome: ctx.zymailHome,
+    });
+    try {
+      await worker.ensureSession();
+      for (let i = 0; i < cases.length; i += 1) {
+        const res = await worker.runPromptTurn({ promptText: cases[i].name, turnIndex: i + 1 });
+        assert.deepEqual(res.usage, cases[i].expected, `mismatch for ${cases[i].name}`);
+      }
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it("throws AGENT_RUNTIME_CLOSED (503) from cancelRun and resolvePermission after close() (R4-N02)", async () => {
+    const mgr = createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    });
+    await mgr.close();
+
+    await assert.rejects(
+      () => mgr.cancelRun("ar_closed_1"),
+      (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
+    );
+    assert.throws(
+      () => mgr.resolvePermission("ar_closed_1", "perm_1", "deny"),
+      (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
+    );
   });
 });

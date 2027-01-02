@@ -25,6 +25,8 @@
  * candidate, and a candidate that fails the policy is dropped before it is
  * ever shaped into a result.
  */
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { isKnowledgeEntrySpam } from "../infrastructure/sqlite/mail-query-sql.js";
 import { tokenizeText } from "./tokenizer.js";
 import { KnowledgeError } from "./errors.js";
 import { authorizeRead, hasCapability } from "./policy.js";
@@ -62,7 +64,7 @@ const FIELD_WEIGHT = Object.freeze({
 const SUMMARY_SELECT = `
   SELECT e.entry_id, e.scope_id, e.status, e.sensitivity, e.kind, e.version, e.updated_at,
          e.review_due_at, e.valid_until, e.identity_key, e.merged_into_id, e.current_revision_id,
-         r.title, r.claim,
+         r.title, r.claim, r.citations_json,
          json_array_length(r.citations_json) AS source_count
     FROM knowledge_entries AS e
     JOIN knowledge_revisions AS r
@@ -325,6 +327,7 @@ export function createSearchService({
     const ranked = rank(hits, tokens.length);
     const rows = loadEntries(ranked.map((item) => item.entryId));
     const at = now().toISOString();
+    const filterSpam = isAgentHandoffCaller();
 
     // No tokens means the caller is browsing rather than asking. Answer that
     // from the entries themselves, because the index deliberately holds
@@ -336,10 +339,33 @@ export function createSearchService({
       // yields `undefined`, which `listEntries` reads as "start from the
       // beginning", so every page came back as page one and the last entries
       // in a long library were unreachable.
-      const page = listEntries(filters, at, after ?? null, take, principal);
-      const visible = page
-        .slice(0, take)
-        .filter((row) => isReadable(principal, row) && tagFilterOk(db, row.entry_id, tags));
+      let page;
+      if (filterSpam) {
+        const collected = [];
+        let cursorPos = after ?? null;
+        const batchTake = Math.max(take, 20);
+        while (collected.length < take + 1) {
+          const batch = listEntries(filters, at, cursorPos, batchTake, principal);
+          if (batch.length === 0) break;
+          for (const row of batch) {
+            cursorPos = { updated_at: row.updated_at, entry_id: row.entry_id };
+            if (!isReadable(principal, row)) continue;
+            if (!tagFilterOk(db, row.entry_id, tags)) continue;
+            if (isKnowledgeEntrySpam(db, row)) continue;
+            collected.push(row);
+            if (collected.length >= take + 1) break;
+          }
+          if (batch.length <= batchTake) break;
+        }
+        page = collected;
+      } else {
+        page = listEntries(filters, at, after ?? null, take, principal);
+      }
+      const visible = filterSpam
+        ? page.slice(0, take)
+        : page
+          .slice(0, take)
+          .filter((row) => isReadable(principal, row) && tagFilterOk(db, row.entry_id, tags));
       const last = visible.at(-1);
       const more = page.length > take && last;
       if (more && !cursors) warnings.push('Pagination unavailable: a signing key has not been initialized.');
@@ -367,6 +393,7 @@ export function createSearchService({
       if (!tagFilterOk(db, candidate.entryId, tags)) continue;
       // Authorised before it becomes a result, never after.
       if (!isReadable(principal, row)) continue;
+      if (filterSpam && isKnowledgeEntrySpam(db, row)) continue;
       if (after && !isAfter(candidate, after)) continue;
       results.push({ row, candidate });
       if (results.length >= Math.min(limit ?? MAX_RESULTS, MAX_RESULTS) + 1) break;

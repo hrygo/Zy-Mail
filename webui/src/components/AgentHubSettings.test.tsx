@@ -77,8 +77,10 @@ function makeAllFiveResponse(overrides?: Partial<AgentsListResponse>): AgentsLis
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+let originalClipboardDescriptor: PropertyDescriptor | undefined;
 
 beforeEach(() => {
+  originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -87,6 +89,11 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  if (originalClipboardDescriptor) {
+    Object.defineProperty(navigator, "clipboard", originalClipboardDescriptor);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
   delete (window as unknown as Record<string, unknown>).__TAURI__;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -724,5 +731,37 @@ describe("AgentHubSettings", () => {
     const errCallout = container.querySelector('[data-testid="agent-hub-error"]');
     expect(errCallout).not.toBeNull();
     expect(errCallout!.textContent).toContain("无法探测本机 Agent 服务");
+  });
+
+  it("R4-M24: preserves connect error message across background loadList refresh", async () => {
+    const response = makeAllFiveResponse();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agents" || url === "/api/agents?refresh=1") {
+        return new Response(JSON.stringify(response), { status: 200 });
+      }
+      if (url === "/api/agents/workbuddy/connect" && init?.method === "POST") {
+        return new Response(JSON.stringify({ message: "握手超时，请检查客户端" }), { status: 500 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await renderHub({ isStandaloneDesktop: false });
+    const connectBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-connect-workbuddy"]')!;
+    expect(connectBtn).not.toBeNull();
+    await act(async () => {
+      connectBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const errCallout = container.querySelector('[data-testid="agent-hub-error"]');
+    expect(errCallout).not.toBeNull();
+    expect(errCallout!.textContent).toContain("握手超时，请检查客户端");
+    // Background refresh ran after failed connect
+    const agentGetCalls = fetchMock.mock.calls.filter(([url]) => String(url) === "/api/agents").length;
+    expect(agentGetCalls).toBeGreaterThanOrEqual(2);
   });
 });

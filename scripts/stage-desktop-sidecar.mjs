@@ -34,9 +34,21 @@ export const MAX_JS_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15 MB uncompressed (exc
 const STATIC_PLAYWRIGHT_IMPORT_RE = /^\s*import\s+[^'"]*?\s+from\s+["']playwright-core(?:\/[^"']*)?["']/m;
 
 const STAGE_COPY_DIRS = ["bin", "src", "contracts", "packages/dsh-mail", "skill", "templates", "schemas", "scripts/pipeline"];
-const STAGE_OPTIONAL_DIRS = ["webui/dist", "config"];
+const STAGE_OPTIONAL_DIRS = ["webui/dist"];
+const STAGE_OPTIONAL_CONFIG_FILES = [
+  "config/user.example.toml",
+  "config/brand.public.json",
+  "config/brand.schema.json",
+  "config/update-channel.json",
+  "config/update-channel-ca.pem",
+];
 const STAGE_COPY_FILES = ["package.json"];
-const STAGE_HELPER_FILES = ["scripts/check-node.js", "scripts/install-skill.js", "scripts/validate-skill.js"];
+const STAGE_HELPER_FILES = [
+  "scripts/check-node.js",
+  "scripts/install-skill.js",
+  "scripts/validate-skill.js",
+  "scripts/sensitive-name-list.js",
+];
 const DSH_PACKAGE_EXCLUDED_ROOTS = new Set(["test", "tests", "node_modules", "bootstrap", "offline"]);
 const PLAYWRIGHT_PKG_RE = /^(?:@playwright\/|playwright(?:-|$))/i;
 const TRIM_EXT_RE = /\.(?:map|d\.ts|d\.mts|d\.cts|md|markdown|ts)$/i;
@@ -282,20 +294,36 @@ export function runStrippedColdBootSmoke(stageDir, nodePath = process.execPath) 
     const surface = await import(pathToFileURL(process.argv[2]).href);
     const checkNode = await import(pathToFileURL(process.argv[3]).href);
     const acp = await import(pathToFileURL(process.argv[4]).href);
+    const validateSkill = await import(pathToFileURL(process.argv[5]).href);
+    const sensitiveNames = await import(pathToFileURL(process.argv[6]).href);
     if (typeof checkNode.classify !== "function") throw new Error("scripts/check-node.js missing classify()");
     if (typeof acp.probeAcpHandshake !== "function") throw new Error("acp-driver.js missing probeAcpHandshake()");
+    if (typeof validateSkill.validatePublishedArtifact !== "function") throw new Error("scripts/validate-skill.js missing validatePublishedArtifact()");
+    if (typeof sensitiveNames.loadDeniedNames !== "function") throw new Error("scripts/sensitive-name-list.js missing loadDeniedNames()");
     if (!guard.isPlaywrightDisabled()) throw new Error("ZYMAIL_DISABLE_PLAYWRIGHT not active");
     const res = surface.resolveRuntimeSurface({ handshake: { shellId: "coremail-standalone" } });
     if (res.surface !== "standalone-desktop") throw new Error("Unexpected surface: " + res.surface);
-    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled, acpDriverLoaded: true }));
+    console.log(JSON.stringify({ ok: true, surface: res.surface, playwrightDisabled: res.playwrightDisabled, acpDriverLoaded: true, helpersLoaded: true }));
   `;
   const guardPath = join(stageDir, "src/auth/desktop-browser-guard.js");
   const surfacePath = join(stageDir, "src/webui/routes/runtime-surface.js");
   const checkNodePath = join(stageDir, "scripts/check-node.js");
   const acpDriverPath = join(stageDir, "src/adapters/sidecar/services/agent-runtime/acp-driver.js");
+  const validateSkillPath = join(stageDir, "scripts/validate-skill.js");
+  const sensitiveNamesPath = join(stageDir, "scripts/sensitive-name-list.js");
   const output = execFileSync(
     nodePath,
-    ["--input-type=module", "-e", probe, guardPath, surfacePath, checkNodePath, acpDriverPath],
+    [
+      "--input-type=module",
+      "-e",
+      probe,
+      guardPath,
+      surfacePath,
+      checkNodePath,
+      acpDriverPath,
+      validateSkillPath,
+      sensitiveNamesPath,
+    ],
     {
       cwd: stageDir,
       encoding: "utf8",
@@ -332,13 +360,24 @@ export function stageDesktopSidecar({
     const src = resolve(rootDir, rel);
     if (!existsSync(src)) throw new Error(`MISSING_REQUIRED_STAGE_DIR: ${rel}`);
     const packageRoot = rel === "packages/dsh-mail" ? src : null;
+    const templateRoot = rel === "templates" ? src : null;
     cpSync(src, resolve(outDir, rel), {
       recursive: true,
       filter: (p) => {
-        if (!packageRoot) return true;
-        const packageRelative = relative(packageRoot, p);
-        if (!packageRelative) return true;
-        return !DSH_PACKAGE_EXCLUDED_ROOTS.has(packageRelative.split(/[/\\]/u)[0]);
+        if (packageRoot) {
+          const packageRelative = relative(packageRoot, p);
+          if (!packageRelative) return true;
+          return !DSH_PACKAGE_EXCLUDED_ROOTS.has(packageRelative.split(/[/\\]/u)[0]);
+        }
+        if (templateRoot) {
+          const templateRelative = relative(templateRoot, p);
+          if (!templateRelative) return true;
+          const normalized = templateRelative.replace(/\\/gu, "/");
+          const name = basename(p);
+          if (name === ".DS_Store" || name.startsWith("._")) return false;
+          if (normalized === "email/signature.html") return false;
+        }
+        return true;
       },
     });
   }
@@ -346,6 +385,14 @@ export function stageDesktopSidecar({
     const src = resolve(rootDir, rel);
     if (existsSync(src)) {
       cpSync(src, resolve(outDir, rel), { recursive: true });
+    }
+  }
+  for (const rel of STAGE_OPTIONAL_CONFIG_FILES) {
+    const src = resolve(rootDir, rel);
+    if (existsSync(src)) {
+      const dst = resolve(outDir, rel);
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(src, dst);
     }
   }
   // Optional apply-brand staging copy: overlay the rebranded plugin locale

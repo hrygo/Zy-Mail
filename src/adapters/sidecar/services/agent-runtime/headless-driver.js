@@ -27,7 +27,6 @@ import {
   PROCESS_KILL_GRACE_MS,
 } from "./constants.js";
 import {
-  redactHomePath,
   spawnAgentProcess,
   terminateProcessTree,
 } from "./env-builder.js";
@@ -37,6 +36,7 @@ import {
   OUTDATED_BINARY_RE,
   isCommandResultEnvelope,
   isHighSurrogateCodeUnit,
+  normalizeUsage,
   sanitizeDisplayText,
   sanitizeToolTitle,
   truncateByCodePoints,
@@ -146,30 +146,6 @@ export function buildHeadlessPrompt({
   return sections.join("\n\n");
 }
 
-function normalizeUsage(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  const inputTokens = Number.isFinite(raw.input_tokens)
-    ? raw.input_tokens
-    : (Number.isFinite(raw.inputTokens) ? raw.inputTokens : undefined);
-  const outputTokens = Number.isFinite(raw.output_tokens)
-    ? raw.output_tokens
-    : (Number.isFinite(raw.outputTokens) ? raw.outputTokens : undefined);
-  let totalTokens = Number.isFinite(raw.total_tokens)
-    ? raw.total_tokens
-    : (Number.isFinite(raw.totalTokens) ? raw.totalTokens : undefined);
-  if (totalTokens === undefined && inputTokens !== undefined && outputTokens !== undefined) {
-    totalTokens = inputTokens + outputTokens;
-  }
-  if (inputTokens === undefined && outputTokens === undefined && totalTokens === undefined) {
-    return null;
-  }
-  const usage = {};
-  if (inputTokens !== undefined) usage.inputTokens = inputTokens;
-  if (outputTokens !== undefined) usage.outputTokens = outputTokens;
-  if (totalTokens !== undefined) usage.totalTokens = totalTokens;
-  return usage;
-}
-
 function deriveToolTitle(rawCommand, fallback = "Command execution") {
   const trimmed = String(rawCommand ?? "").trim();
   if (!trimmed) return fallback;
@@ -207,27 +183,28 @@ function extractTextFromContentBlocks(content) {
   return parts.join("");
 }
 
-function classifyHeadlessError(message, stderr = "", stdoutFallback = "") {
+function classifyHeadlessError(message, stderr = "", stdoutFallback = "", { home = "" } = {}) {
   const primary = String(message || "").trim();
   const combined = `${primary}\n${stderr || ""}\n${stdoutFallback || ""}`;
+  const safePrimary = primary ? sanitizeDisplayText(primary, { home, maxChars: 1024 }) : "";
 
   if (AUTH_REQUIRED_RE.test(combined)) {
     return new WorkspaceError(
       "AGENT_AUTH_REQUIRED",
-      primary || "Agent authentication required",
+      safePrimary || "Agent authentication required",
       { status: 422, retryable: false },
     );
   }
   if (OUTDATED_BINARY_RE.test(combined)) {
     return new WorkspaceError(
       "AGENT_OUTDATED_BINARY",
-      primary || "Agent binary does not support required headless read-only flags",
+      safePrimary || "Agent binary does not support required headless read-only flags",
       { status: 422, retryable: false },
     );
   }
   return new WorkspaceError(
     "AGENT_EXECUTION_FAILED",
-    primary || "Headless agent execution failed",
+    safePrimary || "Headless agent execution failed",
     { status: 500, retryable: true },
   );
 }
@@ -701,7 +678,8 @@ export function createHeadlessDriver({
         }
 
         if (item.type === "agent_message" || item.type === "message" || item.type === "assistant_message") {
-          const itemId = String(item.id || "__codex_msg__");
+          const hasItemId = Boolean(item.id);
+          const itemId = hasItemId ? String(item.id) : "__codex_msg__";
           const fullText = typeof item.text === "string"
             ? item.text
             : extractTextFromContentBlocks(item.content);
@@ -716,14 +694,20 @@ export function createHeadlessDriver({
                 codexStreamedByItemId.set(itemId, fullText);
                 emitTextDelta(suffix);
               }
+            } else {
+              codexStreamedByItemId.set(itemId, prev + fullText);
+              emitTextDelta(fullText);
             }
+          }
+          if (!hasItemId) {
+            codexStreamedByItemId.delete("__codex_msg__");
           }
           return;
         }
 
         if (item.type === "error") {
           const msg = String(item.message || item.error?.message || "Codex item error");
-          detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout);
+          detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout, { home });
         }
         return;
       }
@@ -754,7 +738,7 @@ export function createHeadlessDriver({
           || event.message
           || "Codex headless turn failed",
         );
-        detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout);
+        detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout, { home });
         return;
       }
 
@@ -765,7 +749,7 @@ export function createHeadlessDriver({
           || event.message
           || "Codex headless transient error",
         );
-        transientError = classifyHeadlessError(msg, stderr, nonJsonStdout);
+        transientError = classifyHeadlessError(msg, stderr, nonJsonStdout, { home });
       }
     };
 
@@ -874,7 +858,7 @@ export function createHeadlessDriver({
             || (Array.isArray(event.errors) ? event.errors.join("; ") : "")
             || "Claude headless turn failed",
           );
-          detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout);
+          detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout, { home });
           return;
         }
 
@@ -894,7 +878,7 @@ export function createHeadlessDriver({
           || event.message
           || "Claude headless error",
         );
-        detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout);
+        detectedError = classifyHeadlessError(msg, stderr, nonJsonStdout, { home });
       }
     };
 
@@ -977,6 +961,7 @@ export function createHeadlessDriver({
           err?.message || "Failed to process headless CLI stdout",
           stderr,
           nonJsonStdout,
+          { home },
         );
         void terminateEntry(entry, processKillGraceMs, { userCancel: false });
       }
@@ -1084,7 +1069,7 @@ export function createHeadlessDriver({
       }
 
       if (spawnError) {
-        throw classifyHeadlessError(spawnError.message || "Failed to spawn headless CLI", stderr, nonJsonStdout);
+        throw classifyHeadlessError(spawnError.message || "Failed to spawn headless CLI", stderr, nonJsonStdout, { home });
       }
 
       if (detectedError) {
@@ -1097,7 +1082,7 @@ export function createHeadlessDriver({
 
       if (code !== 0) {
         const msg = stderr.trim() || nonJsonStdout.trim() || `Headless CLI exited with code ${String(code)}`;
-        throw classifyHeadlessError(redactHomePath(msg, home), stderr, nonJsonStdout);
+        throw classifyHeadlessError(msg, stderr, nonJsonStdout, { home });
       }
 
       return {

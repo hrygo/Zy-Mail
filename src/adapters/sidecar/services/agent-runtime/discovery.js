@@ -624,6 +624,11 @@ export class AgentDiscoveryService {
     this.#outdatedBinaryMap.set(this.#outdatedKey(binaryPath, mtimeMs), true);
   }
 
+  clearBinaryOutdated(binaryPath, mtimeMs) {
+    if (!binaryPath || mtimeMs == null) return;
+    this.#outdatedBinaryMap.delete(this.#outdatedKey(binaryPath, mtimeMs));
+  }
+
   isBinaryOutdated(binaryPath, mtimeMs) {
     if (!binaryPath || mtimeMs == null) return false;
     return this.#outdatedBinaryMap.has(this.#outdatedKey(binaryPath, mtimeMs));

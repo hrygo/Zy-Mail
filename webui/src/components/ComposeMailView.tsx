@@ -99,6 +99,7 @@ export type ComposeMailLiveController = {
     subject: string;
     version: number;
   };
+  canLeave?: () => boolean;
   applyReplyBackfill: (extractedText: string, mode: ComposeReplyBackfillMode) => Promise<HumanComposeSession | null>;
 };
 
@@ -174,7 +175,7 @@ export function mergeReplyDraftHtml(
 
   let nextUserBodyHtml: string;
   if (mode === "replace") {
-    nextUserBodyHtml = injectedHtml;
+    nextUserBodyHtml = injectedHtml || userBodyHtml;
   } else if (!injectedHtml) {
     nextUserBodyHtml = userBodyHtml;
   } else if (!hasVisibleBodyContent(userBodyHtml)) {
@@ -739,6 +740,8 @@ export function ComposeMailView({
   const [attachmentGuardOpen, setAttachmentGuardOpen] = useState(false);
   const [attachmentGuardBypassed, setAttachmentGuardBypassed] = useState(false);
   const [undoCountdown, setUndoCountdown] = useState<number | null>(null);
+  const undoCountdownRef = useRef<number | null>(null);
+  undoCountdownRef.current = undoCountdown;
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashQuery, setSlashQuery] = useState("");
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
@@ -1374,7 +1377,6 @@ export function ComposeMailView({
   ): Promise<HumanComposeSession | null> => {
     const initialComposeId = sessionRef.current?.compose_id ?? null;
     const expectedDraftToken = draftSessionTokenRef.current;
-    let prevConfirmedVersion = confirmedVersion.current;
     if (sendInFlight.current || sendPreparing || sendPreparingRef.current) {
       throw new Error("邮件正在发送中，暂无法填入回复草稿");
     }
@@ -1408,7 +1410,6 @@ export function ComposeMailView({
     if (conflictLock.current) {
       throw new Error("当前草稿存在版本冲突，请先解决冲突后再填入回复草稿");
     }
-    prevConfirmedVersion = Math.max(prevConfirmedVersion, confirmedVersion.current);
     if (autosaveTimerRef.current !== null) {
       window.clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
@@ -1459,7 +1460,7 @@ export function ComposeMailView({
       ...nextPayload,
     });
 
-    const rollbackBackfill = () => {
+    const rollbackBackfill = async () => {
       if (backupKey !== PENDING_BACKUP_ID || (
         draftSessionTokenRef.current === expectedDraftToken
         && sessionRef.current?.compose_id === currentSession.compose_id
@@ -1507,13 +1508,31 @@ export function ComposeMailView({
         dirty: prevDirty,
       };
       if (conflictLock.current) {
-        if (!prevDirty) {
-          conflictLock.current = false;
-          confirmedVersion.current = prevConfirmedVersion;
-          setSaveState(currentSession.compose_id ? "saved" : "idle");
-          setSaveError(null);
-          lastSaveErrorRef.current = null;
+        if (!prevDirty && currentSession.compose_id) {
+          setSaveState("conflict");
+          try {
+            const latest = await api.humanComposeSession(currentSession.compose_id);
+            if (
+              !mountedRef.current
+              || draftSessionTokenRef.current !== expectedDraftToken
+              || sessionRef.current?.compose_id !== currentSession.compose_id
+              || editSeq.current !== mergeSeq
+            ) {
+              return;
+            }
+            conflictLock.current = false;
+            setSaveError(null);
+            lastSaveErrorRef.current = null;
+            clearDraftBackup(currentSession.compose_id);
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeEmailHtml(latest.html_body);
+            }
+            applySession(latest);
+          } catch {
+            // Keep conflictLock, authoritative server confirmedVersion, saveState="conflict", and saveError visible.
+          }
         } else {
+          setSaveState("conflict");
           setDirty(true);
         }
       } else {
@@ -1530,16 +1549,16 @@ export function ComposeMailView({
         draftToken: expectedDraftToken,
       });
     } catch (error) {
-      rollbackBackfill();
+      await rollbackBackfill();
       throw error;
     }
     if (!savedOk || conflictLock.current) {
       const failureMsg = lastSaveErrorRef.current || "保存回复草稿失败，请稍后重试";
-      rollbackBackfill();
+      await rollbackBackfill();
       throw new Error(failureMsg);
     }
     return sessionRef.current;
-  }, [clearSaveRetryTimer, pushSave, sendPreparing, undoCountdown]);
+  }, [api, applySession, clearSaveRetryTimer, pushSave, sendPreparing, undoCountdown]);
 
   const controllerListenerRef = useRef(onControllerReady);
   controllerListenerRef.current = onControllerReady;
@@ -1566,6 +1585,27 @@ export function ComposeMailView({
           subject: latestDraftRef.current.subject,
           version: composeVersion(current),
         };
+      },
+      canLeave: () => {
+        if (emailTemplateWorkRef.current || exitInFlight.current) return false;
+        if (
+          sendInFlight.current
+          || sessionRef.current?.status === "sending"
+          || attachmentInFlight.current
+          || undoCountdownRef.current !== null
+        ) {
+          return false;
+        }
+        const initial = sessionRef.current;
+        if (!initial || !isEditableStatus(initial.status)) {
+          return true;
+        }
+        const pendingField = (["to", "cc", "bcc"] as const).find(
+          (field) => latestDraftRef.current.recipientDrafts[field].trim(),
+        );
+        if (pendingField) return false;
+        if (conflictLock.current) return false;
+        return true;
       },
       applyReplyBackfill: (extractedText, mode) => applyReplyBackfillRef.current(extractedText, mode),
     };

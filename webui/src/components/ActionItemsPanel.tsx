@@ -350,6 +350,7 @@ export function ActionItemsPanel({
       }
       attemptedFocusWidenRef.current = null;
       attemptedFocusReloadRef.current = null;
+      showBanner("warning", "该关联待办已不存在");
       onConsumeFocusTodoRef.current?.();
       return;
     }

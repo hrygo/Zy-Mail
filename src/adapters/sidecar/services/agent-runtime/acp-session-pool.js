@@ -99,11 +99,17 @@ export class AcpSessionPool {
     return entry.worker;
   }
 
+  getWorkerBinaryMtimeMs(runId) {
+    const entry = this.#workersByRunId.get(runId);
+    if (!entry) return null;
+    return entry.binaryMtimeMs ?? entry.worker?.binaryMtimeMs ?? null;
+  }
+
   /**
    * Register a newly spawned worker for `runId`, evicting the oldest idle
    * worker (LRU) first if the warm pool is at `MAX_WARM_WORKERS`.
    */
-  async registerWorker(runId, providerId, worker) {
+  async registerWorker(runId, providerId, worker, { binaryMtimeMs = null } = {}) {
     if (this.#closed) {
       try {
         await worker?.close?.({ graceMs: this.#processKillGraceMs });
@@ -119,6 +125,8 @@ export class AcpSessionPool {
     if (existing) {
       if (existing.worker === worker) return worker;
       await this.evictWorker(runId);
+    } else {
+      await this.#awaitInFlightEvictionsForRun(runId);
     }
 
     while (this.#workersByRunId.size >= this.#maxWarmWorkers) {
@@ -156,7 +164,9 @@ export class AcpSessionPool {
       runId,
       providerId,
       worker,
+      binaryMtimeMs: binaryMtimeMs ?? worker?.binaryMtimeMs ?? null,
       busy: true,
+      retireWhenIdle: false,
       lastUsedAt: this.#nowFn(),
       idleTimer: null,
     };
@@ -182,6 +192,10 @@ export class AcpSessionPool {
       this.#removeEntry(runId);
       return;
     }
+    if (entry.retireWhenIdle) {
+      void this.evictWorker(runId);
+      return;
+    }
     entry.busy = false;
     entry.lastUsedAt = this.#nowFn();
     if (entry.idleTimer) {
@@ -202,7 +216,9 @@ export class AcpSessionPool {
 
   async evictWorker(runId, { graceMs = this.#processKillGraceMs } = {}) {
     const entry = this.#removeEntry(runId);
-    if (!entry) return false;
+    if (!entry) {
+      return this.#awaitInFlightEvictionsForRun(runId);
+    }
     entry.worker?.allowSessionScopes?.clear?.();
     const closePromise = (async () => {
       try {
@@ -228,11 +244,23 @@ export class AcpSessionPool {
   async evictIdleWorkersByProvider(providerId) {
     const victims = [];
     for (const entry of this.#workersByRunId.values()) {
-      if (entry.providerId === providerId && !entry.busy) {
+      if (entry.providerId !== providerId) continue;
+      if (entry.busy) {
+        entry.retireWhenIdle = true;
+      } else {
         victims.push(entry.runId);
       }
     }
-    await Promise.allSettled(victims.map((runId) => this.evictWorker(runId)));
+    const inFlightPromises = [];
+    for (const record of this.#inFlightEvictions) {
+      if (record.providerId === providerId) {
+        inFlightPromises.push(record.promise);
+      }
+    }
+    await Promise.allSettled([
+      ...victims.map((runId) => this.evictWorker(runId)),
+      ...inFlightPromises,
+    ]);
     return victims;
   }
 
@@ -265,6 +293,18 @@ export class AcpSessionPool {
       ...inFlightPromises,
     ]);
     this.#activeRuns.clear();
+  }
+
+  async #awaitInFlightEvictionsForRun(runId) {
+    const pending = [];
+    for (const record of this.#inFlightEvictions) {
+      if (record.runId === runId) {
+        pending.push(record.promise);
+      }
+    }
+    if (pending.length === 0) return false;
+    await Promise.allSettled(pending);
+    return true;
   }
 
   #findLruIdleEntry() {

@@ -186,6 +186,9 @@ export function canRunAgentScriptInProcess(entry, invocationArgs) {
 export async function runInProcessAgentScript(scriptPath, commandName, extraArgs = []) {
   const prevCwd = process.cwd();
   const prevCallerCwd = process.env.ZYMAIL_CALLER_CWD;
+  const prevAgentJson = process.env.ZYMAIL_AGENT_JSON;
+  const prevCommand = process.env.ZYMAIL_COMMAND;
+  const prevArgv = process.argv.slice();
   const resolvedArgs = resolveCallerPaths(extraArgs, commandName).filter((value) => value !== "--agent-json");
   if (!process.env.ZYMAIL_CALLER_CWD) {
     process.env.ZYMAIL_CALLER_CWD = prevCwd;
@@ -214,6 +217,11 @@ export async function runInProcessAgentScript(scriptPath, commandName, extraArgs
     }
     if (prevCallerCwd === undefined) delete process.env.ZYMAIL_CALLER_CWD;
     else process.env.ZYMAIL_CALLER_CWD = prevCallerCwd;
+    if (prevAgentJson === undefined) delete process.env.ZYMAIL_AGENT_JSON;
+    else process.env.ZYMAIL_AGENT_JSON = prevAgentJson;
+    if (prevCommand === undefined) delete process.env.ZYMAIL_COMMAND;
+    else process.env.ZYMAIL_COMMAND = prevCommand;
+    process.argv = prevArgv;
   }
   return null;
 }

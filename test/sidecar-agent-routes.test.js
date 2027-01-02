@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { buildWebuiServer, startWebui } from "../src/adapters/sidecar/server.js";
+import { createAgentRuntimeManager } from "../src/adapters/sidecar/services/agent-runtime/index.js";
 import { createDatabase } from "../src/db/driver.js";
 import { initSchema } from "../src/db/index.js";
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
@@ -1813,5 +1814,136 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     );
     assert.equal(process.listenerCount("SIGTERM"), baselineSigterm);
     assert.equal(process.listenerCount("SIGINT"), baselineSigint);
+  });
+
+  it("closes active SSE streams promptly on app.close() with an injected agentRuntimeManager (R4-M15)", async () => {
+    insertTestEmail(ctx.db, { id: 961, subject: "R4-M15 SSE close" });
+    const distDir = createDistDir(ctx);
+    const bin = createMockAgentBinary(ctx, "wb-r4-m15", {
+      scenario: { chunks: ["Streaming..."], hang: true },
+    });
+
+    const externalMgr = createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      tmpRoot: ctx.caseRoot,
+    });
+    let closeCalls = 0;
+    const origMgrClose = externalMgr.close.bind(externalMgr);
+    externalMgr.close = async (...args) => {
+      closeCalls += 1;
+      return origMgrClose(...args);
+    };
+
+    let app = null;
+    let req = null;
+    try {
+      await externalMgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: bin.binaryPath });
+      const localApiToken = "tok_r4_m15_sse_test";
+      app = await buildWebuiServer({
+        distDir,
+        db: ctx.db,
+        zymailHome: ctx.zymailHome,
+        attachmentRoot: ctx.attachmentRoot,
+        env: ctx.env,
+        localApiToken,
+        agentRuntimeManager: externalMgr,
+        allowUpdateChecks: false,
+        strictHost: false,
+      });
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      const port = app.server.address().port;
+      app.localSessionService.setListeningHosts([`127.0.0.1:${port}`]);
+
+      const created = await externalMgr.createRun({
+        clientRequestId: "req_r4_m15_sse",
+        sourceKind: "email",
+        prompt: "Open SSE then close app",
+        meta: { emailId: 961 },
+      });
+
+      let sawSnapshot = false;
+      let streamEnded = false;
+      let statusCode = null;
+      const streamClosedPromise = new Promise((resolveStream) => {
+        req = http.get({
+          host: "127.0.0.1",
+          port,
+          path: `/api/agent-runs/${created.run.runId}/stream`,
+          headers: {
+            host: `127.0.0.1:${port}`,
+            "x-coremail-local-token": localApiToken,
+          },
+        }, (res) => {
+          statusCode = res.statusCode;
+          res.setEncoding("utf8");
+          let buf = "";
+          res.on("data", (chunk) => {
+            buf += chunk;
+            if (buf.includes("event: snapshot")) sawSnapshot = true;
+          });
+          res.once("end", () => {
+            streamEnded = true;
+            resolveStream();
+          });
+          res.once("close", () => {
+            streamEnded = true;
+            resolveStream();
+          });
+        });
+        req.on("error", () => resolveStream());
+      });
+
+      await waitUntil(() => sawSnapshot, { label: `r4-m15 SSE snapshot received (status=${statusCode})` });
+
+      const t0 = Date.now();
+      await Promise.race([
+        app.close(),
+        sleep(2500).then(() => { throw new Error("app.close() hung with active SSE stream"); }),
+      ]);
+      app = null;
+      const elapsedMs = Date.now() - t0;
+      assert.ok(elapsedMs < 2000, `expected prompt app.close(), took ${elapsedMs}ms`);
+
+      await Promise.race([
+        streamClosedPromise,
+        sleep(1000).then(() => { throw new Error("SSE stream did not close on app.close()"); }),
+      ]);
+      assert.equal(streamEnded, true);
+      assert.equal(closeCalls, 0, "app.close() must not close an externally injected agentRuntimeManager");
+    } finally {
+      req?.destroy();
+      if (app) {
+        try { await app.close(); } catch {}
+      }
+      await origMgrClose({ graceMs: 150 });
+    }
+  });
+
+  it("returns 403 INVALID_HOST for spoofed non-loopback Host on /api/agents when strictHost is false (R4-N03)", async () => {
+    const distDir = createDistDir(ctx);
+    const app = trackApp(await buildWebuiServer({
+      distDir,
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      agentTmpRoot: ctx.caseRoot,
+      allowUpdateChecks: false,
+      strictHost: false,
+    }));
+    await app.listen({ host: "127.0.0.1", port: 0 });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/agents",
+      headers: {
+        host: "evil.example.com:12345",
+      },
+    });
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.json().code, "INVALID_HOST");
   });
 });

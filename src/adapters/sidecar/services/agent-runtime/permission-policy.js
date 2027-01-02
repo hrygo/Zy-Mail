@@ -15,7 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, posix as posixPath, relative, resolve, win32 as win32Path } from "node:path";
+import { posix as posixPath, win32 as win32Path } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -27,6 +27,7 @@ import { WorkspaceError } from "../../../../domain/errors.js";
 import { isStoredAttachmentPathAllowed } from "../../../../services/agent-spam-guard.js";
 import {
   hasSymlinkSegmentInsideRoot,
+  isForbiddenZymailWriteTarget,
   isPathInsideOrEqual,
   joinRawPreservingTraversal,
 } from "../../../../services/agent-workspace-path.js";
@@ -36,8 +37,6 @@ import {
   PERMISSION_WAIT_TIMEOUT_MS,
 } from "./constants.js";
 import { sanitizeDisplayText, sanitizeToolTitle } from "./utils.js";
-
-const ZYMAIL_BINARY_HIJACK_RE = /^zy-mail(?:\.[^.]+)?$/i;
 
 function pathApiFor(platform = process.platform) {
   return platform === "win32" ? win32Path : posixPath;
@@ -469,6 +468,26 @@ function collectCandidatePaths(toolCall) {
     }
   }
 
+  if (Array.isArray(toolCall?.content)) {
+    for (const item of toolCall.content) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      if (item.type === "diff") {
+        if (typeof item.path !== "string" || !item.path.trim()) {
+          hasInvalidPath = true;
+        } else {
+          pushPathValue(item.path);
+        }
+        continue;
+      }
+      if (Object.hasOwn(item, "path") && item.path !== undefined && item.path !== null) {
+        pushPathValue(item.path);
+      }
+      if (Object.hasOwn(item, "uri") && item.uri !== undefined && item.uri !== null) {
+        pushPathValue(item.uri, { isUri: true });
+      }
+    }
+  }
+
   if (rawInput) {
     collectObjectPathKeys(rawInput);
 
@@ -497,7 +516,7 @@ function collectCandidatePaths(toolCall) {
       }
     }
 
-    for (const patchKey of ["patch", "diff", "patchText"]) {
+    for (const patchKey of ["patch", "diff", "patchText", "patch_text", "unified_diff", "unifiedDiff"]) {
       if (!Object.hasOwn(rawInput, patchKey) || rawInput[patchKey] === undefined || rawInput[patchKey] === null) continue;
       const parsedPatch = extractPathsFromPatchText(rawInput[patchKey]);
       if (!parsedPatch.ok) {
@@ -510,7 +529,7 @@ function collectCandidatePaths(toolCall) {
     }
 
     if (typeof rawInput.input === "string") {
-      if (/(?:^|\n)(?:diff --git |\*\*\* Begin Patch|---[ \t]|\+\+\+[ \t])/u.test(rawInput.input)) {
+      if (/^(?:diff --git |\*\*\* (?:Begin Patch|Update File:|Add File:|Delete File:|Move to:)|(?:---|\+\+\+)[ \t]|(?:rename|copy) (?:from|to)\s|Index:|GIT binary patch\b|(?:new file |old |new )?mode 120000\b)/mu.test(rawInput.input)) {
         const parsedPatch = extractPathsFromPatchText(rawInput.input);
         if (!parsedPatch.ok) {
           unverifiablePatch = true;
@@ -747,7 +766,7 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
     ? pathApi.resolve(targetPath)
     : pathApi.resolve(effectiveBase, targetPath);
 
-  if (ZYMAIL_BINARY_HIJACK_RE.test(pathApi.basename(resolvedTarget))) {
+  if (isForbiddenZymailWriteTarget(targetPath, { platform }) || isForbiddenZymailWriteTarget(resolvedTarget, { platform })) {
     return false;
   }
 
@@ -764,7 +783,7 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
       lstat = lstatSync(current);
     } catch (err) {
       if (err?.code !== "ENOENT") return false;
-      const parent = dirname(current);
+      const parent = pathApi.dirname(current);
       if (parent === current) return false;
       missingSegments.push(current.slice(parent.length).replace(/^[\\/]+/u, ""));
       current = parent;
@@ -784,11 +803,11 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
     const finalPath = missingSegments.length > 0
       ? pathApi.resolve(realAncestor, ...missingSegments.reverse())
       : realAncestor;
-    if (ZYMAIL_BINARY_HIJACK_RE.test(pathApi.basename(finalPath))) {
+    if (isForbiddenZymailWriteTarget(finalPath, { platform })) {
       return false;
     }
-    const rel = relative(realCwd, finalPath);
-    return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
+    const rel = pathApi.relative(normalizePathKey(realCwd, platform), normalizePathKey(finalPath, platform));
+    return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !pathApi.isAbsolute(rel);
   }
 }
 
@@ -1233,12 +1252,24 @@ export class TurnPermissionController {
       };
       this.#pending.set(reqId, entry);
 
-      // Edge 0 -> 1: pause 180s turn timer and mark waiting_permission.
-      if (wasEmpty) {
-        this.#onEnterWaitingPermission?.();
+      try {
+        // Edge 0 -> 1: pause 180s turn timer and mark waiting_permission.
+        if (wasEmpty) {
+          this.#onEnterWaitingPermission?.();
+        }
+        this.#onAuditEvent?.("permission_request", dto);
+      } catch {
+        this.#pending.delete(reqId);
+        if (wasEmpty) {
+          try {
+            this.#onLeaveWaitingPermission?.();
+          } catch {
+            // Best-effort cleanup when entering/auditing waiting state threw.
+          }
+        }
+        resolveRpc(selectPermissionOption(options, "reject_once"));
+        return;
       }
-
-      this.#onAuditEvent?.("permission_request", dto);
 
       entry.timer = setTimeout(() => {
         this.#settle(reqId, "deny", "timeout");
@@ -1307,19 +1338,29 @@ export class TurnPermissionController {
       response = selectPermissionOption(entry.options, "reject_once");
     }
 
-    this.#onAuditEvent?.("permission_resolved", {
-      reqId,
-      decision,
-      reason,
-    });
+    try {
+      try {
+        this.#onAuditEvent?.("permission_resolved", {
+          reqId,
+          decision,
+          reason,
+        });
+      } catch {
+        // Never let audit callback failures deadlock ACP RPC or crash Sidecar timer.
+      }
 
-    // Edge 1 -> 0: resume 180s turn timer and switch DB back to `running`
-    // (skip when settling due to run cancellation).
-    if (this.#pending.size === 0 && reason !== "cancelled") {
-      this.#onLeaveWaitingPermission?.();
+      // Edge 1 -> 0: resume 180s turn timer and switch DB back to `running`
+      // (skip when settling due to run cancellation).
+      if (this.#pending.size === 0 && reason !== "cancelled") {
+        try {
+          this.#onLeaveWaitingPermission?.();
+        } catch {
+          // Never let waiting-state callback failures deadlock ACP RPC or crash Sidecar timer.
+        }
+      }
+    } finally {
+      entry.resolveRpc(response);
     }
-
-    entry.resolveRpc(response);
     return true;
   }
 }

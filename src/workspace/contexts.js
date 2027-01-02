@@ -1,5 +1,5 @@
 import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
-import { nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
+import { isKnowledgeEntrySpam, nonSpamEmailSqlPredicate } from "../infrastructure/sqlite/mail-query-sql.js";
 import { compactSearchText, compactSqlExpression } from "../services/search-normalize.js";
 import { hashCanonical } from "./canonical.js";
 import { WorkspaceError } from "./errors.js";
@@ -390,25 +390,12 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
   }
 
   function linkedKnowledge(contextId, limit) {
-    const totalCount = Number(db.prepare(`SELECT COUNT(*) AS count
-      FROM context_knowledge ck
-      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
-      WHERE ck.context_id = ?`).get(contextId).count || 0);
+    const filterSpam = isAgentHandoffCaller();
     // `merged_into_id`, `valid_until` and `review_due_at` arrive with the V2
     // knowledge schema. The product still initialises through the V1 migration
     // chain, so a consumer that hard-coded them would break the running app
     // before the cutover rather than after it. Read whichever exist.
-    const items = db.prepare(`SELECT k.entry_id, k.version, k.kind, k.sensitivity, k.status, k.updated_at,
-        ${entryColumn("k.merged_into_id")} AS merged_into_id,
-        ${entryColumn("k.valid_until")} AS valid_until,
-        ${entryColumn("k.review_due_at")} AS review_due_at,
-        r.revision_id, r.revision_no, r.title, r.created_at AS revision_created_at
-      FROM context_knowledge ck
-      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
-      LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
-      WHERE ck.context_id = ?
-      ORDER BY k.entry_id ASC
-      LIMIT ?`).all(contextId, limit).map((row) => ({
+    const mapRow = (row) => ({
       schema_version: 1,
       entry_id: row.entry_id,
       version: row.version,
@@ -426,7 +413,42 @@ export function createContextService({ db, audit, idempotencyStore, clock = () =
         title: row.title,
         created_at: row.revision_created_at,
       } : null,
-    }));
+    });
+    if (filterSpam) {
+      const allRows = db.prepare(`SELECT k.entry_id, k.version, k.kind, k.sensitivity, k.status, k.updated_at,
+          ${entryColumn("k.merged_into_id")} AS merged_into_id,
+          ${entryColumn("k.valid_until")} AS valid_until,
+          ${entryColumn("k.review_due_at")} AS review_due_at,
+          r.revision_id, r.revision_no, r.title, r.created_at AS revision_created_at, r.citations_json
+        FROM context_knowledge ck
+        JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+        LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
+        WHERE ck.context_id = ?
+        ORDER BY k.entry_id ASC`).all(contextId);
+      const filtered = allRows.filter((row) => !isKnowledgeEntrySpam(db, row));
+      const items = filtered.slice(0, limit).map(mapRow);
+      return {
+        items,
+        total_count: filtered.length,
+        returned_count: items.length,
+        truncated: filtered.length > items.length,
+      };
+    }
+    const totalCount = Number(db.prepare(`SELECT COUNT(*) AS count
+      FROM context_knowledge ck
+      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+      WHERE ck.context_id = ?`).get(contextId).count || 0);
+    const items = db.prepare(`SELECT k.entry_id, k.version, k.kind, k.sensitivity, k.status, k.updated_at,
+        ${entryColumn("k.merged_into_id")} AS merged_into_id,
+        ${entryColumn("k.valid_until")} AS valid_until,
+        ${entryColumn("k.review_due_at")} AS review_due_at,
+        r.revision_id, r.revision_no, r.title, r.created_at AS revision_created_at
+      FROM context_knowledge ck
+      JOIN knowledge_entries k ON k.entry_id = ck.entry_id
+      LEFT JOIN knowledge_revisions r ON r.revision_id = k.current_revision_id
+      WHERE ck.context_id = ?
+      ORDER BY k.entry_id ASC
+      LIMIT ?`).all(contextId, limit).map(mapRow);
     return {
       items,
       total_count: totalCount,

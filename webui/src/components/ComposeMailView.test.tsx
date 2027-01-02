@@ -4229,7 +4229,7 @@ test("R3-B09: applyReplyBackfill aborts on cross-draft switch during saveSettled
   expect(editor.innerHTML).toContain("用户并发新输入");
 });
 
-test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when clean, preserves conflict backup when dirty, and resolveConflictKeepingLocal saves", async () => {
+test("R3-B10 / R4-B04: clean 409 reloads authoritative server version without stale rollback; dirty 409 preserves conflictLock and backup", async () => {
   vi.useFakeTimers();
   window.localStorage.clear();
   const cleanSession: HumanComposeSession = {
@@ -4251,7 +4251,7 @@ test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when cl
     if (callCount === 2) {
       return Promise.resolve({
         ...cleanSession,
-        version: 2,
+        version: 6,
         html_body: input.html_body ?? cleanSession.html_body,
       });
     }
@@ -4294,7 +4294,7 @@ test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when cl
     await Promise.resolve();
   });
 
-  // 1. Clean draft hits 409 conflict -> rollback resets conflictLock & confirmedVersion back to 1
+  // 1. Clean draft hits 409 conflict -> reloads authoritative server version 5 (never reverts to v1)
   let conflictErr: unknown = null;
   await act(async () => {
     try {
@@ -4305,16 +4305,19 @@ test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when cl
   });
   expect(conflictErr).toBeInstanceOf(Error);
   expect(container.textContent).not.toContain("保留本地内容");
+  const editor = container.querySelector<HTMLDivElement>("[contenteditable='true']")!;
+  expect(editor.innerHTML).toContain("远端版本5");
+  expect(editor.innerHTML).not.toContain("原干净正文");
+  expect(liveController!.getState().version).toBe(5);
 
-  // 2. Subsequent applyReplyBackfill is NOT blocked by conflictLock and sends expected_version: 1
+  // 2. Subsequent applyReplyBackfill is NOT blocked by conflictLock and sends authoritative expected_version: 5 (no 409 loop)
   await act(async () => {
     await liveController!.applyReplyBackfill("AI 第二次尝试", "append");
   });
   expect(updateHumanCompose).toHaveBeenCalledTimes(2);
-  expect(updateHumanCompose.mock.calls[1]?.[1]?.expected_version).toBe(1);
+  expect(updateHumanCompose.mock.calls[1]?.[1]?.expected_version).toBe(5);
 
   // 3. Dirty draft hits 409 conflict -> conflictLock remains active, backup keeps prevHtmlBody
-  const editor = container.querySelector<HTMLDivElement>("[contenteditable='true']")!;
   await act(async () => {
     editor.innerHTML = "<p>本地未保存修改</p>";
     editor.dispatchEvent(new Event("input", { bubbles: true }));
@@ -4333,7 +4336,7 @@ test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when cl
   expect(backupRaw).toContain("本地未保存修改");
   expect(backupRaw).not.toContain("AI 脏草稿冲突");
 
-  // 4. Clicking "保留本地内容" clears conflictLock and triggers save
+  // 4. Clicking "保留本地内容" clears conflictLock and triggers save with server version 7
   const keepLocalBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
     (b) => b.textContent?.trim() === "保留本地内容",
   )!;
@@ -4343,4 +4346,91 @@ test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when cl
     await vi.advanceTimersByTimeAsync(800);
   });
   expect(updateHumanCompose).toHaveBeenCalledTimes(4);
+  expect(updateHumanCompose.mock.calls[3]?.[1]?.expected_version).toBe(7);
+});
+
+test("R4-B04: clean 409 keeps conflictLock and server version when authoritative reload fails", async () => {
+  vi.useFakeTimers();
+  window.localStorage.clear();
+  const cleanSession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_r4_b04_reload_fail",
+    version: 1,
+    subject: "重载失败测试",
+    html_body: "<p>原干净正文</p>",
+    text_body: "原干净正文",
+  };
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>().mockRejectedValueOnce(
+    new WorkspaceApiError("COMPOSE_VERSION_CONFLICT", "版本冲突", 409, "req_r4_b04_conflict", false, { current_version: 5 }),
+  );
+  const api = createApi({
+    humanComposeSession: vi.fn()
+      .mockResolvedValueOnce(cleanSession)
+      .mockRejectedValue(new Error("网络异常")),
+    updateHumanCompose,
+  });
+
+  let liveController: import("./ComposeMailView").ComposeMailLiveController | null = null;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        composeId={cleanSession.compose_id}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    await expect(liveController!.applyReplyBackfill("AI 建议冲突", "append")).rejects.toThrow();
+  });
+
+  expect(liveController!.getState().version).toBe(5);
+  expect(liveController!.canLeave?.()).toBe(false);
+  expect(container.textContent).toContain("保留本地内容");
+  await act(async () => {
+    await expect(liveController!.applyReplyBackfill("再次尝试", "append")).rejects.toThrow("版本冲突");
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+});
+
+test("R4-M17: canLeave is read-only and never discards untouched auto-created compose session", async () => {
+  const autoSession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_auto_a",
+    version: 1,
+    intent: { mode: "reply", reply_scope: "sender", source: null, source_email_id: 99 },
+    draft_value: "ephemeral",
+    html_body: `<p><br></p>`,
+  };
+  const discardHumanCompose = vi.fn();
+  const api = createApi({
+    createHumanCompose: vi.fn().mockResolvedValue(autoSession),
+    humanComposeSession: vi.fn().mockResolvedValue(autoSession),
+    discardHumanCompose,
+  });
+  let liveController: import("./ComposeMailView").ComposeMailLiveController | null = null;
+  const getController = () => liveController;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        launch={{ mode: "reply", sourceEmailId: 99 }}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(getController()).not.toBeNull();
+  expect(getController()?.canLeave?.()).toBe(true);
+  expect(discardHumanCompose).not.toHaveBeenCalled();
 });

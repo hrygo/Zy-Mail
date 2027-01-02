@@ -1043,4 +1043,96 @@ describe("Schema Epoch 2 v2-006-agent-handoff-runtime & RunStore", () => {
     assert.equal(store.attachmentRoot, ctx.attachmentRoot);
     assert.throws(() => new RunStore({}), TypeError);
   });
+
+  it("retries mutating transactions transparently on transient SQLITE_BUSY_SNAPSHOT (R4-M14)", () => {
+    const emailId = seedEmail(ctx.db, { subject: "R4-M14 busy retry" });
+    const origTransaction = ctx.db.transaction.bind(ctx.db);
+    const makeBusyError = () => {
+      const err = new Error("database snapshot is no longer available");
+      err.code = "ERR_SQLITE_ERROR";
+      err.errcode = 517;
+      return err;
+    };
+
+    // Case 1: Fails once with SQLITE_BUSY_SNAPSHOT (517), succeeds on retry
+    let attempts1 = 0;
+    ctx.db.transaction = (fn) => {
+      const wrapped = origTransaction(fn);
+      return (...args) => {
+        attempts1 += 1;
+        if (attempts1 === 1) throw makeBusyError();
+        return wrapped(...args);
+      };
+    };
+    try {
+      const created = store.createRunWithInitialTurn({
+        runId: "ar_r4_m14_ok",
+        clientRequestId: "cid_r4_m14_ok",
+        requestFingerprint: "a".repeat(64),
+        providerId: "workbuddy",
+        transport: "acp",
+        sessionCwdKey: "cwd_r4_m14_ok",
+        sourceKind: "email",
+        prompt: "Retry test",
+        meta: { emailId },
+      });
+      assert.equal(attempts1, 2);
+      assert.equal(created.run.runId, "ar_r4_m14_ok");
+    } finally {
+      ctx.db.transaction = origTransaction;
+    }
+
+    // Case 2: Exhausts retries (1 initial + 5 backoffs = 6 attempts) and rethrows
+    let attempts2 = 0;
+    ctx.db.transaction = () => () => {
+      attempts2 += 1;
+      throw makeBusyError();
+    };
+    try {
+      assert.throws(
+        () => store.createRunWithInitialTurn({
+          runId: "ar_r4_m14_fail",
+          clientRequestId: "cid_r4_m14_fail",
+          requestFingerprint: "b".repeat(64),
+          providerId: "workbuddy",
+          transport: "acp",
+          sessionCwdKey: "cwd_r4_m14_fail",
+          sourceKind: "email",
+          prompt: "Exhaust retries",
+        }),
+        (err) => err?.code === "ERR_SQLITE_ERROR" && err?.errcode === 517,
+      );
+      assert.equal(attempts2, 6);
+    } finally {
+      ctx.db.transaction = origTransaction;
+    }
+
+    // Case 3: Non-busy error fails immediately without retrying
+    let attempts3 = 0;
+    ctx.db.transaction = () => () => {
+      attempts3 += 1;
+      const err = new Error("UNIQUE constraint failed");
+      err.code = "ERR_SQLITE_ERROR";
+      err.errcode = 19;
+      throw err;
+    };
+    try {
+      assert.throws(
+        () => store.createRunWithInitialTurn({
+          runId: "ar_r4_m14_nonbusy",
+          clientRequestId: "cid_r4_m14_nonbusy",
+          requestFingerprint: "c".repeat(64),
+          providerId: "workbuddy",
+          transport: "acp",
+          sessionCwdKey: "cwd_r4_m14_nonbusy",
+          sourceKind: "email",
+          prompt: "Non-busy error",
+        }),
+        (err) => err?.errcode === 19,
+      );
+      assert.equal(attempts3, 1);
+    } finally {
+      ctx.db.transaction = origTransaction;
+    }
+  });
 });

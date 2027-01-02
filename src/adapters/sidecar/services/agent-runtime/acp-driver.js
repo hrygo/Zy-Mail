@@ -33,6 +33,7 @@ import {
   OUTDATED_BINARY_RE,
   isHighSurrogateCodeUnit,
   normalizeCommandResultEnvelope,
+  normalizeUsage,
   sanitizeDisplayText,
   sanitizeToolTitle,
   truncateByCodePoints,
@@ -178,11 +179,12 @@ export function formatToolResultSummary(rawOutput, { ok = true, durationMs = 0 }
 /**
  * Classify ACP / subprocess errors into canonical Sidecar error codes.
  */
-export function classifyAcpError(error, stderr = "") {
+export function classifyAcpError(error, stderr = "", { home = "" } = {}) {
   if (error instanceof WorkspaceError) return error;
 
   const message = String(error?.message || "");
   const combined = `${message}\n${stderr || ""}`;
+  const safeMessage = message ? sanitizeDisplayText(message, { home, maxChars: 1024 }) : "";
 
   if (OUTDATED_BINARY_RE.test(combined)) {
     return new WorkspaceError("AGENT_OUTDATED_BINARY", "Agent binary does not support ACP mode", {
@@ -194,14 +196,14 @@ export function classifyAcpError(error, stderr = "") {
 
   const code = error?.code ?? error?.rpcError?.code;
   if (code === -32000 || code === -32001 || code === 401 || AUTH_REQUIRED_RE.test(combined)) {
-    return new WorkspaceError("AGENT_AUTH_REQUIRED", message || "Agent authentication required", {
+    return new WorkspaceError("AGENT_AUTH_REQUIRED", safeMessage || "Agent authentication required", {
       status: 422,
       retryable: false,
       cause: error,
     });
   }
 
-  return new WorkspaceError("AGENT_EXECUTION_FAILED", message || "ACP agent execution failed", {
+  return new WorkspaceError("AGENT_EXECUTION_FAILED", safeMessage || "ACP agent execution failed", {
     status: 500,
     retryable: true,
     cause: error,
@@ -312,9 +314,11 @@ function lockedInitializeParams(appVersion) {
  */
 export async function probeAcpHandshake({
   binary,
+  binaryMtimeMs = null,
   args = [],
   cwd,
   env,
+  home = "",
   timeoutMs = HANDSHAKE_TIMEOUT_MS,
   appVersion = "2.7.0",
   platform = process.platform,
@@ -445,7 +449,7 @@ export async function probeAcpHandshake({
         cause: error,
       });
     }
-    throw classifyAcpError(error, stderr);
+    throw classifyAcpError(error, stderr, { home });
   } finally {
     try {
       connection?.close?.();
@@ -463,6 +467,7 @@ export function createAcpWorker({
   runId,
   providerId,
   binary,
+  binaryMtimeMs = null,
   args = [],
   cwd,
   env,
@@ -720,7 +725,7 @@ export function createAcpWorker({
       };
     } catch (error) {
       await waitForStderrFlushIfClosed(error, signal);
-      throw classifyAcpError(error, readStderr());
+      throw classifyAcpError(error, readStderr(), { home });
     }
   }
 
@@ -758,7 +763,7 @@ export function createAcpWorker({
     const assertAlive = () => {
       assertNotAborted();
       if (!alive) {
-        throw classifyAcpError(new Error("ACP worker exited during session setup"), readStderr());
+        throw classifyAcpError(new Error("ACP worker exited during session setup"), readStderr(), { home });
       }
     };
 
@@ -829,7 +834,7 @@ export function createAcpWorker({
         return { sessionId: acpSessionId, sessionReset: true };
       } catch (error) {
         await waitForStderrFlushIfClosed(error, signal);
-        throw classifyAcpError(error, readStderr());
+        throw classifyAcpError(error, readStderr(), { home });
       }
     }
 
@@ -850,7 +855,7 @@ export function createAcpWorker({
       return { sessionId: acpSessionId, sessionReset: false };
     } catch (error) {
       await waitForStderrFlushIfClosed(error, signal);
-      throw classifyAcpError(error, readStderr());
+      throw classifyAcpError(error, readStderr(), { home });
     }
   }
 
@@ -916,6 +921,9 @@ export function createAcpWorker({
         info.locations = update.locations;
         displayChanged = true;
       }
+      if (isMeaningfulField(update.content)) {
+        info.content = update.content;
+      }
       if (typeof update.title === "string" && isMeaningfulField(update.title)) {
         info.title = sanitizeToolTitle(update.title, { home });
         displayChanged = true;
@@ -972,6 +980,7 @@ export function createAcpWorker({
           ...(isMeaningfulField(cached.kind) ? { kind: cached.kind } : {}),
           ...(isMeaningfulField(cached.rawInput) ? { rawInput: cached.rawInput } : {}),
           ...(isMeaningfulField(cached.locations) ? { locations: cached.locations } : {}),
+          ...(isMeaningfulField(cached.content) ? { content: cached.content } : {}),
           ...Object.fromEntries(
             Object.entries(tc).filter(([, value]) => isMeaningfulField(value)),
           ),
@@ -1011,6 +1020,7 @@ export function createAcpWorker({
             rawInput: isMeaningfulField(update.rawInput) ? update.rawInput : null,
             kind: isMeaningfulField(update.kind) ? update.kind : null,
             locations: isMeaningfulField(update.locations) ? update.locations : null,
+            content: isMeaningfulField(update.content) ? update.content : null,
             resultEmitted: false,
           };
           toolCallsById.set(callId, info);
@@ -1032,6 +1042,7 @@ export function createAcpWorker({
             rawInput: isMeaningfulField(update.rawInput) ? update.rawInput : null,
             kind: isMeaningfulField(update.kind) ? update.kind : null,
             locations: isMeaningfulField(update.locations) ? update.locations : null,
+            content: isMeaningfulField(update.content) ? update.content : null,
             resultEmitted: false,
           };
           toolCallsById.set(callId, info);
@@ -1051,9 +1062,13 @@ export function createAcpWorker({
       if (pendingHighSurrogate) {
         emitTextChunk("", { finalFlush: true });
       }
+      const normalizedUsage = normalizeUsage(response?.usage)
+        ?? (typeof lastUsage?.used === "number" && Number.isFinite(lastUsage.used)
+          ? { totalTokens: lastUsage.used }
+          : null);
       return {
         stopReason: response?.stopReason ?? "end_turn",
-        usage: lastUsage ?? response?.usage ?? null,
+        usage: normalizedUsage,
         assistantMarkdown,
       };
     } catch (error) {
@@ -1061,7 +1076,7 @@ export function createAcpWorker({
         emitTextChunk("", { finalFlush: true });
       }
       await waitForStderrFlushIfClosed(error, signal);
-      throw classifyAcpError(error, readStderr());
+      throw classifyAcpError(error, readStderr(), { home });
     } finally {
       activeTurnHooks = null;
     }
@@ -1108,6 +1123,9 @@ export function createAcpWorker({
     allowSessionScopes,
     get binaryPath() {
       return binary;
+    },
+    get binaryMtimeMs() {
+      return binaryMtimeMs;
     },
     get pid() {
       return child.pid ?? null;

@@ -436,6 +436,9 @@ export function tokenizeShellCommand(rawCommand, { platform = process.platform }
   if (/[\r\n]/.test(rawCommand)) {
     return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "newline" };
   }
+  if (/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/u.test(rawCommand)) {
+    return { ok: false, tokens: [], reason: "shell_metacharacter", detail: "control_character" };
+  }
 
   const tokens = [];
   let current = "";
@@ -513,6 +516,15 @@ export function tokenizeShellCommand(rawCommand, { platform = process.platform }
         inToken = false;
       }
       continue;
+    }
+
+    if (/[\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]/u.test(ch)) {
+      return {
+        ok: false,
+        tokens: [],
+        reason: "shell_metacharacter",
+        detail: "unicode_whitespace",
+      };
     }
 
     if (ch === "'") {

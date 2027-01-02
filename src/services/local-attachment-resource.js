@@ -325,7 +325,16 @@ export async function importLocalAttachment({
     if (isPathInsideZymailHome(canonicalPath)) {
       throw importError("IMPORT_SCOPE_REQUIRED", "The local file inside ZYMAIL_HOME is forbidden", 403, { authorized_root_count: 1 });
     }
-    if (hasSymlinkSegmentInsideRoot(agentWorkspaceRoot, resolve(path))) {
+    if (hasSymlinkSegmentInsideRoot(agentWorkspaceRoot, path)) {
+      throw importError("ATTACHMENT_IMPORT_SYMLINK_REFUSED", "The local file path traverses a symbolic link", 400, { field: "path" });
+    }
+    let resolvedReal;
+    try {
+      resolvedReal = await realpath(resolve(path));
+    } catch {
+      throw importError("ATTACHMENT_IMPORT_SYMLINK_REFUSED", "The local file path could not be verified", 400, { field: "path" });
+    }
+    if (resolvedReal !== canonicalPath) {
       throw importError("ATTACHMENT_IMPORT_SYMLINK_REFUSED", "The local file path traverses a symbolic link", 400, { field: "path" });
     }
   }

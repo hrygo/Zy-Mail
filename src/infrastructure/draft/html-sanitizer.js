@@ -69,12 +69,13 @@ function safeColor(value) {
 function safeUrl(tagName, attribute, value) {
   const normalized = String(value || "").trim();
   if (!normalized || normalized.length > 2_048 || CONTROL_CHARACTER_PATTERN.test(normalized)) return false;
+  if (/[\t\n\r\\]/u.test(normalized)) return false;
   if (/^(?:javascript|vbscript|data|file):/iu.test(normalized)) return false;
   if (normalized.startsWith("//")) return false;
   if (tagName === "a" && attribute === "href") {
-    return /^(?:https?:|mailto:|tel:|\/|\.\.?\/|#)/iu.test(normalized);
+    return /^(?:https?:|mailto:|tel:|\/(?!\/)|\.\.?\/|#)/iu.test(normalized);
   }
-  return /^(?:\/|\.\.?\/|#)/u.test(normalized);
+  return /^(?:\/(?!\/)|\.\.?\/|#)/u.test(normalized);
 }
 
 function safeStyle(value) {

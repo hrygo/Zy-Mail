@@ -440,10 +440,13 @@ fn normalize_path_for_compare(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 fn normalize_windows_path_string(raw: &str) -> String {
     let mut s = raw.replace('/', "\\");
-    if s.len() >= 8 && s[..8].eq_ignore_ascii_case(r"\\?\UNC\") {
+    if s.as_bytes()
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(br"\\?\UNC\"))
+    {
         s = format!(r"\\{}", &s[8..]);
     } else if let Some(rest) = s.strip_prefix(r"\\?\") {
         s = rest.to_string();
@@ -990,7 +993,7 @@ fn ensure_windows_user_path(bin_dir: &Path) -> Result<bool, CliWrapperError> {
         .args([
             "-NoProfile",
             "-Command",
-            "[Console]::Out.Write([Environment]::GetEnvironmentVariable('Path', 'User'))",
+            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::Out.Write([Environment]::GetEnvironmentVariable('Path', 'User'))",
         ])
         .output()
         .map_err(|error| {
@@ -1005,7 +1008,12 @@ fn ensure_windows_user_path(bin_dir: &Path) -> Result<bool, CliWrapperError> {
             "cannot read the Windows user PATH",
         ));
     }
-    let current = String::from_utf8_lossy(&read.stdout).to_string();
+    let current = String::from_utf8(read.stdout).map_err(|error| {
+        CliWrapperError::new(
+            "CLI_WRAPPER_PATH_UPDATE_FAILED",
+            format!("Windows user PATH output is not valid UTF-8: {error}"),
+        )
+    })?;
     let entries: Vec<String> = current
         .split(';')
         .map(|entry| entry.trim().to_string())
@@ -1091,19 +1099,12 @@ pub fn ensure_cli_path(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
-    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-    fn temp_dir(label: &str) -> PathBuf {
-        let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!(
-            "zymail-cli-installer-{label}-{}-{id}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp_dir(label: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("zymail-cli-installer-{label}-"))
+            .tempdir()
+            .unwrap()
     }
 
     fn context_for(root: &Path) -> CliInstallContext {
@@ -1165,9 +1166,32 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_windows_path_strings_across_utf8_drive_and_unc_forms() {
+        assert_eq!(normalize_windows_path_string(r"C:\小原\bin"), r"C:\小原\bin");
+        assert_eq!(normalize_windows_path_string(r"D:\工具\bin\"), r"D:\工具\bin");
+        assert_eq!(normalize_windows_path_string(r"C:\"), r"C:\");
+        assert_eq!(normalize_windows_path_string(r"C:\Users\A\"), r"C:\Users\A");
+        assert_eq!(normalize_windows_path_string("c:/users/a"), r"c:\users\a");
+        assert_eq!(
+            normalize_windows_path_string(r"\\?\C:\Users\A\"),
+            r"C:\Users\A"
+        );
+        assert_eq!(
+            normalize_windows_path_string(r"\\?\UNC\srv\share\dir\"),
+            r"\\srv\share\dir"
+        );
+        // Ensure multi-byte UTF-8 near byte index 8 never panics.
+        assert_eq!(normalize_windows_path_string(r"\\?\小原\bin\"), r"小原\bin");
+        assert_eq!(
+            normalize_windows_path_string(r"\\?\unc\srv\工具\"),
+            r"\\srv\工具"
+        );
+    }
+
+    #[test]
     fn install_is_atomic_idempotent_and_owned() {
         let root = temp_dir("install");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         assert_eq!(
             inspect_cli_wrapper(&context).state,
@@ -1191,13 +1215,12 @@ mod tests {
         let second = install_cli_wrapper(&context, false).unwrap();
         assert_eq!(second.state, CliWrapperState::Installed);
         assert_eq!(fs::read(&context.metadata_path).unwrap(), original_metadata);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn conflict_is_protected_until_explicit_force() {
         let root = temp_dir("conflict");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
         fs::write(
@@ -1222,13 +1245,12 @@ mod tests {
             fs::read_to_string(&backup).unwrap(),
             "#!/bin/sh\necho independent npm cli\n"
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn renewal_tracks_app_version_and_path_changes() {
         let root = temp_dir("renew");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
 
@@ -1243,7 +1265,7 @@ mod tests {
         assert_eq!(read_metadata(&next).unwrap().unwrap().app_version, "2.1.0");
 
         let mut moved = next.clone();
-        moved.node_path = root.join("moved").join("node");
+        moved.node_path = root.path().join("moved").join("node");
         write_runtime(&moved);
         assert_eq!(
             inspect_cli_wrapper(&moved).state,
@@ -1254,13 +1276,12 @@ mod tests {
         assert!(fs::read_to_string(&moved.wrapper_path)
             .unwrap()
             .contains(&moved.node_path.to_string_lossy().to_string()));
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn uninstall_cleans_owned_wrapper_and_refuses_foreign_files() {
         let root = temp_dir("uninstall");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
         let after = uninstall_cli_wrapper(&context).unwrap();
@@ -1280,14 +1301,13 @@ mod tests {
         let error = uninstall_cli_wrapper(&context).unwrap_err();
         assert_eq!(error.code, "CLI_WRAPPER_CONFLICT");
         assert!(context.wrapper_path.exists());
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn startup_sync_installs_missing_and_adopts_only_the_known_standalone_wrapper() {
         let root = temp_dir("startup-sync");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
 
         let installed = sync_cli_wrapper(&context).unwrap();
@@ -1296,9 +1316,13 @@ mod tests {
 
         let legacy_context = {
             let mut value = context.clone();
-            value.wrapper_path = root.join("legacy-bin").join("zy-mail");
-            value.metadata_path = root.join("legacy-data").join(CLI_WRAPPER_METADATA_FILE);
+            value.wrapper_path = root.path().join("legacy-bin").join("zy-mail");
+            value.metadata_path = root
+                .path()
+                .join("legacy-data")
+                .join(CLI_WRAPPER_METADATA_FILE);
             value.entry_path = root
+                .path()
                 .join("app")
                 .join("current")
                 .join("node_modules")
@@ -1329,8 +1353,11 @@ mod tests {
 
         let foreign_context = {
             let mut value = context.clone();
-            value.wrapper_path = root.join("foreign-bin").join("zy-mail");
-            value.metadata_path = root.join("foreign-data").join(CLI_WRAPPER_METADATA_FILE);
+            value.wrapper_path = root.path().join("foreign-bin").join("zy-mail");
+            value.metadata_path = root
+                .path()
+                .join("foreign-data")
+                .join(CLI_WRAPPER_METADATA_FILE);
             value
         };
         fs::create_dir_all(foreign_context.wrapper_path.parent().unwrap()).unwrap();
@@ -1346,13 +1373,12 @@ mod tests {
             "#!/bin/sh\necho independent\n"
         );
         assert!(!foreign_context.metadata_path.exists());
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn metadata_without_the_app_marker_is_not_silently_overwritten() {
         let root = temp_dir("marker-conflict");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
         fs::write(
@@ -1371,16 +1397,15 @@ mod tests {
             fs::read_to_string(&context.wrapper_path).unwrap(),
             "#!/bin/sh\necho replaced by someone else\n"
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn unix_profiles_receive_the_path_block_once() {
         let root = temp_dir("profiles");
-        let home = root.join("home");
+        let home = root.path().join("home");
         fs::create_dir_all(&home).unwrap();
-        let context = context_for(&root);
+        let context = context_for(root.path());
         let first = ensure_cli_path(&context, &home, Some("/bin/zsh")).unwrap();
         assert!(first.changed);
         assert_eq!(first.profiles.len(), 2);
@@ -1390,16 +1415,15 @@ mod tests {
         let second = ensure_cli_path(&context, &home, Some("/bin/zsh")).unwrap();
         assert!(!second.changed);
         assert_eq!(fs::read_to_string(home.join(".zshrc")).unwrap(), zshrc);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn fish_receives_a_fish_native_path_block_once() {
         let root = temp_dir("fish-profile");
-        let home = root.join("home");
+        let home = root.path().join("home");
         fs::create_dir_all(&home).unwrap();
-        let context = context_for(&root);
+        let context = context_for(root.path());
         let first = ensure_cli_path(&context, &home, Some("/opt/homebrew/bin/fish")).unwrap();
         assert!(first.changed);
         assert_eq!(
@@ -1419,14 +1443,13 @@ mod tests {
         let second = ensure_cli_path(&context, &home, Some("/opt/homebrew/bin/fish")).unwrap();
         assert!(!second.changed);
         assert_eq!(fs::read_to_string(config_path).unwrap(), config);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn installed_wrapper_runs_version_and_query_help_without_path_node() {
         let root = temp_dir("execute");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
 
@@ -1457,13 +1480,12 @@ mod tests {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(stdout.contains("query"));
         assert!(stdout.contains("--help"));
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn missing_wrapper_returns_not_installed_even_when_metadata_is_corrupt() {
         let root = temp_dir("missing-wrapper-corrupt-meta");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.metadata_path.parent().unwrap()).unwrap();
         fs::write(&context.metadata_path, "{not-valid-json").unwrap();
@@ -1471,7 +1493,6 @@ mod tests {
         let status = inspect_cli_wrapper(&context);
         assert_eq!(status.state, CliWrapperState::NotInstalled);
         assert!(status.metadata.is_none());
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -1480,10 +1501,10 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir("dangling-symlink");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
-        let nonexistent_target = root.join("deleted-external-zy-mail");
+        let nonexistent_target = root.path().join("deleted-external-zy-mail");
         symlink(&nonexistent_target, &context.wrapper_path).unwrap();
 
         let status = inspect_cli_wrapper(&context);
@@ -1496,7 +1517,6 @@ mod tests {
             inspect_cli_wrapper(&context).state,
             CliWrapperState::Conflict
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -1505,23 +1525,22 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir("external-symlink");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
-        let external_target = root.join("external-zy-mail");
+        let external_target = root.path().join("external-zy-mail");
         // Even if the symlink target contains the marker, a symlink itself is never app-owned.
         fs::write(&external_target, render_cli_wrapper_content(&context)).unwrap();
         symlink(&external_target, &context.wrapper_path).unwrap();
 
         let status = inspect_cli_wrapper(&context);
         assert_eq!(status.state, CliWrapperState::Conflict);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn marker_wrapper_without_metadata_returns_needs_renewal_and_sync_auto_heals() {
         let root = temp_dir("missing-meta-auto-heal");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
         fs::remove_file(&context.metadata_path).unwrap();
@@ -1537,13 +1556,12 @@ mod tests {
             read_metadata(&context).unwrap().unwrap().app_version,
             context.app_version
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn marker_wrapper_with_corrupt_metadata_returns_corrupt_and_rebuilds_only_with_force() {
         let root = temp_dir("corrupt-meta-rebuild");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
         let original_wrapper = fs::read_to_string(&context.wrapper_path).unwrap();
@@ -1590,7 +1608,6 @@ mod tests {
             metadata.wrapper_path,
             context.wrapper_path.to_string_lossy()
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -1599,10 +1616,10 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir("force-dangling-symlink");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
-        let nonexistent_target = root.join("deleted-external-zy-mail");
+        let nonexistent_target = root.path().join("deleted-external-zy-mail");
         symlink(&nonexistent_target, &context.wrapper_path).unwrap();
 
         assert_eq!(
@@ -1622,7 +1639,6 @@ mod tests {
         let backup_meta = fs::symlink_metadata(&backup).unwrap();
         assert!(backup_meta.file_type().is_symlink());
         assert_eq!(fs::read_link(&backup).unwrap(), nonexistent_target);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -1631,10 +1647,10 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir("force-valid-symlink");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
-        let external_target = root.join("external-zy-mail");
+        let external_target = root.path().join("external-zy-mail");
         let external_body = "#!/bin/sh\necho external target\n";
         fs::write(&external_target, external_body).unwrap();
         symlink(&external_target, &context.wrapper_path).unwrap();
@@ -1660,7 +1676,6 @@ mod tests {
         assert!(backup_meta.file_type().is_symlink());
         assert_eq!(fs::read_link(&backup).unwrap(), external_target);
         assert_eq!(fs::read_to_string(&external_target).unwrap(), external_body);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -1669,11 +1684,11 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir("symlink-metadata");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
 
-        let external_meta = root.join("external-meta.json");
+        let external_meta = root.path().join("external-meta.json");
         fs::copy(&context.metadata_path, &external_meta).unwrap();
         fs::remove_file(&context.metadata_path).unwrap();
         symlink(&external_meta, &context.metadata_path).unwrap();
@@ -1686,7 +1701,6 @@ mod tests {
             read_metadata(&context).unwrap_err().code,
             "CLI_WRAPPER_CORRUPT"
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -1695,11 +1709,11 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir("force-symlink-metadata");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
 
-        let external_meta = root.join("external-meta-target.json");
+        let external_meta = root.path().join("external-meta-target.json");
         let external_body = "{\"sentinel\":\"do-not-mutate\"}\n";
         fs::write(&external_meta, external_body).unwrap();
         fs::remove_file(&context.metadata_path).unwrap();
@@ -1720,13 +1734,12 @@ mod tests {
             read_metadata(&context).unwrap().unwrap().app_version,
             context.app_version
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn missing_runtime_target_reports_needs_renewal_and_canonical_paths_match() {
         let root = temp_dir("missing-target-and-canonical");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
         assert_eq!(
@@ -1738,8 +1751,8 @@ mod tests {
         {
             use std::os::unix::fs::symlink;
             let alias_root = temp_dir("canonical-alias");
-            let alias_link = alias_root.join("linked-root");
-            symlink(&root, &alias_link).unwrap();
+            let alias_link = alias_root.path().join("linked-root");
+            symlink(root.path(), &alias_link).unwrap();
             let aliased_context = CliInstallContext {
                 app_version: context.app_version.clone(),
                 wrapper_path: alias_link.join("bin").join("zy-mail"),
@@ -1752,7 +1765,6 @@ mod tests {
                 inspect_cli_wrapper(&aliased_context).state,
                 CliWrapperState::Installed
             );
-            let _ = fs::remove_dir_all(&alias_root);
         }
 
         // Removing the bundled entry target must flip Installed -> NeedsRenewal.
@@ -1761,13 +1773,12 @@ mod tests {
             inspect_cli_wrapper(&context).state,
             CliWrapperState::NeedsRenewal
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn force_install_handles_directory_metadata_path_safely() {
         let root = temp_dir("dir-metadata");
-        let context = context_for(&root);
+        let context = context_for(root.path());
         write_runtime(&context);
         install_cli_wrapper(&context, false).unwrap();
 
@@ -1785,28 +1796,26 @@ mod tests {
             .unwrap()
             .file_type()
             .is_file());
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn force_install_restores_moved_wrapper_when_metadata_write_fails() {
-        use std::os::unix::fs::{symlink, PermissionsExt};
+        use std::os::unix::fs::symlink;
 
         let root = temp_dir("rollback-metadata-fail");
-        let mut context = context_for(&root);
+        let mut context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
-        let external_target = root.join("external-cli");
+        let external_target = root.path().join("external-cli");
         fs::write(&external_target, "#!/bin/sh\necho external\n").unwrap();
         symlink(&external_target, &context.wrapper_path).unwrap();
 
         // Point metadata_path inside a non-directory file parent so write_atomic fails reliably
         // even when running as root.
-        let blocking_file = root.join("not-a-dir");
+        let blocking_file = root.path().join("not-a-dir");
         fs::write(&blocking_file, "blocker").unwrap();
         context.metadata_path = blocking_file.join(CLI_WRAPPER_METADATA_FILE);
-        let _ = fs::set_permissions(&blocking_file, fs::Permissions::from_mode(0o444));
 
         let err = install_cli_wrapper(&context, true).unwrap_err();
         assert_eq!(err.code, "CLI_WRAPPER_WRITE_FAILED");
@@ -1816,46 +1825,36 @@ mod tests {
         assert!(restored_meta.file_type().is_symlink());
         assert_eq!(fs::read_link(&context.wrapper_path).unwrap(), external_target);
         assert!(fs::symlink_metadata(backup_path_for(&context.wrapper_path)).is_err());
-        let _ = fs::remove_dir_all(&root);
     }
 
-    #[cfg(unix)]
     #[test]
     fn force_install_restores_ordinary_file_wrapper_when_metadata_write_fails() {
-        use std::os::unix::fs::PermissionsExt;
-
         let root = temp_dir("rollback-ordinary-file");
-        let mut context = context_for(&root);
+        let mut context = context_for(root.path());
         write_runtime(&context);
         fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
         let original = "#!/bin/sh\necho original independent cli\n";
         fs::write(&context.wrapper_path, original).unwrap();
 
-        let blocking_file = root.join("not-a-dir");
+        let blocking_file = root.path().join("not-a-dir");
         fs::write(&blocking_file, "blocker").unwrap();
         context.metadata_path = blocking_file.join(CLI_WRAPPER_METADATA_FILE);
-        let _ = fs::set_permissions(&blocking_file, fs::Permissions::from_mode(0o444));
 
         let err = install_cli_wrapper(&context, true).unwrap_err();
         assert_eq!(err.code, "CLI_WRAPPER_WRITE_FAILED");
         assert_eq!(fs::read_to_string(&context.wrapper_path).unwrap(), original);
         assert!(fs::symlink_metadata(backup_path_for(&context.wrapper_path)).is_err());
-        let _ = fs::remove_dir_all(&root);
     }
 
-    #[cfg(unix)]
     #[test]
     fn install_removes_new_wrapper_when_metadata_write_fails() {
-        use std::os::unix::fs::PermissionsExt;
-
         let root = temp_dir("rollback-not-installed");
-        let mut context = context_for(&root);
+        let mut context = context_for(root.path());
         write_runtime(&context);
 
-        let blocking_file = root.join("not-a-dir");
+        let blocking_file = root.path().join("not-a-dir");
         fs::write(&blocking_file, "blocker").unwrap();
         context.metadata_path = blocking_file.join(CLI_WRAPPER_METADATA_FILE);
-        let _ = fs::set_permissions(&blocking_file, fs::Permissions::from_mode(0o444));
 
         assert_eq!(
             inspect_cli_wrapper(&context).state,
@@ -1864,6 +1863,5 @@ mod tests {
         let err = install_cli_wrapper(&context, false).unwrap_err();
         assert_eq!(err.code, "CLI_WRAPPER_WRITE_FAILED");
         assert!(!context.wrapper_path.exists());
-        let _ = fs::remove_dir_all(&root);
     }
 }

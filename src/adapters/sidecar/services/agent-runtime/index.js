@@ -55,10 +55,10 @@ import {
   createProbeWorkspace,
   ensureManagedCliShimDir,
   ensureSessionWorkspace,
-  redactHomePath,
   removeSessionWorkspace,
   resolveRuntimeContext,
 } from "./env-builder.js";
+import { sanitizeDisplayText } from "./utils.js";
 import {
   createHeadlessDriver,
   probeHeadlessHandshake,
@@ -475,7 +475,7 @@ export class AgentRuntimeManager {
       } catch (error) {
         throw new WorkspaceError(
           "SKILL_INSTALL_FAILED",
-          `Failed to install zy-mail skill for ${providerId}: ${redactHomePath(error?.message || String(error), this.#ctx.home)}`,
+          `Failed to install zy-mail skill for ${providerId}: ${sanitizeDisplayText(error?.message || String(error), { home: this.#ctx.home, maxChars: 1024 })}`,
           { status: 500, retryable: true, cause: error },
         );
       }
@@ -527,7 +527,7 @@ export class AgentRuntimeManager {
           }
         } catch (finError) {
           console.warn(
-            `[agent-runtime] WARN finalizeAgentSkill threw for ${providerId}: ${redactHomePath(finError?.message || String(finError), this.#ctx.home)}`,
+            `[agent-runtime] WARN finalizeAgentSkill threw for ${providerId}: ${sanitizeDisplayText(finError?.message || String(finError), { home: this.#ctx.home, maxChars: 1024 })}`,
           );
         }
       }
@@ -584,6 +584,7 @@ export class AgentRuntimeManager {
               args: resolved.args,
               cwd: probeWs.cwd,
               env: childEnv,
+              home: this.#ctx.home,
               timeoutMs: this.#timers.handshakeTimeoutMs,
               appVersion: this.#appVersion,
               platform: this.#ctx.platform,
@@ -591,8 +592,9 @@ export class AgentRuntimeManager {
               processKillGraceMs: this.#timers.processKillGraceMs,
               signal: this.#shutdownController.signal,
             });
-            // Clean handshake clears stale auth_required, does NOT set verified.
+            // Clean handshake clears stale auth_required and outdated binary marker, does NOT set verified.
             this.#discovery.clearAuthRequiredIfStale(providerId);
+            this.#discovery.clearBinaryOutdated(resolved.binaryPath, resolved.mtimeMs);
             return {
               transport: "acp",
               protocolVersion: result.protocolVersion,
@@ -624,8 +626,9 @@ export class AgentRuntimeManager {
             processKillGraceMs: this.#timers.processKillGraceMs,
             signal: this.#shutdownController.signal,
           });
-          // Clean headless probe clears stale auth_required, MUST NOT promote to verified.
+          // Clean headless probe clears stale auth_required and outdated binary marker, MUST NOT promote to verified.
           this.#discovery.clearAuthRequiredIfStale(providerId);
+          this.#discovery.clearBinaryOutdated(resolved.binaryPath, resolved.mtimeMs);
           return {
             transport: "headless",
             latencyMs: result.latencyMs,
@@ -1083,7 +1086,15 @@ export class AgentRuntimeManager {
           sessionReset = true;
         } else {
           const warmWorker = this.#pool.getWorker(runId);
-          if (warmWorker && warmWorker.acpSessionId && warmWorker.binaryPath === executable.binaryPath) {
+          const warmBinaryMtimeMs = this.#pool.getWorkerBinaryMtimeMs?.(runId)
+            ?? warmWorker?.binaryMtimeMs
+            ?? null;
+          if (
+            warmWorker
+            && warmWorker.acpSessionId
+            && warmWorker.binaryPath === executable.binaryPath
+            && warmBinaryMtimeMs === (executable.mtimeMs ?? null)
+          ) {
             this.#pool.markWorkerBusy(runId);
             preBoundWorker = warmWorker;
             preBoundShimPath = warmWorker.shimPath ?? null;
@@ -1192,7 +1203,7 @@ export class AgentRuntimeManager {
         }
         let classified = null;
         if (effectiveTransport === "acp") {
-          classified = classifyAcpError(error, preBoundWorker?.stderr || "");
+          classified = classifyAcpError(error, preBoundWorker?.stderr || "", { home: this.#ctx.home });
           if (classified.code === "AGENT_AUTH_REQUIRED") {
             this.#discovery.markAuthRequired(runInternal.providerId);
           } else if (classified.code === "AGENT_OUTDATED_BINARY") {
@@ -1327,6 +1338,12 @@ export class AgentRuntimeManager {
   }
 
   resolvePermission(runId, reqId, decision) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: true,
+      });
+    }
     if (!["allow_once", "allow_session", "deny"].includes(decision)) {
       throw new WorkspaceError("INVALID_AGENT_REQUEST", `Invalid permission decision: ${String(decision)}`, {
         status: 400,
@@ -1367,6 +1384,12 @@ export class AgentRuntimeManager {
   }
 
   async cancelRun(runId, { cancelledBy = "user" } = {}) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: true,
+      });
+    }
     const run = this.#store.getRun(runId);
     if (!run) {
       throw new WorkspaceError("AGENT_RUN_NOT_FOUND", `Agent run not found: ${runId}`, { status: 404 });
@@ -1575,6 +1598,7 @@ export class AgentRuntimeManager {
           runId,
           providerId,
           binary: executable.binaryPath,
+          binaryMtimeMs: executable.mtimeMs ?? null,
           args: executable.args,
           cwd: sessionCwd,
           env: childEnv,
@@ -1613,7 +1637,9 @@ export class AgentRuntimeManager {
         }
 
         assertNotAborted();
-        await this.#pool.registerWorker(runId, providerId, worker);
+        await this.#pool.registerWorker(runId, providerId, worker, {
+          binaryMtimeMs: executable.mtimeMs ?? null,
+        });
         assertNotAborted();
         await worker.initialize({ timeoutMs: this.#timers.handshakeTimeoutMs, signal: combinedSignal });
         assertNotAborted();
@@ -1731,11 +1757,17 @@ export class AgentRuntimeManager {
         } catch {
           // Best-effort process cleanup.
         }
-        this.#finalizeFailed(active, {
-          errorCode: "AGENT_TURN_TIMEOUT",
-          errorMessage: "Agent turn execution timed out",
-          retryable: true,
-        });
+        try {
+          this.#finalizeFailed(active, {
+            errorCode: "AGENT_TURN_TIMEOUT",
+            errorMessage: "Agent turn execution timed out",
+            retryable: true,
+          });
+        } catch (err) {
+          console.warn(
+            `[agent-runtime] WARN finalizeFailed on timeout threw for ${runId}: ${sanitizeDisplayText(err?.message || String(err), { home: this.#ctx.home, maxChars: 1024 })}`,
+          );
+        }
       })();
     };
 
@@ -1857,8 +1889,11 @@ export class AgentRuntimeManager {
           },
           onLeaveWaitingPermission: () => {
             if (this.#closed || active.settled) return;
-            this.#store.setRunningFromPermission(runId, turnIndex);
-            active.resumeTurnTimer();
+            try {
+              this.#store.setRunningFromPermission(runId, turnIndex);
+            } finally {
+              active.resumeTurnTimer();
+            }
           },
           onAuditEvent: (eventType, payload) => {
             if (this.#closed || active.settled) return;
@@ -1975,12 +2010,18 @@ export class AgentRuntimeManager {
           await active.timeoutCleanupPromise;
         }
         if (active.cancelling) {
-          this.#finalizeCancelled(active, active.cancelledBy);
+          try {
+            this.#finalizeCancelled(active, active.cancelledBy);
+          } catch (finalizeError) {
+            console.warn(
+              `[agent-runtime] WARN finalizeCancelled threw for ${runId}: ${sanitizeDisplayText(finalizeError?.message || String(finalizeError), { home: this.#ctx.home, maxChars: 1024 })}`,
+            );
+          }
           return;
         }
         if (active.timedOut) return;
 
-        const classified = classifyAcpError(error, active.worker?.stderr || "");
+        const classified = classifyAcpError(error, active.worker?.stderr || "", { home: this.#ctx.home });
         if (classified.code === "AGENT_AUTH_REQUIRED") {
           this.#discovery.markAuthRequired(providerId);
           if (active.worker) {
@@ -2000,29 +2041,50 @@ export class AgentRuntimeManager {
           this.#pool.handleWorkerExited(runId, active.worker);
         }
 
-        this.#finalizeFailed(active, {
-          errorCode: classified.code || "AGENT_EXECUTION_FAILED",
-          errorMessage: redactHomePath(classified.message || "Agent turn failed", this.#ctx.home),
-          retryable: Boolean(classified.retryable),
-        });
+        try {
+          this.#finalizeFailed(active, {
+            errorCode: classified.code || "AGENT_EXECUTION_FAILED",
+            errorMessage: sanitizeDisplayText(classified.message || "Agent turn failed", { home: this.#ctx.home, maxChars: 1024 }),
+            retryable: Boolean(classified.retryable),
+          });
+        } catch (finalizeError) {
+          console.warn(
+            `[agent-runtime] WARN finalizeFailed threw for ${runId}: ${sanitizeDisplayText(finalizeError?.message || String(finalizeError), { home: this.#ctx.home, maxChars: 1024 })}`,
+          );
+        }
       } finally {
-        active.clearTurnTimer();
-        active.permissionController?.cancelAllPending();
-        if (active.timeoutCleanupPromise) {
-          await active.timeoutCleanupPromise;
+        try {
+          active.clearTurnTimer();
+          active.permissionController?.cancelAllPending();
+          if (active.timeoutCleanupPromise) {
+            try {
+              await active.timeoutCleanupPromise;
+            } catch (err) {
+              console.warn(
+                `[agent-runtime] WARN timeout cleanup failed for ${runId}: ${sanitizeDisplayText(err?.message || String(err), { home: this.#ctx.home, maxChars: 1024 })}`,
+              );
+            }
+          }
+          if (active.worker?.alive && active.worker.acpSessionId && !active.timedOut && !this.#closed) {
+            this.#pool.markWorkerIdle(runId);
+          } else if (active.worker && !active.worker.acpSessionId) {
+            try {
+              await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+            } catch (err) {
+              console.warn(
+                `[agent-runtime] WARN worker eviction failed for ${runId}: ${sanitizeDisplayText(err?.message || String(err), { home: this.#ctx.home, maxChars: 1024 })}`,
+              );
+            }
+          }
+        } finally {
+          this.#activeExecutions.delete(runId);
+          this.#pool.releaseActiveSlot(runId);
+          resolveDone();
         }
-        this.#activeExecutions.delete(runId);
-        this.#pool.releaseActiveSlot(runId);
-        if (active.worker?.alive && active.worker.acpSessionId && !active.timedOut && !this.#closed) {
-          this.#pool.markWorkerIdle(runId);
-        } else if (active.worker && !active.worker.acpSessionId) {
-          await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
-        }
-        resolveDone();
       }
     };
 
-    void runAsync();
+    void runAsync().catch(() => {});
   }
 
   async #runHeadlessTurn(active, { executable, sessionCwd, promptText, previousTurns }) {
@@ -2123,13 +2185,13 @@ export class AgentRuntimeManager {
   }
 
   #finalizeCompleted(active, { stopReason = "end_turn", usage = null } = {}) {
-    if (active.settled || this.#closed) return;
-    active.settled = true;
+    if (active.settled || this.#closed) return false;
     const res = this.#store.completeTurnAndRun(active.runId, active.turnIndex, {
       stopReason,
       usage,
       assistantMarkdown: active.assistantMarkdown,
     });
+    active.settled = true;
     for (const ev of res.events) {
       this.#broadcastDiscreteEvent(active.runId, ev);
     }
@@ -2137,17 +2199,18 @@ export class AgentRuntimeManager {
       artifactsAdded: res.artifactsAdded,
       artifactsRemoved: res.artifactsRemoved,
     });
+    return true;
   }
 
   #finalizeFailed(active, { errorCode, errorMessage, retryable }) {
-    if (active.settled || this.#closed) return;
-    active.settled = true;
+    if (active.settled || this.#closed) return false;
     const res = this.#store.failTurnAndRun(active.runId, active.turnIndex, {
       errorCode,
       errorMessage,
       retryable,
       assistantMarkdown: active.assistantMarkdown,
     });
+    active.settled = true;
     if (res.event) {
       this.#broadcastDiscreteEvent(active.runId, res.event);
     }
@@ -2155,15 +2218,16 @@ export class AgentRuntimeManager {
       artifactsAdded: res.artifactsAdded,
       artifactsRemoved: res.artifactsRemoved,
     });
+    return true;
   }
 
   #finalizeCancelled(active, cancelledBy = "user") {
-    if (active.settled || this.#closed) return;
-    active.settled = true;
+    if (active.settled || this.#closed) return false;
     const res = this.#store.cancelTurnAndRun(active.runId, active.turnIndex, {
       cancelledBy,
       assistantMarkdown: active.assistantMarkdown,
     });
+    active.settled = true;
     if (res.event) {
       this.#broadcastDiscreteEvent(active.runId, res.event);
     }
@@ -2171,6 +2235,7 @@ export class AgentRuntimeManager {
       artifactsAdded: res.artifactsAdded,
       artifactsRemoved: res.artifactsRemoved,
     });
+    return true;
   }
 
   #notifyRealtimeForArtifacts({

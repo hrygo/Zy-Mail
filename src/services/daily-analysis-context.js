@@ -1,4 +1,5 @@
 import { isAgentHandoffCaller } from '../domain/agent-handoff/cli-command-policy.js';
+import { isApiMidOrThreadSpam, isKnowledgeEntrySpam, isKnowledgeSourceSpam } from '../infrastructure/sqlite/mail-query-sql.js';
 import { isEmailSpam, isThreadSpam } from './agent-spam-guard.js';
 import { registerDailyContextCandidates } from './daily-context-candidates.js';
 import { dailyRunFingerprint, evidenceHash } from './daily-source-context.js';
@@ -88,6 +89,30 @@ function filterDailyContextTasksForAgent(items, db) {
   });
 }
 
+function filterDailyContextKnowledgeForAgent(items, db) {
+  if (!Array.isArray(items) || !isAgentHandoffCaller() || !db || typeof db.prepare !== 'function') {
+    return items;
+  }
+  return items.filter((item) => {
+    if (!item || typeof item !== 'object') return true;
+    const emailId = Number(item.email_id);
+    if (Number.isSafeInteger(emailId) && emailId >= 1 && isEmailSpam(db, emailId)) return false;
+    if (typeof item.thread_id === 'string' && item.thread_id.trim() && isThreadSpam(db, item.thread_id)) return false;
+    if (typeof item.api_mid === 'string' && item.api_mid.trim() && isApiMidOrThreadSpam(db, item.api_mid)) return false;
+    if (typeof item.entry_id === 'string' && item.entry_id.trim() && isKnowledgeEntrySpam(db, { entry_id: item.entry_id.trim() })) return false;
+    if (typeof item.source_version_id === 'string' && item.source_version_id.trim() && isKnowledgeSourceSpam(db, { source_version_id: item.source_version_id.trim() })) return false;
+    if (Array.isArray(item.citations)) {
+      for (const cit of item.citations) {
+        if (typeof cit?.source_version_id === 'string' && cit.source_version_id.trim()
+          && isKnowledgeSourceSpam(db, { source_version_id: cit.source_version_id.trim() })) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+}
+
 export function readDailyContextPage({ context, pages, input, principal, signer, briefing, db = null }) {
   verifyDailyContext({ context, pages, principal, signer, briefing });
   if (!principal?.scopes?.includes('personal') || !principal.capabilities?.includes('knowledge_read')
@@ -103,7 +128,7 @@ export function readDailyContextPage({ context, pages, input, principal, signer,
   }
   const sourceItems = input.section === 'tasks'
     ? filterDailyContextTasksForAgent(pages[input.section], db)
-    : pages[input.section];
+    : filterDailyContextKnowledgeForAgent(pages[input.section], db);
   const limit = input.section === 'tasks' ? 12 : 6, items = sourceItems.slice(offset, offset + limit);
   const next = offset + items.length;
   return {

@@ -38,8 +38,41 @@ for (const [key, value] of Object.entries(processDirs)) {
   process.env[key] = value;
 }
 
-delete process.env.OPENAI_API_KEY;
-delete process.env.ANTHROPIC_API_KEY;
+const AMBIENT_RUNTIME_ENV_KEYS = [
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "EMAIL_PASSWORD",
+  "ZYMAIL_CALLER",
+  "ZYMAIL_CALLER_CWD",
+  "ZYMAIL_AGENT_TRANSPORT",
+  "ZYMAIL_AGENT_RUN_ID",
+  "ZYMAIL_AGENT_WORKSPACE_CWD",
+  "ZYMAIL_AGENT_JSON",
+  "ZYMAIL_COMMAND",
+  "ZYMAIL_LOCAL_API_TOKEN",
+  "ZYMAIL_SESSION_IMPORT_TOKEN",
+  "ZYMAIL_DESKTOP_TOKEN",
+  "ZYMAIL_LOCAL_SESSION",
+  "ZYMAIL_BROKER_TOKEN",
+];
+
+const AMBIENT_RUNTIME_ENV_KEY_SET = new Set(AMBIENT_RUNTIME_ENV_KEYS);
+
+/**
+ * Remove ambient runtime secrets, caller overrides, and Coremail credentials
+ * from `targetEnv` so tests cannot inherit host shell state.
+ */
+export function stripAmbientRuntimeEnv(targetEnv) {
+  if (!targetEnv || typeof targetEnv !== "object") return targetEnv;
+  for (const key of Object.keys(targetEnv)) {
+    if (AMBIENT_RUNTIME_ENV_KEY_SET.has(key.toUpperCase()) || /^COREMAIL_/i.test(key)) {
+      delete targetEnv[key];
+    }
+  }
+  return targetEnv;
+}
+
+stripAmbientRuntimeEnv(process.env);
 
 const activeContexts = new Set();
 
@@ -105,8 +138,7 @@ export function createIsolatedAgentTestContext({ dbMode = "file" } = {}) {
       }
     }
   }
-  delete env.OPENAI_API_KEY;
-  delete env.ANTHROPIC_API_KEY;
+  stripAmbientRuntimeEnv(env);
   env.HOME = home;
   env.USERPROFILE = home;
   env.ZYMAIL_HOME = zymailHome;

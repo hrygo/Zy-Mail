@@ -209,6 +209,18 @@ export function hasSymlinkSegmentInsideRoot(
   return false;
 }
 
+export function isForbiddenZymailWriteTarget(targetPath, { platform = process.platform } = {}) {
+  if (typeof targetPath !== "string" || !targetPath) return false;
+  const pathApi = pathApiFor(platform);
+  const base = pathApi.basename(targetPath);
+  if (!base) return false;
+  if (platform === "win32" && (base.includes(":") || /[.\s]$/u.test(base))) {
+    return true;
+  }
+  const stripped = base.replace(/:.*$/u, "").replace(/[.\s]+$/u, "");
+  return /^zy-mail(?:\.[^.]+)*$/iu.test(stripped);
+}
+
 /**
  * Validate `targetPath` against the authoritative Agent Handoff workspace root.
  *
@@ -253,6 +265,13 @@ export function assertAgentWorkspacePath(
   const pathApi = pathApiFor(platform);
   const rawForFs = joinRawPreservingTraversal(realRoot, targetPath, platform);
   const absTarget = pathApi.isAbsolute(targetPath) ? pathApi.resolve(targetPath) : pathApi.resolve(realRoot, targetPath);
+
+  if (kind === "output" && (
+    isForbiddenZymailWriteTarget(targetPath, { platform })
+    || isForbiddenZymailWriteTarget(absTarget, { platform })
+  )) {
+    fail("forbidden_target", `${kind} path targeting zy-mail binary name is forbidden`);
+  }
 
   if (hasSymlinkSegmentInsideRoot(realRoot, rawForFs, { allowMissingLeaf: kind === "output", allowRoot: false, platform })) {
     fail("symlink_segment", `${kind} path must stay inside the working directory without symlinks`);
@@ -315,6 +334,9 @@ export function assertAgentWorkspacePath(
     realTarget = pathApi.join(realRawParent, pathApi.basename(absTarget));
   }
 
+  if (kind === "output" && isForbiddenZymailWriteTarget(realTarget, { platform })) {
+    fail("forbidden_target", `${kind} path targeting zy-mail binary name is forbidden`);
+  }
   if (!isPathStrictlyInside(realTarget, realRoot, platform)) {
     fail("outside_workspace", `${kind} path must stay strictly inside the working directory`);
   }
