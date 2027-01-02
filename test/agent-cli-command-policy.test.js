@@ -2426,7 +2426,10 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     assert.equal(ambigCmd.reason, "ambiguous_command_input");
 
     // R3-B04: raw <symlink>/.. traversal blocked even when resolved target is inside workspace
-    assert.equal(hasSymlinkSegmentInsideRoot(workDir, join(workDir, "sym-link", "..", "ok.txt")), true);
+    assert.equal(hasSymlinkSegmentInsideRoot(workDir, "ok.txt"), false);
+    assert.equal(hasSymlinkSegmentInsideRoot(workDir, join(workDir, "ok.txt")), false);
+    assert.equal(hasSymlinkSegmentInsideRoot(workDir, "sym-link/../ok.txt"), true);
+    assert.equal(hasSymlinkSegmentInsideRoot(workDir, `${workDir}/sym-link/../ok.txt`), true);
     const readTrav = classifyToolCallPermission({
       toolCall: { kind: "read", rawInput: { path: "sym-link/../ok.txt" } },
       sessionCwd: workDir,

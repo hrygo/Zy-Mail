@@ -137,9 +137,15 @@ export function hasSymlinkSegmentInsideRoot(
   { allowMissingLeaf = false, allowRoot = false, platform = process.platform } = {},
 ) {
   if (!realRoot || typeof rawTargetPath !== "string" || !rawTargetPath.trim()) return true;
+  let canonicalRoot;
+  try {
+    canonicalRoot = realpathSync(realRoot);
+  } catch {
+    return true;
+  }
   const pathApi = pathApiFor(platform);
-  const normRoot = normalizeForComparison(realRoot, platform);
-  const rawForFs = joinRawPreservingTraversal(realRoot, rawTargetPath, platform);
+  const normRoot = normalizeForComparison(canonicalRoot, platform);
+  const rawForFs = joinRawPreservingTraversal(canonicalRoot, rawTargetPath, platform);
   const rootPrefix = pathApi.parse(rawForFs).root;
   if (!rootPrefix) return true;
 
@@ -171,7 +177,7 @@ export function hasSymlinkSegmentInsideRoot(
           return true;
         }
         insideRoot = true;
-        current = realRoot;
+        current = canonicalRoot;
       }
       continue;
     }
@@ -180,7 +186,7 @@ export function hasSymlinkSegmentInsideRoot(
     if (seg === "..") {
       if (relativeSegments.length === 0) return true;
       relativeSegments.pop();
-      current = relativeSegments.length > 0 ? pathApi.join(realRoot, ...relativeSegments) : realRoot;
+      current = relativeSegments.length > 0 ? pathApi.join(canonicalRoot, ...relativeSegments) : canonicalRoot;
       continue;
     }
 
