@@ -86,7 +86,23 @@ export type HumanComposeLaunch = {
   initialBodyText?: string;
 };
 
-function plainTextToHtmlParagraphs(text: string): string {
+export type ComposeReplyBackfillMode = "append" | "replace";
+
+export type ComposeMailLiveController = {
+  getState: () => {
+    composeId: string | null;
+    sourceEmailId: number | null;
+    mode: HumanComposeMode | null;
+    status: HumanComposeSession["status"] | null;
+    draftValue: HumanComposeSession["draft_value"] | null;
+    hasUnsavedUserContent: boolean;
+    subject: string;
+    version: number;
+  };
+  applyReplyBackfill: (extractedText: string, mode: ComposeReplyBackfillMode) => Promise<HumanComposeSession | null>;
+};
+
+export function plainTextToHtmlParagraphs(text: string): string {
   const escaped = text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -97,6 +113,79 @@ function plainTextToHtmlParagraphs(text: string): string {
     .split(/\r?\n/)
     .map((line) => (line.length > 0 ? `<p>${line}</p>` : "<p><br></p>"))
     .join("");
+}
+
+const REPLY_BODY_BOUNDARY_SELECTOR = '[data-mail-block="signature"], blockquote';
+
+function splitUserBodyAndPreservedTail(existingHtml: string): { userBodyHtml: string; preservedTailHtml: string } {
+  const sanitized = sanitizeEmailHtml(existingHtml);
+  if (typeof document === "undefined") {
+    const sigIdx = sanitized.search(/<[^>]+data-mail-block=["']signature["'][^>]*>/i);
+    const quoteIdx = sanitized.search(/<blockquote\b/i);
+    const candidates = [sigIdx, quoteIdx].filter((idx) => idx >= 0);
+    if (candidates.length === 0) return { userBodyHtml: sanitized, preservedTailHtml: "" };
+    const splitAt = Math.min(...candidates);
+    return {
+      userBodyHtml: sanitized.slice(0, splitAt),
+      preservedTailHtml: sanitized.slice(splitAt),
+    };
+  }
+
+  const container = document.createElement("div");
+  container.innerHTML = sanitized;
+  const boundary = container.querySelector(REPLY_BODY_BOUNDARY_SELECTOR);
+  if (!boundary) {
+    return { userBodyHtml: container.innerHTML, preservedTailHtml: "" };
+  }
+
+  const userBodyContainer = document.createElement("div");
+  if (boundary.parentNode === container) {
+    while (container.firstChild && container.firstChild !== boundary) {
+      userBodyContainer.appendChild(container.firstChild);
+    }
+    return {
+      userBodyHtml: userBodyContainer.innerHTML,
+      preservedTailHtml: container.innerHTML,
+    };
+  }
+
+  const range = document.createRange();
+  range.setStart(container, 0);
+  range.setEndBefore(boundary);
+  userBodyContainer.appendChild(range.extractContents());
+  return {
+    userBodyHtml: userBodyContainer.innerHTML,
+    preservedTailHtml: container.innerHTML,
+  };
+}
+
+export function extractUserBodyRegionHtml(existingHtml: string): string {
+  return splitUserBodyAndPreservedTail(existingHtml).userBodyHtml;
+}
+
+export function mergeReplyDraftHtml(
+  existingHtml: string,
+  extractedText: string,
+  mode: ComposeReplyBackfillMode,
+): string {
+  const trimmed = extractedText.trim();
+  const injectedHtml = trimmed ? sanitizeEmailHtml(plainTextToHtmlParagraphs(trimmed)) : "";
+  const { userBodyHtml, preservedTailHtml } = splitUserBodyAndPreservedTail(existingHtml);
+
+  let nextUserBodyHtml: string;
+  if (mode === "replace") {
+    nextUserBodyHtml = injectedHtml;
+  } else if (!injectedHtml) {
+    nextUserBodyHtml = userBodyHtml;
+  } else if (!hasVisibleBodyContent(userBodyHtml)) {
+    nextUserBodyHtml = injectedHtml;
+  } else {
+    const endsWithEmptyParagraph = /<p>\s*<br\s*\/?>\s*<\/p>\s*$/iu.test(userBodyHtml);
+    const separator = endsWithEmptyParagraph ? "" : "<p><br></p>";
+    nextUserBodyHtml = `${userBodyHtml}${separator}${injectedHtml}`;
+  }
+
+  return sanitizeEmailHtml(`${nextUserBodyHtml}${preservedTailHtml}`);
 }
 
 const defaultApi = createWorkspaceApi();
@@ -483,6 +572,7 @@ export type ComposeMailViewProps = {
   onOpenWaiting?: () => void;
   onExit?: () => void;
   onNavigationGuardChange?: (guard: (() => Promise<boolean>) | null) => void;
+  onControllerReady?: (controller: ComposeMailLiveController | null) => void;
   undoBufferMs?: number;
 };
 
@@ -498,6 +588,7 @@ export function ComposeMailView({
   onOpenWaiting,
   onExit,
   onNavigationGuardChange,
+  onControllerReady,
   undoBufferMs = 5000,
 }: ComposeMailViewProps) {
   const [session, setSession] = useState<HumanComposeSession | null>(null);
@@ -694,6 +785,7 @@ export function ComposeMailView({
     ) => Promise<void>;
   } | null>(null);
   const saveSettled = useRef<Promise<void> | null>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
   const saveRetryPending = useRef(false);
   /** Identifies the save that currently owns the single-flight slot. */
   const saveToken = useRef(0);
@@ -888,13 +980,18 @@ export function ComposeMailView({
       applySession(resolved);
       // A safety copy that is newer than what the server holds is the only thing standing between
       // the user and lost text; offer it instead of silently dropping it.
+      // When an explicit initialBodyText is supplied for a freshly created reply (e.g. Branch 3
+      // agent backfill), suppress stale backup takeover so the newly injected text is not blocked.
       const backup = readDraftBackup(resolved.compose_id);
       const hasNewerBackup = Boolean(backup && backupIsNewer(backup, resolved));
-      if (hasNewerBackup && backup) setBackupOffer(backup);
-      else if (backup) clearDraftBackup(resolved.compose_id);
       const quickReplyText = !next && resolved.intent?.mode === "reply" ? (launch?.initialBodyText?.trim() ?? "") : "";
-      if (quickReplyText && !hasNewerBackup) {
-        const combined = sanitizeEmailHtml(`${plainTextToHtmlParagraphs(quickReplyText)}${sanitizeEmailHtml(resolved.html_body)}`);
+      if (hasNewerBackup && backup && !quickReplyText) {
+        setBackupOffer(backup);
+      } else if (backup) {
+        clearDraftBackup(resolved.compose_id);
+      }
+      if (quickReplyText) {
+        const combined = mergeReplyDraftHtml(resolved.html_body, quickReplyText, "replace");
         setHtmlBody(combined);
         lastHtmlRef.current = combined;
         if (editorRef.current) editorRef.current.innerHTML = combined;
@@ -1202,7 +1299,11 @@ export function ComposeMailView({
     // server instead of postponing every save until the typist stops.
     const waited = pendingSince.current === null ? 0 : Date.now() - pendingSince.current;
     const delay = Math.min(SAVE_DEBOUNCE_MS, Math.max(0, SAVE_MAX_WAIT_MS - waited));
-    const timer = window.setTimeout(() => { void pushSave(session, payload, seq); }, delay);
+    const timer = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      void pushSave(session, payload, seq);
+    }, delay);
+    autosaveTimerRef.current = timer;
     // Last chance before the page goes away: a keepalive request survives unload, a timer does not.
     const flush = () => { void pushSave(session, payload, editSeq.current, { keepalive: true }); };
     const onVisibilityChange = () => { if (document.visibilityState === "hidden") flush(); };
@@ -1212,10 +1313,98 @@ export function ComposeMailView({
     // silently lose the version the server just assigned.
     return () => {
       window.clearTimeout(timer);
+      if (autosaveTimerRef.current === timer) autosaveTimerRef.current = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", flush);
     };
   }, [api, applySession, attachmentBusy, composeVersion, dirty, htmlBody, pushSave, recipients, saveNonce, sendBusy, sendPreparing, session, subject]);
+
+  const applyReplyBackfill = useCallback(async (
+    extractedText: string,
+    mode: ComposeReplyBackfillMode,
+  ): Promise<HumanComposeSession | null> => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    if (saveSettled.current) {
+      await saveSettled.current.catch(() => undefined);
+    }
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    const currentSession = sessionRef.current;
+    if (!currentSession || !isEditableStatus(currentSession.status)) return null;
+    const liveHtml = editorRef.current
+      ? sanitizeEmailHtml(editorRef.current.innerHTML)
+      : sanitizeEmailHtml(latestDraftRef.current.htmlBody);
+    const mergedHtml = mergeReplyDraftHtml(liveHtml, extractedText, mode);
+    lastHtmlRef.current = mergedHtml;
+    setHtmlBody(mergedHtml);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = mergedHtml;
+    }
+    editSeq.current += 1;
+    const mergeSeq = editSeq.current;
+    userTouchedRef.current = true;
+    if (pendingSince.current === null) pendingSince.current = Date.now();
+    conflictLock.current = false;
+    setDirty(true);
+    setSaveState("idle");
+    setSaveError(null);
+    setGeneralError(null);
+
+    const nextPayload: ComposePayload = {
+      to: latestDraftRef.current.recipients.to,
+      cc: latestDraftRef.current.recipients.cc,
+      bcc: latestDraftRef.current.recipients.bcc,
+      subject: latestDraftRef.current.subject,
+      html_body: mergedHtml,
+    };
+    writeDraftBackup({
+      compose_id: currentSession.compose_id || PENDING_BACKUP_ID,
+      saved_at: new Date().toISOString(),
+      ...nextPayload,
+    });
+
+    await pushSave(currentSession, nextPayload, mergeSeq);
+    return sessionRef.current;
+  }, [pushSave]);
+
+  const controllerListenerRef = useRef(onControllerReady);
+  controllerListenerRef.current = onControllerReady;
+  const applyReplyBackfillRef = useRef(applyReplyBackfill);
+  applyReplyBackfillRef.current = applyReplyBackfill;
+  const launchSourceEmailIdRef = useRef<number | null>(launch?.sourceEmailId ?? null);
+  launchSourceEmailIdRef.current = launch?.sourceEmailId ?? null;
+
+  useEffect(() => {
+    const controller: ComposeMailLiveController = {
+      getState: () => {
+        const current = sessionRef.current;
+        const liveHtml = editorRef.current
+          ? sanitizeEmailHtml(editorRef.current.innerHTML)
+          : sanitizeEmailHtml(latestDraftRef.current.htmlBody);
+        const userBodyHtml = extractUserBodyRegionHtml(liveHtml);
+        return {
+          composeId: current?.compose_id || null,
+          sourceEmailId: current?.intent?.source_email_id ?? launchSourceEmailIdRef.current ?? null,
+          mode: current?.intent?.mode ?? createIntentRef.current.mode ?? null,
+          status: current?.status ?? null,
+          draftValue: current?.draft_value ?? null,
+          hasUnsavedUserContent: hasVisibleBodyContent(userBodyHtml) || (current?.attachments?.length ?? 0) > 0,
+          subject: latestDraftRef.current.subject,
+          version: composeVersion(current),
+        };
+      },
+      applyReplyBackfill: (extractedText, mode) => applyReplyBackfillRef.current(extractedText, mode),
+    };
+    controllerListenerRef.current?.(controller);
+    return () => {
+      controllerListenerRef.current?.(null);
+    };
+  }, [composeVersion]);
 
   useEffect(() => () => {
     const pending = pendingUnmountSaveRef.current;

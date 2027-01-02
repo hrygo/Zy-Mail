@@ -39,6 +39,7 @@ const PRIVILEGED_COMMANDS = [
   "allow-export-sanitized-diagnostics",
   "allow-get-cli-wrapper-status",
   "allow-install-cli-wrapper",
+  "allow-open-agent-install-page",
   "allow-renew-cli-wrapper",
   "allow-uninstall-cli-wrapper",
 ];

@@ -37,6 +37,7 @@ const SAFE_MESSAGES = Object.freeze({
   AGENT_CONTEXT_SELECTOR_CONFLICT: "email and thread selectors conflict",
   AGENT_CONTEXT_LIMIT_INVALID: "max_chars is invalid",
   AGENT_CONTEXT_OPTION_INVALID: "mail context arguments are invalid",
+  SPAM_BLOCKED: "Spam emails are blocked from agent access",
 });
 
 function commandError(code) {

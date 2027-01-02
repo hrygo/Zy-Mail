@@ -133,6 +133,7 @@ fn main() {
             "reveal_downloaded_file",
             "read_dropped_attachment",
             "quick_look_file",
+            "open_agent_install_page",
             "export_sanitized_diagnostics",
         ]),
     ))

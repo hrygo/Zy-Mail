@@ -8,6 +8,8 @@
  * reader, which refuses to hand a PDF or a Word file over as if it were text.
  */
 import { openReadOnlyDb } from "../../src/db/read-only.js";
+import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
+import { assertEmailNotSpam } from "../../src/services/agent-spam-guard.js";
 import { parseStrictArgs } from "../../src/operations/args.js";
 import { validateCommandInput } from "../../src/cli/json-input.js";
 import { createAgentResult, errorAgentResult, writeAgentResult } from "../../src/cli/agent-result.js";
@@ -81,6 +83,12 @@ export async function runAttachmentText(argv) {
   let result;
   try {
     db = openReadOnlyDb();
+    if (isAgentHandoffCaller()) {
+      const att = db.prepare("SELECT email_id FROM attachments WHERE id = ?").get(input.attachment_id);
+      if (att && att.email_id !== null && att.email_id !== undefined) {
+        assertEmailNotSpam(db, att.email_id);
+      }
+    }
     if (input.run_id && input.local_parse) {
       const row = db.prepare("SELECT filename FROM attachments WHERE id = ?").get(input.attachment_id);
       if (!attachmentParserFormat(row?.filename)) {

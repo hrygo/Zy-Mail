@@ -436,8 +436,16 @@ export function createWorkspaceApi(fetchImpl: typeof fetch = fetch) {
       queryPath("/api/attachments/candidates", { query, limit }),
       signal,
     ),
-    humanComposeSessions: (status: HumanComposeSession["status"][] = [], signal?: AbortSignal) => get<HumanComposeSessionListResponse>(
-      queryPath("/api/compose-sessions", { status: status.length ? status.join(",") : undefined, limit: 50 }),
+    humanComposeSessions: (
+      status: HumanComposeSession["status"][] = [],
+      signal?: AbortSignal,
+      options?: { sourceEmailId?: number },
+    ) => get<HumanComposeSessionListResponse>(
+      queryPath("/api/compose-sessions", {
+        status: status.length ? status.join(",") : undefined,
+        limit: 50,
+        source_email_id: options?.sourceEmailId,
+      }),
       signal,
     ),
     humanComposeSession: (composeId: string, signal?: AbortSignal) => get<HumanComposeSession>(
@@ -472,7 +480,7 @@ export function createWorkspaceApi(fetchImpl: typeof fetch = fetch) {
       `/api/compose-sessions/${encodeURIComponent(composeId)}`,
       "PATCH",
       {
-        request_id: options?.requestId || newWorkspaceRequestId(),
+        request_id: input.request_id || options?.requestId || newWorkspaceRequestId(),
         expected_version: input.expected_version,
         to: input.to || [],
         cc: input.cc || [],

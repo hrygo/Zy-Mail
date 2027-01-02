@@ -88,6 +88,7 @@ const SAFE_MESSAGES = Object.freeze({
   CONTEXT_BUNDLE_THREAD_NOT_FOUND: "Thread is not available",
   CONTEXT_BUNDLE_TOPIC_NOT_FOUND: "No matching topic context or emails found",
   CONTEXT_BUNDLE_SCHEMA_NOT_READY: "context bundle requires a current local schema",
+  SPAM_BLOCKED: "Spam emails are blocked from agent access",
 });
 
 const BUNDLE_ARG_SPEC = {

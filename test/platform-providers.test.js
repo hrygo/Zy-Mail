@@ -59,6 +59,9 @@ test("every supported host is discovered, and every one uses the same layout", (
     ["hermes", ".hermes"],
     ["openclaw", ".openclaw"],
     ["workbuddy", ".workbuddy"],
+    ["codebuddy", ".codebuddy"],
+    ["antigravity", join(".gemini", "antigravity")],
+    ["opencode", join(".config", "opencode")],
     // DSH keeps its own Skill root and always takes the MCP profile; the shared
     // layout is the same, the entry is not.
     ["dsh", ".dsh"],
@@ -66,7 +69,7 @@ test("every supported host is discovered, and every one uses the same layout", (
   assert.deepEqual(SUPPORTED_SKILL_HOSTS, expected.map(([id]) => id));
 
   // All parents present: all must be found, each on the shared layout.
-  const all = detectSkillHosts({ home, exists: () => true });
+  const all = detectSkillHosts({ home, env: {}, platform: "darwin", exists: () => true });
   assert.deepEqual(all.map((host) => host.id), expected.map(([id]) => id));
   for (const [id, directory] of expected) {
     const host = all.find((entry) => entry.id === id);

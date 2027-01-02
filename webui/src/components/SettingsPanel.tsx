@@ -10,6 +10,7 @@ import { ServiceStatusPanel } from "./ServiceStatusPanel";
 import { PriorityRulesPanel } from "./PriorityRulesPanel";
 import { ProtectedRecipientsPanel } from "./ProtectedRecipientsPanel";
 import { DesktopPreferencesSection } from "./DesktopPreferencesSection";
+import { AgentHubSettings } from "./AgentHubSettings";
 import {
   exportDesktopDiagnostics,
   fetchDesktopIntegrationStatus,
@@ -644,14 +645,16 @@ export function SettingsPanel({
             <div className="settings-canvas">
               <div className="settings-section-head">
                 <h2>AI 与宿主集成</h2>
-                <p>查看 {BRAND_DISPLAY_NAME} 命令行工具、AI 助手技能与 DSH 插件的连接状态，支持一键重新检查与导出脱敏诊断日志</p>
+                <p>一键接入本机 AI Agent、查看 {BRAND_DISPLAY_NAME} 命令行工具与 DSH 插件连接状态，支持一键重新检查与导出脱敏诊断日志</p>
               </div>
+
+              <AgentHubSettings isStandaloneDesktop={isStandaloneDesktop} />
 
               {!isStandaloneDesktop ? (
                 <section className="settings-card" data-testid="settings-integration-browser-notice">
-                  <h3 className="settings-card__title">独立桌面 App 管理本机 AI 集成</h3>
+                  <h3 className="settings-card__title">独立桌面 App 管理原生壳层集成</h3>
                   <p className="settings-card__desc">
-                    在浏览器或纯 CLI 模式下不会调用桌面端自动接入检查。如需核对本机命令行、AI 助手技能与 DSH 插件状态，请在终端运行 <code>zy-mail doctor --online --json</code> 或打开桌面 App。
+                    全局 CLI Wrapper 自动安装与桌面日志包导出等原生壳层特性需在独立桌面 App 中管理；当前浏览器模式已支持上方 AI Agent 接入与会话分析。如需在终端核对本机状态，可运行 <code>zy-mail doctor --online --json</code>。
                   </p>
                 </section>
               ) : (

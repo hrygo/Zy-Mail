@@ -1,7 +1,7 @@
 import { newPublicId } from "../../../workspace/ids.js";
 import { WorkspaceError } from "../../../workspace/errors.js";
 
-const LIST_FIELDS = new Set(["status", "limit"]);
+const LIST_FIELDS = new Set(["status", "limit", "source_email_id"]);
 const CREATE_FIELDS = new Set(["request_id", "to", "cc", "bcc", "subject", "html_body", "mode", "reply_scope", "source_email_id"]);
 const UPDATE_FIELDS = new Set(["request_id", "expected_version", "to", "cc", "bcc", "subject", "html_body"]);
 const ACTION_FIELDS = new Set(["request_id", "expected_version"]);
@@ -59,7 +59,21 @@ function parseListQuery(query) {
   if (status?.some((value) => !SAFE_STATUS.has(value))) throw routeError("COMPOSE_STATUS_INVALID", "Compose status is invalid");
   const limit = query.limit === undefined ? 50 : Number(query.limit);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw routeError("COMPOSE_PAGE_SIZE_INVALID", "Compose page size is invalid");
-  return { status, limit };
+  let sourceEmailId = null;
+  if (query.source_email_id !== undefined) {
+    const raw = typeof query.source_email_id === "string"
+      ? query.source_email_id
+      : (typeof query.source_email_id === "number" ? String(query.source_email_id) : "");
+    if (!/^[1-9]\d*$/.test(raw)) {
+      throw routeError("INVALID_ARGUMENT", "Compose source_email_id must be a positive integer");
+    }
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      throw routeError("INVALID_ARGUMENT", "Compose source_email_id must be a positive integer");
+    }
+    sourceEmailId = parsed;
+  }
+  return { status, limit, ...(sourceEmailId === null ? {} : { source_email_id: sourceEmailId }) };
 }
 
 function parseExpectedVersion(value) {

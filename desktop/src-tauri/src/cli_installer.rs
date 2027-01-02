@@ -319,8 +319,15 @@ fn write_atomic(
 fn read_metadata(
     context: &CliInstallContext,
 ) -> Result<Option<CliWrapperMetadata>, CliWrapperError> {
-    if !context.metadata_path.exists() {
-        return Ok(None);
+    match fs::symlink_metadata(&context.metadata_path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(CliWrapperError::new(
+                "CLI_WRAPPER_CORRUPT",
+                format!("cannot inspect CLI wrapper metadata: {error}"),
+            ));
+        }
     }
     let bytes = fs::read(&context.metadata_path).map_err(|error| {
         CliWrapperError::new(
@@ -341,6 +348,16 @@ fn read_metadata(
                 "unsupported CLI wrapper metadata schema {}",
                 metadata.schema_version
             ),
+        ));
+    }
+    if metadata.app_version.trim().is_empty()
+        || metadata.wrapper_path.trim().is_empty()
+        || metadata.node_path.trim().is_empty()
+        || metadata.entry_path.trim().is_empty()
+    {
+        return Err(CliWrapperError::new(
+            "CLI_WRAPPER_CORRUPT",
+            "CLI wrapper metadata is missing required fields",
         ));
     }
     Ok(Some(metadata))
@@ -454,36 +471,65 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
     );
     let current_app_version = context.app_version.clone();
 
-    let metadata = match read_metadata(context) {
-        Ok(metadata) => metadata,
-        Err(error) => {
+    let file_meta = match fs::symlink_metadata(&context.wrapper_path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return CliWrapperStatus {
-                state: CliWrapperState::Corrupt,
+                state: CliWrapperState::NotInstalled,
                 wrapper_path,
                 wrapper_dir,
                 in_path,
                 metadata: None,
                 current_app_version,
-                detail: Some(error.message),
+                detail: None,
+            };
+        }
+        Err(error) => {
+            return CliWrapperStatus {
+                state: CliWrapperState::Conflict,
+                wrapper_path,
+                wrapper_dir,
+                in_path,
+                metadata: None,
+                current_app_version,
+                detail: Some(format!(
+                    "cannot inspect existing zy-mail wrapper entry: {error}"
+                )),
             };
         }
     };
 
-    if !context.wrapper_path.exists() {
+    if file_meta.file_type().is_symlink() || !file_meta.file_type().is_file() {
         return CliWrapperStatus {
-            state: CliWrapperState::NotInstalled,
+            state: CliWrapperState::Conflict,
             wrapper_path,
             wrapper_dir,
             in_path,
-            metadata,
+            metadata: None,
             current_app_version,
-            detail: None,
+            detail: Some(
+                "an existing zy-mail entry not owned by the desktop app was found; confirm an explicit replace".into(),
+            ),
         };
     }
 
-    match metadata {
-        Some(metadata) => {
-            if metadata_matches_context(&metadata, context) && wrapper_has_marker(&context.wrapper_path) {
+    if !wrapper_has_marker(&context.wrapper_path) {
+        return CliWrapperStatus {
+            state: CliWrapperState::Conflict,
+            wrapper_path,
+            wrapper_dir,
+            in_path,
+            metadata: None,
+            current_app_version,
+            detail: Some(
+                "the zy-mail wrapper does not carry the desktop app marker; refusing to replace it automatically".into(),
+            ),
+        };
+    }
+
+    match read_metadata(context) {
+        Ok(Some(metadata)) => {
+            if metadata_matches_context(&metadata, context) {
                 CliWrapperStatus {
                     state: CliWrapperState::Installed,
                     wrapper_path,
@@ -492,18 +538,6 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
                     metadata: Some(metadata),
                     current_app_version,
                     detail: None,
-                }
-            } else if !wrapper_has_marker(&context.wrapper_path) {
-                CliWrapperStatus {
-                    state: CliWrapperState::Conflict,
-                    wrapper_path,
-                    wrapper_dir,
-                    in_path,
-                    metadata: Some(metadata),
-                    current_app_version,
-                    detail: Some(
-                        "the zy-mail wrapper no longer carries the desktop app marker; refusing to replace it automatically".into(),
-                    ),
                 }
             } else {
                 CliWrapperStatus {
@@ -517,7 +551,7 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
                 }
             }
         }
-        None if wrapper_has_marker(&context.wrapper_path) => CliWrapperStatus {
+        Ok(None) => CliWrapperStatus {
             state: CliWrapperState::NeedsRenewal,
             wrapper_path,
             wrapper_dir,
@@ -526,16 +560,14 @@ pub fn inspect_cli_wrapper(context: &CliInstallContext) -> CliWrapperStatus {
             current_app_version,
             detail: Some("CLI wrapper metadata is missing".into()),
         },
-        None => CliWrapperStatus {
-            state: CliWrapperState::Conflict,
+        Err(error) => CliWrapperStatus {
+            state: CliWrapperState::Corrupt,
             wrapper_path,
             wrapper_dir,
             in_path,
             metadata: None,
             current_app_version,
-            detail: Some(
-                "an existing zy-mail entry not owned by the desktop app was found; confirm an explicit replace".into(),
-            ),
+            detail: Some(error.message),
         },
     }
 }
@@ -592,7 +624,7 @@ pub fn install_cli_wrapper(
     if before.state == CliWrapperState::Installed {
         return Ok(before);
     }
-    if before.state == CliWrapperState::Corrupt {
+    if before.state == CliWrapperState::Corrupt && !force {
         return Err(CliWrapperError::new(
             "CLI_WRAPPER_CORRUPT",
             before
@@ -606,7 +638,9 @@ pub fn install_cli_wrapper(
             "an existing zy-mail CLI is installed and was not created by the desktop app; pass force=true only after explicit user confirmation",
         ));
     }
-    if before.state == CliWrapperState::Conflict && force {
+    if (before.state == CliWrapperState::Conflict || before.state == CliWrapperState::Corrupt)
+        && force
+    {
         let backup = backup_path_for(&context.wrapper_path);
         let _ = fs::remove_file(&backup);
         fs::copy(&context.wrapper_path, &backup).map_err(|error| {
@@ -1276,6 +1310,139 @@ mod tests {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(stdout.contains("query"));
         assert!(stdout.contains("--help"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_wrapper_returns_not_installed_even_when_metadata_is_corrupt() {
+        let root = temp_dir("missing-wrapper-corrupt-meta");
+        let context = context_for(&root);
+        write_runtime(&context);
+        fs::create_dir_all(context.metadata_path.parent().unwrap()).unwrap();
+        fs::write(&context.metadata_path, "{not-valid-json").unwrap();
+
+        let status = inspect_cli_wrapper(&context);
+        assert_eq!(status.state, CliWrapperState::NotInstalled);
+        assert!(status.metadata.is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_at_wrapper_path_returns_conflict() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir("dangling-symlink");
+        let context = context_for(&root);
+        write_runtime(&context);
+        fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
+        let nonexistent_target = root.join("deleted-external-zy-mail");
+        symlink(&nonexistent_target, &context.wrapper_path).unwrap();
+
+        let status = inspect_cli_wrapper(&context);
+        assert_eq!(status.state, CliWrapperState::Conflict);
+
+        // Even with corrupt metadata present, symlink_metadata short-circuits to Conflict.
+        fs::create_dir_all(context.metadata_path.parent().unwrap()).unwrap();
+        fs::write(&context.metadata_path, "{corrupt").unwrap();
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::Conflict
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_symlink_at_wrapper_path_returns_conflict() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir("external-symlink");
+        let context = context_for(&root);
+        write_runtime(&context);
+        fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
+        let external_target = root.join("external-zy-mail");
+        // Even if the symlink target contains the marker, a symlink itself is never app-owned.
+        fs::write(&external_target, render_cli_wrapper_content(&context)).unwrap();
+        symlink(&external_target, &context.wrapper_path).unwrap();
+
+        let status = inspect_cli_wrapper(&context);
+        assert_eq!(status.state, CliWrapperState::Conflict);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn marker_wrapper_without_metadata_returns_needs_renewal_and_sync_auto_heals() {
+        let root = temp_dir("missing-meta-auto-heal");
+        let context = context_for(&root);
+        write_runtime(&context);
+        install_cli_wrapper(&context, false).unwrap();
+        fs::remove_file(&context.metadata_path).unwrap();
+
+        let status = inspect_cli_wrapper(&context);
+        assert_eq!(status.state, CliWrapperState::NeedsRenewal);
+        assert!(status.metadata.is_none());
+
+        let healed = sync_cli_wrapper(&context).unwrap();
+        assert_eq!(healed.state, CliWrapperState::Installed);
+        assert!(context.metadata_path.exists());
+        assert_eq!(
+            read_metadata(&context).unwrap().unwrap().app_version,
+            context.app_version
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn marker_wrapper_with_corrupt_metadata_returns_corrupt_and_rebuilds_only_with_force() {
+        let root = temp_dir("corrupt-meta-rebuild");
+        let context = context_for(&root);
+        write_runtime(&context);
+        install_cli_wrapper(&context, false).unwrap();
+        let original_wrapper = fs::read_to_string(&context.wrapper_path).unwrap();
+
+        // Invalid JSON -> Corrupt
+        fs::write(&context.metadata_path, "{invalid json").unwrap();
+        assert_eq!(inspect_cli_wrapper(&context).state, CliWrapperState::Corrupt);
+
+        // Unsupported schemaVersion -> Corrupt
+        fs::write(
+            &context.metadata_path,
+            r#"{"schemaVersion":99,"appVersion":"2.0.0","wrapperPath":"/a","nodePath":"/b","entryPath":"/c","installedAtEpochSeconds":1}"#,
+        )
+        .unwrap();
+        assert_eq!(inspect_cli_wrapper(&context).state, CliWrapperState::Corrupt);
+
+        // Empty required field -> Corrupt
+        fs::write(
+            &context.metadata_path,
+            r#"{"schemaVersion":1,"appVersion":"","wrapperPath":"/a","nodePath":"/b","entryPath":"/c","installedAtEpochSeconds":1}"#,
+        )
+        .unwrap();
+        assert_eq!(inspect_cli_wrapper(&context).state, CliWrapperState::Corrupt);
+
+        // Startup sync and non-forced install both refuse Corrupt
+        assert_eq!(
+            sync_cli_wrapper(&context).unwrap_err().code,
+            "CLI_WRAPPER_CORRUPT"
+        );
+        assert_eq!(
+            install_cli_wrapper(&context, false).unwrap_err().code,
+            "CLI_WRAPPER_CORRUPT"
+        );
+
+        // Forced install backs up the managed wrapper to .zymail-backup and rebuilds cleanly
+        let rebuilt = install_cli_wrapper(&context, true).unwrap();
+        assert_eq!(rebuilt.state, CliWrapperState::Installed);
+        let backup = backup_path_for(&context.wrapper_path);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original_wrapper);
+        let metadata = read_metadata(&context).unwrap().unwrap();
+        assert_eq!(metadata.schema_version, CLI_WRAPPER_SCHEMA_VERSION);
+        assert_eq!(metadata.app_version, context.app_version);
+        assert_eq!(
+            metadata.wrapper_path,
+            context.wrapper_path.to_string_lossy()
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

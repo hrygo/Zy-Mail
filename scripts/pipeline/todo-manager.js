@@ -12,6 +12,7 @@
  */
 import { getDb, initSchema, closeDb } from "../../src/db/index.js";
 import { openReadOnlyDb } from "../../src/db/read-only.js";
+import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
 import { execLarkCli } from "../../src/constants.js";
 import { config } from "../../src/config.js";
 import { paths } from "../../src/paths.js";
@@ -28,6 +29,38 @@ const args = argv.slice(1);
 // Agent call has to read the env var or it would print human text into a pipe.
 const AGENT_JSON = argv.includes("--agent-json") || process.env.ZYMAIL_AGENT_JSON === "1";
 const DEFAULT_OUTCOME = "完成（未记录结果）";
+const AGENT_RUN_ID_PATTERN = /^ar_[A-Za-z0-9_-]+$/;
+
+function isIgnorableArtifactRecordError(error) {
+  const code = String(error?.code || "");
+  const errcode = Number(error?.errcode);
+  const message = String(error?.message || "");
+  if (code.includes("READONLY") || /readonly/i.test(message)) return false;
+  if (code === "SQLITE_CONSTRAINT_FOREIGNKEY" || errcode === 787) return true;
+  if (/FOREIGN KEY constraint failed/i.test(message)) return true;
+  if (/no such table:\s*agent_run_artifacts/i.test(message)) return true;
+  return false;
+}
+
+function recordTodoArtifactsIfChanged(writableDb, todoIds) {
+  const runId = process.env.ZYMAIL_AGENT_RUN_ID;
+  if (!runId || !AGENT_RUN_ID_PATTERN.test(runId) || !writableDb) return;
+  const ids = Array.isArray(todoIds) ? todoIds : [];
+  if (ids.length === 0) return;
+  const now = new Date().toISOString();
+  try {
+    const stmt = writableDb.prepare(
+      "INSERT OR IGNORE INTO agent_run_artifacts (run_id, artifact_kind, artifact_id, created_at) VALUES (?, 'todo', ?, ?)",
+    );
+    for (const rawId of ids) {
+      const id = Number(rawId);
+      if (!Number.isSafeInteger(id) || id < 1) continue;
+      stmt.run(runId, String(id), now);
+    }
+  } catch (error) {
+    if (!isIgnorableArtifactRecordError(error)) throw error;
+  }
+}
 
 const C = {
   bold: (s) => `\x1b[1m${s}\x1b[22m`,
@@ -206,12 +239,14 @@ function agentJson(db, parsed) {
         try {
           selected = writable.transaction(() => {
             const current = selectBulkTodoItems(writable, { emailId, cutoff });
-            return current.map((item) => {
+            const updatedRows = current.map((item) => {
               const updated = status === "done"
                 ? completeActionItem(writable, item.id, { version: item.version, outcome: parsed.values["--outcome"] ?? null, syncLinkedTask: false, actor: "todo-close-replied" }).actionItem
                 : updateActionItem(writable, item.id, { status, version: item.version, actor: cmd === "clear" ? "todo-clear" : "todo-close-replied" });
               return updated;
             });
+            recordTodoArtifactsIfChanged(writable, updatedRows.map((row) => row.id));
+            return updatedRows;
           })();
         } finally {
           closeDb();
@@ -247,8 +282,10 @@ function agentJson(db, parsed) {
     let remoteWrite = false;
     let localWrite = false;
     try {
-      const feishuConfigured = config.has("feishu");
+      const agentHandoffCaller = isAgentHandoffCaller();
+      const feishuConfigured = !agentHandoffCaller && config.has("feishu");
       const completeLinkedTask = (guid) => {
+        if (agentHandoffCaller) return false;
         if (guid && feishuConfigured) remoteWrite = true;
         return completeFeishuTask(guid);
       };
@@ -262,7 +299,8 @@ function agentJson(db, parsed) {
         try {
           if (cmd === "skip") {
             const actionItem = updateActionItem(writable, item.id, { status: "skipped", version: item.version, actor: "todo-cli" });
-            localWrite = true;
+            localWrite = item.status !== actionItem.status;
+            if (localWrite) recordTodoArtifactsIfChanged(writable, [actionItem.id]);
             const synced = actionItem.feishu_task_id && feishuConfigured
               ? completeLinkedTask(actionItem.feishu_task_id)
               : null;
@@ -284,6 +322,7 @@ function agentJson(db, parsed) {
               result.warning = "本地已完成，但未配置飞书；请手动核实并处理关联 Feishu 任务。";
             }
             localWrite = item.status !== result.actionItem.status;
+            if (localWrite) recordTodoArtifactsIfChanged(writable, [result.actionItem.id]);
           }
         } finally {
           closeDb();
@@ -460,14 +499,17 @@ function closeReplied(db, args) {
   }
   let closed = 0;
   db.transaction(() => {
+    const updatedIds = [];
     for (const item of pending) {
       if (status === "done") {
         completeActionItem(db, item.id, { version: item.version, outcome, syncLinkedTask: false, actor: "todo-close-replied" });
       } else {
         updateActionItem(db, item.id, { status, version: item.version, actor: "todo-close-replied" });
       }
+      updatedIds.push(item.id);
       closed += 1;
     }
+    recordTodoArtifactsIfChanged(db, updatedIds);
   })();
   console.log(C.green(`✔ Closed ${closed} pending action(s) of email ${emailId} as ${status}.`));
   console.log(C.gray(`  来源: ${(source.subject || "").slice(0, 60)}`));
@@ -478,6 +520,7 @@ function closeReplied(db, args) {
 // task so the two sides stay consistent. Feishu has no "skip" state, so both
 // done and skip map to +complete there (local status keeps the distinction).
 function completeFeishuTask(guid) {
+  if (isAgentHandoffCaller()) return false;
   if (!config.has("feishu") || !guid) return false;
   try {
     execLarkCli(["task", "+complete", "--as", "user", "--task-id", guid, "--format", "json"], { timeout: 15000 });
@@ -506,15 +549,25 @@ function markTodo(db, rawArgs, status) {
   const id = parsed.positionals.id;
   const outcome = status === "done" ? (parsed.values["--outcome"] ?? null) : null;
 
-  const todo = db.prepare("SELECT description, feishu_task_id, version FROM action_items WHERE id = ?").get(id);
+  const todo = db.prepare("SELECT description, feishu_task_id, version, status FROM action_items WHERE id = ?").get(id);
   if (!todo) {
     console.error(C.red(`Error: Action item with ID ${id} not found.`));
     process.exit(1);
   }
 
+  const agentHandoffCaller = isAgentHandoffCaller();
   if (status === "done") {
     try {
-      const result = completeActionItem(db, id, { version: todo.version, outcome, actor: "todo-cli", completeLinkedTask: completeFeishuTask });
+      const result = completeActionItem(db, id, {
+        version: todo.version,
+        outcome,
+        actor: "todo-cli",
+        completeLinkedTask: agentHandoffCaller ? undefined : completeFeishuTask,
+        syncLinkedTask: !agentHandoffCaller,
+      });
+      if (todo.status !== result.actionItem?.status) {
+        recordTodoArtifactsIfChanged(db, [id]);
+      }
       console.log(C.green(`✔ Success: Marked task ${C.bold(`[ID: ${id}]`)} "${todo.description.slice(0, 40)}..." as ${C.green("完成 (done)")}.`));
       if (result.actionItem?.outcome) {
         console.log(C.gray(`  ↳ 结案结果: ${result.actionItem.outcome}`));
@@ -533,16 +586,19 @@ function markTodo(db, rawArgs, status) {
   }
 
   try {
-    updateActionItem(db, id, { status, version: todo.version });
+    const updated = updateActionItem(db, id, { status, version: todo.version });
+    if (todo.status !== (updated?.status ?? status)) {
+      recordTodoArtifactsIfChanged(db, [id]);
+    }
     const statusText = status === "done" ? C.green("完成 (done)") : C.yellow("跳过 (skipped)");
     console.log(C.green(`✔ Success: Marked task ${C.bold(`[ID: ${id}]`)} "${todo.description.slice(0, 40)}..." as ${statusText}.`));
     // Preserve the existing CLI skip behavior; WebUI intentionally exposes no
     // skip transition.  Feishu is closed best-effort for this legacy command.
-    if ((status === "done" || status === "skipped") && todo.feishu_task_id) {
+    if (!agentHandoffCaller && (status === "done" || status === "skipped") && todo.feishu_task_id) {
       if (completeFeishuTask(todo.feishu_task_id)) {
         console.log(C.gray(`  ↳ 飞书任务已同步关闭 (${todo.feishu_task_id.slice(0, 8)})`));
       }
-    } else if ((status === "done" || status === "skipped") && config.has("feishu")) {
+    } else if (!agentHandoffCaller && (status === "done" || status === "skipped") && config.has("feishu")) {
       console.log(C.gray("  ↳ 无飞书任务关联，仅更新本地"));
     }
   } catch (error) {
@@ -566,10 +622,13 @@ function clearExpiredTodos(db) {
   }
 
   db.transaction(() => {
+    const updatedIds = [];
     for (const e of expired) {
       updateActionItem(db, e.id, { status: "skipped", version: e.version, actor: "todo-clear" });
+      updatedIds.push(e.id);
       console.log(C.gray(`  Auto-skipped: "${e.description.slice(0, 40)}..." (deadline was ${e.deadline})`));
     }
+    recordTodoArtifactsIfChanged(db, updatedIds);
   })();
 
   console.log(C.green(`✔ Success: Auto-skipped ${expired.length} expired pending action items.`));

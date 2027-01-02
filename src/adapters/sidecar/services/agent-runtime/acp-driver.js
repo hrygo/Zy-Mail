@@ -1,0 +1,785 @@
+/**
+ * Official `@agentclientprotocol/sdk@2.16.1` (`ClientApp` + `ndJsonStream`)
+ * ACP v1 client driver, one-shot `/connect` handshake probe, deterministic
+ * 6-turn / 24 KiB history compaction, and tool-result privacy summarization
+ * (02 §3.2, 03 §4.1, 04 §5.3).
+ */
+import { Readable, Writable } from "node:stream";
+
+import {
+  AGENT_METHODS,
+  CLIENT_METHODS,
+  ClientApp,
+  PROTOCOL_VERSION,
+  RequestError,
+  ndJsonStream,
+} from "@agentclientprotocol/sdk";
+
+import { WorkspaceError } from "../../../../domain/errors.js";
+import {
+  COMMAND_DISPLAY_MAX_CHARS,
+  HANDSHAKE_TIMEOUT_MS,
+  HISTORY_MAX_BYTES,
+  HISTORY_MAX_TURNS,
+  HISTORY_TRUNCATE_CONTENT_MAX_BYTES,
+  HISTORY_TRUNCATE_SUFFIX,
+  PROCESS_KILL_GRACE_MS,
+  TERMINAL_RUN_STATUSES,
+  TOOL_RESULT_SUMMARY_MAX_CHARS,
+} from "./constants.js";
+import { redactHomePath, spawnAgentProcess, terminateProcessTree } from "./env-builder.js";
+
+const KNOWN_ACP_SESSION_UPDATES = new Set([
+  "user_message_chunk",
+  "agent_message_chunk",
+  "agent_thought_chunk",
+  "tool_call",
+  "tool_call_update",
+  "plan",
+  "plan_update",
+  "plan_removed",
+  "available_commands_update",
+  "current_mode_update",
+  "config_option_update",
+  "session_info_update",
+  "usage_update",
+  "notice",
+  "compaction_update",
+  "compaction_summary_chunk",
+  "subagent_update",
+  "session_message",
+  "session_message_chunk",
+]);
+
+const OUTDATED_BINARY_RE = /unknown (?:option|flag|command|subcommand)|unrecognized (?:option|argument|subcommand)|invalid (?:option|subcommand)|does not support.*acp|not supported by this binary/i;
+const AUTH_REQUIRED_RE = /unauthorized|not logged in|authentication|login required|api key/i;
+
+function truncateByCodePoints(text, maxChars) {
+  const str = String(text ?? "");
+  if (str.length <= maxChars) return str;
+  const codePoints = Array.from(str);
+  if (codePoints.length <= maxChars) return str;
+  return codePoints.slice(0, maxChars).join("");
+}
+
+/**
+ * Truncate a string to at most `maxUtf8Bytes` without ever splitting a Unicode
+ * code point or UTF-16 surrogate pair.
+ */
+export function truncateUtf8CodePointSafe(text, maxUtf8Bytes) {
+  const str = String(text ?? "");
+  if (maxUtf8Bytes <= 0) return "";
+  if (Buffer.byteLength(str, "utf8") <= maxUtf8Bytes) return str;
+
+  let usedBytes = 0;
+  let endIndex = 0;
+  for (const cp of str) {
+    const cpBytes = Buffer.byteLength(cp, "utf8");
+    if (usedBytes + cpBytes > maxUtf8Bytes) break;
+    usedBytes += cpBytes;
+    endIndex += cp.length;
+  }
+  return str.slice(0, endIndex);
+}
+
+/**
+ * Deterministic 6-turn / 24 KiB compacted history prefix builder (02 §3.2).
+ *
+ * 1. Keep at most the latest `maxTurns` (6) terminal non-empty turns in
+ *    `turnIndex ASC` order.
+ * 2. Format each turn as:
+ *    `[Turn #<turnIndex> | status=<status>]\nUser: <userPrompt>\nAssistant: <assistantMarkdown>\n`
+ * 3. Drop oldest full turns first while total UTF-8 bytes > `maxBytes` (24576).
+ * 4. If a single remaining turn still exceeds `maxBytes`, truncate at a valid
+ *    Unicode code-point boundary to `<= 24560` UTF-8 bytes (or
+ *    `maxBytes - byteLength(suffix)`) and append `\n[...truncated]`.
+ */
+export function buildCompactedHistoryPrefix(turns, {
+  maxTurns = HISTORY_MAX_TURNS,
+  maxBytes = HISTORY_MAX_BYTES,
+} = {}) {
+  if (!Array.isArray(turns) || turns.length === 0) return "";
+
+  const eligible = turns
+    .filter((turn) => {
+      if (!turn || !TERMINAL_RUN_STATUSES.has(turn.status)) return false;
+      const userText = String(turn.userPrompt ?? turn.user_prompt ?? "").trim();
+      const assistantText = String(turn.assistantMarkdown ?? turn.assistant_markdown ?? "").trim();
+      return userText.length > 0 || assistantText.length > 0;
+    })
+    .sort((a, b) => Number(a.turnIndex ?? a.turn_index ?? 0) - Number(b.turnIndex ?? b.turn_index ?? 0));
+
+  if (eligible.length === 0) return "";
+
+  const selected = eligible.slice(-Math.max(1, maxTurns));
+  const formatted = selected.map((turn) => {
+    const idx = Number(turn.turnIndex ?? turn.turn_index ?? 1);
+    const status = String(turn.status ?? "completed");
+    const userPrompt = String(turn.userPrompt ?? turn.user_prompt ?? "");
+    const assistantMarkdown = String(turn.assistantMarkdown ?? turn.assistant_markdown ?? "");
+    return `[Turn #${idx} | status=${status}]\nUser: ${userPrompt}\nAssistant: ${assistantMarkdown}\n`;
+  });
+
+  while (formatted.length > 1 && Buffer.byteLength(formatted.join(""), "utf8") > maxBytes) {
+    formatted.shift();
+  }
+
+  const combined = formatted.join("");
+  if (Buffer.byteLength(combined, "utf8") <= maxBytes) {
+    return combined;
+  }
+
+  const suffixBytes = Buffer.byteLength(HISTORY_TRUNCATE_SUFFIX, "utf8");
+  const contentLimit = Math.min(
+    HISTORY_TRUNCATE_CONTENT_MAX_BYTES,
+    Math.max(0, maxBytes - suffixBytes),
+  );
+  const truncated = truncateUtf8CodePointSafe(combined, contentLimit);
+  return `${truncated}${HISTORY_TRUNCATE_SUFFIX}`;
+}
+
+function tryExtractCommandResultEnvelope(rawOutput) {
+  if (!rawOutput) return null;
+  if (typeof rawOutput === "object" && rawOutput.schema_version === "command-result-v1") {
+    return rawOutput;
+  }
+  const textCandidate = typeof rawOutput === "string"
+    ? rawOutput
+    : (typeof rawOutput.stdout === "string" ? rawOutput.stdout : null);
+  if (!textCandidate) return null;
+  const trimmed = textCandidate.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === "object" && parsed.schema_version === "command-result-v1") {
+      return parsed;
+    }
+  } catch {
+    // Not a command-result-v1 JSON object.
+  }
+  return null;
+}
+
+/**
+ * Privacy-safe tool result summary (02 §3.2 #4): NEVER stores raw email body
+ * or attachment text. Parses `command-result-v1` down to `{ code, status, count }`
+ * or falls back to `"exit=<n> (<ms>ms)"`, hard-capped at 256 chars.
+ */
+export function formatToolResultSummary(rawOutput, { ok = true, durationMs = 0 } = {}) {
+  const envelope = tryExtractCommandResultEnvelope(rawOutput);
+  if (envelope) {
+    const summaryObj = {
+      code: envelope.code ?? (envelope.ok ? "OK" : "ERROR"),
+      status: envelope.status ?? (envelope.ok ? "ok" : "error"),
+    };
+    const data = envelope.data;
+    if (data && typeof data === "object") {
+      if (typeof data.count === "number") summaryObj.count = data.count;
+      else if (typeof data.total === "number") summaryObj.count = data.total;
+      else if (Array.isArray(data.items)) summaryObj.count = data.items.length;
+    }
+    return truncateByCodePoints(JSON.stringify(summaryObj), TOOL_RESULT_SUMMARY_MAX_CHARS);
+  }
+
+  let exitCode = ok ? 0 : 1;
+  if (rawOutput && typeof rawOutput === "object" && Number.isInteger(rawOutput.exitCode)) {
+    exitCode = rawOutput.exitCode;
+  }
+  const ms = Math.max(0, Math.round(Number(durationMs) || 0));
+  return truncateByCodePoints(`exit=${exitCode} (${ms}ms)`, TOOL_RESULT_SUMMARY_MAX_CHARS);
+}
+
+/**
+ * Classify ACP / subprocess errors into canonical Sidecar error codes.
+ */
+export function classifyAcpError(error, stderr = "") {
+  if (error instanceof WorkspaceError) return error;
+
+  const message = String(error?.message || "");
+  const combined = `${message}\n${stderr || ""}`;
+
+  if (OUTDATED_BINARY_RE.test(combined)) {
+    return new WorkspaceError("AGENT_OUTDATED_BINARY", "Agent binary does not support ACP mode", {
+      status: 422,
+      retryable: false,
+      cause: error,
+    });
+  }
+
+  const code = error?.code ?? error?.rpcError?.code;
+  if (code === -32001 || code === 401 || AUTH_REQUIRED_RE.test(message)) {
+    return new WorkspaceError("AGENT_AUTH_REQUIRED", message || "Agent authentication required", {
+      status: 422,
+      retryable: false,
+      cause: error,
+    });
+  }
+
+  return new WorkspaceError("AGENT_EXECUTION_FAILED", message || "ACP agent execution failed", {
+    status: 500,
+    retryable: true,
+    cause: error,
+  });
+}
+
+function createFilteredAcpStream(child, { onUnknownSessionUpdate = null } = {}) {
+  child.stdin?.on?.("error", () => {
+    // Ignore EPIPE when agent exits before stdin closes.
+  });
+
+  const rawStream = ndJsonStream(
+    Writable.toWeb(child.stdin),
+    Readable.toWeb(child.stdout),
+  );
+
+  const filter = new TransformStream({
+    transform(message, controller) {
+      if (
+        message
+        && typeof message === "object"
+        && !("id" in message)
+        && message.method === CLIENT_METHODS.session_update
+      ) {
+        const updateType = message.params?.update?.sessionUpdate;
+        if (typeof updateType === "string" && !KNOWN_ACP_SESSION_UPDATES.has(updateType)) {
+          onUnknownSessionUpdate?.(updateType, message.params);
+          return;
+        }
+      }
+      controller.enqueue(message);
+    },
+  });
+
+  return {
+    writable: rawStream.writable,
+    readable: rawStream.readable.pipeThrough(filter),
+  };
+}
+
+function withTimeout(promise, timeoutMs, onTimeout) {
+  let timer = null;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer) clearTimeout(timer);
+    }),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(onTimeout());
+      }, Math.max(1, timeoutMs));
+      timer.unref?.();
+    }),
+  ]);
+}
+
+function lockedInitializeParams(appVersion) {
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    clientInfo: {
+      name: "zy-mail",
+      version: String(appVersion || "2.7.0"),
+    },
+    clientCapabilities: {
+      fs: {
+        readTextFile: false,
+        writeTextFile: false,
+      },
+      terminal: false,
+    },
+  };
+}
+
+/**
+ * One-shot `/connect` ACP handshake probe: `initialize` -> `session/new`
+ * within `timeoutMs` (5000ms), unconditionally terminating the process tree in
+ * `finally` (never pooled, never receives `ZYMAIL_AGENT_RUN_ID`).
+ */
+export async function probeAcpHandshake({
+  binary,
+  args = [],
+  cwd,
+  env,
+  timeoutMs = HANDSHAKE_TIMEOUT_MS,
+  appVersion = "2.7.0",
+  platform = process.platform,
+  zymailHome = null,
+  processKillGraceMs = PROCESS_KILL_GRACE_MS,
+} = {}) {
+  const startedAt = Date.now();
+  const child = spawnAgentProcess(binary, args, { cwd, env, platform, zymailHome });
+  let stderr = "";
+  let exitInfo = null;
+  let connection = null;
+
+  child.stderr?.on("data", (chunk) => {
+    if (stderr.length < 8192) {
+      stderr += chunk.toString("utf8");
+    }
+  });
+
+  const earlyExitPromise = new Promise((_, reject) => {
+    child.once("error", (err) => {
+      reject(err);
+    });
+    child.once("close", (code, signal) => {
+      exitInfo = { code, signal };
+      reject(new Error(`ACP probe process exited early (code=${code}, signal=${signal})`));
+    });
+  });
+  earlyExitPromise.catch(() => {});
+
+  try {
+    const stream = createFilteredAcpStream(child);
+    const app = new ClientApp({ name: "zy-mail" })
+      .onRequest(CLIENT_METHODS.session_request_permission, (raw) => raw, async () => ({
+        outcome: { outcome: "cancelled" },
+      }))
+      .onNotification(CLIENT_METHODS.session_update, (raw) => raw, () => {})
+      .onRequest("*", ({ method }) => {
+        throw RequestError.methodNotFound(method);
+      })
+      .onNotification("*", () => {});
+
+    connection = app.connect(stream);
+
+    const handshakeWork = async () => {
+      const initRes = await connection.agent.request(
+        AGENT_METHODS.initialize,
+        lockedInitializeParams(appVersion),
+      );
+      const sessionRes = await connection.agent.request(AGENT_METHODS.session_new, {
+        cwd,
+        mcpServers: [],
+      });
+      return { initRes, sessionRes };
+    };
+
+    const { initRes, sessionRes } = await withTimeout(
+      Promise.race([handshakeWork(), earlyExitPromise]),
+      timeoutMs,
+      () => new WorkspaceError("AGENT_HANDSHAKE_TIMEOUT", "ACP handshake timed out", {
+        status: 504,
+        retryable: true,
+      }),
+    );
+
+    return {
+      transport: "acp",
+      protocolVersion: initRes?.protocolVersion ?? PROTOCOL_VERSION,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+      agentInfo: initRes?.agentInfo ?? null,
+      agentCapabilities: initRes?.agentCapabilities ?? null,
+      sessionId: sessionRes?.sessionId ?? null,
+    };
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw error;
+    if (exitInfo && OUTDATED_BINARY_RE.test(stderr)) {
+      throw new WorkspaceError("AGENT_OUTDATED_BINARY", "Agent binary does not support ACP mode", {
+        status: 422,
+        retryable: false,
+        cause: error,
+      });
+    }
+    throw classifyAcpError(error, stderr);
+  } finally {
+    try {
+      connection?.close?.();
+    } catch {
+      // Ignore close errors.
+    }
+    await terminateProcessTree(child, { graceMs: processKillGraceMs, platform });
+  }
+}
+
+/**
+ * Persistent ACP v1 Worker strictly bound to ONE `runId`.
+ */
+export function createAcpWorker({
+  runId,
+  providerId,
+  binary,
+  args = [],
+  cwd,
+  env,
+  home = "",
+  appVersion = "2.7.0",
+  platform = process.platform,
+  zymailHome = null,
+  processKillGraceMs = PROCESS_KILL_GRACE_MS,
+  debug = env?.ZYMAIL_DEBUG_AGENT === "1",
+  onExit = null,
+  onUnauthorizedReverseCall = null,
+  onAvailableCommandsUpdate = null,
+} = {}) {
+  const child = spawnAgentProcess(binary, args, { cwd, env, platform, zymailHome });
+  const allowSessionScopes = new Set();
+
+  let stderr = "";
+  let alive = true;
+  let initialized = false;
+  let acpSessionId = null;
+  let loadSession = false;
+  let supportsResume = false;
+  let activeTurnHooks = null;
+  let closedByClient = false;
+
+  const debugLog = (label, methodOrType) => {
+    if (!debug) return;
+    try {
+      process.stderr.write(`[zy-mail:acp:${providerId}:${runId}] ${label}: ${String(methodOrType)}\n`);
+    } catch {
+      // Ignore debug write errors.
+    }
+  };
+
+  child.stderr?.on("data", (chunk) => {
+    if (stderr.length < 16_384) {
+      stderr += chunk.toString("utf8");
+    }
+  });
+
+  const stream = createFilteredAcpStream(child, {
+    onUnknownSessionUpdate: (updateType) => {
+      debugLog("ignored_session_update", updateType);
+    },
+  });
+
+  const app = new ClientApp({ name: "zy-mail" })
+    .onRequest(CLIENT_METHODS.session_request_permission, (raw) => raw, async ({ params }) => {
+      if (!activeTurnHooks?.onPermissionRequest) {
+        return { outcome: { outcome: "cancelled" } };
+      }
+      return activeTurnHooks.onPermissionRequest(params);
+    })
+    .onNotification(CLIENT_METHODS.session_update, (raw) => raw, ({ params }) => {
+      const update = params?.update;
+      if (!update || typeof update !== "object") return;
+
+      const updateType = update.sessionUpdate;
+      if (params?._meta && debug) {
+        debugLog("session_update_meta", updateType || "unknown");
+      }
+
+      if (updateType === "available_commands_update") {
+        const commands = Array.isArray(update.availableCommands) ? update.availableCommands : [];
+        onAvailableCommandsUpdate?.(commands);
+        activeTurnHooks?.onAvailableCommandsUpdate?.(commands);
+        return;
+      }
+
+      if (!activeTurnHooks) return;
+
+      if (updateType === "agent_message_chunk") {
+        if (update.content?.type === "text" && typeof update.content.text === "string" && update.content.text.length > 0) {
+          activeTurnHooks.onTextChunk?.(update.content.text);
+        }
+        return;
+      }
+
+      if (updateType === "tool_call") {
+        activeTurnHooks.onRawToolCall?.(update);
+        return;
+      }
+
+      if (updateType === "tool_call_update") {
+        activeTurnHooks.onRawToolCallUpdate?.(update);
+        return;
+      }
+
+      debugLog("session_update_other", updateType);
+    })
+    .onRequest("*", ({ method }) => {
+      onUnauthorizedReverseCall?.(method);
+      activeTurnHooks?.onUnauthorizedReverseCall?.(method);
+      throw RequestError.methodNotFound(method);
+    })
+    .onNotification("*", ({ method }) => {
+      debugLog("unknown_notification", method);
+    });
+
+  const connection = app.connect(stream);
+
+  const exitPromise = new Promise((resolveExit) => {
+    let resolved = false;
+    const handleDone = (code, signal) => {
+      if (resolved) return;
+      resolved = true;
+      alive = false;
+      // Invariant: clear all worker-bound `allow_session` scopes immediately on exit.
+      allowSessionScopes.clear();
+      try {
+        connection.close();
+      } catch {
+        // Ignore close errors.
+      }
+      onExit?.({ runId, providerId, code, signal, closedByClient });
+      resolveExit({ code, signal });
+    };
+    child.once("close", (code, signal) => handleDone(code, signal));
+    child.once("error", () => handleDone(null, null));
+  });
+
+  async function initialize({ timeoutMs = HANDSHAKE_TIMEOUT_MS } = {}) {
+    if (initialized) {
+      return { loadSession, supportsResume };
+    }
+    if (!alive) {
+      throw new WorkspaceError("AGENT_EXECUTION_FAILED", "ACP worker exited before initialize", {
+        status: 500,
+        retryable: true,
+      });
+    }
+    try {
+      const initRes = await withTimeout(
+        connection.agent.request(AGENT_METHODS.initialize, lockedInitializeParams(appVersion)),
+        timeoutMs,
+        () => new WorkspaceError("AGENT_HANDSHAKE_TIMEOUT", "ACP initialize timed out", {
+          status: 504,
+          retryable: true,
+        }),
+      );
+      initialized = true;
+      loadSession = Boolean(initRes?.agentCapabilities?.loadSession);
+      supportsResume = Boolean(initRes?.agentCapabilities?.sessionCapabilities?.resume);
+      return {
+        protocolVersion: initRes?.protocolVersion ?? PROTOCOL_VERSION,
+        loadSession,
+        supportsResume,
+        agentInfo: initRes?.agentInfo ?? null,
+      };
+    } catch (error) {
+      throw classifyAcpError(error, stderr);
+    }
+  }
+
+  async function ensureSession({ existingSessionId = null, timeoutMs = HANDSHAKE_TIMEOUT_MS } = {}) {
+    if (!initialized) {
+      await initialize({ timeoutMs });
+    }
+    if (acpSessionId) {
+      return { sessionId: acpSessionId, sessionReset: false };
+    }
+
+    if (existingSessionId) {
+      if (supportsResume) {
+        try {
+          const resumed = await withTimeout(
+            connection.agent.request(AGENT_METHODS.session_resume, {
+              sessionId: existingSessionId,
+              cwd,
+              mcpServers: [],
+            }),
+            timeoutMs,
+            () => new Error("session/resume timed out"),
+          );
+          acpSessionId = resumed?.sessionId || existingSessionId;
+          return { sessionId: acpSessionId, sessionReset: false };
+        } catch {
+          // Fall through to session/load or session/new.
+        }
+      }
+
+      if (loadSession) {
+        try {
+          const loaded = await withTimeout(
+            connection.agent.request(AGENT_METHODS.session_load, {
+              sessionId: existingSessionId,
+              cwd,
+              mcpServers: [],
+            }),
+            timeoutMs,
+            () => new Error("session/load timed out"),
+          );
+          acpSessionId = loaded?.sessionId || existingSessionId;
+          return { sessionId: acpSessionId, sessionReset: false };
+        } catch {
+          // Fall through to session/new with sessionReset = true.
+        }
+      }
+
+      // Fallback to a brand-new ACP session; clear allow_session scopes.
+      allowSessionScopes.clear();
+      const fresh = await withTimeout(
+        connection.agent.request(AGENT_METHODS.session_new, { cwd, mcpServers: [] }),
+        timeoutMs,
+        () => new WorkspaceError("AGENT_HANDSHAKE_TIMEOUT", "ACP session/new timed out", {
+          status: 504,
+          retryable: true,
+        }),
+      );
+      acpSessionId = fresh.sessionId;
+      return { sessionId: acpSessionId, sessionReset: true };
+    }
+
+    // First turn (no previous sessionId).
+    const created = await withTimeout(
+      connection.agent.request(AGENT_METHODS.session_new, { cwd, mcpServers: [] }),
+      timeoutMs,
+      () => new WorkspaceError("AGENT_HANDSHAKE_TIMEOUT", "ACP session/new timed out", {
+        status: 504,
+        retryable: true,
+      }),
+    );
+    acpSessionId = created.sessionId;
+    return { sessionId: acpSessionId, sessionReset: false };
+  }
+
+  async function runPromptTurn({
+    promptText,
+    turnIndex,
+    onTextDelta = null,
+    onToolCall = null,
+    onToolResult = null,
+    onPermissionRequest = null,
+    onAvailableCommandsUpdate: turnCommandsCb = null,
+    onUnauthorizedReverseCall: turnUnauthorizedCb = null,
+  } = {}) {
+    if (!acpSessionId) {
+      throw new Error("ACP session must be established before runPromptTurn");
+    }
+
+    let assistantMarkdown = "";
+    const toolCallsById = new Map();
+
+    const extractDisplay = (update) => {
+      const rawInput = update?.rawInput;
+      if (typeof rawInput?.command === "string" && rawInput.command.trim()) {
+        return truncateByCodePoints(redactHomePath(rawInput.command.trim(), home), COMMAND_DISPLAY_MAX_CHARS);
+      }
+      if (Array.isArray(rawInput?.argv) && rawInput.argv.length > 0) {
+        return truncateByCodePoints(redactHomePath(rawInput.argv.join(" "), home), COMMAND_DISPLAY_MAX_CHARS);
+      }
+      if (Array.isArray(update?.locations) && update.locations.length > 0) {
+        const joined = update.locations.map((l) => l?.path).filter(Boolean).join(", ");
+        return truncateByCodePoints(redactHomePath(joined, home), COMMAND_DISPLAY_MAX_CHARS);
+      }
+      return truncateByCodePoints(redactHomePath(String(update?.title || ""), home), COMMAND_DISPLAY_MAX_CHARS);
+    };
+
+    activeTurnHooks = {
+      onPermissionRequest,
+      onAvailableCommandsUpdate: turnCommandsCb,
+      onUnauthorizedReverseCall: turnUnauthorizedCb,
+      onTextChunk(delta) {
+        const offset = assistantMarkdown.length;
+        assistantMarkdown += delta;
+        onTextDelta?.({ turnIndex, offset, delta, assistantMarkdown });
+      },
+      onRawToolCall(update) {
+        const callId = String(update.toolCallId || `call_${toolCallsById.size + 1}`);
+        if (toolCallsById.has(callId)) return;
+        const info = {
+          callId,
+          startedAt: Date.now(),
+          title: String(update.title || "Tool call"),
+          commandDisplay: extractDisplay(update),
+          rawInput: update.rawInput ?? null,
+          kind: update.kind ?? null,
+          locations: update.locations ?? null,
+        };
+        toolCallsById.set(callId, info);
+        onToolCall?.(info);
+      },
+      onRawToolCallUpdate(update) {
+        const callId = String(update.toolCallId || "");
+        if (!callId) return;
+        if (!toolCallsById.has(callId)) {
+          const info = {
+            callId,
+            startedAt: Date.now(),
+            title: String(update.title || "Tool call"),
+            commandDisplay: extractDisplay(update),
+            rawInput: update.rawInput ?? null,
+            kind: update.kind ?? null,
+            locations: update.locations ?? null,
+          };
+          toolCallsById.set(callId, info);
+          onToolCall?.(info);
+        }
+        const status = update.status;
+        if (status === "completed" || status === "failed") {
+          const info = toolCallsById.get(callId);
+          const durationMs = info ? Math.max(0, Date.now() - info.startedAt) : 0;
+          const ok = status === "completed";
+          const summary = formatToolResultSummary(update.rawOutput, { ok, durationMs });
+          onToolResult?.({
+            callId,
+            ok,
+            durationMs,
+            summary,
+            toolInfo: info,
+          });
+        }
+      },
+    };
+
+    try {
+      const response = await connection.agent.request(AGENT_METHODS.session_prompt, {
+        sessionId: acpSessionId,
+        prompt: [{ type: "text", text: String(promptText ?? "") }],
+      });
+      return {
+        stopReason: response?.stopReason ?? "end_turn",
+        usage: response?.usage ?? null,
+        assistantMarkdown,
+      };
+    } catch (error) {
+      throw classifyAcpError(error, stderr);
+    } finally {
+      activeTurnHooks = null;
+    }
+  }
+
+  async function sendCancel() {
+    if (!alive || !acpSessionId) return;
+    try {
+      await connection.agent.notify(AGENT_METHODS.session_cancel, {
+        sessionId: acpSessionId,
+      });
+    } catch {
+      // Ignore cancel send errors on closing streams.
+    }
+  }
+
+  async function close({ graceMs = processKillGraceMs } = {}) {
+    closedByClient = true;
+    allowSessionScopes.clear();
+    try {
+      connection.close();
+    } catch {
+      // Ignore close errors.
+    }
+    await terminateProcessTree(child, { graceMs, platform });
+    await exitPromise;
+  }
+
+  return {
+    runId,
+    providerId,
+    cwd,
+    child,
+    allowSessionScopes,
+    get pid() {
+      return child.pid ?? null;
+    },
+    get alive() {
+      return alive;
+    },
+    get acpSessionId() {
+      return acpSessionId;
+    },
+    get loadSession() {
+      return loadSession;
+    },
+    get supportsResume() {
+      return supportsResume;
+    },
+    get stderr() {
+      return stderr;
+    },
+    initialize,
+    ensureSession,
+    runPromptTurn,
+    sendCancel,
+    close,
+  };
+}

@@ -56,6 +56,7 @@ export function installAgentSkill({
   profile = "cli",
   replaceProfile = false,
   onlyHosts = null,
+  ensureHostParents = false,
   registerCanonicalWhenEmpty = false,
   upgrade = null,
   skipUnchanged = false,
@@ -72,10 +73,10 @@ export function installAgentSkill({
     throw error;
   }
 
-  const discovery = { home, dshHome, env };
+  const discovery = { home, dshHome, env, platform, ensureHostParents, onlyHosts };
   let detected = detectSkillHosts(discovery);
   if (registerCanonicalWhenEmpty && detected.length === 0) {
-    detected = detectSkillHosts({ ...discovery, includeCoreDefaults: true }).filter(({ id }) => id === "agents");
+    detected = detectSkillHosts({ home, dshHome, env, platform, includeCoreDefaults: true }).filter(({ id }) => id === "agents");
   }
   const selected = Array.isArray(onlyHosts) && onlyHosts.length > 0
     ? detected.filter((host) => onlyHosts.includes(host.id))
@@ -185,7 +186,9 @@ export function installAgentSkill({
     dshPlugin = runDshPluginInstall();
   } catch (error) {
     for (const item of installed.reverse()) {
-      try { rollbackSkillBundle({ host: hosts.find((host) => host.id === item.host), receipt: item.receipt, platform }); } catch {}
+      const matchedHost = hosts.find((host) => host.path === item.receipt?.target)
+        ?? hosts.find((host) => host.id === item.host);
+      try { rollbackSkillBundle({ host: matchedHost, receipt: item.receipt, platform }); } catch {}
     }
     throw error;
   }
@@ -199,6 +202,7 @@ export function installAgentSkill({
       hosts: [],
       canonical: hosts.find((host) => host.id === "agents")?.path || null,
       targets: [],
+      allTargets: hosts.map((host) => host.path),
       receipts: [],
       relocated_legacy: [],
       unchanged,
@@ -213,7 +217,8 @@ export function installAgentSkill({
     profiles: planned.map((item) => item.profile),
     hosts: installed.map((item) => item.host),
     canonical: hosts.find((host) => host.id === "agents")?.path || null,
-    targets: hosts.map((host) => host.path),
+    targets: installed.map((item) => item.receipt?.target ?? hosts.find((h) => h.id === item.host)?.path),
+    allTargets: hosts.map((host) => host.path),
     receipts: installed.map((item) => item.receipt),
     relocated_legacy: installed.flatMap((item) => item.relocated_legacy || []),
     ...(unchanged.length ? { unchanged } : {}),
@@ -230,7 +235,7 @@ export function rollbackAgentSkill({ skill } = {}) {
     const candidate = hosts[index];
     const host = candidate && typeof candidate === "object"
       ? candidate
-      : { id: candidate || receipt?.host || "unknown", path: targets[index] || receipt?.target };
+      : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
     return rollbackSkillBundle({ host, receipt });
   });
   const dshRollback = skill?.dsh_plugin
@@ -252,7 +257,7 @@ export function finalizeAgentSkill({ skill } = {}) {
     const candidate = hosts[index];
     const host = candidate && typeof candidate === "object"
       ? candidate
-      : { id: candidate || receipt?.host || "unknown", path: targets[index] || receipt?.target };
+      : { id: candidate || receipt?.host || "unknown", path: receipt?.target || targets[index] };
     return finalizeSkillBundle({ host, receipt });
   });
   if (skill?.dsh_plugin) finalizeDshPlugin({ dshPlugin: skill.dsh_plugin });

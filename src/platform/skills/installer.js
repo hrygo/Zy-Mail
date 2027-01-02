@@ -1,9 +1,229 @@
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmdirSync, rmSync, symlinkSync, readFileSync, writeFileSync, chmodSync, readdirSync, readlinkSync, unlinkSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { readSkillEntryProfile, validateSkillBundle } from "../../skill/validator.js";
+
+export const SKILL_HOST_LOCK_FILENAME = ".zy-mail-skill.lock";
+const SKILL_HOST_LOCK_STALE_MS = 30_000;
+const SKILL_HOST_LOCK_WAIT_MS = 5_000;
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+const heldSkillHostLocks = new Map();
+
+function sleepSync(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
+}
+
+function isPidDead(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error?.code === "ESRCH";
+  }
+}
+
+function hostParentFor(host, target) {
+  return typeof host === "object" && typeof host?.parent === "string"
+    ? host.parent
+    : dirname(dirname(target));
+}
+
+function inspectLockFile(lockPath, staleLockMs) {
+  let stat;
+  try {
+    stat = lstatSync(lockPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") return { exists: false };
+    return { exists: true, stale: false, pid: null };
+  }
+  const now = Date.now();
+  try {
+    const raw = readFileSync(lockPath, "utf8");
+    const parsed = JSON.parse(raw);
+    const pid = Number.isInteger(parsed?.pid) ? parsed.pid : null;
+    const createdAt = typeof parsed?.createdAt === "number" && Number.isFinite(parsed.createdAt)
+      ? parsed.createdAt
+      : null;
+    if (pid !== null && isPidDead(pid)) {
+      return { exists: true, stale: true, pid, createdAt };
+    }
+    if (createdAt !== null && (now - createdAt > staleLockMs)) {
+      return { exists: true, stale: true, pid, createdAt };
+    }
+    if (pid === null || createdAt === null) {
+      return { exists: true, stale: now - stat.mtimeMs > staleLockMs, pid, createdAt };
+    }
+    return { exists: true, stale: false, pid, createdAt };
+  } catch (error) {
+    if (error?.code === "ENOENT") return { exists: false };
+    return { exists: true, stale: now - stat.mtimeMs > staleLockMs, pid: null };
+  }
+}
+
+function releaseLockFile(lockPath, token) {
+  try {
+    const parsed = JSON.parse(readFileSync(lockPath, "utf8"));
+    if (parsed?.token && parsed.token !== token) return;
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+  }
+  try {
+    unlinkSync(lockPath);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+
+/**
+ * Acquire a cross-process atomic lock at `<host.parent>/.zy-mail-skill.lock`
+ * around single-host Skill mutations, with process-local reentrancy and stale
+ * lock reclaim (dead PID or age > 30s).
+ */
+export function withSkillHostLock(host, fn, {
+  createParent = true,
+  lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
+  staleLockMs = SKILL_HOST_LOCK_STALE_MS,
+} = {}) {
+  const target = hostPath(host);
+  const parent = hostParentFor(host, target);
+  if (!existsSync(parent)) {
+    if (!createParent) return fn();
+    mkdirSync(parent, { recursive: true });
+  }
+  const lockPath = join(parent, SKILL_HOST_LOCK_FILENAME);
+  const lockKey = resolve(lockPath);
+  const existing = heldSkillHostLocks.get(lockKey);
+  if (existing) {
+    existing.depth += 1;
+    try {
+      return fn();
+    } finally {
+      existing.depth -= 1;
+    }
+  }
+
+  const token = randomBytes(8).toString("hex");
+  const deadline = Date.now() + Math.max(0, lockTimeoutMs);
+  let delayMs = 20;
+  let acquired = false;
+
+  while (!acquired) {
+    try {
+      const fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      try {
+        const payload = `${JSON.stringify({ pid: process.pid, createdAt: Date.now(), token })}\n`;
+        writeSync(fd, Buffer.from(payload, "utf8"));
+      } catch (writeError) {
+        try { closeSync(fd); } catch {}
+        try { unlinkSync(lockPath); } catch {}
+        throw writeError;
+      }
+      closeSync(fd);
+      acquired = true;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      const info = inspectLockFile(lockPath, staleLockMs);
+      if (!info.exists) continue;
+      if (info.stale) {
+        try {
+          unlinkSync(lockPath);
+        } catch (unlinkError) {
+          if (unlinkError?.code !== "ENOENT") throw unlinkError;
+        }
+        continue;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        const lockError = new Error(
+          `SKILL_HOST_LOCKED: skill host lock is held by pid ${info.pid ?? "unknown"} (${lockPath})`,
+        );
+        lockError.code = "SKILL_HOST_LOCKED";
+        lockError.lockPath = lockPath;
+        lockError.holderPid = info.pid ?? null;
+        throw lockError;
+      }
+      sleepSync(Math.min(delayMs, remaining));
+      delayMs = Math.min(delayMs * 2, 100);
+    }
+  }
+
+  heldSkillHostLocks.set(lockKey, { token, depth: 1 });
+  try {
+    return fn();
+  } finally {
+    const entry = heldSkillHostLocks.get(lockKey);
+    if (entry) {
+      entry.depth -= 1;
+      if (entry.depth <= 0) {
+        heldSkillHostLocks.delete(lockKey);
+        releaseLockFile(lockPath, token);
+      }
+    }
+  }
+}
+
+/**
+ * Reclaim orphan `.zy-mail-backups/<skillName>/<pid>-*` backup directories
+ * left behind by processes whose PID is no longer alive.
+ */
+export function cleanupOrphanSkillBackups(parentDir, {
+  skillName = "zy-mail",
+  lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
+  staleLockMs = SKILL_HOST_LOCK_STALE_MS,
+} = {}) {
+  const backupRoot = join(parentDir, ".zy-mail-backups", skillName);
+  if (!existsSync(parentDir) || !existsSync(backupRoot)) {
+    return { ok: true, parent: parentDir, removed: [], retained: [] };
+  }
+  const syntheticHost = {
+    id: "cleanup",
+    parent: parentDir,
+    path: join(parentDir, "skills", skillName),
+  };
+  return withSkillHostLock(syntheticHost, () => {
+    const removed = [];
+    const retained = [];
+    if (!existsSync(backupRoot)) {
+      return { ok: true, parent: parentDir, removed, retained };
+    }
+    for (const entry of readdirSync(backupRoot, { withFileTypes: true })) {
+      const match = /^(\d+)-[0-9a-f]+$/u.exec(entry.name);
+      if (!match) continue;
+      const pid = Number(match[1]);
+      const fullPath = join(backupRoot, entry.name);
+      if (isPidDead(pid)) {
+        rmSync(fullPath, { recursive: true, force: true });
+        removed.push(fullPath);
+      } else {
+        retained.push(fullPath);
+      }
+    }
+    return { ok: true, parent: parentDir, removed, retained };
+  }, { createParent: false, lockTimeoutMs, staleLockMs });
+}
 
 function hostPath(host) {
   const value = typeof host === "string" ? host : host?.path;
@@ -49,10 +269,7 @@ function linkTypeForPlatform(platform) {
  * skill.
  */
 export function stateRootFor(host, target) {
-  const hostRoot = typeof host === "object" && typeof host?.parent === "string"
-    ? host.parent
-    : dirname(dirname(target));
-  return join(hostRoot, ".zy-mail-backups", basename(target));
+  return join(hostParentFor(host, target), ".zy-mail-backups", basename(target));
 }
 
 function stagingPathFor(host, target) {
@@ -202,48 +419,56 @@ function removeEmptyStagingParent(host, target, stagedPath) {
   }
 }
 
-export function activateSkillBundle({ host, stagedPath, platform = process.platform } = {}) {
+export function activateSkillBundle({
+  host,
+  stagedPath,
+  platform = process.platform,
+  lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
+  staleLockMs = SKILL_HOST_LOCK_STALE_MS,
+} = {}) {
   const target = hostPath(host);
   if (!stagedPath || !existsSync(stagedPath)) throw new Error("SKILL_INSTALL_FAILED: staged skill is missing");
-  const backupPath = backupPathFor(host, target);
-  let previous = null;
-  let published = false;
-  mkdirSync(dirname(target), { recursive: true });
-  try {
-    if (existsSync(target) || lstatExists(target)) {
-      const stat = lstatSync(target);
-      if (stat.isSymbolicLink()) {
-        previous = { type: "symlink", link: readlinkSafe(target), link_type: linkTypeForPlatform(platform) };
-        unlinkSync(target);
-      } else {
-        previous = { type: "directory", backupPath };
-        mkdirSync(dirname(backupPath), { recursive: true });
-        renameSync(target, backupPath);
+  return withSkillHostLock(host, () => {
+    const backupPath = backupPathFor(host, target);
+    let previous = null;
+    let published = false;
+    mkdirSync(dirname(target), { recursive: true });
+    try {
+      if (existsSync(target) || lstatExists(target)) {
+        const stat = lstatSync(target);
+        if (stat.isSymbolicLink()) {
+          previous = { type: "symlink", link: readlinkSafe(target), link_type: linkTypeForPlatform(platform) };
+          unlinkSync(target);
+        } else {
+          previous = { type: "directory", backupPath };
+          mkdirSync(dirname(backupPath), { recursive: true });
+          renameSync(target, backupPath);
+        }
       }
+      renameSync(stagedPath, target);
+      published = true;
+      removeEmptyStagingParent(host, target, stagedPath);
+      const receipt = {
+        schema_version: 1,
+        host: hostId(host),
+        target,
+        backup_path: previous?.type === "directory" ? backupPath : null,
+        previous,
+        activated_sha256: hashDirectory(target),
+      };
+      receipt.receipt_path = writeReceipt(host, target, receipt);
+      return { ok: true, ...receipt };
+    } catch (error) {
+      rmSync(stagedPath, { recursive: true, force: true });
+      removeEmptyStagingParent(host, target, stagedPath);
+      if (published && (existsSync(target) || lstatExists(target))) rmSync(target, { recursive: true, force: true });
+      if (previous?.type === "directory" && existsSync(backupPath)) renameSync(backupPath, target);
+      if (previous?.type === "symlink" && previous.link) {
+        symlinkSync(previous.link, target, previous.link_type || linkTypeForPlatform(platform));
+      }
+      throw error;
     }
-    renameSync(stagedPath, target);
-    published = true;
-    removeEmptyStagingParent(host, target, stagedPath);
-    const receipt = {
-      schema_version: 1,
-      host: hostId(host),
-      target,
-      backup_path: previous?.type === "directory" ? backupPath : null,
-      previous,
-      activated_sha256: hashDirectory(target),
-    };
-    receipt.receipt_path = writeReceipt(host, target, receipt);
-    return { ok: true, ...receipt };
-  } catch (error) {
-    rmSync(stagedPath, { recursive: true, force: true });
-    removeEmptyStagingParent(host, target, stagedPath);
-    if (published && (existsSync(target) || lstatExists(target))) rmSync(target, { recursive: true, force: true });
-    if (previous?.type === "directory" && existsSync(backupPath)) renameSync(backupPath, target);
-    if (previous?.type === "symlink" && previous.link) {
-      symlinkSync(previous.link, target, previous.link_type || linkTypeForPlatform(platform));
-    }
-    throw error;
-  }
+  }, { createParent: true, lockTimeoutMs, staleLockMs });
 }
 
 function lstatExists(path) {
@@ -266,27 +491,40 @@ export function verifySkillBundle({ host, manifest = null, routes = true, profil
   }
 }
 
-export function rollbackSkillBundle({ host, receipt, platform = process.platform } = {}) {
+export function rollbackSkillBundle({
+  host,
+  receipt,
+  platform = process.platform,
+  lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
+  staleLockMs = SKILL_HOST_LOCK_STALE_MS,
+} = {}) {
   const target = hostPath(host);
   if (!receipt || receipt.target !== target) return { ok: false, code: "SKILL_ROLLBACK_TARGET_MISMATCH" };
-  try {
-    if (existsSync(target) || lstatExists(target)) rmSync(target, { recursive: true, force: true });
-    if (receipt.previous?.type === "directory" && receipt.backup_path && existsSync(receipt.backup_path)) {
-      renameSync(receipt.backup_path, target);
-    } else if (receipt.previous?.type === "symlink" && receipt.previous.link) {
-      mkdirSync(dirname(target), { recursive: true });
-      if (receipt.backup_path && lstatExists(receipt.backup_path) && lstatSync(receipt.backup_path).isSymbolicLink()) {
+  return withSkillHostLock(host, () => {
+    try {
+      if (existsSync(target) || lstatExists(target)) rmSync(target, { recursive: true, force: true });
+      if (receipt.previous?.type === "directory" && receipt.backup_path && existsSync(receipt.backup_path)) {
         renameSync(receipt.backup_path, target);
-      } else symlinkSync(receipt.previous.link, target, receipt.previous.link_type || linkTypeForPlatform(platform));
+      } else if (receipt.previous?.type === "symlink" && receipt.previous.link) {
+        mkdirSync(dirname(target), { recursive: true });
+        if (receipt.backup_path && lstatExists(receipt.backup_path) && lstatSync(receipt.backup_path).isSymbolicLink()) {
+          renameSync(receipt.backup_path, target);
+        } else symlinkSync(receipt.previous.link, target, receipt.previous.link_type || linkTypeForPlatform(platform));
+      }
+      return { ok: true, host: hostId(host), target };
+    } catch {
+      return { ok: false, host: hostId(host), code: "SKILL_ROLLBACK_FAILED" };
     }
-    return { ok: true, host: hostId(host), target };
-  } catch {
-    return { ok: false, host: hostId(host), code: "SKILL_ROLLBACK_FAILED" };
-  }
+  }, { createParent: false, lockTimeoutMs, staleLockMs });
 }
 
 /** Remove a rollback copy after the enclosing installation transaction commits. */
-export function finalizeSkillBundle({ host, receipt } = {}) {
+export function finalizeSkillBundle({
+  host,
+  receipt,
+  lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
+  staleLockMs = SKILL_HOST_LOCK_STALE_MS,
+} = {}) {
   const target = hostPath(host);
   if (!receipt || receipt.target !== target) return { ok: false, code: "SKILL_FINALIZE_TARGET_MISMATCH" };
   if (!["directory", "symlink"].includes(receipt.previous?.type) || !receipt.backup_path) {
@@ -297,12 +535,14 @@ export function finalizeSkillBundle({ host, receipt } = {}) {
   if (!isContainedBy(receipt.backup_path, stateRoot)) {
     return { ok: false, code: "SKILL_FINALIZE_BACKUP_PATH_INVALID" };
   }
-  try {
-    rmSync(receipt.backup_path, { recursive: true, force: true });
-    return { ok: true, host: hostId(host), target, removed: true };
-  } catch {
-    return { ok: false, host: hostId(host), target, code: "SKILL_FINALIZE_FAILED" };
-  }
+  return withSkillHostLock(host, () => {
+    try {
+      rmSync(receipt.backup_path, { recursive: true, force: true });
+      return { ok: true, host: hostId(host), target, removed: true };
+    } catch {
+      return { ok: false, host: hostId(host), target, code: "SKILL_FINALIZE_FAILED" };
+    }
+  }, { createParent: false, lockTimeoutMs, staleLockMs });
 }
 
 /**
@@ -328,6 +568,8 @@ export function installSkillBundle({
   platform = process.platform,
   profile = "cli",
   replaceProfile = false,
+  lockTimeoutMs = SKILL_HOST_LOCK_WAIT_MS,
+  staleLockMs = SKILL_HOST_LOCK_STALE_MS,
 } = {}) {
   if (profile !== "cli") {
     throw new Error(`SKILL_PROFILE_INVALID: this product installs only the cli profile, received ${String(profile)}`);
@@ -338,48 +580,50 @@ export function installSkillBundle({
       `SKILL_PROFILE_MISMATCH: requested the ${profile} profile but the bundle declares ${String(declared)}`,
     );
   }
-  const active = installedProfile(host);
-  // Replacing the retired MCP copy is part of converging to the only supported
-  // entry. The normal staging and rollback path still preserves the old copy.
-  const retiringMcp = active === "mcp" && profile === "cli";
-  if (active && active !== profile && !replaceProfile && !retiringMcp) {
-    throw new Error(
-      `SKILL_PROFILE_REPLACE_REFUSED: this host has the ${active} profile installed; `
-      + `pass replaceProfile to switch it to ${profile}`,
-    );
-  }
-  const relocated = relocateLegacySkillArtifacts({ host });
-  const staged = stageSkillBundle({ host, bundlePath, manifest, validate, routes, profile });
-  try {
-    const receipt = activateSkillBundle({ host, stagedPath: staged.stagedPath, platform });
-    receipt.entry_profile = profile;
-    receipt.replaced_profile = active;
-    const verified = validate ? verifySkillBundle({ host, manifest, routes, profile }) : { ok: true, host: hostId(host), skipped: true };
-    if (!verified.ok) {
-      rollbackSkillBundle({ host, receipt, platform });
-      throw new Error(verified.error || "SKILL_VERIFY_FAILED");
+  return withSkillHostLock(host, () => {
+    const active = installedProfile(host);
+    // Replacing the retired MCP copy is part of converging to the only supported
+    // entry. The normal staging and rollback path still preserves the old copy.
+    const retiringMcp = active === "mcp" && profile === "cli";
+    if (active && active !== profile && !replaceProfile && !retiringMcp) {
+      throw new Error(
+        `SKILL_PROFILE_REPLACE_REFUSED: this host has the ${active} profile installed; `
+        + `pass replaceProfile to switch it to ${profile}`,
+      );
     }
-    // The receipt is the only durable record of which entry a host runs.
-    // Writing it after activation keeps that record with the bundle it
-    // describes, so a later verification can fail loudly rather than pass on
-    // a Skill that was swapped underneath it.
-    writeReceipt(host, hostPath(host), receipt);
-    const onDisk = installedProfile(host);
-    if (onDisk !== profile) {
-      rollbackSkillBundle({ host, receipt, platform });
-      throw new Error(`SKILL_PROFILE_VERIFY_FAILED: host reports the ${String(onDisk)} profile after installing ${profile}`);
+    const relocated = relocateLegacySkillArtifacts({ host });
+    const staged = stageSkillBundle({ host, bundlePath, manifest, validate, routes, profile });
+    try {
+      const receipt = activateSkillBundle({ host, stagedPath: staged.stagedPath, platform, lockTimeoutMs, staleLockMs });
+      receipt.entry_profile = profile;
+      receipt.replaced_profile = active;
+      const verified = validate ? verifySkillBundle({ host, manifest, routes, profile }) : { ok: true, host: hostId(host), skipped: true };
+      if (!verified.ok) {
+        rollbackSkillBundle({ host, receipt, platform, lockTimeoutMs, staleLockMs });
+        throw new Error(verified.error || "SKILL_VERIFY_FAILED");
+      }
+      // The receipt is the only durable record of which entry a host runs.
+      // Writing it after activation keeps that record with the bundle it
+      // describes, so a later verification can fail loudly rather than pass on
+      // a Skill that was swapped underneath it.
+      writeReceipt(host, hostPath(host), receipt);
+      const onDisk = installedProfile(host);
+      if (onDisk !== profile) {
+        rollbackSkillBundle({ host, receipt, platform, lockTimeoutMs, staleLockMs });
+        throw new Error(`SKILL_PROFILE_VERIFY_FAILED: host reports the ${String(onDisk)} profile after installing ${profile}`);
+      }
+      return {
+        ok: true,
+        host: hostId(host),
+        entry_profile: profile,
+        replaced_profile: active,
+        receipt,
+        verified,
+        relocated_legacy: relocated.moved,
+      };
+    } catch (error) {
+      rmSync(staged.stagedPath, { recursive: true, force: true });
+      throw error;
     }
-    return {
-      ok: true,
-      host: hostId(host),
-      entry_profile: profile,
-      replaced_profile: active,
-      receipt,
-      verified,
-      relocated_legacy: relocated.moved,
-    };
-  } catch (error) {
-    rmSync(staged.stagedPath, { recursive: true, force: true });
-    throw error;
-  }
+  }, { createParent: true, lockTimeoutMs, staleLockMs });
 }

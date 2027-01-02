@@ -198,3 +198,285 @@ test("ignores pending handoff resolution after unmount without scheduling a leak
   });
   expect(vi.getTimerCount()).toBe(0);
 });
+
+import {
+  AgentHandoffProvider,
+  buildAgentRunsQueryForSlot,
+  computeActiveSlotKey,
+  normalizeDailyScheduleEmailIds,
+  type AgentRunDto,
+  type AgentsListResponse,
+  type ProviderStatusDto,
+} from "../agent-handoff";
+
+function makeProvider(overrides: Partial<ProviderStatusDto> = {}): ProviderStatusDto {
+  return {
+    providerId: "workbuddy",
+    displayName: "WorkBuddy",
+    priority: 0,
+    enabled: true,
+    isDefault: true,
+    preferredTransport: "acp",
+    activeTransport: "acp",
+    customBinaryPath: null,
+    minVersionHint: "1.0.0",
+    installPageUrl: "https://www.workbuddy.ai/download",
+    acpUpgradeCommand: null,
+    health: {
+      runtime: "acp_ready",
+      auth: "likely_ready",
+      cli: "ready",
+      skill: "current",
+      cliFixCommand: null,
+      loginHint: null,
+    },
+    ...overrides,
+  };
+}
+
+function makeRun(overrides: Partial<AgentRunDto> = {}): AgentRunDto {
+  return {
+    runId: "ar_100",
+    providerId: "workbuddy",
+    transport: "acp",
+    sourceKind: "email",
+    emailId: 10,
+    emailIds: [],
+    threadId: "thread-shared",
+    attachmentId: null,
+    title: "测试邮件",
+    status: "running",
+    latestTurnIndex: 1,
+    artifacts: { draftIds: [], todoIds: [] },
+    errorCode: null,
+    errorMessage: null,
+    skillReady: true,
+    createdAt: "2027-01-01T00:00:00.000Z",
+    updatedAt: "2027-01-01T00:00:00.000Z",
+    completedAt: null,
+    ...overrides,
+  };
+}
+
+test("computes collision-free activeSlotKey tuples aligned 1-to-1 with GET /api/agent-runs", () => {
+  // Email ignores threadId so two emails in the same thread never collide.
+  expect(computeActiveSlotKey("email", { emailId: 10, threadId: "t1" }, 10)).toBe('["email",10]');
+  expect(computeActiveSlotKey("email", { emailId: 11, threadId: "t1" }, 11)).toBe('["email",11]');
+  expect(computeActiveSlotKey("all_attachments", { emailId: 10 }, 10)).toBe('["all_attachments",10]');
+  expect(computeActiveSlotKey("attachment", { emailId: 10, attachmentId: 99 }, "10:99")).toBe('["attachment",99]');
+  expect(computeActiveSlotKey("thread", { emailId: 10, threadId: "t1" }, 10)).toBe('["thread","tid","t1"]');
+  expect(computeActiveSlotKey("thread", { emailId: 10 }, 10)).toBe('["thread","eid",10]');
+  expect(computeActiveSlotKey("daily_schedule")).toBe('["daily_schedule"]');
+
+  expect(buildAgentRunsQueryForSlot("email", { emailId: 10, threadId: "t1" }, 10)).toEqual({
+    sourceKind: "email",
+    emailId: 10,
+  });
+  expect(buildAgentRunsQueryForSlot("all_attachments", { emailId: 10 }, 10)).toEqual({
+    sourceKind: "all_attachments",
+    emailId: 10,
+  });
+  expect(buildAgentRunsQueryForSlot("attachment", { emailId: 10, attachmentId: 99 })).toEqual({
+    sourceKind: "attachment",
+    attachmentId: 99,
+  });
+  expect(buildAgentRunsQueryForSlot("thread", { emailId: 10, threadId: "t1" })).toEqual({
+    sourceKind: "thread",
+    threadId: "t1",
+  });
+  expect(buildAgentRunsQueryForSlot("thread", { emailId: 10 })).toEqual({
+    sourceKind: "thread",
+    emailId: 10,
+    threadIdNull: "1",
+  });
+  expect(buildAgentRunsQueryForSlot("daily_schedule")).toEqual({
+    sourceKind: "daily_schedule",
+  });
+  expect(normalizeDailyScheduleEmailIds([3, -1, 0, 3, 5, "x", 2.5])).toEqual([3, 5]);
+  expect(normalizeDailyScheduleEmailIds(undefined)).toEqual([]);
+});
+
+test("4-state Split Button isolates activeSlotKey across sibling buttons and same-thread emails", async () => {
+  const createdRuns: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/agent-runs" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body || "{}"));
+      createdRuns.push({ url, body });
+      return new Response(
+        JSON.stringify({
+          run: makeRun({
+            runId: `ar_${createdRuns.length}`,
+            sourceKind: body.sourceKind,
+            emailId: body.meta?.emailId ?? null,
+            threadId: body.meta?.threadId ?? null,
+            attachmentId: body.meta?.attachmentId ?? null,
+            providerId: body.providerId || "workbuddy",
+            status: "running",
+          }),
+          turn: {
+            turnId: "t_1",
+            runId: `ar_${createdRuns.length}`,
+            turnIndex: 1,
+            sessionReset: false,
+            userPrompt: body.prompt,
+            assistantMarkdown: "",
+            status: "running",
+            stopReason: null,
+            usage: null,
+            errorCode: null,
+            errorMessage: null,
+            createdAt: "2027-01-01T00:00:00.000Z",
+            updatedAt: "2027-01-01T00:00:00.000Z",
+            completedAt: null,
+          },
+          deduplicated: false,
+        }),
+        { status: 201 },
+      );
+    }
+    return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const onOpenAgentHub = vi.fn();
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: "workbuddy",
+    isDesktopShell: false,
+    providers: [
+      makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", priority: 0, enabled: true, isDefault: true }),
+      makeProvider({ providerId: "codex", displayName: "Codex", priority: 1, enabled: true, isDefault: false }),
+    ],
+  };
+
+  await renderAction(
+    <AgentHandoffProvider initialAgents={initialAgents} onOpenAgentHub={onOpenAgentHub}>
+      <div data-testid="btn-email-10">
+        <AgentPromptAction prompt="EMAIL 10" resetKey={10} sourceKind="email" meta={{ emailId: 10, threadId: "thread-shared" }} />
+      </div>
+      <div data-testid="btn-email-11">
+        <AgentPromptAction prompt="EMAIL 11" resetKey={11} sourceKind="email" meta={{ emailId: 11, threadId: "thread-shared" }} />
+      </div>
+      <div data-testid="btn-all-att-10">
+        <AgentPromptAction prompt="ALL ATT 10" resetKey={10} sourceKind="all_attachments" meta={{ emailId: 10 }} />
+      </div>
+      <div data-testid="btn-thread-shared">
+        <AgentPromptAction prompt="THREAD" resetKey={10} sourceKind="thread" meta={{ emailId: 10, threadId: "thread-shared" }} />
+      </div>
+    </AgentHandoffProvider>,
+  );
+
+  const email10Btn = container.querySelector<HTMLButtonElement>('[data-testid="btn-email-10"] button.agent-prompt-action__btn')!;
+  const email11Btn = container.querySelector<HTMLButtonElement>('[data-testid="btn-email-11"] button.agent-prompt-action__btn')!;
+  const allAtt10Btn = container.querySelector<HTMLButtonElement>('[data-testid="btn-all-att-10"] button.agent-prompt-action__btn')!;
+  const threadBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-thread-shared"] button.agent-prompt-action__btn')!;
+
+  expect(email10Btn.textContent).toContain("交给 WorkBuddy");
+  await act(async () => {
+    email10Btn.click();
+    await Promise.resolve();
+  });
+
+  // Only email-10 is busy; email-11 (same threadId!), all_attachments-10 (same resetKey!), and thread remain idle.
+  expect(email10Btn.getAttribute("aria-busy")).toBe("true");
+  expect(email11Btn.getAttribute("aria-busy")).toBeNull();
+  expect(allAtt10Btn.getAttribute("aria-busy")).toBeNull();
+  expect(threadBtn.getAttribute("aria-busy")).toBeNull();
+  expect(createdRuns).toHaveLength(1);
+
+  // Clicking busy email-10 again focuses drawer without creating a duplicate run.
+  await act(async () => {
+    email10Btn.click();
+    await Promise.resolve();
+  });
+  expect(createdRuns).toHaveLength(1);
+
+  // Dropdown on email-11 allows one-shot Codex run without changing global default.
+  const caret11 = container.querySelector<HTMLButtonElement>('[data-testid="btn-email-11"] button.agent-prompt-action__split-caret')!;
+  await act(async () => {
+    caret11.click();
+  });
+  const oneShotCodex = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    .find((el) => el.textContent?.includes("本次交给 Codex"));
+  expect(oneShotCodex).toBeDefined();
+  await act(async () => {
+    oneShotCodex!.click();
+    await Promise.resolve();
+  });
+  expect(createdRuns).toHaveLength(2);
+  expect(createdRuns[1].body.providerId).toBe("codex");
+  expect(fetchMock.mock.calls.some(([u]) => u === "/api/agents/default")).toBe(false);
+
+  // Dropdown "打开 AI Agent 接入中心…" triggers callback.
+  await act(async () => {
+    caret11.click();
+  });
+  const hubItem = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    .find((el) => el.textContent?.includes("打开 AI Agent 接入中心"));
+  await act(async () => {
+    hubItem!.click();
+  });
+  expect(onOpenAgentHub).toHaveBeenCalledTimes(1);
+});
+
+test("Quick Connect popover connects ready provider and preserves connection when createRun returns 403 SPAM_BLOCKED", async () => {
+  const connectedProvider = makeProvider({ providerId: "workbuddy", enabled: true, isDefault: true });
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/agents/workbuddy/connect" && init?.method === "POST") {
+      return new Response(
+        JSON.stringify({
+          provider: connectedProvider,
+          handshake: { transport: "acp", protocolVersion: 1, latencyMs: 120 },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "/api/agents") {
+      return new Response(
+        JSON.stringify({
+          defaultProviderId: "workbuddy",
+          isDesktopShell: false,
+          providers: [connectedProvider],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "/api/agent-runs" && init?.method === "POST") {
+      return new Response(
+        JSON.stringify({ code: "SPAM_BLOCKED", message: "垃圾邮件已阻断 Agent 分析", retryable: false }),
+        { status: 403 },
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: null,
+    isDesktopShell: false,
+    providers: [
+      makeProvider({ providerId: "workbuddy", enabled: false, isDefault: false }),
+    ],
+  };
+
+  await renderAction(
+    <AgentHandoffProvider initialAgents={initialAgents}>
+      <AgentPromptAction prompt="SPAM PROMPT" resetKey={42} sourceKind="email" meta={{ emailId: 42 }} />
+    </AgentHandoffProvider>,
+  );
+
+  // Clicking primary button opens Quick Connect popover.
+  await clickButton("交给 Agent");
+  const popover = container.querySelector('[data-testid="agent-quick-connect-popover"]');
+  expect(popover).not.toBeNull();
+  expect(popover?.textContent).toContain("检测到 WorkBuddy → 一键接入并开始分析");
+
+  await clickButton("一键接入并开始分析");
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Even though POST /api/agent-runs returned 403 SPAM_BLOCKED, WorkBuddy stays connected!
+  expect(container.textContent).toContain("交给 WorkBuddy");
+  expect(container.querySelector('[data-testid="agent-quick-connect-popover"]')).toBeNull();
+});

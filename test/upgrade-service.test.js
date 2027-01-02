@@ -533,7 +533,14 @@ test("fresh preparation allows deployed policy files and rejects orphaned applic
       assert.equal(verified.ok, true, JSON.stringify(verified.problems));
       assert.equal(verified.tables, 51);
       assert.deepEqual([...verified.incremental_tables].sort(), [
-        "daily_report_emails", "daily_reports", "priority_rule_history_receipts",
+        "agent_connections",
+        "agent_run_artifacts",
+        "agent_run_events",
+        "agent_run_turns",
+        "agent_runs",
+        "daily_report_emails",
+        "daily_reports",
+        "priority_rule_history_receipts",
       ]);
       assert.equal(candidate.prepare("PRAGMA user_version").get().user_version, 2);
     } finally { candidate.close(); }

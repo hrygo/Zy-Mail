@@ -1,0 +1,124 @@
+/**
+ * Pre-Import test sandbox bootstrap for Agent Handoff & ACP test suites.
+ *
+ * Every new `test/*.test.js` in the agent-handoff suite MUST import this module
+ * as its very first static import (`import "./helpers/agent-test-env.js";`) so
+ * process-level environment variables are redirected BEFORE `src/paths.js` or
+ * `src/db/index.js` freeze their module-level path constants.
+ */
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const ORIGINAL_HOST_HOME = process.env.HOME || process.env.USERPROFILE || "";
+export const ORIGINAL_ZYMAIL_HOME = process.env.ZYMAIL_HOME || "";
+
+export const AGENT_TEST_PROCESS_ROOT = mkdtempSync(join(tmpdir(), "zymail-agent-test-"));
+
+const processDirs = {
+  HOME: join(AGENT_TEST_PROCESS_ROOT, "home"),
+  USERPROFILE: join(AGENT_TEST_PROCESS_ROOT, "home"),
+  ZYMAIL_HOME: join(AGENT_TEST_PROCESS_ROOT, "zymail"),
+  XDG_CONFIG_HOME: join(AGENT_TEST_PROCESS_ROOT, "xdg-config"),
+  XDG_DATA_HOME: join(AGENT_TEST_PROCESS_ROOT, "xdg-data"),
+  APPDATA: join(AGENT_TEST_PROCESS_ROOT, "appdata"),
+  LOCALAPPDATA: join(AGENT_TEST_PROCESS_ROOT, "localappdata"),
+};
+
+for (const dir of new Set(Object.values(processDirs))) {
+  mkdirSync(dir, { recursive: true });
+}
+
+for (const [key, value] of Object.entries(processDirs)) {
+  process.env[key] = value;
+}
+
+delete process.env.OPENAI_API_KEY;
+delete process.env.ANTHROPIC_API_KEY;
+
+const activeContexts = new Set();
+
+function safeRemoveDir(dirPath) {
+  if (!dirPath) return;
+  try {
+    rmSync(dirPath, { recursive: true, force: true });
+  } catch {
+    // Best-effort cleanup on process exit.
+  }
+}
+
+process.on("exit", () => {
+  for (const ctx of activeContexts) {
+    try { ctx.db?.close?.(); } catch {}
+  }
+  activeContexts.clear();
+  safeRemoveDir(AGENT_TEST_PROCESS_ROOT);
+});
+
+// Load DB helpers only AFTER the 7 path variables are redirected and API keys stripped.
+const { createDatabase } = await import("../../src/db/driver.js");
+const { initSchema } = await import("../../src/db/index.js");
+
+/**
+ * Allocate an isolated per-test sandbox with its own SQLite database,
+ * `zymailHome`, `attachmentRoot`, sanitized `env`, and explicit `cleanup()`.
+ *
+ * Call `await cleanup()` in `afterEach` to close SQLite handles immediately
+ * and remove the per-test directory.
+ */
+export function createIsolatedAgentTestContext({ dbMode = "file" } = {}) {
+  const caseRoot = mkdtempSync(join(AGENT_TEST_PROCESS_ROOT, "case-"));
+  const home = join(caseRoot, "home");
+  const zymailHome = join(caseRoot, "zymail");
+  const dataDir = join(zymailHome, "data");
+  const attachmentRoot = join(dataDir, "attachments");
+  const xdgConfigHome = join(caseRoot, "xdg-config");
+  const xdgDataHome = join(caseRoot, "xdg-data");
+  const appData = join(caseRoot, "appdata");
+  const localAppData = join(caseRoot, "localappdata");
+
+  for (const dir of [home, zymailHome, dataDir, attachmentRoot, xdgConfigHome, xdgDataHome, appData, localAppData]) {
+    mkdirSync(dir, { recursive: true });
+  }
+
+  const dbPath = dbMode === "memory" ? ":memory:" : join(dataDir, "mail.db");
+  const db = createDatabase(dbPath);
+  db.pragma("journal_mode = WAL");
+  initSchema(db, { appVersion: "2.7.0-test" });
+
+  const env = { ...process.env };
+  delete env.OPENAI_API_KEY;
+  delete env.ANTHROPIC_API_KEY;
+  env.HOME = home;
+  env.USERPROFILE = home;
+  env.ZYMAIL_HOME = zymailHome;
+  env.XDG_CONFIG_HOME = xdgConfigHome;
+  env.XDG_DATA_HOME = xdgDataHome;
+  env.APPDATA = appData;
+  env.LOCALAPPDATA = localAppData;
+
+  let cleaned = false;
+  const ctx = {
+    caseRoot,
+    home,
+    db,
+    dbPath,
+    zymailHome,
+    attachmentRoot,
+    env,
+    async cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      activeContexts.delete(ctx);
+      try {
+        db.close();
+      } catch {
+        // Ignore already-closed handle.
+      }
+      safeRemoveDir(caseRoot);
+    },
+  };
+
+  activeContexts.add(ctx);
+  return ctx;
+}

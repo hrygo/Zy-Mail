@@ -17,6 +17,7 @@ import "./styles/search.css";
 import "./styles/update.css";
 import "./styles/ui.css";
 import "./styles/desktop-bridge.css";
+import "./styles/agent-handoff.css";
 
 function ZyMailBrandMark() {
   return (

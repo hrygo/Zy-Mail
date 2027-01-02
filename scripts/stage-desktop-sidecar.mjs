@@ -62,9 +62,13 @@ export function stageProductionNodeModules(rootDir, outDir) {
     if (existsSync(subPkgPath)) {
       try {
         const subPkg = JSON.parse(readFileSync(subPkgPath, "utf8"));
+        const requiredPeers = Object.keys(subPkg.peerDependencies || {}).filter(
+          (dep) => subPkg.peerDependenciesMeta?.[dep]?.optional !== true,
+        );
         for (const dep of [
           ...Object.keys(subPkg.dependencies || {}),
           ...Object.keys(subPkg.optionalDependencies || {}),
+          ...requiredPeers,
         ]) {
           if (!visited.has(dep) && !PLAYWRIGHT_PKG_RE.test(dep)) {
             queue.push(dep);

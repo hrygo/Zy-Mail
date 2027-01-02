@@ -1089,6 +1089,31 @@ function invocationWrites(subcommand) {
   return ["prepare", "prepare-template", "create", "revise", "preview", "send", "cancel"].includes(subcommand);
 }
 
+const AGENT_RUN_ID_PATTERN = /^ar_[A-Za-z0-9_-]+$/;
+
+function isIgnorableArtifactRecordError(error) {
+  const code = String(error?.code || "");
+  const errcode = Number(error?.errcode);
+  const message = String(error?.message || "");
+  if (code.includes("READONLY") || /readonly/i.test(message)) return false;
+  if (code === "SQLITE_CONSTRAINT_FOREIGNKEY" || errcode === 787) return true;
+  if (/FOREIGN KEY constraint failed/i.test(message)) return true;
+  if (/no such table:\s*agent_run_artifacts/i.test(message)) return true;
+  return false;
+}
+
+function recordDraftArtifactIfPersisted(db, draftId) {
+  const runId = process.env.ZYMAIL_AGENT_RUN_ID;
+  if (!runId || !AGENT_RUN_ID_PATTERN.test(runId) || !draftId) return;
+  try {
+    db.prepare(
+      "INSERT OR IGNORE INTO agent_run_artifacts (run_id, artifact_kind, artifact_id, created_at) VALUES (?, 'draft', ?, ?)",
+    ).run(runId, String(draftId), new Date().toISOString());
+  } catch (error) {
+    if (!isIgnorableArtifactRecordError(error)) throw error;
+  }
+}
+
 async function run() {
   let invocation;
   try {
@@ -1181,6 +1206,7 @@ async function run() {
       write = false;
     } else if (invocation.subcommand === "create") {
       data = await service.createDraft(input);
+      recordDraftArtifactIfPersisted(db, data?.draft_id);
       return emit(createResult(data, input.actor), 0);
     } else if (invocation.subcommand === "prepare") {
       // Validation, local-file import and creation as one keyed operation, so
@@ -1218,6 +1244,7 @@ async function run() {
         }), 10);
       }
       data = prepared;
+      recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id);
       return emit(resultFor("prepare", prepared, { write: !prepared.replayed }), 0);
     } else if (invocation.subcommand === "prepare-template") {
       const prepared = await prepareDraft({
@@ -1245,6 +1272,7 @@ async function run() {
       }
       preparationReplayed = prepared.replayed === true;
       if (!invocation.preview) {
+        recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id);
         return emit(resultFor("prepare-template", { ...prepared, template: templateArtifact }, { write: !prepared.replayed }), 0);
       }
       const { grants } = createMailDraftWorkflow({ db, objectStore: createObjectStore() });
@@ -1266,9 +1294,11 @@ async function run() {
           recipients: prepared.recipients,
         },
       };
+      recordDraftArtifactIfPersisted(db, prepared?.draft?.draft_id ?? data?.draft_id);
       return emit(previewResult(data, draftPreviewWarnings({ db, preview: preview.preview }), !prepared.replayed || !preview.replayed), 0);
     } else if (invocation.subcommand === "revise") {
       data = await service.appendRevision(invocation.draftId, input);
+      recordDraftArtifactIfPersisted(db, data?.draft_id ?? invocation.draftId);
       return emit(createResult(data, input.actor, "DRAFT_REVISED", "Draft revision created"), 0);
     } else if (invocation.subcommand === "cancel") {
       data = service.cancelDraft(invocation.draftId, {

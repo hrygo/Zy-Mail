@@ -2324,7 +2324,6 @@ export function MailDetail({
                     prompt={allAttachmentsPrompt.prompt}
                     resetKey={email.id}
                     compact
-                  
                     sourceKind="all_attachments"
                     meta={{ title: email.subject || undefined, emailId: email.id }}
                   />
@@ -2428,7 +2427,6 @@ export function MailDetail({
                             prompt={attachmentPrompt.prompt}
                             resetKey={`${email.id}:${att.id}`}
                             compact
-                          
                             sourceKind="attachment"
                             meta={{ title: att.filename || email.subject || undefined, emailId: email.id, attachmentId: att.id }}
                           />
@@ -2553,7 +2551,6 @@ export function MailDetail({
                         prompt={threadPrompt.prompt}
                         resetKey={email.id}
                         compact
-                      
                         sourceKind="thread"
                         meta={{ title: threadData.summary.subject || email.subject || undefined, emailId: email.id, threadId: threadData.thread_id || undefined }}
                       />

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 import { getDb, initSchema } from "../../src/db/index.js";
+import { isAgentHandoffCaller } from "../../src/domain/agent-handoff/cli-command-policy.js";
+import { nonSpamEmailSqlPredicate } from "../../src/services/agent-spam-guard.js";
 import {
   registerEmailAttachmentResource,
   registerEmailAttachmentsForEmail,
@@ -249,7 +251,15 @@ async function run() {
     registered = outcome.registered;
     errors = outcome.errors;
   } else {
-    const rows = db.prepare("SELECT id FROM attachments WHERE resource_id IS NULL").all();
+    const rows = isAgentHandoffCaller()
+      ? db.prepare(`
+          SELECT a.id
+          FROM attachments a
+          JOIN emails e ON e.id = a.email_id
+          WHERE a.resource_id IS NULL
+            AND ${nonSpamEmailSqlPredicate("e")}
+        `).all()
+      : db.prepare("SELECT id FROM attachments WHERE resource_id IS NULL").all();
     for (const row of rows) {
       try {
         registered.push(await registerEmailAttachmentResource({ db, attachmentId: row.id }));

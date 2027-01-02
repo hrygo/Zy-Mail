@@ -7,10 +7,10 @@
   "allow_downgrade": false,
   "target_schema": {
     "epoch": 2,
-    "migration_head": "v2-005-priority-rule-history",
-    "schema_hash": "sha256:855576276e79178ddf3ba092e3541bc27c11a7da7d29206efd53231ac0f12e8c",
+    "migration_head": "v2-006-agent-handoff-runtime",
+    "schema_hash": "sha256:a30f75592a6c868bd2d6abc4a27e5220c71d541021a9ba310d01c3fb0311d6f7",
     "checksum": "sha256:cddea00a3a6066b6f61b82becc3389160af1260516b669c6227190fbc12db355",
-    "schema_fingerprint": "sha256:6556f525aebdd6ad9bfe3ce65efbb64649d97047f1ad4e98d714284920c9675d"
+    "schema_fingerprint": "sha256:e73412d6b5e1813de5804b47265e7ece28f45038324357e89cbf71be2a5f503a"
   },
   "routes": [
     "fresh",
@@ -20,10 +20,10 @@
     "resume"
   ],
   "catalog_hash": "sha256:29848cf0201485625c31f6276db00642c85ba490d4810118ea31e63086a79b77",
-  "migration_bundle_hash": "sha256:7414aa236433cdaf92ae7dc92d1da3a32dcf2557f62d6b65665ab61f0510b1f4",
+  "migration_bundle_hash": "sha256:cf0bb5dc863fef50c04188e6cb064fa16422832057248181621b64cf952a9b74",
   "contract": "executable",
-  "current_schema": "v2-005-priority-rule-history",
-  "workspace_schema": "v2-005-priority-rule-history",
+  "current_schema": "v2-006-agent-handoff-runtime",
+  "workspace_schema": "v2-006-agent-handoff-runtime",
   "direct_upgrades": [
     {
       "version": "2.6.0",
@@ -82,5 +82,5 @@
     "historical_fingerprint": "disabled",
     "legacy_files_contract": "disabled"
   },
-  "policy_hash": "sha256:3cecd684cdb21765af3690da774ab0f1e2af73e966b358f67031df80b68f2240"
+  "policy_hash": "sha256:e591a79a4d1cdb68b23f58ac9eea92fa83cecf2dc5c76318f0706666d256a1fa"
 }

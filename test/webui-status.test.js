@@ -433,4 +433,142 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it("exposes snake_case agent_runtime summary and maps automation.agent within closed 7-state union", async () => {
+    const ALLOWED_STATES = new Set(["healthy", "unknown", "not_started", "stale", "failed", "needs_action", "disabled"]);
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const app = await buildWebuiServer({ db, backgroundSync: false });
+    try {
+      // 1. No enabled providers -> not_started
+      const res = await app.inject({ method: "GET", url: "/api/status" });
+      assert.equal(res.statusCode, 200);
+      const json = res.json();
+      assert.deepEqual(json.agent_runtime, {
+        default_provider_id: null,
+        enabled_providers: [],
+        active_runs: 0,
+        warm_workers: 0,
+        totals_by_status: {
+          running: 0,
+          waiting_permission: 0,
+          completed: 0,
+          failed: 0,
+          cancelled: 0,
+        },
+        last_error_code: null,
+      });
+      const initialAgent = json.components.find((c) => c.id === "automation.agent");
+      assert.equal(initialAgent.state, "not_started");
+      assert.ok(ALLOWED_STATES.has(initialAgent.state));
+
+      // 2. Enabled provider healthy -> healthy (and does not degrade overall)
+      const healthyStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: {
+          default_provider_id: "workbuddy",
+          enabled_providers: ["workbuddy"],
+          active_runs: 1,
+          warm_workers: 2,
+          totals_by_status: {
+            running: 1,
+            waiting_permission: 0,
+            completed: 3,
+            failed: 0,
+            cancelled: 0,
+          },
+          last_error_code: null,
+        },
+        agentRuntimeProviders: [
+          {
+            providerId: "workbuddy",
+            health: { runtime: "acp_ready", auth: "verified", cli: "ready", skill: "current" },
+          },
+        ],
+      });
+      const healthyComp = healthyStatus.components.find((c) => c.id === "automation.agent");
+      assert.equal(healthyComp.state, "healthy");
+      assert.equal(healthyStatus.agent_runtime.warm_workers, 2);
+      assert.ok(ALLOWED_STATES.has(healthyComp.state));
+
+      // 3. Enabled provider with health issue -> needs_action
+      const authIssueStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: {
+          default_provider_id: "workbuddy",
+          enabled_providers: ["workbuddy"],
+          active_runs: 0,
+          warm_workers: 0,
+          totals_by_status: { running: 0, waiting_permission: 0, completed: 0, failed: 1, cancelled: 0 },
+          last_error_code: "AGENT_AUTH_REQUIRED",
+        },
+        agentRuntimeProviders: [
+          {
+            providerId: "workbuddy",
+            health: { runtime: "acp_ready", auth: "auth_required", cli: "ready", skill: "current" },
+          },
+        ],
+      });
+      assert.equal(authIssueStatus.components.find((c) => c.id === "automation.agent").state, "needs_action");
+
+      // 4. Storage initialization error -> failed
+      const initErrStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeInitError: "AGENT_RUNTIME_STORAGE_ERROR",
+      });
+      const failedComp = initErrStatus.components.find((c) => c.id === "automation.agent");
+      assert.equal(failedComp.state, "failed");
+      assert.ok(ALLOWED_STATES.has(failedComp.state));
+
+      // 5. Fallback query reads enabled agent_connections from DB with warm_workers: 0
+      const nowIso = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO agent_connections (
+          provider_id, enabled, is_default, preferred_transport, custom_binary_path, created_at, updated_at
+        ) VALUES ('workbuddy', 1, 1, 'acp', NULL, ?, ?)
+      `).run(nowIso, nowIso);
+      const fallbackStatus = getSystemStatus({ db, probeSearch: false });
+      assert.equal(fallbackStatus.agent_runtime.default_provider_id, "workbuddy");
+      assert.deepEqual(fallbackStatus.agent_runtime.enabled_providers, ["workbuddy"]);
+      assert.equal(fallbackStatus.agent_runtime.warm_workers, 0);
+      assert.equal(fallbackStatus.components.find((c) => c.id === "automation.agent").state, "healthy");
+
+      // 6. Sanitizer strips unknown fields / raw error messages
+      const sanitizedStatus = getSystemStatus({
+        db,
+        probeSearch: false,
+        agentRuntimeSummary: {
+          default_provider_id: "invalid-provider",
+          enabled_providers: ["codex", "unknown"],
+          active_runs: -5,
+          warm_workers: 1,
+          totals_by_status: { running: 1, completed: 2, secret: 99 },
+          last_error_code: "raw error text with /Users/alice",
+          user_prompt: "SHOULD_NOT_APPEAR",
+        },
+      });
+      assert.deepEqual(sanitizedStatus.agent_runtime, {
+        default_provider_id: null,
+        enabled_providers: ["codex"],
+        active_runs: 0,
+        warm_workers: 1,
+        totals_by_status: {
+          running: 1,
+          waiting_permission: 0,
+          completed: 2,
+          failed: 0,
+          cancelled: 0,
+        },
+        last_error_code: null,
+      });
+      assert.equal(JSON.stringify(sanitizedStatus).includes("SHOULD_NOT_APPEAR"), false);
+      assert.equal(JSON.stringify(sanitizedStatus).includes("/Users/alice"), false);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });

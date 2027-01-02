@@ -8,8 +8,9 @@
  * raw_only local-parse guidance, and strict UTF-8 byte-budget degradation.
  */
 import { extname } from "node:path";
+import { isAgentHandoffCaller } from "../../domain/agent-handoff/cli-command-policy.js";
 import { LEVEL_SUBQUERY } from "./level-subquery.js";
-import { EFFECTIVE_TRIAGE_SQL } from "./mail-query-sql.js";
+import { EFFECTIVE_TRIAGE_SQL, nonSpamEmailSqlPredicate } from "./mail-query-sql.js";
 
 // Legacy collaborators (constants, policy, parsers, contextBundleDeps.paths, ids, attachment reads)
 // are injected by the src/services/agent-context-bundle.js facade.
@@ -344,6 +345,28 @@ function selectEmailRows(db, whereClause, params) {
   `).all(...params);
 }
 
+function isSpamEmailRow(db, emailId) {
+  const row = db.prepare(`
+    SELECT 1 AS is_spam
+    FROM emails e
+    WHERE e.id = ?
+      AND NOT (${nonSpamEmailSqlPredicate("e")})
+    LIMIT 1
+  `).get(emailId);
+  return Boolean(row);
+}
+
+function isSpamThreadRow(db, threadId) {
+  const row = db.prepare(`
+    SELECT 1 AS has_spam
+    FROM emails e
+    WHERE e.thread_id = ?
+      AND NOT (${nonSpamEmailSqlPredicate("e")})
+    LIMIT 1
+  `).get(threadId);
+  return Boolean(row);
+}
+
 function findSubjectBridgedSiblings(db, anchorRow, existingIds) {
   const subjectKey = contextBundleDeps.normalizeSubject(anchorRow?.subject);
   if (!subjectKey || subjectKey.length < MIN_SUBJECT_BRIDGE_LEN) {
@@ -360,6 +383,9 @@ function findSubjectBridgedSiblings(db, anchorRow, existingIds) {
     `${contextBundleDeps.compactSqlExpression("e.subject")} LIKE ? ESCAPE '\\'`,
     `(${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'`,
   ];
+  if (isAgentHandoffCaller()) {
+    whereParts.push(nonSpamEmailSqlPredicate("e"));
+  }
   const queryParams = [pattern];
   if (anchorValid) {
     const sqlWindowMs = SUBJECT_BRIDGE_WINDOW_MS + (24 * 60 * 60 * 1000);
@@ -402,6 +428,22 @@ function resolveAnchor(db, normalized) {
     }
     const focus = focusRows[0];
     const threadId = nullIfBlank(focus.thread_id);
+    if (isAgentHandoffCaller()) {
+      if (isSpamEmailRow(db, focus.id)) {
+        throw new ContextBundleError(
+          "SPAM_BLOCKED",
+          "Email is classified as spam and blocked from agent access",
+          { status: 403 },
+        );
+      }
+      if (threadId && isSpamThreadRow(db, threadId)) {
+        throw new ContextBundleError(
+          "SPAM_BLOCKED",
+          "Thread contains spam email and is blocked from agent access",
+          { status: 403 },
+        );
+      }
+    }
     const baseRows = threadId
       ? selectEmailRows(db, "WHERE e.thread_id = ?", [threadId]).map((r) => ({ ...r, _match_source: "thread_id" }))
       : [{ ...focus, _match_source: "focus" }];
@@ -448,6 +490,13 @@ function resolveAnchor(db, normalized) {
         "CONTEXT_BUNDLE_THREAD_NOT_FOUND",
         "Thread is not available",
         { status: 404, nextAction: { code: "SEARCH_FIRST", command: "zy-mail query search --limit 10 --agent-json" } },
+      );
+    }
+    if (isAgentHandoffCaller() && isSpamThreadRow(db, normalized.threadId)) {
+      throw new ContextBundleError(
+        "SPAM_BLOCKED",
+        "Thread contains spam email and is blocked from agent access",
+        { status: 403 },
       );
     }
     let rows = baseRows;
@@ -551,7 +600,8 @@ function resolveAnchor(db, normalized) {
       params.push(contextRecord.context_id);
     }
     if (clauses.length > 0) {
-      const contextWhere = `WHERE (${clauses.join(" OR ")}) AND (${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'`;
+      const spamGuardClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
+      const contextWhere = `WHERE (${clauses.join(" OR ")}) AND (${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'${spamGuardClause}`;
       const fetched = selectEmailRows(
         db,
         `${contextWhere}
@@ -580,7 +630,8 @@ function resolveAnchor(db, normalized) {
     const compactTopic = contextBundleDeps.compactSearchText(normalized.topic);
     if (compactTopic) {
       const pattern = `%${escapeLikePattern(compactTopic)}%`;
-      const keywordWhere = `WHERE (${contextBundleDeps.compactSqlExpression("e.subject")} LIKE ? ESCAPE '\\' OR ${contextBundleDeps.compactSqlExpression("e.text_body")} LIKE ? ESCAPE '\\') AND (${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'`;
+      const spamGuardClause = isAgentHandoffCaller() ? ` AND ${nonSpamEmailSqlPredicate("e")}` : "";
+      const keywordWhere = `WHERE (${contextBundleDeps.compactSqlExpression("e.subject")} LIKE ? ESCAPE '\\' OR ${contextBundleDeps.compactSqlExpression("e.text_body")} LIKE ? ESCAPE '\\') AND (${EFFECTIVE_TRIAGE_SQL}) IS NOT 'spam'${spamGuardClause}`;
       const fetched = selectEmailRows(
         db,
         `${keywordWhere}

@@ -28,29 +28,33 @@ test("the shipped V2 chain preserves the baseline and all published migration ch
     ["v2-003-daily-reports", "sha256:66486dd7243520628c0a4d4dceeedf7e685205e9853968b004d55a50f309a014"],
     ["v2-004-classifications-effective-index", "sha256:9b5f2c4e8a1d7c3f6e0b4a9d2f7c1e8b5a3d6f9c2e4b7a1d8f3c6e9b2a5d4f1c"],
     ["v2-005-priority-rule-history", "sha256:3aca0979beb05562cc9e19832460d7d963a5a9ac2c91384ec52ec38675ef0317"],
+    ["v2-006-agent-handoff-runtime", "sha256:c0c19c64e38494f9e04444458021635c566bd49d07ea628159e917558a807c98"],
   ]);
   assert.equal(Object.isFrozen(v2MigrationDefinitions()), true);
   const identity = targetSchemaIdentity();
   assert.deepEqual(SUPPORTED_UPGRADE_SOURCES.target_schema, identity);
   assert.deepEqual(generateSupportedUpgradeSources(), SUPPORTED_UPGRADE_SOURCES);
   assert.equal(identity.epoch, 2);
-  assert.equal(identity.migration_head, "v2-005-priority-rule-history");
+  assert.equal(identity.migration_head, "v2-006-agent-handoff-runtime");
   assert.match(identity.schema_fingerprint, /^sha256:[a-f0-9]{64}$/);
   assert.match(identity.schema_hash, /^sha256:[a-f0-9]{64}$/);
   fixture((db) => {
     assert.equal(runV2Migrations(db).verification.every((row) => row.ok), true);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().n, 54);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().n, 59);
   });
 });
 
 test("upgrading an existing V2 database preserves triage and adds empty priority history receipts", () => fixture((db) => {
-  runV2Migrations(db, { definitions: v2MigrationDefinitions().slice(0, -1) });
+  runV2Migrations(db, { definitions: v2MigrationDefinitions().slice(0, -2) });
   db.exec(`
     INSERT INTO emails (id, message_id, subject) VALUES (1, 'triage-open', 'Open'), (2, 'triage-spam', 'Spam');
     INSERT INTO email_triage (email_id, state, version) VALUES (1, 'open', 2), (2, 'spam', 3);
   `);
   const before = db.prepare("SELECT * FROM email_triage ORDER BY email_id").all();
-  assert.deepEqual(runV2Migrations(db).applied_ids, ["v2-005-priority-rule-history"]);
+  assert.deepEqual(runV2Migrations(db).applied_ids, [
+    "v2-005-priority-rule-history",
+    "v2-006-agent-handoff-runtime",
+  ]);
   const schema = verifySchemaV2(db);
   assert.equal(schema.ok, true, schema.problems.join("; "));
   assert.ok(schema.incremental_tables.includes("priority_rule_history_receipts"));

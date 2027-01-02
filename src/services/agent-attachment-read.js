@@ -15,6 +15,8 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 
 import { resolveStoredAttachmentPath, toPortableAttachmentPath } from "./attachment-path.js";
+import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
+import { assertEmailNotSpam } from "./agent-spam-guard.js";
 import { paths } from "../paths.js";
 
 export const DEFAULT_ATTACHMENT_CHARS = 8_000;
@@ -240,6 +242,9 @@ function loadAttachmentRow(db, attachmentId) {
     FROM attachments a WHERE a.id = ?
   `).get(attachmentId);
   if (!row) fail("ATTACHMENT_NOT_FOUND", "Attachment not found", 404);
+  if (isAgentHandoffCaller() && row.email_id !== null && row.email_id !== undefined) {
+    assertEmailNotSpam(db, row.email_id);
+  }
   return row;
 }
 

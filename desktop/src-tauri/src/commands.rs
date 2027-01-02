@@ -717,6 +717,27 @@ pub fn quick_look_file(
     }
 }
 
+/// Resolve the official HTTPS install page for a known AI Agent provider.
+/// Only the 5 allowlisted provider IDs are accepted; arbitrary URLs are rejected.
+pub fn resolve_agent_install_page_url(provider_id: &str) -> Result<&'static str, String> {
+    match provider_id {
+        "workbuddy" => Ok("https://www.workbuddy.ai/download"),
+        "codex" => Ok("https://developers.openai.com/codex"),
+        "claude" => Ok("https://docs.anthropic.com/en/docs/claude-code/overview"),
+        "antigravity" => Ok("https://antigravity.google/download"),
+        "opencode" => Ok("https://opencode.ai"),
+        _ => Err("UNKNOWN_AGENT_PROVIDER".to_string()),
+    }
+}
+
+/// Open an allowlisted AI Agent official install page in the system browser.
+#[tauri::command]
+pub fn open_agent_install_page(_app: AppHandle, provider_id: String) -> Result<(), String> {
+    let url = resolve_agent_install_page_url(&provider_id)?;
+    tauri_plugin_opener::open_url(url, None::<&str>)
+        .map_err(|_| "OPEN_AGENT_INSTALL_PAGE_FAILED".to_string())
+}
+
 #[tauri::command]
 pub fn export_sanitized_diagnostics() -> Result<String, String> {
     crate::diagnostics::export_sanitized_diagnostics()
@@ -1017,5 +1038,44 @@ mod tests {
             validate_quick_look_path(&traversal, &roots, &state),
             Err("QUICK_LOOK_PATH_OUT_OF_BOUNDS".to_string())
         );
+    }
+
+    #[test]
+    fn open_agent_install_page_resolves_only_allowlisted_providers() {
+        assert_eq!(
+            resolve_agent_install_page_url("workbuddy"),
+            Ok("https://www.workbuddy.ai/download")
+        );
+        assert_eq!(
+            resolve_agent_install_page_url("codex"),
+            Ok("https://developers.openai.com/codex")
+        );
+        assert_eq!(
+            resolve_agent_install_page_url("claude"),
+            Ok("https://docs.anthropic.com/en/docs/claude-code/overview")
+        );
+        assert_eq!(
+            resolve_agent_install_page_url("antigravity"),
+            Ok("https://antigravity.google/download")
+        );
+        assert_eq!(
+            resolve_agent_install_page_url("opencode"),
+            Ok("https://opencode.ai")
+        );
+
+        for rejected in [
+            "",
+            "unknown",
+            "WorkBuddy",
+            "https://www.workbuddy.ai/download",
+            "https://evil.example/install",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                resolve_agent_install_page_url(rejected).is_err(),
+                "{rejected} must be rejected"
+            );
+        }
     }
 }

@@ -418,11 +418,15 @@ export function ThreadDetail({
           ) : prompt ? (
             <AgentPromptAction
               prompt={prompt}
-              resetKey={`${data.thread_id || "thread"}:${anchorEmailId}`}
+              resetKey={`${data.thread_id || "thread"}:${latestMail?.id ?? anchorEmailId}`}
               compact
               align="start"
               sourceKind="thread"
-              meta={{ title: data.summary.subject || undefined, emailId: anchorEmailId, threadId: data.thread_id || undefined }}
+              meta={{
+                title: data.summary.subject || undefined,
+                emailId: latestMail?.id ?? anchorEmailId,
+                threadId: data.thread_id || undefined,
+              }}
             />
           ) : null}
         </div>
