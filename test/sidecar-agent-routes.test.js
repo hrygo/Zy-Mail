@@ -1716,7 +1716,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
         // Deliver SIGTERM while serverFactory is still pending
         invokeAddedSigtermListener(beforeListenersA);
         await sleep(20);
-        const built = await buildWebuiServer({
+        const built = trackApp(await buildWebuiServer({
           distDir,
           db: ctx.db,
           zymailHome: ctx.zymailHome,
@@ -1725,7 +1725,7 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
           agentTmpRoot: ctx.caseRoot,
           allowUpdateChecks: false,
           strictHost: true,
-        });
+        }));
         createdAppA = built;
         const origListen = built.listen.bind(built);
         built.listen = async (...args) => {
@@ -1751,11 +1751,13 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
     // Case B: SIGTERM arrives while app.listen is in flight
     const beforeListenersB = new Set(process.listeners("SIGTERM"));
     let closeCallsB = 0;
+    let closeFinishedB = false;
+    let enableStrictHostCalls = 0;
     const appB = await startWebui({
       port: 0,
       openBrowser: false,
       serverFactory: async () => {
-        const built = await buildWebuiServer({
+        const built = trackApp(await buildWebuiServer({
           distDir,
           db: ctx.db,
           zymailHome: ctx.zymailHome,
@@ -1764,7 +1766,14 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
           agentTmpRoot: ctx.caseRoot,
           allowUpdateChecks: false,
           strictHost: true,
-        });
+        }));
+        if (built.localSessionService?.enableStrictHost) {
+          const origEnableStrictHost = built.localSessionService.enableStrictHost.bind(built.localSessionService);
+          built.localSessionService.enableStrictHost = (...args) => {
+            enableStrictHostCalls += 1;
+            return origEnableStrictHost(...args);
+          };
+        }
         const origListen = built.listen.bind(built);
         built.listen = async (...args) => {
           const res = await origListen(...args);
@@ -1774,14 +1783,34 @@ describe("T06-A: Sidecar 11 Agent REST/SSE Routes + server.js 4 Hooks", () => {
         const origClose = built.close.bind(built);
         built.close = async (...args) => {
           closeCallsB += 1;
-          return origClose(...args);
+          await sleep(25);
+          const res = await origClose(...args);
+          closeFinishedB = true;
+          return res;
         };
         return built;
       },
     });
 
-    assert.ok(closeCallsB >= 1, "listening server must be closed when SIGTERM arrives during listen");
+    assert.equal(closeCallsB, 1, "listening server must be closed exactly once when SIGTERM arrives during listen");
+    assert.equal(closeFinishedB, true, "startWebui must await server.close() completion when SIGTERM arrives during listen");
+    assert.equal(enableStrictHostCalls, 0, "enableStrictHost must not run when SIGTERM aborted startup");
     assert.equal(appB.server.listening, false);
+    assert.equal(process.listenerCount("SIGTERM"), baselineSigterm);
+    assert.equal(process.listenerCount("SIGINT"), baselineSigint);
+
+    // Case C: serverFactory rejects — both SIGTERM and SIGINT listeners must return to baseline
+    const boom = new Error("simulated serverFactory failure");
+    await assert.rejects(
+      () => startWebui({
+        port: 0,
+        openBrowser: false,
+        serverFactory: async () => {
+          throw boom;
+        },
+      }),
+      (err) => err === boom,
+    );
     assert.equal(process.listenerCount("SIGTERM"), baselineSigterm);
     assert.equal(process.listenerCount("SIGINT"), baselineSigint);
   });

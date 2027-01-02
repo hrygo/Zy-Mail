@@ -318,9 +318,12 @@ function toPositiveInteger(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
     return value;
   }
-  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) {
-    const parsed = Number(value.trim());
-    if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+    }
   }
   return undefined;
 }
@@ -349,7 +352,7 @@ function normalizeSlotId(value: unknown): number | string | null {
     if (!trimmed) return null;
     if (/^\d+$/.test(trimmed)) {
       const parsed = Number(trimmed);
-      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
     }
     return trimmed;
   }
@@ -405,11 +408,11 @@ export function buildAgentRunsQueryForSlot(
 ): AgentRunsSlotQuery {
   switch (sourceKind) {
     case "email": {
-      const emailId = toPositiveInteger(meta?.emailId ?? resetKey);
+      const emailId = toPositiveInteger(meta?.emailId) ?? toPositiveInteger(resetKey);
       return emailId !== undefined ? { sourceKind: "email", emailId } : { sourceKind: "email" };
     }
     case "all_attachments": {
-      const emailId = toPositiveInteger(meta?.emailId ?? resetKey);
+      const emailId = toPositiveInteger(meta?.emailId) ?? toPositiveInteger(resetKey);
       return emailId !== undefined
         ? { sourceKind: "all_attachments", emailId }
         : { sourceKind: "all_attachments" };
@@ -425,7 +428,7 @@ export function buildAgentRunsQueryForSlot(
       if (tid.length > 0) {
         return { sourceKind: "thread", threadId: tid };
       }
-      const emailId = toPositiveInteger(meta?.emailId ?? resetKey);
+      const emailId = toPositiveInteger(meta?.emailId) ?? toPositiveInteger(resetKey);
       return emailId !== undefined
         ? { sourceKind: "thread", emailId, threadIdNull: "1" }
         : { sourceKind: "thread", threadIdNull: "1" };
@@ -991,6 +994,7 @@ export function AgentHandoffProvider({
   const mountedRef = useRef(true);
   const startingSlotsRef = useRef<Set<string>>(new Set());
   const inflightRefreshRef = useRef<Promise<AgentsListResponse | null> | null>(null);
+  const agentsEpochRef = useRef(0);
   const hydratedActiveRunsRef = useRef(false);
   const conflictModalRef = useRef(conflictModal);
   conflictModalRef.current = conflictModal;
@@ -1035,23 +1039,27 @@ export function AgentHandoffProvider({
       if (!refresh && inflightRefreshRef.current) {
         return inflightRefreshRef.current;
       }
+      const epoch = ++agentsEpochRef.current;
       if (mountedRef.current) setLoading(true);
       let task: Promise<AgentsListResponse | null> | null = null;
       task = (async (): Promise<AgentsListResponse | null> => {
         try {
           const res = await fetchAgents({ refresh });
+          if (epoch !== agentsEpochRef.current) {
+            return null;
+          }
           if (res && Array.isArray(res.providers)) {
             applyAgentsResponse(res);
             return res;
           }
           return null;
         } catch (err) {
-          if (mountedRef.current) {
+          if (mountedRef.current && epoch === agentsEpochRef.current) {
             setError(err instanceof Error ? err.message : "无法读取 AI Agent 状态");
           }
           return null;
         } finally {
-          if (mountedRef.current) setLoading(false);
+          if (mountedRef.current && epoch === agentsEpochRef.current) setLoading(false);
           if (inflightRefreshRef.current === task) {
             inflightRefreshRef.current = null;
           }
@@ -1264,9 +1272,11 @@ export function AgentHandoffProvider({
         });
         if (!mountedRef.current) return { ok: true, run: res.run };
         if (isActiveRunStatus(res.run.status)) {
+          const resolvedSlotKey = computeSlotKeyFromRun(res.run);
           setActiveRunsBySlot((prev) => ({
             ...prev,
             [slotKey]: res.run,
+            ...(resolvedSlotKey !== slotKey ? { [resolvedSlotKey]: res.run } : {}),
           }));
         }
         setDrawerState({
@@ -1330,6 +1340,7 @@ export function AgentHandoffProvider({
       try {
         const connected = await connectAgent(params.providerId, { setAsDefault: true });
         if (mountedRef.current && connected?.provider) {
+          agentsEpochRef.current += 1;
           setProviders((prev) => {
             const exists = prev.some((p) => p.providerId === connected.provider.providerId);
             const updated = exists
@@ -1355,6 +1366,7 @@ export function AgentHandoffProvider({
       // Connection is now active; refresh in background and attempt to start run.
       // If createAgentRun fails (e.g. 403 SPAM_BLOCKED), startRun opens AgentRunDrawer
       // with the error Callout + clipboard fallback while keeping the connection active.
+      inflightRefreshRef.current = null;
       void refreshAgents(false);
       const runResult = await startRun({
         sourceKind: params.sourceKind,

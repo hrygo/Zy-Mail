@@ -1372,6 +1372,9 @@ export function ComposeMailView({
     extractedText: string,
     mode: ComposeReplyBackfillMode,
   ): Promise<HumanComposeSession | null> => {
+    const initialComposeId = sessionRef.current?.compose_id ?? null;
+    const expectedDraftToken = draftSessionTokenRef.current;
+    let prevConfirmedVersion = confirmedVersion.current;
     if (sendInFlight.current || sendPreparing || sendPreparingRef.current) {
       throw new Error("邮件正在发送中，暂无法填入回复草稿");
     }
@@ -1392,12 +1395,20 @@ export function ComposeMailView({
     if (saveSettled.current) {
       await saveSettled.current.catch(() => undefined);
     }
+    if (
+      !mountedRef.current
+      || draftSessionTokenRef.current !== expectedDraftToken
+      || (sessionRef.current?.compose_id ?? null) !== initialComposeId
+    ) {
+      throw new Error("当前草稿已切换，已取消填入回复草稿");
+    }
     if (sendInFlight.current || sendPreparingRef.current) {
       throw new Error("邮件正在发送中，暂无法填入回复草稿");
     }
     if (conflictLock.current) {
       throw new Error("当前草稿存在版本冲突，请先解决冲突后再填入回复草稿");
     }
+    prevConfirmedVersion = Math.max(prevConfirmedVersion, confirmedVersion.current);
     if (autosaveTimerRef.current !== null) {
       window.clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
@@ -1449,6 +1460,33 @@ export function ComposeMailView({
     });
 
     const rollbackBackfill = () => {
+      if (backupKey !== PENDING_BACKUP_ID || (
+        draftSessionTokenRef.current === expectedDraftToken
+        && sessionRef.current?.compose_id === currentSession.compose_id
+      )) {
+        if (conflictLock.current && prevDirty) {
+          writeDraftBackup({
+            compose_id: backupKey,
+            saved_at: new Date().toISOString(),
+            ...nextPayload,
+            html_body: prevHtmlBody,
+          });
+        } else if (prevBackup) {
+          writeDraftBackup(prevBackup);
+        } else {
+          clearDraftBackup(backupKey);
+        }
+      }
+      if (
+        !mountedRef.current
+        || draftSessionTokenRef.current !== expectedDraftToken
+        || sessionRef.current?.compose_id !== currentSession.compose_id
+      ) {
+        return;
+      }
+      if (editSeq.current !== mergeSeq) {
+        return;
+      }
       clearSaveRetryTimer();
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
@@ -1468,20 +1506,29 @@ export function ComposeMailView({
         htmlBody: prevHtmlBody,
         dirty: prevDirty,
       };
-      if (prevBackup) {
-        writeDraftBackup(prevBackup);
+      if (conflictLock.current) {
+        if (!prevDirty) {
+          conflictLock.current = false;
+          confirmedVersion.current = prevConfirmedVersion;
+          setSaveState(currentSession.compose_id ? "saved" : "idle");
+          setSaveError(null);
+          lastSaveErrorRef.current = null;
+        } else {
+          setDirty(true);
+        }
       } else {
-        clearDraftBackup(backupKey);
-      }
-      if (!conflictLock.current) {
         setSaveState(prevDirty ? "idle" : (currentSession.compose_id ? "saved" : "idle"));
         setSaveError(null);
+        lastSaveErrorRef.current = null;
       }
     };
 
     let savedOk = false;
     try {
-      savedOk = await pushSave(currentSession, nextPayload, mergeSeq, { allowRetry: false });
+      savedOk = await pushSave(currentSession, nextPayload, mergeSeq, {
+        allowRetry: false,
+        draftToken: expectedDraftToken,
+      });
     } catch (error) {
       rollbackBackfill();
       throw error;
@@ -1552,6 +1599,10 @@ export function ComposeMailView({
 
   const resolveConflictKeepingLocal = useCallback(() => {
     conflictLock.current = false;
+    if (!latestDraftRef.current.dirty) {
+      if (pendingSince.current === null) pendingSince.current = Date.now();
+      setDirty(true);
+    }
     setSaveState("idle");
     setSaveError(null);
     setGeneralError(null);

@@ -55,6 +55,7 @@ export type ReplyDraftBackfillDeps = {
   api: Pick<WorkspaceApi, "humanComposeSessions" | "updateHumanCompose">;
   getMountedController: () => ComposeMailLiveController | null;
   mergeHtml: (existingHtml: string, extractedText: string, mode: ReplyDraftBackfillChoice) => string;
+  ensureCanOpenCompose?: () => Promise<boolean>;
   openCompose: (launch: HumanComposeLaunch, resumeComposeId?: string) => void | Promise<unknown>;
   signal?: AbortSignal;
 };
@@ -114,6 +115,9 @@ export async function prepareReplyDraftBackfill(
 
   if (existing) {
     if (existing.draft_value === "ephemeral") {
+      if (deps.ensureCanOpenCompose && !(await deps.ensureCanOpenCompose())) {
+        throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+      }
       const mergedHtml = deps.mergeHtml(existing.html_body, extractedText, "replace");
       await deps.api.updateHumanCompose(existing.compose_id, {
         request_id: newWorkspaceRequestId(),
@@ -164,6 +168,9 @@ export async function commitReplyDraftBackfill(
     if (!latest) {
       throw new Error("原草稿已关闭或不可编辑，请重新点击填入回复草稿");
     }
+    if (deps.ensureCanOpenCompose && !(await deps.ensureCanOpenCompose())) {
+      throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
+    }
     const mergedHtml = deps.mergeHtml(latest.html_body, pending.extractedText, choice);
     const updated = await deps.api.updateHumanCompose(latest.compose_id, {
       request_id: newWorkspaceRequestId(),
@@ -185,6 +192,9 @@ export async function commitReplyDraftBackfill(
   const latest = (list?.items ?? []).find((item) => item.compose_id === existing.compose_id);
   if (!latest) {
     throw new Error("原草稿已关闭或不可编辑，请重新点击填入回复草稿");
+  }
+  if (deps.ensureCanOpenCompose && !(await deps.ensureCanOpenCompose())) {
+    throw new Error("当前页面有未完成的操作，已取消跳转至写信页");
   }
   const mergedHtml = deps.mergeHtml(latest.html_body, pending.extractedText, choice);
   const updated = await deps.api.updateHumanCompose(latest.compose_id, {
@@ -597,12 +607,12 @@ function isNonRetryableStreamProbeError(err: unknown): err is AgentApiError {
 const PermissionApprovalList = React.memo(function PermissionApprovalList({
   open,
   pendingPermissions,
-  submittingPermissionId,
+  submittingPermissionIds,
   onDecision,
 }: {
   open: boolean;
   pendingPermissions: PendingPermissionDto[];
-  submittingPermissionId: string | null;
+  submittingPermissionIds: Record<string, true>;
   onDecision: (reqId: string, decision: PermissionDecision) => void;
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -640,8 +650,8 @@ const PermissionApprovalList = React.memo(function PermissionApprovalList({
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              disabled={submittingPermissionId === perm.reqId}
-              aria-busy={submittingPermissionId === perm.reqId || undefined}
+              disabled={Boolean(submittingPermissionIds[perm.reqId])}
+              aria-busy={submittingPermissionIds[perm.reqId] ? true : undefined}
               onClick={() => onDecision(perm.reqId, "allow_once")}
             >
               允许一次
@@ -649,7 +659,7 @@ const PermissionApprovalList = React.memo(function PermissionApprovalList({
             <button
               type="button"
               className="btn btn-sm btn-secondary"
-              disabled={submittingPermissionId === perm.reqId}
+              disabled={Boolean(submittingPermissionIds[perm.reqId])}
               onClick={() => onDecision(perm.reqId, "allow_session")}
             >
               本会话允许同类命令
@@ -657,7 +667,7 @@ const PermissionApprovalList = React.memo(function PermissionApprovalList({
             <button
               type="button"
               className="btn btn-sm btn-danger"
-              disabled={submittingPermissionId === perm.reqId}
+              disabled={Boolean(submittingPermissionIds[perm.reqId])}
               onClick={() => onDecision(perm.reqId, "deny")}
             >
               拒绝
@@ -839,7 +849,7 @@ export function AgentRunDrawer({
   const [reconnecting, setReconnecting] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
-  const [submittingPermissionId, setSubmittingPermissionId] = useState<string | null>(null);
+  const [submittingPermissionIds, setSubmittingPermissionIds] = useState<Record<string, true>>({});
   const [cancelling, setCancelling] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -855,6 +865,8 @@ export function AgentRunDrawer({
     paused: false,
   });
   const seenSeqsRef = useRef<Set<number>>(new Set());
+  const submittingPermissionIdsRef = useRef<Set<string>>(new Set());
+  const prevHistorySlotKeyRef = useRef<string>("");
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef<boolean>(true);
   const activeRunIdRef = useRef<string | null>(runId);
@@ -953,19 +965,26 @@ export function AgentRunDrawer({
     return () => controller.abort();
   }, [open, effectiveSlotQueryKey, runId, terminalStatusKey]);
 
+  useEffect(() => {
+    if (!open || !effectiveSlotQueryKey || prevHistorySlotKeyRef.current !== effectiveSlotQueryKey) {
+      setHistoryItems([]);
+    }
+    prevHistorySlotKeyRef.current = open ? effectiveSlotQueryKey : "";
+  }, [open, effectiveSlotQueryKey]);
+
   const resetRunViewState = useCallback(() => {
     updateRun(null);
     updateTurns([]);
     updatePendingPermissions([]);
     setTraces([]);
-    setHistoryItems([]);
     setCopyFeedback(null);
     if (copyFeedbackTimerRef.current) {
       clearTimeout(copyFeedbackTimerRef.current);
       copyFeedbackTimerRef.current = null;
     }
     setSubmittingFollowUp(false);
-    setSubmittingPermissionId(null);
+    submittingPermissionIdsRef.current.clear();
+    setSubmittingPermissionIds({});
     setCancelling(false);
     setRetrying(false);
     setReconnecting(false);
@@ -1603,20 +1622,43 @@ export function AgentRunDrawer({
     const currentRun = runRef.current;
     if (!currentRun) return;
     const targetRunId = currentRun.runId;
-    setSubmittingPermissionId(reqId);
+    const key = `${targetRunId}:${reqId}`;
+    if (submittingPermissionIdsRef.current.has(key)) return;
+    submittingPermissionIdsRef.current.add(key);
+    setSubmittingPermissionIds((prev) => (prev[reqId] ? prev : { ...prev, [reqId]: true }));
+    const removePermissionCard = () => {
+      const remaining = updatePendingPermissions((prev) => prev.filter((p) => p.reqId !== reqId));
+      if (remaining.length === 0 && runRef.current?.status === "waiting_permission") {
+        const nextRun = updateRun((current) =>
+          current && current.status === "waiting_permission"
+            ? { ...current, status: "running" }
+            : current,
+        );
+        if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
+      }
+    };
     try {
       await resolveAgentPermission(targetRunId, reqId, decision);
       if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
-      updatePendingPermissions((prev) => prev.filter((p) => p.reqId !== reqId));
+      removePermissionCard();
     } catch (err) {
       if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+      if (err instanceof AgentApiError && err.status === 409) {
+        removePermissionCard();
+      }
       setStreamError(err instanceof Error ? err.message : "提交审批结果失败");
     } finally {
+      submittingPermissionIdsRef.current.delete(key);
       if (mountedRef.current && activeRunIdRef.current === targetRunId) {
-        setSubmittingPermissionId((prev) => (prev === reqId ? null : prev));
+        setSubmittingPermissionIds((prev) => {
+          if (!prev[reqId]) return prev;
+          const next = { ...prev };
+          delete next[reqId];
+          return next;
+        });
       }
     }
-  }, [updatePendingPermissions]);
+  }, [updatePendingPermissions, updateRun]);
 
   const onPermissionDecision = useCallback(
     (reqId: string, decision: PermissionDecision) => {
@@ -1634,11 +1676,35 @@ export function AgentRunDrawer({
       const res = await cancelAgentRun(targetRunId);
       if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       updatePendingPermissions([]);
+      const now = new Date().toISOString();
+      updateTurns((prev) =>
+        prev.map((t) =>
+          isTerminalStatus(t.status) ? t : { ...t, status: res.status, completedAt: t.completedAt ?? now },
+        ),
+      );
       const nextRun = updateRun((prev) => {
         if (!prev || prev.runId !== targetRunId) return prev;
         return { ...prev, status: res.status };
       });
       if (nextRun) onRunSummaryChangeRef.current?.(nextRun);
+      if (res.status === "completed") {
+        try {
+          const detail = await getAgentRunDetail(targetRunId, { afterSeq: 0, eventLimit: 200 });
+          if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
+          if (detail?.run) {
+            updateRun(detail.run);
+            onRunSummaryChangeRef.current?.(detail.run);
+          }
+          if (Array.isArray(detail?.turns)) {
+            updateTurns(detail.turns);
+          }
+          if (Array.isArray(detail?.pendingPermissions)) {
+            updatePendingPermissions(detail.pendingPermissions);
+          }
+        } catch {
+          // Keep settled terminal state if hydrating final detail fails.
+        }
+      }
     } catch (err) {
       if (!mountedRef.current || !openRef.current || activeRunIdRef.current !== targetRunId) return;
       setStreamError(err instanceof Error ? err.message : "取消任务失败");
@@ -2011,7 +2077,7 @@ export function AgentRunDrawer({
         <PermissionApprovalList
           open={open}
           pendingPermissions={pendingPermissions}
-          submittingPermissionId={submittingPermissionId}
+          submittingPermissionIds={submittingPermissionIds}
           onDecision={onPermissionDecision}
         />
 

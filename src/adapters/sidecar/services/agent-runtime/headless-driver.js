@@ -37,6 +37,8 @@ import {
   OUTDATED_BINARY_RE,
   isCommandResultEnvelope,
   isHighSurrogateCodeUnit,
+  sanitizeDisplayText,
+  sanitizeToolTitle,
   truncateByCodePoints,
 } from "./utils.js";
 
@@ -237,8 +239,16 @@ function runProbeCommand(binary, args, {
   platform,
   zymailHome,
   processKillGraceMs,
+  signal = null,
 }) {
   return new Promise((resolveRun, rejectRun) => {
+    if (signal?.aborted) {
+      rejectRun(new WorkspaceError("AGENT_RUN_CANCELLED", "Headless probe was cancelled", {
+        status: 499,
+        retryable: false,
+      }));
+      return;
+    }
     const child = spawnAgentProcess(binary, args, { cwd, env, platform, zymailHome });
     const stdoutDecoder = new StringDecoder("utf8");
     const stderrDecoder = new StringDecoder("utf8");
@@ -246,6 +256,7 @@ function runProbeCommand(binary, args, {
     let stderr = "";
     let settled = false;
     let timedOut = false;
+    let aborted = false;
 
     child.stdin?.on?.("error", () => {});
     try {
@@ -254,10 +265,21 @@ function runProbeCommand(binary, args, {
       // Ignore stdin close errors.
     }
 
+    const onAbort = async () => {
+      if (settled || aborted) return;
+      aborted = true;
+      await terminateProcessTree(child, { graceMs: processKillGraceMs, platform });
+      finish(new WorkspaceError("AGENT_RUN_CANCELLED", "Headless probe was cancelled", {
+        status: 499,
+        retryable: false,
+      }));
+    };
+
     const finish = (err, res) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
       if (err) rejectRun(err);
       else resolveRun(res);
     };
@@ -272,6 +294,10 @@ function runProbeCommand(binary, args, {
     }, Math.max(1, timeoutMs));
     timer.unref?.();
 
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
     child.stdout?.on("data", (chunk) => {
       const decoded = stdoutDecoder.write(chunk);
       const remaining = 65_536 - stdout.length;
@@ -283,18 +309,18 @@ function runProbeCommand(binary, args, {
       if (remaining > 0) stderr += decoded.slice(0, remaining);
     });
     child.once("error", (err) => {
-      if (timedOut) return;
+      if (timedOut || aborted) return;
       finish(err);
     });
-    child.once("close", (code, signal) => {
-      if (timedOut) return;
+    child.once("close", (code, exitSignal) => {
+      if (timedOut || aborted) return;
       const tailOut = stdoutDecoder.end();
       const tailErr = stderrDecoder.end();
       const remOut = 65_536 - stdout.length;
       if (tailOut && remOut > 0) stdout += tailOut.slice(0, remOut);
       const remErr = MAX_STDERR_CHARS - stderr.length;
       if (tailErr && remErr > 0) stderr += tailErr.slice(0, remErr);
-      finish(null, { code, signal, stdout, stderr });
+      finish(null, { code, signal: exitSignal, stdout, stderr });
     });
   });
 }
@@ -317,6 +343,7 @@ export async function probeHeadlessHandshake({
   platform = process.platform,
   zymailHome = null,
   processKillGraceMs = PROCESS_KILL_GRACE_MS,
+  signal = null,
 } = {}) {
   assertSupportedHeadlessProvider(providerId);
   const startedAt = Date.now();
@@ -329,6 +356,7 @@ export async function probeHeadlessHandshake({
     platform,
     zymailHome,
     processKillGraceMs,
+    signal,
   });
 
   if (verRes.code !== 0) {
@@ -353,6 +381,7 @@ export async function probeHeadlessHandshake({
     platform,
     zymailHome,
     processKillGraceMs,
+    signal,
   });
 
   let parsed = null;
@@ -491,6 +520,7 @@ export function createHeadlessDriver({
     // Provider-specific deduplication state.
     const toolCallsById = new Map();
     const codexStreamedByItemId = new Map();
+    const codexPendingAnonCalls = [];
     let claudeDeltaBuffer = "";
 
     const emitTextDelta = (rawDelta, { finalFlush = false } = {}) => {
@@ -516,13 +546,13 @@ export function createHeadlessDriver({
 
     const emitToolCallOnce = ({ callId, title, rawCommand }) => {
       if (toolCallsById.has(callId)) return toolCallsById.get(callId);
-      const commandDisplay = truncateByCodePoints(
-        redactHomePath(rawCommand || title || "", home),
-        COMMAND_DISPLAY_MAX_CHARS,
+      const commandDisplay = sanitizeDisplayText(
+        rawCommand || title || "",
+        { home, maxChars: COMMAND_DISPLAY_MAX_CHARS },
       );
-      const safeTitle = truncateByCodePoints(
-        redactHomePath(title || deriveToolTitle(rawCommand), home),
-        120,
+      const safeTitle = sanitizeToolTitle(
+        title || deriveToolTitle(rawCommand),
+        { home, maxChars: 120 },
       );
       const info = {
         callId,
@@ -557,8 +587,14 @@ export function createHeadlessDriver({
       if (type === "item.started") {
         const item = event.item;
         if (item?.type === "command_execution") {
-          const callId = String(item.id || `t${turnIndex}_codex_call_${++callSeq}`);
+          const hasExplicitId = typeof item.id === "string" ? item.id.trim().length > 0 : item.id != null;
           const rawCommand = extractCommandString(item.command ?? item.cmd ?? item.args);
+          const callId = hasExplicitId
+            ? String(item.id)
+            : `t${turnIndex}_codex_call_${++callSeq}`;
+          if (!hasExplicitId) {
+            codexPendingAnonCalls.push({ callId, rawCommand });
+          }
           emitToolCallOnce({
             callId,
             title: deriveToolTitle(rawCommand, "Command execution"),
@@ -623,8 +659,21 @@ export function createHeadlessDriver({
         if (!item || typeof item !== "object") return;
 
         if (item.type === "command_execution") {
-          const callId = String(item.id || `t${turnIndex}_codex_call_${++callSeq}`);
+          const hasExplicitId = typeof item.id === "string" ? item.id.trim().length > 0 : item.id != null;
           const rawCommand = extractCommandString(item.command ?? item.cmd ?? item.args);
+          let callId;
+          if (hasExplicitId) {
+            callId = String(item.id);
+          } else {
+            const matchIdx = codexPendingAnonCalls.findIndex((c) => c.rawCommand === rawCommand);
+            if (matchIdx !== -1) {
+              callId = codexPendingAnonCalls.splice(matchIdx, 1)[0].callId;
+            } else if (codexPendingAnonCalls.length > 0) {
+              callId = codexPendingAnonCalls.shift().callId;
+            } else {
+              callId = `t${turnIndex}_codex_call_${++callSeq}`;
+            }
+          }
           const info = emitToolCallOnce({
             callId,
             title: deriveToolTitle(rawCommand, "Command execution"),
@@ -816,8 +865,7 @@ export function createHeadlessDriver({
         }
 
         const isErr = event.is_error === true
-          || event.subtype === "error"
-          || event.subtype === "error_during_execution";
+          || (typeof event.subtype === "string" && event.subtype.startsWith("error"));
         if (isErr) {
           const msg = String(
             (typeof event.result === "string" && event.result)
@@ -964,13 +1012,32 @@ export function createHeadlessDriver({
     try {
       const { code, error: spawnError } = await new Promise((resolveClose) => {
         let settled = false;
+        let exitFallbackTimer = null;
+        const clearExitFallback = () => {
+          if (exitFallbackTimer) {
+            clearTimeout(exitFallbackTimer);
+            exitFallbackTimer = null;
+          }
+        };
         const done = (payload) => {
           if (settled) return;
           settled = true;
+          clearExitFallback();
           resolveClose(payload);
         };
         child.once("error", (err) => done({ code: null, signal: null, error: err }));
         child.once("close", (exitCode, exitSignal) => done({ code: exitCode, signal: exitSignal, error: null }));
+        child.once("exit", (exitCode, exitSignal) => {
+          if (settled) return;
+          const fallbackMs = (entry.aborted || entry.abortedForError || signal?.aborted) ? 100 : 250;
+          exitFallbackTimer = setTimeout(() => {
+            if (settled) return;
+            try { child.stdout?.destroy?.(); } catch {}
+            try { child.stderr?.destroy?.(); } catch {}
+            done({ code: exitCode, signal: exitSignal, error: null });
+          }, fallbackMs);
+          exitFallbackTimer.unref?.();
+        });
       });
 
       // Strict flush order on close (04 §5.3):

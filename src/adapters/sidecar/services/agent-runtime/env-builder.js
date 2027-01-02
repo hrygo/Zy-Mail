@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { AGENT_HANDOFF_CALLER } from "../../../../domain/agent-handoff/cli-command-policy.js";
 import { WorkspaceError } from "../../../../domain/errors.js";
 import { resolveProcessStoreHome } from "../../../../install/store-location.js";
+import { isPathInsideOrEqual } from "../../../../services/agent-workspace-path.js";
 import {
   FORBIDDEN_BARE_SHELLS,
   FORBIDDEN_BYPASS_FLAGS,
@@ -55,6 +56,8 @@ const STRIPPED_EXACT_ENV_KEYS = new Set([
   "ZYMAIL_BROKER_TOKEN",
   "NODE_OPTIONS",
   "ZYMAIL_AGENT_RUN_ID",
+  "ZYMAIL_CALLER_CWD",
+  "ZYMAIL_AGENT_WORKSPACE_CWD",
 ]);
 
 /**
@@ -87,16 +90,7 @@ export function resolveRuntimeContext({
   };
 }
 
-/**
- * Check whether `targetPath` is inside `rootPath` (or equals `rootPath`).
- */
-export function isPathInsideOrEqual(targetPath, rootPath, platform = process.platform) {
-  if (!targetPath || !rootPath) return false;
-  const normTarget = platform === "win32" ? resolve(targetPath).toLowerCase() : resolve(targetPath);
-  const normRoot = platform === "win32" ? resolve(rootPath).toLowerCase() : resolve(rootPath);
-  const rel = relative(normRoot, normTarget);
-  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel));
-}
+export { isPathInsideOrEqual };
 
 /**
  * Replace user home directory prefix with `~` for safe UI/log display.
@@ -449,7 +443,14 @@ export function ensureManagedCliShimDir({
 
     if (platform === "win32") {
       const shimPath = join(shimDir, "zy-mail.cmd");
-      const cmdBody = `@echo off\r\n"${resolvedNode}" --disable-warning=ExperimentalWarning "${guardScriptPath}" %*\r\n`;
+      const cmdBody = [
+        "@echo off",
+        "setlocal EnableExtensions DisableDelayedExpansion",
+        'set "ERRORLEVEL="',
+        `"${escapeCmdPercent(resolvedNode)}" --disable-warning=ExperimentalWarning "${escapeCmdPercent(guardScriptPath)}" %*`,
+        "exit /b %ERRORLEVEL%",
+        "",
+      ].join("\r\n");
       writeFileAtomicallyIfChanged(shimPath, cmdBody, { mode: 0o755, platform });
       return { shimDir, shimPath, cliEntryPath: resolvedEntry };
     }
@@ -466,7 +467,16 @@ export function ensureManagedCliShimDir({
 
   if (platform === "win32") {
     const shimPath = join(shimDir, "zy-mail.cmd");
-    const cmdBody = `@echo off\r\n"${resolvedNode}" --disable-warning=ExperimentalWarning "${resolvedEntry}" %*\r\n`;
+    const cmdBody = [
+      "@echo off",
+      "setlocal EnableExtensions DisableDelayedExpansion",
+      'set "ERRORLEVEL="',
+      `set "ZYMAIL_CALLER=${escapeCmdPercent(AGENT_HANDOFF_CALLER)}"`,
+      'set "ZYMAIL_AGENT_TRANSPORT=acp"',
+      `"${escapeCmdPercent(resolvedNode)}" --disable-warning=ExperimentalWarning "${escapeCmdPercent(resolvedEntry)}" %*`,
+      "exit /b %ERRORLEVEL%",
+      "",
+    ].join("\r\n");
     writeFileAtomicallyIfChanged(shimPath, cmdBody, { mode: 0o755, platform });
     return { shimDir, shimPath, cliEntryPath: resolvedEntry };
   }
@@ -474,11 +484,17 @@ export function ensureManagedCliShimDir({
   const shimPath = join(shimDir, "zy-mail");
   const shBody = [
     "#!/bin/sh",
+    `export ZYMAIL_CALLER=${shellSingleQuote(AGENT_HANDOFF_CALLER)}`,
+    `export ZYMAIL_AGENT_TRANSPORT='acp'`,
     `exec ${shellSingleQuote(resolvedNode)} --disable-warning=ExperimentalWarning ${shellSingleQuote(resolvedEntry)} "$@"`,
     "",
   ].join("\n");
   writeFileAtomicallyIfChanged(shimPath, shBody, { mode: 0o755, platform });
   return { shimDir, shimPath, cliEntryPath: resolvedEntry };
+}
+
+function escapeCmdPercent(value) {
+  return String(value).replace(/%/g, "%%");
 }
 
 function shellSingleQuote(value) {
@@ -543,6 +559,9 @@ export function buildAgentChildEnv({
   result.ZYMAIL_HOME = zymailHome;
   result.ZYMAIL_CALLER = AGENT_HANDOFF_CALLER;
   result.ZYMAIL_AGENT_TRANSPORT = transport;
+  if (platform === "win32") {
+    result.NoDefaultCurrentDirectoryInExePath = "1";
+  }
   if (runId) {
     result.ZYMAIL_AGENT_RUN_ID = runId;
   } else {

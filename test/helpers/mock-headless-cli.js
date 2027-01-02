@@ -14,7 +14,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MOCK_HEADLESS_CLI_PATH = fileURLToPath(import.meta.url);
@@ -227,17 +227,59 @@ async function writeLines(events, {
   }
 }
 
+function quoteWindowsCmdInvocation(binary, args = []) {
+  const tokens = [binary, ...(Array.isArray(args) ? args : [])];
+  for (const token of tokens) {
+    if (typeof token !== "string") {
+      throw new TypeError("Windows command arguments must be strings");
+    }
+    if (/[\0\r\n"%!]/.test(token)) {
+      throw new RangeError("Unsafe character rejected in Windows command argument");
+    }
+  }
+  const escapeToken = (token) => {
+    if (token.length === 0) return '""';
+    return `"${token.replace(/(\\+)$/u, "$1$1")}"`;
+  };
+  return `"${tokens.map(escapeToken).join(" ")}"`;
+}
+
+function findWindowsZyMailCmd(env = process.env) {
+  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH");
+  const pathValue = pathKey ? String(env[pathKey] || "") : "";
+  for (const rawDir of pathValue.split(";")) {
+    const dir = rawDir.trim().replace(/^"(.*)"$/u, "$1");
+    if (!dir) continue;
+    const candidate = join(dir, "zy-mail.cmd");
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return "zy-mail.cmd";
+}
+
 function executeZyMailCommands(commands, auditFile) {
   const results = [];
   for (const cmd of commands) {
     const argv = Array.isArray(cmd?.argv) ? cmd.argv.map(String) : [];
     const callId = cmd?.callId || `zymail_${results.length + 1}`;
     const label = cmd?.commandDisplay || `zy-mail ${argv.join(" ")}`.trim();
-    const res = spawnSync("zy-mail", argv, {
-      encoding: "utf8",
-      env: process.env,
-      windowsHide: true,
-    });
+    const res = process.platform === "win32"
+      ? spawnSync(
+        process.env.ComSpec || "cmd.exe",
+        ["/d", "/s", "/c", quoteWindowsCmdInvocation(findWindowsZyMailCmd(process.env), argv)],
+        {
+          encoding: "utf8",
+          env: process.env,
+          windowsVerbatimArguments: true,
+          windowsHide: true,
+        },
+      )
+      : spawnSync("zy-mail", argv, {
+        encoding: "utf8",
+        env: process.env,
+        windowsHide: true,
+      });
     const record = {
       callId,
       argv,
@@ -435,7 +477,12 @@ function buildClaudeEvents({ scenario, prompt, zyMailResults, includePartialMess
     ? `${scenario.responseText ?? "ECHO:"}\n${prompt}`
     : (scenario.responseText ?? "小原邮件分析：确认方案 🚀");
 
-  if (Array.isArray(scenario.textDeltas) && scenario.textDeltas.length > 0) {
+  const hasTextDeltas = Array.isArray(scenario.textDeltas) && scenario.textDeltas.length > 0;
+  const finalResultText = hasTextDeltas
+    ? scenario.textDeltas.join("")
+    : responseText;
+
+  if (hasTextDeltas) {
     if (includePartialMessages) {
       for (const delta of scenario.textDeltas) {
         events.push({
@@ -453,7 +500,7 @@ function buildClaudeEvents({ scenario, prompt, zyMailResults, includePartialMess
       message: {
         id: "msg_final",
         role: "assistant",
-        content: [{ type: "text", text: scenario.textDeltas.join("") }],
+        content: [{ type: "text", text: finalResultText }],
       },
     });
   } else {
@@ -474,7 +521,7 @@ function buildClaudeEvents({ scenario, prompt, zyMailResults, includePartialMess
       subtype: "success",
       is_error: false,
       stop_reason: "end_turn",
-      result: responseText,
+      result: finalResultText,
       usage,
     });
   }

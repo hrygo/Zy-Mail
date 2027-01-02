@@ -683,7 +683,14 @@ function getCachedHistoryContacts(db) {
     } catch {
       classPart = "cl:none";
     }
-    spamKey = `|ah:1|${triagePart}|${classPart}`;
+    let eePart = "ee:none";
+    try {
+      const row = db.prepare("SELECT COUNT(*) AS c, COALESCE(MAX(email_id), 0) AS m FROM email_entities").get();
+      eePart = `ee:${row?.c ?? 0}:${row?.m ?? 0}`;
+    } catch {
+      eePart = "ee:none";
+    }
+    spamKey = `|ah:1|${triagePart}|${classPart}|${eePart}`;
   }
 
   const fingerprint = `${entityKey}|${emailKey}${spamKey}`;
@@ -696,8 +703,44 @@ function getCachedHistoryContacts(db) {
   const entities = [];
   if (hasEntities) {
     try {
-      let entityRows;
       if (agentHandoff && hasEmails) {
+        const extractExactNormalizedEmails = (raw) => {
+          if (!raw) return [];
+          const out = [];
+          for (const token of splitAddressTokens(raw)) {
+            const angleMatches = [...token.matchAll(ANGLE_EMAIL_RE)];
+            if (angleMatches.length > 0) {
+              for (const match of angleMatches) {
+                const email = String(match[1] || "").trim().toLowerCase();
+                if (email) out.push(email);
+              }
+            } else {
+              for (const bare of (token.match(BARE_EMAIL_RE) || [])) {
+                const email = String(bare || "").trim().toLowerCase();
+                if (email) out.push(email);
+              }
+            }
+          }
+          return out;
+        };
+
+        const cleanAddrs = new Set();
+        const spamAddrs = new Set();
+        for (const row of db.prepare(`
+          SELECT e.from_addr, e.to_addr, e.cc_addr,
+                 CASE WHEN ${nonSpamEmailSqlPredicate("e")} THEN 0 ELSE 1 END AS is_spam
+          FROM emails e
+        `).all()) {
+          const targetSet = row.is_spam ? spamAddrs : cleanAddrs;
+          for (const field of [row.from_addr, row.to_addr, row.cc_addr]) {
+            for (const addr of extractExactNormalizedEmails(field)) {
+              targetSet.add(addr);
+            }
+          }
+        }
+
+        const cleanEntityIds = new Set();
+        const spamEntityIds = new Set();
         let hasEmailEntities = false;
         try {
           hasEmailEntities = Boolean(
@@ -706,43 +749,31 @@ function getCachedHistoryContacts(db) {
         } catch {
           hasEmailEntities = false;
         }
-        const entityMatchClause = hasEmailEntities
-          ? `(
-              (ent.email_addr IS NOT NULL AND TRIM(ent.email_addr) <> '' AND (
-                LOWER(TRIM(COALESCE(e.from_addr, ''))) = LOWER(TRIM(ent.email_addr))
-                OR INSTR(LOWER(COALESCE(e.to_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
-                OR INSTR(LOWER(COALESCE(e.cc_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
-              ))
-              OR EXISTS (SELECT 1 FROM email_entities ee WHERE ee.entity_id = ent.id AND ee.email_id = e.id)
-            )`
-          : `(
-              ent.email_addr IS NOT NULL AND TRIM(ent.email_addr) <> '' AND (
-                LOWER(TRIM(COALESCE(e.from_addr, ''))) = LOWER(TRIM(ent.email_addr))
-                OR INSTR(LOWER(COALESCE(e.to_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
-                OR INSTR(LOWER(COALESCE(e.cc_addr, '')), LOWER(TRIM(ent.email_addr))) > 0
-              )
-            )`;
-        entityRows = db.prepare(`
-          SELECT ent.name, ent.email_addr AS email
-          FROM entities ent
-          WHERE NOT (
-            EXISTS (
-              SELECT 1 FROM emails e
-              WHERE ${entityMatchClause}
-                AND NOT (${nonSpamEmailSqlPredicate("e")})
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM emails e
-              WHERE ${entityMatchClause}
-                AND ${nonSpamEmailSqlPredicate("e")}
-            )
-          )
-        `).all();
+        if (hasEmailEntities) {
+          for (const row of db.prepare(`
+            SELECT ee.entity_id,
+                   CASE WHEN ${nonSpamEmailSqlPredicate("e")} THEN 0 ELSE 1 END AS is_spam
+            FROM email_entities ee
+            JOIN emails e ON e.id = ee.email_id
+          `).all()) {
+            if (row.is_spam) spamEntityIds.add(row.entity_id);
+            else cleanEntityIds.add(row.entity_id);
+          }
+        }
+
+        const entityRows = db.prepare("SELECT id, name, email_addr AS email FROM entities").all();
+        for (const contact of entityRows) {
+          const normalizedEmail = contact.email ? String(contact.email).trim().toLowerCase() : "";
+          const hasSpam = spamEntityIds.has(contact.id) || (normalizedEmail !== "" && spamAddrs.has(normalizedEmail));
+          const hasClean = cleanEntityIds.has(contact.id) || (normalizedEmail !== "" && cleanAddrs.has(normalizedEmail));
+          if (hasSpam && !hasClean) continue;
+          entities.push({ name: contact.name, email: contact.email });
+        }
       } else {
-        entityRows = db.prepare("SELECT name, email_addr AS email FROM entities").all();
-      }
-      for (const contact of entityRows) {
-        entities.push({ name: contact.name, email: contact.email });
+        const entityRows = db.prepare("SELECT name, email_addr AS email FROM entities").all();
+        for (const contact of entityRows) {
+          entities.push({ name: contact.name, email: contact.email });
+        }
       }
     } catch {
       // Entities table is optional

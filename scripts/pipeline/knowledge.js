@@ -162,13 +162,14 @@ function parseInvocation() {
  * symlink, no oversized payload, no silent replacement of invalid bytes.
  */
 function parseInputFile(inputPath) {
-  assertAgentWorkspacePath(inputPath, {
+  const guard = assertAgentWorkspacePath(inputPath, {
     kind: "input",
     onError: () => argumentError("INVALID_ARGUMENT"),
   });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw argumentError("INVALID_ARGUMENT");
   }
@@ -178,7 +179,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw argumentError("INVALID_ARGUMENT");
   }

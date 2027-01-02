@@ -110,6 +110,34 @@ function createSerialMutex() {
   };
 }
 
+function combineAbortSignals(primary, secondary) {
+  if (!primary) return { signal: secondary ?? null, cleanup: () => {} };
+  if (!secondary) return { signal: primary, cleanup: () => {} };
+  const controller = new AbortController();
+  const onAbort = (event) => {
+    if (!controller.signal.aborted) {
+      controller.abort(event?.target?.reason);
+    }
+  };
+  if (primary.aborted) {
+    controller.abort(primary.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  if (secondary.aborted) {
+    controller.abort(secondary.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  primary.addEventListener("abort", onAbort, { once: true });
+  secondary.addEventListener("abort", onAbort, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      primary.removeEventListener("abort", onAbort);
+      secondary.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
 function assertValidPrompt(prompt) {
   if (typeof prompt !== "string" || prompt.trim().length === 0) {
     throw new WorkspaceError("INVALID_AGENT_REQUEST", "prompt must be a non-empty string", { status: 400 });
@@ -152,6 +180,9 @@ export class AgentRuntimeManager {
   #activeExecutions = new Map();
   #subscribers = new Map();
   #retentionTimer = null;
+  #shutdownController = new AbortController();
+  #inFlightLifecycle = new Set();
+  #closePromise = null;
   #closed = false;
 
   constructor({
@@ -421,6 +452,12 @@ export class AgentRuntimeManager {
 
       // Step B: Handshake probe FIRST (before creating any Skill dirs or writing DB).
       const handshake = await this.#runHandshakeProbe(providerId, resolved);
+      if (this.#closed) {
+        throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+          status: 503,
+          retryable: true,
+        });
+      }
 
       // Step C: Deploy/converge multi-host Skill under cross-process lock.
       let skillReceipt;
@@ -445,6 +482,19 @@ export class AgentRuntimeManager {
 
       // Step D: Evict idle workers for this provider, then upsert DB connection.
       await this.#pool.evictIdleWorkersByProvider(providerId);
+      if (this.#closed) {
+        try {
+          if (skillReceipt?.status === "installed") {
+            rollbackAgentSkill({ skill: skillReceipt, platform: this.#ctx.platform });
+          }
+        } catch {
+          // Best-effort rollback on shutdown.
+        }
+        throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+          status: 503,
+          retryable: true,
+        });
+      }
 
       try {
         this.#store.upsertConnection({
@@ -458,7 +508,7 @@ export class AgentRuntimeManager {
       } catch (dbError) {
         try {
           if (skillReceipt?.status === "installed") {
-            rollbackAgentSkill({ skill: skillReceipt });
+            rollbackAgentSkill({ skill: skillReceipt, platform: this.#ctx.platform });
           }
         } catch {
           // Best-effort rollback on DB failure.
@@ -493,49 +543,91 @@ export class AgentRuntimeManager {
     });
   }
 
-  async #runHandshakeProbe(providerId, resolved) {
-    const probeWs = createProbeWorkspace({
-      tmpRoot: this.#ctx.tmpRoot,
-      platform: this.#ctx.platform,
-    });
-    try {
-      const { shimDir, shimPath } = ensureManagedCliShimDir({
-        transport: resolved.transport,
-        cliEntryPath: this.#cliEntryPath,
-        platform: this.#ctx.platform,
+  #trackLifecycle(promise) {
+    this.#inFlightLifecycle.add(promise);
+    promise.finally(() => {
+      this.#inFlightLifecycle.delete(promise);
+    }).catch(() => {});
+    return promise;
+  }
+
+  #runHandshakeProbe(providerId, resolved) {
+    const work = (async () => {
+      const probeWs = createProbeWorkspace({
         tmpRoot: this.#ctx.tmpRoot,
-      });
-
-      // Probe env MUST NOT carry ZYMAIL_AGENT_RUN_ID.
-      const childEnv = buildAgentChildEnv({
-        baseEnv: this.#ctx.env,
-        zymailHome: this.#ctx.zymailHome,
-        transport: resolved.transport,
-        runId: null,
-        shimDir,
-        sessionCwd: probeWs.cwd,
-        home: this.#ctx.home,
         platform: this.#ctx.platform,
       });
+      try {
+        const { shimDir, shimPath } = ensureManagedCliShimDir({
+          transport: resolved.transport,
+          cliEntryPath: this.#cliEntryPath,
+          platform: this.#ctx.platform,
+          tmpRoot: this.#ctx.tmpRoot,
+        });
 
-      if (resolved.transport === "acp") {
+        // Probe env MUST NOT carry ZYMAIL_AGENT_RUN_ID.
+        const childEnv = buildAgentChildEnv({
+          baseEnv: this.#ctx.env,
+          zymailHome: this.#ctx.zymailHome,
+          transport: resolved.transport,
+          runId: null,
+          shimDir,
+          sessionCwd: probeWs.cwd,
+          home: this.#ctx.home,
+          platform: this.#ctx.platform,
+        });
+
+        if (resolved.transport === "acp") {
+          try {
+            const result = await probeAcpHandshake({
+              binary: resolved.binaryPath,
+              args: resolved.args,
+              cwd: probeWs.cwd,
+              env: childEnv,
+              timeoutMs: this.#timers.handshakeTimeoutMs,
+              appVersion: this.#appVersion,
+              platform: this.#ctx.platform,
+              zymailHome: this.#ctx.zymailHome,
+              processKillGraceMs: this.#timers.processKillGraceMs,
+              signal: this.#shutdownController.signal,
+            });
+            // Clean handshake clears stale auth_required, does NOT set verified.
+            this.#discovery.clearAuthRequiredIfStale(providerId);
+            return {
+              transport: "acp",
+              protocolVersion: result.protocolVersion,
+              latencyMs: result.latencyMs,
+            };
+          } catch (error) {
+            if (error instanceof WorkspaceError) {
+              if (error.code === "AGENT_OUTDATED_BINARY") {
+                this.#discovery.markBinaryOutdated(resolved.binaryPath, resolved.mtimeMs);
+              } else if (error.code === "AGENT_AUTH_REQUIRED") {
+                this.#discovery.markAuthRequired(providerId);
+              }
+            }
+            throw error;
+          }
+        }
+
+        // Headless probe: `<binary> --version` exit 0 AND readonly shim `zy-mail capabilities --agent-json`.
         try {
-          const result = await probeAcpHandshake({
+          const result = await probeHeadlessHandshake({
+            providerId,
             binary: resolved.binaryPath,
-            args: resolved.args,
+            shimPath,
             cwd: probeWs.cwd,
             env: childEnv,
             timeoutMs: this.#timers.handshakeTimeoutMs,
-            appVersion: this.#appVersion,
             platform: this.#ctx.platform,
             zymailHome: this.#ctx.zymailHome,
             processKillGraceMs: this.#timers.processKillGraceMs,
+            signal: this.#shutdownController.signal,
           });
-          // Clean handshake clears stale auth_required, does NOT set verified.
+          // Clean headless probe clears stale auth_required, MUST NOT promote to verified.
           this.#discovery.clearAuthRequiredIfStale(providerId);
           return {
-            transport: "acp",
-            protocolVersion: result.protocolVersion,
+            transport: "headless",
             latencyMs: result.latencyMs,
           };
         } catch (error) {
@@ -548,44 +640,27 @@ export class AgentRuntimeManager {
           }
           throw error;
         }
+      } finally {
+        probeWs.cleanup();
       }
-
-      // Headless probe: `<binary> --version` exit 0 AND readonly shim `zy-mail capabilities --agent-json`.
-      try {
-        const result = await probeHeadlessHandshake({
-          providerId,
-          binary: resolved.binaryPath,
-          shimPath,
-          cwd: probeWs.cwd,
-          env: childEnv,
-          timeoutMs: this.#timers.handshakeTimeoutMs,
-          platform: this.#ctx.platform,
-          zymailHome: this.#ctx.zymailHome,
-          processKillGraceMs: this.#timers.processKillGraceMs,
-        });
-        // Clean headless probe clears stale auth_required, MUST NOT promote to verified.
-        this.#discovery.clearAuthRequiredIfStale(providerId);
-        return {
-          transport: "headless",
-          latencyMs: result.latencyMs,
-        };
-      } catch (error) {
-        if (error instanceof WorkspaceError) {
-          if (error.code === "AGENT_OUTDATED_BINARY") {
-            this.#discovery.markBinaryOutdated(resolved.binaryPath, resolved.mtimeMs);
-          } else if (error.code === "AGENT_AUTH_REQUIRED") {
-            this.#discovery.markAuthRequired(providerId);
-          }
-        }
-        throw error;
-      }
-    } finally {
-      probeWs.cleanup();
-    }
+    })();
+    return this.#trackLifecycle(work);
   }
 
   async disconnectProvider(providerId) {
+    if (this.#closed) {
+      throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+        status: 503,
+        retryable: true,
+      });
+    }
     return this.#connectMutex(async () => {
+      if (this.#closed) {
+        throw new WorkspaceError("AGENT_RUNTIME_CLOSED", "Agent runtime is shutting down", {
+          status: 503,
+          retryable: true,
+        });
+      }
       const spec = getProviderSpec(providerId);
       if (!spec) {
         throw new WorkspaceError("AGENT_PROVIDER_NOT_FOUND", `Unknown agent provider: ${String(providerId)}`, {
@@ -1008,12 +1083,15 @@ export class AgentRuntimeManager {
           sessionReset = true;
         } else {
           const warmWorker = this.#pool.getWorker(runId);
-          if (warmWorker && warmWorker.acpSessionId) {
+          if (warmWorker && warmWorker.acpSessionId && warmWorker.binaryPath === executable.binaryPath) {
             this.#pool.markWorkerBusy(runId);
             preBoundWorker = warmWorker;
             preBoundShimPath = warmWorker.shimPath ?? null;
             sessionReset = false;
           } else {
+            if (warmWorker) {
+              await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+            }
             // Spawn a fresh worker and resolve resume/load/new now so `session_reset`
             // is deterministically persisted and returned in the HTTP response.
             const prepared = await this.#prepareAcpWorkerAndSession({
@@ -1320,11 +1398,16 @@ export class AgentRuntimeManager {
     active.permissionController?.cancelAllPending();
 
     const cancelWork = (async () => {
-      // 2. Ask agent to cancel gracefully.
-      if (active.worker?.alive) {
-        await active.worker.sendCancel();
-      }
+      // 2. Abort FIRST, then fire-and-forget graceful cancel so a blocked pipe
+      // cannot deadlock before CANCEL_ACP_GRACE_MS.
       active.abortController?.abort?.();
+      if (active.worker?.alive) {
+        try {
+          void Promise.resolve(active.worker.sendCancel()).catch(() => {});
+        } catch {
+          // Ignore synchronous cancel send errors.
+        }
+      }
 
       // 3. Wait up to CANCEL_ACP_GRACE_MS (3000ms) for clean turn settlement.
       let graceTimer = null;
@@ -1338,12 +1421,15 @@ export class AgentRuntimeManager {
         if (graceTimer) clearTimeout(graceTimer);
       });
 
-      // 4. Escalate to process tree termination if agent ignored cancel / hung.
-      if (!settledInGrace && !active.settled) {
-        if (active.transport === "headless") {
-          await this.#headlessDriver?.cancelRun?.(runId, { graceMs: this.#timers.processKillGraceMs });
-        } else {
-          await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+      // 4. Escalate to process tree termination if agent ignored cancel / hung,
+      // and always await donePromise before finalizing/returning.
+      if (!settledInGrace) {
+        if (!active.settled) {
+          if (active.transport === "headless") {
+            await this.#headlessDriver?.cancelRun?.(runId, { graceMs: this.#timers.processKillGraceMs });
+          } else {
+            await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+          }
         }
         await active.donePromise;
       }
@@ -1375,38 +1461,48 @@ export class AgentRuntimeManager {
   }
 
   async close({ graceMs = this.#timers.processKillGraceMs } = {}) {
-    if (this.#closed) return;
+    if (this.#closePromise) return this.#closePromise;
     this.#closed = true;
+    this.#shutdownController.abort();
 
-    if (this.#retentionTimer) {
-      clearInterval(this.#retentionTimer);
-      this.#retentionTimer = null;
-    }
+    this.#closePromise = (async () => {
+      if (this.#retentionTimer) {
+        clearInterval(this.#retentionTimer);
+        this.#retentionTimer = null;
+      }
 
-    for (const active of this.#activeExecutions.values()) {
-      active.cancelling = true;
-      active.clearTurnTimer();
-      active.permissionController?.cancelAllPending();
-      active.abortController?.abort?.();
-    }
-
-    for (const set of this.#subscribers.values()) {
-      for (const sub of set) {
-        try {
-          sub.onClose?.();
-        } catch {
-          // Ignore subscriber close errors.
+      const activeDonePromises = [];
+      for (const active of this.#activeExecutions.values()) {
+        active.cancelling = true;
+        active.clearTurnTimer();
+        active.permissionController?.cancelAllPending();
+        active.abortController?.abort?.();
+        if (active.donePromise) {
+          activeDonePromises.push(active.donePromise);
         }
       }
-    }
-    this.#subscribers.clear();
 
-    await Promise.allSettled([
-      this.#pool.close({ graceMs }),
-      this.#headlessDriver?.close?.({ graceMs }),
-    ]);
-    this.#store.clearMarkdownFlushes({ flush: true });
-    this.#activeExecutions.clear();
+      for (const set of this.#subscribers.values()) {
+        for (const sub of set) {
+          try {
+            sub.onClose?.();
+          } catch {
+            // Ignore subscriber close errors.
+          }
+        }
+      }
+      this.#subscribers.clear();
+
+      await Promise.allSettled([
+        this.#pool.close({ graceMs }),
+        this.#headlessDriver?.close?.({ graceMs }),
+        ...activeDonePromises,
+        ...this.#inFlightLifecycle,
+      ]);
+      this.#store.clearMarkdownFlushes({ flush: true });
+      this.#activeExecutions.clear();
+    })();
+    return this.#closePromise;
   }
 
   // ---------------------------------------------------------------------------
@@ -1428,7 +1524,7 @@ export class AgentRuntimeManager {
     return `${prefix}\nCurrent user request:\n${prompt}`;
   }
 
-  async #prepareAcpWorkerAndSession({
+  #prepareAcpWorkerAndSession({
     runId,
     providerId,
     executable,
@@ -1437,106 +1533,120 @@ export class AgentRuntimeManager {
     persistSessionId = true,
     signal = null,
   }) {
-    const assertNotAborted = () => {
-      if (signal?.aborted || this.#closed) {
-        throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled during worker setup", {
-          status: 499,
-          retryable: false,
-        });
-      }
-    };
-
-    assertNotAborted();
-
-    const { shimDir, shimPath } = ensureManagedCliShimDir({
-      transport: "acp",
-      cliEntryPath: this.#cliEntryPath,
-      platform: this.#ctx.platform,
-      tmpRoot: this.#ctx.tmpRoot,
-    });
-    const childEnv = buildAgentChildEnv({
-      baseEnv: this.#ctx.env,
-      zymailHome: this.#ctx.zymailHome,
-      transport: "acp",
-      runId,
-      shimDir,
-      sessionCwd,
-      home: this.#ctx.home,
-      platform: this.#ctx.platform,
-    });
-
-    assertNotAborted();
-
-    const worker = createAcpWorker({
-      runId,
-      providerId,
-      binary: executable.binaryPath,
-      args: executable.args,
-      cwd: sessionCwd,
-      env: childEnv,
-      home: this.#ctx.home,
-      appVersion: this.#appVersion,
-      platform: this.#ctx.platform,
-      zymailHome: this.#ctx.zymailHome,
-      processKillGraceMs: this.#timers.processKillGraceMs,
-      onExit: () => {
-        this.#pool.handleWorkerExited(runId, worker);
-      },
-      onAvailableCommandsUpdate: (commands) => {
-        const ready = Array.isArray(commands) && commands.some((c) => c?.name === "zy-mail");
-        if (ready) {
-          this.#handleSkillReadyFromCommands(runId);
-        }
-      },
-    });
-    worker.shimPath = shimPath;
-
-    let onPrepareAbort = null;
-    if (signal) {
-      onPrepareAbort = () => {
-        void this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs })
-          .then((evicted) => {
-            if (!evicted && worker.alive) {
-              return worker.close({ graceMs: this.#timers.processKillGraceMs }).catch(() => {});
-            }
-            return undefined;
-          })
-          .catch(() => {});
-      };
-      signal.addEventListener("abort", onPrepareAbort, { once: true });
-    }
-
-    try {
-      assertNotAborted();
-      await this.#pool.registerWorker(runId, providerId, worker);
-      assertNotAborted();
-      await worker.initialize({ timeoutMs: this.#timers.handshakeTimeoutMs, signal });
-      assertNotAborted();
-      const { sessionId, sessionReset } = await worker.ensureSession({
-        existingSessionId: existingAcpSessionId,
-        timeoutMs: this.#timers.handshakeTimeoutMs,
+    const work = (async () => {
+      const { signal: combinedSignal, cleanup: cleanupCombined } = combineAbortSignals(
+        this.#shutdownController.signal,
         signal,
-      });
-      assertNotAborted();
-      if (persistSessionId) {
-        this.#store.setRunAcpSessionId(runId, sessionId);
-      }
-      return { worker, sessionId, sessionReset, shimPath };
-    } catch (error) {
-      const evicted = await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
-      if (!evicted && worker.alive) {
-        try {
-          await worker.close({ graceMs: this.#timers.processKillGraceMs });
-        } catch {
-          // Best-effort worker cleanup.
+      );
+      const assertNotAborted = () => {
+        if (combinedSignal?.aborted || this.#closed) {
+          throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled during worker setup", {
+            status: 499,
+            retryable: false,
+          });
         }
+      };
+
+      let onPrepareAbort = null;
+      let worker = null;
+      try {
+        assertNotAborted();
+
+        const { shimDir, shimPath } = ensureManagedCliShimDir({
+          transport: "acp",
+          cliEntryPath: this.#cliEntryPath,
+          platform: this.#ctx.platform,
+          tmpRoot: this.#ctx.tmpRoot,
+        });
+        const childEnv = buildAgentChildEnv({
+          baseEnv: this.#ctx.env,
+          zymailHome: this.#ctx.zymailHome,
+          transport: "acp",
+          runId,
+          shimDir,
+          sessionCwd,
+          home: this.#ctx.home,
+          platform: this.#ctx.platform,
+        });
+
+        assertNotAborted();
+
+        worker = createAcpWorker({
+          runId,
+          providerId,
+          binary: executable.binaryPath,
+          args: executable.args,
+          cwd: sessionCwd,
+          env: childEnv,
+          home: this.#ctx.home,
+          appVersion: this.#appVersion,
+          platform: this.#ctx.platform,
+          zymailHome: this.#ctx.zymailHome,
+          processKillGraceMs: this.#timers.processKillGraceMs,
+          onExit: () => {
+            this.#pool.handleWorkerExited(runId, worker);
+          },
+          onAvailableCommandsUpdate: (commands) => {
+            const ready = Array.isArray(commands) && commands.some((c) => c?.name === "zy-mail");
+            if (ready) {
+              this.#handleSkillReadyFromCommands(runId);
+            }
+          },
+        });
+        worker.shimPath = shimPath;
+        if (!("binaryPath" in worker)) {
+          worker.binaryPath = executable.binaryPath;
+        }
+
+        if (combinedSignal) {
+          onPrepareAbort = () => {
+            void this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs })
+              .then((evicted) => {
+                if (!evicted && worker.alive) {
+                  return worker.close({ graceMs: this.#timers.processKillGraceMs }).catch(() => {});
+                }
+                return undefined;
+              })
+              .catch(() => {});
+          };
+          combinedSignal.addEventListener("abort", onPrepareAbort, { once: true });
+        }
+
+        assertNotAborted();
+        await this.#pool.registerWorker(runId, providerId, worker);
+        assertNotAborted();
+        await worker.initialize({ timeoutMs: this.#timers.handshakeTimeoutMs, signal: combinedSignal });
+        assertNotAborted();
+        const { sessionId, sessionReset } = await worker.ensureSession({
+          existingSessionId: existingAcpSessionId,
+          timeoutMs: this.#timers.handshakeTimeoutMs,
+          signal: combinedSignal,
+        });
+        assertNotAborted();
+        if (persistSessionId) {
+          this.#store.setRunAcpSessionId(runId, sessionId);
+        }
+        return { worker, sessionId, sessionReset, shimPath };
+      } catch (error) {
+        if (worker) {
+          const evicted = await this.#pool.evictWorker(runId, { graceMs: this.#timers.processKillGraceMs });
+          if (!evicted && worker.alive) {
+            try {
+              await worker.close({ graceMs: this.#timers.processKillGraceMs });
+            } catch {
+              // Best-effort worker cleanup.
+            }
+          }
+        }
+        throw error;
+      } finally {
+        if (combinedSignal && onPrepareAbort) {
+          combinedSignal.removeEventListener("abort", onPrepareAbort);
+        }
+        cleanupCombined();
       }
-      throw error;
-    } finally {
-      if (signal && onPrepareAbort) {
-        signal.removeEventListener("abort", onPrepareAbort);
-      }
-    }
+    })();
+    return this.#trackLifecycle(work);
   }
 
   #handleSkillReadyFromCommands(runId) {
@@ -1719,7 +1829,11 @@ export class AgentRuntimeManager {
         active.worker = worker;
         active.shimPath = shimPath;
 
-        if (active.cancelling || active.timedOut || active.abortController.signal.aborted) return;
+        if (active.cancelling) {
+          this.#finalizeCancelled(active, active.cancelledBy);
+          return;
+        }
+        if (active.timedOut || active.abortController.signal.aborted) return;
 
         const allowedExecutablePaths = shimPath ? [shimPath] : [];
 
@@ -1758,6 +1872,7 @@ export class AgentRuntimeManager {
         const turnResult = await worker.runPromptTurn({
           promptText: effectivePrompt,
           turnIndex,
+          signal: active.abortController.signal,
           onTextDelta: ({ turnIndex: ti, offset, delta, assistantMarkdown }) => {
             if (this.#closed || active.settled) return;
             active.assistantMarkdown = assistantMarkdown;

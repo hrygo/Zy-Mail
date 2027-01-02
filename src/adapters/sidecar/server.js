@@ -578,7 +578,15 @@ export async function buildWebuiServer({
     spawnWorker: spawnUpdateWorker,
   });
   await app.register(fileRoutes, { roots: fileRoots });
-  await app.register(mailRoutes, { db:appDb, attachmentRoots, attachmentRoot, priorityRuleStore, situationTodayService, todayFocusService });
+  await app.register(mailRoutes, {
+    db: appDb,
+    attachmentRoots,
+    attachmentRoot,
+    priorityRuleStore,
+    situationTodayService,
+    todayFocusService,
+    agentRuntimeManager: runtimeManager,
+  });
   await app.register(dailyReportRoutes, { db: appDb, sessionService });
   await app.register(mailDraftRoutes, {
     mailDraftService: draftService,

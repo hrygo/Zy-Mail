@@ -382,7 +382,7 @@ const DOUBLE_QUOTED_METACHAR_MAP = Object.freeze({
   "%": "percent_expansion",
 });
 
-const WIN32_ARRAY_METACHAR_RE = /[;&|$`!%<>^"]/;
+const WIN32_ARRAY_METACHAR_RE = /[;&|$`!%<>^"()]/;
 
 /**
  * Inspect a raw shell command string for forbidden metacharacters or expansions
@@ -419,7 +419,12 @@ export function hasShellMetacharacters(rawCommand, options = {}) {
  *     `&`, `%`, `!`, `;`, `|`, `$`, `` ` ``, `<`, `>`, etc. (so `'R&D'`,
  *     `'Q3 15%'`, `'已确认!'` work cleanly).
  *   - Windows (`platform === "win32"`): `cmd.exe` does not treat `'` as a
- *     quote delimiter, so metacharacters remain blocked inside `'...'`.
+ *     quote delimiter, so unquoted `'` is rejected immediately with
+ *     `single_quote_win32`.
+ * - Unquoted `\` on Windows (`platform === "win32"`): allowed as a normal path
+ *   separator except when immediately followed by `"` (`\"`), which is rejected
+ *   to prevent MSVC `CommandLineToArgvW` quote breakout. POSIX rejects all
+ *   unquoted `\`.
  */
 export function tokenizeShellCommand(rawCommand, { platform = process.platform } = {}) {
   if (typeof rawCommand !== "string") {
@@ -510,8 +515,36 @@ export function tokenizeShellCommand(rawCommand, { platform = process.platform }
       continue;
     }
 
-    if (ch === "'" || ch === "\"") {
+    if (ch === "'") {
+      if (platform === "win32") {
+        return {
+          ok: false,
+          tokens: [],
+          reason: "shell_metacharacter",
+          detail: "single_quote_win32",
+        };
+      }
       quote = ch;
+      inToken = true;
+      continue;
+    }
+
+    if (ch === "\"") {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+
+    if (ch === "\\" && platform === "win32") {
+      if (rawCommand[index + 1] === "\"") {
+        return {
+          ok: false,
+          tokens: [],
+          reason: "shell_metacharacter",
+          detail: "backslash_escape",
+        };
+      }
+      current += ch;
       inToken = true;
       continue;
     }

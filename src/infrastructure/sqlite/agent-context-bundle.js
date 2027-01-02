@@ -385,6 +385,7 @@ function findSubjectBridgedSiblings(db, anchorRow, existingIds) {
   ];
   if (isAgentHandoffCaller()) {
     whereParts.push(nonSpamEmailSqlPredicate("e"));
+    whereParts.push(`(e.thread_id IS NULL OR TRIM(e.thread_id) = '' OR NOT EXISTS (SELECT 1 FROM emails e2 WHERE e2.thread_id = e.thread_id AND NOT (${nonSpamEmailSqlPredicate("e2")})))`);
   }
   const queryParams = [pattern];
   if (anchorValid) {

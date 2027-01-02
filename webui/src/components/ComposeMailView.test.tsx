@@ -4030,11 +4030,13 @@ test("R2-M20: handleDiscard cancels pending saveRetryTimer so discarded draft is
   const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>().mockRejectedValue(
     new WorkspaceApiError("SERVICE_UNAVAILABLE", "服务重启中", 503, null, true),
   );
-  const discardHumanCompose = vi.fn().mockResolvedValue({
-    ...editableSession,
-    status: "discarded",
-    version: 2,
-  });
+  let resolveDiscard!: (value: HumanComposeSession) => void;
+  const discardHumanCompose = vi.fn(
+    () =>
+      new Promise<HumanComposeSession>((resolve) => {
+        resolveDiscard = resolve;
+      }),
+  );
   const api = createApi({
     humanComposeSession: vi.fn().mockResolvedValue(editableSession),
     updateHumanCompose,
@@ -4075,13 +4077,270 @@ test("R2-M20: handleDiscard cancels pending saveRetryTimer so discarded draft is
   await act(async () => {
     confirmBtn!.click();
     await Promise.resolve();
-    await Promise.resolve();
   });
   expect(discardHumanCompose).toHaveBeenCalledTimes(1);
 
-  // Advancing timers past all retry backoffs must NOT call updateHumanCompose again
+  // R3-M19: advance timers BEFORE resolving discardHumanCompose to prove timer cancellation
+  // + draftSessionToken guard prevent retry while discard request is still in flight.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(15_000);
   });
   expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    resolveDiscard({
+      ...editableSession,
+      status: "discarded",
+      version: 2,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+});
+
+test("R3-B09: applyReplyBackfill aborts on cross-draft switch during saveSettled and never overwrites concurrent typing on rollback", async () => {
+  vi.useFakeTimers();
+  const draftA: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_r3_b09_a",
+    version: 1,
+    subject: "草稿 A",
+    html_body: "<p>草稿A正文</p>",
+    text_body: "草稿A正文",
+  };
+  const draftB: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_r3_b09_b",
+    version: 1,
+    subject: "草稿 B",
+    html_body: "<p>草稿B正文</p>",
+    text_body: "草稿B正文",
+  };
+
+  let resolveDraftASave!: (value: HumanComposeSession) => void;
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>().mockImplementation((id) => {
+    if (id === draftA.compose_id) {
+      return new Promise<HumanComposeSession>((resolve) => {
+        resolveDraftASave = resolve;
+      });
+    }
+    return Promise.reject(new Error("unexpected update for draft B"));
+  });
+
+  const api = createApi({
+    humanComposeSession: vi.fn().mockImplementation((id: string) =>
+      Promise.resolve(id === draftB.compose_id ? draftB : draftA),
+    ),
+    updateHumanCompose,
+  });
+
+  let liveController: import("./ComposeMailView").ComposeMailLiveController | null = null;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        composeId={draftA.compose_id}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Trigger an in-flight autosave on draft A
+  const subjectInput = container.querySelector<HTMLInputElement>("#compose-subject")!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(subjectInput, "草稿 A 修改中");
+    subjectInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+
+  // Start applyReplyBackfill while autosave is in flight
+  let backfillPromise!: Promise<HumanComposeSession | null>;
+  await act(async () => {
+    backfillPromise = liveController!.applyReplyBackfill("AI 建议内容", "append");
+    await Promise.resolve();
+  });
+
+  // Switch to draft B before autosave settles
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        composeId={draftB.compose_id}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  let caughtError: unknown = null;
+  await act(async () => {
+    resolveDraftASave({ ...draftA, version: 2, subject: "草稿 A 修改中" });
+    try {
+      await backfillPromise;
+    } catch (err) {
+      caughtError = err;
+    }
+  });
+  expect(caughtError).toBeInstanceOf(Error);
+  expect((caughtError as Error).message).toContain("当前草稿已切换");
+  expect(container.querySelector<HTMLInputElement>("#compose-subject")?.value).toBe("草稿 B");
+  expect(updateHumanCompose).toHaveBeenCalledTimes(1);
+
+  // Part 2: concurrent user typing while backfill save fails must NOT be overwritten by rollback
+  let rejectBackfillSave!: (reason?: unknown) => void;
+  updateHumanCompose.mockImplementationOnce(
+    () =>
+      new Promise<HumanComposeSession>((_resolve, reject) => {
+        rejectBackfillSave = reject;
+      }),
+  );
+
+  let concurrentError: unknown = null;
+  let concurrentPromise!: Promise<HumanComposeSession | null>;
+  await act(async () => {
+    concurrentPromise = liveController!.applyReplyBackfill("待回滚的 AI 内容", "append");
+    await Promise.resolve();
+  });
+
+  const editor = container.querySelector<HTMLDivElement>("[contenteditable='true']")!;
+  await act(async () => {
+    editor.innerHTML = "<p>草稿B正文</p><p>用户并发新输入</p>";
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => {
+    rejectBackfillSave(new Error("保存失败"));
+    try {
+      await concurrentPromise;
+    } catch (err) {
+      concurrentError = err;
+    }
+  });
+  expect(concurrentError).toBeInstanceOf(Error);
+  expect(editor.innerHTML).toContain("用户并发新输入");
+});
+
+test("R3-B10: 409 conflict rollback resets conflictLock/confirmedVersion when clean, preserves conflict backup when dirty, and resolveConflictKeepingLocal saves", async () => {
+  vi.useFakeTimers();
+  window.localStorage.clear();
+  const cleanSession: HumanComposeSession = {
+    ...session,
+    compose_id: "hc_r3_b10_1",
+    version: 1,
+    subject: "冲突测试",
+    html_body: "<p>原干净正文</p>",
+    text_body: "原干净正文",
+  };
+  let callCount = 0;
+  const updateHumanCompose = vi.fn<ComposeMailApi["updateHumanCompose"]>().mockImplementation((_id, input) => {
+    callCount += 1;
+    if (callCount === 1) {
+      return Promise.reject(
+        new WorkspaceApiError("COMPOSE_VERSION_CONFLICT", "版本冲突", 409, "req_r3_b10_conflict_1", false, { current_version: 5 }),
+      );
+    }
+    if (callCount === 2) {
+      return Promise.resolve({
+        ...cleanSession,
+        version: 2,
+        html_body: input.html_body ?? cleanSession.html_body,
+      });
+    }
+    if (callCount === 3) {
+      return Promise.reject(
+        new WorkspaceApiError("COMPOSE_VERSION_CONFLICT", "版本冲突", 409, "req_r3_b10_conflict_2", false, { current_version: 7 }),
+      );
+    }
+    return Promise.resolve({
+      ...cleanSession,
+      version: 8,
+      html_body: input.html_body ?? cleanSession.html_body,
+    });
+  });
+
+  const api = createApi({
+    humanComposeSession: vi.fn()
+      .mockResolvedValueOnce(cleanSession)
+      .mockResolvedValue({
+        ...cleanSession,
+        version: 5,
+        html_body: "<p>远端版本5</p>",
+      }),
+    updateHumanCompose,
+  });
+
+  let liveController: import("./ComposeMailView").ComposeMailLiveController | null = null;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <ComposeMailView
+        api={api}
+        composeId={cleanSession.compose_id}
+        onControllerReady={(ctrl) => { liveController = ctrl; }}
+      />,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // 1. Clean draft hits 409 conflict -> rollback resets conflictLock & confirmedVersion back to 1
+  let conflictErr: unknown = null;
+  await act(async () => {
+    try {
+      await liveController!.applyReplyBackfill("AI 建议冲突", "append");
+    } catch (err) {
+      conflictErr = err;
+    }
+  });
+  expect(conflictErr).toBeInstanceOf(Error);
+  expect(container.textContent).not.toContain("保留本地内容");
+
+  // 2. Subsequent applyReplyBackfill is NOT blocked by conflictLock and sends expected_version: 1
+  await act(async () => {
+    await liveController!.applyReplyBackfill("AI 第二次尝试", "append");
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(2);
+  expect(updateHumanCompose.mock.calls[1]?.[1]?.expected_version).toBe(1);
+
+  // 3. Dirty draft hits 409 conflict -> conflictLock remains active, backup keeps prevHtmlBody
+  const editor = container.querySelector<HTMLDivElement>("[contenteditable='true']")!;
+  await act(async () => {
+    editor.innerHTML = "<p>本地未保存修改</p>";
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let dirtyConflictErr: unknown = null;
+  await act(async () => {
+    try {
+      await liveController!.applyReplyBackfill("AI 脏草稿冲突", "append");
+    } catch (err) {
+      dirtyConflictErr = err;
+    }
+  });
+  expect(dirtyConflictErr).toBeInstanceOf(Error);
+  expect(container.textContent).toContain("保留本地内容");
+  const backupRaw = window.localStorage.getItem(`zymail.compose_backup.${cleanSession.compose_id}`);
+  expect(backupRaw).toContain("本地未保存修改");
+  expect(backupRaw).not.toContain("AI 脏草稿冲突");
+
+  // 4. Clicking "保留本地内容" clears conflictLock and triggers save
+  const keepLocalBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "保留本地内容",
+  )!;
+  expect(keepLocalBtn).toBeDefined();
+  await act(async () => {
+    keepLocalBtn.click();
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  expect(updateHumanCompose).toHaveBeenCalledTimes(4);
 });

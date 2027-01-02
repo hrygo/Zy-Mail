@@ -588,6 +588,8 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
     const db = createDatabase(":memory:");
     initSchema(db);
     const nowIso = new Date().toISOString();
+    const failIso = new Date(Date.now() - 120_000).toISOString();
+    const okIso = new Date(Date.now() - 60_000).toISOString();
     mkdirSync(dirname(paths.session), { recursive: true });
     writeFileSync(paths.session, JSON.stringify({
       sid: "healthy-r2-m01-sid",
@@ -613,9 +615,9 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       ) VALUES (
         'ar_r2_m01_fail', 'crq_r2_m01_fail', 'fp_r2_m01_fail', 'workbuddy', 'acp',
         'r2_m01_fail', 'email', 'Failed run', 'failed',
-        'AGENT_AUTH_REQUIRED', 1, '2026-12-31T01:00:00.000Z', '2026-12-31T01:00:00.000Z', '2026-12-31T01:00:00.000Z'
+        'AGENT_AUTH_REQUIRED', 1, ?, ?, ?
       )
-    `).run();
+    `).run(failIso, failIso, failIso);
 
     const app = await buildWebuiServer({ db, backgroundSync: false, ...isolatedServerOptions() });
     try {
@@ -655,9 +657,9 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
         ) VALUES (
           'ar_r2_m01_ok', 'crq_r2_m01_ok', 'fp_r2_m01_ok', 'workbuddy', 'acp',
           'r2_m01_ok', 'email', 'Recovered run', 'completed',
-          NULL, 1, '2026-12-31T02:00:00.000Z', '2026-12-31T02:00:00.000Z', '2026-12-31T02:00:00.000Z'
+          NULL, 1, ?, ?, ?
         )
-      `).run();
+      `).run(okIso, okIso, okIso);
 
       const afterCompleted = getSystemStatus({ db, probeSearch: false });
       assert.equal(afterCompleted.agent_runtime.last_error_code, null);
@@ -671,6 +673,75 @@ describe("WebUI Status & Privacy Boundaries (Subproject D)", () => {
       assert.equal(storeSummary.last_error_code, null);
     } finally {
       rmSync(paths.session, { force: true });
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("includes live agent_runtime summary and automation.agent state on GET /api/today matching GET /api/status (R3-N03)", async () => {
+    const db = createDatabase(":memory:");
+    initSchema(db);
+    const fakeAgentRuntimeManager = {
+      getSanitizedStatusSummary() {
+        return {
+          default_provider_id: "workbuddy",
+          enabled_providers: ["workbuddy"],
+          active_runs: 1,
+          warm_workers: 2,
+          totals_by_status: {
+            queued: 0,
+            running: 1,
+            awaiting_input: 0,
+            completed: 3,
+            failed: 0,
+            cancelled: 0,
+          },
+          last_error_code: null,
+        };
+      },
+      listProviders({ refresh = false } = {}) {
+        assert.equal(refresh, false);
+        return {
+          providers: [
+            {
+              providerId: "workbuddy",
+              health: { runtime: "acp_ready", auth: "verified", cli: "ready", skill: "current" },
+            },
+          ],
+        };
+      },
+      async close() {},
+    };
+
+    const app = await buildWebuiServer({
+      db,
+      backgroundSync: false,
+      agentRuntimeManager: fakeAgentRuntimeManager,
+      ...isolatedServerOptions(),
+    });
+    try {
+      const [statusRes, todayRes] = await Promise.all([
+        app.inject({ method: "GET", url: "/api/status" }),
+        app.inject({ method: "GET", url: "/api/today" }),
+      ]);
+      assert.equal(statusRes.statusCode, 200);
+      assert.equal(todayRes.statusCode, 200);
+
+      const statusBody = statusRes.json();
+      const todayBody = todayRes.json();
+      const statusAgentComp = statusBody.components.find((c) => c.id === "automation.agent");
+      const todayAgentComp = todayBody.system_status?.components?.find((c) => c.id === "automation.agent");
+
+      assert.equal(statusBody.agent_runtime.warm_workers, 2);
+      assert.equal(todayBody.system_status?.agent_runtime?.warm_workers, 2);
+      assert.deepEqual(todayBody.system_status?.agent_runtime, statusBody.agent_runtime);
+      assert.equal(statusAgentComp?.state, "healthy");
+      assert.equal(todayAgentComp?.id, statusAgentComp?.id);
+      assert.equal(todayAgentComp?.state, statusAgentComp?.state);
+      assert.equal(todayAgentComp?.message, statusAgentComp?.message);
+      assert.equal(todayAgentComp?.action, statusAgentComp?.action);
+      assert.equal(typeof todayAgentComp?.last_success_at, "string");
+    } finally {
       await app.close();
       db.close();
     }

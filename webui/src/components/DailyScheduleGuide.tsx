@@ -172,7 +172,7 @@ function PromptCopy({
   checkButton?: ReactNode;
 }) {
   const [showText, setShowText] = useState(false);
-  const [feedback, setFeedback] = useState<"clipboard" | "agent_run" | "cancelled" | "manual" | undefined>();
+  const [feedback, setFeedback] = useState<"clipboard" | "agent_run" | "manual" | undefined>();
   const generation = useRef(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const textId = useId();
@@ -223,12 +223,14 @@ function PromptCopy({
       });
       return;
     }
+    const request = ++generation.current;
     const result = await agentCtx.startRun({
       sourceKind: "daily_schedule",
       prompt,
       meta: { title: "晨间日报定时设置", emailIds: normalizeDailyScheduleEmailIds([]) },
       resetKey: "daily_schedule",
     });
+    if (generation.current !== request) return;
     if (result.ok) {
       setFeedback("agent_run");
       onTransferred?.();
@@ -267,7 +269,7 @@ function PromptCopy({
           <button
             type="button"
             className="btn btn-md btn-primary"
-            disabled={disabled || isDailyStarting}
+            disabled={(!isDailyRunning && disabled) || isDailyStarting}
             aria-busy={isDailyBusy || undefined}
             data-testid="daily-schedule-agent-run-btn"
             onClick={() => void sendToAgent()}
@@ -294,7 +296,6 @@ function PromptCopy({
         {feedback === "agent_run" && (
           <p>已启动 {runningAgentName} 协作分析，请在右侧实时会话抽屉中查看进度并按需审批。</p>
         )}
-        {feedback === "cancelled" && <p>已取消填入对话。</p>}
         {feedback === "clipboard" && (
           <p>{onTransferred ? "已复制。打开 Agent 的聊天框，粘贴并发送这条消息。" : "已复制每次任务正文"}</p>
         )}

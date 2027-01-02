@@ -754,7 +754,7 @@ function parseInvocation() {
 }
 
 function parseInputFile(inputPath) {
-  assertAgentWorkspacePath(inputPath, {
+  const guard = assertAgentWorkspacePath(inputPath, {
     kind: "input",
     onError: (reason, message) => {
       if (reason === "symlink") {
@@ -769,9 +769,10 @@ function parseInputFile(inputPath) {
       return new DraftCliError("DRAFT_INPUT_FORBIDDEN", message);
     },
   });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw new DraftCliError("DRAFT_INPUT_UNREADABLE", "draft input file could not be read");
   }
@@ -781,7 +782,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw new DraftCliError("DRAFT_INPUT_UNREADABLE", "draft input file could not be read");
   }
@@ -801,7 +802,7 @@ function parseInputFile(inputPath) {
 }
 
 function assertAgentTemplateSourcePathAllowed(inputPath) {
-  assertAgentWorkspacePath(inputPath, {
+  const guard = assertAgentWorkspacePath(inputPath, {
     kind: "input",
     onError: (reason, message) => {
       if (reason === "symlink") {
@@ -816,6 +817,7 @@ function assertAgentTemplateSourcePathAllowed(inputPath) {
       return new DraftCliError("DRAFT_TEMPLATE_SOURCE_FORBIDDEN", message);
     },
   });
+  return guard?.canonicalPath || inputPath;
 }
 
 function readTemplateSource(inputPath) {
@@ -831,10 +833,10 @@ function readTemplateSource(inputPath) {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }
   } else {
-    assertAgentTemplateSourcePathAllowed(inputPath);
+    const effectivePath = assertAgentTemplateSourcePathAllowed(inputPath);
     let stat;
     try {
-      stat = lstatSync(inputPath);
+      stat = lstatSync(effectivePath);
     } catch {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }
@@ -848,7 +850,7 @@ function readTemplateSource(inputPath) {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_TOO_LARGE", "template source exceeds the 512 KiB limit");
     }
     try {
-      bytes = readFileSync(inputPath);
+      bytes = readFileSync(effectivePath);
     } catch {
       throw new DraftCliError("DRAFT_TEMPLATE_SOURCE_UNREADABLE", "template source file could not be read");
     }

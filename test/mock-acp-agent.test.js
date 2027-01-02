@@ -252,10 +252,16 @@ function createAcpTestClient(ctx, { scenario = {}, args = [], detached = false, 
     try {
       child.stdin.end();
     } catch {}
+    let timer = null;
     const exitedNaturally = await Promise.race([
       exitPromise.then(() => true),
-      new Promise((r) => setTimeout(() => r(false), 1000)),
-    ]);
+      new Promise((r) => {
+        timer = setTimeout(() => r(false), 1000);
+        timer.unref?.();
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
     if (!exitedNaturally && !exited) {
       await terminate("SIGKILL");
     }

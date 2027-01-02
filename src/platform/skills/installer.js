@@ -26,6 +26,7 @@ import { readSkillEntryProfile, validateSkillBundle } from "../../skill/validato
 
 export const SKILL_HOST_LOCK_FILENAME = ".zy-mail-skill.lock";
 const SKILL_HOST_LOCK_STALE_MS = 30_000;
+const SKILL_HOST_RECLAIM_STALE_MS = 5_000;
 const SKILL_HOST_LOCK_WAIT_MS = 5_000;
 const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 const heldSkillHostLocks = new Map();
@@ -89,31 +90,73 @@ function isRetryableLockFsError(error) {
 }
 
 function reclaimStaleLockFile(lockPath, staleInfo, staleLockMs) {
-  const current = inspectLockFile(lockPath, staleLockMs);
-  if (!current.exists) return { reclaimed: true, busy: false };
-  if (!current.stale) return { reclaimed: false, busy: false };
-  if (staleInfo.token !== null && current.token !== staleInfo.token) {
-    return { reclaimed: false, busy: false };
-  }
-  if (staleInfo.token === null && staleInfo.mtimeMs !== null && current.mtimeMs !== staleInfo.mtimeMs) {
-    return { reclaimed: false, busy: false };
-  }
-  const tmpPath = `${lockPath}.stale-${process.pid}-${randomBytes(4).toString("hex")}`;
+  const reclaimPath = `${lockPath}.reclaim`;
+  let reclaimFd = null;
   try {
-    renameSync(lockPath, tmpPath);
-  } catch (renameError) {
-    if (renameError?.code === "ENOENT") return { reclaimed: true, busy: false };
-    if (isRetryableLockFsError(renameError)) return { reclaimed: false, busy: true };
-    throw renameError;
-  }
-  try {
-    unlinkSync(tmpPath);
-  } catch (unlinkError) {
-    if (unlinkError?.code !== "ENOENT" && !isRetryableLockFsError(unlinkError)) {
-      throw unlinkError;
+    reclaimFd = openSync(reclaimPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+    writeSync(reclaimFd, Buffer.from(`${JSON.stringify({ pid: process.pid, createdAt: Date.now() })}\n`, "utf8"));
+    closeSync(reclaimFd);
+    reclaimFd = null;
+  } catch (gateError) {
+    if (reclaimFd !== null) {
+      try { closeSync(reclaimFd); } catch {}
+      try { unlinkSync(reclaimPath); } catch {}
+      reclaimFd = null;
     }
+    if (gateError?.code === "EEXIST") {
+      const gateInfo = inspectLockFile(reclaimPath, SKILL_HOST_RECLAIM_STALE_MS);
+      if (gateInfo.exists && gateInfo.stale) {
+        try {
+          if (lstatExists(reclaimPath) && lstatSync(reclaimPath).isDirectory()) {
+            rmSync(reclaimPath, { recursive: true, force: true });
+          } else {
+            unlinkSync(reclaimPath);
+          }
+        } catch {}
+      }
+      return { reclaimed: false, busy: true };
+    }
+    if (isRetryableLockFsError(gateError)) return { reclaimed: false, busy: true };
+    throw gateError;
   }
-  return { reclaimed: true, busy: false };
+
+  try {
+    const current = inspectLockFile(lockPath, staleLockMs);
+    if (!current.exists) return { reclaimed: true, busy: false };
+    if (!current.stale) return { reclaimed: false, busy: false };
+    if (staleInfo.token !== null && current.token !== staleInfo.token) {
+      return { reclaimed: false, busy: false };
+    }
+    if (staleInfo.token === null && staleInfo.mtimeMs !== null && current.mtimeMs !== staleInfo.mtimeMs) {
+      return { reclaimed: false, busy: false };
+    }
+    const tmpPath = `${lockPath}.stale-${process.pid}-${randomBytes(4).toString("hex")}`;
+    try {
+      renameSync(lockPath, tmpPath);
+    } catch (renameError) {
+      if (renameError?.code === "ENOENT") return { reclaimed: true, busy: false };
+      if (isRetryableLockFsError(renameError)) return { reclaimed: false, busy: true };
+      if (renameError?.code === "EISDIR") {
+        rmSync(lockPath, { recursive: true, force: true });
+        return { reclaimed: true, busy: false };
+      }
+      throw renameError;
+    }
+    try {
+      if (lstatExists(tmpPath) && lstatSync(tmpPath).isDirectory()) {
+        rmSync(tmpPath, { recursive: true, force: true });
+      } else {
+        unlinkSync(tmpPath);
+      }
+    } catch (unlinkError) {
+      if (unlinkError?.code !== "ENOENT" && !isRetryableLockFsError(unlinkError)) {
+        throw unlinkError;
+      }
+    }
+    return { reclaimed: true, busy: false };
+  } finally {
+    try { unlinkSync(reclaimPath); } catch {}
+  }
 }
 
 function releaseLockFile(lockPath, token) {
@@ -231,6 +274,7 @@ export function cleanupOrphanSkillBackups(parentDir, {
     return { ok: true, parent: parentDir, removed: [], retained: [] };
   }
   const backupRoot = join(parentDir, ".zy-mail-backups", skillName);
+  const reclaimLockName = `${SKILL_HOST_LOCK_FILENAME}.reclaim`;
   const staleLockPattern = new RegExp(
     `^${escapeForPattern(SKILL_HOST_LOCK_FILENAME)}\\.stale-(\\d+)(?:-[0-9a-fA-F]+)?$`,
     "u",
@@ -238,7 +282,9 @@ export function cleanupOrphanSkillBackups(parentDir, {
   const hasBackupRoot = existsSync(backupRoot);
   const hasStaleLockTemp = (() => {
     try {
-      return readdirSync(parentDir).some((name) => staleLockPattern.test(name));
+      return readdirSync(parentDir).some(
+        (name) => name === reclaimLockName || staleLockPattern.test(name),
+      );
     } catch {
       return false;
     }
@@ -256,27 +302,64 @@ export function cleanupOrphanSkillBackups(parentDir, {
       const removed = [];
       const retained = [];
       if (existsSync(backupRoot)) {
-        for (const entry of readdirSync(backupRoot, { withFileTypes: true })) {
-          const match = /^(?:staging-)?(\d+)-[0-9a-f]+$/u.exec(entry.name);
-          if (!match) continue;
-          const pid = Number(match[1]);
-          const fullPath = join(backupRoot, entry.name);
-          if (isPidDead(pid)) {
-            rmSync(fullPath, { recursive: true, force: true });
-            removed.push(fullPath);
-          } else {
-            retained.push(fullPath);
+        let backupEntries = null;
+        try {
+          if (lstatSync(backupRoot).isDirectory()) {
+            backupEntries = readdirSync(backupRoot, { withFileTypes: true });
+          }
+        } catch (err) {
+          if (err?.code !== "ENOTDIR" && err?.code !== "ENOENT") {
+            throw err;
+          }
+        }
+        if (backupEntries) {
+          for (const entry of backupEntries) {
+            const match = /^(?:staging-)?(\d+)-[0-9a-f]+$/u.exec(entry.name);
+            if (!match) continue;
+            const pid = Number(match[1]);
+            const fullPath = join(backupRoot, entry.name);
+            if (isPidDead(pid)) {
+              rmSync(fullPath, { recursive: true, force: true });
+              removed.push(fullPath);
+            } else {
+              retained.push(fullPath);
+            }
           }
         }
       }
       for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
+        if (entry.name === reclaimLockName) {
+          const fullPath = join(parentDir, entry.name);
+          const info = inspectLockFile(fullPath, SKILL_HOST_RECLAIM_STALE_MS);
+          if (info.exists && info.stale && (info.pid === null || isPidDead(info.pid))) {
+            try {
+              if (entry.isDirectory()) {
+                rmSync(fullPath, { recursive: true, force: true });
+              } else {
+                unlinkSync(fullPath);
+              }
+              removed.push(fullPath);
+            } catch (unlinkError) {
+              if (unlinkError?.code !== "ENOENT") {
+                retained.push(fullPath);
+              }
+            }
+          } else {
+            retained.push(fullPath);
+          }
+          continue;
+        }
         const match = staleLockPattern.exec(entry.name);
         if (!match) continue;
         const pid = Number(match[1]);
         const fullPath = join(parentDir, entry.name);
         if (isPidDead(pid)) {
           try {
-            unlinkSync(fullPath);
+            if (entry.isDirectory()) {
+              rmSync(fullPath, { recursive: true, force: true });
+            } else {
+              unlinkSync(fullPath);
+            }
             removed.push(fullPath);
           } catch (unlinkError) {
             if (unlinkError?.code !== "ENOENT") {

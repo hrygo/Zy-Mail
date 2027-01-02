@@ -172,7 +172,7 @@ function decodeSource(bytes, maxBytes) {
 }
 
 function assertAgentTemplatePathAllowed(targetPath, { kind = "input" } = {}) {
-  assertAgentWorkspacePath(targetPath, {
+  const guard = assertAgentWorkspacePath(targetPath, {
     kind,
     onError: (reason, message) => {
       if (kind === "input") {
@@ -199,6 +199,7 @@ function assertAgentTemplatePathAllowed(targetPath, { kind = "input" } = {}) {
       return new TemplateCliError("TEMPLATE_PATH_FORBIDDEN", message, { localRead: false });
     },
   });
+  return guard?.canonicalPath || targetPath;
 }
 
 function readSourceText(inputPath, maxBytes) {
@@ -450,9 +451,9 @@ async function run() {
 
   if (subcommand === "validate") {
     const { id, inputPath } = parseValidateArgs(rest);
-    if (inputPath !== null) {
-      assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
-    }
+    const effectiveInputPath = inputPath !== null
+      ? assertAgentTemplatePathAllowed(inputPath, { kind: "input" })
+      : null;
     if (id === null) {
       const data = await validateAll();
       return emit(createAgentResult({
@@ -466,7 +467,7 @@ async function run() {
       }), data.valid ? 0 : 1);
     }
 
-    const data = await validateOne(id, inputPath);
+    const data = await validateOne(id, effectiveInputPath);
     return emit(createAgentResult({
       command: "template",
       status: data.valid ? "ready" : "failed",
@@ -480,12 +481,12 @@ async function run() {
 
   if (subcommand === "render") {
     const { id, inputPath, outputPath, format: requestedFormat } = parseRenderArgs(rest);
-    assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
-    assertAgentTemplatePathAllowed(outputPath, { kind: "output" });
+    const effectiveInputPath = assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
+    const effectiveOutputPath = assertAgentTemplatePathAllowed(outputPath, { kind: "output" });
     const profile = emailTemplateStore.load(id);
     let source;
     try {
-      source = readSourceText(inputPath, MAX_RENDER_INPUT_BYTES);
+      source = readSourceText(effectiveInputPath, MAX_RENDER_INPUT_BYTES);
     } catch (error) {
       throw markLocalRead(error);
     }
@@ -505,7 +506,7 @@ async function run() {
         String(error?.message || "email template could not be rendered").replace(/^[A-Z_]+:\s*/, ""),
       );
     }
-    const wroteOutput = writeRenderOutput(outputPath, rendered.html);
+    const wroteOutput = writeRenderOutput(effectiveOutputPath, rendered.html);
     const data = {
       id,
       format,
@@ -551,10 +552,10 @@ async function run() {
     } catch (error) {
       return fail(new TemplateCliError("INPUT_INVALID", error.message), { localRead: false });
     }
-    assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
+    const effectiveInputPath = assertAgentTemplatePathAllowed(inputPath, { kind: "input" });
     let html;
     try {
-      html = readSourceText(inputPath, MAX_EMAIL_SIGNATURE_BYTES);
+      html = readSourceText(effectiveInputPath, MAX_EMAIL_SIGNATURE_BYTES);
     } catch (error) {
       throw markLocalRead(error);
     }

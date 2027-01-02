@@ -16,7 +16,6 @@ import {
 } from "@agentclientprotocol/sdk";
 
 import { WorkspaceError } from "../../../../domain/errors.js";
-import { redactText } from "../../../../domain/redaction.js";
 import {
   COMMAND_DISPLAY_MAX_CHARS,
   HANDSHAKE_TIMEOUT_MS,
@@ -28,16 +27,17 @@ import {
   TERMINAL_RUN_STATUSES,
   TOOL_RESULT_SUMMARY_MAX_CHARS,
 } from "./constants.js";
-import { redactHomePath, spawnAgentProcess, terminateProcessTree } from "./env-builder.js";
+import { spawnAgentProcess, terminateProcessTree } from "./env-builder.js";
 import {
   AUTH_REQUIRED_RE,
   OUTDATED_BINARY_RE,
   isHighSurrogateCodeUnit,
   normalizeCommandResultEnvelope,
+  sanitizeDisplayText,
+  sanitizeToolTitle,
   truncateByCodePoints,
 } from "./utils.js";
 
-const TOOL_TITLE_MAX_CHARS = 240;
 const WORKER_STDERR_MAX_BYTES = 16_384;
 
 function isMeaningfulField(value) {
@@ -46,19 +46,6 @@ function isMeaningfulField(value) {
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === "object") return Object.keys(value).length > 0;
   return true;
-}
-
-function sanitizeDisplayText(text, home, maxChars) {
-  const redacted = redactText(redactHomePath(String(text ?? ""), home))
-    .replace(/\b(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g, "[redacted]");
-  return truncateByCodePoints(redacted, maxChars);
-}
-
-function sanitizeToolTitle(rawTitle, home) {
-  const text = typeof rawTitle === "string" && rawTitle.trim().length > 0
-    ? rawTitle.trim()
-    : "Tool call";
-  return sanitizeDisplayText(text, home, TOOL_TITLE_MAX_CHARS);
 }
 
 const KNOWN_ACP_SESSION_UPDATES = new Set([
@@ -333,6 +320,7 @@ export async function probeAcpHandshake({
   platform = process.platform,
   zymailHome = null,
   processKillGraceMs = PROCESS_KILL_GRACE_MS,
+  signal = null,
 } = {}) {
   const startedAt = Date.now();
   const child = spawnAgentProcess(binary, args, { cwd, env, platform, zymailHome });
@@ -409,6 +397,7 @@ export async function probeAcpHandshake({
         status: 504,
         retryable: true,
       }),
+      signal,
     );
 
     return {
@@ -426,17 +415,26 @@ export async function probeAcpHandshake({
     // B-01: On Linux CI, stdout EOF can close ndJsonStream ("ACP connection closed")
     // slightly BEFORE stderr finishes flushing. Wait a bounded flush window so
     // stderr (e.g. outdated binary / auth message) is captured before classifying.
-    if (!exitInfo || !stderrEnded) {
+    if (!signal?.aborted && (!exitInfo || !stderrEnded)) {
       const flushWindowMs = Math.min(300, Math.max(1, timeoutMs));
       let flushTimer = null;
-      await Promise.race([
+      let onFlushAbort = null;
+      const racers = [
         Promise.allSettled([childClosePromise, stderrEndedPromise]),
         new Promise((resolveTimer) => {
           flushTimer = setTimeout(resolveTimer, flushWindowMs);
           flushTimer.unref?.();
         }),
-      ]).finally(() => {
+      ];
+      if (signal) {
+        racers.push(new Promise((resolveAbort) => {
+          onFlushAbort = resolveAbort;
+          signal.addEventListener("abort", onFlushAbort, { once: true });
+        }));
+      }
+      await Promise.race(racers).finally(() => {
         if (flushTimer) clearTimeout(flushTimer);
+        if (signal && onFlushAbort) signal.removeEventListener("abort", onFlushAbort);
       });
     }
     if (error instanceof WorkspaceError) throw error;
@@ -483,6 +481,7 @@ export function createAcpWorker({
 
   let stderrChunks = [];
   let stderrBytes = 0;
+  let stderrEnded = !child.stderr;
   let alive = true;
   let initialized = false;
   let acpSessionId = null;
@@ -490,6 +489,17 @@ export function createAcpWorker({
   let supportsResume = false;
   let activeTurnHooks = null;
   let closedByClient = false;
+
+  const stderrEndedPromise = child.stderr
+    ? new Promise((resolveStderr) => {
+      const done = () => {
+        stderrEnded = true;
+        resolveStderr();
+      };
+      child.stderr.once("end", done);
+      child.stderr.once("close", done);
+    })
+    : Promise.resolve();
 
   const appendStderr = (chunk) => {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
@@ -641,6 +651,32 @@ export function createAcpWorker({
     child.once("error", () => handleDone(null, null));
   });
 
+  async function waitForStderrFlushIfClosed(error, signal = null) {
+    if (error instanceof WorkspaceError || error instanceof RequestError) return;
+    if (signal?.aborted) return;
+    if (alive && !connection?.signal?.aborted) return;
+    if (stderrEnded) return;
+    let flushTimer = null;
+    let onAbort = null;
+    const racers = [
+      Promise.allSettled([exitPromise, stderrEndedPromise]),
+      new Promise((resolveTimer) => {
+        flushTimer = setTimeout(resolveTimer, 300);
+        flushTimer.unref?.();
+      }),
+    ];
+    if (signal) {
+      racers.push(new Promise((resolveAbort) => {
+        onAbort = resolveAbort;
+        signal.addEventListener("abort", onAbort, { once: true });
+      }));
+    }
+    await Promise.race(racers).finally(() => {
+      if (flushTimer) clearTimeout(flushTimer);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    });
+  }
+
   async function initialize({ timeoutMs = HANDSHAKE_TIMEOUT_MS, signal = null } = {}) {
     if (signal?.aborted) {
       throw new WorkspaceError("AGENT_RUN_CANCELLED", "Agent run was cancelled", {
@@ -683,6 +719,7 @@ export function createAcpWorker({
         agentInfo: initRes?.agentInfo ?? null,
       };
     } catch (error) {
+      await waitForStderrFlushIfClosed(error, signal);
       throw classifyAcpError(error, readStderr());
     }
   }
@@ -791,6 +828,7 @@ export function createAcpWorker({
         acpSessionId = fresh.sessionId;
         return { sessionId: acpSessionId, sessionReset: true };
       } catch (error) {
+        await waitForStderrFlushIfClosed(error, signal);
         throw classifyAcpError(error, readStderr());
       }
     }
@@ -811,6 +849,7 @@ export function createAcpWorker({
       acpSessionId = created.sessionId;
       return { sessionId: acpSessionId, sessionReset: false };
     } catch (error) {
+      await waitForStderrFlushIfClosed(error, signal);
       throw classifyAcpError(error, readStderr());
     }
   }
@@ -818,6 +857,7 @@ export function createAcpWorker({
   async function runPromptTurn({
     promptText,
     turnIndex = 1,
+    signal = null,
     onTextDelta = null,
     onToolCall = null,
     onToolResult = null,
@@ -835,30 +875,31 @@ export function createAcpWorker({
     let assistantMarkdown = "";
     let pendingHighSurrogate = "";
     let lastUsage = null;
+    let callSeq = 0;
     const toolCallsById = new Map();
 
     const extractDisplay = (update) => {
       const rawInput = update?.rawInput;
       if (typeof rawInput?.command === "string" && rawInput.command.trim()) {
-        return sanitizeDisplayText(rawInput.command.trim(), home, COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.command.trim(), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
       }
       if (Array.isArray(rawInput?.command) && rawInput.command.length > 0) {
-        return sanitizeDisplayText(rawInput.command.join(" "), home, COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.command.join(" "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
       }
       if (Array.isArray(rawInput?.argv) && rawInput.argv.length > 0) {
-        return sanitizeDisplayText(rawInput.argv.join(" "), home, COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.argv.join(" "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
       }
       if (typeof rawInput?.cmd === "string" && rawInput.cmd.trim()) {
-        return sanitizeDisplayText(rawInput.cmd.trim(), home, COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.cmd.trim(), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
       }
       if (Array.isArray(rawInput?.cmd) && rawInput.cmd.length > 0) {
-        return sanitizeDisplayText(rawInput.cmd.join(" "), home, COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(rawInput.cmd.join(" "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
       }
       if (Array.isArray(update?.locations) && update.locations.length > 0) {
         const joined = update.locations.map((l) => l?.path).filter(Boolean).join(", ");
-        return sanitizeDisplayText(joined, home, COMMAND_DISPLAY_MAX_CHARS);
+        return sanitizeDisplayText(joined, { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
       }
-      return sanitizeDisplayText(String(update?.title || ""), home, COMMAND_DISPLAY_MAX_CHARS);
+      return sanitizeDisplayText(String(update?.title || ""), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
     };
 
     const mergeToolCallUpdateFields = (info, update) => {
@@ -876,7 +917,7 @@ export function createAcpWorker({
         displayChanged = true;
       }
       if (typeof update.title === "string" && isMeaningfulField(update.title)) {
-        info.title = sanitizeToolTitle(update.title, home);
+        info.title = sanitizeToolTitle(update.title, { home });
         displayChanged = true;
       }
       if (displayChanged) {
@@ -925,6 +966,7 @@ export function createAcpWorker({
         const callId = tc?.toolCallId;
         if (!callId || !toolCallsById.has(callId)) return params;
         const cached = toolCallsById.get(callId);
+        mergeToolCallUpdateFields(cached, tc);
         const mergedToolCall = {
           ...(isMeaningfulField(cached.title) ? { title: cached.title } : {}),
           ...(isMeaningfulField(cached.kind) ? { kind: cached.kind } : {}),
@@ -959,12 +1001,12 @@ export function createAcpWorker({
         }
       },
       onRawToolCall(update) {
-        const callId = String(update.toolCallId || `t${turnIndex}_call_${toolCallsById.size + 1}`);
+        const callId = String(update.toolCallId || `t${turnIndex}_call_${++callSeq}`);
         if (!toolCallsById.has(callId)) {
           const info = {
             callId,
             startedAt: Date.now(),
-            title: sanitizeToolTitle(update.title, home),
+            title: sanitizeToolTitle(update.title, { home }),
             commandDisplay: extractDisplay(update),
             rawInput: isMeaningfulField(update.rawInput) ? update.rawInput : null,
             kind: isMeaningfulField(update.kind) ? update.kind : null,
@@ -985,7 +1027,7 @@ export function createAcpWorker({
           const info = {
             callId,
             startedAt: Date.now(),
-            title: sanitizeToolTitle(update.title, home),
+            title: sanitizeToolTitle(update.title, { home }),
             commandDisplay: extractDisplay(update),
             rawInput: isMeaningfulField(update.rawInput) ? update.rawInput : null,
             kind: isMeaningfulField(update.kind) ? update.kind : null,
@@ -1018,6 +1060,7 @@ export function createAcpWorker({
       if (pendingHighSurrogate) {
         emitTextChunk("", { finalFlush: true });
       }
+      await waitForStderrFlushIfClosed(error, signal);
       throw classifyAcpError(error, readStderr());
     } finally {
       activeTurnHooks = null;
@@ -1063,6 +1106,9 @@ export function createAcpWorker({
     cwd,
     child,
     allowSessionScopes,
+    get binaryPath() {
+      return binary;
+    },
     get pid() {
       return child.pid ?? null;
     },

@@ -18,6 +18,7 @@ import { WorkspaceError } from "../src/domain/errors.js";
 import { SEND_REPLACEMENT_HINT } from "../src/domain/agent-handoff/cli-command-policy.js";
 import {
   buildCompactedHistoryPrefix,
+  createAcpWorker,
   formatToolResultSummary,
 } from "../src/adapters/sidecar/services/agent-runtime/acp-driver.js";
 import { createAcpSessionPool } from "../src/adapters/sidecar/services/agent-runtime/acp-session-pool.js";
@@ -233,33 +234,42 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     assert.equal(fifth.providers[0].activeTransport, "acp");
   });
 
-  it("maps probeCliWrapperHealth 5 states -> 3 states accurately using lstatSync first (including dangling symlink)", async () => {
+  it("maps probeCliWrapperHealth 5 states -> 3 states accurately using lstatSync first (including dangling symlink & win32 parity)", async () => {
     const localBin = join(ctx.home, ".local", "bin");
     const wrapperPath = join(localBin, "zy-mail");
     const metaPath = join(ctx.zymailHome, "cli-wrapper.json");
     const entryPath = join(REPO_ROOT, "bin", "zy-mail.js");
 
-    // 1. ENOENT -> not_installed -> needs_fix
+    // 1. ENOENT -> not_installed -> needs_fix (explicit POSIX platform)
     const s1 = probeCliWrapperHealth({
       zymailHome: ctx.zymailHome,
       home: ctx.home,
       env: ctx.env,
+      platform: "darwin",
       appVersion: "2.7.0",
     });
+    assert.equal(s1.wrapperPath, wrapperPath);
     assert.equal(s1.rawState, "not_installed");
     assert.equal(s1.cli, "needs_fix");
 
     // 2. Dangling symlink -> conflict (lstatSync catches it before existsSync would return false!)
-    mkdirSync(localBin, { recursive: true });
-    symlinkSync(join(ctx.caseRoot, "nonexistent-target-binary"), wrapperPath);
-    const s2 = probeCliWrapperHealth({
-      zymailHome: ctx.zymailHome,
-      home: ctx.home,
-      env: ctx.env,
-      appVersion: "2.7.0",
-    });
-    assert.equal(s2.rawState, "conflict");
-    assert.equal(s2.cli, "conflict");
+    if (process.platform !== "win32") {
+      mkdirSync(localBin, { recursive: true });
+      try {
+        symlinkSync(join(ctx.caseRoot, "nonexistent-target-binary"), wrapperPath);
+        const s2 = probeCliWrapperHealth({
+          zymailHome: ctx.zymailHome,
+          home: ctx.home,
+          env: ctx.env,
+          platform: "darwin",
+          appVersion: "2.7.0",
+        });
+        assert.equal(s2.rawState, "conflict");
+        assert.equal(s2.cli, "conflict");
+      } catch (err) {
+        if (err?.code !== "EPERM") throw err;
+      }
+    }
 
     // Fresh context for clean state transitions (steps 3..7)
     const ctx2 = createIsolatedAgentTestContext();
@@ -271,19 +281,19 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
 
       // Foreign file without marker -> conflict
       writeFileSync(wrap2, "#!/bin/sh\necho foreign\n", "utf8");
-      const s3 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, appVersion: "2.7.0" });
+      const s3 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, platform: "darwin", appVersion: "2.7.0" });
       assert.equal(s3.rawState, "conflict");
       assert.equal(s3.cli, "conflict");
 
       // Managed file with marker, missing cli-wrapper.json -> needs_renewal -> needs_fix
       writeFileSync(wrap2, `#!/bin/sh\n# ${CLI_WRAPPER_MARKER}\nexec node ...\n`, "utf8");
-      const s4 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, appVersion: "2.7.0" });
+      const s4 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, platform: "darwin", appVersion: "2.7.0" });
       assert.equal(s4.rawState, "needs_renewal");
       assert.equal(s4.cli, "needs_fix");
 
       // Managed file with corrupt JSON -> corrupt -> needs_fix
       writeFileSync(meta2, "{not-valid-json", "utf8");
-      const s5 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, appVersion: "2.7.0" });
+      const s5 = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, platform: "darwin", appVersion: "2.7.0" });
       assert.equal(s5.rawState, "corrupt");
       assert.equal(s5.cli, "needs_fix");
 
@@ -295,7 +305,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         node_path: process.execPath,
         entry_path: entryPath,
       }), "utf8");
-      const s5b = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, appVersion: "2.7.0" });
+      const s5b = probeCliWrapperHealth({ zymailHome: ctx2.zymailHome, home: ctx2.home, env: ctx2.env, platform: "darwin", appVersion: "2.7.0" });
       assert.equal(s5b.rawState, "corrupt");
       assert.equal(s5b.cli, "needs_fix");
 
@@ -313,6 +323,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         zymailHome: ctx2.zymailHome,
         home: ctx2.home,
         env: ctx2.env,
+        platform: "darwin",
         appVersion: "2.7.0",
         nodePath: process.execPath,
         cliEntryPath: entryPath,
@@ -320,7 +331,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       assert.equal(s6.rawState, "needs_renewal");
       assert.equal(s6.cli, "needs_fix");
 
-      // R2-M05: missing/invalid installedAtEpochSeconds or appExecutablePath -> corrupt -> needs_fix
+      // R2-M05: missing/invalid installedAtEpochSeconds -> corrupt -> needs_fix
       writeFileSync(meta2, JSON.stringify({
         schemaVersion: 1,
         appVersion: "2.7.0",
@@ -333,6 +344,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         zymailHome: ctx2.zymailHome,
         home: ctx2.home,
         env: ctx2.env,
+        platform: "darwin",
         appVersion: "2.7.0",
         nodePath: process.execPath,
         cliEntryPath: entryPath,
@@ -340,24 +352,27 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       assert.equal(s6MissingTs.rawState, "corrupt");
       assert.equal(s6MissingTs.cli, "needs_fix");
 
+      // R3-M15: cli_installer.rs accepts empty appExecutablePath and installedAtEpochSeconds: 0
       writeFileSync(meta2, JSON.stringify({
         schemaVersion: 1,
         appVersion: "2.7.0",
         wrapperPath: wrap2,
         nodePath: process.execPath,
         entryPath,
-        installedAtEpochSeconds: 1_700_000_000,
+        appExecutablePath: "",
+        installedAtEpochSeconds: 0,
       }), "utf8");
-      const s6MissingExe = probeCliWrapperHealth({
+      const s6EmptyExeZeroTs = probeCliWrapperHealth({
         zymailHome: ctx2.zymailHome,
         home: ctx2.home,
         env: ctx2.env,
+        platform: "darwin",
         appVersion: "2.7.0",
         nodePath: process.execPath,
         cliEntryPath: entryPath,
       });
-      assert.equal(s6MissingExe.rawState, "corrupt");
-      assert.equal(s6MissingExe.cli, "needs_fix");
+      assert.equal(s6EmptyExeZeroTs.rawState, "installed");
+      assert.equal(s6EmptyExeZeroTs.cli, "ready");
 
       // R2-M05: mismatched nodePath or entryPath -> needs_renewal -> needs_fix
       writeFileSync(meta2, JSON.stringify({
@@ -373,6 +388,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         zymailHome: ctx2.zymailHome,
         home: ctx2.home,
         env: ctx2.env,
+        platform: "darwin",
         appVersion: "2.7.0",
         nodePath: process.execPath,
         cliEntryPath: entryPath,
@@ -393,6 +409,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         zymailHome: ctx2.zymailHome,
         home: ctx2.home,
         env: ctx2.env,
+        platform: "darwin",
         appVersion: "2.7.0",
         nodePath: process.execPath,
         cliEntryPath: entryPath,
@@ -414,6 +431,7 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
         zymailHome: ctx2.zymailHome,
         home: ctx2.home,
         env: ctx2.env,
+        platform: "darwin",
         appVersion: "2.7.0",
         nodePath: process.execPath,
         cliEntryPath: entryPath,
@@ -422,6 +440,66 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
       assert.equal(s7.cli, "ready");
     } finally {
       await ctx2.cleanup();
+    }
+
+    // R3-B13 & R3-M15: dedicated win32 check verifying %APPDATA%\npm\zy-mail.cmd
+    // plus empty appExecutablePath, installedAtEpochSeconds: 0, and \\?\ prefix parity
+    const ctxWin = createIsolatedAgentTestContext();
+    try {
+      const appDataDir = join(ctxWin.caseRoot, "roaming-appdata");
+      const winBin = join(appDataDir, "npm");
+      const winWrapper = join(winBin, "zy-mail.cmd");
+      const winMeta = join(ctxWin.zymailHome, "cli-wrapper.json");
+      const winEnv = { ...ctxWin.env, APPDATA: appDataDir };
+
+      const w1 = probeCliWrapperHealth({
+        zymailHome: ctxWin.zymailHome,
+        home: ctxWin.home,
+        env: winEnv,
+        platform: "win32",
+        appVersion: "2.7.0",
+      });
+      assert.equal(w1.wrapperPath, winWrapper);
+      assert.equal(w1.rawState, "not_installed");
+      assert.equal(w1.cli, "needs_fix");
+
+      mkdirSync(winBin, { recursive: true });
+      writeFileSync(winWrapper, `@echo off\r\nREM ${CLI_WRAPPER_MARKER}\r\n`, "utf8");
+      const w2 = probeCliWrapperHealth({
+        zymailHome: ctxWin.zymailHome,
+        home: ctxWin.home,
+        env: winEnv,
+        platform: "win32",
+        appVersion: "2.7.0",
+      });
+      assert.equal(w2.rawState, "needs_renewal");
+      assert.equal(w2.cli, "needs_fix");
+
+      // Test \\?\ extended-length prefix parity with cli_installer.rs on wrapperPath
+      // (and on nodePath/entryPath when running on native win32 where existsSync supports \\?\).
+      const prefixWin = (p) => (process.platform === "win32" ? `\\\\?\\${p}` : p);
+      writeFileSync(winMeta, JSON.stringify({
+        schemaVersion: 1,
+        appVersion: "2.7.0",
+        wrapperPath: `\\\\?\\${winWrapper}`,
+        nodePath: prefixWin(process.execPath),
+        entryPath: prefixWin(entryPath),
+        appExecutablePath: "",
+        installedAtEpochSeconds: 0,
+      }), "utf8");
+      const w3 = probeCliWrapperHealth({
+        zymailHome: ctxWin.zymailHome,
+        home: ctxWin.home,
+        env: winEnv,
+        platform: "win32",
+        appVersion: "2.7.0",
+        nodePath: process.execPath,
+        cliEntryPath: entryPath,
+      });
+      assert.equal(w3.rawState, "installed");
+      assert.equal(w3.cli, "ready");
+    } finally {
+      await ctxWin.cleanup();
     }
     void metaPath;
   });
@@ -1969,18 +2047,26 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     await waitUntil(() => mgrA.store.getRun(rA.run.runId)?.status === "completed", { label: "b10 disc turn 1" });
     await mgrA.pool.evictWorker(rA.run.runId);
 
-    binA.updateScenario({ startupDelayMs: 450, chunks: ["Should not run"] });
+    const startupsBeforeA = binA.readAudit().filter((e) => e.type === "startup").length;
+    binA.updateScenario({ startupDelayMs: 1500, chunks: ["Should not run"] });
     const contA = mgrA.continueRun(rA.run.runId, {
       clientRequestId: "req_b10_disc_t2",
       prompt: "Racing continueRun",
     });
-    await sleep(80);
+    const startupA = await waitUntil(
+      () => {
+        const startups = binA.readAudit().filter((e) => e.type === "startup");
+        return startups.length > startupsBeforeA ? startups.at(-1) : null;
+      },
+      { label: "b10 disc racing worker startup" },
+    );
     await mgrA.disconnectProvider("workbuddy");
     await assert.rejects(
       () => contA,
       (err) => err instanceof WorkspaceError
         && (err.code === "PROVIDER_NOT_ENABLED" || err.code === "AGENT_EXECUTION_FAILED"),
     );
+    await waitUntil(() => !isPidAlive(startupA.pid), { label: "b10 disc racing worker pid dead" });
     assert.equal(mgrA.store.getTurns(rA.run.runId).length, 1, "must NOT create turn 2 after provider disconnected");
     assert.equal(mgrA.pool.getWorker(rA.run.runId), null);
     assert.equal(mgrA.pool.warmWorkerCount, 0);
@@ -2018,18 +2104,26 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     await waitUntil(() => mgrB.store.getRun(rB.run.runId)?.status === "completed", { label: "b10 close turn 1" });
     await mgrB.pool.evictWorker(rB.run.runId);
 
-    binB.updateScenario({ startupDelayMs: 450, chunks: ["Should not run"] });
+    const startupsBeforeB = binB.readAudit().filter((e) => e.type === "startup").length;
+    binB.updateScenario({ startupDelayMs: 1500, chunks: ["Should not run"] });
     const contB = mgrB.continueRun(rB.run.runId, {
       clientRequestId: "req_b10_close_t2",
       prompt: "Racing close",
     });
-    await sleep(80);
+    const startupB = await waitUntil(
+      () => {
+        const startups = binB.readAudit().filter((e) => e.type === "startup");
+        return startups.length > startupsBeforeB ? startups.at(-1) : null;
+      },
+      { label: "b10 close racing worker startup" },
+    );
     await mgrB.close();
     await assert.rejects(
       () => contB,
       (err) => err instanceof WorkspaceError
         && (err.code === "AGENT_RUNTIME_CLOSED" || err.code === "AGENT_EXECUTION_FAILED"),
     );
+    await waitUntil(() => !isPidAlive(startupB.pid), { label: "b10 close racing worker pid dead" });
     assert.equal(mgrB.store.getTurns(rB.run.runId).length, 1, "must NOT create turn 2 after runtime closed");
     assert.equal(mgrB.pool.warmWorkerCount, 0);
     assert.equal(mgrB.pool.activeCount, 0);
@@ -2554,5 +2648,501 @@ describe("T05: Sidecar ACP runtime, discovery, permissions, pool & AgentRuntimeM
     });
     assert.deepEqual(postCloseRes, { outcome: { outcome: "cancelled" } });
     assert.equal(enterCount, 1, "post-close permission request must not re-enter waiting_permission");
+  });
+
+  // -------------------------------------------------------------------------
+  // 10. Round 3 Regressions: R3-M19, R3-B07, R3-B08, R3-M05, R3-M06, R3-M07, R3-M08
+  // -------------------------------------------------------------------------
+  it("deterministically triggers post-prepare !enabled and #closed guards in continueRun and cleans up spawned workers (R3-M19)", async () => {
+    insertTestEmail(ctx.db, { id: 920, subject: "R3-M19 post-prepare guards" });
+
+    // Part A: post-prepare `if (!enabled)` branch
+    const binA = createMockAgentBinary(ctx, "wb-r3-m19-disc", {
+      scenario: { chunks: ["Turn 1 ok."] },
+    });
+    const mgrA = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgrA.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: binA.binaryPath });
+    const rA = await mgrA.createRun({
+      clientRequestId: "req_r3_m19_disc_t1",
+      sourceKind: "email",
+      prompt: "Turn 1",
+      meta: { emailId: 920 },
+    });
+    await waitUntil(() => mgrA.store.getRun(rA.run.runId)?.status === "completed", { label: "r3-m19 disc t1" });
+    await mgrA.pool.evictWorker(rA.run.runId);
+
+    const origRegA = mgrA.pool.registerWorker.bind(mgrA.pool);
+    let spawnedPidA = null;
+    mgrA.pool.registerWorker = async (runId, providerId, worker) => {
+      spawnedPidA = worker.pid;
+      const origEnsure = worker.ensureSession.bind(worker);
+      worker.ensureSession = async (opts) => {
+        const res = await origEnsure(opts);
+        // Flip provider disabled in DB right after prepare resolves, before DB commit.
+        mgrA.store.disconnectProvider("workbuddy");
+        return res;
+      };
+      return origRegA(runId, providerId, worker);
+    };
+
+    await assert.rejects(
+      () => mgrA.continueRun(rA.run.runId, {
+        clientRequestId: "req_r3_m19_disc_t2",
+        prompt: "Post-prepare disabled",
+      }),
+      (err) => err instanceof WorkspaceError && err.code === "PROVIDER_NOT_ENABLED" && err.status === 409,
+    );
+    mgrA.pool.registerWorker = origRegA;
+    assert.ok(spawnedPidA, "expected worker to have been spawned");
+    await waitUntil(() => !isPidAlive(spawnedPidA), { label: "r3-m19 post-prepare disabled worker dead" });
+    assert.equal(mgrA.store.getTurns(rA.run.runId).length, 1);
+    assert.equal(mgrA.pool.warmWorkerCount, 0);
+    assert.equal(mgrA.pool.activeCount, 0);
+
+    // Part B: post-prepare `if (this.#closed)` branch
+    const binB = createMockAgentBinary(ctx, "wb-r3-m19-close", {
+      scenario: { chunks: ["Turn 1 ok."] },
+    });
+    const mgrB = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgrB.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: binB.binaryPath });
+    const rB = await mgrB.createRun({
+      clientRequestId: "req_r3_m19_close_t1",
+      sourceKind: "email",
+      prompt: "Turn 1",
+      meta: { emailId: 920 },
+    });
+    await waitUntil(() => mgrB.store.getRun(rB.run.runId)?.status === "completed", { label: "r3-m19 close t1" });
+    await mgrB.pool.evictWorker(rB.run.runId);
+
+    const origRegB = mgrB.pool.registerWorker.bind(mgrB.pool);
+    let spawnedPidB = null;
+    let closeTriggered = null;
+    mgrB.pool.registerWorker = async (runId, providerId, worker) => {
+      spawnedPidB = worker.pid;
+      const origEnsure = worker.ensureSession.bind(worker);
+      worker.ensureSession = async (opts) => {
+        const res = await origEnsure(opts);
+        // Flip #closed synchronously right after ensureSession resolves, before commit.
+        closeTriggered = mgrB.close();
+        return res;
+      };
+      return origRegB(runId, providerId, worker);
+    };
+
+    await assert.rejects(
+      () => mgrB.continueRun(rB.run.runId, {
+        clientRequestId: "req_r3_m19_close_t2",
+        prompt: "Post-prepare closed",
+      }),
+      (err) => err instanceof WorkspaceError
+        && (err.code === "AGENT_RUNTIME_CLOSED" || err.code === "AGENT_RUN_CANCELLED"),
+    );
+    await closeTriggered;
+    assert.ok(spawnedPidB, "expected worker B to have been spawned");
+    await waitUntil(() => !isPidAlive(spawnedPidB), { label: "r3-m19 post-prepare closed worker dead" });
+    assert.equal(mgrB.store.getTurns(rB.run.runId).length, 1);
+    assert.equal(mgrB.pool.warmWorkerCount, 0);
+    assert.equal(mgrB.pool.activeCount, 0);
+  });
+
+  it("aborts and evicts cleanly when sendCancel() hangs, without deadlocking slots or #connectMutex (R3-B07)", async () => {
+    insertTestEmail(ctx.db, { id: 921, subject: "R3-B07 hanging sendCancel" });
+    const hangBin = createMockAgentBinary(ctx, "wb-r3-b07", {
+      scenario: { chunks: ["Streaming..."], hang: true },
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: {
+        cancelAcpGraceMs: 250,
+        processKillGraceMs: 300,
+      },
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: hangBin.binaryPath });
+
+    const r1 = await mgr.createRun({
+      clientRequestId: "req_r3_b07_1",
+      sourceKind: "email",
+      prompt: "Hang on sendCancel",
+      meta: { emailId: 921 },
+    });
+    const worker = await waitUntil(() => mgr.pool.getWorker(r1.run.runId), { label: "r3-b07 worker spawned" });
+    const workerPid = worker.pid;
+    await waitUntil(() => mgr.getRunDetail(r1.run.runId).turns[0].assistantMarkdown.length > 0, {
+      label: "r3-b07 first chunk",
+    });
+
+    // Simulate blocked stdin / hung sendCancel() that never resolves.
+    worker.sendCancel = () => new Promise(() => {});
+
+    const t0 = Date.now();
+    const cancelRes = await mgr.cancelRun(r1.run.runId);
+    const elapsedMs = Date.now() - t0;
+    assert.equal(cancelRes.ok, true);
+    assert.equal(cancelRes.status, "cancelled");
+    assert.ok(elapsedMs < 3500, `cancelRun with hung sendCancel must complete promptly, took ${elapsedMs}ms`);
+    assert.equal(mgr.pool.getWorker(r1.run.runId), null);
+    assert.equal(mgr.pool.activeCount, 0);
+    await waitUntil(() => !isPidAlive(workerPid), { label: "r3-b07 worker pid dead" });
+
+    // Concurrency slot and #connectMutex must remain completely usable.
+    const okBin = createMockAgentBinary(ctx, "wb-r3-b07-ok", { scenario: { chunks: ["Recovered!"] } });
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: okBin.binaryPath });
+    const r2 = await mgr.createRun({
+      clientRequestId: "req_r3_b07_2",
+      sourceKind: "email",
+      prompt: "Verify post-cancel recovery",
+      meta: { emailId: 921 },
+    });
+    await waitUntil(() => mgr.store.getRun(r2.run.runId)?.status === "completed", { label: "r3-b07 recovery run" });
+  });
+
+  it("waits for in-flight evictWorker and onPrepareAbort spawned workers to exit before manager.close() resolves (R3-B08)", async () => {
+    insertTestEmail(ctx.db, { id: 922, subject: "R3-B08 close waits for evict/abort" });
+
+    // Part A: in-flight evictWorker on ignoreSigterm warm worker
+    const warmBin = createMockAgentBinary(ctx, "wb-r3-b08-warm", {
+      scenario: { chunks: ["Ready."], ignoreSigterm: true },
+    });
+    const mgrA = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: { processKillGraceMs: 300 },
+    }));
+    await mgrA.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: warmBin.binaryPath });
+    const rWarm = await mgrA.createRun({
+      clientRequestId: "req_r3_b08_warm",
+      sourceKind: "email",
+      prompt: "Warm worker evict race",
+      meta: { emailId: 922 },
+    });
+    await waitUntil(() => mgrA.store.getRun(rWarm.run.runId)?.status === "completed", { label: "r3-b08 warm done" });
+    const warmPid = mgrA.pool.getWorker(rWarm.run.runId).pid;
+    assert.ok(isPidAlive(warmPid));
+
+    // Fire evictWorker without awaiting, then immediately await close().
+    const evictPromise = mgrA.pool.evictWorker(rWarm.run.runId, { graceMs: 300 });
+    await mgrA.close();
+    assert.equal(isPidAlive(warmPid), false, "manager.close() must wait for in-flight evictWorker PID exit");
+    await evictPromise;
+
+    // Part B: onPrepareAbort spawned worker (hangOnInitialize + ignoreSigterm)
+    const prepBin = createMockAgentBinary(ctx, "wb-r3-b08-prep", {
+      scenario: { chunks: ["ok"] },
+    });
+    const mgrB = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: { handshakeTimeoutMs: 15_000, processKillGraceMs: 300 },
+    }));
+    await mgrB.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: prepBin.binaryPath });
+    const startupsBefore = prepBin.readAudit().filter((e) => e.type === "startup").length;
+    prepBin.updateScenario({ hangOnInitialize: true, ignoreSigterm: true });
+
+    await mgrB.createRun({
+      clientRequestId: "req_r3_b08_prep",
+      sourceKind: "email",
+      prompt: "Prepare abort race",
+      meta: { emailId: 922 },
+    });
+    const prepStartup = await waitUntil(
+      () => {
+        const list = prepBin.readAudit().filter((e) => e.type === "startup");
+        return list.length > startupsBefore ? list.at(-1) : null;
+      },
+      { label: "r3-b08 prepare worker spawned" },
+    );
+    assert.ok(isPidAlive(prepStartup.pid));
+
+    await mgrB.close();
+    assert.equal(isPidAlive(prepStartup.pid), false, "manager.close() must wait for onPrepareAbort worker PID exit");
+    assert.equal(mgrB.pool.warmWorkerCount, 0);
+    assert.equal(mgrB.pool.activeCount, 0);
+  });
+
+  it("guards connectProvider and disconnectProvider against #closed across awaits without DB upsert (R3-M05)", async () => {
+    // Part A: close() while connectProvider probe is in flight aborts probe & skips DB upsert
+    const hangProbeBin = createMockAgentBinary(ctx, "wb-r3-m05-hang", {
+      scenario: { hangOnInitialize: true },
+    });
+    const mgrA = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: { handshakeTimeoutMs: 15_000, processKillGraceMs: 300 },
+    }));
+    const connPromiseA = mgrA.connectProvider("workbuddy", { customBinaryPath: hangProbeBin.binaryPath });
+    const probeStartup = await waitUntil(
+      () => hangProbeBin.readAudit().find((e) => e.type === "startup"),
+      { label: "r3-m05 probe spawned" },
+    );
+    await mgrA.close();
+    await assert.rejects(
+      () => connPromiseA,
+      (err) => err instanceof WorkspaceError
+        && (err.code === "AGENT_RUNTIME_CLOSED" || err.code === "AGENT_RUN_CANCELLED"),
+    );
+    assert.equal(isPidAlive(probeStartup.pid), false, "aborted probe PID must be dead after close()");
+    assert.equal(mgrA.store.getConnection("workbuddy"), null, "closed connectProvider must NOT upsert DB");
+
+    // Part B: close() firing right after probe succeeds (at evictIdleWorkersByProvider boundary)
+    const fastBin = createMockAgentBinary(ctx, "wb-r3-m05-fast", {
+      scenario: { chunks: ["ok"] },
+    });
+    const mgrB = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    const origEvictIdle = mgrB.pool.evictIdleWorkersByProvider.bind(mgrB.pool);
+    let closeP = null;
+    mgrB.pool.evictIdleWorkersByProvider = async (providerId) => {
+      const res = await origEvictIdle(providerId);
+      closeP = mgrB.close();
+      return res;
+    };
+    await assert.rejects(
+      () => mgrB.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: fastBin.binaryPath }),
+      (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
+    );
+    await closeP;
+    assert.equal(mgrB.store.getConnection("workbuddy"), null, "post-probe close() must NOT upsert DB");
+
+    // Part C: disconnectProvider after close() rejects with AGENT_RUNTIME_CLOSED
+    await assert.rejects(
+      () => mgrB.disconnectProvider("workbuddy"),
+      (err) => err instanceof WorkspaceError && err.code === "AGENT_RUNTIME_CLOSED" && err.status === 503,
+    );
+  });
+
+  it("captures delayed runtime stderr on abrupt exit in createAcpWorker to classify auth_required and outdated_binary (R3-M06)", async () => {
+    const binDir = join(ctx.caseRoot, "r3-m06-acp-stderr");
+    const makeStderrExitBin = (name, stderrMsg) => writeMockNodeInlineLauncher(binDir, name, [
+      `import { StringDecoder } from "node:string_decoder";`,
+      `const dec = new StringDecoder("utf8");`,
+      `let buf = "";`,
+      `const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");`,
+      `process.stdin.on("data", (c) => {`,
+      `  buf += dec.write(c);`,
+      `  let idx;`,
+      `  while ((idx = buf.indexOf("\\n")) !== -1) {`,
+      `    const line = buf.slice(0, idx).trim();`,
+      `    buf = buf.slice(idx + 1);`,
+      `    if (!line) continue;`,
+      `    const msg = JSON.parse(line);`,
+      `    if (msg.method === "initialize") {`,
+      `      send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "stderr-test", version: "1.0.0" }, agentCapabilities: {}, authMethods: [] } });`,
+      `    } else if (msg.method === "session/new") {`,
+      `      send({ id: msg.id, result: { sessionId: "sess_stderr" } });`,
+      `    } else if (msg.method === "session/prompt") {`,
+      `      // End stdout immediately while delaying stderr chunk so waitForStderrFlushIfClosed is exercised.`,
+      `      process.stdout.end();`,
+      `      setTimeout(() => {`,
+      `        process.stderr.write(${JSON.stringify(stderrMsg)} + "\\n", () => process.exit(1));`,
+      `      }, 50);`,
+      `    }`,
+      `  }`,
+      `});`,
+      `process.stdin.resume();`,
+      ``,
+    ].join("\n"));
+
+    const authBin = makeStderrExitBin("wb-stderr-auth", "Not logged in: please run login first");
+    const outdatedBin = makeStderrExitBin("wb-stderr-outdated", "error: unknown option '--acp'");
+    const ws = ensureSessionWorkspace("cwd_r3_m06_stderr", { tmpRoot: ctx.caseRoot });
+
+    const authWorker = createAcpWorker({
+      runId: "ar_r3_m06_auth",
+      providerId: "workbuddy",
+      binary: authBin,
+      cwd: ws,
+      env: ctx.env,
+      home: ctx.home,
+      zymailHome: ctx.zymailHome,
+    });
+    try {
+      await authWorker.ensureSession();
+      await assert.rejects(
+        () => authWorker.runPromptTurn({ promptText: "trigger auth stderr", turnIndex: 1 }),
+        (err) => err instanceof WorkspaceError && err.code === "AGENT_AUTH_REQUIRED" && err.status === 422,
+      );
+    } finally {
+      await authWorker.close();
+    }
+
+    const outdatedWorker = createAcpWorker({
+      runId: "ar_r3_m06_outdated",
+      providerId: "workbuddy",
+      binary: outdatedBin,
+      cwd: ws,
+      env: ctx.env,
+      home: ctx.home,
+      zymailHome: ctx.zymailHome,
+    });
+    try {
+      await outdatedWorker.ensureSession();
+      await assert.rejects(
+        () => outdatedWorker.runPromptTurn({ promptText: "trigger outdated stderr", turnIndex: 1 }),
+        (err) => err instanceof WorkspaceError && err.code === "AGENT_OUTDATED_BINARY" && err.status === 422,
+      );
+    } finally {
+      await outdatedWorker.close();
+    }
+  });
+
+  it("redacts secrets (Bearer, sk-) and truncates title (<=240) and commandDisplay in permission_request events (R3-M07)", async () => {
+    const bearerSecret = "eyJhbGciOiJIUzI1NiJ9.topsecretbearerpayload";
+    const skSecret = "sk-ant-1234567890abcdefWXYZ";
+    const longTitle = `Draft with Bearer ${bearerSecret} and ${skSecret} ${"X".repeat(320)}`;
+    const longCommand = `zy-mail draft prepare --note Bearer ${bearerSecret} --tag ${skSecret} --pad ${"p".repeat(600)}`;
+    const sessionCwd = ensureSessionWorkspace("cwd_r3_m07_perm", { tmpRoot: ctx.caseRoot });
+    const auditEvents = [];
+
+    const ctrl = new TurnPermissionController({
+      runId: "ar_r3_m07_perm",
+      turnIndex: 1,
+      sessionCwd,
+      attachmentRoot: ctx.attachmentRoot,
+      db: ctx.db,
+      home: ctx.home,
+      permissionTimeoutMs: 5000,
+      onAuditEvent: (eventType, payload) => auditEvents.push({ eventType, payload }),
+    });
+
+    const p = ctrl.handlePermissionRequest({
+      toolCall: {
+        title: longTitle,
+        kind: "execute",
+        rawInput: { command: longCommand },
+      },
+      options: [
+        { optionId: "o_allow", kind: "allow_once", name: "Allow once" },
+        { optionId: "o_reject", kind: "reject_once", name: "Reject once" },
+      ],
+    });
+    const pending = ctrl.listPendingDtos()[0];
+    assert.ok(pending);
+
+    const permEvent = auditEvents.find((e) => e.eventType === "permission_request");
+    assert.ok(permEvent);
+    for (const obj of [pending, permEvent.payload]) {
+      assert.equal(obj.title.includes(bearerSecret), false, `title leaked Bearer: ${obj.title}`);
+      assert.equal(obj.title.includes(skSecret), false, `title leaked sk-: ${obj.title}`);
+      assert.ok(obj.title.includes("[redacted]"), `title should contain [redacted]: ${obj.title}`);
+      assert.ok(Array.from(obj.title).length <= 240, `title exceeded 240 chars: ${Array.from(obj.title).length}`);
+
+      assert.equal(obj.commandDisplay.includes(bearerSecret), false, `commandDisplay leaked Bearer: ${obj.commandDisplay}`);
+      assert.equal(obj.commandDisplay.includes(skSecret), false, `commandDisplay leaked sk-: ${obj.commandDisplay}`);
+      assert.ok(obj.commandDisplay.includes("[redacted]"), `commandDisplay should contain [redacted]: ${obj.commandDisplay}`);
+      assert.ok(Array.from(obj.commandDisplay).length <= 512, `commandDisplay exceeded 512 chars: ${Array.from(obj.commandDisplay).length}`);
+    }
+
+    ctrl.resolvePermission(pending.reqId, "deny");
+    await p;
+  });
+
+  it("waits for active.donePromise when !settledInGrace and commits cancelled before freeing active slot (R3-M08)", async () => {
+    insertTestEmail(ctx.db, { id: 923, subject: "R3-M08 cancel waits for donePromise" });
+    const bin = createMockAgentBinary(ctx, "wb-r3-m08", {
+      scenario: { chunks: ["Working..."], hang: true },
+    });
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      env: ctx.env,
+      home: ctx.home,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+      timers: {
+        cancelAcpGraceMs: 150,
+        processKillGraceMs: 250,
+      },
+    }));
+    await mgr.connectProvider("workbuddy", { setAsDefault: true, customBinaryPath: bin.binaryPath });
+
+    // Delay worker.runPromptTurn settlement slightly after evictWorker returns so
+    // cancelRun MUST wait on active.donePromise rather than returning early.
+    const origRegister = mgr.pool.registerWorker.bind(mgr.pool);
+    let runAsyncFinished = false;
+    let evictReturnedAt = 0;
+    let runAsyncFinishedAt = 0;
+    mgr.pool.registerWorker = async (runId, providerId, worker) => {
+      const origTurn = worker.runPromptTurn.bind(worker);
+      worker.runPromptTurn = async (opts) => {
+        try {
+          return await origTurn(opts);
+        } finally {
+          await sleep(180);
+          runAsyncFinished = true;
+          runAsyncFinishedAt = Date.now();
+        }
+      };
+      return origRegister(runId, providerId, worker);
+    };
+    const origEvict = mgr.pool.evictWorker.bind(mgr.pool);
+    mgr.pool.evictWorker = async (runId, opts) => {
+      const res = await origEvict(runId, opts);
+      evictReturnedAt = Date.now();
+      return res;
+    };
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_r3_m08_done",
+      sourceKind: "email",
+      prompt: "Delayed donePromise cancel",
+      meta: { emailId: 923 },
+    });
+    await waitUntil(() => mgr.getRunDetail(created.run.runId).turns[0].assistantMarkdown.length > 0, {
+      label: "r3-m08 chunk arrived",
+    });
+
+    const cancelRes = await mgr.cancelRun(created.run.runId);
+    assert.equal(cancelRes.ok, true);
+    assert.equal(cancelRes.status, "cancelled");
+    assert.equal(runAsyncFinished, true, "cancelRun must wait for active.donePromise to finish");
+    assert.ok(evictReturnedAt > 0, "expected !settledInGrace path to call evictWorker");
+    assert.ok(runAsyncFinishedAt >= evictReturnedAt, "runAsync completed after evictWorker returned");
+    assert.equal(mgr.store.getRun(created.run.runId).status, "cancelled");
+    assert.equal(mgr.pool.activeCount, 0);
   });
 });

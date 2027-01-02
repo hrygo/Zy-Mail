@@ -486,6 +486,11 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
   }, []);
   const [actionSourceEmailId, setActionSourceEmailId] = useState<number | null>(initialNav.actionSourceEmailId ?? null);
   const [pendingFocusTodoId, setPendingFocusTodoId] = useState<number | null>(null);
+  useEffect(() => {
+    if (view !== "actions" && pendingFocusTodoId !== null) {
+      setPendingFocusTodoId(null);
+    }
+  }, [view, pendingFocusTodoId]);
   const openActions = (sourceEmailId?: number, focusTodoId?: number | null) => {
     setActionSourceEmailId(sourceEmailId ?? null);
     setPendingFocusTodoId(focusTodoId ?? null);
@@ -4216,6 +4221,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                   api: workspaceApi,
                   getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
                   mergeHtml: mergeReplyDraftHtml,
+                  ensureCanOpenCompose: confirmUnsavedGuard,
                   openCompose: async (launch, resumeComposeId) => {
                     const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
                     if (!navigated) {
@@ -4268,6 +4274,7 @@ function MailWorkspace({ initialView }: { initialView: InitialAppView }) {
                     api: workspaceApi,
                     getMountedController: () => (activeViewRef.current === "compose" ? composeControllerRef.current : null),
                     mergeHtml: mergeReplyDraftHtml,
+                    ensureCanOpenCompose: confirmUnsavedGuard,
                     openCompose: async (launch, resumeComposeId) => {
                       const navigated = await requestNavigation(() => openHumanCompose(launch, resumeComposeId));
                       if (!navigated) {

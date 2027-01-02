@@ -2,12 +2,13 @@ import "./helpers/agent-test-env.js";
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
+import { writeMockNodeInlineLauncher } from "./helpers/mock-agent-launcher.js";
 import { COMMAND_CATALOG } from "../src/adapters/cli/command-catalog.js";
 import { declaredSideEffectClasses } from "../src/adapters/cli/side-effects.js";
 import {
@@ -80,6 +81,9 @@ import { buildAnalysisScaffold, buildDailyAnalysisPack } from "../src/services/d
 import { planDailyRunShards } from "../src/services/daily-analysis-shards.js";
 import { issueDailySourceContext } from "../src/services/daily-source-context.js";
 import { sanitizeHumanComposeHtml } from "../src/infrastructure/draft/html-sanitizer.js";
+import { assertAgentWorkspacePath, hasSymlinkSegmentInsideRoot } from "../src/services/agent-workspace-path.js";
+import { runInProcessAgentScript } from "../src/adapters/cli/script-runner.js";
+import { sanitizeDisplayText, sanitizeToolTitle } from "../src/adapters/sidecar/services/agent-runtime/utils.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BIN_ZYMAIL = join(REPO_ROOT, "bin/zy-mail.js");
@@ -92,6 +96,22 @@ const SCRIPT_EMAIL_TEMPLATES = join(REPO_ROOT, "scripts/pipeline/email-templates
 const SCRIPT_DRAFTS = join(REPO_ROOT, "scripts/pipeline/drafts.js");
 const SCRIPT_PIPELINE_CONTROL = join(REPO_ROOT, "scripts/pipeline/pipeline-control.js");
 const SCRIPT_KNOWLEDGE = join(REPO_ROOT, "scripts/pipeline/knowledge.js");
+const SCRIPT_SITUATIONS = join(REPO_ROOT, "scripts/pipeline/situations.js");
+const SCRIPT_TOPICS = join(REPO_ROOT, "scripts/pipeline/topics.js");
+
+function trySymlinkFile(target, linkPath) {
+  try {
+    symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (process.platform === "win32" && err?.code === "EPERM") return false;
+    throw err;
+  }
+}
+
+function symlinkDirCrossPlatform(target, linkPath) {
+  symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
+}
 
 const REMOTE_OR_EXTERNAL_EFFECTS = new Set([
   "WRITE_REMOTE",
@@ -552,7 +572,7 @@ describe("nonSpamEmailSqlPredicate, agent-spam-guard, and all read modules", () 
     writeFileSync(sharedFile, "shared bytes");
     writeFileSync(orphanFile, "orphan bytes");
     writeFileSync(outsideFile, "outside secret");
-    symlinkSync(outsideFile, escapingLink);
+    trySymlinkFile(outsideFile, escapingLink);
 
     insertAttachment(db, { id: 100, emailId: 10, filename: "normal.txt", parsedPath: "2026/normal.txt" });
     insertAttachment(db, { id: 101, emailId: 11, filename: "spam.txt", parsedPath: "2026/spam.txt" });
@@ -919,13 +939,15 @@ webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test"
     const fakeBinDir = join(caseRoot, "fake-bin");
     const canaryPath = join(caseRoot, "lark-cli-invoked.txt");
     mkdirSync(fakeBinDir, { recursive: true });
-    const fakeLark = join(fakeBinDir, "lark-cli");
-    writeFileSync(fakeLark, `#!/bin/sh\necho "invoked:$*" >> "${canaryPath}"\nexit 0\n`);
-    chmodSync(fakeLark, 0o755);
+    writeMockNodeInlineLauncher(
+      fakeBinDir,
+      "lark-cli",
+      `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(canaryPath)}, "invoked:" + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(0);\n`,
+    );
 
     const handoffEnv = {
       ...env,
-      PATH: `${fakeBinDir}:${env.PATH || ""}`,
+      PATH: `${fakeBinDir}${delimiter}${env.PATH || ""}`,
       ZYMAIL_CALLER: "desktop-agent-handoff",
     };
 
@@ -1298,7 +1320,7 @@ webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test"
     writeFileSync(insideMd, "# Hello\n\nValid body text.\n");
     writeFileSync(outsideMd, "# Secret\n\nOutside cwd.\n");
     writeFileSync(zymailMd, "# Home Secret\n\nInside ZYMAIL_HOME.\n");
-    symlinkSync(insideMd, symlinkMd);
+    const hasSymlinkMd = trySymlinkFile(insideMd, symlinkMd);
 
     // 1. template render rejects --input outside cwd, symlink, and inside ZYMAIL_HOME
     const tplOutside = runNodeScript(
@@ -1310,14 +1332,16 @@ webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/test"
     assert.equal(tplOutside.status, 1);
     assert.equal(JSON.parse(tplOutside.stdout).code, "TEMPLATE_PATH_FORBIDDEN");
 
-    const tplSymlink = runNodeScript(
-      SCRIPT_EMAIL_TEMPLATES,
-      ["render", "professional-formal", "--input", symlinkMd, "--agent-json"],
-      handoffEnv,
-      { cwd: workDir },
-    );
-    assert.equal(tplSymlink.status, 1);
-    assert.match(JSON.parse(tplSymlink.stdout).code, /^TEMPLATE_(PATH_FORBIDDEN|INPUT_SYMLINK)$/);
+    if (hasSymlinkMd) {
+      const tplSymlink = runNodeScript(
+        SCRIPT_EMAIL_TEMPLATES,
+        ["render", "professional-formal", "--input", symlinkMd, "--agent-json"],
+        handoffEnv,
+        { cwd: workDir },
+      );
+      assert.equal(tplSymlink.status, 1);
+      assert.match(JSON.parse(tplSymlink.stdout).code, /^TEMPLATE_(PATH_FORBIDDEN|INPUT_SYMLINK)$/);
+    }
 
     // Even when cwd IS ZYMAIL_HOME, files inside ZYMAIL_HOME are rejected
     const tplInsideZymailHome = runNodeScript(
@@ -1683,7 +1707,7 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     mkdirSync(subDir, { recursive: true });
     mkdirSync(outsideDir, { recursive: true });
     const symlinkSub = join(sessionCwd, "sym-sub");
-    symlinkSync(outsideDir, symlinkSub);
+    symlinkDirCrossPlatform(outsideDir, symlinkSub);
     writeFileSync(join(sessionCwd, "..notes.md"), "dotdot file inside cwd");
     writeFileSync(join(outsideDir, "secret.txt"), "outside");
 
@@ -1766,7 +1790,7 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
       { output_path: join(outsideDir, "a.txt") },
       { file: join(outsideDir, "a.txt") },
       { filename: join(outsideDir, "a.txt") },
-      { uri: `file://${join(outsideDir, "a.txt")}` },
+      { uri: pathToFileURL(join(outsideDir, "a.txt")).href },
       { files: [{ path: join(sessionCwd, "ok.txt") }, { file: join(outsideDir, "bad.txt") }] },
       { edits: [{ target: join(outsideDir, "bad.txt") }] },
       { changes: [{ destination_path: join(outsideDir, "bad.txt") }] },
@@ -1814,12 +1838,18 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     // 6. R2-M02: allowedExecutablePaths flows through classifyToolCallPermission & TurnPermissionController
     const shimDir = join(caseRoot, "managed-shim");
     mkdirSync(shimDir, { recursive: true });
-    const shimPath = join(shimDir, "zy-mail");
-    writeFileSync(shimPath, "#!/bin/sh\nexit 0\n");
-    chmodSync(shimPath, 0o755);
+    const shimPath = process.platform === "win32"
+      ? join(shimDir, "zy-mail.cmd")
+      : join(shimDir, "zy-mail");
+    if (process.platform === "win32") {
+      writeFileSync(shimPath, "@echo off\r\nexit /b 0\r\n");
+    } else {
+      writeFileSync(shimPath, "#!/bin/sh\nexit 0\n");
+      chmodSync(shimPath, 0o755);
+    }
 
     const allowedExecRes = classifyToolCallPermission({
-      toolCall: { kind: "execute", rawInput: { command: `${shimPath} query stats` } },
+      toolCall: { kind: "execute", rawInput: { command: `"${shimPath}" query stats` } },
       sessionCwd,
       attachmentRoot,
       db,
@@ -2183,7 +2213,7 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     writeFileSync(zymailFile, "zymail home secret");
     writeFileSync(insideJson, JSON.stringify({ ok: true }));
     writeFileSync(outsideJson, JSON.stringify({ ok: true }));
-    symlinkSync(insideJson, symlinkJson);
+    const hasSymlinkJson = trySymlinkFile(insideJson, symlinkJson);
 
     const prevWs = process.env.ZYMAIL_AGENT_WORKSPACE_CWD;
     process.env.ZYMAIL_AGENT_WORKSPACE_CWD = workDir;
@@ -2234,10 +2264,12 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
           () => readCommandJsonRequest(["--input", outsideJson]),
           (err) => err.code === "INPUT_PATH_FORBIDDEN",
         );
-        await assert.rejects(
-          () => readCommandJsonRequest(["--input", symlinkJson]),
-          (err) => err.code === "INPUT_PATH_FORBIDDEN",
-        );
+        if (hasSymlinkJson) {
+          await assert.rejects(
+            () => readCommandJsonRequest(["--input", symlinkJson]),
+            (err) => err.code === "INPUT_PATH_FORBIDDEN",
+          );
+        }
         const okJson = await readCommandJsonRequest(["--input", insideJson]);
         assert.deepEqual(okJson.input, { ok: true });
       });
@@ -2253,9 +2285,11 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     assert.equal(attImpOut.status, 1);
     assert.equal(JSON.parse(attImpOut.stdout).code, "ATTACHMENT_IMPORT_INPUT_INVALID");
 
-    const attImpSym = runNodeScript(SCRIPT_ATTACHMENT_REGISTER, ["import", "--input", symlinkJson, "--agent-json"], handoffEnv, { cwd: workDir });
-    assert.equal(attImpSym.status, 1);
-    assert.equal(JSON.parse(attImpSym.stdout).code, "ATTACHMENT_IMPORT_INPUT_INVALID");
+    if (hasSymlinkJson) {
+      const attImpSym = runNodeScript(SCRIPT_ATTACHMENT_REGISTER, ["import", "--input", symlinkJson, "--agent-json"], handoffEnv, { cwd: workDir });
+      assert.equal(attImpSym.status, 1);
+      assert.equal(JSON.parse(attImpSym.stdout).code, "ATTACHMENT_IMPORT_INPUT_INVALID");
+    }
 
     const draftOut = runNodeScript(SCRIPT_DRAFTS, ["create", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
     assert.equal(draftOut.status, 1);
@@ -2268,14 +2302,323 @@ describe("Round 2 Batch A hardening regressions (R2-B03..R2-N01)", () => {
     const knowledgeOut = runNodeScript(SCRIPT_KNOWLEDGE, ["search", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
     assert.notEqual(knowledgeOut.status, 0);
 
-    // 4. R2-M17: html-sanitizer preserves ReferenceQuote (case-insensitively normalized) and strips unknown classes
+    // 4. R2-M17 / R3-B01: html-sanitizer strips ReferenceQuote (never persisted in compose html_body)
+    // and enforces rel="noreferrer noopener" for target="_blank" links
     assert.equal(
       sanitizeHumanComposeHtml("<p>Reply</p><blockquote class=\"ReferenceQuote\">Quoted</blockquote>"),
-      "<p>Reply</p><blockquote class=\"ReferenceQuote\">Quoted</blockquote>",
+      "<p>Reply</p><blockquote>Quoted</blockquote>",
     );
     assert.equal(
       sanitizeHumanComposeHtml("<blockquote class=\"referencequote evil-class\">Quoted</blockquote>"),
-      "<blockquote class=\"ReferenceQuote\">Quoted</blockquote>",
+      "<blockquote>Quoted</blockquote>",
     );
+    assert.equal(
+      sanitizeHumanComposeHtml("<a href=\"https://example.com\" target=\"_blank\" rel=\"\">Link</a>"),
+      "<a href=\"https://example.com\" target=\"_blank\" rel=\"noreferrer noopener\">Link</a>",
+    );
+    assert.equal(
+      sanitizeHumanComposeHtml("<a href=\"https://example.com\" target=\"_blank\">Link</a>"),
+      "<a href=\"https://example.com\" target=\"_blank\" rel=\"noreferrer noopener\">Link</a>",
+    );
+    assert.equal(
+      sanitizeHumanComposeHtml("<a href=\"https://example.com\" target=\"_blank\" rel=\"noopener\">Link</a>"),
+      "<a href=\"https://example.com\" target=\"_blank\" rel=\"noreferrer noopener\">Link</a>",
+    );
+  });
+
+  it("Round 3 Batch A: covers R3-B02/B03/B04/B05/B06, R3-M01/M02/M03/M04/M07, and R3-N01", async () => {
+    const { db, env, caseRoot, attachmentRoot, zymailHome } = ctx;
+    const workDir = join(caseRoot, "r3-ws");
+    const realSub = join(workDir, "real-sub");
+    const outsideDir = join(caseRoot, "r3-outside");
+    mkdirSync(realSub, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    const symLink = join(workDir, "sym-link");
+    symlinkDirCrossPlatform(outsideDir, symLink);
+
+    const insideFile = join(workDir, "ok.txt");
+    const outsideJson = join(outsideDir, "outside.json");
+    writeFileSync(insideFile, "inside content");
+    writeFileSync(outsideJson, JSON.stringify({ request_id: "req_r3_test_0001", actor: "agent" }));
+
+    // R3-B02: win32 single quote rejection, backslash path separator allowed, \" rejected, () in array metachar regex
+    const winSingle = tokenizeShellCommand("zy-mail query search 'foo'", { platform: "win32" });
+    assert.equal(winSingle.ok, false);
+    assert.equal(winSingle.detail, "single_quote_win32");
+
+    const winPathSep = tokenizeShellCommand("C:\\tools\\zy-mail.cmd query stats", { platform: "win32" });
+    assert.equal(winPathSep.ok, true);
+    assert.deepEqual(winPathSep.tokens, ["C:\\tools\\zy-mail.cmd", "query", "stats"]);
+
+    const winQuoteBreakout = tokenizeShellCommand("zy-mail query search foo\\\"bar", { platform: "win32" });
+    assert.equal(winQuoteBreakout.ok, false);
+    assert.equal(winQuoteBreakout.detail, "backslash_escape");
+
+    const posixBackslash = tokenizeShellCommand("zy-mail query search foo\\bar", { platform: "darwin" });
+    assert.equal(posixBackslash.ok, false);
+    assert.equal(posixBackslash.detail, "backslash_escape");
+
+    const winArrayParens = parseAndClassifyZyMailCommand(["zy-mail.cmd", "query", "search", "(calc)"], { platform: "win32" });
+    assert.equal(winArrayParens.ok, false);
+    assert.equal(winArrayParens.reason, "shell_metacharacter");
+
+    // R3-B03: patch parser fail-closed checks + patchText / input inspection + tab separator + .. rejection
+    for (const badPatchInput of [
+      { patch: "diff --git a/ok.txt b/ok.txt\nnew file mode 120000\n--- /dev/null\n+++ b/ok.txt\n" },
+      { patch: "diff --git a/ok.txt b/ok.txt\nGIT binary patch\n--- a/ok.txt\n+++ b/ok.txt\n" },
+      { patch: "Index: ok.txt\n--- a/ok.txt\n+++ b/ok.txt\n" },
+      { patch: "*** ok.txt\n--- ok.txt\n+++ ok.txt\n" },
+      { patch: "diff --git only-one-token\n--- a/ok.txt\n+++ b/ok.txt\n" },
+      { patch: "--- a/ok.txt\n+++ x/y/../../outside.txt\n@@ -1 +1 @@\n-a\n+b\n" },
+      { patchText: "--- a/../../outside.txt\n+++ b/../../outside.txt\n" },
+      { input: "diff --git a/../../outside.txt b/../../outside.txt\n--- a/../../outside.txt\n+++ b/../../outside.txt\n" },
+      { input: "*** Begin Patch\n*** Update File: ../../outside.txt\n*** End Patch\n" },
+    ]) {
+      const res = classifyToolCallPermission({
+        toolCall: { kind: "edit", rawInput: badPatchInput },
+        sessionCwd: workDir,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(res.level, "L3", `Expected L3 for patch input ${JSON.stringify(badPatchInput)}`);
+    }
+
+    const applyPatchOk = classifyToolCallPermission({
+      toolCall: { kind: "edit", rawInput: { input: "*** Begin Patch\n*** Update File: ok.txt\n*** End Patch\n" } },
+      sessionCwd: workDir,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(applyPatchOk.level, "L2");
+
+    const tabPatchOk = classifyToolCallPermission({
+      toolCall: { kind: "edit", rawInput: { patchText: "---\ta/ok.txt\n+++\tb/ok.txt\n@@ -1 +1 @@\n-old\n+new\n" } },
+      sessionCwd: workDir,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(tabPatchOk.level, "L2");
+
+    // R3-M01: single-slash file:/path URI and non-file scheme rejection while preserving C:\
+    for (const badUri of [
+      { uri: "file:/etc/passwd" },
+      { uri: "http://example.com/secret" },
+      { uri: "data:text/plain,hello" },
+      { path: "file:/etc/passwd" },
+    ]) {
+      const res = classifyToolCallPermission({
+        toolCall: { kind: "read", rawInput: badUri },
+        sessionCwd: workDir,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(res.level, "L3", `Expected L3 for URI ${JSON.stringify(badUri)}`);
+    }
+
+    // R3-M04: string command with >1 token plus extra args fails closed as ambiguous
+    const ambigCmd = classifyToolCallPermission({
+      toolCall: { kind: "execute", rawInput: { command: "zy-mail query stats", args: ["--json"] } },
+      sessionCwd: workDir,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(ambigCmd.level, "L3");
+    assert.equal(ambigCmd.reason, "ambiguous_command_input");
+
+    // R3-B04: raw <symlink>/.. traversal blocked even when resolved target is inside workspace
+    assert.equal(hasSymlinkSegmentInsideRoot(workDir, join(workDir, "sym-link", "..", "ok.txt")), true);
+    const readTrav = classifyToolCallPermission({
+      toolCall: { kind: "read", rawInput: { path: "sym-link/../ok.txt" } },
+      sessionCwd: workDir,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(readTrav.level, "L3");
+    const writeTrav = classifyToolCallPermission({
+      toolCall: { kind: "write", rawInput: { path: "sym-link/../new.txt" } },
+      sessionCwd: workDir,
+      attachmentRoot,
+      db,
+    });
+    assert.equal(writeTrav.level, "L3");
+
+    // R3-B05: zy-mail binary hijack write targets blocked + env hardening
+    for (const hijackName of ["zy-mail", "zy-mail.cmd", "zy-mail.exe", "zy-mail.bat", "zy-mail.ps1"]) {
+      const res = classifyToolCallPermission({
+        toolCall: { kind: "write", rawInput: { path: hijackName } },
+        sessionCwd: workDir,
+        attachmentRoot,
+        db,
+      });
+      assert.equal(res.level, "L3", `Expected L3 for write hijack ${hijackName}`);
+    }
+    const winEnv = buildAgentChildEnv({
+      baseEnv: {
+        PATH: "C:\\Windows\\System32",
+        ZYMAIL_CALLER_CWD: "/spoofed",
+        ZYMAIL_AGENT_WORKSPACE_CWD: "/spoofed",
+      },
+      zymailHome,
+      platform: "win32",
+    });
+    assert.equal(winEnv.NoDefaultCurrentDirectoryInExePath, "1");
+    assert.equal(winEnv.ZYMAIL_CALLER_CWD, undefined);
+    assert.equal(winEnv.ZYMAIL_AGENT_WORKSPACE_CWD, undefined);
+
+    // R3-M02: ACP shim injects caller/transport + win32 .cmd hardening
+    const acpShim = ensureManagedCliShimDir({ transport: "acp", tmpRoot: join(caseRoot, "shim-tmp-posix"), platform: "darwin" });
+    const acpShimText = readFileSync(acpShim.shimPath, "utf8");
+    assert.match(acpShimText, /ZYMAIL_CALLER='desktop-agent-handoff'/);
+    assert.match(acpShimText, /ZYMAIL_AGENT_TRANSPORT='acp'/);
+
+    const winAcpShim = ensureManagedCliShimDir({ transport: "acp", tmpRoot: join(caseRoot, "shim-tmp-win"), platform: "win32" });
+    const winAcpText = readFileSync(winAcpShim.shimPath, "utf8");
+    assert.match(winAcpText, /setlocal EnableExtensions DisableDelayedExpansion/);
+    assert.match(winAcpText, /set "ERRORLEVEL="/);
+    assert.match(winAcpText, /set "ZYMAIL_CALLER=desktop-agent-handoff"/);
+    assert.match(winAcpText, /set "ZYMAIL_AGENT_TRANSPORT=acp"/);
+    assert.match(winAcpText, /exit \/b %ERRORLEVEL%/);
+
+    const winHeadlessShim = ensureManagedCliShimDir({ transport: "headless", tmpRoot: join(caseRoot, "shim-tmp-win-h"), platform: "win32" });
+    const winHeadlessText = readFileSync(winHeadlessShim.shimPath, "utf8");
+    assert.match(winHeadlessText, /setlocal EnableExtensions DisableDelayedExpansion/);
+    assert.match(winHeadlessText, /set "ERRORLEVEL="/);
+    assert.match(winHeadlessText, /exit \/b %ERRORLEVEL%/);
+
+    // R3-B06: situations.js and topics.js enforce workspace confinement
+    const handoffEnv = { ...env, ZYMAIL_CALLER: "desktop-agent-handoff", ZYMAIL_AGENT_WORKSPACE_CWD: workDir };
+    const sitOut = runNodeScript(SCRIPT_SITUATIONS, ["create", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(sitOut.status, 1);
+    assert.equal(JSON.parse(sitOut.stdout).code, "SITUATION_INPUT_FORBIDDEN");
+
+    const topOut = runNodeScript(SCRIPT_TOPICS, ["create", "--input", outsideJson, "--agent-json"], handoffEnv, { cwd: workDir });
+    assert.equal(topOut.status, 1);
+    assert.equal(JSON.parse(topOut.stdout).code, "TOPIC_INPUT_FORBIDDEN");
+
+    // R3-M07: secret & home-path redaction in utils.js and permission-policy.js
+    const secretHome = join(caseRoot, "fake-home");
+    const fakeAnthropicKey = ["sk-ant-api03", "abcdefghijklmnop"].join("-");
+    const fakeGithubToken = ["ghp", "1234567890abcdefghij"].join("_");
+    const fakeSlackToken = ["xoxb", "123456", "abcdef"].join("-");
+    const fakeOpenAiKey = ["sk", "1234567890abcdef"].join("-");
+    const dirtyTitle = `Run ${secretHome}/doc with ${fakeAnthropicKey} ${fakeGithubToken} ${fakeSlackToken} Bearer mysecret.tok password=hunter2`;
+    const cleanTitle = sanitizeToolTitle(dirtyTitle, { home: secretHome });
+    assert.ok(!cleanTitle.includes(fakeAnthropicKey));
+    assert.ok(!cleanTitle.includes(fakeGithubToken));
+    assert.ok(!cleanTitle.includes(fakeSlackToken));
+    assert.ok(!cleanTitle.includes("mysecret.tok"));
+    assert.ok(!cleanTitle.includes("hunter2"));
+    assert.ok(!cleanTitle.includes(secretHome));
+    assert.ok(sanitizeDisplayText(fakeOpenAiKey, { maxChars: 100 }).includes("[redacted]"));
+
+    const sanitizedPerm = classifyToolCallPermission({
+      toolCall: {
+        kind: "execute",
+        title: dirtyTitle,
+        rawInput: { command: `zy-mail query search ${fakeAnthropicKey}` },
+      },
+      sessionCwd: workDir,
+      attachmentRoot,
+      db,
+      home: secretHome,
+    });
+    assert.ok(!sanitizedPerm.title.includes(fakeAnthropicKey));
+    assert.ok(!sanitizedPerm.commandDisplay.includes(fakeAnthropicKey));
+
+    // R3-N01: assertAgentWorkspacePath kind=output does not swallow custom onError with E* code
+    const prevWs = process.env.ZYMAIL_AGENT_WORKSPACE_CWD;
+    process.env.ZYMAIL_AGENT_WORKSPACE_CWD = workDir;
+    try {
+      withCallerEnv("desktop-agent-handoff", () => {
+        assert.throws(
+          () => assertAgentWorkspacePath(insideFile, {
+            kind: "output",
+            onError: () => Object.assign(new Error("custom exists"), { code: "E_CUSTOM_EXISTS" }),
+          }),
+          (err) => err.code === "E_CUSTOM_EXISTS",
+        );
+      });
+    } finally {
+      if (prevWs === undefined) delete process.env.ZYMAIL_AGENT_WORKSPACE_CWD;
+      else process.env.ZYMAIL_AGENT_WORKSPACE_CWD = prevWs;
+    }
+
+    // R3-N01: runInProcessAgentScript restores process.cwd() and ZYMAIL_CALLER_CWD in finally
+    const savedCwd = process.cwd();
+    const savedCallerCwd = process.env.ZYMAIL_CALLER_CWD;
+    const savedExitCode = process.exitCode;
+    delete process.env.ZYMAIL_CALLER_CWD;
+    try {
+      process.chdir(workDir);
+      const expectedCwd = process.cwd();
+      await runInProcessAgentScript(join(caseRoot, "nonexistent-script.js"), "help", []);
+      assert.equal(process.cwd(), expectedCwd);
+      assert.equal(process.env.ZYMAIL_CALLER_CWD, undefined);
+    } finally {
+      process.exitCode = savedExitCode;
+      process.chdir(savedCwd);
+      if (savedCallerCwd === undefined) delete process.env.ZYMAIL_CALLER_CWD;
+      else process.env.ZYMAIL_CALLER_CWD = savedCallerCwd;
+    }
+
+    // R3-M03: exact email matching in contact directory, subject-bridged whole-thread spam exclusion,
+    // and situations.js spam pending action exclusion
+    insertEmail(db, {
+      id: 901,
+      threadId: "th_r3_clean_sub",
+      subject: "Quarterly Budget Review",
+      fromAddr: "ba@example.com",
+      fromName: "Clean BA",
+      toAddr: "me@example.com, ba@example.com",
+    });
+    insertEmail(db, {
+      id: 902,
+      threadId: "th_r3_spam_sub",
+      subject: "Re: Quarterly Budget Review",
+      fromAddr: "a@example.com",
+      fromName: "Spam A",
+      toAddr: "me@example.com",
+    });
+    insertTriage(db, { emailId: 902, state: "spam" });
+    insertEmail(db, {
+      id: 903,
+      threadId: "th_r3_spam_sub",
+      subject: "Re: Quarterly Budget Review",
+      fromAddr: "peer@example.com",
+      fromName: "Clean Peer In Mixed Thread",
+      toAddr: "me@example.com",
+    });
+
+    db.prepare("INSERT INTO entities (type, name, email_addr) VALUES ('person', 'Clean BA', 'ba@example.com')").run();
+    db.prepare("INSERT INTO entities (type, name, email_addr) VALUES ('person', 'Spam A', 'a@example.com')").run();
+
+    const sitService = createSituationService({ db, audit: { record: () => ({ event_id: "evt_r3" }) } });
+    const sit = sitService.create({
+      request_id: newPublicId("req"),
+      actor: "tester",
+      title: "R3 Situation",
+      priority: "P1",
+      status: "active",
+    });
+    insertActionItem(db, { id: 9001, emailId: 902, description: "Spam pending task" });
+    db.prepare("UPDATE action_items SET situation_id = ? WHERE id = 9001").run(sit.situation.situation_id);
+
+    withCallerEnv("desktop-agent-handoff", () => {
+      const baResolved = resolveContactQuery({ db, query: "Clean BA" });
+      assert.ok(baResolved.contacts.some((c) => c.email === "ba@example.com"), "ba@example.com must not be excluded by substring a@example.com");
+      const aResolved = resolveContactQuery({ db, query: "Spam A" });
+      assert.ok(!aResolved.contacts.some((c) => c.email === "a@example.com"), "spam-only a@example.com must be excluded");
+
+      const bundle = readContextBundle(db, { emailId: 901, attachmentRoot });
+      assert.deepEqual(bundle.thread_emails.map((e) => e.email_id ?? e.id), [901], "subject-bridged sibling in mixed spam thread must be excluded");
+
+      const completed = sitService.update(sit.situation.situation_id, {
+        request_id: newPublicId("req"),
+        actor: "agent",
+        expected_version: sit.situation.version,
+        status: "completed",
+      });
+      assert.equal(completed.situation.status, "completed");
+    });
   });
 });

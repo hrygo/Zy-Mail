@@ -42,6 +42,19 @@ async function waitUntil(predicate, { timeoutMs = 10_000, intervalMs = 20, label
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
 }
 
+function assertNoHomePathLeak(serialized, homePath) {
+  const haystack = process.platform === "win32" ? serialized.toLowerCase() : serialized;
+  const variants = [
+    ["raw", homePath],
+    ["json-escaped", JSON.stringify(homePath).slice(1, -1)],
+    ["forward-slash", homePath.replaceAll("\\", "/")],
+  ];
+  for (const [kind, variant] of variants) {
+    const needle = process.platform === "win32" ? variant.toLowerCase() : variant;
+    assert.equal(haystack.includes(needle), false, `Expected output not to leak ${kind} home path`);
+  }
+}
+
 function writeReadyCliWrapperFixture(ctx, appVersion = "2.7.0", platform = process.platform) {
   const entryPath = join(REPO_ROOT, "bin", "zy-mail.js");
   const wrapperPath = platform === "win32"
@@ -212,7 +225,7 @@ describe("T12: /api/status agent_runtime privacy, redaction & closed 7-state con
     assert.equal(serialized.includes(secretMarkdown), false);
     assert.equal(serialized.includes(secretEmailBody), false);
     assert.equal(serialized.includes(localApiToken), false);
-    assert.equal(serialized.includes(ctx.home), false);
+    assertNoHomePathLeak(serialized, ctx.home);
 
     // Flipping auth_required immediately maps automation.agent to needs_action
     discovery.markAuthRequired("workbuddy");
@@ -260,7 +273,7 @@ describe("T12: /api/status agent_runtime privacy, redaction & closed 7-state con
     const agentComp = json.components.find((c) => c.id === "automation.agent");
     assert.equal(agentComp.state, "failed");
     assert.ok(ALLOWED_STATUS_STATES.has(agentComp.state));
-    assert.equal(JSON.stringify(json).includes(ctx.home), false);
+    assertNoHomePathLeak(JSON.stringify(json), ctx.home);
     assert.equal(JSON.stringify(json).includes(localApiToken), false);
   });
 });

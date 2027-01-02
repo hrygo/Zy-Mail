@@ -93,6 +93,18 @@ export function createIsolatedAgentTestContext({ dbMode = "file" } = {}) {
   initSchema(db, { appVersion: "2.7.0-test" });
 
   const env = { ...process.env };
+  if (process.platform === "win32") {
+    const pathKeys = Object.keys(env).filter((key) => key.toUpperCase() === "PATH");
+    const existingPathKey = pathKeys.find((key) => key !== "PATH");
+    if (env.PATH === undefined && existingPathKey !== undefined) {
+      env.PATH = env[existingPathKey];
+    }
+    for (const key of pathKeys) {
+      if (key !== "PATH") {
+        delete env[key];
+      }
+    }
+  }
   delete env.OPENAI_API_KEY;
   delete env.ANTHROPIC_API_KEY;
   env.HOME = home;

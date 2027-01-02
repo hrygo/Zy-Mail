@@ -23,6 +23,7 @@ export class AcpSessionPool {
   #nowFn;
   #activeRuns = new Set();
   #workersByRunId = new Map();
+  #inFlightEvictions = new Set();
   #closed = false;
 
   constructor({
@@ -202,11 +203,24 @@ export class AcpSessionPool {
   async evictWorker(runId, { graceMs = this.#processKillGraceMs } = {}) {
     const entry = this.#removeEntry(runId);
     if (!entry) return false;
+    entry.worker?.allowSessionScopes?.clear?.();
+    const closePromise = (async () => {
+      try {
+        await entry.worker?.close?.({ graceMs });
+      } catch {
+        // Best-effort worker termination.
+      }
+    })();
+    const record = {
+      runId: entry.runId,
+      providerId: entry.providerId,
+      promise: closePromise,
+    };
+    this.#inFlightEvictions.add(record);
     try {
-      entry.worker?.allowSessionScopes?.clear?.();
-      await entry.worker?.close?.({ graceMs });
-    } catch {
-      // Best-effort worker termination.
+      await closePromise;
+    } finally {
+      this.#inFlightEvictions.delete(record);
     }
     return true;
   }
@@ -229,14 +243,27 @@ export class AcpSessionPool {
         victims.push(entry.runId);
       }
     }
-    await Promise.allSettled(victims.map((runId) => this.evictWorker(runId)));
+    const inFlightPromises = [];
+    for (const record of this.#inFlightEvictions) {
+      if (record.providerId === providerId) {
+        inFlightPromises.push(record.promise);
+      }
+    }
+    await Promise.allSettled([
+      ...victims.map((runId) => this.evictWorker(runId)),
+      ...inFlightPromises,
+    ]);
     return victims;
   }
 
   async close({ graceMs = this.#processKillGraceMs } = {}) {
     this.#closed = true;
     const runIds = [...this.#workersByRunId.keys()];
-    await Promise.allSettled(runIds.map((runId) => this.evictWorker(runId, { graceMs })));
+    const inFlightPromises = [...this.#inFlightEvictions].map((record) => record.promise);
+    await Promise.allSettled([
+      ...runIds.map((runId) => this.evictWorker(runId, { graceMs })),
+      ...inFlightPromises,
+    ]);
     this.#activeRuns.clear();
   }
 

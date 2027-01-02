@@ -805,3 +805,237 @@ test("normalizes numeric slot keys, cleans up activeRunsBySlot by runId across k
   expect(ctxHolder.current?.activeRunsBySlot['["thread","eid",90]']).toBeUndefined();
   expect(ctxHolder.current?.activeRunsBySlot['["thread","tid","th_resolved"]']).toBeUndefined();
 });
+
+test("R3-M09: normalizes leading-zero/zero/overflow IDs consistently and guards refreshAgents with epoch", async () => {
+  expect(buildAgentRunsQueryForSlot("email", undefined, "010")).toEqual({ sourceKind: "email", emailId: 10 });
+  expect(computeActiveSlotKey("email", undefined, "0")).toBe('["email",null]');
+  expect(computeActiveSlotKey("email", undefined, "999999999999999999999999")).toBe('["email",null]');
+
+  let resolveStaleRefresh!: (value: Response) => void;
+  let agentsCallCount = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agents" && (!init?.method || init.method === "GET")) {
+        agentsCallCount += 1;
+        if (agentsCallCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveStaleRefresh = resolve;
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            defaultProviderId: "workbuddy",
+            isDesktopShell: false,
+            providers: [makeProvider({ providerId: "workbuddy", enabled: true, isDefault: true })],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/agents/workbuddy/connect" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            provider: makeProvider({ providerId: "workbuddy", enabled: true, isDefault: true }),
+            handshake: { transport: "acp", latencyMs: 12 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/agent-runs" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            run: makeRun({ runId: "ar_epoch", emailId: 10, providerId: "workbuddy", status: "running" }),
+            turn: {
+              turnId: "t_epoch",
+              runId: "ar_epoch",
+              turnIndex: 1,
+              sessionReset: false,
+              userPrompt: "EPOCH",
+              assistantMarkdown: "",
+              status: "running",
+              stopReason: null,
+              usage: null,
+              errorCode: null,
+              errorMessage: null,
+              createdAt: "2027-01-01T00:00:00.000Z",
+              updatedAt: "2027-01-01T00:00:00.000Z",
+              completedAt: null,
+            },
+            deduplicated: false,
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    }),
+  );
+
+  const ctxHolder: { current: ReturnType<typeof useAgentHandoffContext> } = { current: null };
+  function CtxSpy() {
+    ctxHolder.current = useAgentHandoffContext();
+    return null;
+  }
+
+  await renderAction(
+    <AgentHandoffProvider
+      initialAgents={{
+        defaultProviderId: null,
+        isDesktopShell: false,
+        providers: [makeProvider({ providerId: "workbuddy", enabled: false, isDefault: false })],
+      }}
+    >
+      <CtxSpy />
+    </AgentHandoffProvider>,
+  );
+
+  let staleRefreshPromise!: Promise<AgentsListResponse | null>;
+  await act(async () => {
+    staleRefreshPromise = ctxHolder.current!.refreshAgents(false);
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    await ctxHolder.current!.quickConnectAndRun({
+      providerId: "workbuddy",
+      sourceKind: "email",
+      prompt: "EPOCH",
+      meta: { emailId: 10 },
+      resetKey: 10,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(ctxHolder.current?.defaultProviderId).toBe("workbuddy");
+
+  // Resolve stale pre-connect refresh with defaultProviderId: null -> MUST be ignored
+  await act(async () => {
+    resolveStaleRefresh(
+      new Response(
+        JSON.stringify({
+          defaultProviderId: null,
+          isDesktopShell: false,
+          providers: [makeProvider({ providerId: "workbuddy", enabled: false, isDefault: false })],
+        }),
+        { status: 200 },
+      ),
+    );
+    await staleRefreshPromise;
+    await Promise.resolve();
+  });
+  expect(ctxHolder.current?.defaultProviderId).toBe("workbuddy");
+});
+
+test("R3-M12: split menu supports focus/Arrow/Home/End/Escape stopPropagation and guards quickConnectAndRun across resetKey", async () => {
+  const initialAgents: AgentsListResponse = {
+    defaultProviderId: "workbuddy",
+    isDesktopShell: false,
+    providers: [
+      makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", priority: 0, enabled: true, isDefault: true }),
+      makeProvider({ providerId: "codex", displayName: "Codex", priority: 1, enabled: true, isDefault: false }),
+    ],
+  };
+
+  await renderAction(
+    <AgentHandoffProvider initialAgents={initialAgents}>
+      <AgentPromptAction prompt="MENU KEY" resetKey={101} sourceKind="email" meta={{ emailId: 101 }} />
+    </AgentHandoffProvider>,
+  );
+
+  const caret = container.querySelector<HTMLButtonElement>("button.agent-prompt-action__split-caret")!;
+  await act(async () => {
+    caret.click();
+  });
+  const menuItems = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+  expect(menuItems.length).toBeGreaterThanOrEqual(2);
+  expect(document.activeElement).toBe(menuItems[0]);
+
+  const menuEl = container.querySelector<HTMLDivElement>('[role="menu"]')!;
+  await act(async () => {
+    menuEl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  });
+  expect(document.activeElement).toBe(menuItems[1]);
+  await act(async () => {
+    menuEl.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+  });
+  expect(document.activeElement).toBe(menuItems[menuItems.length - 1]);
+  await act(async () => {
+    menuEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+  });
+  expect(document.activeElement).toBe(menuItems[0]);
+
+  let windowSawEscape = false;
+  const onWindowKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") windowSawEscape = true;
+  };
+  window.addEventListener("keydown", onWindowKeyDown);
+  try {
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(caret);
+    expect(windowSawEscape).toBe(false);
+  } finally {
+    window.removeEventListener("keydown", onWindowKeyDown);
+  }
+
+  // quickGenRef guard: stale quickConnectAndRun error from resetKey=1 must not show after switching to resetKey=2
+  let resolveConnect!: (value: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/agents/workbuddy/connect" && init?.method === "POST") {
+        return new Promise<Response>((resolve) => {
+          resolveConnect = resolve;
+        });
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    }),
+  );
+
+  await renderAction(
+    <AgentHandoffProvider
+      key="quick-provider"
+      initialAgents={{
+        defaultProviderId: null,
+        isDesktopShell: false,
+        providers: [makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", enabled: false, isDefault: false, health: { runtime: "acp_ready", auth: "likely_ready", cli: "ready", skill: "current", cliFixCommand: null, loginHint: null } })],
+      }}
+    >
+      <AgentPromptAction prompt="QUICK A" resetKey={1} sourceKind="email" meta={{ emailId: 1 }} />
+    </AgentHandoffProvider>,
+  );
+
+  const primaryBtn = container.querySelector<HTMLButtonElement>("button.agent-prompt-action__btn")!;
+  await act(async () => {
+    primaryBtn.click();
+  });
+  const quickBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="agent-quick-connect-popover"] button'))
+    .find((b) => b.textContent?.includes("一键接入并开始分析"))!;
+  await act(async () => {
+    quickBtn.click();
+    await Promise.resolve();
+  });
+
+  // Switch resetKey before connect settles
+  await renderAction(
+    <AgentHandoffProvider
+      key="quick-provider"
+      initialAgents={{
+        defaultProviderId: null,
+        isDesktopShell: false,
+        providers: [makeProvider({ providerId: "workbuddy", displayName: "WorkBuddy", enabled: false, isDefault: false, health: { runtime: "acp_ready", auth: "likely_ready", cli: "ready", skill: "current", cliFixCommand: null, loginHint: null } })],
+      }}
+    >
+      <AgentPromptAction prompt="QUICK B" resetKey={2} sourceKind="email" meta={{ emailId: 2 }} />
+    </AgentHandoffProvider>,
+  );
+
+  await act(async () => {
+    resolveConnect(new Response(JSON.stringify({ message: "旧请求失败" }), { status: 500 }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(container.querySelector('[data-testid="agent-quick-connect-popover"]')).toBeNull();
+  expect(container.textContent).not.toContain("旧请求失败");
+});

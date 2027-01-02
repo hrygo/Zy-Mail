@@ -49,6 +49,25 @@
   color: var(--status-info-hover-fg);
 }
 
+.agent-prompt-action__btn--running + .agent-prompt-action__split-caret {
+  border-color: var(--status-info-border);
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+}
+
+.agent-prompt-action__btn--running + .agent-prompt-action__split-caret:hover:not(:disabled) {
+  border-color: var(--status-info-hover-border);
+  background: var(--status-info-hover-bg);
+  color: var(--status-info-hover-fg);
+}
+
+.agent-prompt-action__btn--copied + .agent-prompt-action__split-caret,
+.agent-prompt-action__btn--copied + .agent-prompt-action__split-caret:hover:not(:disabled) {
+  border-color: var(--action-agent-copied-border);
+  background: var(--action-agent-copied-bg);
+  color: var(--action-agent-copied-fg);
+}
+
 .agent-prompt-action__pulse {
   display: inline-block;
   width: var(--indicator-xs);
@@ -757,10 +776,12 @@
 
 /* Coarse pointer touch targets (44px WCAG / HIG minimum) */
 @media (pointer: coarse) {
+  .agent-prompt-action__btn,
   .agent-prompt-action__split-caret,
   .agent-prompt-action__menu-item,
   .agent-run-drawer__trace-summary,
   .agent-hub__custom-path-toggle {
+    height: auto;
     min-height: var(--button-target-coarse);
     min-width: var(--button-target-coarse);
   }

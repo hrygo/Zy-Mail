@@ -56,19 +56,21 @@ export async function readCommandJsonRequest(argv, { rejectDuplicateKeys = false
   const spec=parseStrictArgs(argv,{options:{'--input':{type:'string'},'--agent-json':{type:'boolean'}},positionals:[]});
   const file=spec.values['--input'];
   if (!file || (file === '-' && process.stdin.isTTY)) throw new TypeError('--input <json|-> is required');
+  let effectiveFile = file;
   if (file !== '-') {
     if (isAgentHandoffCaller()) {
-      assertAgentWorkspacePath(file, {
+      const guard = assertAgentWorkspacePath(file, {
         kind: 'input',
         onError: (_reason, message) => Object.assign(new TypeError(message), { code: 'INPUT_PATH_FORBIDDEN' }),
       });
+      if (guard?.canonicalPath) effectiveFile = guard.canonicalPath;
     }
-    const stat = lstatSync(file);
+    const stat = lstatSync(effectiveFile);
     if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_INPUT_BYTES) {
       throw new TypeError('Input must be a JSON file <= 2 MiB');
     }
   }
-  const raw = file === '-' ? await readJsonStdin() : readFileSync(file, 'utf8');
+  const raw = file === '-' ? await readJsonStdin() : readFileSync(effectiveFile, 'utf8');
   if (Buffer.byteLength(raw) > MAX_INPUT_BYTES) throw new TypeError('Input exceeds 2 MiB');
   let input;
   try {

@@ -81,12 +81,14 @@ async function readImportInput(spec) {
   if (raw === undefined) fail("import requires --input <json|->", "ATTACHMENT_IMPORT_INPUT_INVALID");
   let text;
   if (raw !== "-") {
+    let effectiveRaw = raw;
     if (isAgentHandoffCaller()) {
       try {
-        assertAgentWorkspacePath(raw, {
+        const guard = assertAgentWorkspacePath(raw, {
           kind: "input",
           onError: (_reason, message) => Object.assign(new Error(message), { code: "ATTACHMENT_IMPORT_INPUT_INVALID" }),
         });
+        if (guard?.canonicalPath) effectiveRaw = guard.canonicalPath;
       } catch (error) {
         fail(error?.message || "import input path is forbidden", "ATTACHMENT_IMPORT_INPUT_INVALID");
       }
@@ -94,7 +96,7 @@ async function readImportInput(spec) {
     let stat;
     try {
       localRead = true;
-      stat = lstatSync(raw);
+      stat = lstatSync(effectiveRaw);
     } catch (error) {
       fail(`import input could not be read: ${error?.code || "READ_FAILED"}`, "ATTACHMENT_IMPORT_INPUT_INVALID");
     }
@@ -108,7 +110,7 @@ async function readImportInput(spec) {
       fail("import input exceeds the 2 MiB limit", "ATTACHMENT_IMPORT_INPUT_INVALID");
     }
     try {
-      text = readFileSync(raw, "utf8");
+      text = readFileSync(effectiveRaw, "utf8");
     } catch (error) {
       fail(`import input could not be read: ${error?.code || "READ_FAILED"}`, "ATTACHMENT_IMPORT_INPUT_INVALID");
     }

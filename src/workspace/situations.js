@@ -546,12 +546,21 @@ export function createSituationService({ db, audit, idempotencyStore, clock = ()
         }
 
         if (nextState.status === "completed") {
-          const pendingActions = db.prepare(`
-            SELECT id, email_id, description, status, priority, deadline, planned_for, version
-            FROM action_items
-            WHERE situation_id = ? AND status = 'pending'
-            ORDER BY id ASC
-          `).all(id);
+          const pendingActions = isAgentHandoffCaller()
+            ? db.prepare(`
+                SELECT a.id, a.email_id, a.description, a.status, a.priority, a.deadline, a.planned_for, a.version
+                FROM action_items a
+                LEFT JOIN emails e ON e.id = a.email_id
+                WHERE a.situation_id = ? AND a.status = 'pending'
+                  AND (a.email_id IS NULL OR (e.id IS NOT NULL AND ${nonSpamEmailSqlPredicate("e")}))
+                ORDER BY a.id ASC
+              `).all(id)
+            : db.prepare(`
+                SELECT id, email_id, description, status, priority, deadline, planned_for, version
+                FROM action_items
+                WHERE situation_id = ? AND status = 'pending'
+                ORDER BY id ASC
+              `).all(id);
           if (pendingActions.length > 0) {
             throw situationError("SITUATION_HAS_PENDING_ACTIONS", "Cannot complete situation with pending action items", 409, { pending_actions: pendingActions });
           }

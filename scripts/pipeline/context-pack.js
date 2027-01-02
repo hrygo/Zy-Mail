@@ -243,7 +243,7 @@ function isPlainObject(value) {
 }
 
 function parseInputFile(inputPath) {
-  assertAgentWorkspacePath(inputPath, {
+  const guard = assertAgentWorkspacePath(inputPath, {
     kind: "input",
     onError: (reason, message) => {
       if (reason === "symlink") {
@@ -258,9 +258,10 @@ function parseInputFile(inputPath) {
       return new ContextPackCliError("CONTEXT_PACK_INPUT_FORBIDDEN", message);
     },
   });
+  const effectivePath = guard?.canonicalPath || inputPath;
   let stat;
   try {
-    stat = lstatSync(inputPath);
+    stat = lstatSync(effectivePath);
   } catch {
     throw new ContextPackCliError("CONTEXT_PACK_INPUT_UNREADABLE", "context pack input file could not be read");
   }
@@ -270,7 +271,7 @@ function parseInputFile(inputPath) {
 
   let bytes;
   try {
-    bytes = readFileSync(inputPath);
+    bytes = readFileSync(effectivePath);
   } catch {
     throw new ContextPackCliError("CONTEXT_PACK_INPUT_UNREADABLE", "context pack input file could not be read");
   }

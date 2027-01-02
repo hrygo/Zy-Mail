@@ -4,14 +4,29 @@
  * local attachment importers.
  */
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { posix as posixPath, win32 as win32Path } from "node:path";
 
 import { isAgentHandoffCaller } from "../domain/agent-handoff/cli-command-policy.js";
 import { paths } from "../paths.js";
 
+function pathApiFor(platform = process.platform) {
+  return platform === "win32" ? win32Path : posixPath;
+}
+
 function normalizeForComparison(targetPath, platform = process.platform) {
-  const resolved = resolve(targetPath);
+  const resolved = pathApiFor(platform).resolve(targetPath);
   return platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * Join `targetPath` onto `baseDir` without collapsing `..` segments (unlike
+ * `path.join`), so `<symlink>/..` traversals remain visible to `lstatSync`.
+ */
+export function joinRawPreservingTraversal(baseDir, targetPath, platform = process.platform) {
+  const pathApi = pathApiFor(platform);
+  if (pathApi.isAbsolute(targetPath)) return targetPath;
+  if (baseDir.endsWith("/") || baseDir.endsWith("\\")) return `${baseDir}${targetPath}`;
+  return `${baseDir}${pathApi.sep}${targetPath}`;
 }
 
 /**
@@ -20,10 +35,11 @@ function normalizeForComparison(targetPath, platform = process.platform) {
  */
 export function isPathInsideOrEqual(targetPath, rootDir, platform = process.platform) {
   if (!targetPath || !rootDir) return false;
+  const pathApi = pathApiFor(platform);
   const normTarget = normalizeForComparison(targetPath, platform);
   const normRoot = normalizeForComparison(rootDir, platform);
-  const rel = relative(normRoot, normTarget);
-  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel));
+  const rel = pathApi.relative(normRoot, normTarget);
+  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !pathApi.isAbsolute(rel));
 }
 
 /**
@@ -32,29 +48,31 @@ export function isPathInsideOrEqual(targetPath, rootDir, platform = process.plat
  */
 export function isPathStrictlyInside(targetPath, rootDir, platform = process.platform) {
   if (!targetPath || !rootDir) return false;
+  const pathApi = pathApiFor(platform);
   const normTarget = normalizeForComparison(targetPath, platform);
   const normRoot = normalizeForComparison(rootDir, platform);
-  const rel = relative(normRoot, normTarget);
-  return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
+  const rel = pathApi.relative(normRoot, normTarget);
+  return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !pathApi.isAbsolute(rel);
 }
 
 /**
  * Canonicalize a path even when trailing segments do not yet exist.
  */
-export function resolveCanonicalPath(rawPath) {
-  const abs = resolve(rawPath);
+export function resolveCanonicalPath(rawPath, platform = process.platform) {
+  const pathApi = pathApiFor(platform);
+  const abs = pathApi.resolve(rawPath);
   try {
     return realpathSync(abs);
   } catch {
     const trailing = [];
     let current = abs;
     while (true) {
-      const parent = dirname(current);
+      const parent = pathApi.dirname(current);
       if (parent === current) return abs;
-      trailing.unshift(basename(current));
+      trailing.unshift(pathApi.basename(current));
       current = parent;
       try {
-        return join(realpathSync(current), ...trailing);
+        return pathApi.join(realpathSync(current), ...trailing);
       } catch {
         // Walk up to nearest existing ancestor.
       }
@@ -75,7 +93,7 @@ export function resolveAgentWorkspaceRoot({ env = process.env, fallbackCwd = nul
     || process.cwd();
   if (!rawCandidate) return null;
   try {
-    const realRoot = realpathSync(resolve(rawCandidate));
+    const realRoot = realpathSync(pathApiFor().resolve(rawCandidate));
     if (!statSync(realRoot).isDirectory()) return null;
     return realRoot;
   } catch {
@@ -107,47 +125,82 @@ export function isPathInsideZymailHome(targetPath, { env = process.env, platform
 
 /**
  * Returns true if any path segment strictly inside `realRoot` leading to
- * `absTarget` is a symbolic link (or cannot be verified).
+ * `rawTargetPath` is a symbolic link, traverses `..` across a symlink or out of
+ * `realRoot`, or cannot be verified.
+ *
+ * Uses raw un-collapsed segment-by-segment `lstatSync` (never `path.join`) so
+ * `<symlink>/..` traversals cannot be hidden by normalization.
  */
 export function hasSymlinkSegmentInsideRoot(
   realRoot,
-  absTarget,
-  { allowMissingLeaf = false, platform = process.platform } = {},
+  rawTargetPath,
+  { allowMissingLeaf = false, allowRoot = false, platform = process.platform } = {},
 ) {
+  if (!realRoot || typeof rawTargetPath !== "string" || !rawTargetPath.trim()) return true;
+  const pathApi = pathApiFor(platform);
   const normRoot = normalizeForComparison(realRoot, platform);
-  let cursor = resolve(absTarget);
-  let isLeaf = true;
+  const rawForFs = joinRawPreservingTraversal(realRoot, rawTargetPath, platform);
+  const rootPrefix = pathApi.parse(rawForFs).root;
+  if (!rootPrefix) return true;
 
-  while (true) {
-    if (normalizeForComparison(cursor, platform) === normRoot) {
-      return isLeaf;
+  const rest = rawForFs.slice(rootPrefix.length);
+  const segments = rest.split(/[\\/]+/u).filter(Boolean);
+
+  let current = rootPrefix;
+  let insideRoot = false;
+  const relativeSegments = [];
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+
+    if (!insideRoot) {
+      if (seg === ".") continue;
+      current = joinRawPreservingTraversal(current, seg, platform);
+      let realCurrent;
+      try {
+        realCurrent = realpathSync(current);
+      } catch {
+        continue;
+      }
+      if (normalizeForComparison(realCurrent, platform) === normRoot) {
+        try {
+          // On macOS, `/var/folders/.../ws` has `lstatSync(...).isSymbolicLink() === false`
+          // because `/var` is a higher-level OS symlink, not the workspace directory itself.
+          if (lstatSync(current).isSymbolicLink()) return true;
+        } catch {
+          return true;
+        }
+        insideRoot = true;
+        current = realRoot;
+      }
+      continue;
     }
-    const parent = dirname(cursor);
-    if (parent === cursor) return true;
 
+    if (seg === ".") continue;
+    if (seg === "..") {
+      if (relativeSegments.length === 0) return true;
+      relativeSegments.pop();
+      current = relativeSegments.length > 0 ? pathApi.join(realRoot, ...relativeSegments) : realRoot;
+      continue;
+    }
+
+    const nextPath = joinRawPreservingTraversal(current, seg, platform);
+    const hasMoreNonDot = segments.slice(i + 1).some((s) => s !== ".");
     try {
-      const stat = lstatSync(cursor);
+      const stat = lstatSync(nextPath);
       if (stat.isSymbolicLink()) return true;
     } catch (error) {
-      if (!(allowMissingLeaf && isLeaf && error?.code === "ENOENT")) return true;
-    }
-
-    isLeaf = false;
-    cursor = parent;
-
-    try {
-      const realCursor = realpathSync(cursor);
-      if (normalizeForComparison(realCursor, platform) === normRoot) {
-        // Reaching the workspace root is clean unless the directory node
-        // itself is a symlink pointing to realRoot (e.g. `<ws>/loop -> <ws>`).
-        // On macOS, `/var/folders/.../ws` has `lstatSync(...).isSymbolicLink() === false`
-        // because `/var` is a higher-level OS symlink, not the workspace directory itself.
-        return lstatSync(cursor).isSymbolicLink();
+      if (!(allowMissingLeaf && !hasMoreNonDot && error?.code === "ENOENT")) {
+        return true;
       }
-    } catch {
-      return true;
     }
+    relativeSegments.push(seg);
+    current = nextPath;
   }
+
+  if (!insideRoot) return true;
+  if (relativeSegments.length === 0) return !allowRoot;
+  return false;
 }
 
 /**
@@ -191,8 +244,13 @@ export function assertAgentWorkspacePath(
     fail("workspace_unresolvable", `${kind} path could not be verified against working directory`);
   }
 
-  const rawForFs = isAbsolute(targetPath) ? targetPath : join(realRoot, targetPath);
-  const absTarget = isAbsolute(targetPath) ? resolve(targetPath) : resolve(realRoot, targetPath);
+  const pathApi = pathApiFor(platform);
+  const rawForFs = joinRawPreservingTraversal(realRoot, targetPath, platform);
+  const absTarget = pathApi.isAbsolute(targetPath) ? pathApi.resolve(targetPath) : pathApi.resolve(realRoot, targetPath);
+
+  if (hasSymlinkSegmentInsideRoot(realRoot, rawForFs, { allowMissingLeaf: kind === "output", allowRoot: false, platform })) {
+    fail("symlink_segment", `${kind} path must stay inside the working directory without symlinks`);
+  }
 
   let realTarget;
   if (kind === "input") {
@@ -223,37 +281,32 @@ export function assertAgentWorkspacePath(
     }
     realTarget = realRaw;
   } else {
+    let existingStat = null;
     try {
-      const stat = lstatSync(rawForFs);
-      if (stat.isSymbolicLink()) {
+      existingStat = lstatSync(rawForFs);
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        fail("unreadable", `${kind} path could not be inspected`);
+      }
+    }
+    if (existingStat) {
+      if (existingStat.isSymbolicLink()) {
         fail("symlink", `${kind} path cannot be a symbolic link`);
       }
       fail("exists", `${kind} path already exists`);
-    } catch (error) {
-      if (error?.code !== "ENOENT") {
-        // Re-throw errors emitted by `fail(...)` above.
-        if (error?.code === "AGENT_WORKSPACE_PATH_FORBIDDEN" || typeof onError === "function" && error?.name !== "Error") {
-          throw error;
-        }
-        // Check if it was thrown by custom onError (which may be any Error subclass).
-        if (error?.code && !String(error.code).startsWith("E")) {
-          throw error;
-        }
-        fail("unreadable", `${kind} path could not be inspected`);
-      }
     }
     let realRawParent;
     let realAbsParent;
     try {
-      realRawParent = realpathSync(dirname(rawForFs));
-      realAbsParent = realpathSync(dirname(absTarget));
+      realRawParent = realpathSync(pathApi.dirname(rawForFs));
+      realAbsParent = realpathSync(pathApi.dirname(absTarget));
     } catch {
       fail("outside_workspace", `${kind} parent directory must exist inside the working directory`);
     }
     if (normalizeForComparison(realRawParent, platform) !== normalizeForComparison(realAbsParent, platform)) {
       fail("symlink_segment", `${kind} path must not traverse symbolic links`);
     }
-    realTarget = join(realRawParent, basename(absTarget));
+    realTarget = pathApi.join(realRawParent, pathApi.basename(absTarget));
   }
 
   if (!isPathStrictlyInside(realTarget, realRoot, platform)) {
@@ -261,9 +314,6 @@ export function assertAgentWorkspacePath(
   }
   if (isPathInsideZymailHome(realTarget, { env, platform })) {
     fail("inside_zymail_home", `${kind} path inside ZYMAIL_HOME is forbidden`);
-  }
-  if (hasSymlinkSegmentInsideRoot(realRoot, absTarget, { allowMissingLeaf: kind === "output", platform })) {
-    fail("symlink_segment", `${kind} path must stay inside the working directory without symlinks`);
   }
 
   return {

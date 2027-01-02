@@ -172,12 +172,35 @@ function ConnectedAgentPromptAction({
   const [quickError, setQuickError] = useState<string | null>(null);
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const caretBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const quickGenRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      quickGenRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    quickGenRef.current += 1;
     setMenuOpen(false);
     setQuickOpen(false);
+    setQuickBusy(false);
     setQuickError(null);
   }, [resetKey, prompt]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+    );
+    items[0]?.focus({ preventScroll: true });
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen && !quickOpen) return undefined;
@@ -189,8 +212,12 @@ function ConnectedAgentPromptAction({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        const wasMenuOpen = menuOpen;
         setMenuOpen(false);
         setQuickOpen(false);
+        (wasMenuOpen ? caretBtnRef.current : primaryBtnRef.current)?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -200,6 +227,28 @@ function ConnectedAgentPromptAction({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [menuOpen, quickOpen]);
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex = 0;
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex = currentIndex < 0 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = items.length - 1;
+    }
+    items[nextIndex]?.focus({ preventScroll: true });
+  };
 
   const activeSlotKey = computeActiveSlotKey(sourceKind, meta, resetKey);
   const activeRun = ctx.activeRunsBySlot[activeSlotKey];
@@ -279,6 +328,7 @@ function ConnectedAgentPromptAction({
 
   const handleQuickConnectAndRun = async () => {
     if (!readyProvider || quickBusy) return;
+    const gen = ++quickGenRef.current;
     setQuickBusy(true);
     setQuickError(null);
     try {
@@ -290,13 +340,16 @@ function ConnectedAgentPromptAction({
         resetKey,
         confirmConflict: ctx.confirmCliWrapperConflict,
       });
+      if (!mountedRef.current || gen !== quickGenRef.current) return;
       if (result.connected) {
         setQuickOpen(false);
       } else if (!result.cancelled) {
         setQuickError(result.error || "接入失败，请前往接入中心查看详情");
       }
     } finally {
-      setQuickBusy(false);
+      if (mountedRef.current && gen === quickGenRef.current) {
+        setQuickBusy(false);
+      }
     }
   };
 
@@ -310,6 +363,7 @@ function ConnectedAgentPromptAction({
     >
       <div className="agent-prompt-action__split">
         <button
+          ref={primaryBtnRef}
           type="button"
           onClick={handlePrimaryClick}
           aria-label={primaryLabel}
@@ -341,6 +395,7 @@ function ConnectedAgentPromptAction({
         </button>
 
         <button
+          ref={caretBtnRef}
           type="button"
           aria-label="更多 Agent 操作"
           aria-haspopup="menu"
@@ -357,10 +412,12 @@ function ConnectedAgentPromptAction({
 
       {menuOpen && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label="Agent 操作菜单"
           className={`agent-prompt-action__menu agent-prompt-action__menu--${alignClass}`}
           style={{ zIndex: "var(--layer-dropdown)" }}
+          onKeyDown={handleMenuKeyDown}
         >
           {otherEnabledProviders.map((provider) => (
             <button

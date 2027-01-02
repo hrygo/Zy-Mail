@@ -441,24 +441,38 @@ fn normalize_path_for_compare(path: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
+fn normalize_windows_path_string(raw: &str) -> String {
+    let mut s = raw.replace('/', "\\");
+    if s.len() >= 8 && s[..8].eq_ignore_ascii_case(r"\\?\UNC\") {
+        s = format!(r"\\{}", &s[8..]);
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        s = rest.to_string();
+    }
+    while s.len() > 1 && s.ends_with('\\') {
+        let bytes = s.as_bytes();
+        if bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            break;
+        }
+        if s == r"\\" {
+            break;
+        }
+        s.pop();
+    }
+    s
+}
+
+#[cfg(windows)]
 fn paths_equal(left: &Path, right: &Path) -> bool {
-    if left == right
-        || left
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&right.to_string_lossy())
-    {
+    let left_raw = normalize_windows_path_string(&left.to_string_lossy());
+    let right_raw = normalize_windows_path_string(&right.to_string_lossy());
+    if left_raw.eq_ignore_ascii_case(&right_raw) {
         return true;
     }
     let left_canon = normalize_path_for_compare(left);
     let right_canon = normalize_path_for_compare(right);
-    if left_canon == right_canon {
-        return true;
-    }
-    let left_str = left_canon.to_string_lossy();
-    let right_str = right_canon.to_string_lossy();
-    let left_stripped = left_str.strip_prefix(r"\\?\").unwrap_or(&left_str);
-    let right_stripped = right_str.strip_prefix(r"\\?\").unwrap_or(&right_str);
-    left_stripped.eq_ignore_ascii_case(right_stripped)
+    let left_norm = normalize_windows_path_string(&left_canon.to_string_lossy());
+    let right_norm = normalize_windows_path_string(&right_canon.to_string_lossy());
+    left_norm.eq_ignore_ascii_case(&right_norm)
 }
 
 #[cfg(not(windows))]
@@ -678,7 +692,9 @@ pub fn install_cli_wrapper(
         )
     })?;
 
+    let created_new_wrapper = before.state == CliWrapperState::NotInstalled;
     let mut moved_to_backup: Option<PathBuf> = None;
+    let mut copied_to_backup: Option<PathBuf> = None;
     if (before.state == CliWrapperState::Conflict || before.state == CliWrapperState::Corrupt)
         && force
     {
@@ -718,6 +734,7 @@ pub fn install_cli_wrapper(
                     format!("cannot back up the existing CLI before replacing it: {error}"),
                 )
             })?;
+            copied_to_backup = Some(backup);
         } else {
             // Symlinks (including dangling symlinks) and non-regular entries must be
             // moved with rename so symlink targets are never dereferenced.
@@ -731,25 +748,30 @@ pub fn install_cli_wrapper(
         }
     }
 
-    let restore_moved_wrapper = |backup: PathBuf, remove_written_wrapper: bool| {
-        if remove_written_wrapper {
+    let rollback_wrapper = |moved: Option<PathBuf>, copied: Option<PathBuf>, created_new: bool| {
+        if let Some(backup) = moved.or(copied) {
+            let _ = fs::remove_file(&context.wrapper_path);
+            let _ = fs::rename(&backup, &context.wrapper_path);
+        } else if created_new {
             let _ = fs::remove_file(&context.wrapper_path);
         }
-        let _ = fs::rename(&backup, &context.wrapper_path);
     };
 
     let content = render_cli_wrapper_content(context);
     if let Err(error) = write_atomic(&context.wrapper_path, content.as_bytes(), Some(0o755)) {
         if let Some(backup) = moved_to_backup {
-            restore_moved_wrapper(backup, false);
+            let _ = fs::rename(&backup, &context.wrapper_path);
+        } else if let Some(backup) = copied_to_backup {
+            let _ = fs::remove_file(&backup);
         }
         return Err(error);
     }
 
-    let mut moved_metadata_dir: Option<PathBuf> = None;
+    let mut moved_metadata_dir: Option<(PathBuf, bool)> = None;
     if force {
         if let Ok(meta) = fs::symlink_metadata(&context.metadata_path) {
-            if meta.file_type().is_dir() {
+            if !meta.file_type().is_file() {
+                let was_dir = meta.file_type().is_dir();
                 let dir_backup = context.metadata_path.with_file_name(format!(
                     ".{}.{}.{}.dir-backup",
                     CLI_WRAPPER_METADATA_FILE,
@@ -757,30 +779,30 @@ pub fn install_cli_wrapper(
                     random_token()
                 ));
                 if let Err(error) = fs::rename(&context.metadata_path, &dir_backup) {
-                    if let Some(backup) = moved_to_backup {
-                        restore_moved_wrapper(backup, true);
-                    }
+                    rollback_wrapper(moved_to_backup, copied_to_backup, created_new_wrapper);
                     return Err(CliWrapperError::new(
                         "CLI_WRAPPER_WRITE_FAILED",
-                        format!("cannot clear directory at CLI wrapper metadata path: {error}"),
+                        format!("cannot clear non-file entry at CLI wrapper metadata path: {error}"),
                     ));
                 }
-                moved_metadata_dir = Some(dir_backup);
+                moved_metadata_dir = Some((dir_backup, was_dir));
             }
         }
     }
 
     if let Err(error) = write_atomic(&context.metadata_path, &metadata_bytes, Some(0o600)) {
-        if let Some(dir_backup) = moved_metadata_dir {
+        if let Some((dir_backup, _was_dir)) = moved_metadata_dir {
             let _ = fs::rename(&dir_backup, &context.metadata_path);
         }
-        if let Some(backup) = moved_to_backup {
-            restore_moved_wrapper(backup, true);
-        }
+        rollback_wrapper(moved_to_backup, copied_to_backup, created_new_wrapper);
         return Err(error);
     }
-    if let Some(dir_backup) = moved_metadata_dir {
-        let _ = fs::remove_dir_all(&dir_backup);
+    if let Some((dir_backup, was_dir)) = moved_metadata_dir {
+        if was_dir {
+            let _ = fs::remove_dir_all(&dir_backup);
+        } else {
+            let _ = fs::remove_file(&dir_backup).or_else(|_| fs::remove_dir(&dir_backup));
+        }
     }
 
     Ok(inspect_cli_wrapper(context))
@@ -1131,12 +1153,13 @@ mod tests {
             "exec \"$ZYMAIL_NODE\" --disable-warning=ExperimentalWarning \"$ZYMAIL_ENTRY\" \"$@\""
         ));
         let windows = render_windows_cli_wrapper_content(
-            Path::new("C:\\Zy Mail\\node.exe"),
-            Path::new("C:\\Zy Mail\\bin\\zy-mail.js"),
+            Path::new("C:\\Zy Mail\\%LOCALAPPDATA%\\node.exe"),
+            Path::new("C:\\Zy Mail\\%LOCALAPPDATA%\\bin\\zy-mail.js"),
         );
+        assert!(windows.contains("setlocal EnableExtensions DisableDelayedExpansion"));
         assert!(windows.contains("rem Zy-Mail embedded CLI wrapper"));
-        assert!(windows.contains("set \"ZYMAIL_NODE=C:\\Zy Mail\\node.exe\""));
-        assert!(windows.contains("set \"ZYMAIL_DESKTOP_BUNDLE_ROOT=C:\\Zy Mail\""));
+        assert!(windows.contains("set \"ZYMAIL_NODE=C:\\Zy Mail\\%%LOCALAPPDATA%%\\node.exe\""));
+        assert!(windows.contains("set \"ZYMAIL_DESKTOP_BUNDLE_ROOT=C:\\Zy Mail\\%%LOCALAPPDATA%%\""));
         assert!(windows.contains("%*"));
         assert!(windows.contains("\r\n"));
     }
@@ -1793,6 +1816,54 @@ mod tests {
         assert!(restored_meta.file_type().is_symlink());
         assert_eq!(fs::read_link(&context.wrapper_path).unwrap(), external_target);
         assert!(fs::symlink_metadata(backup_path_for(&context.wrapper_path)).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn force_install_restores_ordinary_file_wrapper_when_metadata_write_fails() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = temp_dir("rollback-ordinary-file");
+        let mut context = context_for(&root);
+        write_runtime(&context);
+        fs::create_dir_all(context.wrapper_path.parent().unwrap()).unwrap();
+        let original = "#!/bin/sh\necho original independent cli\n";
+        fs::write(&context.wrapper_path, original).unwrap();
+
+        let blocking_file = root.join("not-a-dir");
+        fs::write(&blocking_file, "blocker").unwrap();
+        context.metadata_path = blocking_file.join(CLI_WRAPPER_METADATA_FILE);
+        let _ = fs::set_permissions(&blocking_file, fs::Permissions::from_mode(0o444));
+
+        let err = install_cli_wrapper(&context, true).unwrap_err();
+        assert_eq!(err.code, "CLI_WRAPPER_WRITE_FAILED");
+        assert_eq!(fs::read_to_string(&context.wrapper_path).unwrap(), original);
+        assert!(fs::symlink_metadata(backup_path_for(&context.wrapper_path)).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_removes_new_wrapper_when_metadata_write_fails() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = temp_dir("rollback-not-installed");
+        let mut context = context_for(&root);
+        write_runtime(&context);
+
+        let blocking_file = root.join("not-a-dir");
+        fs::write(&blocking_file, "blocker").unwrap();
+        context.metadata_path = blocking_file.join(CLI_WRAPPER_METADATA_FILE);
+        let _ = fs::set_permissions(&blocking_file, fs::Permissions::from_mode(0o444));
+
+        assert_eq!(
+            inspect_cli_wrapper(&context).state,
+            CliWrapperState::NotInstalled
+        );
+        let err = install_cli_wrapper(&context, false).unwrap_err();
+        assert_eq!(err.code, "CLI_WRAPPER_WRITE_FAILED");
+        assert!(!context.wrapper_path.exists());
         let _ = fs::remove_dir_all(&root);
     }
 }

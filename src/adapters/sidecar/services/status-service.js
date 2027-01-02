@@ -156,7 +156,7 @@ function buildFallbackAgentRuntimeSummary(db, schemaState) {
       SELECT status, error_code
       FROM agent_runs
       WHERE status IN ('completed', 'failed')
-      ORDER BY updated_at DESC, run_id DESC
+      ORDER BY completed_at DESC, run_id DESC
       LIMIT 1
     `).get();
     const lastErrorCode = latestSettledRow?.status === "failed"

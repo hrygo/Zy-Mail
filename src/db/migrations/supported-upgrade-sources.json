@@ -20,7 +20,7 @@
     "resume"
   ],
   "catalog_hash": "sha256:29848cf0201485625c31f6276db00642c85ba490d4810118ea31e63086a79b77",
-  "migration_bundle_hash": "sha256:c165f0fd50555f96f34e91611942ffce80b7e7614e60e8de9c90259536630609",
+  "migration_bundle_hash": "sha256:f6d363c830a463831e7f4712de6f7668f978406d83b2e5a5a772c1b710c2ade7",
   "contract": "executable",
   "current_schema": "v2-006-agent-handoff-runtime",
   "workspace_schema": "v2-006-agent-handoff-runtime",
@@ -82,5 +82,5 @@
     "historical_fingerprint": "disabled",
     "legacy_files_contract": "disabled"
   },
-  "policy_hash": "sha256:0f59d7e438aeb00ed982f11c90bba764dd7fb66e5392553160cdf05ad08c1653"
+  "policy_hash": "sha256:c17b09093d5657c91623b6aeab62acba9117bd3424c2827217aad6b9e571c341"
 }

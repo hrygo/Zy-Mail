@@ -1,7 +1,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentRunDrawer, getRunContextPresentation } from "./AgentRunDrawer";
+import { AgentRunDrawer, getRunContextPresentation, prepareReplyDraftBackfill } from "./AgentRunDrawer";
 import { BRAND_DISPLAY_NAME } from "../brand";
 import { extractMailReplyDraftText, SafeAgentMarkdown } from "../utils/safe-agent-markdown";
 import type { AgentRunDto, AgentTurnDto, PendingPermissionDto } from "../agent-handoff";
@@ -921,5 +921,184 @@ describe("AgentRunDrawer SSE streaming, permissions, gap recovery, and retry", (
     });
     expect(MockEventSource.instances).toHaveLength(4);
     expect(container.querySelector('[data-testid="agent-run-reconnecting"]')).toBeNull();
+  });
+
+  it("R3-M10: cancel settles non-terminal turns and hydrates detail when cancel reports completed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/agent-runs/ar_cancel_done/cancel" && init?.method === "POST") {
+          return new Response(JSON.stringify({ ok: true, status: "completed" }), { status: 200 });
+        }
+        if (url.startsWith("/api/agent-runs/ar_cancel_done?")) {
+          return new Response(
+            JSON.stringify({
+              run: makeRun({
+                runId: "ar_cancel_done",
+                status: "completed",
+                artifacts: { draftIds: ["d_final"], todoIds: [42] },
+              }),
+              turns: [
+                makeTurn({
+                  runId: "ar_cancel_done",
+                  status: "completed",
+                  assistantMarkdown: "最终完整结论",
+                }),
+              ],
+              events: [],
+              eventsHasMore: false,
+              pendingPermissions: [],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_cancel_done"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "cancel done" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      es.emit("snapshot", {
+        snapshotSeq: 1,
+        run: makeRun({ runId: "ar_cancel_done", status: "running" }),
+        turns: [makeTurn({ runId: "ar_cancel_done", status: "running", assistantMarkdown: "部分输出" })],
+        pendingPermissions: [],
+      });
+    });
+
+    const cancelBtn = container.querySelector<HTMLButtonElement>('[data-testid="agent-run-cancel-btn"]')!;
+    await act(async () => {
+      cancelBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("已完成");
+    expect(container.textContent).toContain("最终完整结论");
+    expect(container.querySelector('[data-testid="agent-artifact-draft-d_final"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="agent-artifact-todo-42"]')).not.toBeNull();
+  });
+
+  it("R3-M10: handles concurrent multi-permission submits and removes stale card on 409 transitioning to running", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/permissions/req_1") && init?.method === "POST") {
+        return new Response(JSON.stringify({ ok: true, status: "waiting_permission" }), { status: 200 });
+      }
+      if (url.includes("/permissions/req_2") && init?.method === "POST") {
+        return new Response(JSON.stringify({ code: "CONFLICT", message: "审批请求已失效" }), { status: 409 });
+      }
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      root.render(
+        <AgentRunDrawer
+          open
+          runId="ar_multi_perm"
+          slotContext={{ sourceKind: "email", meta: { emailId: 12 }, resetKey: 12, prompt: "multi perm" }}
+          onClose={vi.fn()}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+    await act(async () => {
+      es.emit("snapshot", {
+        snapshotSeq: 1,
+        run: makeRun({ runId: "ar_multi_perm", status: "waiting_permission" }),
+        turns: [makeTurn({ runId: "ar_multi_perm", status: "running" })],
+        pendingPermissions: [
+          {
+            reqId: "req_1",
+            runId: "ar_multi_perm",
+            turnIndex: 1,
+            scopeKey: "zy-mail:draft:prepare",
+            title: "审批 1",
+            commandDisplay: "zy-mail draft prepare --reply-to 1",
+            createdAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 90_000).toISOString(),
+          },
+          {
+            reqId: "req_2",
+            runId: "ar_multi_perm",
+            turnIndex: 1,
+            scopeKey: "zy-mail:draft:prepare",
+            title: "审批 2",
+            commandDisplay: "zy-mail draft prepare --reply-to 2",
+            createdAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 90_000).toISOString(),
+          },
+        ],
+      });
+    });
+
+    const card1Btn = container.querySelector<HTMLButtonElement>('[data-testid="agent-permission-card-req_1"] button.btn-primary')!;
+    const card2Btn = container.querySelector<HTMLButtonElement>('[data-testid="agent-permission-card-req_2"] button.btn-primary')!;
+
+    await act(async () => {
+      card1Btn.click();
+      card2Btn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/permissions/req_1"))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/permissions/req_2"))).toBe(true);
+    expect(container.querySelector('[data-testid="agent-permission-card-req_1"]')).toBeNull();
+    expect(container.querySelector('[data-testid="agent-permission-card-req_2"]')).toBeNull();
+    expect(container.textContent).toContain("运行中");
+  });
+
+  it("R3-M11: Branch 2 aborts before calling updateHumanCompose when ensureCanOpenCompose returns false", async () => {
+    const updateHumanCompose = vi.fn();
+    const openCompose = vi.fn();
+    const humanComposeSessions = vi.fn().mockResolvedValue({
+      items: [
+        {
+          compose_id: "hc_ephemeral_1",
+          version: 1,
+          status: "editing",
+          draft_value: "ephemeral",
+          intent: { mode: "reply", source_email_id: 55 },
+          to: ["a@example.com"],
+          cc: [],
+          bcc: [],
+          subject: "Re: 测试",
+          html_body: "<p></p>",
+        },
+      ],
+    });
+
+    await expect(
+      prepareReplyDraftBackfill(
+        { emailId: 55, extractedText: "建议回复内容" },
+        {
+          api: { humanComposeSessions, updateHumanCompose },
+          getMountedController: () => null,
+          mergeHtml: (existing, text) => `${existing}<p>${text}</p>`,
+          ensureCanOpenCompose: async () => false,
+          openCompose,
+        },
+      ),
+    ).rejects.toThrow("已取消跳转至写信页");
+
+    expect(updateHumanCompose).not.toHaveBeenCalled();
+    expect(openCompose).not.toHaveBeenCalled();
   });
 });

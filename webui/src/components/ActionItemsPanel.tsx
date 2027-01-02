@@ -165,6 +165,7 @@ export function ActionItemsPanel({
   const onConsumeFocusTodoRef = useRef(onConsumeFocusTodo);
   onConsumeFocusTodoRef.current = onConsumeFocusTodo;
   const attemptedFocusWidenRef = useRef<number | null>(null);
+  const attemptedFocusReloadRef = useRef<number | null>(null);
   const [loadedFilterKey, setLoadedFilterKey] = useState<string | null>(null);
   const currentFilterKey = `${status}|${priority}|${reviewHandled ? 1 : 0}|${repliedOnly ? 1 : 0}|${sourceEmailId ?? ""}`;
   const bannerTimerRef = useRef<number | null>(null);
@@ -323,12 +324,19 @@ export function ActionItemsPanel({
   useEffect(() => {
     if (focusTodoId == null) {
       attemptedFocusWidenRef.current = null;
+      attemptedFocusReloadRef.current = null;
       return;
     }
     if (loading || loadedFilterKey !== currentFilterKey) return;
 
     const idx = items.findIndex((item) => item.id === focusTodoId);
     if (idx === -1) {
+      if (attemptedFocusReloadRef.current !== focusTodoId) {
+        attemptedFocusReloadRef.current = focusTodoId;
+        setLoadedFilterKey(null);
+        loadItems();
+        return;
+      }
       if (
         attemptedFocusWidenRef.current !== focusTodoId
         && (status !== "all" || priority !== "all" || reviewHandled || repliedOnly)
@@ -341,6 +349,7 @@ export function ActionItemsPanel({
         return;
       }
       attemptedFocusWidenRef.current = null;
+      attemptedFocusReloadRef.current = null;
       onConsumeFocusTodoRef.current?.();
       return;
     }
@@ -354,6 +363,7 @@ export function ActionItemsPanel({
     setFocusedItemId(focusTodoId);
     cardRefs.current.get(focusTodoId)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
     attemptedFocusWidenRef.current = null;
+    attemptedFocusReloadRef.current = null;
     onConsumeFocusTodoRef.current?.();
   }, [
     focusTodoId,

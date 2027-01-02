@@ -15,7 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, posix as posixPath, relative, resolve, win32 as win32Path } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -26,12 +26,26 @@ import {
 import { WorkspaceError } from "../../../../domain/errors.js";
 import { isStoredAttachmentPathAllowed } from "../../../../services/agent-spam-guard.js";
 import {
+  hasSymlinkSegmentInsideRoot,
+  isPathInsideOrEqual,
+  joinRawPreservingTraversal,
+} from "../../../../services/agent-workspace-path.js";
+import {
   COMMAND_DISPLAY_MAX_CHARS,
   MAX_PERMISSIONS_PER_TURN,
   PERMISSION_WAIT_TIMEOUT_MS,
 } from "./constants.js";
-import { isPathInsideOrEqual, redactHomePath } from "./env-builder.js";
-import { truncateByCodePoints } from "./utils.js";
+import { sanitizeDisplayText, sanitizeToolTitle } from "./utils.js";
+
+const ZYMAIL_BINARY_HIJACK_RE = /^zy-mail(?:\.[^.]+)?$/i;
+
+function pathApiFor(platform = process.platform) {
+  return platform === "win32" ? win32Path : posixPath;
+}
+
+function normalizePathKey(targetPath, platform = process.platform) {
+  return platform === "win32" ? targetPath.toLowerCase() : targetPath;
+}
 
 const VALID_USER_DECISIONS = new Set(["allow_once", "allow_session", "deny"]);
 const READ_TOOL_KINDS = new Set(["read"]);
@@ -163,6 +177,14 @@ function extractCommandInputs(rawInput, { platform = process.platform } = {}) {
         };
       }
       if (c.key === "command" || c.key === "cmd") {
+        if (typeof c.raw === "string" && extraArgs.length > 0 && parsed.length > 1) {
+          return {
+            hasCommandInput: true,
+            ambiguous: true,
+            commandInput: null,
+            display: candidates.map((item) => item.display).filter(Boolean).join(" | "),
+          };
+        }
         tokenLists.push([...parsed, ...extraArgs]);
       } else {
         tokenLists.push(parsed);
@@ -223,7 +245,7 @@ function formatCommandDisplay(rawInput, fallback, home, platform = process.platf
   if (!raw && typeof fallback === "string") {
     raw = fallback;
   }
-  return truncateByCodePoints(redactHomePath(raw, home), COMMAND_DISPLAY_MAX_CHARS);
+  return sanitizeDisplayText(raw, { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
 }
 
 /**
@@ -302,17 +324,15 @@ function normalizeCandidatePathString(rawValue, { isUri = false } = {}) {
   const trimmed = rawValue.trim();
   if (!trimmed) return { ok: true, path: null };
   if (/[\0\r\n]/.test(trimmed)) return { ok: false, path: null };
-  if (isUri || /^file:\/\//iu.test(trimmed)) {
-    if (/^file:\/\//iu.test(trimmed)) {
-      try {
-        return { ok: true, path: fileURLToPath(trimmed) };
-      } catch {
-        return { ok: false, path: null };
-      }
-    }
-    if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)) {
+  if (/^file:/iu.test(trimmed)) {
+    try {
+      return { ok: true, path: fileURLToPath(trimmed) };
+    } catch {
       return { ok: false, path: null };
     }
+  }
+  if (isUri && /^[a-z][a-z0-9+.-]+:/iu.test(trimmed)) {
+    return { ok: false, path: null };
   }
   return { ok: true, path: trimmed };
 }
@@ -328,8 +348,18 @@ function extractPathsFromPatchText(patchText) {
     return { ok: false, paths: [] };
   }
 
+  const normalized = patchText.replace(/\r\n?/g, "\n");
+  if (
+    /(?:^|\n)(?:new file |old |new )?mode 120000\b/u.test(normalized)
+    || /(?:^|\n)GIT binary patch\b/u.test(normalized)
+    || /^Index:/mu.test(normalized)
+    || /^\*\*\* (?!Begin Patch$|End Patch$|End of File$|Update File:|Add File:|Delete File:|Move to:)/mu.test(normalized)
+  ) {
+    return { ok: false, paths: [] };
+  }
+
   const extracted = [];
-  const lines = patchText.split(/\r?\n/);
+  const lines = normalized.split("\n");
 
   const stripDiffPrefix = (raw, prefix) => {
     const cleaned = raw.split("\t")[0].trim();
@@ -354,8 +384,9 @@ function extractPathsFromPatchText(patchText) {
       continue;
     }
 
-    const gitDiffMatch = /^diff --git (\S+) (\S+)$/u.exec(line);
-    if (gitDiffMatch) {
+    if (line.startsWith("diff --git ")) {
+      const gitDiffMatch = /^diff --git (\S+) (\S+)$/u.exec(line);
+      if (!gitDiffMatch) return { ok: false, paths: [] };
       const left = stripDiffPrefix(gitDiffMatch[1], "a/");
       const right = stripDiffPrefix(gitDiffMatch[2], "b/");
       if (!left || !right || left.invalid || right.invalid) return { ok: false, paths: [] };
@@ -364,15 +395,10 @@ function extractPathsFromPatchText(patchText) {
       continue;
     }
 
-    if (line.startsWith("--- ")) {
-      const parsed = stripDiffPrefix(line.slice(4), "a/");
-      if (!parsed || parsed.invalid) return { ok: false, paths: [] };
-      if (parsed !== "/dev/null") extracted.push(parsed);
-      continue;
-    }
-
-    if (line.startsWith("+++ ")) {
-      const parsed = stripDiffPrefix(line.slice(4), "b/");
+    const headerMatch = /^(---|\+\+\+)[ \t]+(.+)$/u.exec(line);
+    if (headerMatch) {
+      const prefix = headerMatch[1] === "---" ? "a/" : "b/";
+      const parsed = stripDiffPrefix(headerMatch[2], prefix);
       if (!parsed || parsed.invalid) return { ok: false, paths: [] };
       if (parsed !== "/dev/null") extracted.push(parsed);
       continue;
@@ -387,6 +413,9 @@ function extractPathsFromPatchText(patchText) {
   }
 
   if (extracted.length === 0) {
+    return { ok: false, paths: [] };
+  }
+  if (extracted.some((p) => p.split(/[\\/]/).includes(".."))) {
     return { ok: false, paths: [] };
   }
   return { ok: true, paths: [...new Set(extracted)] };
@@ -461,14 +490,14 @@ function collectCandidatePaths(toolCall) {
         }
       } else if (listKey === "changes" && val && typeof val === "object") {
         for (const key of Object.keys(val)) {
-          pushPathValue(key, { isUri: key.startsWith("file://") });
+          pushPathValue(key, { isUri: /^file:/iu.test(key) });
         }
       } else {
         hasInvalidPath = true;
       }
     }
 
-    for (const patchKey of ["patch", "diff"]) {
+    for (const patchKey of ["patch", "diff", "patchText"]) {
       if (!Object.hasOwn(rawInput, patchKey) || rawInput[patchKey] === undefined || rawInput[patchKey] === null) continue;
       const parsedPatch = extractPathsFromPatchText(rawInput[patchKey]);
       if (!parsedPatch.ok) {
@@ -476,6 +505,19 @@ function collectCandidatePaths(toolCall) {
       } else {
         for (const p of parsedPatch.paths) {
           pushPathValue(p);
+        }
+      }
+    }
+
+    if (typeof rawInput.input === "string") {
+      if (/(?:^|\n)(?:diff --git |\*\*\* Begin Patch|---[ \t]|\+\+\+[ \t])/u.test(rawInput.input)) {
+        const parsedPatch = extractPathsFromPatchText(rawInput.input);
+        if (!parsedPatch.ok) {
+          unverifiablePatch = true;
+        } else {
+          for (const p of parsedPatch.paths) {
+            pushPathValue(p);
+          }
         }
       }
     }
@@ -488,12 +530,14 @@ function collectCandidatePaths(toolCall) {
   };
 }
 
-function resolveExecutablePathSafely(rawPath) {
+function resolveExecutablePathSafely(rawPath, { platform = process.platform } = {}) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return null;
   const trimmed = rawPath.trim();
   const segments = trimmed.split(/[\\/]/);
   if (segments.some((seg) => seg === "." || seg === "..")) return null;
-  const resolved = resolve(trimmed);
+  const pathApi = pathApiFor(platform);
+  const resolved = pathApi.resolve(trimmed);
+  if (platform !== process.platform) return resolved;
   try {
     return realpathSync(resolved);
   } catch {
@@ -501,53 +545,28 @@ function resolveExecutablePathSafely(rawPath) {
   }
 }
 
-function canonicalizeAllowedExecutablePaths(allowedExecutablePaths) {
+function canonicalizeAllowedExecutablePaths(allowedExecutablePaths, { platform = process.platform } = {}) {
   const rawList = Array.isArray(allowedExecutablePaths)
     ? allowedExecutablePaths
     : (allowedExecutablePaths instanceof Set ? [...allowedExecutablePaths] : null);
   if (!rawList || rawList.length === 0) return null;
 
+  const pathApi = pathApiFor(platform);
   const out = new Set();
   for (const entry of rawList) {
     if (typeof entry !== "string" || !entry.trim()) continue;
     const trimmed = entry.trim();
-    const resolved = resolve(trimmed);
+    const resolved = pathApi.resolve(trimmed);
     out.add(resolved);
-    try {
-      out.add(realpathSync(resolved));
-    } catch {
-      // Entry may not exist on disk yet (e.g. unit test fixture); keep resolved path.
+    if (platform === process.platform) {
+      try {
+        out.add(realpathSync(resolved));
+      } catch {
+        // Entry may not exist on disk yet (e.g. unit test fixture); keep resolved path.
+      }
     }
   }
   return out.size > 0 ? [...out] : null;
-}
-
-function hasSymlinkSegmentInsideRoot(realRoot, absTarget, platform = process.platform) {
-  const normRoot = platform === "win32" ? resolve(realRoot).toLowerCase() : resolve(realRoot);
-  let cursor = resolve(absTarget);
-  while (true) {
-    const normCursor = platform === "win32" ? cursor.toLowerCase() : cursor;
-    if (normCursor === normRoot) return false;
-    let stat;
-    try {
-      stat = lstatSync(cursor);
-    } catch {
-      return true;
-    }
-    if (stat.isSymbolicLink()) return true;
-    const parent = dirname(cursor);
-    if (parent === cursor) return true;
-    cursor = parent;
-    try {
-      const realCursor = realpathSync(cursor);
-      const normRealCursor = platform === "win32" ? realCursor.toLowerCase() : realCursor;
-      if (normRealCursor === normRoot) {
-        return lstatSync(cursor).isSymbolicLink();
-      }
-    } catch {
-      return true;
-    }
-  }
 }
 
 function validateRawInputWorkingDirectory(rawInput, sessionCwd, platform = process.platform) {
@@ -584,10 +603,14 @@ function validateRawInputWorkingDirectory(rawInput, sessionCwd, platform = proce
     return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
   }
 
+  const pathApi = pathApiFor(platform);
   let resolvedCommon = null;
   for (const rawDir of supplied) {
-    const rawForFs = isAbsolute(rawDir) ? rawDir : join(realCwd, rawDir);
-    const absDir = isAbsolute(rawDir) ? resolve(rawDir) : resolve(realCwd, rawDir);
+    const rawForFs = joinRawPreservingTraversal(realCwd, rawDir, platform);
+    const absDir = pathApi.isAbsolute(rawDir) ? pathApi.resolve(rawDir) : pathApi.resolve(realCwd, rawDir);
+    if (hasSymlinkSegmentInsideRoot(realCwd, rawForFs, { allowMissingLeaf: false, allowRoot: true, platform })) {
+      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
+    }
     let rawStat;
     let absStat;
     try {
@@ -610,19 +633,16 @@ function validateRawInputWorkingDirectory(rawInput, sessionCwd, platform = proce
     } catch {
       return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
     }
-    const normRaw = platform === "win32" ? realRaw.toLowerCase() : realRaw;
-    const normAbs = platform === "win32" ? realAbs.toLowerCase() : realAbs;
+    const normRaw = normalizePathKey(realRaw, platform);
+    const normAbs = normalizePathKey(realAbs, platform);
     if (normRaw !== normAbs) {
       return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
     }
     if (!isPathInsideOrEqual(realRaw, realCwd, platform)) {
       return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
     }
-    if (hasSymlinkSegmentInsideRoot(realCwd, absDir, platform)) {
-      return { ok: false, effectiveCwd: null, reason: "working_directory_outside_cwd" };
-    }
     if (resolvedCommon !== null) {
-      const normCommon = platform === "win32" ? resolvedCommon.toLowerCase() : resolvedCommon;
+      const normCommon = normalizePathKey(resolvedCommon, platform);
       if (normCommon !== normRaw) {
         return { ok: false, effectiveCwd: null, reason: "invalid_working_directory" };
       }
@@ -635,9 +655,72 @@ function validateRawInputWorkingDirectory(rawInput, sessionCwd, platform = proce
 }
 
 /**
+ * Verify a raw write path has no symlinks or `..` escapes inside `realCwd`,
+ * allowing missing trailing directories/leaf once inside `realCwd`.
+ */
+function hasRawWriteTraversalViolation(realCwd, rawForFs, platform = process.platform) {
+  const pathApi = pathApiFor(platform);
+  const normRoot = normalizePathKey(pathApi.resolve(realCwd), platform);
+  const rootPrefix = pathApi.parse(rawForFs).root;
+  if (!rootPrefix) return true;
+  const segments = rawForFs.slice(rootPrefix.length).split(/[\\/]+/u).filter(Boolean);
+
+  let current = rootPrefix;
+  let insideRoot = false;
+  let sawMissing = false;
+  const relativeSegments = [];
+
+  for (const seg of segments) {
+    if (!insideRoot) {
+      if (seg === ".") continue;
+      current = joinRawPreservingTraversal(current, seg, platform);
+      let realCurrent;
+      try {
+        realCurrent = realpathSync(current);
+      } catch {
+        continue;
+      }
+      if (normalizePathKey(realCurrent, platform) === normRoot) {
+        try {
+          if (lstatSync(current).isSymbolicLink()) return true;
+        } catch {
+          return true;
+        }
+        insideRoot = true;
+        current = realCwd;
+      }
+      continue;
+    }
+
+    if (seg === ".") continue;
+    if (seg === "..") {
+      if (sawMissing || relativeSegments.length === 0) return true;
+      relativeSegments.pop();
+      current = relativeSegments.length > 0 ? pathApi.join(realCwd, ...relativeSegments) : realCwd;
+      continue;
+    }
+
+    if (!sawMissing) {
+      const nextPath = joinRawPreservingTraversal(current, seg, platform);
+      try {
+        const stat = lstatSync(nextPath);
+        if (stat.isSymbolicLink()) return true;
+      } catch (error) {
+        if (error?.code !== "ENOENT") return true;
+        sawMissing = true;
+      }
+      current = nextPath;
+    }
+    relativeSegments.push(seg);
+  }
+
+  return !insideRoot || relativeSegments.length === 0;
+}
+
+/**
  * Verify a write target path stays strictly inside `realCwd`, even if the leaf
  * file or intermediate subdirectories do not yet exist, while rejecting any
- * symlink along the path that points outside `realCwd`.
+ * symlink along the path or Windows `zy-mail` binary hijack targets.
  */
 function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = process.platform, baseCwd = null) {
   if (!targetPath || !sessionCwd) return false;
@@ -658,9 +741,19 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
     if (!isPathInsideOrEqual(effectiveBase, realCwd, platform)) return false;
   }
 
-  const resolvedTarget = isAbsolute(targetPath)
-    ? resolve(targetPath)
-    : resolve(effectiveBase, targetPath);
+  const pathApi = pathApiFor(platform);
+  const rawForFs = joinRawPreservingTraversal(effectiveBase, targetPath, platform);
+  const resolvedTarget = pathApi.isAbsolute(targetPath)
+    ? pathApi.resolve(targetPath)
+    : pathApi.resolve(effectiveBase, targetPath);
+
+  if (ZYMAIL_BINARY_HIJACK_RE.test(pathApi.basename(resolvedTarget))) {
+    return false;
+  }
+
+  if (hasRawWriteTraversalViolation(realCwd, rawForFs, platform)) {
+    return false;
+  }
 
   // Walk upward to the deepest existing ancestor.
   let current = resolvedTarget;
@@ -678,17 +771,7 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
       continue;
     }
 
-    // lstatSync succeeded: fail-closed on any symlink resolution error (including
-    // ENOENT dangling symlinks) or escape outside realCwd.
-    if (lstat.isSymbolicLink()) {
-      let realLink;
-      try {
-        realLink = realpathSync(current);
-      } catch {
-        return false;
-      }
-      if (!isPathInsideOrEqual(realLink, realCwd, platform)) return false;
-    }
+    if (lstat.isSymbolicLink()) return false;
 
     let realAncestor;
     try {
@@ -699,10 +782,12 @@ function isWriteTargetStrictlyInsideCwd(targetPath, sessionCwd, platform = proce
     if (!isPathInsideOrEqual(realAncestor, realCwd, platform)) return false;
 
     const finalPath = missingSegments.length > 0
-      ? resolve(realAncestor, ...missingSegments.reverse())
+      ? pathApi.resolve(realAncestor, ...missingSegments.reverse())
       : realAncestor;
+    if (ZYMAIL_BINARY_HIJACK_RE.test(pathApi.basename(finalPath))) {
+      return false;
+    }
     const rel = relative(realCwd, finalPath);
-    // Must be strictly inside realCwd (or a file inside it, not escaping).
     return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
   }
 }
@@ -730,26 +815,37 @@ function isReadTargetAllowed(targetPath, { sessionCwd, baseCwd = null, attachmen
     if (!isPathInsideOrEqual(effectiveBase, realCwd, platform)) return false;
   }
 
-  const resolvedTarget = isAbsolute(targetPath)
-    ? resolve(targetPath)
-    : resolve(effectiveBase, targetPath);
+  const pathApi = pathApiFor(platform);
+  const rawForFs = joinRawPreservingTraversal(effectiveBase, targetPath, platform);
+  const resolvedTarget = pathApi.isAbsolute(targetPath)
+    ? pathApi.resolve(targetPath)
+    : pathApi.resolve(effectiveBase, targetPath);
 
+  let realRaw;
   let realTarget;
   try {
+    realRaw = realpathSync(rawForFs);
     realTarget = realpathSync(resolvedTarget);
     if (!statSync(realTarget).isFile()) return false;
   } catch {
     return false;
   }
 
+  if (normalizePathKey(realRaw, platform) !== normalizePathKey(realTarget, platform)) {
+    return false;
+  }
+
   if (isPathInsideOrEqual(realTarget, realCwd, platform)) {
-    return true;
+    return !hasSymlinkSegmentInsideRoot(realCwd, rawForFs, { allowMissingLeaf: false, allowRoot: false, platform });
   }
 
   if (attachmentRoot) {
     try {
       const realAttachmentRoot = realpathSync(attachmentRoot);
       if (isPathInsideOrEqual(realTarget, realAttachmentRoot, platform)) {
+        if (hasSymlinkSegmentInsideRoot(realAttachmentRoot, rawForFs, { allowMissingLeaf: false, allowRoot: false, platform })) {
+          return false;
+        }
         return isStoredAttachmentPathAllowed(db, realTarget, { attachmentRoot: realAttachmentRoot });
       }
     } catch {
@@ -799,7 +895,7 @@ export function classifyToolCallPermission({
       level: CLI_POLICY_LEVELS.L3,
       decision: "deny",
       scopeKey: "default:deny",
-      title: String(toolCall.title || "Blocked request"),
+      title: sanitizeToolTitle(toolCall.title || "Blocked request", { home }),
       commandDisplay: formatCommandDisplay(rawInput, candidatePaths.join(", "), home, platform),
       reason: cwdCheck.reason || "working_directory_outside_cwd",
       hint: null,
@@ -813,8 +909,8 @@ export function classifyToolCallPermission({
       level: CLI_POLICY_LEVELS.L3,
       decision: "deny",
       scopeKey: "default:deny",
-      title: String(toolCall.title || "Blocked patch operation"),
-      commandDisplay: truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS),
+      title: sanitizeToolTitle(toolCall.title || "Blocked patch operation", { home }),
+      commandDisplay: sanitizeDisplayText(candidatePaths.join(", "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS }),
       reason: "unverifiable_patch_target",
       hint: null,
     };
@@ -826,7 +922,7 @@ export function classifyToolCallPermission({
       level: CLI_POLICY_LEVELS.L3,
       decision: "deny",
       scopeKey: "default:deny",
-      title: String(toolCall.title || "Blocked ambiguous operation"),
+      title: sanitizeToolTitle(toolCall.title || "Blocked ambiguous operation", { home }),
       commandDisplay: formatCommandDisplay(rawInput, candidatePaths.join(", "), home, platform),
       reason: "mixed_tool_operation",
       hint: null,
@@ -840,7 +936,7 @@ export function classifyToolCallPermission({
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: "default:deny",
-        title: String(toolCall.title || "Blocked command"),
+        title: sanitizeToolTitle(toolCall.title || "Blocked command", { home }),
         commandDisplay: "",
         reason: "missing_command_input",
         hint: null,
@@ -853,18 +949,18 @@ export function classifyToolCallPermission({
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: "default:deny",
-        title: String(toolCall.title || "Blocked ambiguous command"),
+        title: sanitizeToolTitle(toolCall.title || "Blocked ambiguous command", { home }),
         commandDisplay,
         reason: "ambiguous_command_input",
         hint: null,
       };
     }
 
-    const canonicalAllowedExecs = canonicalizeAllowedExecutablePaths(allowedExecutablePaths);
+    const canonicalAllowedExecs = canonicalizeAllowedExecutablePaths(allowedExecutablePaths, { platform });
     const classified = parseAndClassifyZyMailCommand(commandExtracted.commandInput, {
       allowedExecutablePaths: canonicalAllowedExecs,
       platform,
-      resolvePath: resolveExecutablePathSafely,
+      resolvePath: (rawPath) => resolveExecutablePathSafely(rawPath, { platform }),
     });
 
     if (!classified.ok || classified.level === CLI_POLICY_LEVELS.L3) {
@@ -872,7 +968,7 @@ export function classifyToolCallPermission({
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: classified.scopeKey || "default:deny",
-        title: String(toolCall.title || "Blocked command"),
+        title: sanitizeToolTitle(toolCall.title || "Blocked command", { home }),
         commandDisplay,
         reason: classified.reason || "blocked_l3",
         hint: classified.hint || null,
@@ -884,7 +980,7 @@ export function classifyToolCallPermission({
         level: CLI_POLICY_LEVELS.L1,
         decision: "allow",
         scopeKey: classified.scopeKey,
-        title: String(toolCall.title || `Read: ${classified.scopeKey}`),
+        title: sanitizeToolTitle(toolCall.title || `Read: ${classified.scopeKey}`, { home }),
         commandDisplay,
         reason: classified.reason,
         hint: null,
@@ -895,7 +991,7 @@ export function classifyToolCallPermission({
       level: CLI_POLICY_LEVELS.L2,
       decision: "prompt",
       scopeKey: classified.scopeKey,
-      title: String(toolCall.title || `Action: ${classified.scopeKey}`),
+      title: sanitizeToolTitle(toolCall.title || `Action: ${classified.scopeKey}`, { home }),
       commandDisplay,
       reason: classified.reason,
       hint: null,
@@ -904,13 +1000,13 @@ export function classifyToolCallPermission({
 
   // Case 2: Pure read-only file access (`kind === "read"`).
   if (READ_TOOL_KINDS.has(kind)) {
-    const display = truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
+    const display = sanitizeDisplayText(candidatePaths.join(", "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
     if (collectedPaths.hasInvalidPath || candidatePaths.length === 0) {
       return {
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: "default:deny",
-        title: String(toolCall.title || "Blocked file read"),
+        title: sanitizeToolTitle(toolCall.title || "Blocked file read", { home }),
         commandDisplay: display,
         reason: collectedPaths.hasInvalidPath ? "invalid_file_path" : "missing_file_path",
         hint: null,
@@ -924,7 +1020,7 @@ export function classifyToolCallPermission({
         level: CLI_POLICY_LEVELS.L1,
         decision: "allow",
         scopeKey: "file:read",
-        title: String(toolCall.title || "Read file"),
+        title: sanitizeToolTitle(toolCall.title || "Read file", { home }),
         commandDisplay: display,
         reason: "allowed_l1_file_read",
         hint: null,
@@ -934,7 +1030,7 @@ export function classifyToolCallPermission({
       level: CLI_POLICY_LEVELS.L3,
       decision: "deny",
       scopeKey: "default:deny",
-      title: String(toolCall.title || "Blocked file read"),
+      title: sanitizeToolTitle(toolCall.title || "Blocked file read", { home }),
       commandDisplay: display,
       reason: "file_read_outside_allowlist",
       hint: null,
@@ -943,13 +1039,13 @@ export function classifyToolCallPermission({
 
   // Case 3: Controlled file write strictly inside the session's 0700 cwd.
   if (WRITE_TOOL_KINDS.has(kind)) {
-    const display = truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS);
+    const display = sanitizeDisplayText(candidatePaths.join(", "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS });
     if (collectedPaths.hasInvalidPath || candidatePaths.length === 0) {
       return {
         level: CLI_POLICY_LEVELS.L3,
         decision: "deny",
         scopeKey: "default:deny",
-        title: String(toolCall.title || "Blocked file write"),
+        title: sanitizeToolTitle(toolCall.title || "Blocked file write", { home }),
         commandDisplay: display,
         reason: collectedPaths.hasInvalidPath ? "invalid_file_path" : "missing_file_path",
         hint: null,
@@ -963,7 +1059,7 @@ export function classifyToolCallPermission({
         level: CLI_POLICY_LEVELS.L2,
         decision: "prompt",
         scopeKey: "cwd:write",
-        title: String(toolCall.title || "Write file in workspace"),
+        title: sanitizeToolTitle(toolCall.title || "Write file in workspace", { home }),
         commandDisplay: display,
         reason: "requires_approval_cwd_write",
         hint: null,
@@ -973,7 +1069,7 @@ export function classifyToolCallPermission({
       level: CLI_POLICY_LEVELS.L3,
       decision: "deny",
       scopeKey: "default:deny",
-      title: String(toolCall.title || "Blocked file write"),
+      title: sanitizeToolTitle(toolCall.title || "Blocked file write", { home }),
       commandDisplay: display,
       reason: "file_write_outside_cwd",
       hint: null,
@@ -985,8 +1081,8 @@ export function classifyToolCallPermission({
     level: CLI_POLICY_LEVELS.L3,
     decision: "deny",
     scopeKey: "default:deny",
-    title: String(toolCall.title || "Blocked request"),
-    commandDisplay: truncateByCodePoints(redactHomePath(candidatePaths.join(", "), home), COMMAND_DISPLAY_MAX_CHARS),
+    title: sanitizeToolTitle(toolCall.title || "Blocked request", { home }),
+    commandDisplay: sanitizeDisplayText(candidatePaths.join(", "), { home, maxChars: COMMAND_DISPLAY_MAX_CHARS }),
     reason: "unknown_tool_kind",
     hint: null,
   };
@@ -1043,7 +1139,7 @@ export class TurnPermissionController {
     this.#db = db;
     this.#home = home;
     this.#platform = platform;
-    this.#allowedExecutablePaths = canonicalizeAllowedExecutablePaths(allowedExecutablePaths);
+    this.#allowedExecutablePaths = canonicalizeAllowedExecutablePaths(allowedExecutablePaths, { platform });
     this.#allowSessionScopes = allowSessionScopes;
     this.#maxPermissionsPerTurn = maxPermissionsPerTurn;
     this.#permissionTimeoutMs = permissionTimeoutMs;

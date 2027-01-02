@@ -1,16 +1,36 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const WINDOWS_UNSAFE_VALUE_RE = /[\0\r\n"]/;
+
 function posixSingleQuote(value) {
   return `'${String(value).replace(/'/gu, "'\"'\"'")}'`;
 }
 
+function assertValidEnvKey(key) {
+  if (typeof key !== "string" || !ENV_KEY_RE.test(key)) {
+    throw new RangeError(`Invalid environment variable key: ${String(key)}`);
+  }
+}
+
+function assertSafeWindowsToken(value, label) {
+  const str = String(value);
+  if (WINDOWS_UNSAFE_VALUE_RE.test(str)) {
+    throw new RangeError(`Unsafe character rejected in Windows ${label}`);
+  }
+  return str;
+}
+
 function windowsDoubleQuote(value) {
-  return `"${String(value).replace(/%/gu, "%%").replace(/"/gu, '\\"')}"`;
+  const str = assertSafeWindowsToken(value, "command argument");
+  const escaped = str.replace(/%/gu, "%%").replace(/(\\+)$/u, "$1$1");
+  return `"${escaped}"`;
 }
 
 function windowsSetValue(value) {
-  return String(value).replace(/%/gu, "%%");
+  const str = assertSafeWindowsToken(value, "environment value");
+  return str.replace(/%/gu, "%%");
 }
 
 /**
@@ -47,17 +67,25 @@ export function writeMockAgentLauncher(
   const envEntries = Object.entries(env || {}).filter(
     ([, val]) => val !== undefined && val !== null,
   );
+  for (const [key] of envEntries) {
+    assertValidEnvKey(key);
+  }
   const argsList = Array.isArray(extraArgs) ? extraArgs : [];
 
   if (platform === "win32") {
     const fileName = baseName.toLowerCase().endsWith(".cmd") ? baseName : `${baseName}.cmd`;
     const launcherPath = join(dir, fileName);
-    const lines = ["@echo off"];
+    const lines = [
+      "@echo off",
+      "setlocal EnableExtensions DisableDelayedExpansion",
+    ];
     for (const [key, val] of envEntries) {
       lines.push(`set "${key}=${windowsSetValue(val)}"`);
     }
+    lines.push('set "ERRORLEVEL="');
     const cmdTokens = [execPath, scriptPath, ...argsList].map(windowsDoubleQuote);
     lines.push(`${cmdTokens.join(" ")} %*`);
+    lines.push("exit /b %ERRORLEVEL%");
     writeFileSync(launcherPath, `${lines.join("\r\n")}\r\n`, "utf8");
     return launcherPath;
   }

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 /// Sensitive credential, header, cookie, and message payload keys truncated to `[REDACTED]`.
 pub const SENSITIVE_KEYS: &[&str] = &[
     "sid=",
+    "\"sid\":",
     "cookieString",
     "Coremail.sid",
     "brokerToken",
@@ -26,6 +27,8 @@ pub const SENSITIVE_KEYS: &[&str] = &[
     "ZYMAIL_LOCAL_API_TOKEN",
     "ZYMAIL_SESSION_IMPORT_TOKEN",
     "x-coremail-local-token",
+    "x-coremail-control-token",
+    "x-coremail-auth-broker-token",
     "x-coremail-session-import-token",
     "zymail_desktop_token",
     "zymail_local_session",
@@ -187,6 +190,9 @@ pub fn redact_home_dir_paths(raw: &str, home_dir: Option<&Path>) -> String {
     let mut variants: Vec<(String, bool)> = Vec::new();
     let native = home.to_string_lossy().to_string();
     push_home_variants_for_root(&native, &mut variants);
+    if let Some(stripped) = native.strip_prefix(r"\\?\") {
+        push_home_variants_for_root(stripped, &mut variants);
+    }
 
     if let Ok(canon) = fs::canonicalize(home) {
         let canon_str = canon.to_string_lossy().to_string();
@@ -225,30 +231,38 @@ enum MultilineRedactionState {
     Payload,
 }
 
-fn find_earliest_sensitive_key(line: &str) -> Option<(usize, usize, &'static str)> {
+fn collect_sensitive_key_matches(line: &str) -> Vec<(usize, usize, &'static str)> {
     let lower = line.to_ascii_lowercase();
-    let mut best: Option<(usize, usize, &'static str)> = None;
+    let bytes = lower.as_bytes();
+    let mut matches = Vec::new();
     for &key in SENSITIVE_KEYS {
         let lower_key = key.to_ascii_lowercase();
-        if let Some(pos) = lower.find(&lower_key) {
-            let candidate = (pos, key.len(), key);
-            best = match best {
-                None => Some(candidate),
-                Some((best_pos, best_len, best_key)) => {
-                    if pos < best_pos || (pos == best_pos && key.len() > best_len) {
-                        Some(candidate)
-                    } else {
-                        Some((best_pos, best_len, best_key))
-                    }
-                }
-            };
+        let mut offset = 0usize;
+        while let Some(rel) = lower[offset..].find(&lower_key) {
+            let pos = offset + rel;
+            matches.push((pos, key.len(), key));
+            offset = pos + lower_key.len();
         }
     }
-    best
+    const SID_COLON: &str = "sid:";
+    let mut offset = 0usize;
+    while let Some(rel) = lower[offset..].find(SID_COLON) {
+        let pos = offset + rel;
+        let left_ok = pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+        if left_ok {
+            matches.push((pos, SID_COLON.len(), SID_COLON));
+        }
+        offset = pos + SID_COLON.len();
+    }
+    matches
 }
 
 fn find_pem_begin(line: &str) -> Option<usize> {
     line.to_ascii_uppercase().find("-----BEGIN ")
+}
+
+fn find_last_pem_begin(line: &str) -> Option<usize> {
+    line.to_ascii_uppercase().rfind("-----BEGIN ")
 }
 
 fn contains_pem_end(line: &str) -> bool {
@@ -259,11 +273,61 @@ fn contains_pem_end(line: &str) -> bool {
     false
 }
 
-fn line_matches_multiline_payload_key(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
+fn has_inline_pem_end_after(line: &str, pem_pos: usize) -> bool {
+    let start = pem_pos + "-----BEGIN ".len();
+    if start >= line.len() {
+        return false;
+    }
+    contains_pem_end(&line[start..])
+}
+
+fn is_multiline_payload_key(key: &str) -> bool {
     MULTILINE_PAYLOAD_KEYS
         .iter()
-        .any(|key| lower.contains(&key.to_ascii_lowercase()))
+        .any(|candidate| candidate.eq_ignore_ascii_case(key))
+}
+
+fn state_rank(state: MultilineRedactionState) -> u8 {
+    match state {
+        MultilineRedactionState::None => 0,
+        MultilineRedactionState::Pem => 1,
+        MultilineRedactionState::Json { .. } => 2,
+        MultilineRedactionState::Payload => 3,
+    }
+}
+
+fn merge_multiline_states(
+    a: MultilineRedactionState,
+    b: MultilineRedactionState,
+) -> MultilineRedactionState {
+    let ra = state_rank(a);
+    let rb = state_rank(b);
+    if ra > rb {
+        return a;
+    }
+    if rb > ra {
+        return b;
+    }
+    if let (
+        MultilineRedactionState::Json {
+            brace_depth: ab,
+            bracket_depth: ak,
+            in_string: ais,
+        },
+        MultilineRedactionState::Json {
+            brace_depth: bb,
+            bracket_depth: bk,
+            in_string: bis,
+        },
+    ) = (a, b)
+    {
+        let ad = ab.max(0) + ak.max(0);
+        let bd = bb.max(0) + bk.max(0);
+        if bd > ad || (bd == ad && bis && !ais) {
+            return b;
+        }
+    }
+    a
 }
 
 fn starts_with_iso8601_timestamp(s: &str) -> bool {
@@ -342,6 +406,60 @@ fn advance_json_state(
     (brace_depth, bracket_depth, in_string)
 }
 
+fn advance_single_json_value(segment: &str) -> (isize, isize, bool) {
+    let mut brace_depth = 0isize;
+    let mut bracket_depth = 0isize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut started = false;
+
+    for ch in segment.chars() {
+        if !started {
+            match ch {
+                '"' => {
+                    started = true;
+                    in_string = true;
+                }
+                '{' => {
+                    started = true;
+                    brace_depth = 1;
+                }
+                '[' => {
+                    started = true;
+                    bracket_depth = 1;
+                }
+                _ => {}
+            }
+            continue;
+        }
+
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else {
+            match ch {
+                '"' => in_string = true,
+                '{' => brace_depth += 1,
+                '}' => brace_depth = (brace_depth - 1).max(0),
+                '[' => bracket_depth += 1,
+                ']' => bracket_depth = (bracket_depth - 1).max(0),
+                _ => {}
+            }
+        }
+
+        if !in_string && brace_depth == 0 && bracket_depth == 0 {
+            return (0, 0, false);
+        }
+    }
+
+    (brace_depth, bracket_depth, in_string)
+}
+
 fn extract_value_after_key<'a>(key: &str, after_key: &'a str) -> (bool, &'a str) {
     if key.ends_with(':') || key.ends_with('=') {
         return (true, after_key.trim_start());
@@ -365,48 +483,52 @@ fn next_multiline_state_for_sensitive_line(
     after_key: &str,
     multiline_payload_hit: bool,
 ) -> MultilineRedactionState {
-    if find_pem_begin(line).is_some() && !contains_pem_end(line) {
-        return MultilineRedactionState::Pem;
-    }
+    let pem_state = if let Some(pem_pos) = find_last_pem_begin(line) {
+        if !has_inline_pem_end_after(line, pem_pos) {
+            MultilineRedactionState::Pem
+        } else {
+            MultilineRedactionState::None
+        }
+    } else {
+        MultilineRedactionState::None
+    };
 
     let (has_separator, value) = extract_value_after_key(key, after_key);
     let trimmed_value = value.trim();
 
-    if has_separator {
+    let key_state = if has_separator {
         if trimmed_value.is_empty()
             || trimmed_value.starts_with("<<")
             || matches!(trimmed_value, "|" | "|-" | "|+" | ">" | ">-" | ">+")
         {
-            return MultilineRedactionState::Payload;
-        }
-        if trimmed_value.starts_with('"')
+            MultilineRedactionState::Payload
+        } else if trimmed_value.starts_with('"')
             || trimmed_value.starts_with('{')
             || trimmed_value.starts_with('[')
         {
             let (brace_depth, bracket_depth, in_string) =
-                advance_json_state(trimmed_value, 0, 0, false);
+                advance_single_json_value(trimmed_value);
             if in_string || brace_depth > 0 || bracket_depth > 0 {
-                return MultilineRedactionState::Json {
+                MultilineRedactionState::Json {
                     brace_depth,
                     bracket_depth,
                     in_string,
-                };
+                }
+            } else {
+                MultilineRedactionState::None
             }
-            return MultilineRedactionState::None;
+        } else if multiline_payload_hit {
+            MultilineRedactionState::Payload
+        } else {
+            MultilineRedactionState::None
         }
-        if multiline_payload_hit {
-            return MultilineRedactionState::Payload;
-        }
-    } else if multiline_payload_hit {
-        let trimmed_line = line.trim();
-        let closed_single_line_json = trimmed_line.starts_with('{')
-            && (trimmed_line.ends_with('}') || trimmed_line.ends_with("},"));
-        if !closed_single_line_json {
-            return MultilineRedactionState::Payload;
-        }
-    }
+    } else if multiline_payload_hit && after_key.trim().is_empty() {
+        MultilineRedactionState::Payload
+    } else {
+        MultilineRedactionState::None
+    };
 
-    MultilineRedactionState::None
+    merge_multiline_states(key_state, pem_state)
 }
 
 /// Redacts sensitive credential/payload keys and user home directory paths with an
@@ -449,9 +571,6 @@ pub fn redact_sensitive_log_lines_with_home(raw: &str, home_dir: Option<&Path>) 
                     }
                     MultilineRedactionState::Payload => {
                         sanitized.push("[REDACTED]".to_string());
-                        if contains_pem_end(line) {
-                            state = MultilineRedactionState::None;
-                        }
                         continue;
                     }
                     MultilineRedactionState::None => {}
@@ -460,27 +579,42 @@ pub fn redact_sensitive_log_lines_with_home(raw: &str, home_dir: Option<&Path>) 
         }
 
         let mut out = line.to_string();
-        let multiline_hit = line_matches_multiline_payload_key(&out);
+        let matches = collect_sensitive_key_matches(&out);
         let pem_begin_pos = find_pem_begin(&out);
 
-        if let Some((pos, len, key)) = find_earliest_sensitive_key(&out) {
-            let after_key = &line[pos + len..];
-            state = next_multiline_state_for_sensitive_line(line, key, after_key, multiline_hit);
+        if let Some(&(first_pos, first_len, _)) = matches
+            .iter()
+            .min_by_key(|&&(pos, len, _)| (pos, std::cmp::Reverse(len)))
+        {
+            let mut next_state = MultilineRedactionState::None;
+            for &(pos, len, key) in &matches {
+                let after_key = &line[pos + len..];
+                let candidate = next_multiline_state_for_sensitive_line(
+                    line,
+                    key,
+                    after_key,
+                    is_multiline_payload_key(key),
+                );
+                next_state = merge_multiline_states(next_state, candidate);
+            }
+            state = next_state;
             if let Some(pem_pos) = pem_begin_pos {
-                if pem_pos < pos {
+                if pem_pos < first_pos {
                     out.truncate(pem_pos);
                 } else {
-                    out.truncate(pos + len);
+                    out.truncate(first_pos + first_len);
                 }
             } else {
-                out.truncate(pos + len);
+                out.truncate(first_pos + first_len);
             }
             out.push_str("[REDACTED]");
         } else if let Some(pem_pos) = pem_begin_pos {
             out.truncate(pem_pos);
             out.push_str("[REDACTED]");
-            if !contains_pem_end(line) {
-                state = MultilineRedactionState::Pem;
+            if let Some(last_pem_pos) = find_last_pem_begin(line) {
+                if !has_inline_pem_end_after(line, last_pem_pos) {
+                    state = MultilineRedactionState::Pem;
+                }
             }
         }
         sanitized.push(redact_home_dir_paths(&out, home_dir));
@@ -902,6 +1036,140 @@ mod diagnostics_export_tests {
         assert_eq!(
             redact_home_dir_paths("keep=%2FUsers%2Falice2%2Ffile", Some(posix_home)),
             "keep=%2FUsers%2Falice2%2Ffile"
+        );
+    }
+
+    #[test]
+    fn redacts_single_line_multi_key_json_without_negative_depth_leak() {
+        let sample = [
+            "{\"token\": \"x\", \"user_prompt\": {",
+            "  \"body\": \"SECRET_MULTI_KEY_BODY\"",
+            "}}",
+            "[INFO] safe after multi-key json",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        assert!(!redacted.contains("SECRET_MULTI_KEY_BODY"), "leaked:\n{redacted}");
+        assert!(redacted.contains("[INFO] safe after multi-key json"));
+
+        // Ensure single-line JSON value closing does not decrement into outer `}`
+        // and hide a subsequent unclosed key or leak sibling keys on the next line.
+        let nested = [
+            "{\"token\": \"short\"}, {\"user_prompt\": {\"a\": \"SECRET_NESTED\"",
+            "  \"b\": \"SECRET_NESTED_2\"",
+            "}}",
+            "[WARN] safe after nested",
+        ]
+        .join("\n");
+        let redacted_nested = redact_sensitive_log_lines_with_home(&nested, None);
+        assert!(!redacted_nested.contains("SECRET_NESTED"));
+        assert!(!redacted_nested.contains("SECRET_NESTED_2"));
+        assert!(redacted_nested.contains("[WARN] safe after nested"));
+    }
+
+    #[test]
+    fn redacts_sid_json_and_colon_without_matching_resid() {
+        let sample = [
+            "{\"sid\":\"SECRET_JSON_SID\"}",
+            "SessionImportRequest { sid: \"SECRET_STRUCT_SID\" }",
+            "sid: SECRET_YAML_SID",
+            "x-coremail-control-token: SECRET_CTRL_HDR",
+            "x-coremail-auth-broker-token: SECRET_BROKER_HDR",
+            "resid: KEEP_RESID_VALUE",
+            "user_sid: KEEP_USER_SID_VALUE",
+        ]
+        .join("\n");
+
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        for leaked in [
+            "SECRET_JSON_SID",
+            "SECRET_STRUCT_SID",
+            "SECRET_YAML_SID",
+            "SECRET_CTRL_HDR",
+            "SECRET_BROKER_HDR",
+        ] {
+            assert!(!redacted.contains(leaked), "{leaked} leaked in:\n{redacted}");
+        }
+        assert!(redacted.contains("resid: KEEP_RESID_VALUE"));
+        assert!(redacted.contains("user_sid: KEEP_USER_SID_VALUE"));
+    }
+
+    #[test]
+    fn handles_same_line_pem_end_before_begin_and_embedded_pem_in_payload_or_json() {
+        let end_before_begin = [
+            concat!(
+                "-----END ",
+                "CERTIFICATE----- next ",
+                "-----BEGIN ",
+                "PRIVATE KEY-----"
+            ),
+            "SECRET_AFTER_REORDERED_PEM",
+            concat!("-----END ", "PRIVATE KEY-----"),
+            "safe after reordered pem end",
+        ]
+        .join("\n");
+        let redacted_pem = redact_sensitive_log_lines_with_home(&end_before_begin, None);
+        assert!(!redacted_pem.contains("SECRET_AFTER_REORDERED_PEM"));
+        assert!(redacted_pem.contains("safe after reordered pem end"));
+
+        let payload_with_pem = [
+            "text_body:",
+            concat!("-----BEGIN ", "PRIVATE KEY-----"),
+            "SECRET_PAYLOAD_PEM_1",
+            concat!("-----END ", "PRIVATE KEY-----"),
+            "SECRET_AFTER_EMBEDDED_PEM_END",
+            "[INFO] safe after payload header",
+        ]
+        .join("\n");
+        let redacted_payload = redact_sensitive_log_lines_with_home(&payload_with_pem, None);
+        assert!(!redacted_payload.contains("SECRET_PAYLOAD_PEM_1"));
+        assert!(!redacted_payload.contains("SECRET_AFTER_EMBEDDED_PEM_END"));
+        assert!(redacted_payload.contains("[INFO] safe after payload header"));
+
+        let json_with_pem = [
+            concat!(
+                "{\"user_prompt\": \"-----BEGIN ",
+                "PRIVATE KEY-----"
+            ),
+            "SECRET_JSON_PEM_1",
+            concat!("-----END ", "PRIVATE KEY-----"),
+            "SECRET_JSON_AFTER_PEM_END\"}",
+            "[INFO] safe after json pem",
+        ]
+        .join("\n");
+        let redacted_json = redact_sensitive_log_lines_with_home(&json_with_pem, None);
+        assert!(!redacted_json.contains("SECRET_JSON_PEM_1"));
+        assert!(!redacted_json.contains("SECRET_JSON_AFTER_PEM_END"));
+        assert!(redacted_json.contains("[INFO] safe after json pem"));
+    }
+
+    #[test]
+    fn narrative_error_mentioning_html_body_preserves_stack_trace() {
+        let sample = [
+            "Error: failed to parse html_body in message payload",
+            "    at parseMessage (src/parser.js:12:5)",
+            "    at processBatch (src/sync.js:88:3)",
+        ]
+        .join("\n");
+        let redacted = redact_sensitive_log_lines_with_home(&sample, None);
+        assert!(redacted.contains("    at parseMessage (src/parser.js:12:5)"));
+        assert!(redacted.contains("    at processBatch (src/sync.js:88:3)"));
+    }
+
+    #[test]
+    fn redacts_extended_length_windows_home_dir() {
+        let extended_home = Path::new(r"\\?\C:\Users\Alice");
+        assert_eq!(
+            redact_home_dir_paths(
+                r"log=C:\Users\Alice\.zymail\logs\desktop.log ext=\\?\C:\Users\Alice\.zymail\bin",
+                Some(extended_home)
+            ),
+            r"log=~\.zymail\logs\desktop.log ext=~\.zymail\bin"
+        );
+        assert_eq!(
+            redact_home_dir_paths(r"keep C:\Users\Alice2\other", Some(extended_home)),
+            r"keep C:\Users\Alice2\other"
         );
     }
 }

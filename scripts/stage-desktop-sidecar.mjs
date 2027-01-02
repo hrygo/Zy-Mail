@@ -63,9 +63,15 @@ export function stageProductionNodeModules(rootDir, outDir) {
   };
 
   const scanPackageDir = (pkgDir, isRequired) => {
-    const prevScanned = scannedDirs.get(pkgDir);
+    let canonicalPkgDir;
+    try {
+      canonicalPkgDir = realpathSync(pkgDir);
+    } catch {
+      canonicalPkgDir = resolve(pkgDir);
+    }
+    const prevScanned = scannedDirs.get(canonicalPkgDir);
     if (prevScanned === true || (prevScanned === false && !isRequired)) return;
-    scannedDirs.set(pkgDir, isRequired);
+    scannedDirs.set(canonicalPkgDir, isRequired);
 
     const subPkgPath = join(pkgDir, "package.json");
     if (!existsSync(subPkgPath)) return;
@@ -152,11 +158,22 @@ export function stageProductionNodeModules(rootDir, outDir) {
         if (!rel) return true;
         const parts = rel.split(/[/\\]/);
         for (const seg of parts) {
-          if (TRIM_DIR_SEGMENTS.has(seg.toLowerCase()) || PLAYWRIGHT_PKG_RE.test(seg)) {
+          const lowerSeg = seg.toLowerCase();
+          if (
+            lowerSeg === ".bin"
+            || lowerSeg === "@playwright"
+            || TRIM_DIR_SEGMENTS.has(lowerSeg)
+            || PLAYWRIGHT_PKG_RE.test(seg)
+          ) {
             return false;
           }
         }
-        const st = statSync(src);
+        let st;
+        try {
+          st = statSync(src);
+        } catch {
+          return false;
+        }
         if (st.isFile() && TRIM_EXT_RE.test(rel)) {
           return false;
         }
@@ -210,6 +227,7 @@ export function directorySizeBytes(dir, { excludeNames = new Set() } = {}) {
 export function stripPlaywrightFromDir(stageDir) {
   const removed = [];
   const candidates = [
+    join(stageDir, "node_modules", "@playwright"),
     join(stageDir, "node_modules", "playwright-core"),
     join(stageDir, "node_modules", "playwright"),
     join(stageDir, "node_modules", ".bin", "playwright-core"),

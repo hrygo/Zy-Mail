@@ -46,6 +46,7 @@ const IGNORED_AUTH_DIR_ENTRIES = new Set([
   "skills",
   ".zy-mail-backups",
   ".zy-mail-skill.lock",
+  ".zy-mail-skill.lock.reclaim",
   ".DS_Store",
   "Thumbs.db",
 ]);
@@ -77,14 +78,24 @@ function isExecutableFile(filePath, platform = process.platform) {
   }
 }
 
+function stripWin32ExtendedPrefix(value) {
+  return value
+    .replace(/^\\\\\?\\UNC\\/i, "\\\\")
+    .replace(/^\\\\\?\\/, "");
+}
+
 function normalizePathForCompare(targetPath, platform = process.platform) {
-  let candidate = resolve(targetPath);
+  const raw = platform === "win32" ? stripWin32ExtendedPrefix(String(targetPath)) : String(targetPath);
+  let candidate = resolve(raw);
   try {
     candidate = realpathSync(candidate);
   } catch {
     // Compare resolved form if target does not exist.
   }
-  return platform === "win32" ? candidate.toLowerCase() : candidate;
+  if (platform === "win32") {
+    return stripWin32ExtendedPrefix(candidate).toLowerCase();
+  }
+  return candidate;
 }
 
 function sha256File(filePath) {
@@ -236,7 +247,6 @@ export function probeCliWrapperHealth({
   }
 
   const isNonEmptyString = (val) => typeof val === "string" && val.trim().length > 0;
-  const isPositiveFiniteInteger = (val) => typeof val === "number" && Number.isFinite(val) && Number.isSafeInteger(val) && val > 0;
   const schemaValid = Boolean(
     metadata
     && typeof metadata === "object"
@@ -247,8 +257,10 @@ export function probeCliWrapperHealth({
     && isNonEmptyString(metadata.wrapperPath)
     && isNonEmptyString(metadata.nodePath)
     && isNonEmptyString(metadata.entryPath)
-    && isNonEmptyString(metadata.appExecutablePath)
-    && isPositiveFiniteInteger(metadata.installedAtEpochSeconds),
+    && (metadata.appExecutablePath === undefined || typeof metadata.appExecutablePath === "string")
+    && typeof metadata.installedAtEpochSeconds === "number"
+    && Number.isSafeInteger(metadata.installedAtEpochSeconds)
+    && metadata.installedAtEpochSeconds >= 0,
   );
 
   if (!schemaValid) {

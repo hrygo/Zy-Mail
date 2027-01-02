@@ -15,7 +15,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { createIsolatedAgentTestContext } from "./helpers/agent-test-env.js";
@@ -810,7 +810,7 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     const symlinkTarget = join(ctx.caseRoot, "legacy-symlink-target");
     mkdirSync(symlinkTarget, { recursive: true });
     mkdirSync(join(hostParent, "skills"), { recursive: true });
-    symlinkSync(symlinkTarget, host.path, "dir");
+    symlinkSync(symlinkTarget, host.path, process.platform === "win32" ? "junction" : "dir");
 
     const installedOverLink = installAgentSkill({
       sourceDir: bundle,
@@ -835,6 +835,45 @@ describe("multi-agent skill host detection, cross-process locking, and alignment
     });
     assert.equal(rolledBack.ok, true);
     assert.equal(lstatSync(host.path).isSymbolicLink(), true);
-    assert.equal(readlinkSync(host.path), symlinkTarget);
+    assert.equal(resolve(readlinkSync(host.path)), resolve(symlinkTarget));
+  });
+
+  it("blocks concurrent stale-lock reclaim behind .reclaim gate and cleans only dead-PID .reclaim files", () => {
+    const hostParent = join(ctx.home, ".codebuddy");
+    mkdirSync(hostParent, { recursive: true });
+    const host = {
+      id: "codebuddy",
+      parent: hostParent,
+      path: join(hostParent, "skills", "zy-mail"),
+    };
+    const lockPath = join(hostParent, SKILL_HOST_LOCK_FILENAME);
+    const reclaimPath = `${lockPath}.reclaim`;
+
+    // Seed a stale dead-PID lock alongside a live-PID `.reclaim` gate.
+    const stalePayload = JSON.stringify({ pid: deadPid(), createdAt: Date.now() - 60_000, token: "stale-lock" });
+    const liveReclaimPayload = JSON.stringify({ pid: process.pid, createdAt: Date.now() });
+    writeFileSync(lockPath, stalePayload, "utf8");
+    writeFileSync(reclaimPath, liveReclaimPayload, "utf8");
+
+    assert.throws(
+      () => withSkillHostLock(host, () => {}, { lockTimeoutMs: 60 }),
+      (error) => error?.code === "SKILL_HOST_LOCKED",
+    );
+    assert.equal(readFileSync(lockPath, "utf8"), stalePayload);
+    assert.equal(readFileSync(reclaimPath, "utf8"), liveReclaimPayload);
+
+    // Clear the live lock so cleanupOrphanSkillBackups can run and verify it retains live `.reclaim`.
+    unlinkSync(lockPath);
+    const retainedRun = cleanupOrphanSkillBackups(hostParent);
+    assert.equal(retainedRun.ok, true);
+    assert.equal(retainedRun.retained.includes(reclaimPath), true);
+    assert.equal(existsSync(reclaimPath), true);
+
+    // Dead-PID `.reclaim` file is cleaned up.
+    writeFileSync(reclaimPath, JSON.stringify({ pid: deadPid(), createdAt: Date.now() - 10_000 }), "utf8");
+    const removedRun = cleanupOrphanSkillBackups(hostParent);
+    assert.equal(removedRun.ok, true);
+    assert.equal(removedRun.removed.includes(reclaimPath), true);
+    assert.equal(existsSync(reclaimPath), false);
   });
 });

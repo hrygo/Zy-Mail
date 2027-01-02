@@ -932,6 +932,7 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     assert.ok(isPidAlive(startB.pid));
 
     await mgr.close();
+    await waitUntil(() => !isPidAlive(startB.pid), { label: "claude hung pid terminated after close()" });
     assert.equal(isPidAlive(startB.pid), false, "manager.close() must kill even SIGTERM-ignoring headless child");
 
     // C. Turn execution timeout -> AGENT_TURN_TIMEOUT + zero leaked PID
@@ -1160,6 +1161,35 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
     });
     assert.equal(mgr.getRunDetail(failRun.run.runId).run.errorCode, "AGENT_EXECUTION_FAILED");
 
+    // Case B2 (R3-M19): Codex `{"type":"error","message":"Reconnecting..."}` WITHOUT `turn.completed`
+    // even when exiting with code 0 MUST fail the run.
+    const transientNoCompleteBin = writeMockNodeInlineLauncher(join(binDir, "no-complete"), "codex", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("codex-cli 0.48.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t_m19" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.started" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "error", message: "Reconnecting... 1/5" }) + "\\n");`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+    await mgr.connectProvider("codex", { customBinaryPath: transientNoCompleteBin, setAsDefault: true });
+    const transientFailRun = await mgr.createRun({
+      clientRequestId: "req_r3_m19_transient_no_complete",
+      providerId: "codex",
+      sourceKind: "email",
+      prompt: "Transient error without turn.completed",
+      meta: { emailId: 801 },
+    });
+    await waitUntil(() => mgr.getRunDetail(transientFailRun.run.runId).run.status === "failed", {
+      label: "transient error without turn.completed failed",
+    });
+    assert.equal(mgr.getRunDetail(transientFailRun.run.runId).run.errorCode, "AGENT_EXECUTION_FAILED");
+
     // Case C: Claude mock omits `stream_event` when `--include-partial-messages` is absent
     const withoutPartial = spawnSync(
       process.execPath,
@@ -1202,6 +1232,46 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
       2,
       "Claude mock should emit stream_event when --include-partial-messages is passed",
     );
+
+    // Case D (R3-M19): Exercise Claude `textDeltas` end-to-end WITHOUT --include-partial-messages
+    // through AgentRuntimeManager AND WITH --include-partial-messages through createHeadlessDriver.
+    const claudeDeltaMock = createMockHeadlessBinary(ctx, "claude", {
+      mode: "claude",
+      scenario: { textDeltas: ["Delta 1 ", "Delta 2 🎉"] },
+      auditFile: join(ctx.caseRoot, "claude-r3-m19-deltas.audit.jsonl"),
+    });
+    await mgr.connectProvider("claude", { customBinaryPath: claudeDeltaMock.binaryPath });
+    const claudeNoPartialRun = await mgr.createRun({
+      clientRequestId: "req_r3_m19_claude_no_partial",
+      providerId: "claude",
+      sourceKind: "email",
+      prompt: "Claude textDeltas without partial flag",
+      meta: { emailId: 801 },
+    });
+    await waitUntil(() => mgr.getRunDetail(claudeNoPartialRun.run.runId).run.status === "completed", {
+      label: "claude textDeltas without partial flag completed",
+    });
+    assert.equal(
+      mgr.getRunDetail(claudeNoPartialRun.run.runId).turns[0].assistantMarkdown,
+      "Delta 1 Delta 2 🎉",
+    );
+
+    const partialDeltas = [];
+    const directDriver = createHeadlessDriver({ zymailHome: ctx.zymailHome });
+    const partialRes = await directDriver.runTurn({
+      runId: "ar_r3_m19_partial_direct",
+      turnIndex: 1,
+      providerId: "claude",
+      binary: claudeDeltaMock.binaryPath,
+      args: [...buildHeadlessArgs("claude"), "--include-partial-messages"],
+      cwd: ctx.caseRoot,
+      env: ctx.env,
+      home: ctx.home,
+      promptText: "Stream partial deltas",
+      onTextDelta: ({ delta }) => partialDeltas.push(delta),
+    });
+    assert.equal(partialRes.assistantMarkdown, "Delta 1 Delta 2 🎉");
+    assert.deepEqual(partialDeltas, ["Delta 1 ", "Delta 2 🎉"]);
   });
 
   it("prefixes fallback call IDs with t${turnIndex}_ and includes turnIndex on multi-turn headless tool_result events (R2-M03)", async () => {
@@ -1274,5 +1344,128 @@ describe("T08: Codex P1 & Claude P2 Headless L1 Read-Only Driver", () => {
 
     const sseToolResults = sseEvents.filter((e) => e.event === "tool_result");
     assert.ok(sseToolResults.some((e) => e.data.turnIndex === 2 && /^t2_codex_call_/.test(e.data.callId)));
+  });
+
+  // -------------------------------------------------------------------------
+  // 10. Round 3 Regressions: R3-M06 (exit fallback with open stdio grandchild)
+  //     & R3-M07 (secret redaction in tool_call title & commandDisplay)
+  // -------------------------------------------------------------------------
+  it("completes Headless runTurn via bounded exit fallback when a detached grandchild keeps stdout/stderr open (R3-M06)", async () => {
+    const binDir = join(ctx.caseRoot, "r3-m06-exit-fallback");
+    const pidFile = join(ctx.caseRoot, "grandchild.pid");
+    const codexBin = writeMockNodeInlineLauncher(binDir, "codex", [
+      `import { spawn } from "node:child_process";`,
+      `import { writeFileSync } from "node:fs";`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  const gc = spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], {`,
+      `    detached: true,`,
+      `    stdio: ["ignore", "inherit", "inherit"],`,
+      `    windowsHide: true,`,
+      `  });`,
+      `  writeFileSync(${JSON.stringify(pidFile)}, String(gc.pid), "utf8");`,
+      `  gc.unref();`,
+      `  process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t_gc" }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "Completed before grandchild exit." } }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "turn.completed" }) + "\\n");`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const driver = createHeadlessDriver({ zymailHome: ctx.zymailHome });
+    const t0 = Date.now();
+    try {
+      const result = await driver.runTurn({
+        runId: "ar_r3_m06_gc",
+        turnIndex: 1,
+        providerId: "codex",
+        binary: codexBin,
+        cwd: ctx.caseRoot,
+        env: ctx.env,
+        home: ctx.home,
+        promptText: "Trigger detached grandchild",
+      });
+      const elapsedMs = Date.now() - t0;
+      assert.equal(result.cancelled, false);
+      assert.equal(result.assistantMarkdown, "Completed before grandchild exit.");
+      assert.ok(elapsedMs < 3000, `runTurn must resolve via bounded exit fallback, took ${elapsedMs}ms`);
+    } finally {
+      try {
+        const { readFileSync } = await import("node:fs");
+        const gcPid = Number(readFileSync(pidFile, "utf8").trim());
+        if (Number.isInteger(gcPid) && gcPid > 0) {
+          try { process.kill(gcPid, "SIGKILL"); } catch {}
+        }
+      } catch {}
+    }
+  });
+
+  it("redacts Bearer tokens, sk- keys, and password= values in headless tool_call title and commandDisplay (R3-M07)", async () => {
+    insertTestEmail(ctx.db, { id: 803 });
+    const bearerSecret = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.verysecretpayload";
+    const skSecret = "sk-ant-1234567890abcdefXYZ";
+    const pwSecret = "SuperSecretPass99";
+    const leakyCmd = `zy-mail query search --token Bearer ${bearerSecret} --key ${skSecret} --auth password=${pwSecret}`;
+    const leakyTitle = `Run with Bearer ${bearerSecret} ${skSecret} password=${pwSecret}`;
+
+    const binDir = join(ctx.caseRoot, "r3-m07-hl-redact");
+    const claudeBin = writeMockNodeInlineLauncher(binDir, "claude", [
+      `if (process.argv.includes("--version")) {`,
+      `  process.stdout.write("claude 1.0.0\\n");`,
+      `  process.exit(0);`,
+      `}`,
+      `process.stdin.resume();`,
+      `process.stdin.on("end", () => {`,
+      `  process.stdout.write(JSON.stringify({`,
+      `    type: "assistant",`,
+      `    message: {`,
+      `      content: [`,
+      `        { type: "tool_use", id: "tc_sec_1", name: "Bash", input: { command: ${JSON.stringify(leakyCmd)}, description: ${JSON.stringify(leakyTitle)} } },`,
+      `      ],`,
+      `    },`,
+      `  }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({`,
+      `    type: "user",`,
+      `    message: { content: [{ type: "tool_result", tool_use_id: "tc_sec_1", content: "ok", is_error: false }] },`,
+      `  }) + "\\n");`,
+      `  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", result: "Done." }) + "\\n");`,
+      `  process.exit(0);`,
+      `});`,
+      ``,
+    ].join("\n"));
+
+    const mgr = trackManager(createAgentRuntimeManager({
+      db: ctx.db,
+      zymailHome: ctx.zymailHome,
+      attachmentRoot: ctx.attachmentRoot,
+      home: ctx.home,
+      env: ctx.env,
+      tmpRoot: ctx.caseRoot,
+      skillSourceDir: REAL_SKILL_DIR,
+    }));
+    await mgr.connectProvider("claude", { customBinaryPath: claudeBin, setAsDefault: true });
+
+    const created = await mgr.createRun({
+      clientRequestId: "req_r3_m07_hl_redact",
+      providerId: "claude",
+      sourceKind: "email",
+      prompt: "Check secret redaction",
+      meta: { emailId: 803 },
+    });
+    await waitUntil(() => mgr.getRunDetail(created.run.runId).run.status === "completed", {
+      label: "r3-m07 headless redact run completed",
+    });
+
+    const detail = mgr.getRunDetail(created.run.runId);
+    const tc = detail.events.find((e) => e.eventType === "tool_call");
+    assert.ok(tc);
+    for (const field of ["title", "commandDisplay"]) {
+      const value = String(tc.payload[field] ?? "");
+      assert.equal(value.includes(bearerSecret), false, `${field} leaked Bearer token: ${value}`);
+      assert.equal(value.includes(skSecret), false, `${field} leaked sk- key: ${value}`);
+      assert.equal(value.includes(pwSecret), false, `${field} leaked password: ${value}`);
+      assert.ok(value.includes("[redacted]"), `${field} should contain [redacted]: ${value}`);
+    }
   });
 });
